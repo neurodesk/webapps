@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, linkSync } from "node:fs";
-import { mkdtemp, open, readdir, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -154,9 +154,10 @@ test("writeStagedOutputs preserves competing files on EEXIST, replaced staged fi
                   await writeFile(p, data, opts);
                   return;
                 }
-                // Replace first staged file with a new inode before second write fails
-                await unlink(stagedPath);
-                await writeFile(stagedPath, "external-replacement");
+                // Replace first staged file atomically via rename so the OS cannot reuse the freed inode
+                const repTmp = `${stagedPath}.rep`;
+                await writeFile(repTmp, "external-replacement");
+                await rename(repTmp, stagedPath);
                 throw new Error("simulated write failure");
               },
             },
@@ -338,8 +339,9 @@ test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENO
                   close: () => fh.close(),
                   async writeFile(data) {
                     await fh.writeFile(data);
-                    await unlink(p);
-                    await writeFile(p, "competitor-payload");
+                    const repTmp = `${p}.rep`;
+                    await writeFile(repTmp, "competitor-payload");
+                    await rename(repTmp, p);
                   },
                 };
               },
@@ -461,13 +463,16 @@ test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENO
     const outSigOpen = join(work, "out-sig-open");
     const claimSigOpen = await claimOutputDirectory(outSigOpen);
     const prevKill = process.kill;
+    const prevExit = process.exit;
     let signaled = false;
     let lockAfterSignal = false;
+    const recordSignal = () => {
+      signaled = true;
+      lockAfterSignal = existsSync(join(outSigOpen, OUTPUT_LOCK_FILE));
+    };
     try {
-      process.kill = () => {
-        signaled = true;
-        lockAfterSignal = existsSync(join(outSigOpen, OUTPUT_LOCK_FILE));
-      };
+      process.kill = recordSignal;
+      process.exit = recordSignal;
       await assert.rejects(
         () =>
           writeStagedOutputs(
@@ -488,6 +493,7 @@ test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENO
       );
     } finally {
       process.kill = prevKill;
+      process.exit = prevExit;
       await claimSigOpen.release();
     }
     assert.equal(signaled, true);
