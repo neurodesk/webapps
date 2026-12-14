@@ -25,6 +25,7 @@ import {
   APP,
   legendOfRegions,
   mcdonaldColormap,
+  overlayLayerOptions,
   parseLesionMin,
   parseThreshold,
   readinessHint,
@@ -233,6 +234,7 @@ function renderLesionNavigator() {
 
 function inViewer(change) {
   viewQueue = viewQueue.then(change).catch((error) => logMessage(error.message, { level: "error" }));
+  return viewQueue;
 }
 
 function jumpToLesion(step) {
@@ -312,28 +314,29 @@ async function ensureViewer() {
         }
         renderOutputs();
         closeEdit();
+        status(`${outputs.mask.description} · edited`);
         await show(stage);
         logMessage(`Updated mask: ${lesionSummary(updated.summary)}`, { channel: "analysis" });
       },
-      onCancel: () => closeEdit(),
+      onCancel: () => {
+        if (!editing) return;
+        closeEdit();
+        status("Edit discarded");
+      },
     });
-    viewer.onLocationChange = (loc) => {
-      $("location").textContent = loc.string || "";
-    };
+    editor.addEventListener("nd-mask-edit-end", () => results.setEditingEnabled(true));
+    editor.addEventListener("nd-mask-edit-start", ({ detail }) => status(detail.message));
+    toolbar.after(editor);
+    viewer.createExtensionContext().on("locationChange", (event) => {
+      $("location").textContent = event.detail.string || "";
+    });
     return viewer;
   })();
   return viewerReady;
 }
 
 function overlayLayer(stage, file) {
-  const opacity = overlayVisible ? OVERLAY_OPACITY : 0;
-  if (stage === "annotated") {
-    return { url: file, name: file.name, cal_min: 0, cal_max: 4, opacity };
-  }
-  if (stage === "mask") {
-    return { url: file, name: file.name, colormap: "red", cal_min: 0.5, cal_max: 1, opacity };
-  }
-  return { url: file, name: file.name, colormap: "warm", cal_min: 0.1, cal_max: 1, isTransparentBelowCalMin: true, opacity };
+  return overlayLayerOptions(stage, file, overlayVisible ? OVERLAY_OPACITY : 0);
 }
 
 async function show(stage) {
@@ -344,7 +347,7 @@ async function show(stage) {
   const baseKey = isBase ? stage : "flair";
   const baseEntry = outputs[baseKey];
   if (!baseEntry?.file) return;
-  inViewer(async () => {
+  return inViewer(async () => {
     if (revision !== viewRevision) return;
     const nv = await ensureViewer();
     if (revision !== viewRevision) return;

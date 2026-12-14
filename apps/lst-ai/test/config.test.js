@@ -5,6 +5,7 @@ import {
   MCDONALD_CLASSES,
   legendOfRegions,
   mcdonaldColormap,
+  overlayLayerOptions,
   parseLesionMin,
   parseThreshold,
   readinessHint,
@@ -43,4 +44,24 @@ test("lesionSummary and lesionStatistics format counts and regional breakdown", 
   assert.deepEqual(rows[0], ["Lesions", "2"]);
   assert.deepEqual(rows[1], ["Total volume", "3.00 mL"]);
   assert.deepEqual(rows.at(-1), ["Periventricular", "1 · 2.50 mL"]);
+});
+
+test("overlayLayerOptions uses NiiVue v1 camelCase calMin/calMax and hides sub-threshold probabilities", () => {
+  const file = { name: "prob.nii" };
+  const prob = overlayLayerOptions("probability", file, 0.7);
+  assert.equal(prob.colormap, "warm");
+  assert.equal(prob.calMin, 0.1);
+  assert.equal(prob.calMax, 1);
+  assert.equal(prob.isTransparentBelowCalMin, true);
+  assert.equal("cal_min" in prob, false);
+  assert.equal("cal_max" in prob, false);
+
+  const mask = overlayLayerOptions("mask", file, 0.7);
+  assert.equal(mask.calMin, 0.5);
+  assert.equal(mask.calMax, 1);
+  assert.equal(mask.isTransparentBelowCalMin, true);
+
+  const ann = overlayLayerOptions("annotated", file, 0.7);
+  assert.equal(ann.calMin, 0);
+  assert.equal(ann.calMax, 4);
 });
