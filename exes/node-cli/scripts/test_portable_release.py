@@ -751,12 +751,17 @@ foreach ($path in @($env:VERIFY_SCRIPT, $env:SELF_CHECK_SCRIPT)) {
         throw "PowerShell parse errors in ${path}: $($errors -join '; ')"
     }
     if ($path -eq $env:VERIFY_SCRIPT) {
-        $retryAst = $ast.Find({
+        $functions = @{}
+        foreach ($fn in $ast.FindAll({
             param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-WithRetry'
-        }, $true)
-        if ($null -eq $retryAst) { throw 'Invoke-WithRetry was not found' }
-        Invoke-Expression $retryAst.Extent.Text
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+        }, $true)) {
+            $functions[$fn.Name] = $fn.Extent.Text
+        }
+        foreach ($fnName in @('Invoke-WithRetry', 'Invoke-ProcessWithTimeout')) {
+            if (-not $functions.ContainsKey($fnName)) { throw "$fnName was not found" }
+            Invoke-Expression $functions[$fnName]
+        }
     }
 }
 $calls = 0
@@ -779,6 +784,42 @@ try {
 if (-not $threw -or $exhausted -ne 3) {
     throw "Expected rethrow after 3 attempts (threw=$threw, attempts=$exhausted)"
 }
+
+$nonZeroCallbacks = 0
+$nonZeroMessage = ''
+try {
+    Invoke-ProcessWithTimeout 'failing command' 'pwsh' @('-NoProfile', '-Command', 'exit 7') 10 {
+        $script:nonZeroCallbacks++
+    }
+} catch {
+    $nonZeroMessage = $_.Exception.Message
+}
+if ($nonZeroMessage -ne 'failing command failed (exit 7)' -or $nonZeroCallbacks -ne 0) {
+    throw "Unexpected non-zero handling (message=$nonZeroMessage, callbacks=$nonZeroCallbacks)"
+}
+
+$pullAttempts = 0
+$timeoutCallbacks = 0
+$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+Invoke-WithRetry 'stalled pull' {
+    $script:pullAttempts++
+    if ($script:pullAttempts -eq 1) {
+        Invoke-ProcessWithTimeout 'stalled pull' 'pwsh' @('-NoProfile', '-Command', 'Start-Sleep -Seconds 30') 2 {
+            $script:timeoutCallbacks++
+        }
+    } else {
+        Invoke-ProcessWithTimeout 'stalled pull' 'pwsh' @('-NoProfile', '-Command', 'Write-Output "recovered"; exit 0') 10 {
+            $script:timeoutCallbacks++
+        }
+    }
+} -MaxAttempts 2 -BaseDelaySeconds 0
+$stopwatch.Stop()
+if ($pullAttempts -ne 2 -or $timeoutCallbacks -ne 1) {
+    throw "Expected timeout retry recovery (attempts=$pullAttempts, callbacks=$timeoutCallbacks)"
+}
+if ($stopwatch.Elapsed.TotalSeconds -ge 20) {
+    throw "Timed-out child was not terminated promptly ($($stopwatch.Elapsed.TotalSeconds) s)"
+}
 'PASS'
 """
         with tempfile.TemporaryDirectory() as temporary:
@@ -797,6 +838,8 @@ if (-not $threw -or $exhausted -ne 3) {
             )
         self.assertEqual(result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
         self.assertIn("retrying in 0 s", result.stdout)
+        self.assertIn("timed out after 2 s", result.stdout)
+        self.assertIn("recovered", result.stdout)
         self.assertIn("PASS", result.stdout)
 
 if __name__ == "__main__":
