@@ -114,7 +114,7 @@ export async function runCoverageQc({
 
     const rows = result.hasTargets ? result.perTarget : result.perContig;
     const csvText = serializeDelimited(
-      ["name", "chrom", "start", "end", "length", "reads", "meanDepth", "medianDepth", "breadth1x", "breadth10x", "breadth20x", "breadth30x", `breadth${params.targetDepth}x`],
+      ["name", "chrom", "start", "end", "length", "reads", "meanDepth", "medianDepth", "breadth1x", "breadth10x", "breadth20x", "breadth30x", "breadthTarget"],
       rows.map((r) => [
         r.name,
         r.chrom,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, linkSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readdir, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -55,6 +55,7 @@ test("option validators, Windows stem sanitizer, and path guards enforce strict 
   assert.equal(safeOutputStem("chr1:1-12", null, "fallback"), "chr1_1-12");
   assert.equal(safeOutputStem("CON.gb", /\.gb$/i, "fallback"), "CON_out");
   assert.equal(safeOutputStem("aux.", null, "fallback"), "aux_out");
+  assert.equal(safeOutputStem("aux.r1.fastq", /\.fastq$/i, "fallback"), "aux.r1_out");
   assert.equal(safeOutputStem("a\x01b*?\"<>", null, "fallback"), "a_b_");
   assert.ok(safeOutputStem("x".repeat(250), null, "fallback").length <= 120);
 
@@ -268,6 +269,124 @@ test("readInputAsFile supports eager File, lazy openAsBlob without 2 GiB cap, an
     await assert.rejects(() => readInputAsFile(emptyPath), /is empty/);
     const emptyOk = await readInputAsFile(emptyPath, { allowEmpty: true });
     assert.equal(emptyOk.size, 0);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
+test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENOSPC, replacement, and dir swap)", async () => {
+  const work = await mkdtemp(join(tmpdir(), "genomics-cli-fd-"));
+  try {
+    const encoder = new TextEncoder();
+
+    // 1. Mid-write ENOSPC after exclusive open cleans up the owned .partial file completely
+    const outEnospc = join(work, "out-enospc");
+    const claimEnospc = await claimOutputDirectory(outEnospc);
+    try {
+      await assert.rejects(
+        () =>
+          writeStagedOutputs(
+            claimEnospc.directory,
+            [{ name: "a.json", bytes: encoder.encode("payload") }],
+            {
+              claim: claimEnospc,
+              async openFn(p, flags) {
+                const fh = await open(p, flags);
+                return {
+                  stat: () => fh.stat(),
+                  close: () => fh.close(),
+                  async writeFile() {
+                    await fh.write(encoder.encode("par"));
+                    const err = new Error("no space left");
+                    err.code = "ENOSPC";
+                    throw err;
+                  },
+                };
+              },
+            },
+          ),
+        { code: "ENOSPC" },
+      );
+      assert.deepEqual(await readdir(outEnospc), [OUTPUT_LOCK_FILE]);
+    } finally {
+      await claimEnospc.release({ removeDirIfEmpty: true });
+    }
+    assert.equal(existsSync(outEnospc), false);
+
+    // 2. Mid-write pathname replacement is detected before publish, preserves replacement, and keeps lock
+    const outRep = join(work, "out-midwrite-rep");
+    const claimRep = await claimOutputDirectory(outRep);
+    let partialSeen = null;
+    try {
+      await assert.rejects(
+        () =>
+          writeStagedOutputs(
+            claimRep.directory,
+            [{ name: "a.json", bytes: encoder.encode("mine") }],
+            {
+              claim: claimRep,
+              async openFn(p, flags) {
+                partialSeen = p;
+                const fh = await open(p, flags);
+                return {
+                  stat: () => fh.stat(),
+                  close: () => fh.close(),
+                  async writeFile(data) {
+                    await fh.writeFile(data);
+                    await unlink(p);
+                    await writeFile(p, "competitor-payload");
+                  },
+                };
+              },
+            },
+          ),
+        /modified or replaced before publication/,
+      );
+      assert.equal(await readFile(partialSeen, "utf8"), "competitor-payload");
+    } finally {
+      await claimRep.release();
+    }
+    assert.ok(existsSync(join(outRep, OUTPUT_LOCK_FILE)));
+
+    // 3. Directory swap during staging refuses publish AND does NOT delete foreign .partial in replacement dir
+    const outSwap = join(work, "out-midwrite-swap");
+    const movedSwap = join(work, "out-midwrite-moved");
+    const claimSwap = await claimOutputDirectory(outSwap);
+    let foreignPartial = null;
+    let claimReplacement = null;
+    try {
+      await assert.rejects(
+        () =>
+          writeStagedOutputs(
+            claimSwap.directory,
+            [{ name: "a.json", bytes: encoder.encode("mine") }],
+            {
+              claim: claimSwap,
+              async openFn(p, flags) {
+                foreignPartial = p;
+                const fh = await open(p, flags);
+                return {
+                  stat: () => fh.stat(),
+                  close: () => fh.close(),
+                  async writeFile(data) {
+                    await fh.writeFile(data);
+                    await rename(outSwap, movedSwap);
+                    claimReplacement = await claimOutputDirectory(outSwap);
+                    await writeFile(p, "foreign-partial");
+                  },
+                };
+              },
+            },
+          ),
+        /moved or replaced/,
+      );
+      assert.equal(await readFile(foreignPartial, "utf8"), "foreign-partial");
+      assert.ok(existsSync(join(outSwap, OUTPUT_LOCK_FILE)));
+    } finally {
+      await claimSwap.release({ removeDirIfEmpty: true });
+      await claimReplacement?.release();
+    }
+    assert.equal(await readFile(foreignPartial, "utf8"), "foreign-partial");
   } finally {
     await rm(work, { recursive: true, force: true });
   }

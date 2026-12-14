@@ -16,7 +16,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { lstat, readFile, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, open, readFile, rmdir, stat, unlink } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 
 export const OUTPUT_LOCK_FILE = ".neurodesk-cli.lock";
@@ -187,7 +187,9 @@ export function safeOutputStem(fileName, stripRegex, fallback = "output", maxLen
     cleaned = cleaned.slice(0, maxLength).replace(/[.\s]+$/g, "");
   }
   if (!cleaned) return fallback;
-  if (WINDOWS_RESERVED_NAME.test(cleaned)) {
+  const firstDot = cleaned.indexOf(".");
+  const baseSegment = firstDot === -1 ? cleaned : cleaned.slice(0, firstDot);
+  if (WINDOWS_RESERVED_NAME.test(baseSegment)) {
     cleaned = `${cleaned}_out`;
   }
   return cleaned;
@@ -234,7 +236,7 @@ export async function readInputAsFile(
   return new File([bytes], name);
 }
 
-/** Strict browser-compatible CSV text cell escaping (matches apps/expression-de and apps/plasmid-verify). */
+/** Formula-injection-safe CSV text cell escaping (trims leading whitespace before checking =/+/-/@). */
 export function csvTextCell(value) {
   const s = value === null || value === undefined ? "" : String(value);
   const trimmed = s.trimStart();
@@ -263,7 +265,11 @@ function unlinkOwnedFileSync(targetPath, dev, ino) {
   }
 }
 
-function rollbackPublishSync(pub) {
+function rollbackPublishSync(pub, claim = null) {
+  if (claim?.isDirectoryStillOwned && !claim.isDirectoryStillOwned()) {
+    // Directory was moved or replaced underneath us: do NOT unlink anything by pathname.
+    return false;
+  }
   let clean = true;
   if (pub.pendingLink) {
     const { finalPath, dev, ino } = pub.pendingLink;
@@ -301,11 +307,19 @@ export async function claimOutputDirectory(outputDir) {
   let activePublish = null;
   let rollbackFailed = false;
 
-  const isClaimStillOwnedSync = () => {
-    if (dirDev === null || dirIno === null || lockDev === null || lockIno === null) return false;
+  const isDirectoryStillOwnedSync = () => {
+    if (dirDev === null || dirIno === null) return false;
     try {
       const currentDir = lstatSync(directory);
-      if (!sameDirIdentity(currentDir, dirDev, dirIno)) return false;
+      return sameDirIdentity(currentDir, dirDev, dirIno);
+    } catch {
+      return false;
+    }
+  };
+
+  const isClaimStillOwnedSync = () => {
+    if (!isDirectoryStillOwnedSync() || lockDev === null || lockIno === null) return false;
+    try {
       const currentLock = lstatSync(lockPath);
       return sameFileIdentity(currentLock, lockDev, lockIno);
     } catch {
@@ -346,7 +360,7 @@ export async function claimOutputDirectory(outputDir) {
     unregisterSignals();
     let canReleaseLock = !rollbackFailed;
     if (activePublish && !activePublish.committed) {
-      canReleaseLock = rollbackPublishSync(activePublish) && canReleaseLock;
+      canReleaseLock = rollbackPublishSync(activePublish, { isDirectoryStillOwned: isDirectoryStillOwnedSync }) && canReleaseLock;
     }
     if (canReleaseLock) {
       releaseLockOwnedSync(!activePublish || !activePublish.committed);
@@ -420,6 +434,7 @@ export async function claimOutputDirectory(outputDir) {
   return {
     directory,
     createdDir,
+    isDirectoryStillOwned: isDirectoryStillOwnedSync,
     verifyOwnership() {
       if (!isClaimStillOwnedSync()) {
         throw new Error(`Output directory '${directory}' or its lock file '${OUTPUT_LOCK_FILE}' was moved or replaced during execution.`);
@@ -468,7 +483,7 @@ export async function claimOutputDirectory(outputDir) {
 export async function writeStagedOutputs(
   directory,
   files,
-  { claim = null, linkFn = linkSync, writeFileFn = writeFile } = {},
+  { claim = null, linkFn = linkSync, writeFileFn = null, openFn = open } = {},
 ) {
   const runId = randomUUID().slice(0, 8);
   const pub = {
@@ -499,18 +514,38 @@ export async function writeStagedOutputs(
       }
       seenNames.add(lower);
 
+      claim?.verifyOwnership?.();
       const partialPath = join(directory, `.${name}.${runId}.partial`);
       const finalPath = join(directory, name);
       const item = { name, partialPath, finalPath, dev: null, ino: null, owned: false };
       pub.staged.push(item);
-      await writeFileFn(partialPath, bytes, { flag: "wx" });
-      const stagedInfo = await lstat(partialPath);
-      if (!stagedInfo.isFile() || stagedInfo.isSymbolicLink()) {
-        throw new Error(`Staged output '${name}' is not a regular file.`);
+
+      if (writeFileFn) {
+        await writeFileFn(partialPath, bytes, { flag: "wx" });
+        const stagedInfo = await lstat(partialPath);
+        if (!stagedInfo.isFile() || stagedInfo.isSymbolicLink()) {
+          throw new Error(`Staged output '${name}' is not a regular file.`);
+        }
+        item.dev = stagedInfo.dev;
+        item.ino = stagedInfo.ino;
+        item.owned = true;
+      } else {
+        // Open exclusively and pin (dev, ino) from the open file descriptor BEFORE writing any bytes
+        // so both mid-write failures/signals AND mid-write pathname replacement are handled safely.
+        const handle = await openFn(partialPath, "wx");
+        try {
+          const fdInfo = await handle.stat();
+          if (!fdInfo.isFile()) {
+            throw new Error(`Staged output '${name}' is not a regular file.`);
+          }
+          item.dev = fdInfo.dev;
+          item.ino = fdInfo.ino;
+          item.owned = true;
+          await handle.writeFile(bytes);
+        } finally {
+          await handle.close().catch(() => {});
+        }
       }
-      item.dev = stagedInfo.dev;
-      item.ino = stagedInfo.ino;
-      item.owned = true;
     }
 
     claim?.verifyOwnership?.();
@@ -525,15 +560,12 @@ export async function writeStagedOutputs(
       try {
         if (useSyncLink) {
           linkSync(item.partialPath, item.finalPath);
-          pub.published.push({ finalPath: item.finalPath, dev: item.dev, ino: item.ino });
-          pub.pendingLink = null;
-          unlinkOwnedFileSync(item.partialPath, item.dev, item.ino);
         } else {
           await linkFn(item.partialPath, item.finalPath);
-          pub.published.push({ finalPath: item.finalPath, dev: item.dev, ino: item.ino });
-          pub.pendingLink = null;
-          unlinkOwnedFileSync(item.partialPath, item.dev, item.ino);
         }
+        pub.published.push({ finalPath: item.finalPath, dev: item.dev, ino: item.ino });
+        pub.pendingLink = null;
+        unlinkOwnedFileSync(item.partialPath, item.dev, item.ino);
       } catch (error) {
         pub.pendingLink = null;
         if (error.code === "EEXIST") {
@@ -551,7 +583,7 @@ export async function writeStagedOutputs(
     pub.committed = true;
     return pub.staged.map((item) => item.name);
   } catch (error) {
-    const rollbackClean = rollbackPublishSync(pub);
+    const rollbackClean = rollbackPublishSync(pub, claim);
     if (!rollbackClean) {
       claim?.markRollbackFailed?.();
     }
