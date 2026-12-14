@@ -3942,7 +3942,38 @@
       "desktop": true,
       "profile": "interactive",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.1.20261213",
+          "url": "https://github.com/neurodesk/webapps/releases/download/expression-de-v0.1.20261213/expression-de-0.1.20261213-linux-x64.tar.gz",
+          "sha256": "16db7c05434b62c8b03b6966c094f1cb5e9b38bb9363f86e67cafadcbd329288",
+          "bytes": 43633178,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/expression-de-v0.1.20261213/expression-de-0.1.20261213-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf expression-de-0.1.20261213-linux-x64.tar.gz\n./expression-de-0.1.20261213-linux-x64/expression-de counts.tsv design.tsv out"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.1.20261213",
+          "url": "https://github.com/neurodesk/webapps/releases/download/expression-de-v0.1.20261213/expression-de-0.1.20261213-macos-arm64.pkg",
+          "sha256": "dff193987b2740acd601c45e358d934cee80ab9351efd77a0e30a354436b93e4",
+          "bytes": 37081833,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/expression-de-v0.1.20261213/expression-de-0.1.20261213-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg expression-de-0.1.20261213-macos-arm64.pkg -target /\nexpression-de self-check\nexpression-de counts.tsv design.tsv out"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.1.20261213",
+          "url": "https://github.com/neurodesk/webapps/releases/download/expression-de-v0.1.20261213/expression-de-0.1.20261213-windows-x64.zip",
+          "sha256": "ee82476f9a513628d5e286fd6adae27b2506737c18f38cf8752fe0a17a555492",
+          "bytes": 33317713,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/expression-de-v0.1.20261213/expression-de-0.1.20261213-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\expression-de-0.1.20261213-windows-x64.zip -DestinationPath .\n.\\expression-de-0.1.20261213-windows-x64\\expression-de.exe counts.tsv design.tsv out"
+        }
+      ],
       "containers": []
     },
     "table-profile": {
