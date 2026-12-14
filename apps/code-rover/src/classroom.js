@@ -212,7 +212,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
   const pairs = sharedCell(send);
   const lecture = seminar(send, joinField);
   const client = roomClient({ update, status, exit, pairEvent: pairs.incoming });
-  const tools = classroomTools({send,view,joinFlight,endFlight,current,startRoom:()=>$('createRoom').click(),
+  const tools = classroomTools({send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
     active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
   const matching = () => state?.week && current() === taskFor(state);
@@ -267,15 +267,24 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
 
   function preheat(s) {
     clearTimeout(warmup);
-    show('pythonReady', !s.host && s.phase !== 'results');
-    if (s.host || s.phase === 'results') return;
+    show('pythonReady', !s.host);
+    if (s.host) return;
+    if ($('lowData').checked || s.quiet) {
+      announce('pythonReady', 'Low bandwidth · Python loads on Run.');
+      send({type:'ready',value:'paper'});
+      return;
+    }
+    send({type:'ready',value:'waiting'});
     const imports = taskFor(s)?.imports || [];
     announce('pythonReady', 'Preparing Python on this device…');
     // Stagger the course downloads while the class gathers and votes.
     const delay = s.phase === 'code' ? 0 : Math.random() * (s.phase === 'lobby' ? 8000 : 3500);
     const timer = warmup = setTimeout(async () => {
       const message = await notebook.prepare(imports);
-      if (timer === warmup) announce('pythonReady', message);
+      if (timer === warmup) {
+        announce('pythonReady', message);
+        send({type:'ready',value:message.startsWith('Python')?'ready':'failed'});
+      }
     }, delay);
   }
 
@@ -333,15 +342,25 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
 
   function send(action) {
     if (!connected || !state) return false;
+    if (state.hold && !['dashboard','hold','quiet','end','ready'].includes(action.type)) {
+      announce('connection','Class paused. Keep your draft until the lecturer resumes.');
+      show('connection',true);
+      return false;
+    }
     const race = state.colony;
     if (state.host && race?.top && race.done && !race.closed &&
-      ['slide', 'start', 'launch', 'end'].includes(action.type) &&
+      ['slide', 'start', 'launch', 'expedition', 'end'].includes(action.type) &&
       !window.confirm('Leave this tournament without awarding pennants or showing the replay? Cancel to close entries first.')) return false;
     return client.send({ round: state.round, phase: state.phase, ...action });
   }
 
   function clock() {
     if (!state || !connected) return;
+    if(state.hold) {
+      $('roomClock').textContent='Paused';
+      $('runLive').textContent='Class paused · solo practice only';
+      return;
+    }
     const secs = Math.max(0, Math.ceil((state.deadline - Date.now() - offset) / 1000));
     const when = state.deadline ? Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0') : '';
     $('roomClock').textContent = when;
@@ -390,6 +409,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
 
   function update(s, id) {
     const reconnect = !connected;
+    const reheat = reconnect || state?.quiet !== s.quiet;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;
     const justPassed = !state?.me?.passed && s.me?.passed;
     if (changed) custom = s.assignment ? customMission(s.assignment, s) : null;
@@ -428,7 +448,6 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
     $('codeGoal').textContent = s.phase === 'code' ? task.goal : '';
     if (changed) {
       project(false);
-      preheat(s);
       clearTimeout(finishGuard);
       // The same button advances each phase. Ignore a second tap or key repeat.
       guarded = s.host && s.phase !== 'lobby' && !(s.phase === 'results' && s.round >= 28);
@@ -448,6 +467,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
     offset = s.now - Date.now();
     runNumber = Math.max(runNumber, s.me?.runs || 0);
     status('', true);
+    if(changed || reheat) preheat(s);
     show('lounge', false);
     show('arena', true);
     show('desk', s.host);
@@ -465,6 +485,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
     pairs.update(s, task, reconnect);
     lecture.update(s, id);
     tools.update(s,id);
+    for(const name of ['currentSlide','classPlanet','sessionTools']) $(name).inert=!!s.hold;
     $('leaveRoom').textContent = s.host ? 'End class' : 'Leave rally';
     $('roundLabel').textContent = ({ lobby: 'Get ready', vote: s.pair ? 'Think · First vote' : 'Class vote', pair: 'Pair discussion', revote: 'Share · Second vote', code: 'Coding challenge', results: 'Round results' })[s.phase];
     $('roundPoints').textContent = (s.phase === 'vote' && !s.pair) || s.phase === 'revote' ? '+10 points' : s.phase === 'code' ? '+50 points' : '';
@@ -646,8 +667,15 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
       if (id === 'live' && !state && current()?.week) $('liveWeek').value = current().week;
       missionView();
     },
+    stop: tools.stop,
+    warmed() {
+      if (connected && state?.me) {
+        announce('pythonReady','Python ready');
+        send({type:'ready',value:'ready'});
+      }
+    },
     capture() {
-      return connected && playing && state?.phase === 'code' && matching()
+      return connected && !state?.hold && playing && state?.phase === 'code' && matching()
         ? { room, round: state.round, week: state.week, hunt: Boolean(state.hunt), custom: Boolean(state.custom) } : null;
     },
     report(ticket, checks, error) {

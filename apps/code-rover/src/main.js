@@ -1,3 +1,5 @@
+import { voyage, companion } from './voyage.js';
+import { noteMistake } from './learning-data.js';
 import { tutorial } from './tutorial.js';
 import { portability, offlineControls } from './portable.js';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
@@ -42,9 +44,9 @@ const progress = new ProgressManager();
 const log = createConsole({ id: 'technicalLog', resizable: true });
 const xp = element('strong', '', 'rover-reward');
 xp.id = 'xp';
-const views = ['mission', 'mars', 'live', 'arcade', 'study', 'map', 'paper', 'tutor'];
+const views = ['mission', 'mars', 'live', 'voyage', 'arcade', 'study', 'map', 'paper', 'tutor'];
 const toolbar = createViewerToolbar({
-  views: views.map((id, i) => ({ id, label: ['Mission', 'Mars', 'Live', 'Arcade', 'Learn', 'Map', 'Paper', 'Tutor'][i], active: !i })),
+  views: views.map((id, i) => ({ id, label: ['Mission', 'Mars', 'Live', 'Voyage', 'Arcade', 'Learn', 'Map', 'Paper', 'Tutor'][i], active: !i })),
   actions: [xp], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
 });
 $('viewer').prepend(toolbar);
@@ -81,6 +83,8 @@ const author = builder({ view, select, notebook, busy: () => Boolean(attempt) })
 const flight = mars({ player, notebook, progress, awards, view, explain: explainError });
 $('toColony').onclick = () => flight.open('colony', current.week);
 $('handPractice').onclick = () => learn.open('ink');
+const home = voyage({ player, notebook, view, awards, current: () => current, mission: week => select(missions[week - 1]) });
+$('beginVoyage').onclick = () => home.open('begin',1);
 const live = classroom({ view, select, current: () => current, notebook, earn, lesson: author.lesson,
   joinField: week => learn.open('play', week), joinFlight: flight.open, endFlight: flight.endEvent });
 const coach = tutor(player, select, () => current);
@@ -116,10 +120,12 @@ function view(id) {
   toolbar.setActive(id);
   live.onView(id);
   if (id !== 'mars') flight.hide();
-  $('pairs').hidden = id === 'mars';
+  if (id === 'voyage') home.render();
+  else home.hide();
+  $('pairs').hidden = ['mars', 'voyage'].includes(id);
   if (id === 'study') learn.render();
   else {
-    $('taskSection').hidden = id === 'mars';
+    $('taskSection').hidden = ['mars', 'voyage'].includes(id);
     learn.stop();
   }
   if (id === 'mars') flight.render();
@@ -217,6 +223,7 @@ function predict(selected) {
     const choice = button((i === selected ? (right ? '✓ ' : '↻ ') : '') + value);
     choice.onclick = () => {
       if (current.week && i !== correct && !record.predicted) {
+        noteMistake(player,current.week,null);
         record.misread = true;
         player.save();
         coach.render();
@@ -239,6 +246,8 @@ function checks(results) {
 }
 
 function clearResult() {
+  $('pipResponse').hidden = true;
+  $('pipScene').replaceChildren();
   $('errorClinic').replaceChildren();
   $('coachLink').hidden = true;
   replay.clear();
@@ -400,8 +409,18 @@ async function run(trace = false) {
       progress.end(result.error || 'Python replay ready', { success: !result.error });
       return;
     }
+    live.warmed();
     displayResult(result);
     learn.observe(current, result, code);
+    if (current.week) {
+      const passed = !result.error && result.checks.every(Boolean);
+      if (!passed) noteMistake(player,current.week,result.error || '');
+      $('pipResponse').hidden = false;
+      $('pipSays').textContent = passed ? 'Pip · Mission cleared!' : 'Pip · Try tracing one step';
+      companion($('pipScene'),current.week,passed?'win':'think',player.data,passed?'We made it!':'Look at the first check that needs work.');
+      $('pipScene').append(button('Open my retry notebook'));
+      $('pipScene').lastChild.onclick = () => home.open('mistakes',current.week);
+    }
     coach.attempted(!result.error && result.checks.every(Boolean));
     live.report(ticket, result.checks || [], result.error);
     // Wait for the plot to take up space before scrolling to the feedback.
@@ -414,6 +433,7 @@ async function run(trace = false) {
     } else if (!trace && error.message.includes('Time limit')) {
       displayResult({ error: error.message, text: '', traceback: '' });
       $('feedback').textContent = error.message;
+      if (current.week) noteMistake(player,current.week,error.message);
       coach.attempted(false);
       live.report(ticket, [], error.message);
     } else {
@@ -435,6 +455,7 @@ $('stdin').oninput = () => {
   clearResult();
 };
 $('runButton').onclick = $('quickRun').onclick = () => {
+  if (!$('voyage').hidden) return $('runVoyage')?.click();
   if (!$('study').hidden) return $('runLab')?.click();
   if (!$('arcade').hidden && !$('scramble').hidden) $('checkPieces').click();
   else run();
@@ -442,6 +463,8 @@ $('runButton').onclick = $('quickRun').onclick = () => {
 $('visualise').onclick = () => run(true);
 $('cancelButton').onclick = () => {
   attempt?.abort();
+  home.stop();
+  live.stop();
   flight.stop();
   learn.stop();
 };
@@ -498,6 +521,7 @@ $('copyLink').onclick = async () => {
 };
 const clearImport = portability(player, () => {
   clearTutor();
+  home.reset();
   flight.reset();
   games.reset();
   learn.reset();
@@ -509,6 +533,7 @@ $('keep').onclick = () => { $('confirm').hidden = true; };
 $('erase').onclick = () => {
   clearTutor();
   player.clear();
+  home.reset();
   flight.reset();
   clearImport();
   learn.reset();
@@ -554,8 +579,10 @@ if (!games.active() && params.has('learn')) {
   learn.open(params.get('learn'), current.week, Number.isInteger(number) && number >= 1 && number <= 10 ? number : undefined);
 }
 if (params.get('builder') === '1') author.open();
+if (!games.active() && params.has('voyage')) home.open(params.get('voyage'),current.week,Number(params.get('lab')));
 live.init();
 window.addEventListener('pagehide', () => {
+  home.hide();
   flight.hide();
   learn.stop();
   games.stop();

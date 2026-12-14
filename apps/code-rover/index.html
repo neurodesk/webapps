@@ -85,6 +85,7 @@
               </div>
               <div class="rover-choices">
                 <span class="rover-reward" id="reward"></span>
+                <button id="beginVoyage" class="nd-btn nd-btn-secondary" type="button">My first program</button>
                 <button id="walkthrough" class="nd-btn nd-btn-secondary" type="button">Learn step by step</button>
                 <button id="explore" class="nd-btn nd-btn-secondary" type="button">Playground</button>
                 <button id="toColony" class="nd-btn nd-btn-secondary" type="button">Build on Mars</button>
@@ -156,6 +157,7 @@
                   <pre id="output" class="rover-code"></pre>
                   <img id="plot" class="rover-plot" alt="Matplotlib output from your Python cell" hidden />
                   <div class="rover-meta" id="feedback"></div>
+                  <details id="pipResponse" hidden><summary id="pipSays"></summary><div id="pipScene" class="rover-stack"></div></details>
                   <div class="rover-stack" id="errorClinic"></div>
                   <div class="rover-stack nd-report-form" id="localTutor"></div>
                   <button id="coachLink" class="nd-btn nd-btn-secondary" hidden></button>
@@ -182,6 +184,9 @@
               </div>
             </div>
           </div>
+        </section>
+        <section id="voyage" class="nd-viewer-report nd-report-flow" aria-label="Homeward voyage" hidden>
+          <div id="voyagePanel" class="rover-lab nd-report-form"></div>
         </section>
         <section id="mars" class="nd-viewer-report nd-report-flow" aria-label="Mars Mission Control" hidden>
           <div id="marsPanel" class="rover-lab nd-report-form"></div>
@@ -315,6 +320,7 @@
             <div id="connection" role="status" class="rover-meta" hidden></div>
             <button class="nd-btn nd-btn-secondary" id="disconnectRoom" hidden>Disconnect and return to solo practice</button>
             <div class="rover-stack" id="lounge">
+              <label><input type="checkbox" id="lowData"> Low bandwidth · load Python only on Run</label>
               <canvas id="loungeArt" class="nd-plot-canvas rover-panorama" role="img" aria-label="Rover at the rally start"></canvas>
               <div class="rover-routes nd-report-form" id="classForms">
                 <form class="rover-cell rover-block" id="joinClass">
@@ -366,6 +372,8 @@
               </div>
               <div class="nd-stat-grid" id="classStats"></div>
               <div class="rover-stack nd-report-form" id="teaching"></div>
+              <div class="rover-stack nd-report-form" id="voyageControl"></div>
+              <div class="rover-stack nd-report-form" id="voyageStage"></div>
               <div class="rover-stack" id="currentSlide"></div>
               <div id="sessionTools" class="rover-stack nd-report-form"></div>
               <div id="semesterBoard" class="rover-bar" hidden></div>
@@ -476,6 +484,7 @@
                     <div class="rover-routes" id="paceTotals"></div>
                   </div>
                   <strong id="deskHands"></strong>
+                  <div id="privateVoyage" class="rover-stack nd-report-form"></div>
                   <div id="supportDesk" class="rover-stack nd-report-form"></div>
                   <div class="rover-header">
                     <label class="nd-check"><input type="checkbox" id="showHelp" /> Only students asking for help</label>
@@ -617,6 +626,7 @@
       <p>Each run starts with fresh names. Choose Map for your awards, Paper for a written exercise or Tutor for a projection and pair timer. Download your current cell and checks as a Jupyter notebook. Practice results do not count towards course marks. Use Live for a class rally. On the Map, personalised practice adapts to your predictions and coding attempts.</p>
     </template>
     <template id="privacyContent">
+      <p>Voyage keeps local drafts, error counts and route choices with your progress. Paper camera photos and notes stay in the open view. Digit recognition and topic suggestions run on this device only when selected. Live activities share Python readiness, choices, completed parts and numeric submissions. Puzzle text goes to the lecturer for review and may be displayed to everyone. Leave names and personal information out. Recaps contain group counts. Health checks use a separate test record.</p>
       <p>Mars shares numeric results only when you submit to a room. Leading speeds are shared for race replays. Squad members see the progress of their locks. Each room counts one contribution per seat per station.</p>
       <p>Confusion signals are attached to a connection. If you opt in, the service stores the current error category with your round. The lecturer sees only groups of three or more reports and can assign help requests to tutors. Semester totals and schedules are saved separately on the lecturer’s device. Clear them in Tutor.</p>
       <p>The local hint classifier uses your question on this device. Handwriting is held in this tab and cleared when you leave the exercise. Only the optional self-mark is recorded. Portfolio notebooks contain private solo drafts. Review imported code before running it.</p>

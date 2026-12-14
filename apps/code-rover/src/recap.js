@@ -1,0 +1,271 @@
+import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { action, group, disclose, note, field, box, node, codeBlock, status } from './study-tools.js';
+import { diagnostic, story } from './voyage-data.js';
+import { topic } from './study-bank.js';
+
+const home = 'https://engg1001.sciget.org/';
+const lessons = story.map((_, i) => [i + 1, 'Week ' + (i + 1) + ' · ' + topic(i + 1)]);
+const sorted = (data) =>
+  Object.keys(data.records)
+    .sort()
+    .map((id) => data.records[id]);
+export function priorDecisions(data) {
+  const path = Array(14).fill(0);
+  for (const r of sorted(data))
+    r.decisions?.forEach((value, i) => {
+      if (value) path[i] = value;
+    });
+  return path;
+}
+const names = ['Initial', 'Follow-up', 'Delayed (7+ days)'];
+export function retention(data) {
+  const rows = lessons.map(([week]) => ({ week, stages: names.map(() => ({ votes: 0, correct: 0 })), early: 0 }));
+  const checks = sorted(data)
+    .flatMap((r) => r.insights || [])
+    .sort((a, b) => a.day - b.day);
+  for (const { week, level, votes, correct, day } of checks) {
+    if (votes < 3) continue;
+    const row = rows[week - 1];
+    if (level === 0) row.day ??= day;
+    if (level === 2 && (!row.day || day - row.day < 7)) {
+      row.early++;
+      continue;
+    }
+    row.stages[level].correct += correct;
+    row.stages[level].votes += votes;
+  }
+  return rows;
+}
+function response({ votes, correct }) {
+  return votes ? correct + ' / ' + votes + ' correct (' + Math.round((correct * 100) / votes) + '%)' : '—';
+}
+const line = (row) =>
+  'W' +
+  row.week +
+  ' · ' +
+  topic(row.week) +
+  ' · ' +
+  row.stages.map((q, i) => names[i] + ' ' + response(q)).join(' · ') +
+  (row.early ? ' · ' + row.early + ' delayed checks without a 7-day gap excluded' : '');
+export function recap(data, only) {
+  const sections = [
+    '# ENGG1001 · ' + (only ? 'Lecture recap' : 'Semester recap'),
+    'Practice only. These are group responses across checks of at least three students. Different people may answer each time.',
+  ];
+  const records = sorted(data);
+  const findings = retention(data);
+  if (only) records.splice(0, Math.max(0, records.length - 1));
+  const routes = priorDecisions(data);
+  for (const [week, title] of lessons) {
+    const i = week - 1,
+      votes = records.flatMap((r) => r.lessons.filter((l) => l.week === week)),
+      units = records.reduce((n, r) => n + r.units[i], 0);
+    const checks = records.flatMap((r) => r.insights?.filter((p) => p.week === week) ?? []);
+    if (
+      only &&
+      !units &&
+      !votes.length &&
+      !checks.length &&
+      !records.some((r) => r.decisions?.[i] || r.covered?.includes(week))
+    )
+      continue;
+    const concept = diagnostic(week);
+    sections.push('## ' + title, concept.idea + ' · ' + concept.why);
+    if (units) sections.push('Station contributions · ' + units);
+    if (routes[i]) sections.push('Crew decision · ' + story[i][routes[i] + 2]);
+    for (const item of votes) sections.push('Coding poll · ' + response(item));
+    if (only)
+      for (const item of checks)
+        sections.push(['Concept check', 'Follow-up', 'Later check'][item.level] + ' · ' + response(item));
+    else sections.push(line(findings[i]));
+    const last = checks.at(-1) ?? votes.at(-1);
+    sections.push(
+      last && last.correct / last.votes < 0.7
+        ? 'Try together · ' + concept.activity
+        : 'Try alone · explain the rule, then predict a fresh example.',
+    );
+    sections.push(
+      '[Catch up in 15 minutes](' +
+        home +
+        '?voyage=catchup&week=' +
+        week +
+        ') · [Paper practice](' +
+        home +
+        '?voyage=paper&week=' +
+        week +
+        ')',
+    );
+  }
+  if (sections.length === 2)
+    sections.push('No group results recorded yet. [Start a practice mission](' + home + ')');
+  return sections.join('\n\n');
+}
+function download(text, filename) {
+  downloadFile(new File([text], filename, { type: 'text/markdown' }));
+}
+export function courseReport(data) {
+  const routes = priorDecisions(data);
+  const rows = retention(data).filter((r) => r.early || r.stages.some((s) => s.votes));
+  return disclose(
+    'Recall across weeks and shareable recaps',
+    note(
+      'Compare group responses. Each check needs three answers. Delayed checks count from seven Brisbane calendar days after the first concept check. The groups can differ.',
+    ),
+    ...rows.map((row) => note(line(row))),
+    ...routes
+      .map((v, i) => (v ? note('Week ' + (i + 1) + ' crew decision · ' + story[i][v + 2]) : null))
+      .filter(Boolean),
+    group(
+      action('lastRecap', 'Download latest lecture recap', () => download(recap(data, true), 'ENGG1001-recap.md')),
+      action('fullRecap', 'Download semester recap', () => download(recap(data, false), 'ENGG1001-semester.md')),
+    ),
+  );
+}
+export function teachingLinks() {
+  const output = codeBlock(''),
+    copied = status('slideCopied');
+  let week = 1,
+    route = 'live=1';
+  function render() {
+    output.textContent = home + '?week=' + week + '&' + route;
+    copied.textContent = '';
+  }
+  render();
+  const link = node('a', 'Download 14-week PowerPoint deck');
+  link.href = home + 'ENGG1001.pptx';
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return disclose(
+    'PowerPoint launches',
+    note(
+      'Paste a launch link on a shape in PowerPoint. Open Live to create or join a room. Links never contain a lecturer key.',
+    ),
+    link,
+    field('launchWeek', 'Slide topic', lessons, week, (v) => {
+      week = +v;
+      render();
+    }),
+    field(
+      'slideActivity',
+      'Open',
+      [
+        ['live=1', 'Live room'],
+        ['voyage=story', 'Radio story'],
+        ['voyage=catchup', 'Catch-up'],
+        ['voyage=paper', 'Paper practice'],
+        ['voyage=photo', 'Paper camera'],
+        ['voyage=return', 'Earth rehearsal'],
+        ['learn=guide', 'Worked lesson'],
+        ['voyage=memory', 'Memory bench'],
+      ],
+      route,
+      (v) => {
+        route = v;
+        render();
+      },
+    ),
+    output,
+    action('copySlide', 'Copy launch link', async () => {
+      try {
+        await navigator.clipboard.writeText(output.textContent);
+        copied.textContent = 'Copied.';
+      } catch {
+        copied.textContent = 'Select the link above and copy it.';
+      }
+    }),
+    copied,
+  );
+}
+export function pilot(read) {
+  const message = status('serviceHealth'),
+    target = node('input'),
+    tasks = box(),
+    metric = node('div', '', 'rover-meta');
+  target.type = 'number';
+  target.min = '1';
+  target.max = '1200';
+  target.setAttribute('aria-label', 'Expected seats');
+  target.placeholder = 'Expected seats';
+  const conditions = [
+    'Scan the projected QR from the back row',
+    'Run a first Python cell on lecture Wi-Fi',
+    'Try touch and a pen on a tablet',
+    'Complete a poll at 400% zoom',
+    'Use a screen reader and keyboard to hear feedback',
+    'Pause, print and resume an activity',
+    'Disconnect and recover without losing a vote',
+    'Cold start an installed offline copy',
+  ];
+  const list = conditions.map((text) => {
+    const input = node('input');
+    input.type = 'checkbox';
+    const label = node('label', text);
+    label.prepend(input);
+    tasks.append(label);
+    return input;
+  });
+  async function check() {
+    message.textContent = 'Checking service…';
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(7000) });
+      const { last, ok, overdue } = await res.json();
+      message.textContent = !last
+        ? 'No scheduled sample yet.'
+        : (ok ? 'Healthy' : overdue ? 'Sample overdue' : 'Check failed') +
+          ' · ' +
+          new Date(last.at).toLocaleString() +
+          ' · ' +
+          ['page', 'python', 'rooms'].map((k) => k + ' ' + (last[k] ? 'OK' : 'failed')).join(' · ');
+    } catch {
+      message.textContent = 'No service status available. Keep the paper fallback ready.';
+    }
+  }
+  function refresh() {
+    const s = read(),
+      r = s.readiness || {};
+    const head = target.valueAsNumber;
+    metric.textContent =
+      s.online +
+      ' online' +
+      (Number.isInteger(head) && head >= 1 && head <= 1200 ? ' of ' + head : '') +
+      ' · ' +
+      (r.ready || 0) +
+      ' Python ready · ' +
+      (r.waiting || 0) +
+      ' loading · ' +
+      (r.failed || 0) +
+      ' need help · ' +
+      (r.paper || 0) +
+      ' on demand';
+  }
+  target.oninput = refresh;
+  return {
+    refresh,
+    panel: disclose(
+      'Lecture theatre pilot',
+      note(
+        'Enter the expected headcount. Tick only checks observed on the actual devices. No names or room keys are recorded.',
+      ),
+      target,
+      metric,
+      tasks,
+      group(
+        action('healthCheck', 'Check service', check),
+        action('pilotExport', 'Save pilot report', () => {
+          refresh();
+          download(
+            [
+              '# ENGG1001 pilot',
+              new Date().toISOString(),
+              metric.textContent,
+              message.textContent || 'Service sample not checked',
+              ...conditions.map((text, i) => '- [' + (list[i].checked ? 'x' : ' ') + '] ' + text),
+            ].join('\n\n'),
+            'ENGG1001-pilot.md',
+          );
+        }),
+      ),
+      message,
+    ),
+  };
+}

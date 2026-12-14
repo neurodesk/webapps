@@ -1,6 +1,8 @@
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
 import { teaching, publicLesson, privateLesson, ownLesson } from './seminar.js';
 import { pairInfo, pairAction } from './pairing.js';
+import { monitor, healthStorage } from './monitor.js';
+import { suspend, expeditionAction, voyageReport, myVoyage, termExtras, readiness } from './expedition.js';
 import { epoch, support, board, dispatch, launch, contribute, myEvent, termReport, foundation, season, closeRace } from './colony.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -30,9 +32,14 @@ export function admit(buckets, network, now) {
 }
 
 export default {
+  async scheduled(event,env,ctx) {
+    ctx.waitUntil(monitor(env));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (url.pathname === '/api/health' && request.method === 'GET' && !url.search)
+      return env.CLASSROOMS.get(env.CLASSROOMS.idFromName('service:health')).fetch('https://internal/health');
     if (request.headers.get('Origin') !== url.origin || url.search) return new Response(null, { status: 403 });
     const room = name => env.CLASSROOMS.get(env.CLASSROOMS.idFromName(name));
     if (url.pathname === '/api/class' && request.method === 'POST' && request.headers.get('X-Code-Rover') === 'create') {
@@ -103,7 +110,7 @@ export class Classroom {
 
   reclaim(now) {
     for (const [id, seat] of this.seats) {
-      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight) continue;
+      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight || seat.submission || seat.proposals) continue;
       if (this.ctx.getWebSockets('seat-' + id).some(s => s.readyState === 1)) continue;
       this.keys.delete(seat.key);
       this.seats.delete(id);
@@ -114,6 +121,7 @@ export class Classroom {
   fetch(req) {
     const now = Date.now();
     const path = new URL(req.url).pathname;
+    if (path === '/health') return healthStorage(this.sql,req);
     if (path === '/limit' || path === '/create') {
       this.sql.exec('CREATE TABLE IF NOT EXISTS rover (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
       if (path === '/limit') {
@@ -167,7 +175,7 @@ export class Classroom {
 
   queue() {
     if (this.pending || this.closed || !this.room) return;
-    this.pending = setTimeout(() => this.broadcast(), 1500);
+    this.pending = setTimeout(() => this.broadcast(), this.room.quiet ? 5000 : 1500);
   }
 
   // Send full questions on join or phase change. During play, batch only
@@ -194,18 +202,23 @@ export class Classroom {
     const lesson = publicLesson(this.room, seats);
     lesson.colony = board(this.room,seats);
     lesson.season = season(this.room);
+    const voyage = voyageReport(this.room,seats);
+    lesson.voyage = voyage.public;
+    lesson.hold = this.room.hold || null;
+    lesson.pauseId = this.room.pauseId || 0;
+    lesson.quiet = !!this.room.quiet;
     // Older classroom tabs recognise a closed slide while the separate game runs.
     if (lesson.colony) lesson.segment = { id: lesson.segment.id, part: 'off', week: lesson.segment.week };
-    const wall = JSON.stringify([lesson.wall, lesson.field, lesson.colony, lesson.season]);
+    const wall = JSON.stringify([lesson.wall, lesson.field, lesson.colony, lesson.season,lesson.voyage]);
     Object.assign(report.stage, lesson);
     Object.assign(report.host, lesson);
     const { round, phase, leaders, teams } = report.stage;
-    const turn = round + '-' + phase + '-' + (lesson.segment?.id || 0);
+    const turn = [round,phase,lesson.segment?.id||0,lesson.pauseId,lesson.quiet,!!lesson.voyage?.closed].join('-');
     const totals = JSON.stringify(report.totals);
     const scores = JSON.stringify([leaders, teams]);
     const patch = { patch: true, round, phase, now, ...report.totals };
-    if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony, season: lesson.season });
-    if (scores !== this.lastScores) Object.assign(patch, { leaders, teams });
+    if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony, season: lesson.season,voyage:lesson.voyage });
+    if (scores !== this.lastScores && !lesson.quiet) Object.assign(patch, { leaders, teams });
     for (const [ws, auth] of clients) {
       const { id, fresh } = auth;
       if (ending && id !== 0) continue;
@@ -214,9 +227,12 @@ export class Classroom {
         ws.serializeAttachment(auth);
       }
       if (id === 0) {
-        const term = termReport(this.room,report.host.history);
+        const term = {...termReport(this.room,report.host.history),...termExtras(this.room)};
         report.host.term = report.stage.term = term;
+        report.host.readiness=report.stage.readiness=readiness(clients.map(([,a])=>a));
         if (auth.dashboard) {
+          report.host.puzzles=this.room.puzzles||[];
+          report.host.insight=voyage.insight;
           report.host.support = support(this.room,seats,clients.map(([,a])=>a));
           report.host.pace = paceTotals(clients.map(([, a]) => a), round);
           Object.assign(report.host, privateLesson(this.room, seats));
@@ -229,10 +245,11 @@ export class Classroom {
         Object.assign(data, lesson);
         Object.assign(data.me, ownLesson(this.room, seat), { duo: pairInfo(this.room, seat, this.seats) });
         data.me.pace = paceOf(auth, round);
-        Object.assign(data.me,myEvent(this.room,seat,online),{confused:auth.lost===epoch(this.room)});
+        Object.assign(data.me,myEvent(this.room,seat,online),myVoyage(this.room,seat),{confused:auth.lost===epoch(this.room)});
         send(ws, data);
       } else if (totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall) {
-        send(ws, { ...patch, me: { ...report.standing(id), ...myEvent(this.room,this.seats.get(id),online) } });
+        const seat=this.seats.get(id);
+        send(ws, { ...patch, me: { ...report.standing(id), ...myEvent(this.room,seat,online), ...(lesson.voyage?myVoyage(this.room,seat):{}) } });
       }
     }
     this.lastWall = wall;
@@ -274,6 +291,20 @@ export class Classroom {
     }
     if (this.advance(now)) this.broadcast();
     if (auth.id === 0 && msg?.type === 'end') return this.end();
+    if(auth.id && msg.type==='ready' && ['ready','waiting','paper','failed'].includes(msg.value)) {
+      if(auth.ready!==msg.value) {auth.ready=msg.value;ws.serializeAttachment(auth);this.queue();}
+      return;
+    }
+    if (!auth.id && (msg.type==='hold' || msg.type==='quiet')) {
+      if(msg.round!==this.room.weeks.length || msg.phase!==this.room.phase ||
+         msg.pauseId!==(this.room.pauseId||0) || msg.step!==(this.room.segment?.id||0))return;
+      if(msg.type==='quiet' && typeof msg.value==='boolean') this.room.quiet=msg.value;
+      else if(msg.type!=='hold'||!suspend(this.room,msg.mode,now,msg.week))return;
+      this.save('room',this.room);
+      this.schedule();
+      return this.broadcast();
+    }
+    if(this.room.hold && msg.type!=='dashboard') return send(ws,{error:'Class paused. Keep your draft and retry after the lecturer resumes.'});
     if (msg?.type === 'pace') {
       if (!setPace(this.room, auth, msg)) return;
       ws.serializeAttachment(auth);
@@ -289,6 +320,19 @@ export class Classroom {
     }
     const seat = auth.id === 0 ? null : this.seats.get(auth.id);
     if (seat === undefined) return;
+    if(['expedition','dismissPuzzle','propose','solve','rate','seal'].includes(msg.type)) {
+      const result=expeditionAction(this.room,seat,msg,msg.type==='seal'?[...this.seats.values()]:[],
+        ()=>crypto.getRandomValues(new Uint32Array(1))[0]);
+      if(!result)return send(ws,{error:'Check your answer and the current activity. A contribution only counts once.'});
+      if(result!=='seat') this.save('room',this.room);
+      if(seat) {
+        this.save(seat.key,seat);
+        send(ws,{patch:true,round:msg.round,phase:msg.phase,now,me:myVoyage(this.room,seat)});
+        this.queue();
+        return;
+      }
+      return this.broadcast();
+    }
     if (['launch','flight','assist','confused','carry','closeRace'].includes(msg.type)) {
       const reject = () => send(ws,{error:'Activity changed or score already recorded. Check Live and try again.'});
       if (msg.round!==this.room.weeks.length || msg.phase!==this.room.phase) return reject();

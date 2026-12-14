@@ -7,6 +7,9 @@ import { testProgram, testCases } from '../src/study-tools.js';
 import { fieldwork, simulate } from '../src/fieldwork.js';
 import { assignment, raceProgram, evaluate as grade } from '../src/orbit-data.js';
 import { reviews, definition } from '../src/critical.js';
+import { diagnostic, component, same, showdown, evaluatePolicy } from '../src/voyage-data.js';
+import { arrangement, drill, writtenExample } from '../src/learning-data.js';
+import { simulateLab, experiment } from '../src/workshops.js';
 
 const indexURL = fileURLToPath(new URL('../public/kernel/', import.meta.url));
 const py = await loadPyodide({ indexURL, stdout() {}, stderr() {} });
@@ -22,6 +25,36 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+for (const kind of ['number','object','list','array']) for (const copy of [false,true]) for (const index of [0,1,2]) {
+  const sample=arrangement(kind,7,9,copy,index);
+  assert.equal(run(sample.code)[0],sample.values.join(' '),kind);
+}
+for (let s=0;s<3;s++) {
+  for(let i=0;i<6;i++){
+    const task=experiment(i,s);
+    for(const code of [task.starter,task.solution]){
+      const values=run(code,'list(map(float,samples))')[1];
+      const result=simulateLab(i,s,values);
+      assert.equal(result.ok,code===task.solution,task.title+' '+s+' '+result.message);
+    }
+  }
+  for(let w=1;w<=14;w++) {
+    const q=diagnostic(w,s);
+    assert.equal(Number(run(q.code)[0]), Number(q.options[q.key]), 'Concept '+w+' / '+s);
+    assert.equal(new Set(q.options).size,3,'Distractors '+w+' / '+s);
+    const ex=writtenExample(w,s+1);
+    assert.equal(run(writing(w,s+1).code,ex.check)[1],true);
+    for(let part=0;part<4;part++){
+      const task=component(w,s,part);
+      for(const code of [task.starter,task.solution]) assert.equal(same(run(code,'samples')[1],task.expected),code===task.solution);
+    }
+  }
+  for(let i=0;i<10;i++){
+    const item=drill(i,1,s);
+    assert.equal(run(item.code)[0],item.answer);
+  }
+}
+assert.ok(evaluatePolicy(run(showdown.solution,'samples')[1],101));
 for (let v = 1; v <= versions; v++) {
   quizzes.forEach((_, i) => {
     for (const q of quiz(i + 1, v)) assert.equal(run(q.code)[0], q.answer, 'Quiz ' + (i + 1) + ', version ' + v);

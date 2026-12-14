@@ -1,4 +1,5 @@
 import qrcode from 'qrcode-generator';
+import {screenEvent,pausedActivity,publicRound} from './live-voyage.js';
 import { broadcastGame, planet, seasonLabel } from './live-coach.js';
 import { missions } from './missions.js';
 import { contests, prompts } from '../live/seminar.js';
@@ -92,7 +93,9 @@ export function projection(s, room) {
   const out = { room, online: s.online, phase: s.phase, voted: s.voted, solved: s.solved, hp: s.hp,
     field: s.field?.map(({ name, score }) => ({ name, score })),
     questions: (s.wall || []).map(({ text, votes }) => ({ text, votes })) };
+  if(s.hold)return {room,online:s.online,voted:0,solved:0,questions:[],hold:{week:s.hold.week,mode:s.hold.mode}};
   if (s.season) out.season=seasonLabel(s.season);
+  if (s.voyage) return {...out,voyage:screenEvent(s.voyage)};
   if (s.colony) out.colony=broadcastGame(s.colony);
   else if (s.segment && s.segment.part !== 'off') out.segment = { id: s.segment.id, part: s.segment.part, week: s.segment.week };
   else if (s.round) {
@@ -115,8 +118,9 @@ export function projectorPage(token) {
   screen.append(root);
   document.body.replaceChildren(screen);
   document.title = 'ENGG1001 · Classroom display';
-  let expiry, previous, step, game, headerText, publicNotes;
+  let expiry, previous, step, game, headerText, publicNotes, voyage;
   function blank() {
+    voyage=null;
     previous = null;
     game = null;
     root.replaceChildren(node('strong', 'Waiting for the lecturer display…', 'rover-title'));
@@ -129,11 +133,18 @@ export function projectorPage(token) {
     const signature = JSON.stringify(s);
     if (signature === previous) return;
     previous = signature;
-    const now = s.colony?.step ?? s.segment?.id;
+    const now = s.voyage?.id ?? s.colony?.step ?? s.segment?.id;
     if (step !== now) screen.scrollTop = 0;
     step = now;
     const tally=s.online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
     const questions=s.questions.map(q=>node('div','▲ '+q.votes+' · '+q.text,'rover-choice'));
+    if(s.voyage && voyage?.id===s.voyage.id && voyage.closed===s.voyage.closed){
+      headerText.textContent=tally;
+      publicNotes.replaceChildren(...questions);
+      voyage.update(s.voyage);
+      return;
+    }
+    voyage=null;
     if(s.colony && game && game.step===s.colony.step){
       headerText.textContent=tally;
       publicNotes.replaceChildren(...questions);
@@ -156,7 +167,12 @@ export function projectorPage(token) {
     const body = node('div', '', 'rover-stack');
     const join = box(image, node('strong', location.host + ' → Live'), node('strong', s.room, 'rover-title'));
     grid.append(body, join);
-    if (s.colony) {
+    if(s.hold)body.append(pausedActivity(s.hold));
+    else if(s.voyage){
+      voyage=publicRound(s.voyage);
+      body.append(voyage.body);
+    }
+    else if (s.colony) {
       game=planet(s.colony);
       body.append(game.body);
       game.update(s.colony);

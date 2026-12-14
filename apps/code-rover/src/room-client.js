@@ -14,8 +14,23 @@ export function probe(socket, since, now) {
   return since;
 }
 
+// Only replay bounded, idempotent contributions from the same activity.
+// Never retry chat, host controls, drafts or actions from a previous room.
+export function waitingForAck(action,s) {
+  if(!s.me || action.round!==s.round || action.phase!==s.phase || s.hold)return false;
+  const p=s.me;
+  if(action.type==='vote')return !p.voted;
+  if(action.type==='run')return p.runs<action.attempt;
+  if(action.type==='answer')return !p.won&&p.tries<action.attempt;
+  if(action.type==='respond')return action.step===s.segment?.id&&!p.answered;
+  if(action.type!=='solve'||s.voyage?.id!==action.step||s.voyage.closed||!p.voyager)return false;
+  if(s.voyage.kind==='assembly')return !(p.voyager.parts&(1<<action.part));
+  if(s.voyage.kind==='return')return !(p.voyager.mask&(1<<action.part));
+  return !p.voyager.sent;
+}
 export function roomClient({ update, status, exit, pairEvent }) {
   let session, ws, retry, heartbeat, tick;
+  const pending=new Map();
   let failures = 0;
   function remember() {
     try {
@@ -32,6 +47,7 @@ export function roomClient({ update, status, exit, pairEvent }) {
     old?.close();
   }
   function leave(message) {
+    pending.clear();
     disconnect();
     session = null;
     remember();
@@ -55,6 +71,7 @@ export function roomClient({ update, status, exit, pairEvent }) {
       if (event.data === 'pong') return;
       const state = JSON.parse(event.data);
       if (state.error) {
+        pending.clear();
         status(state.error, true);
         return;
       }
@@ -63,10 +80,15 @@ export function roomClient({ update, status, exit, pairEvent }) {
         if (snapshot?.round === state.round && snapshot.phase === 'code') pairEvent?.(state.pairEvent);
         return;
       }
+      const resuming=!snapshot;
       if (state.patch) {
         if (!snapshot || state.round !== snapshot.round || state.phase !== snapshot.phase) return;
         snapshot = { ...snapshot, ...state, me: { ...snapshot.me, ...state.me } };
       } else snapshot = state;
+      for(const [key,action] of pending){
+        if(!waitingForAck(action,snapshot))pending.delete(key);
+        else if(resuming&&socket.readyState===1)socket.send(JSON.stringify(action));
+      }
       update(snapshot, session.code);
     };
     socket.onclose = event => {
@@ -84,6 +106,7 @@ export function roomClient({ update, status, exit, pairEvent }) {
     };
   }
   function join(code, key = crypto.randomUUID(), host = false) {
+    pending.clear();
     session = { code, key, host };
     failures = 0;
     remember();
@@ -121,6 +144,10 @@ export function roomClient({ update, status, exit, pairEvent }) {
     send(data) {
       if (ws?.readyState !== 1) return false;
       ws.send(JSON.stringify(data));
+      if(!session.host && ['vote','run','answer','respond','solve'].includes(data.type)){
+        const key=data.type+'-'+(data.part??data.attempt??0);
+        if(pending.size<10)pending.set(key,data);
+      }
       return true;
     },
   };

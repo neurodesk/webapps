@@ -3,6 +3,8 @@ import { chapters, modes, fields, courses } from './orbit-data.js';
 import { topics, errorKinds } from './inference.js';
 import { diorama } from './mars-art.js';
 import { semester, choices } from './semester.js';
+import { liveVoyage } from './live-voyage.js';
+import { operations } from './voyage-data.js';
 import { games, standings, squadSeed } from '../live/colony.js';
 
 const label = (value) => choices.find(([id]) => id === value)?.[1] || 'Finish';
@@ -147,7 +149,7 @@ export function planet(initial, join, finish) {
   }
   return { body, update, step: c.step };
 }
-export function classroomTools({ send, view, joinFlight, endFlight, current, startRoom, active }) {
+export function classroomTools({ send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
   let state,
     room,
     pending,
@@ -164,6 +166,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     selected = 'colony',
     discipline = 0;
   const book = semester(begin, current, active);
+  const voyage = liveVoyage({send,book,notebook});
   function begin(lesson) {
     if (active() || pending) return;
     pending = lesson;
@@ -185,6 +188,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
         teams: state.phase === 'lobby' ? Number($('teamCount').value) : state.teams?.length || 0,
       });
     }
+    if (operations.some(([kind])=>kind===mode)) return voyage.launch(mode,week);
     if (!games.includes(mode)) return send({ type: 'slide', week, step, part: mode });
     return send({
       type: 'launch',
@@ -352,6 +356,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
   function update(s, id) {
     state = s;
     room = id;
+    voyage.update(s);
     if (first) {
       first = false;
       if (s.host) {
@@ -436,6 +441,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     screen.update(event, s.me);
   }
   function clear() {
+    voyage.clear();
     clearTimeout(unlock);
     endFlight();
     screen = null;
@@ -455,7 +461,9 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     update,
     clear,
     init: book.init,
+    stop: voyage.stop,
     hideDesk: () => {
+      voyage.hideDesk();
       $('supportDesk').replaceChildren();
       helpKey = null;
     },

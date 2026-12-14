@@ -12,3 +12,5 @@ Add fourteen Code Scrambles, timed practice papers and rover equipment with achi
 Add guided practice, revision, ten quiz trainers, printable questions, Python testing exercises and a fourteen-stop engineering expedition. Support classroom projection, lectures and interventions, paired coding, moderated questions, exit tickets, tutor rehearsals, progress backups and offline practice.
 
 Add the shared Mars colony, racing, cooperative escapes, six discipline projects, simulated emergencies and scheduled lectures. Support a private tutor queue, aggregate semester reports, local hints, AI code reviews, handwritten practice, spaced recall, portfolios and certificates.
+
+Add the Homeward voyage with 14 interactive chapters, six Python engineering simulations, beginner and written practice, a cooperative finale, group recall checks, accessible teaching materials, emergency paper mode and course health monitoring.

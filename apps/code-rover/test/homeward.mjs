@@ -1,0 +1,159 @@
+// Synthetic temporary classroom. Capture every public frame, including patches.
+import assert from 'node:assert/strict';
+import { chromium, expect } from '@playwright/test';
+import { component, stationCard, showdown } from '../src/voyage-data.js';
+
+const site = process.env.COURSE_TEST_URL || 'http://127.0.0.1:49771/';
+const browser = await chromium.launch(),
+  errors = [],
+  publicFrames = [];
+async function visit(query, student = false) {
+  const p = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1350, height: 900 } });
+  p.setDefaultTimeout(23000);
+  p.on('pageerror', (e) => errors.push(e.message));
+  if (student)
+    p.on('websocket', (socket) =>
+      socket.on('framereceived', ({ payload }) => {
+        if (payload !== 'pong') publicFrames.push(JSON.parse(payload));
+      }),
+    );
+  await p.goto(site + query);
+  await p.locator('#lectureWeek').waitFor({ state: 'attached' });
+  return p;
+}
+const host = await visit('?live=1&week=1');
+const click = (p, s) => p.locator('#' + s).click();
+const see = (p, s, text) => expect(p.locator('#' + s)).toContainText(text, { timeout: 24000 });
+const launch = async (kind, title) => {
+  await host.locator('#liveActivity').selectOption(kind);
+  await click(host, 'launchVoyage');
+  await see(host, 'voyageStage', title);
+};
+const seal = async () => {
+  await see(host, 'voyageStage', '3 contributors');
+  await click(host, 'sealVoyage');
+  await see(host, 'voyageStage', 'closed');
+};
+try {
+  await click(host, 'createRoom');
+  await see(host, 'classCode', 'Room ');
+  const code = (await host.locator('#classCode').innerText()).split(' ')[1];
+  const opened = host.context().waitForEvent('page');
+  await click(host, 'openDisplay');
+  const display = await opened;
+  const people = [];
+  for (let i = 0; i < 3; i++) {
+    const p = await visit('?room=' + code, true);
+    await p.locator('#lowData').check();
+    await click(p, 'joinRoom');
+    await p.locator('#arena:visible').waitFor();
+    people.push(p);
+  }
+  const [a, b] = people;
+  await see(host, 'readySummary', '3 on demand');
+  await host.locator('#voyageControl summary').filter({ hasText: 'Voyage activities' }).click();
+  await launch('council', 'Crew decision');
+  for (const [i, p] of people.entries()) await click(p, 'cast' + (i ? 1 : 0));
+  await seal();
+  await see(a, 'voyageStage', 'Course set');
+  await expect(display.locator('body')).toContainText('Course set', { timeout: 15000 });
+  await host.locator('#liveWeek').selectOption('2');
+  await launch('assembly', 'Build a rover');
+  await see(a, 'voyageStage', 'shortcut');
+  await click(host, 'paperLive');
+  await see(a, 'voyageControl', 'Use paper');
+  await expect(display.locator('body')).toContainText('Use paper', { timeout: 15000 });
+  await click(host, 'pauseLive');
+  await expect(a.locator('#crewPart')).toBeVisible({ timeout: 15000 });
+  for (let i = 0; i < 4; i++) {
+    const p = people[i % 3];
+    await p.locator('#crewPart').selectOption(String(i));
+    await p.locator('#voyageStage textarea').fill(component(2, 2, i).solution + '\n# LOCAL_ONLY_CODE');
+    await click(p, 'runSystem');
+    await expect(p.locator('#sendSystem')).toBeEnabled({ timeout: 100000 });
+    await click(p, 'sendSystem');
+    await see(p, 'voyagerNote', 'System fitted');
+  }
+  await see(host, 'voyageStage', '1 complete rovers');
+  await host.locator('#deskLabel').click();
+  await launch('probe', 'Concept check');
+  for (const p of people) await click(p, 'cast0');
+  await see(host, 'privateVoyage', 'Possible misconception');
+  await seal();
+  await launch('again', 'Follow-up check');
+  for (const p of people) await click(p, 'cast0');
+  await seal();
+  await a.locator('#voyageControl summary').click();
+  for (const [i, text] of ['PENDING_SAMPLE 6 * 3', '9', '18', '63', 'SOLUTION_SAMPLE repeated addition'].entries())
+    await a.locator('#puzzleText' + i).fill(text);
+  await a.locator('#puzzleKey').selectOption('1');
+  await click(a, 'submitPuzzle');
+  await see(host, 'privateVoyage', 'PENDING_SAMPLE');
+  assert.ok(!JSON.stringify(publicFrames).includes('PENDING_SAMPLE'));
+  await expect(display.locator('body')).not.toContainText('PENDING_SAMPLE');
+  await click(host, 'publishPuzzle1');
+  await see(b, 'voyageStage', 'PENDING_SAMPLE');
+  assert.ok(!JSON.stringify(publicFrames).includes('SOLUTION_SAMPLE'));
+  for (const p of people) await click(p, 'cast1');
+  await seal();
+  await see(b, 'voyageStage', 'SOLUTION_SAMPLE');
+  for (const p of people) await click(p, 'ratePuzzle4');
+  await see(host, 'voyageStage', '4.0 / 5');
+  await launch('duel', 'Algorithm showdown');
+  for (const [i, p] of people.entries()) {
+    await p.locator('#voyageStage textarea').fill(i === 0 ? showdown.solution : 'samples = [' + (i + 2) + ']*4');
+    await click(p, 'runSystem');
+    await expect(p.locator('#sendSystem')).toBeEnabled({ timeout: 100000 });
+    await click(p, 'sendSystem');
+    await see(p, 'voyagerNote', 'Policy recorded');
+  }
+  assert.ok(!JSON.stringify(publicFrames).includes('"waves"'));
+  await seal();
+  await see(a, 'voyageStage', 'Your policy');
+  await expect(display.locator('body')).toContainText('Reveal the three', { timeout: 15000 });
+  await launch('return', 'Return to Earth');
+  for (let i = 0; i < 13; i++) {
+    const p = people[i % 3];
+    await p.locator('#earthStation').selectOption(String(i));
+    await p.locator('#stationValue').fill(stationCard(i + 1, i === 1 ? 2 : 0).answer);
+    await click(p, 'sendStation');
+    await see(p, 'voyagerNote', 'repair counted');
+  }
+  await see(host, 'voyageStage', 'Touchdown');
+  await click(host, 'slowLive');
+  await expect(host.locator('#slowLive')).toHaveAttribute('aria-pressed', 'true');
+  await click(host, 'pauseLive');
+  await see(a, 'voyageControl', 'paused');
+  await click(host, 'pauseLive');
+  await see(a, 'voyageStage', 'Touchdown');
+  const serialized = JSON.stringify(publicFrames);
+  for (const key of [
+    '"term":',
+    '"insight":',
+    '"readiness":',
+    '"puzzles":',
+    'LOCAL_ONLY_CODE',
+    '"policy":',
+    '"secret":',
+  ])
+    assert.ok(!serialized.includes(key), key);
+  assert.deepEqual(errors, []);
+  await click(host, 'leaveRoom');
+  await click(host, 'endClass');
+  await a.locator('#lounge:visible').waitFor();
+  const term = await host.evaluate(() => JSON.parse(localStorage.getItem('engg1001:semester:1')));
+  const [sample] = Object.values(term.records);
+  assert.deepEqual(
+    sample.insights.map((q) => q.correct),
+    [0, 3],
+  );
+  assert.equal(sample.decisions[0], 2);
+  console.log(
+    'Homeward verified · 3 students, projection, readiness, pause, crew, 2 concept checks, moderation, sealed algorithms and 13 return systems. Public frames inspected · ' +
+      publicFrames.length,
+  );
+} finally {
+  if (await host.locator('#arena').isVisible())
+    await host.evaluate(() => document.querySelector('#endClass').click()).catch(() => {});
+  await browser.close();
+}

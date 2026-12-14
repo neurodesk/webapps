@@ -1,3 +1,5 @@
+import {operations} from './voyage-data.js';
+import {priorDecisions,courseReport,teachingLinks} from './recap.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { $, node, group, note, field, action, disclose, status } from './study-tools.js';
 import { missions } from './missions.js';
@@ -14,6 +16,7 @@ export const choices = [
   ['retry', 'Second check'],
   ['vote', 'Coding rally'],
   ...modes.filter(([id]) => games.includes(id)),
+  ...operations,
   ['exit', 'Exit ticket'],
 ];
 const template = ['intro', 'example', 'check', 'explain', 'retry', 'vote', 'colony', 'exit'];
@@ -32,13 +35,22 @@ export function readTerm(text) {
   const data = empty();
   data.goal = input.goal;
   check(Object.keys(input.records).length <= 500);
-  for (const [id, { units, lessons, cups }] of Object.entries(input.records)) {
+  for (const [id, { units, lessons, cups, decisions, insights,covered }] of Object.entries(input.records)) {
     check(
       /^\d{13}$/.test(id) && Array.isArray(units) && units.length === 14 && units.every((v) => valid(v, 0, 1200)),
     );
     check(Array.isArray(lessons) && lessons.length <= 28);
     if (cups !== undefined) check(Array.isArray(cups) && cups.length === 28 && cups.every((n) => valid(n, 0, 15)));
+    if(decisions!==undefined)check(Array.isArray(decisions)&&decisions.length===14&&decisions.every(n=>valid(n,0,2)));
+    if(insights!==undefined)check(Array.isArray(insights)&&insights.length<=42);
+    if(covered!==undefined)check(Array.isArray(covered)&&covered.length<=14&&covered.every(w=>valid(w,1,14)));
     data.records[id] = {
+      ...(covered?{covered}:{}),
+      ...(decisions?{decisions}:{}),
+      ...(insights?{insights:insights.map(({week,level,votes,correct,day})=>{
+        check(valid(week,1,14)&&valid(level,0,2)&&valid(votes,3,1200)&&valid(correct,0,votes)&&valid(day,1,100000));
+        return {week,level,votes,correct,day};
+      })}:{}),
       units,
       ...(cups ? { cups } : {}),
       lessons: lessons.map(({ week, votes, correct }) => {
@@ -151,6 +163,7 @@ export function semester(start, current, active) {
     const rows = totals(data);
     const count = Object.keys(data.records).length;
     summary.replaceChildren(node('strong', count + ' sessions · aggregate class progress'));
+    summary.append(courseReport(data));
     const cups = pennants(data);
     if (cups.some(Boolean))
       summary.append(
@@ -369,6 +382,7 @@ export function semester(start, current, active) {
     if (ready) return;
     ready = true;
     $('planner').replaceChildren(
+      teachingLinks(),
       disclose('Lecture authoring · private schedule', editor),
       disclose('Semester analytics and backup', summary, group(saveFile, reset), file, confirm),
       note(
@@ -383,8 +397,13 @@ export function semester(start, current, active) {
   function receive(s) {
     if (!s.term || !s.host) return;
     const id = String(s.expires);
-    const sample = s.term;
-    if (!sample.lessons.length && !sample.units.some(Boolean)) return;
+    const covered=new Set(data.records[id]?.covered || []);
+    for(const w of [s.week,s.segment?.week,s.voyage?.week,s.hold?.week]){
+      if(valid(w,1,14))covered.add(w);
+    }
+    if(s.voyage?.kind==='return')for(let i=1;i<=13;i++)covered.add(i);
+    const sample = {...s.term,covered:[...covered]};
+    if (!covered.size && !sample.lessons.length && !sample.units.some(Boolean) && !sample.decisions && !sample.insights?.length) return;
     const signature = id + JSON.stringify(sample);
     if (signature === last) return;
     last = signature;
@@ -397,6 +416,7 @@ export function semester(start, current, active) {
     receive,
     nearest,
     plan,
+    routes: () => priorDecisions(data),
     goal: () => data.goal,
     prior: (id) => totals(data, id).map((r) => r.units),
     cups: (id) => pennants(data, id),
