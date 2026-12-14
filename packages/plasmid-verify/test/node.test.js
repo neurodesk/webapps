@@ -28,7 +28,7 @@ test("parseCliOptions validates depth, alt fraction, and linear flag strictly", 
   assert.throws(() => parseCliOptions({ unknown: true }), /Unknown option/);
 });
 
-test("runPlasmidVerify writes consensus FASTA, discrepancy VCF/CSV, and summary JSON", async () => {
+test("runPlasmidVerify writes consensus FASTA, discrepancy VCF/CSV, variants, and dropoutRegions JSON", async () => {
   const work = await mkdtemp(join(tmpdir(), "plasmid-verify-test-"));
   try {
     const syn = generateSyntheticPlasmidVerify();
@@ -37,12 +37,31 @@ test("runPlasmidVerify writes consensus FASTA, discrepancy VCF/CSV, and summary 
     await writeFile(refPath, syn.reference.text);
     await writeFile(readsPath, syn.reads.text);
 
+    // Circular run reports exact variants and zero dropouts
     const outDir = join(work, "out");
     const res = await runPlasmidVerify({ readPaths: [readsPath], referencePath: refPath, outputDir: outDir, options: { offline: true } });
     assert.equal(res.files.length, 4);
     assert.equal(res.summary.variantCount, 2);
+    assert.equal(res.summary.variants.length, 2);
+    assert.equal(res.summary.dropoutCount, 0);
+    assert.deepEqual(res.summary.dropoutRegions, []);
     const csv = await readFile(join(outDir, res.files.find((f) => f.endsWith(".csv"))), "utf8");
     assert.equal(csv.trim().split("\n").length, 3);
+
+    // Linear run exposes dropoutRegions coordinates in JSON when origin-spanning reads are absent
+    const outLin = join(work, "out-linear");
+    const resLin = await runPlasmidVerify({
+      readPaths: [readsPath],
+      referencePath: refPath,
+      outputDir: outLin,
+      options: { linear: true, "min-depth": "10", offline: true },
+    });
+    assert.ok(resLin.summary.dropoutCount >= 1);
+    assert.equal(resLin.summary.dropoutRegions.length, resLin.summary.dropoutCount);
+    const linJson = JSON.parse(await readFile(join(outLin, resLin.files.find((f) => f.endsWith(".json"))), "utf8"));
+    assert.equal(linJson.summary.dropoutCount, resLin.summary.dropoutCount);
+    assert.equal(linJson.summary.dropoutRegions.length, resLin.summary.dropoutCount);
+    assert.ok(typeof linJson.summary.dropoutRegions[0].start === "number");
   } finally {
     await rm(work, { recursive: true, force: true });
   }

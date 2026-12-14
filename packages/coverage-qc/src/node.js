@@ -2,8 +2,10 @@
 import { linkSync } from "node:fs";
 import { basename } from "node:path";
 import {
+  assertOutputDirNotInputFile,
   assertPlainOptions,
   claimOutputDirectory,
+  logWarnings,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
@@ -31,8 +33,8 @@ export function parseCliOptions(values = {}) {
   const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
   const baiPath = parseStringOption(opts, "bai", { defaultValue: "" }) || null;
   const targetsPath = parseStringOption(opts, "targets", { defaultValue: "" }) || null;
-  const minMapq = parseNumericOption(opts, "min-mapq", { defaultValue: 0, min: 0, max: 255, integer: true });
-  const targetDepth = parseNumericOption(opts, "target-depth", { defaultValue: 20, min: 1, max: 10_000, integer: true });
+  const minMapq = parseNumericOption(opts, "min-mapq", { defaultValue: 0, min: 0, max: 60, integer: true });
+  const targetDepth = parseNumericOption(opts, "target-depth", { defaultValue: 20, min: 1, max: 500, integer: true });
   const includeDuplicates = parseBooleanOption(opts, "include-duplicates", false);
   parseBooleanOption(opts, "offline", false);
   return { baiPath, targetsPath, minMapq, targetDepth, includeDuplicates };
@@ -86,6 +88,7 @@ export async function runCoverageQc({
   linkFn = linkSync,
 } = {}) {
   const params = parseCliOptions(options);
+  assertOutputDirNotInputFile(outputDir);
   const { bam, bai, targets } = classifyInputs(inputs, params);
   const bamFile = await readInputAsFile(bam, { label: "BAM input", lazy: true });
   const baiFile = bai ? await readInputAsFile(bai, { label: "BAI index", lazy: true }) : null;
@@ -95,7 +98,8 @@ export async function runCoverageQc({
   let succeeded = false;
   try {
     const started = performance.now();
-    const excludeFlags = params.includeDuplicates ? 0x304 : 0x704;
+    const excludeDups = !params.includeDuplicates;
+    const excludeFlags = excludeDups ? 0x704 : 0x304;
     const result = await analyzeBamCoverage(bamFile, {
       baiSource: baiFile,
       bedSource: targetFile,
@@ -103,13 +107,14 @@ export async function runCoverageQc({
       targetDepth: params.targetDepth,
       excludeFlags,
     });
+    logWarnings(result.warnings, onLog);
     onLog(
-      `${bamFile.name}: ${result.mappedReads.toLocaleString()} mapped reads, mean depth ${result.meanDepth.toFixed(2)}x, breadth >=20x ${result.breadth20x.toFixed(1)}%`,
+      `${bamFile.name}: ${result.mappedReads.toLocaleString()} mapped reads, mean depth ${result.meanDepth.toFixed(2)}x, breadth >=${params.targetDepth}x ${result.breadthTarget.toFixed(1)}%`,
     );
 
     const rows = result.hasTargets ? result.perTarget : result.perContig;
     const csvText = serializeDelimited(
-      ["name", "chrom", "start", "end", "length", "reads", "meanDepth", "medianDepth", "breadth1x", "breadth10x", "breadth20x", "breadth30x"],
+      ["name", "chrom", "start", "end", "length", "reads", "meanDepth", "medianDepth", "breadth1x", "breadth10x", "breadth20x", "breadth30x", `breadth${params.targetDepth}x`],
       rows.map((r) => [
         r.name,
         r.chrom,
@@ -123,6 +128,7 @@ export async function runCoverageQc({
         r.breadth10x.toFixed(2),
         r.breadth20x.toFixed(2),
         r.breadth30x.toFixed(2),
+        r.breadthTarget.toFixed(2),
       ]),
       ",",
     );
@@ -137,23 +143,24 @@ export async function runCoverageQc({
       parameters: {
         minMapq: params.minMapq,
         targetDepth: params.targetDepth,
-        excludeDuplicates: !params.includeDuplicates,
+        excludeDups,
       },
       summary: {
         totalReads: result.totalReads,
         mappedReads: result.mappedReads,
         unmappedReads: result.unmappedReads,
         duplicateReads: result.duplicateReads,
-        meanMapq: result.meanMapq,
-        meanDepth: result.meanDepth,
+        meanMapq: Number(result.meanMapq.toFixed(2)),
+        meanDepth: Number(result.meanDepth.toFixed(4)),
         medianDepth: result.medianDepth,
-        breadth1x: result.breadth1x,
-        breadth5x: result.breadth5x,
-        breadth10x: result.breadth10x,
-        breadth20x: result.breadth20x,
-        breadth30x: result.breadth30x,
-        breadth50x: result.breadth50x,
+        breadth1x: Number(result.breadth1x.toFixed(2)),
+        breadth5x: Number(result.breadth5x.toFixed(2)),
+        breadth10x: Number(result.breadth10x.toFixed(2)),
+        breadth20x: Number(result.breadth20x.toFixed(2)),
+        breadth30x: Number(result.breadth30x.toFixed(2)),
+        breadth50x: Number(result.breadth50x.toFixed(2)),
         targetDepth: result.targetDepth,
+        breadthTarget: Number(result.breadthTarget.toFixed(2)),
         hasTargets: result.hasTargets,
         hasIndex: result.hasIndex,
         usedBaiTargetedScan: result.usedBaiTargetedScan,
@@ -206,6 +213,7 @@ export async function checkInstallation({ cacheDir } = {}) {
       mappedReads: result.mappedReads,
       targetCount: result.perTarget.length,
       meanDepth: Number(result.meanDepth.toFixed(2)),
+      breadthTarget: Number(result.breadthTarget.toFixed(2)),
       usedBaiTargetedScan: result.usedBaiTargetedScan,
     },
   };

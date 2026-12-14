@@ -23,21 +23,30 @@ test("parseCliOptions validates operations and parameters strictly", () => {
   assert.throws(() => parseCliOptions({ unknown: true }), /Unknown option/);
 });
 
-test("runIntervalTools executes intersect, merge, and complement with genome bounds", async () => {
+test("runIntervalTools executes intersect, merge, empty-track subtract, and complement with genome bounds", async () => {
   const work = await mkdtemp(join(tmpdir(), "interval-tools-test-"));
   try {
     const syn = generateSyntheticIntervals();
     const pathA = join(work, "a.bed");
     const pathB = join(work, "b.bed");
+    const emptyB = join(work, "empty.bed");
     const genomePath = join(work, "hg.genome");
     await writeFile(pathA, syn.trackA.text);
     await writeFile(pathB, syn.trackB.text);
+    await writeFile(emptyB, "");
     await writeFile(genomePath, "chr1\t2000\nchr2\t2000\n");
 
     const outInt = join(work, "out-int");
     const resInt = await runIntervalTools({ trackA: pathA, trackB: pathB, outputDir: outInt, options: { op: "intersect", offline: true } });
     assert.deepEqual(resInt.files, ["a_intersect.bed", "a_intersect_by_chrom.csv", "a_summary.json"]);
-    assert.equal(resInt.summary.jaccard.intersectionBp, syn.truth.intersectionBp);
+    assert.equal(resInt.summary.intersectionBp, syn.truth.intersectionBp);
+    assert.equal(typeof resInt.summary.jaccard, "number");
+
+    // Subtracting an empty Track B preserves Track A and emits a warning
+    const outEmptySub = join(work, "out-empty-sub");
+    const resEmptySub = await runIntervalTools({ trackA: pathA, trackB: emptyB, outputDir: outEmptySub, options: { op: "subtract" } });
+    assert.equal(resEmptySub.summary.resultCount, resEmptySub.summary.trackACount);
+    assert.ok(resEmptySub.summary.warnings.some((w) => /0 valid intervals/.test(w)));
 
     const outMerge = join(work, "out-merge");
     const resMerge = await runIntervalTools({ trackA: pathA, outputDir: outMerge, options: { op: "merge" } });
@@ -58,6 +67,7 @@ test("CLI bin handles --help, self-check, and rejects invalid arguments", () => 
   const help = spawnSync(process.execPath, [BIN, "--help"], { encoding: "utf8" });
   assert.equal(help.status, 0);
   assert.match(help.stdout, /Usage: interval-tools/);
+  assert.match(help.stdout, /\.genome/);
   const self = spawnSync(process.execPath, [BIN, "self-check"], { encoding: "utf8" });
   assert.equal(self.status, 0);
   assert.equal(JSON.parse(self.stdout).ok, true);

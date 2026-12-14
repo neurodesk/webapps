@@ -8,17 +8,19 @@ const HELP = `Usage: variant-effects ANNOTATED_VCF OUTPUT_DIR [options]
 
 Parse Ensembl VEP (CSQ) and SnpEff (ANN) INFO annotations from a .vcf or
 .vcf.gz file and summarize Sequence Ontology consequences, impact tiers, and
-affected genes, matching the Variant Effects web app (research use only).
+affected genes (CSV and JSON outputs; research use only).
 
 Options:
-  --impact ALL|HIGH|MODERATE|LOW|MODIFIER
+  --impact ALL|HIGH_MODERATE|HIGH|MODERATE|LOW|MODIFIER
       Impact filter tier. Default ALL.
   --gene QUERY
       Case-insensitive gene symbol substring filter.
   --all-transcripts
-      Emit all transcript annotations instead of picking the worst consequence per allele.
+      Emit all matching transcript annotations instead of picking the single
+      worst matching consequence per VCF record.
   --pass-only
-      Restrict to FILTER=PASS records.
+      Keep only FILTER=PASS and unfiltered (FILTER='.') records, matching the
+      Variant Effects web app.
   --offline
       Run strictly offline (variant-effects uses no network resources).
   -h, --help

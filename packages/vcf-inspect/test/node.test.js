@@ -14,30 +14,59 @@ test("checkInstallation verifies synthetic BGZF VCF phantom offline", async () =
   const info = await checkInstallation();
   assert.equal(info.ok, true);
   assert.equal(info.phantom.totalRecords, 12);
+  assert.equal(info.phantom.matchedRecords, 11);
 });
 
-test("parseCliOptions validates flags strictly", () => {
+test("parseCliOptions matches browser PASS-only default and zero-threshold semantics", () => {
   const def = parseCliOptions({});
-  assert.equal(def.passOnly, false);
+  assert.equal(def.passOnly, true);
   assert.equal(def.minQual, null);
-  assert.equal(parseCliOptions({ "pass-only": true, "min-qual": "30", "min-depth": "10", chrom: "chr20" }).chrom, "chr20");
+  assert.equal(def.minDepth, null);
+  assert.equal(parseCliOptions({ all: true }).passOnly, false);
+  assert.throws(() => parseCliOptions({ "pass-only": true, all: true }), /cannot be used together/);
+  assert.equal(parseCliOptions({ "min-qual": "0", "min-depth": "0" }).minQual, null);
+  assert.equal(parseCliOptions({ "min-qual": "0", "min-depth": "0" }).minDepth, null);
+  assert.equal(parseCliOptions({ "min-qual": "30", "min-depth": "10", chrom: "chr20" }).chrom, "chr20");
   assert.throws(() => parseCliOptions({ "min-qual": "-1" }), />= 0/);
   assert.throws(() => parseCliOptions({ unknown: true }), /Unknown option/);
 });
 
-test("runVcfInspect filters BGZF VCF and exports VCF, TSV, and summary JSON", async () => {
+test("runVcfInspect defaults to PASS-only, supports --all, and keeps missing QUAL/DP at 0 thresholds", async () => {
   const work = await mkdtemp(join(tmpdir(), "vcf-inspect-test-"));
   try {
     const { bgzf } = generateSyntheticVcf();
     const vcfPath = join(work, "cohort.vcf.gz");
     await writeFile(vcfPath, bgzf);
-    const outDir = join(work, "out");
-    const res = await runVcfInspect({ input: vcfPath, outputDir: outDir, options: { "pass-only": true, offline: true } });
-    assert.deepEqual(res.files, ["cohort_filtered.vcf", "cohort_variants.tsv", "cohort_summary.json"]);
-    assert.equal(res.summary.totalRecords, 12);
-    assert.ok(res.summary.matchedRecords < 12 && res.summary.matchedRecords > 0);
-    const tsv = await readFile(join(outDir, "cohort_variants.tsv"), "utf8");
-    assert.equal(tsv.trim().split("\n").length, res.summary.matchedRecords + 1);
+
+    // Default PASS-only matches browser (11/12, Ts/Tv 2.0)
+    const outPass = join(work, "out-pass");
+    const resPass = await runVcfInspect({ input: vcfPath, outputDir: outPass, options: { offline: true } });
+    assert.deepEqual(resPass.files, ["cohort_filtered.vcf", "cohort_variants.tsv", "cohort_summary.json"]);
+    assert.equal(resPass.summary.totalRecords, 12);
+    assert.equal(resPass.summary.matchedRecords, 11);
+    assert.equal(resPass.summary.sampleCount, 2);
+    assert.ok(Math.abs(resPass.summary.tsTvRatio - 2.0) < 1e-6);
+    const tsv = await readFile(join(outPass, "cohort_variants.tsv"), "utf8");
+    assert.equal(tsv.trim().split("\n").length, 12);
+
+    // --all includes LowQual records (12/12)
+    const outAll = join(work, "out-all");
+    const resAll = await runVcfInspect({ input: vcfPath, outputDir: outAll, options: { all: true } });
+    assert.equal(resAll.summary.matchedRecords, 12);
+
+    // --min-qual 0 --min-depth 0 does not drop records with missing QUAL/DP
+    const missingVcf = join(work, "missing.vcf");
+    await writeFile(
+      missingVcf,
+      "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t100\t.\tA\tG\t.\tPASS\t.\n",
+    );
+    const outZero = join(work, "out-zero");
+    const resZero = await runVcfInspect({
+      input: missingVcf,
+      outputDir: outZero,
+      options: { "min-qual": "0", "min-depth": "0" },
+    });
+    assert.equal(resZero.summary.matchedRecords, 1);
   } finally {
     await rm(work, { recursive: true, force: true });
   }

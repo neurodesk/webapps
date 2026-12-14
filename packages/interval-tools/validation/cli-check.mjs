@@ -61,7 +61,7 @@ try {
   const runSyn = runCli([synA, synB, outSyn, "--op", "intersect", "--offline"]);
   check(runSyn.status === 0, `synthetic-bed-pair intersect exits 0${runSyn.status ? ` (${runSyn.stderr.trim()})` : ""}`);
   const synSum = JSON.parse(await readFile(join(outSyn, "synthetic-track-a_summary.json"), "utf8")).summary;
-  check(synSum.resultCount > 0 && synSum.jaccard.intersectionBp > 0, `synthetic intersect count=${synSum.resultCount}, jaccard=${synSum.jaccard.jaccard.toFixed(4)}`);
+  check(synSum.resultCount > 0 && synSum.intersectionBp > 0 && typeof synSum.jaccard === "number", `synthetic intersect count=${synSum.resultCount}, jaccard=${synSum.jaccard.toFixed(4)}`);
 
   const outReal = join(work, "out-real");
   const runReal = runCli([exonsPath, cdsPath, outReal, "--op", "intersect", "--offline"]);

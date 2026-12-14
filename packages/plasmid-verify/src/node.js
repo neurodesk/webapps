@@ -1,8 +1,13 @@
 // Node command-line interface for @neurodesk/plasmid-verify.
 import { linkSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import {
+  assertDistinctPaths,
+  assertOutputDirNotInputFile,
   assertPlainOptions,
   claimOutputDirectory,
+  csvTextCell,
+  logWarnings,
   parseBooleanOption,
   parseNumericOption,
   readInputAsFile,
@@ -13,10 +18,10 @@ import {
 import { generateSyntheticPlasmidVerify } from "@neurodesk/genomics-core/fixtures-wave4";
 import { verifyPlasmidReads } from "@neurodesk/genomics-core/mapper";
 import { buildProvenanceReport } from "@neurodesk/genomics-core/report";
-import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import packageJson from "../package.json" with { type: "json" };
 
 const ALLOWED_OPTION_KEYS = new Set(["min-depth", "min-alt-fraction", "linear", "offline"]);
+const READ_ONLY_EXT_RE = /\.(?:fastq|fq|ab1)(?:\.gz)?$/i;
 
 export function parseCliOptions(values = {}) {
   const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
@@ -25,6 +30,22 @@ export function parseCliOptions(values = {}) {
   const circular = !parseBooleanOption(opts, "linear", false);
   parseBooleanOption(opts, "offline", false);
   return { minDepth, minAltFraction, circular };
+}
+
+function buildVariantsCsv(result) {
+  const header = "plasmid,pos_1based,type,ref,alt,depth,alt_count,alt_fraction,features";
+  const rows = result.variants.map((v) => [
+    csvTextCell(result.plasmidName),
+    String(v.pos),
+    csvTextCell(v.type),
+    csvTextCell(v.ref),
+    csvTextCell(v.alt),
+    String(v.depth),
+    String(v.altCount),
+    v.altFraction.toFixed(4),
+    csvTextCell(v.features.join(";")),
+  ].join(","));
+  return `${[header, ...rows].join("\n")}\n`;
 }
 
 export async function runPlasmidVerify({
@@ -36,13 +57,25 @@ export async function runPlasmidVerify({
   linkFn = linkSync,
 } = {}) {
   const params = parseCliOptions(options);
+  assertOutputDirNotInputFile(outputDir);
   if (!Array.isArray(readPaths) || readPaths.length === 0) {
     throw new Error("Provide at least one FASTQ, FASTA, or AB1 read file.");
   }
+  assertDistinctPaths(readPaths, "Read file");
+  if (typeof referencePath === "string" && READ_ONLY_EXT_RE.test(basename(referencePath))) {
+    throw new Error(
+      `Plasmid reference '${referencePath}' looks like a FASTQ/AB1 read file. Pass READS... REFERENCE OUTPUT_DIR in order.`,
+    );
+  }
+  const resolvedRef = resolve(String(referencePath || ""));
+  if (readPaths.some((p) => resolve(String(p)) === resolvedRef)) {
+    throw new Error(`Plasmid reference '${referencePath}' cannot also be passed as a read file.`);
+  }
+
   const refFile = await readInputAsFile(referencePath, { label: "Plasmid reference", lazy: false });
   const readFiles = [];
   for (const path of readPaths) {
-    readFiles.push(await readInputAsFile(path, { label: "Read file", lazy: false }));
+    readFiles.push(await readInputAsFile(path, { label: "Read file", lazy: true }));
   }
 
   const claim = await claimOutputDirectory(outputDir);
@@ -55,8 +88,9 @@ export async function runPlasmidVerify({
         if (message) onLog(message);
       },
     });
+    logWarnings(result.warnings, onLog);
     onLog(
-      `${result.plasmidName} (${result.length} bp): ${result.verdict} (${result.variants.length} discrepancies, covered >=${params.minDepth}x ${result.coveredMinDepthPct.toFixed(1)}%)`,
+      `${result.plasmidName} (${result.length} bp): ${result.verdict} (${result.variants.length} discrepancies, ${result.dropoutRegions.length} low-depth gap(s), covered >=${params.minDepth}x ${result.coveredMinDepthPct.toFixed(1)}%)`,
     );
 
     const stem = safeOutputStem(
@@ -64,21 +98,7 @@ export async function runPlasmidVerify({
       /\.(?:gb|gbk|gbff|fasta|fa|fna)(?:\.gz)?$/i,
       "plasmid",
     );
-    const csvText = serializeDelimited(
-      ["plasmid", "pos_1based", "type", "ref", "alt", "depth", "alt_count", "alt_fraction", "features"],
-      result.variants.map((v) => [
-        result.plasmidName,
-        v.pos,
-        v.type,
-        v.ref,
-        v.alt,
-        v.depth,
-        v.altCount,
-        v.altFraction.toFixed(4),
-        v.features.join(";"),
-      ]),
-      ",",
-    );
+    const csvText = buildVariantsCsv(result);
 
     const seconds = Number(((performance.now() - started) / 1000).toFixed(3));
     const provenance = buildProvenanceReport({
@@ -94,14 +114,16 @@ export async function runPlasmidVerify({
         totalReads: result.totalReads,
         mappedReads: result.mappedReads,
         originSpanningReads: result.originSpanningReads,
-        breadth1x: result.breadth1x,
-        coveredMinDepthPct: result.coveredMinDepthPct,
-        meanDepth: result.meanDepth,
+        breadth1x: Number(result.breadth1x.toFixed(2)),
+        coveredMinDepthPct: Number(result.coveredMinDepthPct.toFixed(2)),
+        meanDepth: Number(result.meanDepth.toFixed(2)),
         maxDepth: result.maxDepth,
         consensusLength: result.consensusLength,
         consensusMatchesRef: result.consensusMatchesRef,
         variantCount: result.variants.length,
-        lowCoverageRegions: result.lowCoverageRegions,
+        dropoutCount: result.dropoutRegions.length,
+        variants: result.variants,
+        dropoutRegions: result.dropoutRegions,
         warnings: result.warnings,
         seconds,
       },
@@ -130,8 +152,8 @@ export async function checkInstallation({ cacheDir } = {}) {
   const resolvedCache = validateCacheDir(cacheDir);
   const syn = generateSyntheticPlasmidVerify();
   const result = await verifyPlasmidReads(
-    new File([syn.reference.text], syn.reference.name),
-    [new File([syn.reads.text], syn.reads.name)],
+    new File([syn.reference.text], syn.reference.filename),
+    [new File([syn.reads.text], syn.reads.filename)],
     { minDepth: 3, minAltFraction: 0.25, circular: true },
   );
   if (result.variants.length < 2 || result.originSpanningReads < 1) {

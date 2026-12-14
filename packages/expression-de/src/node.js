@@ -1,8 +1,11 @@
 // Node command-line interface for @neurodesk/expression-de.
 import { linkSync } from "node:fs";
 import {
+  assertOutputDirNotInputFile,
   assertPlainOptions,
   claimOutputDirectory,
+  csvTextCell,
+  logWarnings,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
@@ -14,7 +17,6 @@ import {
 import { analyzeDifferentialExpression } from "@neurodesk/genomics-core/de";
 import { generateSyntheticExpressionDe } from "@neurodesk/genomics-core/fixtures-wave4";
 import { buildProvenanceReport } from "@neurodesk/genomics-core/report";
-import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import packageJson from "../package.json" with { type: "json" };
 
 const ALLOWED_OPTION_KEYS = new Set([
@@ -45,6 +47,21 @@ export function parseCliOptions(values = {}) {
   return { normalization, fdrThreshold, lfcThreshold, minTotalCount, groupColumn, controlGroup, treatedGroup };
 }
 
+function buildDeCsv(result) {
+  const header = "gene,baseMean,log2FoldChange,lfcSE,stat,pvalue,padj,direction";
+  const rows = result.genes.map((g) => [
+    csvTextCell(g.gene),
+    g.baseMean.toFixed(4),
+    g.log2FoldChange.toFixed(6),
+    g.lfcSE.toFixed(6),
+    g.stat.toFixed(6),
+    g.pvalue.toExponential(6),
+    g.padj.toExponential(6),
+    csvTextCell(g.direction),
+  ].join(","));
+  return `${[header, ...rows].join("\n")}\n`;
+}
+
 export async function runExpressionDe({
   countsPath,
   designPath,
@@ -54,6 +71,7 @@ export async function runExpressionDe({
   linkFn = linkSync,
 } = {}) {
   const params = parseCliOptions(options);
+  assertOutputDirNotInputFile(outputDir);
   const countsFile = await readInputAsFile(countsPath, { label: "Counts matrix", lazy: false });
   const designFile = await readInputAsFile(designPath, { label: "Design table", lazy: false });
 
@@ -62,25 +80,13 @@ export async function runExpressionDe({
   try {
     const started = performance.now();
     const result = await analyzeDifferentialExpression(countsFile, designFile, params);
+    logWarnings(result.warnings, onLog);
     onLog(
       `${result.contrastLabel}: ${result.testedGeneCount} tested genes (${result.upRegulated} up, ${result.downRegulated} down at FDR<=${params.fdrThreshold}, |LFC|>=${params.lfcThreshold})`,
     );
 
     const stem = safeOutputStem(countsFile.name, /\.(?:tsv|csv|txt)(?:\.gz)?$/i, "expression_de");
-    const csvText = serializeDelimited(
-      ["gene", "baseMean", "log2FoldChange", "lfcSE", "stat", "pvalue", "padj", "direction"],
-      result.genes.map((g) => [
-        g.gene,
-        g.baseMean.toFixed(4),
-        g.log2FoldChange.toFixed(6),
-        g.lfcSE.toFixed(6),
-        g.stat.toFixed(6),
-        g.pvalue.toExponential(6),
-        g.padj.toExponential(6),
-        g.direction,
-      ]),
-      ",",
-    );
+    const csvText = buildDeCsv(result);
 
     const seconds = Number(((performance.now() - started) / 1000).toFixed(3));
     const provenance = buildProvenanceReport({
@@ -94,16 +100,16 @@ export async function runExpressionDe({
         groupColumn: result.groupColumn,
         controlGroup: result.controlGroup,
         treatedGroup: result.treatedGroup,
-        nControl: result.nControl,
-        nTreated: result.nTreated,
         totalInputGenes: result.totalInputGenes,
         testedGeneCount: result.testedGeneCount,
         filteredLowCount: result.filteredLowCount,
         upRegulated: result.upRegulated,
         downRegulated: result.downRegulated,
-        priorDf: Number.isFinite(result.priorDf) ? result.priorDf : null,
-        priorVar: result.priorVar,
+        priorDf: Number.isFinite(result.priorDf) ? Number(result.priorDf.toFixed(4)) : null,
+        priorVar: Number(result.priorVar.toFixed(6)),
         dfTotal: result.dfTotal,
+        samples: result.samples,
+        topGenes: result.genes.slice(0, 20),
         warnings: result.warnings,
         seconds,
       },

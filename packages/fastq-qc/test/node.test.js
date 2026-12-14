@@ -36,6 +36,11 @@ test("runFastqQc processes .fastq.gz and writes JSON + per-base TSV atomically",
     assert.deepEqual(res.files, ["sample_fastq_qc.json", "sample_per_base_qc.tsv"]);
     assert.equal(res.summary.totalReads, 40);
     assert.equal(res.summary.totalBases, 2400);
+    assert.equal(typeof res.summary.phredAmbiguous, "boolean");
+    assert.equal(res.summary.maxReadsLimit, 250_000);
+    assert.ok(Array.isArray(res.summary.warnings));
+    assert.ok(Array.isArray(res.summary.modules) && res.summary.modules.length > 0);
+    assert.ok(Array.isArray(res.summary.adapters));
     const tsv = await readFile(join(outDir, "sample_per_base_qc.tsv"), "utf8");
     assert.equal(tsv.trim().split("\n").length, 61);
     await assert.rejects(() => runFastqQc({ input: fqPath, outputDir: outDir }), /not empty/);

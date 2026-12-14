@@ -16,9 +16,9 @@ Options:
   --targets PATH
       BED/GFF3/GTF target intervals file (alternatively pass as a positional input).
   --min-mapq N
-      Minimum mapping quality filter (integer 0..255). Default 0.
+      Minimum mapping quality filter (integer 0..60). Default 0.
   --target-depth N
-      Reference depth threshold for breadth reporting (integer 1..10000). Default 20.
+      Reference depth threshold for breadthTarget reporting (integer 1..500). Default 20.
   --include-duplicates
       Include PCR/optical duplicate reads (0x400 flag). Excluded by default.
   --offline

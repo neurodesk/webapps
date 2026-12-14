@@ -15,16 +15,18 @@ test("checkInstallation verifies synthetic BAM+BAI+BED phantom offline", async (
   assert.equal(info.ok, true);
   assert.equal(info.phantom.targetCount, 3);
   assert.equal(info.phantom.usedBaiTargetedScan, true);
+  assert.ok(Math.abs(info.phantom.breadthTarget - 63.64) < 0.1);
 });
 
 test("parseCliOptions validates flags strictly", () => {
   assert.equal(parseCliOptions({ "min-mapq": "20", "target-depth": "30", "include-duplicates": true }).minMapq, 20);
-  assert.throws(() => parseCliOptions({ "min-mapq": "300" }), /<= 255/);
+  assert.throws(() => parseCliOptions({ "min-mapq": "61" }), /<= 60/);
   assert.throws(() => parseCliOptions({ "target-depth": "0" }), />= 1/);
+  assert.throws(() => parseCliOptions({ "target-depth": "501" }), /<= 500/);
   assert.throws(() => parseCliOptions({ unknown: true }), /Unknown option/);
 });
 
-test("runCoverageQc computes indexed target coverage and rejects mismatched BAI", async () => {
+test("runCoverageQc reports breadthTarget dynamically and rejects mismatched BAI or missing output dir", async () => {
   const work = await mkdtemp(join(tmpdir(), "coverage-qc-test-"));
   try {
     const syn = generateSyntheticBamCoverage();
@@ -41,14 +43,25 @@ test("runCoverageQc computes indexed target coverage and rejects mismatched BAI"
       () => runCoverageQc({ inputs: [bamPath, badBaiPath], outputDir: join(work, "bad") }),
       /does not match BAM file/,
     );
+    await assert.rejects(
+      () => runCoverageQc({ inputs: [bamPath, baiPath], outputDir: join(work, "targets.bed") }),
+      /looks like an input file/,
+    );
 
-    const outDir = join(work, "out");
-    const res = await runCoverageQc({ inputs: [bamPath, baiPath, bedPath], outputDir: outDir, options: { offline: true } });
-    assert.deepEqual(res.files, ["panel_coverage.csv", "panel_coverage_summary.json"]);
-    assert.equal(res.summary.usedBaiTargetedScan, true);
-    assert.equal(res.summary.targetCount, 3);
-    const csv = await readFile(join(outDir, "panel_coverage.csv"), "utf8");
-    assert.equal(csv.trim().split("\n").length, 4);
+    const out10 = join(work, "out-10");
+    const res10 = await runCoverageQc({ inputs: [bamPath, baiPath, bedPath], outputDir: out10, options: { "target-depth": "10", offline: true } });
+    assert.deepEqual(res10.files, ["panel_coverage.csv", "panel_coverage_summary.json"]);
+    assert.equal(res10.summary.usedBaiTargetedScan, true);
+    assert.equal(res10.summary.breadthTarget, 100);
+    const csv10 = await readFile(join(out10, "panel_coverage.csv"), "utf8");
+    assert.match(csv10.split("\n")[0], /breadth10x$/);
+
+    const out25 = join(work, "out-25");
+    const res25 = await runCoverageQc({ inputs: [bamPath, baiPath, bedPath], outputDir: out25, options: { "target-depth": "25", offline: true } });
+    assert.ok(res25.summary.breadthTarget < res10.summary.breadthTarget);
+    const csv25 = await readFile(join(out25, "panel_coverage.csv"), "utf8");
+    assert.match(csv25.split("\n")[0], /breadth25x$/);
+    assert.notEqual(csv10, csv25);
   } finally {
     await rm(work, { recursive: true, force: true });
   }

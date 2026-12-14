@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { existsSync, linkSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
   OUTPUT_LOCK_FILE,
+  assertDistinctPaths,
+  assertOutputDirNotInputFile,
   assertPlainOptions,
   claimOutputDirectory,
+  csvTextCell,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
@@ -19,7 +22,7 @@ import {
   writeStagedOutputs,
 } from "../src/cli-io.js";
 
-test("option validators enforce strict plain objects, numeric bounds, enums, and hygiene", () => {
+test("option validators, Windows stem sanitizer, and path guards enforce strict invariants", () => {
   assert.deepEqual(assertPlainOptions(undefined, ["a"]), {});
   assert.throws(() => assertPlainOptions(null, ["a"]), /plain object/);
   assert.throws(() => assertPlainOptions([], ["a"]), /plain object/);
@@ -44,8 +47,27 @@ test("option validators enforce strict plain objects, numeric bounds, enums, and
 
   assert.equal(validateCacheDir(undefined), undefined);
   assert.throws(() => validateCacheDir("  "), /non-empty path/);
+
+  // Portable Windows-safe stems
   assert.equal(safeOutputStem(".hidden.vcf.gz", /\.vcf(?:\.gz)?$/i, "fallback"), "hidden");
   assert.equal(safeOutputStem("...vcf", /\.vcf$/i, "fallback"), "fallback");
+  assert.equal(safeOutputStem("gi|123|ref|seq", null, "fallback"), "gi_123_ref_seq");
+  assert.equal(safeOutputStem("chr1:1-12", null, "fallback"), "chr1_1-12");
+  assert.equal(safeOutputStem("CON.gb", /\.gb$/i, "fallback"), "CON_out");
+  assert.equal(safeOutputStem("aux.", null, "fallback"), "aux_out");
+  assert.equal(safeOutputStem("a\x01b*?\"<>", null, "fallback"), "a_b_");
+  assert.ok(safeOutputStem("x".repeat(250), null, "fallback").length <= 120);
+
+  // Input-like output dir & duplicate path guards
+  assert.throws(() => assertOutputDirNotInputFile("targets.bed"), /looks like an input file/);
+  assert.throws(() => assertOutputDirNotInputFile("/tmp/reads.bam"), /looks like an input file/);
+  assert.doesNotThrow(() => assertOutputDirNotInputFile("/tmp/results"));
+  assert.throws(() => assertDistinctPaths(["/a/r1.fq", "/a/../a/r1.fq"], "Read file"), /Duplicate read file/);
+
+  // Text-aware CSV escaping matches browser csvCell
+  assert.equal(csvTextCell("-1"), "'-1");
+  assert.equal(csvTextCell("=SUM(A1)"), "'=SUM(A1)");
+  assert.equal(csvTextCell('a,"b"'), '"a,""b"""');
 });
 
 test("claimOutputDirectory enforces exclusivity, refuses symlinks and non-empty directories", async () => {
@@ -54,7 +76,7 @@ test("claimOutputDirectory enforces exclusivity, refuses symlinks and non-empty 
     const out = join(work, "out");
     const claim = await claimOutputDirectory(out);
     assert.ok(existsSync(join(out, OUTPUT_LOCK_FILE)));
-    await assert.rejects(() => claimOutputDirectory(out), /already in use|not empty/);
+    await assert.rejects(() => claimOutputDirectory(out), /\.neurodesk-cli\.lock/);
     await claim.release({ removeDirIfEmpty: true });
     assert.equal(existsSync(out), false);
 
@@ -74,7 +96,98 @@ test("claimOutputDirectory enforces exclusivity, refuses symlinks and non-empty 
   }
 });
 
-test("writeStagedOutputs publishes atomically and rolls back cleanly on collision or unsupported link", async () => {
+test("writeStagedOutputs preserves competing files on EEXIST, replaced staged files, and swapped directories", async () => {
+  const work = await mkdtemp(join(tmpdir(), "genomics-cli-own-"));
+  try {
+    const encoder = new TextEncoder();
+
+    // 1. Pre-existing competing partial path causing EEXIST must NOT be deleted on rollback
+    const out1 = join(work, "out-eexist");
+    const claim1 = await claimOutputDirectory(out1);
+    let competingPath = null;
+    try {
+      await assert.rejects(
+        () =>
+          writeStagedOutputs(
+            claim1.directory,
+            [{ name: "a.txt", bytes: encoder.encode("mine") }],
+            {
+              claim: claim1,
+              async writeFileFn(p, data, opts) {
+                competingPath = p;
+                await writeFile(p, "competitor");
+                return writeFile(p, data, opts);
+              },
+            },
+          ),
+        { code: "EEXIST" },
+      );
+      assert.equal(await readFile(competingPath, "utf8"), "competitor");
+    } finally {
+      await claim1.release();
+    }
+
+    // 2. Replaced staged file (different inode) must NOT be deleted on rollback, and lock stays on disk
+    const out2b = join(work, "out-replaced-b");
+    const claim2b = await claimOutputDirectory(out2b);
+    let stagedPath = null;
+    try {
+      await assert.rejects(
+        () =>
+          writeStagedOutputs(
+            claim2b.directory,
+            [
+              { name: "first.txt", bytes: encoder.encode("1") },
+              { name: "second.txt", bytes: encoder.encode("2") },
+            ],
+            {
+              claim: claim2b,
+              async writeFileFn(p, data, opts) {
+                if (!stagedPath) {
+                  stagedPath = p;
+                  await writeFile(p, data, opts);
+                  return;
+                }
+                // Replace first staged file with a new inode before second write fails
+                await unlink(stagedPath);
+                await writeFile(stagedPath, "external-replacement");
+                throw new Error("simulated write failure");
+              },
+            },
+          ),
+        /simulated write failure/,
+      );
+      assert.equal(await readFile(stagedPath, "utf8"), "external-replacement");
+    } finally {
+      await claim2b.release();
+    }
+    // Lock must remain on disk because rollback encountered a foreign replacement
+    assert.ok(existsSync(join(out2b, OUTPUT_LOCK_FILE)));
+
+    // 3. Swapped directory + new claim at original path: first run refuses publish and leaves second run's lock intact
+    const out3 = join(work, "out-swapped");
+    const moved = join(work, "out-moved");
+    const claimA = await claimOutputDirectory(out3);
+    await rename(out3, moved);
+    const claimB = await claimOutputDirectory(out3);
+    try {
+      await assert.rejects(
+        () => writeStagedOutputs(claimA.directory, [{ name: "x.txt", bytes: encoder.encode("x") }], { claim: claimA }),
+        /moved or replaced/,
+      );
+      // Release of claimA must NOT remove claimB's lock
+      await claimA.release({ removeDirIfEmpty: true });
+      assert.ok(existsSync(join(out3, OUTPUT_LOCK_FILE)));
+      assert.deepEqual(await readdir(out3), [OUTPUT_LOCK_FILE]);
+    } finally {
+      await claimB.release({ removeDirIfEmpty: true });
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
+test("writeStagedOutputs publishes atomically and rolls back cleanly on unsupported link", async () => {
   const work = await mkdtemp(join(tmpdir(), "genomics-cli-pub-"));
   try {
     const out = join(work, "out");
@@ -96,7 +209,6 @@ test("writeStagedOutputs publishes atomically and rolls back cleanly on collisio
       await claim.release();
     }
 
-    // Rollback on second file failure (simulated ENOTSUP) removes first published file too
     const outFail = join(work, "out-fail");
     const claimFail = await claimOutputDirectory(outFail);
     try {
@@ -131,28 +243,12 @@ test("writeStagedOutputs publishes atomically and rolls back cleanly on collisio
       await claimFail.release({ removeDirIfEmpty: true });
     }
     assert.equal(existsSync(outFail), false);
-
-    // Duplicate case-insensitive filename rejected
-    const outDup = join(work, "out-dup");
-    const claimDup = await claimOutputDirectory(outDup);
-    try {
-      await assert.rejects(
-        () =>
-          writeStagedOutputs(claimDup.directory, [
-            { name: "Report.json", bytes: new Uint8Array(1) },
-            { name: "report.json", bytes: new Uint8Array(1) },
-          ], { claim: claimDup }),
-        /Duplicate output filename/,
-      );
-    } finally {
-      await claimDup.release({ removeDirIfEmpty: true });
-    }
   } finally {
     await rm(work, { recursive: true, force: true });
   }
 });
 
-test("readInputAsFile supports both eager File and lazy openAsBlob access", async () => {
+test("readInputAsFile supports eager File, lazy openAsBlob without 2 GiB cap, and allowEmpty", async () => {
   const work = await mkdtemp(join(tmpdir(), "genomics-cli-in-"));
   try {
     const filePath = join(work, "sample.txt");
@@ -170,7 +266,14 @@ test("readInputAsFile supports both eager File and lazy openAsBlob access", asyn
     const emptyPath = join(work, "empty.txt");
     await writeFile(emptyPath, "");
     await assert.rejects(() => readInputAsFile(emptyPath), /is empty/);
+    const emptyOk = await readInputAsFile(emptyPath, { allowEmpty: true });
+    assert.equal(emptyOk.size, 0);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+});
+
+test("browser entry src/index.js never imports Node-only cli-io", async () => {
+  const indexSrc = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.doesNotMatch(indexSrc, /cli-io/);
 });

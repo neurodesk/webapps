@@ -1,8 +1,10 @@
 // Node command-line interface for @neurodesk/vcf-inspect.
 import { linkSync } from "node:fs";
 import {
+  assertOutputDirNotInputFile,
   assertPlainOptions,
   claimOutputDirectory,
+  logWarnings,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
@@ -19,6 +21,7 @@ import packageJson from "../package.json" with { type: "json" };
 
 const ALLOWED_OPTION_KEYS = new Set([
   "pass-only",
+  "all",
   "include-unfiltered",
   "min-qual",
   "min-depth",
@@ -29,10 +32,18 @@ const ALLOWED_OPTION_KEYS = new Set([
 
 export function parseCliOptions(values = {}) {
   const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
-  const passOnly = parseBooleanOption(opts, "pass-only", false);
+  const explicitPassOnly = parseBooleanOption(opts, "pass-only", false);
+  const all = parseBooleanOption(opts, "all", false);
+  if (explicitPassOnly && all) {
+    throw new Error("Options --pass-only and --all cannot be used together.");
+  }
+  const passOnly = !all;
   const includeUnfiltered = parseBooleanOption(opts, "include-unfiltered", false);
-  const minQual = parseNumericOption(opts, "min-qual", { defaultValue: null, min: 0, max: 1e9 });
-  const minDepth = parseNumericOption(opts, "min-depth", { defaultValue: null, min: 0, max: 1e9 });
+  const rawMinQual = parseNumericOption(opts, "min-qual", { defaultValue: null, min: 0, max: 1e9 });
+  const rawMinDepth = parseNumericOption(opts, "min-depth", { defaultValue: null, min: 0, max: 1e9 });
+  // Match browser semantics (apps/vcf-inspect/src/main.js): 0 disables the threshold so missing QUAL/DP records stay included.
+  const minQual = rawMinQual !== null && rawMinQual > 0 ? rawMinQual : null;
+  const minDepth = rawMinDepth !== null && rawMinDepth > 0 ? rawMinDepth : null;
   const chrom = parseStringOption(opts, "chrom", { defaultValue: "" });
   const maxRecords = parseNumericOption(opts, "max-records", { defaultValue: 500_000, min: 1, max: 5_000_000, integer: true });
   parseBooleanOption(opts, "offline", false);
@@ -72,6 +83,7 @@ export async function runVcfInspect({
   linkFn = linkSync,
 } = {}) {
   const params = parseCliOptions(options);
+  assertOutputDirNotInputFile(outputDir);
   const inputFile = await readInputAsFile(input, { label: "VCF input", lazy: true });
 
   const claim = await claimOutputDirectory(outputDir);
@@ -79,6 +91,7 @@ export async function runVcfInspect({
   try {
     const started = performance.now();
     const result = await analyzeVcf(inputFile, params);
+    logWarnings(result.warnings, onLog);
     const tstv = result.tsTvRatio === null ? "n/a" : result.tsTvRatio.toFixed(2);
     onLog(`${inputFile.name}: ${result.matchedRecords.toLocaleString()} / ${result.totalRecords.toLocaleString()} variants matched, Ts/Tv ${tstv}`);
 
@@ -93,6 +106,8 @@ export async function runVcfInspect({
         totalRecords: result.totalRecords,
         matchedRecords: result.matchedRecords,
         exportedRecords: result.exportedRecords,
+        truncatedByLimit: result.truncatedByLimit,
+        exportTruncated: result.exportTruncated,
         passRecords: result.passRecords,
         unfilteredRecords: result.unfilteredRecords,
         multiallelicRecords: result.multiallelicRecords,
@@ -100,11 +115,8 @@ export async function runVcfInspect({
         transversions: result.transversions,
         tsTvRatio: result.tsTvRatio,
         typeCounts: result.typeCounts,
+        sampleCount: result.sampleCount,
         samples: result.samples,
-        sampleStats: result.sampleStats,
-        chromCounts: result.chromCounts,
-        truncatedByLimit: result.truncatedByLimit,
-        exportTruncated: result.exportTruncated,
         warnings: result.warnings,
         seconds,
       },
@@ -132,7 +144,7 @@ export async function checkInstallation({ cacheDir } = {}) {
   const resolvedCache = validateCacheDir(cacheDir);
   const { bgzf } = generateSyntheticVcf();
   const result = await analyzeVcf(bgzf, { passOnly: true });
-  if (result.totalRecords !== 12 || result.matchedRecords < 1 || result.tsTvRatio === null) {
+  if (result.totalRecords !== 12 || result.matchedRecords !== 11 || result.tsTvRatio === null) {
     throw new Error("VCF Inspector self-check failed: synthetic VCF metrics mismatch.");
   }
   return {

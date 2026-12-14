@@ -60,15 +60,15 @@ try {
   const outSyn = join(work, "out-syn");
   const runSyn = runCli([synReads, synRef, outSyn, "--offline"]);
   check(runSyn.status === 0, `synthetic-amplicon-reads exits 0${runSyn.status ? ` (${runSyn.stderr.trim()})` : ""}`);
-  const synSum = JSON.parse(await readFile(join(outSyn, "synthetic-amplicon_mapping_summary.json"), "utf8")).summary;
+  const synSum = JSON.parse(await readFile(join(outSyn, "synthetic-reads_mapping_summary.json"), "utf8")).summary;
   check(synSum.totalReads === 120 && synSum.mappingRatePct >= 90, `synthetic mapped ${synSum.mappedReads}/${synSum.totalReads} (${synSum.mappingRatePct.toFixed(1)}%)`);
-  const baiBytes = await readFile(join(outSyn, "synthetic-amplicon.bam.bai"));
+  const baiBytes = await readFile(join(outSyn, "synthetic-reads.bam.bai"));
   check(baiBytes.subarray(0, 4).toString("ascii") === "BAI\x01", "exported BAI has valid BAI\\x01 magic");
 
   const outReal = join(work, "out-real");
   const runReal = runCli([sarsReads, sarsRef, outReal, "--offline"]);
   check(runReal.status === 0, `real-sars2-srr11140744-mapping exits 0${runReal.status ? ` (${runReal.stderr.trim()})` : ""}`);
-  const realSum = JSON.parse(await readFile(join(outReal, "sars2-NC_045512.2_mapping_summary.json"), "utf8")).summary;
+  const realSum = JSON.parse(await readFile(join(outReal, "srr11140744-sars2-400reads_mapping_summary.json"), "utf8")).summary;
   check(realSum.totalReads === 400 && realSum.mappingRatePct >= 80, `SARS-CoV-2 mapped ${realSum.mappedReads}/${realSum.totalReads} (${realSum.mappingRatePct.toFixed(1)}%)`);
 } finally {
   await rm(work, { recursive: true, force: true });

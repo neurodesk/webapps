@@ -36,6 +36,8 @@ test("runExpressionDe writes DE results CSV and provenance JSON atomically", asy
     const res = await runExpressionDe({ countsPath, designPath, outputDir: outDir, options: { offline: true } });
     assert.deepEqual(res.files, ["counts_de_results.csv", "counts_de_summary.json"]);
     assert.equal(res.summary.testedGeneCount, 120);
+    assert.ok(Array.isArray(res.summary.samples) && res.summary.samples.length === 6);
+    assert.ok(Array.isArray(res.summary.topGenes) && res.summary.topGenes.length === 20);
     const csv = await readFile(join(outDir, "counts_de_results.csv"), "utf8");
     assert.equal(csv.trim().split("\n").length, 121);
   } finally {

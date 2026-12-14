@@ -5,24 +5,25 @@
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
+  fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
   openAsBlob,
   openSync,
   readdirSync,
-  renameSync,
   rmdirSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { lstat, readFile, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, readFile, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 
 export const OUTPUT_LOCK_FILE = ".neurodesk-cli.lock";
 const LINK_FALLBACK_CODES = new Set(["ENOTSUP", "EOPNOTSUPP", "EPERM", "ENOSYS", "EXDEV"]);
-const DEFAULT_MAX_INPUT_BYTES = 2 * 1024 * 1024 * 1024; // 2 GiB for streaming/indexed inputs
-const DEFAULT_MAX_EAGER_BYTES = 128 * 1024 * 1024; // 128 MiB for in-memory inputs
+const DEFAULT_MAX_EAGER_BYTES = 128 * 1024 * 1024; // 128 MiB for eager in-memory inputs
+const WINDOWS_RESERVED_NAME = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+const LIKELY_INPUT_FILE_RE = /\.(?:bam|bai|bed|gff3?|gtf|vcf|fastq|fq|fasta|fa|fna|gb|gbk|gbff|ab1|tsv|csv|fai|genome|sizes)(?:\.gz)?$/i;
 
 /** Validates that `values` is a plain object containing only keys in `allowedKeys`. */
 export function assertPlainOptions(values, allowedKeys) {
@@ -135,21 +136,68 @@ export function validateCacheDir(cacheDir) {
   return resolve(cacheDir);
 }
 
-/** Sanitizes an input filename into a single-segment safe output stem. */
-export function safeOutputStem(fileName, stripRegex, fallback = "output") {
+/** Guards against accidentally omitting OUTPUT_DIR so the last input file is not created as a directory. */
+export function assertOutputDirNotInputFile(outputDir) {
+  if (typeof outputDir !== "string" || !outputDir.trim()) return;
+  const base = basename(outputDir.trim());
+  if (LIKELY_INPUT_FILE_RE.test(base)) {
+    throw new Error(
+      `Output directory '${outputDir}' looks like an input file name. Provide a new or empty output directory as the final argument.`,
+    );
+  }
+}
+
+/** Rejects duplicate input file paths (after resolving) to prevent double-counting reads. */
+export function assertDistinctPaths(paths, label = "Input") {
+  const seen = new Set();
+  for (const p of paths) {
+    const resolved = resolve(String(p));
+    if (seen.has(resolved)) {
+      throw new Error(`Duplicate ${label.toLowerCase()} path '${p}'. Pass each input file once.`);
+    }
+    seen.add(resolved);
+  }
+}
+
+/** Emits each warning string to `onLog` prefixed with `Warning: `. */
+export function logWarnings(warnings, onLog) {
+  if (!Array.isArray(warnings) || typeof onLog !== "function") return;
+  for (const warning of warnings) {
+    if (warning) onLog(`Warning: ${warning}`);
+  }
+}
+
+/**
+ * Sanitizes an input filename or sequence identifier into a portable single-segment
+ * output filename stem safe across Linux, macOS, and Windows filesystems.
+ */
+export function safeOutputStem(fileName, stripRegex, fallback = "output", maxLength = 120) {
   const base = basename(String(fileName || ""));
   const stripped = stripRegex ? base.replace(stripRegex, "") : base;
-  const cleaned = stripped
-    .replace(/[\0/\\]+/g, "_")
-    .replace(/^\.+/, "")
-    .trim();
-  return cleaned || fallback;
+  let asciiSafe = "";
+  for (let i = 0; i < stripped.length; i += 1) {
+    const code = stripped.charCodeAt(i);
+    asciiSafe += code < 0x20 || code === 0x7f ? "_" : stripped[i];
+  }
+  let cleaned = asciiSafe
+    .replace(/[<>:"/\\|?*]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^[.\s_]+|[.\s]+$/g, "");
+  if (cleaned.length > maxLength) {
+    cleaned = cleaned.slice(0, maxLength).replace(/[.\s]+$/g, "");
+  }
+  if (!cleaned) return fallback;
+  if (WINDOWS_RESERVED_NAME.test(cleaned)) {
+    cleaned = `${cleaned}_out`;
+  }
+  return cleaned;
 }
 
 /**
  * Validates and opens a regular input file on disk as a Web File/Blob-compatible object.
- * When `lazy` is true, uses `fs.openAsBlob` so large streaming/indexed files (FASTQ.gz, VCF.gz,
- * BAM+BAI) are sliced/streamed without buffering the entire file in memory.
+ * When `lazy` is true, uses `fs.openAsBlob` with no artificial file-size cap (unless `maxBytes`
+ * is explicitly provided) so large streaming/indexed files (BAM+BAI, FASTQ.gz, VCF.gz) are
+ * read via slices/streams without buffering the whole file into RAM.
  */
 export async function readInputAsFile(
   filePath,
@@ -166,7 +214,7 @@ export async function readInputAsFile(
   if (!allowEmpty && info.size === 0) {
     throw new Error(`${label} '${filePath}' is empty.`);
   }
-  const limit = maxBytes ?? (lazy ? DEFAULT_MAX_INPUT_BYTES : DEFAULT_MAX_EAGER_BYTES);
+  const limit = maxBytes ?? (lazy ? Infinity : DEFAULT_MAX_EAGER_BYTES);
   if (info.size > limit) {
     throw new Error(`${label} '${filePath}' (${info.size.toLocaleString()} bytes) exceeds the ${limit.toLocaleString()}-byte limit.`);
   }
@@ -186,45 +234,47 @@ export async function readInputAsFile(
   return new File([bytes], name);
 }
 
+/** Strict browser-compatible CSV text cell escaping (matches apps/expression-de and apps/plasmid-verify). */
+export function csvTextCell(value) {
+  const s = value === null || value === undefined ? "" : String(value);
+  const trimmed = s.trimStart();
+  const safe = /^[=+\-@\t\r]/.test(trimmed) ? `'${s}` : s;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+}
+
+function sameFileIdentity(info, dev, ino) {
+  return info.isFile() && !info.isSymbolicLink() && info.dev === dev && info.ino === ino;
+}
+
+function sameDirIdentity(info, dev, ino) {
+  return info.isDirectory() && !info.isSymbolicLink() && info.dev === dev && info.ino === ino;
+}
+
+function unlinkOwnedFileSync(targetPath, dev, ino) {
+  try {
+    const info = lstatSync(targetPath);
+    if (sameFileIdentity(info, dev, ino)) {
+      unlinkSync(targetPath);
+      return true;
+    }
+    return false;
+  } catch (error) {
+    return error.code === "ENOENT";
+  }
+}
+
 function rollbackPublishSync(pub) {
   let clean = true;
-  if (pub.pendingRename) {
-    const { finalPath, dev, ino } = pub.pendingRename;
-    try {
-      const info = lstatSync(finalPath);
-      if (info.isFile() && !info.isSymbolicLink() && info.dev === dev && info.ino === ino) {
-        unlinkSync(finalPath);
-      }
-    } catch (error) {
-      if (error.code !== "ENOENT") clean = false;
-    }
+  if (pub.pendingLink) {
+    const { finalPath, dev, ino } = pub.pendingLink;
+    if (!unlinkOwnedFileSync(finalPath, dev, ino)) clean = false;
   }
   for (const item of [...pub.published].reverse()) {
-    try {
-      const info = lstatSync(item.finalPath);
-      if (info.isFile() && !info.isSymbolicLink() && info.dev === item.dev && info.ino === item.ino) {
-        unlinkSync(item.finalPath);
-      }
-    } catch (error) {
-      if (error.code !== "ENOENT") clean = false;
-    }
+    if (!unlinkOwnedFileSync(item.finalPath, item.dev, item.ino)) clean = false;
   }
-  for (const backup of [...pub.backups].reverse()) {
-    try {
-      renameSync(backup.backupPath, backup.targetPath);
-    } catch (error) {
-      if (error.code !== "ENOENT") clean = false;
-    }
-  }
-  for (const item of pub.staged) {
-    try {
-      const info = lstatSync(item.partialPath);
-      if (info.isFile() && !info.isSymbolicLink()) {
-        unlinkSync(item.partialPath);
-      }
-    } catch (error) {
-      if (error.code !== "ENOENT") clean = false;
-    }
+  for (const item of [...pub.staged].reverse()) {
+    if (!item.owned) continue;
+    if (!unlinkOwnedFileSync(item.partialPath, item.dev, item.ino)) clean = false;
   }
   return clean;
 }
@@ -232,8 +282,8 @@ function rollbackPublishSync(pub) {
 /**
  * Exclusively claims `outputDir` with `.neurodesk-cli.lock` (`O_EXCL`), registering
  * SIGINT/SIGTERM handlers BEFORE creating the directory/lock, refusing symlinks and non-empty
- * directories, rolling back mid-publication on signal, and keeping `.neurodesk-cli.lock` on disk
- * if rollback fails.
+ * directories, pinning `(dev, ino)` ownership of both the directory and the lock file across
+ * publication/rollback/release, and keeping `.neurodesk-cli.lock` on disk if rollback fails.
  */
 export async function claimOutputDirectory(outputDir) {
   if (typeof outputDir !== "string" || !outputDir.trim()) {
@@ -242,10 +292,48 @@ export async function claimOutputDirectory(outputDir) {
   const directory = resolve(outputDir);
   const lockPath = join(directory, OUTPUT_LOCK_FILE);
   let createdDir = false;
+  let dirDev = null;
+  let dirIno = null;
   let lockOwned = false;
+  let lockDev = null;
+  let lockIno = null;
   let signalsRegistered = false;
   let activePublish = null;
   let rollbackFailed = false;
+
+  const isClaimStillOwnedSync = () => {
+    if (dirDev === null || dirIno === null || lockDev === null || lockIno === null) return false;
+    try {
+      const currentDir = lstatSync(directory);
+      if (!sameDirIdentity(currentDir, dirDev, dirIno)) return false;
+      const currentLock = lstatSync(lockPath);
+      return sameFileIdentity(currentLock, lockDev, lockIno);
+    } catch {
+      return false;
+    }
+  };
+
+  const releaseLockOwnedSync = (removeDir) => {
+    if (!lockOwned) return;
+    lockOwned = false;
+    if (lockDev !== null && lockIno !== null && isClaimStillOwnedSync()) {
+      try {
+        unlinkSync(lockPath);
+      } catch {
+        // ignore
+      }
+      if (removeDir && createdDir && dirDev !== null && dirIno !== null) {
+        try {
+          const info = lstatSync(directory);
+          if (sameDirIdentity(info, dirDev, dirIno)) {
+            rmdirSync(directory);
+          }
+        } catch {
+          // leave non-empty or replaced directory intact
+        }
+      }
+    }
+  };
 
   const unregisterSignals = () => {
     if (!signalsRegistered) return;
@@ -257,33 +345,11 @@ export async function claimOutputDirectory(outputDir) {
   const handleSignal = (signal) => {
     unregisterSignals();
     let canReleaseLock = !rollbackFailed;
-    if (activePublish) {
-      if (!activePublish.committed) {
-        canReleaseLock = rollbackPublishSync(activePublish) && canReleaseLock;
-      } else {
-        for (const backup of activePublish.backups) {
-          try {
-            unlinkSync(backup.backupPath);
-          } catch {
-            // ignore
-          }
-        }
-      }
+    if (activePublish && !activePublish.committed) {
+      canReleaseLock = rollbackPublishSync(activePublish) && canReleaseLock;
     }
-    if (canReleaseLock && lockOwned) {
-      lockOwned = false;
-      try {
-        unlinkSync(lockPath);
-      } catch {
-        // ignore
-      }
-      if (createdDir && (!activePublish || !activePublish.committed)) {
-        try {
-          rmdirSync(directory);
-        } catch {
-          // leave non-empty directory intact
-        }
-      }
+    if (canReleaseLock) {
+      releaseLockOwnedSync(!activePublish || !activePublish.committed);
     }
     if (process.platform === "win32") {
       process.exit(signal === "SIGINT" ? 130 : 143);
@@ -299,25 +365,31 @@ export async function claimOutputDirectory(outputDir) {
 
   let fd = null;
   try {
+    let dirInfo;
     try {
-      const info = lstatSync(directory);
-      if (info.isSymbolicLink()) {
+      dirInfo = lstatSync(directory);
+      if (dirInfo.isSymbolicLink()) {
         throw new Error(`Output path '${directory}' must not be a symbolic link.`);
       }
-      if (!info.isDirectory()) {
+      if (!dirInfo.isDirectory()) {
         throw new Error(`Output path '${directory}' exists and is not a directory.`);
       }
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
       mkdirSync(directory, { recursive: true });
       createdDir = true;
-      const createdInfo = lstatSync(directory);
-      if (createdInfo.isSymbolicLink() || !createdInfo.isDirectory()) {
+      dirInfo = lstatSync(directory);
+      if (dirInfo.isSymbolicLink() || !dirInfo.isDirectory()) {
         throw new Error(`Output path '${directory}' is not a regular directory.`);
       }
     }
+    dirDev = dirInfo.dev;
+    dirIno = dirInfo.ino;
 
     fd = openSync(lockPath, "wx");
+    const lockStat = fstatSync(fd);
+    lockDev = lockStat.dev;
+    lockIno = lockStat.ino;
     lockOwned = true;
     writeFileSync(fd, `${process.pid}\n${new Date().toISOString()}\n`);
     closeSync(fd);
@@ -336,23 +408,11 @@ export async function claimOutputDirectory(outputDir) {
       }
     }
     unregisterSignals();
-    if (lockOwned) {
-      lockOwned = false;
-      try {
-        unlinkSync(lockPath);
-      } catch {
-        // ignore
-      }
-    }
-    if (createdDir) {
-      try {
-        rmdirSync(directory);
-      } catch {
-        // ignore
-      }
-    }
+    releaseLockOwnedSync(true);
     if (error.code === "EEXIST") {
-      throw new Error(`Output directory ${directory} is already in use by another run or not empty. Choose a new or empty directory.`);
+      throw new Error(
+        `Output directory ${directory} already holds ${OUTPUT_LOCK_FILE} (in use by another run or left by an interrupted run). Choose a new or empty directory.`,
+      );
     }
     throw error;
   }
@@ -360,6 +420,11 @@ export async function claimOutputDirectory(outputDir) {
   return {
     directory,
     createdDir,
+    verifyOwnership() {
+      if (!isClaimStillOwnedSync()) {
+        throw new Error(`Output directory '${directory}' or its lock file '${OUTPUT_LOCK_FILE}' was moved or replaced during execution.`);
+      }
+    },
     attachPublish(state) {
       activePublish = state;
     },
@@ -374,20 +439,31 @@ export async function claimOutputDirectory(outputDir) {
       if (rollbackFailed) return;
       if (lockOwned) {
         lockOwned = false;
-        await rm(lockPath, { force: true }).catch(() => {});
-      }
-      if (removeDirIfEmpty && createdDir) {
-        await rmdir(directory).catch(() => {});
+        if (isClaimStillOwnedSync()) {
+          await unlink(lockPath).catch(() => {});
+          if (removeDirIfEmpty && createdDir) {
+            try {
+              const info = await lstat(directory);
+              if (sameDirIdentity(info, dirDev, dirIno)) {
+                await rmdir(directory);
+              }
+            } catch {
+              // ignore non-empty or replaced directory
+            }
+          }
+        }
       }
     },
   };
 }
 
 /**
- * Stages every output file to a `.partial` path first (registering BEFORE `writeFile`),
- * then atomically publishes via hard link (`linkSync` + `unlinkSync`, failing with `EEXIST`
- * without overwriting and refusing non-atomic fallback). Rolls back ONLY files created by this
- * run (verified by `lstat` `dev`/`ino`), keeping `.neurodesk-cli.lock` on incomplete rollback.
+ * Stages every output file to a `.partial` path first (`O_EXCL`), records `(dev, ino)`
+ * ownership only after exclusive creation succeeds, verifies directory & lock ownership
+ * before publication, then atomically publishes via hard link (`linkSync` + `unlinkSync`,
+ * failing with `EEXIST` without overwriting and refusing non-atomic fallback).
+ * Rolls back ONLY files created by this run (verified by `lstat` `dev`/`ino`), keeping
+ * `.neurodesk-cli.lock` on incomplete rollback.
  */
 export async function writeStagedOutputs(
   directory,
@@ -398,13 +474,13 @@ export async function writeStagedOutputs(
   const pub = {
     staged: [],
     published: [],
-    backups: [],
-    pendingRename: null,
+    pendingLink: null,
     committed: false,
   };
   const seenNames = new Set();
   claim?.attachPublish?.(pub);
   try {
+    claim?.verifyOwnership?.();
     for (const { name, bytes } of files) {
       if (
         typeof name !== "string" ||
@@ -425,30 +501,41 @@ export async function writeStagedOutputs(
 
       const partialPath = join(directory, `.${name}.${runId}.partial`);
       const finalPath = join(directory, name);
-      const item = { name, partialPath, finalPath, dev: null, ino: null };
+      const item = { name, partialPath, finalPath, dev: null, ino: null, owned: false };
       pub.staged.push(item);
       await writeFileFn(partialPath, bytes, { flag: "wx" });
       const stagedInfo = await lstat(partialPath);
+      if (!stagedInfo.isFile() || stagedInfo.isSymbolicLink()) {
+        throw new Error(`Staged output '${name}' is not a regular file.`);
+      }
       item.dev = stagedInfo.dev;
       item.ino = stagedInfo.ino;
+      item.owned = true;
     }
+
+    claim?.verifyOwnership?.();
     const useSyncLink = linkFn === linkSync;
     for (const item of pub.staged) {
-      pub.pendingRename = { finalPath: item.finalPath, dev: item.dev, ino: item.ino };
+      claim?.verifyOwnership?.();
+      const currentStaged = lstatSync(item.partialPath);
+      if (!sameFileIdentity(currentStaged, item.dev, item.ino)) {
+        throw new Error(`Staged output '${item.name}' was modified or replaced before publication.`);
+      }
+      pub.pendingLink = { finalPath: item.finalPath, dev: item.dev, ino: item.ino };
       try {
         if (useSyncLink) {
           linkSync(item.partialPath, item.finalPath);
           pub.published.push({ finalPath: item.finalPath, dev: item.dev, ino: item.ino });
-          pub.pendingRename = null;
-          unlinkSync(item.partialPath);
+          pub.pendingLink = null;
+          unlinkOwnedFileSync(item.partialPath, item.dev, item.ino);
         } else {
           await linkFn(item.partialPath, item.finalPath);
           pub.published.push({ finalPath: item.finalPath, dev: item.dev, ino: item.ino });
-          pub.pendingRename = null;
-          await unlink(item.partialPath);
+          pub.pendingLink = null;
+          unlinkOwnedFileSync(item.partialPath, item.dev, item.ino);
         }
       } catch (error) {
-        pub.pendingRename = null;
+        pub.pendingLink = null;
         if (error.code === "EEXIST") {
           throw new Error(`Refusing to overwrite existing output '${item.name}'.`, { cause: error });
         }
@@ -462,9 +549,6 @@ export async function writeStagedOutputs(
       }
     }
     pub.committed = true;
-    for (const backup of pub.backups) {
-      await unlink(backup.backupPath).catch(() => {});
-    }
     return pub.staged.map((item) => item.name);
   } catch (error) {
     const rollbackClean = rollbackPublishSync(pub);

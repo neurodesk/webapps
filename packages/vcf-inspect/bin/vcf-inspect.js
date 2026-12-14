@@ -7,17 +7,20 @@ const HELP = `Usage: vcf-inspect VARIANTS OUTPUT_DIR [options]
        vcf-inspect self-check [--cache-dir DIR]
 
 Stream a VCF (.vcf, .vcf.gz) file, filter variants, and compute Ts/Tv ratio,
-allele type counts, and per-sample genotype summaries, matching VCF Inspector.
+allele type counts, and sample summaries (JSON, filtered VCF, and TSV outputs).
+Defaults match the VCF Inspector web app (PASS-only filtering enabled by default).
 
 Options:
   --pass-only
-      Keep only records with FILTER=PASS (or '.' with --include-unfiltered).
+      Keep only FILTER=PASS records (default behavior; cannot combine with --all).
+  --all
+      Include all FILTER statuses (disables default PASS-only filtering).
   --include-unfiltered
-      With --pass-only, also keep records with FILTER='.'.
+      With PASS-only filtering, also keep records with FILTER='.'.
   --min-qual N
-      Minimum QUAL score (>= 0).
+      Minimum QUAL score (>= 0; 0 disables the filter, matching the web app).
   --min-depth N
-      Minimum INFO/DP or FORMAT/DP depth (>= 0).
+      Minimum INFO/DP or FORMAT/DP depth (>= 0; 0 disables the filter).
   --chrom CHROM
       Restrict to a single chromosome/contig name.
   --max-records N
@@ -34,6 +37,7 @@ try {
       help: { type: "boolean", short: "h" },
       "cache-dir": { type: "string" },
       "pass-only": { type: "boolean" },
+      all: { type: "boolean" },
       "include-unfiltered": { type: "boolean" },
       "min-qual": { type: "string" },
       "min-depth": { type: "string" },

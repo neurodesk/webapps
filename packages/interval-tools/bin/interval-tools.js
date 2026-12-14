@@ -3,11 +3,16 @@ import { parseArgs } from "node:util";
 import { rejectDisallowedOptions, rejectEmptyStringOptions } from "@neurodesk/genomics-core/cli-io";
 import { checkInstallation, runIntervalTools } from "../src/node.js";
 
-const HELP = `Usage: interval-tools TRACK_A [TRACK_B] OUTPUT_DIR [options]
+const HELP = `Usage: interval-tools TRACK_A [TRACK_B | GENOME_SIZES] OUTPUT_DIR [options]
        interval-tools self-check [--cache-dir DIR]
 
 Perform bedtools-compatible genomic interval algebra (intersect, merge,
-subtract, complement, jaccard) on BED/GFF3/GTF files, matching Interval Tools.
+subtract, complement, jaccard) on BED/GFF3/GTF files (BED, per-chromosome CSV,
+and JSON summary outputs).
+
+For --op complement, an optional second positional .genome, .sizes, or .fai
+file supplies full chromosome lengths; without it, complement uses observed
+feature spans (0 to max end per contig).
 
 Options:
   --op intersect|merge|subtract|complement|jaccard
@@ -51,7 +56,7 @@ try {
         throw new Error("Option --cache-dir is only valid for self-check.");
       }
       if (positionals.length < 2 || positionals.length > 3) {
-        throw new Error("Provide Track A (and optional Track B / genome file) plus a new output directory. Use --help for options.");
+        throw new Error("Provide Track A (and optional Track B / genome sizes file) plus a new output directory. Use --help for options.");
       }
       const outputDir = positionals.at(-1);
       const trackA = positionals[0];

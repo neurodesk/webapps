@@ -1,8 +1,10 @@
 // Node command-line interface for @neurodesk/interval-tools.
 import { linkSync } from "node:fs";
 import {
+  assertOutputDirNotInputFile,
   assertPlainOptions,
   claimOutputDirectory,
+  logWarnings,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
@@ -64,6 +66,7 @@ export async function runIntervalTools({
   linkFn = linkSync,
 } = {}) {
   const params = parseCliOptions(options);
+  assertOutputDirNotInputFile(outputDir);
   const needsB = params.operation === "intersect" || params.operation === "subtract" || params.operation === "jaccard";
   if (needsB && !trackB) {
     throw new Error(`Operation "${params.operation}" requires Track B. Provide a second BED/GFF3 file or choose --op merge/complement.`);
@@ -72,8 +75,11 @@ export async function runIntervalTools({
     throw new Error('Operation "merge" accepts only Track A and an output directory.');
   }
 
-  const fileA = await readInputAsFile(trackA, { label: "Track A", lazy: false });
-  const fileB = trackB ? await readInputAsFile(trackB, { label: "Track B / genome file", lazy: false }) : null;
+  // Empty BED/GFF3 tracks are valid interval sets (e.g., subtracting an empty Track B returns Track A).
+  const fileA = await readInputAsFile(trackA, { label: "Track A", allowEmpty: true, lazy: false });
+  const fileB = trackB
+    ? await readInputAsFile(trackB, { label: "Track B / genome file", allowEmpty: needsB, lazy: false })
+    : null;
 
   const claim = await claimOutputDirectory(outputDir);
   let succeeded = false;
@@ -139,6 +145,7 @@ export async function runIntervalTools({
       jaccard = computeJaccard(parsedA.intervals, parsedB.intervals, { strandSpecific: params.strandSpecific, maxOutput: 0 });
     }
 
+    logWarnings(warnings, onLog);
     const byChrom = summarizeIntervalsByChrom(
       parsedA.intervals,
       parsedB ? parsedB.intervals : [],
@@ -166,15 +173,6 @@ export async function runIntervalTools({
     );
 
     const seconds = Number(((performance.now() - started) / 1000).toFixed(3));
-    const jaccardSummary = jaccard
-      ? {
-          intersectionBp: jaccard.intersectionBp,
-          unionBp: jaccard.unionBp,
-          jaccard: jaccard.jaccard,
-          nIntersections: jaccard.nIntersections,
-        }
-      : null;
-
     const provenance = buildProvenanceReport({
       app: "interval-tools",
       version: packageJson.version,
@@ -186,7 +184,10 @@ export async function runIntervalTools({
         trackBCount: parsedB ? parsedB.intervals.length : 0,
         resultCount: intervals.length,
         totalResultBp,
-        jaccard: jaccardSummary,
+        intersectionBp: jaccard?.intersectionBp ?? null,
+        unionBp: jaccard?.unionBp ?? null,
+        jaccard: jaccard ? Number(jaccard.jaccard.toFixed(6)) : null,
+        nIntersections: jaccard?.nIntersections ?? null,
         chromCount: byChrom.length,
         truncatedOutput,
         warnings,

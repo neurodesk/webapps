@@ -55,15 +55,15 @@ try {
   check(selfInfo.ok === true && selfInfo.phantom?.totalRecords === 12, `self-check phantom verified (${selfInfo.version})`);
 
   const outSyn = join(work, "out-syn");
-  const runSyn = runCli([synPath, outSyn, "--pass-only", "--offline"]);
-  check(runSyn.status === 0, `synthetic-vcf-chr20-21 --pass-only exits 0${runSyn.status ? ` (${runSyn.stderr.trim()})` : ""}`);
+  const runSyn = runCli([synPath, outSyn, "--offline"]);
+  check(runSyn.status === 0, `synthetic-vcf-chr20-21 (default PASS-only) exits 0${runSyn.status ? ` (${runSyn.stderr.trim()})` : ""}`);
   const synSum = JSON.parse(await readFile(join(outSyn, "synthetic-chr20-21_summary.json"), "utf8")).summary;
   check(synSum.totalRecords === 12 && synSum.matchedRecords === 11, `synthetic PASS records = ${synSum.matchedRecords}/${synSum.totalRecords}`);
   check(Math.abs(synSum.tsTvRatio - 2.0) < 1e-6, `synthetic PASS Ts/Tv = ${synSum.tsTvRatio} (expected 2.00)`);
 
   const outReal = join(work, "out-real");
-  const runReal = runCli([tp53Path, outReal, "--offline"]);
-  check(runReal.status === 0, `real-tp53-grch38-ensembl exits 0${runReal.status ? ` (${runReal.stderr.trim()})` : ""}`);
+  const runReal = runCli([tp53Path, outReal, "--all", "--offline"]);
+  check(runReal.status === 0, `real-tp53-grch38-ensembl --all exits 0${runReal.status ? ` (${runReal.stderr.trim()})` : ""}`);
   const realSum = JSON.parse(await readFile(join(outReal, "tp53-ensembl-grch38-vep_summary.json"), "utf8")).summary;
   check(realSum.totalRecords === 195 && realSum.matchedRecords === 195, `TP53 Ensembl records = ${realSum.matchedRecords}/${realSum.totalRecords} (expected 195)`);
   const filteredVcf = await readFile(join(outReal, "tp53-ensembl-grch38-vep_filtered.vcf"), "utf8");

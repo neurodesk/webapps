@@ -1504,7 +1504,8 @@ export async function queryBamRegion(bamSource, baiSource, {
   };
 }
 
-function summarizeDepthHistogram(hist, totalBases) {
+function summarizeDepthHistogram(hist, totalBases, targetDepth = 20) {
+  const threshold = Number.isFinite(targetDepth) && targetDepth > 0 ? targetDepth : 20;
   if (totalBases <= 0) {
     return {
       meanDepth: 0,
@@ -1519,6 +1520,7 @@ function summarizeDepthHistogram(hist, totalBases) {
       breadth20x: 0,
       breadth30x: 0,
       breadth50x: 0,
+      breadthTarget: 0,
       breadthCurve: [],
     };
   }
@@ -1531,6 +1533,7 @@ function summarizeDepthHistogram(hist, totalBases) {
   let cov20 = 0;
   let cov30 = 0;
   let cov50 = 0;
+  let covTarget = 0;
   for (const [d, count] of entries) {
     if (count <= 0) continue;
     sumDepth += d * count;
@@ -1541,6 +1544,7 @@ function summarizeDepthHistogram(hist, totalBases) {
     if (d >= 20) cov20 += count;
     if (d >= 30) cov30 += count;
     if (d >= 50) cov50 += count;
+    if (d >= threshold) covTarget += count;
   }
 
   function quantile(q) {
@@ -1577,6 +1581,7 @@ function summarizeDepthHistogram(hist, totalBases) {
     breadth20x: (cov20 / totalBases) * 100,
     breadth30x: (cov30 / totalBases) * 100,
     breadth50x: (cov50 / totalBases) * 100,
+    breadthTarget: (covTarget / totalBases) * 100,
     breadthCurve,
   };
 }
@@ -1994,7 +1999,7 @@ export async function analyzeBamCoverage(bamSource, {
       const perTargetSwept = sweepTargetsOnContig(evs, rStarts, rEnds, ivList, ref.length);
       for (const t of perTargetSwept) {
         const len = t.end - t.start;
-        const st = summarizeDepthHistogram(t.hist, len);
+        const st = summarizeDepthHistogram(t.hist, len, targetDepth);
         regionSummaries.push({
           name: t.name || `${ref.name}:${t.start + 1}-${t.end}`,
           chrom: ref.name,
@@ -2102,7 +2107,7 @@ export async function analyzeBamCoverage(bamSource, {
         }
         totalTargetBases += ref.length;
       }
-      const st = summarizeDepthHistogram(localHist, ref.length);
+      const st = summarizeDepthHistogram(localHist, ref.length, targetDepth);
       contigSummaries.push({
         name: ref.name,
         chrom: ref.name,
@@ -2115,7 +2120,7 @@ export async function analyzeBamCoverage(bamSource, {
     }
   }
 
-  const globalStats = summarizeDepthHistogram(globalHist, totalTargetBases);
+  const globalStats = summarizeDepthHistogram(globalHist, totalTargetBases, targetDepth);
   const profile = (profileBins || []).map((b) => ({
     start: b.start,
     end: b.end,

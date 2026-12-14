@@ -1,8 +1,10 @@
 // Node command-line interface for @neurodesk/fastq-qc.
 import { linkSync } from "node:fs";
 import {
+  assertOutputDirNotInputFile,
   assertPlainOptions,
   claimOutputDirectory,
+  logWarnings,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
@@ -45,6 +47,7 @@ export async function runFastqQc({
   linkFn = linkSync,
 } = {}) {
   const { maxReads, phredOffset } = parseCliOptions(options);
+  assertOutputDirNotInputFile(outputDir);
   const inputFile = await readInputAsFile(input, { label: "FASTQ input", lazy: true });
 
   const claim = await claimOutputDirectory(outputDir);
@@ -52,6 +55,7 @@ export async function runFastqQc({
   try {
     const started = performance.now();
     const result = await analyzeFastq(inputFile, { maxReads, phredOffset });
+    logWarnings(result.warnings, onLog);
     onLog(`${inputFile.name}: ${result.totalReads.toLocaleString()} reads, ${result.totalBases.toLocaleString()} bp, mean Q${result.meanQuality.toFixed(1)}, GC ${(result.gcRate * 100).toFixed(1)}%`);
 
     const stem = safeOutputStem(inputFile.name, /\.(?:fastq|fq)(?:\.gz)?$/i, "fastq");
@@ -64,9 +68,9 @@ export async function runFastqQc({
       summary: {
         totalReads: result.totalReads,
         totalBases: result.totalBases,
-        meanLength: result.meanLength,
         minLength: result.minLength,
         maxLength: result.maxLength,
+        meanLength: result.meanLength,
         n50: result.n50,
         meanQuality: result.meanQuality,
         q20Rate: result.q20Rate,
@@ -75,7 +79,12 @@ export async function runFastqQc({
         nBaseRate: result.nBaseRate,
         duplicationRate: result.duplicationRate,
         phredOffset: result.phredOffset,
+        phredAmbiguous: result.phredAmbiguous,
         truncatedByLimit: result.truncatedByLimit,
+        maxReadsLimit: result.maxReadsLimit,
+        warnings: result.warnings,
+        modules: result.modules,
+        adapters: result.adapters,
         seconds,
       },
     });

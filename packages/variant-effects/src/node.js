@@ -1,8 +1,10 @@
 // Node command-line interface for @neurodesk/variant-effects.
 import { linkSync } from "node:fs";
 import {
+  assertOutputDirNotInputFile,
   assertPlainOptions,
   claimOutputDirectory,
+  logWarnings,
   parseBooleanOption,
   parseStringOption,
   readInputAsFile,
@@ -17,7 +19,7 @@ import { analyzeVariantEffects } from "@neurodesk/genomics-core/variants-effects
 import packageJson from "../package.json" with { type: "json" };
 
 const ALLOWED_OPTION_KEYS = new Set(["impact", "gene", "all-transcripts", "pass-only", "offline"]);
-const IMPACTS = ["ALL", "HIGH", "MODERATE", "LOW", "MODIFIER"];
+const IMPACTS = ["ALL", "HIGH_MODERATE", "HIGH", "MODERATE", "LOW", "MODIFIER"];
 
 export function parseCliOptions(values = {}) {
   const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
@@ -39,15 +41,27 @@ export async function runVariantEffects({
   options = {},
   onLog = () => {},
   linkFn = linkSync,
+  maxExport = Infinity,
 } = {}) {
   const params = parseCliOptions(options);
+  assertOutputDirNotInputFile(outputDir);
   const inputFile = await readInputAsFile(input, { label: "Annotated VCF input", lazy: true });
 
   const claim = await claimOutputDirectory(outputDir);
   let succeeded = false;
   try {
     const started = performance.now();
-    const result = await analyzeVariantEffects(inputFile, params);
+    // Export every matched annotation (no silent 100k truncation); still detect and warn if maxExport is bounded.
+    const result = await analyzeVariantEffects(inputFile, { ...params, maxExport });
+    const exportedCount = result.records.length;
+    const exportTruncated = result.matchedCount > exportedCount;
+    const warnings = [...(result.warnings || [])];
+    if (exportTruncated) {
+      warnings.push(
+        `CSV export truncated at ${exportedCount.toLocaleString()} of ${result.matchedCount.toLocaleString()} matched annotations.`,
+      );
+    }
+    logWarnings(warnings, onLog);
     onLog(
       `${inputFile.name}: ${result.matchedCount.toLocaleString()} annotations across ${result.annotatedVariants.toLocaleString()} / ${result.totalVariants.toLocaleString()} variants (${result.annotationSource})`,
     );
@@ -88,11 +102,13 @@ export async function runVariantEffects({
         annotatedVariants: result.annotatedVariants,
         unannotatedVariants: result.unannotatedVariants,
         matchedCount: result.matchedCount,
+        exportedCount,
+        exportTruncated,
         impactCounts: result.impactCounts,
-        topConsequences: result.topConsequences,
-        topGenes: result.topGenes,
+        consequences: result.consequences,
+        topGenes: result.topGenes.slice(0, 10),
         truncated: result.truncated,
-        warnings: result.warnings,
+        warnings,
         seconds,
       },
     });
