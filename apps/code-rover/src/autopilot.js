@@ -58,7 +58,7 @@ export function advise(s, plan, cursor, left, used) {
   const practice = s.phase === 'results' && s.week === plan.week && s.active >= 3 && s.solved < 0.6 * s.active;
   const evidence = practice ? 'code/' + s.round : 'survey/' + plan.week + '/' + surveys.length;
   if (
-    evidence !== used &&
+    !used?.has(evidence) &&
     (weak || practice) &&
     left >= minutes(next) + 6 &&
     !['paper', 'exit', 'explain', 'example'].includes(next) &&

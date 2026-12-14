@@ -1,7 +1,7 @@
 import {tutorFeed,tutorAction} from './tutors.js';
 import {campaignAction, campaignReport, campaignTerm, ownCampaign} from './campaign.js';
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
-import { teaching, publicLesson, privateLesson, ownLesson } from './seminar.js';
+import { teaching, visibleStep, publicLesson, privateLesson, ownLesson } from './seminar.js';
 import { pairInfo, pairAction } from './pairing.js';
 import { monitor, healthStorage } from './monitor.js';
 import { suspend, expeditionAction, voyageReport, myVoyage, termExtras, readiness } from './expedition.js';
@@ -346,7 +346,7 @@ export class Classroom {
     }
     if (!auth.id && (msg.type==='hold' || msg.type==='quiet')) {
       if(msg.round!==this.room.weeks.length || msg.phase!==this.room.phase ||
-         msg.pauseId!==(this.room.pauseId||0) || msg.step!==(this.room.segment?.id||0))return;
+         msg.pauseId!==(this.room.pauseId||0) || msg.step!==visibleStep(this.room))return;
       if(msg.type==='quiet' && typeof msg.value==='boolean') this.room.quiet=msg.value;
       else if(msg.type!=='hold'||!suspend(this.room,msg.mode,now,msg.week))return;
       this.save('room',this.room);
@@ -434,7 +434,7 @@ export class Classroom {
           if (socket.deserializeAttachment()?.id===target.id) send(socket,{...delta,me:personal(this.room,target)});
         }
       } else if(msg.type==='confused' && seat && typeof msg.value==='boolean' &&
-        msg.step===(['lobby','results'].includes(this.room.phase)?this.room.segment?.id||0:0)){
+        msg.step===visibleStep(this.room)){
         auth.lost=msg.value?epoch(this.room):null;
         ws.serializeAttachment(auth);
         send(ws,{...delta,me:{confused:msg.value}});

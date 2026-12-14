@@ -158,7 +158,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     pending,
     plan,
     cursor = 0,
-    guided,waiting,
+    guided=new Set(),waiting,
     target,
     helpKey,
     gameKey,
@@ -263,11 +263,11 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     book.receive(s);
     if (waiting && (s.round !== waiting.round || (s.segment?.id || 0) !== waiting.step)) {
       cursor=waiting.next;
-      if(waiting.evidence)guided=waiting.evidence;
+      if(waiting.evidence)guided.add(waiting.evidence);
       clearTimeout(unlock);
       waiting = null;
       try {
-        sessionStorage.setItem('engg1001:plan:' + s.expires, JSON.stringify([plan.week, cursor,guided]));
+        sessionStorage.setItem('engg1001:plan:' + s.expires, JSON.stringify([plan.week, cursor,[...guided]]));
       } catch {
         /* in memory */
       }
@@ -386,7 +386,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
             if (Number.isInteger(week) && week >= 1 && week <= 14 && Number.isInteger(step) && step >= 0) {
               plan = book.plan(week);
               cursor = step;
-              if(typeof used==='string')guided=used;
+              if(Array.isArray(used))guided=new Set(used.filter(k=>typeof k==='string'));
             }
           } catch {
             /* offer a fresh plan */
@@ -454,7 +454,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
   }
   function clear() {
     pilot.clear();
-    guided=null;
+    guided.clear();
     voyage.clear();
     campaign.clear();
     clearTimeout(unlock);

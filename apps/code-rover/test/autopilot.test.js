@@ -1,3 +1,4 @@
+import { visibleStep, publicLesson } from '../live/seminar.js';
 import { newRoom, newSeat, summary } from '../live/engine.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,7 +51,10 @@ test('weekly plan decisions respect both evidence and time without mutating the 
   assert.equal(advise(s, { week: 8, steps: route(8) }, 1, 47).extra, 'example');
   assert.equal(advise(s, { week: 8, steps: route(8) }, 1, 4).extra, undefined);
   const plan = { week: 8, steps: route(8) },
-    used = advise(s, plan, 1, 47).evidence;
+    used = new Set([advise(s, plan, 1, 47).evidence]);
+  const result = { ...s, phase: 'results', round: 1, active: 10, week: 8, solved: 2 };
+  used.add(advise(result, plan, 2, 35, used).evidence);
+  assert.equal(advise({ ...result, round: 2, solved: 9 }, plan, 2, 35, used).extra, undefined);
   assert.equal(advise(s, plan, 2, 35, used).extra, undefined);
   s.term.surveys.push([8, 5, 1, 3, 3]);
   assert.equal(advise(s, plan, 2, 35, used).extra, 'example');
@@ -239,5 +243,12 @@ test('an older server can close a game without the current score fields', () => 
   for (const kind of ['auction', 'court', 'hack', 'defence', 'mystery']) {
     const view = screenCampaign({ kind, id: 1, stage: 1, closed: true, participants: 2, week: 8 });
     assert.equal(view.goal, undefined);
+  }
+});
+test('pause and connection controls follow the step the host sees after a slide', () => {
+  const room = { segment: { part: 'off', week: 8, id: 36 } };
+  for (const phase of ['lobby', 'vote', 'pair', 'revote', 'code', 'results']) {
+    room.phase = phase;
+    assert.equal(visibleStep(room), publicLesson(room, []).segment?.id || 0);
   }
 });

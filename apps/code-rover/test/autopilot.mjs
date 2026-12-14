@@ -115,6 +115,7 @@ try {
   const summary = host.locator('summary').filter({ hasText: 'Tutor co-hosts' });
   if (!(await host.locator('#revokeTutor').isVisible())) await summary.click();
   await click(host, 'pauseLive');
+  await see(host, 'classPauseStatus', 'paused');
   await see(t, 'assistStatus', 'Paused');
   await click(host, 'revokeTutor');
   await see(t, 'assistStatus', 'ended');

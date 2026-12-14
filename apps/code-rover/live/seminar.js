@@ -73,6 +73,9 @@ export function teaching(room, seat, msg) {
   return false;
 }
 
+// Voting and coding retain the room's step counter for later slides, but the
+// visible phase has no slide. Room-control messages echo that visible step.
+export const visibleStep=room=>open(room)?room.segment?.id||0:0;
 export function publicLesson(room, seats) {
   const segment = open(room) ? room.segment : null;
   const wall = (room.wall || []).filter(q => q.approved).map(({ id, text }) =>
