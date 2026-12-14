@@ -905,52 +905,106 @@ test("transient lock-temp directories disappearing or mid-write do not trigger f
     const inputPath = join(dir, "sample.tif");
     await writeFile(inputPath, syntheticTiff([1, 24, 24]));
 
-    // Case 1: contender lock-temp dir has a 0-byte owner file that vanishes during loser cleanup.
-    const vanishOut = join(dir, "vanish-out");
-    const vanishToken = "abcdef0123456789";
-    const vanishLockTmp = join(vanishOut, `.denoise-lock-tmp-${process.pid}-${vanishToken}`);
-    await mkdir(vanishLockTmp, { recursive: true });
-    await writeFile(join(vanishLockTmp, `owner-${vanishToken}.json`), "", "utf8");
-    const vanishTimer = setTimeout(() => {
-      rm(vanishLockTmp, { recursive: true, force: true }).catch(() => {});
-    }, 15);
-    try {
-      const res = await denoiseFile({
-        input: inputPath,
-        outputDir: vanishOut,
-        options: { method: "fgr-ridge", "max-scale": "4" },
-      });
-      assert.equal(res.outputs.length, 2);
-      assert.deepEqual((await readdir(vanishOut)).sort(), ["sample_denoised.tif", "sample_provenance.json"]);
-    } finally {
-      clearTimeout(vanishTimer);
-    }
+    // Case 1: Contender 1 stalls arbitrarily long after creating `.owner-<tok>.tmp` (before
+    // atomic rename to `owner-<tok>.json`), while Contender 2 acquires the lock, passes the
+    // `!overwrite` check, and holds the lock until Contender 1 resumes and fails with locked.
+    const stallOut = join(dir, "stall-out");
+    await mkdir(stallOut);
+    let contender1Stalled;
+    const contender1AtStall = new Promise((resolvePromise) => { contender1Stalled = resolvePromise; });
+    let releaseContender1;
+    const contender1Gate = new Promise((resolvePromise) => { releaseContender1 = resolvePromise; });
+    let contender2Publishing;
+    const contender2AtPublish = new Promise((resolvePromise) => { contender2Publishing = resolvePromise; });
+    let releaseContender2;
+    const contender2Gate = new Promise((resolvePromise) => { releaseContender2 = resolvePromise; });
 
-    // Case 2: contender lock-temp dir has a 0-byte owner file that finishes writing mid-check.
-    const partialOut = join(dir, "partial-out");
-    const partialToken = "fedcba9876543210";
-    const partialLockTmp = join(partialOut, `.denoise-lock-tmp-${process.pid}-${partialToken}`);
-    await mkdir(partialLockTmp, { recursive: true });
-    await writeFile(join(partialLockTmp, `owner-${partialToken}.json`), "", "utf8");
-    const partialTimer = setTimeout(() => {
-      writeFile(
-        join(partialLockTmp, `owner-${partialToken}.json`),
-        `${JSON.stringify({ pid: process.pid, host: hostname(), startedAt: Date.now(), token: partialToken })}\n`,
-        "utf8",
-      ).catch(() => {});
-    }, 15);
-    try {
-      const res = await denoiseFile({
-        input: inputPath,
-        outputDir: partialOut,
-        options: { method: "fgr-ridge", "max-scale": "4" },
-      });
-      assert.equal(res.outputs.length, 2);
-    } finally {
-      clearTimeout(partialTimer);
-    }
+    const run1 = denoiseFile({
+      input: inputPath,
+      outputDir: stallOut,
+      options: { method: "fgr-ridge", "max-scale": "4" },
+      onLockTmpBeforeOwnerPublish: async () => {
+        contender1Stalled();
+        await contender1Gate;
+      },
+    });
+    await contender1AtStall;
 
-    // Case 3: persistently corrupt owner JSON in a lock-temp dir still rejects !overwrite and is preserved.
+    const run2 = denoiseFile({
+      input: inputPath,
+      outputDir: stallOut,
+      options: { method: "fgr-ridge", "max-scale": "4" },
+      renameFn: async (src, dst) => {
+        if (dst.endsWith("sample_provenance.json")) {
+          contender2Publishing();
+          await contender2Gate;
+        }
+        return rename(src, dst);
+      },
+    });
+    await contender2AtPublish;
+
+    releaseContender1();
+    await assert.rejects(() => run1, /locked/i);
+
+    releaseContender2();
+    const stallRes = await run2;
+    assert.equal(stallRes.outputs.length, 2);
+    assert.deepEqual((await readdir(stallOut)).sort(), ["sample_denoised.tif", "sample_provenance.json"]);
+
+    // Case 2: contender lock-temp dir vanishes between readdir(resolved) and lstat(tmpPath).
+    const vanishLstatOut = join(dir, "vanish-lstat-out");
+    const vanishLstatToken = "abcdef0123456789";
+    const vanishLstatDir = join(vanishLstatOut, `.denoise-lock-tmp-${process.pid}-${vanishLstatToken}`);
+    await mkdir(vanishLstatDir, { recursive: true });
+    await writeFile(
+      join(vanishLstatDir, `owner-${vanishLstatToken}.json`),
+      `${JSON.stringify({ pid: process.pid, host: hostname(), startedAt: Date.now(), token: vanishLstatToken })}\n`,
+      "utf8",
+    );
+    let sawBeforeLstat = false;
+    const vanishLstatRes = await denoiseFile({
+      input: inputPath,
+      outputDir: vanishLstatOut,
+      options: { method: "fgr-ridge", "max-scale": "4" },
+      onLockTmpInspect: async ({ phase, tmpPath }) => {
+        if (phase === "before-lstat" && tmpPath === vanishLstatDir && !sawBeforeLstat) {
+          sawBeforeLstat = true;
+          await rm(tmpPath, { recursive: true, force: true });
+        }
+      },
+    });
+    assert.equal(sawBeforeLstat, true);
+    assert.equal(vanishLstatRes.outputs.length, 2);
+    assert.deepEqual((await readdir(vanishLstatOut)).sort(), ["sample_denoised.tif", "sample_provenance.json"]);
+
+    // Case 3: contender unlinks owner-<tok>.json and removes lock-temp dir right before owner read.
+    const vanishOwnerOut = join(dir, "vanish-owner-out");
+    const vanishOwnerToken = "fedcba9876543210";
+    const vanishOwnerDir = join(vanishOwnerOut, `.denoise-lock-tmp-${process.pid}-${vanishOwnerToken}`);
+    await mkdir(vanishOwnerDir, { recursive: true });
+    await writeFile(
+      join(vanishOwnerDir, `owner-${vanishOwnerToken}.json`),
+      `${JSON.stringify({ pid: process.pid, host: hostname(), startedAt: Date.now(), token: vanishOwnerToken })}\n`,
+      "utf8",
+    );
+    let sawBeforeOwnerRead = false;
+    const vanishOwnerRes = await denoiseFile({
+      input: inputPath,
+      outputDir: vanishOwnerOut,
+      options: { method: "fgr-ridge", "max-scale": "4" },
+      onLockTmpInspect: async ({ phase, tmpPath }) => {
+        if (phase === "before-owner-read" && tmpPath === vanishOwnerDir && !sawBeforeOwnerRead) {
+          sawBeforeOwnerRead = true;
+          await rm(tmpPath, { recursive: true, force: true });
+        }
+      },
+    });
+    assert.equal(sawBeforeOwnerRead, true);
+    assert.equal(vanishOwnerRes.outputs.length, 2);
+    assert.deepEqual((await readdir(vanishOwnerOut)).sort(), ["sample_denoised.tif", "sample_provenance.json"]);
+
+    // Case 4: persistently corrupt owner JSON in a lock-temp dir still rejects !overwrite and is preserved.
     const corruptOut = join(dir, "corrupt-owner-out");
     const corruptToken = "0011223344556677";
     const corruptLockTmp = join(corruptOut, `.denoise-lock-tmp-${process.pid}-${corruptToken}`);
@@ -966,7 +1020,44 @@ test("transient lock-temp directories disappearing or mid-write do not trigger f
     );
     assert.equal(await readFile(join(corruptLockTmp, `owner-${corruptToken}.json`), "utf8"), "{truncated");
 
-    // Case 4: high-contention in-process race always yields exactly 1 winner and clean outputs.
+    // Case 5: symlink `.owner-<tok>.tmp` or dangling-symlink owner file still fails closed.
+    if (process.platform !== "win32") {
+      const symlinkTmpOut = join(dir, "symlink-tmp-out");
+      const symlinkTmpToken = "1122334455667788";
+      const symlinkTmpDir = join(symlinkTmpOut, `.denoise-lock-tmp-${process.pid}-${symlinkTmpToken}`);
+      await mkdir(symlinkTmpDir, { recursive: true });
+      await symlink(join(dir, "nonexistent.tmp"), join(symlinkTmpDir, `.owner-${symlinkTmpToken}.tmp`));
+      await assert.rejects(
+        () => denoiseFile({
+          input: inputPath,
+          outputDir: symlinkTmpOut,
+          options: { method: "fgr-ridge", "max-scale": "4" },
+        }),
+        /not empty/i,
+      );
+
+      const danglingOwnerOut = join(dir, "dangling-owner-out");
+      const danglingOwnerToken = "8877665544332211";
+      const danglingOwnerDir = join(danglingOwnerOut, `.denoise-lock-tmp-${process.pid}-${danglingOwnerToken}`);
+      await mkdir(danglingOwnerDir, { recursive: true });
+      await writeFile(join(danglingOwnerDir, `owner-${danglingOwnerToken}.json`), "{}\n", "utf8");
+      await assert.rejects(
+        () => denoiseFile({
+          input: inputPath,
+          outputDir: danglingOwnerOut,
+          options: { method: "fgr-ridge", "max-scale": "4" },
+          onLockTmpInspect: async ({ phase, ownerPath }) => {
+            if (phase === "before-owner-read") {
+              await rm(ownerPath, { force: true });
+              await symlink(join(dir, "nonexistent-owner.json"), ownerPath);
+            }
+          },
+        }),
+        /not empty/i,
+      );
+    }
+
+    // Case 6: high-contention in-process race always yields exactly 1 winner and clean outputs.
     for (let round = 0; round < 5; round += 1) {
       const raceOut = join(dir, `race-${round}`);
       await mkdir(raceOut);
