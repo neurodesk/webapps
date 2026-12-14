@@ -28,6 +28,7 @@ on:
       - 'packages/components/src/file-io/**'
       - 'packages/components/src/net/**'
       - 'packages/components/src/volume/**'
+      - 'packages/genomics-core/**'
       - 'packages/node-drivers/package.json'
       - 'packages/node-drivers/src/dcm2niix.js'
       - 'packages/node-drivers/src/mindgrab-worker.js'
@@ -78,6 +79,7 @@ jobs:
         carotid-flow-native
         cellpose-native
         compute-server-native
+        coverage-qc-native
         deconvolution-native
         deface-native
         degibbs-native
@@ -92,9 +94,12 @@ jobs:
         easy-mp2rage-native
         edgereg-native
         elastix-native
+        expression-de-native
+        fastq-qc-native
         histo2mri-native
         hmc-native
         hmc-registration
+        interval-tools-native
         lcmodel-native
         lightsheet-atlas-native
         lst-ai-native
@@ -102,10 +107,6 @@ jobs:
         mri2vid-native
         musclemap-native
         musclemap-parity
-        n4-native
-        niimath-native
-        noddi-native
-        node-drivers
       sweeps: >-
         ants-native
         bison-native
@@ -119,6 +120,7 @@ jobs:
         carotid-flow-native
         cellpose-native
         compute-server-native
+        coverage-qc-native
         deconvolution-native
         deface-native
         degibbs-native
@@ -133,9 +135,12 @@ jobs:
         easy-mp2rage-native
         edgereg-native
         elastix-native
+        expression-de-native
+        fastq-qc-native
         histo2mri-native
         hmc-native
         hmc-registration
+        interval-tools-native
         lcmodel-native
         lightsheet-atlas-native
         lst-ai-native
@@ -143,10 +148,6 @@ jobs:
         mri2vid-native
         musclemap-native
         musclemap-parity
-        n4-native
-        niimath-native
-        noddi-native
-        node-drivers
 
   # Fails where ci withholds the full plan too: every call was skipped.
   full-plan-withheld:
@@ -288,6 +289,17 @@ jobs:
     permissions:
       actions: read
       contents: write
+      pull-requests: read
+    secrets: inherit
+
+  coverage-qc-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"coverage-qc-native"')) }}
+    uses: ./.github/workflows/coverage-qc-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
       pull-requests: read
     secrets: inherit
 
@@ -444,6 +456,28 @@ jobs:
       pull-requests: read
     secrets: inherit
 
+  expression-de-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"expression-de-native"')) }}
+    uses: ./.github/workflows/expression-de-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
+  fastq-qc-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"fastq-qc-native"')) }}
+    uses: ./.github/workflows/fastq-qc-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
   histo2mri-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"histo2mri-native"')) }}
@@ -473,6 +507,17 @@ jobs:
     permissions:
       actions: read
       contents: read
+      pull-requests: read
+    secrets: inherit
+
+  interval-tools-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"interval-tools-native"')) }}
+    uses: ./.github/workflows/interval-tools-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
       pull-requests: read
     secrets: inherit
 
@@ -546,49 +591,6 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"musclemap-parity"')) }}
     uses: ./.github/workflows/musclemap-parity.yml
-    permissions:
-      actions: read
-      contents: read
-      pull-requests: read
-    secrets: inherit
-
-  n4-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"n4-native"')) }}
-    uses: ./.github/workflows/n4-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-    secrets: inherit
-
-  niimath-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"niimath-native"')) }}
-    uses: ./.github/workflows/niimath-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-    secrets: inherit
-
-  noddi-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"noddi-native"')) }}
-    uses: ./.github/workflows/noddi-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-    secrets: inherit
-
-  node-drivers:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"node-drivers"')) }}
-    uses: ./.github/workflows/node-drivers.yml
     permissions:
       actions: read
       contents: read

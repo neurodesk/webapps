@@ -18,7 +18,7 @@ import { SHELL_COMPONENTS } from './standalone.mjs';
 
 export const SHARED_MODULE_PACKAGE = 'packages/components';
 export const RUNTIME_SUPPORT_PACKAGE = 'packages/runtime-support';
-export const SHARED_MODULE_PACKAGES = Object.freeze([SHARED_MODULE_PACKAGE, RUNTIME_SUPPORT_PACKAGE]);
+export const SHARED_MODULE_PACKAGES = Object.freeze([SHARED_MODULE_PACKAGE, 'packages/genomics-core', RUNTIME_SUPPORT_PACKAGE]);
 
 // Root scripts that name a shared package's directory and read a fixed list
 // of modules from it. `expression` is the reference as the script writes it;
@@ -174,7 +174,7 @@ function referencesOf(user, context, listed) {
   return found;
 }
 
-function singlePackageModuleUsers(root, graph, dir, listed) {
+function singlePackageModuleUsers(root, graph, dir, listed = DEFAULT_LISTED_READS.get(dir) ?? []) {
   if (!isFile(join(root, dir, 'package.json'))) return () => null;
   const manifest = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'));
   const exports = typeof manifest.exports === 'string' ? { '.': manifest.exports } : manifest.exports ?? { '.': manifest.main ?? './index.js' };
@@ -205,17 +205,18 @@ function singlePackageModuleUsers(root, graph, dir, listed) {
   };
 }
 
-// Returns `usersOf(path)`: the graph nodes that load the file at `path` in a
-// shared package (`dir`, or every package in SHARED_MODULE_PACKAGES by default),
-// or null when the analysis does not follow that file (the caller then treats it
-// as the whole package). It follows JS/TS source modules and JSON under `src/`.
-export function sharedModuleUsers(root, graph, dir, listed) {
-  if (dir !== undefined) return singlePackageModuleUsers(root, graph, dir, listed ?? DEFAULT_LISTED_READS.get(dir) ?? []);
-  const resolvers = new Map();
+// Returns `usersOf(path)`: the graph nodes that load the file at `path` in one
+// of the shared module packages (`dir`, either a single package directory or a
+// list of directories), or null when the analysis does not follow that file
+// (the caller then treats it as the whole package). It follows JavaScript,
+// TypeScript and JSON modules under `src/`.
+export function sharedModuleUsers(root, graph, dir = SHARED_MODULE_PACKAGES, listed) {
+  if (!Array.isArray(dir)) return singlePackageModuleUsers(root, graph, dir, listed);
+  const resolvers = dir.map((entry) => ({ prefix: `${entry}/`, entry, resolve: null }));
   return (path) => {
-    const pkg = SHARED_MODULE_PACKAGES.find((candidate) => path.startsWith(`${candidate}/src/`));
-    if (!pkg) return null;
-    if (!resolvers.has(pkg)) resolvers.set(pkg, singlePackageModuleUsers(root, graph, pkg, DEFAULT_LISTED_READS.get(pkg) ?? []));
-    return resolvers.get(pkg)(path);
+    const match = resolvers.find(({ prefix }) => path.startsWith(prefix));
+    if (!match) return null;
+    match.resolve ??= singlePackageModuleUsers(root, graph, match.entry, match.entry === SHARED_MODULE_PACKAGE ? listed : undefined);
+    return match.resolve(path);
   };
 }

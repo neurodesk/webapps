@@ -294,6 +294,24 @@ async function modulesLoadedBy(pkgDir, target) {
   return Object.keys(result.metafile.inputs).filter((path) => path.startsWith(`${pkgDir}/src/`));
 }
 
+test('a change to one genomics-core module selects only the apps that load it', () => {
+  const genomicsCore = 'packages/genomics-core';
+  assert.ok(SHARED_MODULE_PACKAGES.includes(genomicsCore));
+  assert.deepEqual(selected(`${genomicsCore}/src/newick.js`), ['tree-view']);
+  assert.deepEqual(selected(`${genomicsCore}/src/fastq.js`), ['fastq-qc']);
+  assert.deepEqual(selected(`${genomicsCore}/src/de.js`), ['expression-de']);
+  assert.deepEqual(selected(`${genomicsCore}/src/cli-io.js`), []);
+  const mapper = selected(`${genomicsCore}/src/mapper.js`);
+  assert.deepEqual(mapper.sort(), ['plasmid-verify', 'read-mapper']);
+  const wave4Plots = selected(`${genomicsCore}/src/plots-wave4.js`);
+  assert.deepEqual(wave4Plots.sort(), ['expression-de', 'plasmid-verify', 'read-mapper']);
+  // fixtures.js is imported by Wave 1 genomics apps and by test/image-upload.smoke.mjs (site job).
+  const fixturesPlan = createAppPlan(registry, [`${genomicsCore}/src/fixtures.js`], graph);
+  for (const app of ['fastq-qc', 'vcf-inspect', 'sanger-trace']) assert.ok(fixturesPlan.selected.some((entry) => entry.id === app), app);
+  assert.equal(fixturesPlan.siteCode, true);
+  assert.ok(!fixturesPlan.selected.some((entry) => entry.id === 'table-profile'));
+});
+
 test('every module behind a shared package import an app writes selects that app', async () => {
   const sources = async function* (dir) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -304,29 +322,21 @@ test('every module behind a shared package import an app writes selects that app
       }
     }
   };
-  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-  const packages = await Promise.all(SHARED_MODULE_PACKAGES.map(async (pkgDir) => {
+  for (const pkgDir of SHARED_MODULE_PACKAGES) {
     const manifest = JSON.parse(await readFile(join(repoRoot, pkgDir, 'package.json'), 'utf8'));
-    return {
-      pkgDir,
-      manifest,
-      pattern: new RegExp(`['"]${escape(manifest.name)}(/[\\w./-]+)?['"]`, 'g'),
-    };
-  }));
-  const loaded = new Map();
-  const selections = new Map();
-  let checked = 0;
-  for (const app of registry.apps) {
-    for await (const file of sources(join(repoRoot, 'apps', app.id))) {
-      const text = await readFile(file, 'utf8');
-      for (const { pkgDir, manifest, pattern } of packages) {
-        for (const [, subpath] of text.matchAll(pattern)) {
+    const escapedName = manifest.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const specifierPattern = new RegExp(`['"]${escapedName}(/[\\w./-]+)?['"]`, 'g');
+    const loaded = new Map();
+    const selections = new Map();
+    let checked = 0;
+    for (const app of registry.apps) {
+      for await (const file of sources(join(repoRoot, 'apps', app.id))) {
+        for (const [, subpath] of (await readFile(file, 'utf8')).matchAll(specifierPattern)) {
           const entry = manifest.exports[`.${subpath ?? ''}`];
           const target = typeof entry === 'string' ? entry : entry?.default;
           if (!target || !/\.[cm]?[jt]s$/.test(target) || /\.d\.[cm]?ts$/.test(target)) continue;
-          const cacheKey = `${pkgDir}:${target}`;
-          if (!loaded.has(cacheKey)) loaded.set(cacheKey, await modulesLoadedBy(pkgDir, target));
-          for (const path of loaded.get(cacheKey)) {
+          if (!loaded.has(target)) loaded.set(target, await modulesLoadedBy(pkgDir, target));
+          for (const path of loaded.get(target)) {
             if (!selections.has(path)) selections.set(path, selected(path));
             assert.ok(selections.get(path).includes(app.id), `${file} imports ${target}, which loads ${path}`);
             checked += 1;
@@ -334,8 +344,8 @@ test('every module behind a shared package import an app writes selects that app
         }
       }
     }
+    assert.ok(checked > (pkgDir === SHARED_MODULE_PACKAGE ? 1000 : 20), `${pkgDir}: ${checked} loaded modules checked`);
   }
-  assert.ok(checked > 1000, `${checked} loaded modules checked`);
 });
 
 test('a package manifest that only gains exports selects nothing', () => {

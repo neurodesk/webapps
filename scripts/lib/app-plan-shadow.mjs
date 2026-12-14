@@ -20,11 +20,11 @@ const LOCAL_SPEC = /^(?:workspace:|link:|file:)/;
 const PACKAGE_TESTS = /^packages\/[^/]+\/tests?\//;
 const DOCUMENT = /^(?:packages|exes)\/.+\.md$/;
 const APP_AGENT_DOC = /^apps\/[^/]+\/(?:AGENTS|AGENT|CLAUDE)\.md$/;
-// A module of a shared package (`packages/components`, `packages/runtime-support`)
+// A module of a shared package
 // reaches only the apps that load it (scripts/lib/shared-module-users.mjs). The
 // oracle knows packages, not modules; test/shared-module-users.test.mjs holds
 // that selection to esbuild's module graph instead.
-const SHARED_MODULE = /^packages\/(?:components|runtime-support)\/src\/.+\.(?:[cm]?[jt]s|json)$/;
+const SHARED_MODULE = /^packages\/(?:components|genomics-core|runtime-support)\/src\/.+\.(?:[cm]?[jt]s|json)$/;
 const DECLARATION = /\.d\.[cm]?ts$/;
 const CONFIG_JSON = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$/;
 const isNarrowedSharedModule = (path) => SHARED_MODULE.test(path) && !DECLARATION.test(path) && !CONFIG_JSON.test(path);

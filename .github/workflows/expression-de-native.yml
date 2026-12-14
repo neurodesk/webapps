@@ -6,7 +6,6 @@ on:
     paths:
       - '.github/workflows/expression-de-native.yml'
       - 'packages/expression-de/**'
-      - 'packages/genomics-core/**'
       - 'apps/expression-de/examples.json'
       - 'apps/expression-de/package.json'
   push:
@@ -16,9 +15,11 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/expression-de/**'
-      - 'packages/genomics-core/**'
       - 'apps/expression-de/examples.json'
       - 'apps/expression-de/package.json'
+  # A pull request that changes only paths in the gate's shared_paths starts native.yml instead,
+  # which calls this workflow when the change reaches it; its nightly run is this workflow's sweep.
+  workflow_call:
   workflow_dispatch:
     inputs:
       sign_release:
@@ -43,6 +44,8 @@ jobs:
       pull-requests: read
     with:
       workflow: expression-de-native
+      shared_paths: |
+        packages/genomics-core/**
 
   portable:
     needs: gate
