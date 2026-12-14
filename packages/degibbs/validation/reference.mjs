@@ -6,6 +6,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { fetchBytesWithRetry } from '@neurodesk/webapp-components/fetch';
 
 export const REFERENCE = new URL('./browser-reference.json', import.meta.url);
 // The automation's artifacts, in the order the web app lists them.
@@ -35,14 +36,22 @@ export async function pinnedExamples() {
   })));
 }
 
-async function pinnedFile(file) {
+export async function pinnedFile(file, {
+  cacheDir = join(process.env.TMPDIR || tmpdir(), 'neurodesk-degibbs-validation'),
+  fetch: fetchImpl = globalThis.fetch,
+  retries = 3,
+  baseDelay,
+  maxDelay,
+} = {}) {
   const revision = new URL(file.url).pathname.split('/')[5];
-  const path = join(process.env.TMPDIR || tmpdir(), 'neurodesk-degibbs-validation', revision, file.name);
+  const path = join(cacheDir, revision, file.name);
   const cached = await readFile(path).catch(() => null);
   if (cached && sha256(cached) === file.sha256) return path;
-  const response = await fetch(file.url);
-  if (!response.ok) throw new Error(`${file.url}: HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const bytes = Buffer.from(await fetchBytesWithRetry(
+    file.url,
+    { signal: AbortSignal.timeout(600_000) },
+    { retryTransient: true, retries, baseDelay, maxDelay, fetch: fetchImpl },
+  ));
   if (sha256(bytes) !== file.sha256) throw new Error(`${file.url}: SHA-256 differs from its pin in examples.json`);
   await mkdir(join(path, '..'), { recursive: true });
   await writeFile(`${path}.partial`, bytes);

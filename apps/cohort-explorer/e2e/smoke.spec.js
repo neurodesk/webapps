@@ -36,3 +36,34 @@ test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
 });
 
 analysisBrowserTests(test, automation.app, examples[0]);
+
+test("reject an oversized batch and recover with a smaller table", async ({ page }) => {
+  await page.goto("./");
+  const input = page.locator("#tablesInput");
+  await input.evaluate((element) => {
+    // Reuse one Blob to exceed the combined limit by one byte without
+    // constructing a half-gigabyte buffer in the test runner.
+    const piece = new Blob([new Uint8Array(1024 * 1024)]);
+    const parts = Array(256).fill(piece);
+    const batch = new DataTransfer();
+    batch.items.add(new File(parts, "one.csv", { type: "text/csv" }));
+    batch.items.add(new File([...parts, "x"], "two.csv", { type: "text/csv" }));
+    element.files = batch.files;
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const run = page.locator("#runButton");
+  const status = page.locator("#statusText");
+  await run.click();
+  await expect(status).toContainText("512 MiB");
+  await expect(page.locator("#resultList .nd-download-btn")).toHaveCount(0);
+
+  await input.setInputFiles({
+    name: "small.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("subject,visit,value\nA,1,4\nB,1,6\n"),
+  });
+  await run.click();
+  await expect(status).toHaveText("Analysis complete");
+  await expect(page.locator("#report tbody tr")).toHaveCount(1);
+  await expect(page.locator("#report tbody td").nth(3)).toHaveText("5");
+});

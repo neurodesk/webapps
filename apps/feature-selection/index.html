@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Feature Selection — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input table</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" accept=".csv,.tsv" aria-label="Choose CSV or TSV" />
+            <span>Choose CSV or TSV</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">CSV or TSV with a header row, up to 16 MiB.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Settings</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="target">Target</label>
+            <select id="target" disabled><option value="">Load a table</option></select>
+          </div>
+          <details class="nd-sidebar-section" id="featuresSection" hidden>
+            <summary class="nd-section-title" id="featureCount">Numeric features</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <button class="nd-btn nd-btn-secondary" type="button" id="selectAll">Select all</button>
+                <button class="nd-btn nd-btn-secondary" type="button" id="clearAll">Clear</button>
+              </div>
+              <p class="nd-hint">Choose up to 32 features. Likely IDs start unchecked.</p>
+              <div id="features"></div>
+            </div>
+          </details>
+          <div class="nd-field">
+            <label for="task">Prediction task</label>
+            <select id="task">
+              <option>Classification</option>
+              <option>Regression</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="cutoff">Absolute correlation cutoff</label>
+            <input id="cutoff" type="number" min="0.01" max="1" step="any" value="0.9" required />
+          </div>
+          <div class="nd-field">
+            <label for="seed">Random seed</label>
+            <input id="seed" type="number" min="0" max="2147483647" step="1" value="42" required />
+          </div>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Rank features</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop a CSV or TSV file here, or choose an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Feature Selection workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Your table stays in this browser. This app downloads pinned analysis software and optional examples. It runs locally. Exports may contain identifiers and original data.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-followup",
+    "label": "Synthetic · Censored follow-up",
+    "description": "Time, event indicator and predictor for 96 simulated participants. Synthetic demonstration only. This example cannot establish accuracy.",
+    "expectedResult": "Compare time-to-event estimates and the effect of x.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "followup.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/followup.csv",
+        "sha256": "656c4c93b497fa24a583b286d3645b00ceac89a053fb21957fd9e174a328c3f3",
+        "bytes": 2335
+      }
+    ]
+  }
+]

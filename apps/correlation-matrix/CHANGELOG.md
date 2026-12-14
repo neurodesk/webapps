@@ -1,5 +1,11 @@
 # correlation-matrix
 
+## 0.2.20261213
+
+### Minor Changes
+
+- Add a longitudinal research example, reusable settings and direct CSV transfers. Chart views now export SVG, PDF and high-resolution PNG.
+
 ## 0.1.20261213
 
 ### Minor Changes

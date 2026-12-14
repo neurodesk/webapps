@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "app": "meta-analysis",
+  "title": "Meta-Analysis",
+  "description": "Pool estimates and plot study confidence intervals.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Pool estimates",
+      "description": "Combine independent estimates on the same scale with inverse-variance weights. Random effects use the DerSimonian–Laird estimator. Intervals are normal approximations.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "label": {
+          "type": "string",
+          "description": "Study."
+        },
+        "effect": {
+          "type": "string",
+          "description": "Estimate."
+        },
+        "error": {
+          "type": "string",
+          "description": "Standard error."
+        },
+        "method": {
+          "type": "string",
+          "default": "Random effects",
+          "enum": [
+            "Random effects",
+            "Fixed effect"
+          ],
+          "description": "Model."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

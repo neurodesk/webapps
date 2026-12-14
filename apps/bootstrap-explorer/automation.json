@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 2,
+  "app": "bootstrap-explorer",
+  "title": "Bootstrap Explorer",
+  "description": "Bootstrap intervals and run permutation tests.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Resample",
+      "description": "Bootstrap a mean or median with replacement and report a 95% percentile interval. The two-sided permutation test compares two group means using random label exchanges.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "column": {
+          "type": "string",
+          "description": "Measurement."
+        },
+        "group": {
+          "type": "string",
+          "description": "Group."
+        },
+        "method": {
+          "type": "string",
+          "default": "Mean",
+          "enum": [
+            "Mean",
+            "Median",
+            "Permutation"
+          ],
+          "description": "Statistic."
+        },
+        "repeats": {
+          "type": "integer",
+          "default": 1000,
+          "minimum": 100,
+          "maximum": 10000,
+          "description": "Replicates."
+        },
+        "seed": {
+          "type": "integer",
+          "default": 42,
+          "minimum": 0,
+          "maximum": 2147483647,
+          "description": "Random seed."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

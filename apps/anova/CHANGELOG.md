@@ -1,0 +1,7 @@
+# anova
+
+## 0.1.20261213
+
+### Minor Changes
+
+- Test one factor, two factors or repeated measures. Includes a pinned example, browser automation and downloadable results.
