@@ -102,7 +102,7 @@ test('all catalog apps retain a browser workflow command', async () => {
 test('quantitative apps and SeedSeg ship only the reviewed real-data bundles', async () => {
   const { analysisApps } = await import('../test-utils/analysis-workflows.mjs');
   const lock = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json')));
-  for (const id of [...analysisApps, ...Object.keys(penguinResults), 'seedseg']) {
+  for (const id of [...analysisApps, ...Object.keys(penguinResults), 'agreement-analysis', 'seedseg']) {
     const examples = await loadAppExamples({ id, ci: { browser_test: true } });
     for (const example of examples) {
       assert.doesNotMatch(JSON.stringify(example), /phantom|synthetic|simulated/i, id);
@@ -122,6 +122,7 @@ test('quantitative apps and SeedSeg ship only the reviewed real-data bundles', a
 test('public measurements are the first menu choice and locked to the reviewed studies', async () => {
   const { apps } = await loadAppsRegistry();
   const cases = {
+    'agreement-analysis': 'osc-aus-systolic',
     'arch-analysis': 'serial-casts',
     'occlusion-map': 'serial-casts',
     'ios-superimpose': 'serial-growth',
@@ -141,6 +142,10 @@ test('public measurements are the first menu choice and locked to the reviewed s
       const [study] = examples;
       assert.equal(study.id, cases[app.id] ?? 'palmer-penguins');
       assert.match(study.license, /^CC/);
+      if (app.id === 'agreement-analysis') {
+        assert.equal(examples.length, 1);
+        assert.equal(study.files[0].sha256, 'bc568acb642143f2120178d81d5e13d84c0ca542c4b026ecb10a5181c3fb9a17');
+      }
       if (penguinResults[app.id]) {
         const growth = examples.filter(example => example.id === 'orthodont-growth');
         assert.equal(growth.length, 1, app.id);

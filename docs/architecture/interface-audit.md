@@ -1,5 +1,12 @@
 # Interface consistency audit
 
+## Agreement Analysis, 14 December 2026
+
+The growth example paired years with millimetres. The replacement opens
+[247 paired systolic readings](../quality/datascience.md) with both columns
+in mmHg. The measurement names and units fit at 390 px and 1440 px.
+The browser checks cover cancellation, retry and the exported differences.
+
 ## Public examples and result transfers, 13 December 2026
 
 - Mixed example menus list public studies before labelled simulations. The

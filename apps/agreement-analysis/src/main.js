@@ -18,8 +18,8 @@ mountImagingWorkspace({
 mountTableWorkspace({
   contract, examples, workerUrl, version: pkg.version,
   selectors: {
-    x: { kind: 'number', prefer: ['x', 'visit'] },
-    y: { kind: 'number', prefer: ['y', 'distance_mm'] },
+    x: { kind: 'number', prefer: ['x', 'oscillometric_mmhg'] },
+    y: { kind: 'number', prefer: ['y', 'auscultatory_mmhg'] },
   },
   tableLabel: 'Results',
   toolbar: createViewerToolbar(tableToolbar(true)),

@@ -17,7 +17,7 @@ import { serveSite } from '../test-utils/serve-site.mjs';
 import { siteUnderTest } from '../test-utils/site-catalog.mjs';
 
 const { apps, siteDir } = await siteUnderTest();
-const covered = new Set([...analysisApps, ...publicDentalApps, ...Object.keys(penguinResults), 'limbstack', 'seedseg', 'volcano']);
+const covered = new Set([...analysisApps, ...publicDentalApps, ...Object.keys(penguinResults), 'agreement-analysis', 'limbstack', 'seedseg', 'volcano']);
 const selected = smokeApps(apps).apps.filter(app => covered.has(app.id));
 assert.ok(selected.length, 'No real example checks for this catalogue.');
 const server = process.env.BASE_URL ? null : await serveSite(siteDir);
@@ -87,6 +87,19 @@ async function verify({ id, path, ...app }) {
         assert.ok(scores.data.some(v => v > 0));
         // PROSTATEx has no verified implant coordinates. An empty mask is valid.
         assert.ok(mask.data.every(v => Number.isInteger(v) && v >= 0 && v <= 3));
+      } else if (id === 'agreement-analysis') {
+        await expect(page.locator('#x')).toHaveValue('oscillometric_mmHg');
+        await expect(page.locator('#y')).toHaveValue('auscultatory_mmHg');
+        await page.locator('#runButton').click();
+        const csv = await download('#resultList [data-stage="table"] .nd-download-btn');
+        const rows = csv.bytes.toString().trimEnd().split('\n');
+        assert.equal(rows.shift(), 'record,mean,difference,lower_limit,bias,upper_limit');
+        assert.equal(rows.length, 247);
+        const { summary } = JSON.parse((await download('#resultList [data-stage="summary"] .nd-download-btn')).bytes);
+        assert.equal(summary.Pairs, 247);
+        assert.ok(Math.abs(summary.Bias - 2.6194332) < 1e-6);
+        assert.ok(Math.abs(summary.Lower + 9.3981670) < 1e-6);
+        assert.ok(Math.abs(summary.Upper - 14.6370334) < 1e-6);
       } else if (id === 'volcano') {
         await page.locator('#runButton').click();
         await expect(page.locator('#statusText')).toContainText('53 up · 13 down', { timeout: 60000 });
