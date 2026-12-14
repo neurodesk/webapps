@@ -7,6 +7,25 @@ app. Each app's automation contract records its inputs, parameters and outputs.
 
 ## Examples and reference checks
 
+The ten original table apps start with the [Palmer Penguins study](public-measurements.md).
+They also include the UNC growth study. In Table Cleaner, choose the growth
+study, run the default cleaning settings, then select Cohort Explorer under
+**Open CSV in another app**. The four visits each contain 27 participants.
+
+Agreement Analysis uses [OSC-AUS-BPM v2](https://doi.org/10.5281/zenodo.20627164)
+by Kauzlaričová et al. (2026), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Both methods measured systolic blood pressure during the same cuff cycle.
+The [preparation script](../../scripts/examples/osc-aus-bpm.py) selects each
+participant's earliest pair using the study's shifted timestamps. It sorts the
+247 pairs by value and exports only the two readings in mmHg. To reproduce the
+[pinned CSV](https://huggingface.co/datasets/neurodeskorg/webapps/tree/292386e89ec99520a2b05986ed8dcf8181bd587a/datascience/osc-aus-bpm-v2),
+run `python3 scripts/examples/osc-aus-bpm.py "$TMPDIR/systolic.csv"`.
+
+The mean oscillometric minus auscultatory difference is 2.61943 mmHg.
+The limits of agreement are −9.39817 and 14.63703 mmHg using 1.96 sample
+standard deviations on either side of the mean. The observer's reading is a
+comparator. These results alone cannot establish clinical interchangeability.
+
 The ten small teaching tables come from [the example generator](../../scripts/examples/datascience.py)
 with seed 1729. Their [pinned revision](https://huggingface.co/datasets/neurodeskorg/webapps/tree/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1)
 also supplies Pipeline Builder's four-step measurement workflow in the

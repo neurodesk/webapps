@@ -3,7 +3,7 @@
     "id": "sts3d",
     "label": "Dental CBCT · partial arch",
     "description": "STS-3D-Tooth ROI_L_004 (CC BY 4.0), partial arch crop at 0.5 mm with restorations.",
-    "expectedResult": "Inspect thresholded candidates for splits, metal and bone. Numbering is turned off for this crop.",
+    "expectedResult": "Nine regions. The first volume is 384.875 ± 0.001 mm³. The partial arch prevents reliable FDI assignment.",
     "files": [
       {
         "role": "image",
