@@ -142,6 +142,8 @@ export function projectorPage(token) {
     previous = signature;
     const now = s.campaign?.id ?? s.voyage?.id ?? s.colony?.step ?? s.segment?.id;
     if (step !== now) screen.scrollTop = 0;
+    const prior = now === step && s.campaign?.kind === 'rescue' && root.querySelector('details');
+    const focused = prior && prior.contains(document.activeElement);
     step = now;
     const tally=s.online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
     const questions=s.questions.map(q=>node('div','▲ '+q.votes+' · '+q.text,'rover-choice'));
@@ -207,6 +209,11 @@ export function projectorPage(token) {
     publicNotes.append(...questions);
     body.append(publicNotes);
     root.replaceChildren(header, grid);
+    if (prior?.open && !s.hold) {
+      const details = body.querySelector('details');
+      if (details) details.open = true;
+      if (focused) details?.querySelector('summary')?.focus({preventScroll:true});
+    }
   };
   window.addEventListener('pagehide', () => channel.close());
 }

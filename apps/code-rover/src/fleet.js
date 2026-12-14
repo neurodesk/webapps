@@ -17,6 +17,8 @@ export const continuing = (e) => e.stage + 1 < (stages[e.kind] || 1);
 export const names = ['Habitat', 'Greenhouse', 'Solar tower', 'Reservoir'];
 export const pulseLabels = ['Clarity', 'Pace feels right', 'Confidence'];
 export const metrics = ['Readability', 'Creativity'];
+export const galleryLimit = 5;
+export const visibleExcerpt = (code) => typeof code === 'string' && !/[\p{Cf}\u034f\u2028\u2029]/u.test(code);
 export const bits = (n) => n.toString(2).replaceAll('0', '').length;
 export const pair = (id) => Math.ceil(id / 2);
 export const navigator = (e, id) => id % 2 !== e.stage;
@@ -130,7 +132,8 @@ export function golfResult(e, expr) {
       return sub;
     }
     if (!/^\d{1,3}$/.test(t)) throw Error();
-    return () => +t;
+    const value = BigInt(t);
+    return () => value;
   }
   function product() {
     let f = atom();
@@ -146,7 +149,7 @@ export function golfResult(e, expr) {
   function sum() {
     let f = product();
     while (['+', '-'].includes(tokens[i])) {
-      const sign = tokens[i++] === '+' ? 1 : -1;
+      const sign = tokens[i++] === '+' ? BigInt(1) : BigInt(-1);
       operators++;
       const left = f,
         right = product();
@@ -156,7 +159,7 @@ export function golfResult(e, expr) {
   }
   try {
     const fn = sum();
-    if (i !== tokens.length || !golf(e).values.every((y, x) => fn(x) === y)) return null;
+    if (i !== tokens.length || !golf(e).values.every((y, x) => fn(BigInt(x)) === BigInt(y))) return null;
     return { operators, length: tokens.join('').length, score: operators * 100 + tokens.join('').length };
   } catch {
     return null;

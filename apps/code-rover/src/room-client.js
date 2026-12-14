@@ -98,7 +98,7 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press }
       if(state.tutorFile){if(session.host)tutorFile?.(state.tutorFile);return;}
       if (state.error) {
         if (!state.held) pending.clear();
-        status(state.error, true);
+        status(state.error, true, state);
         return;
       }
       failures = 0;
@@ -109,6 +109,11 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press }
       const resuming = !snapshot || !!snapshot.hold;
       if (state.patch) {
         if (!snapshot || state.round !== snapshot.round || state.phase !== snapshot.phase) return;
+        const gallery = state.gallery;
+        if (gallery && snapshot.campaign?.id === gallery.id && snapshot.campaign.kind === 'gallery' &&
+            snapshot.campaign.stage === 1 && !snapshot.campaign.closed) {
+          state.campaign = { ...snapshot.campaign, entries: gallery.entries, participants: gallery.participants };
+        }
         snapshot = { ...snapshot, ...state, me: { ...snapshot.me, ...state.me } };
       } else snapshot = state;
       for (const [key, action] of pending) {

@@ -1,3 +1,4 @@
+import { previousEdits } from './upgrade.js';
 import {pulseLabels} from './fleet.js';
 import {lectures,route,minutes} from './autopilot.js';
 import {campaigns,relayStations} from './campaign.js';
@@ -14,6 +15,7 @@ import { games, standings } from '../live/colony.js';
 const legacyTerm='engg1001:semester:1';
 const previousTerm='engg1001:semester:2';
 const key = 'engg1001:semester:3';
+const sourceStamp = key + ':previous';
 const topics = missions.map((m) => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
 export const choices = [
   ['intro', 'Objective'],
@@ -121,9 +123,26 @@ export function semester(start, current, active) {
   const summary = node('div', '', 'rover-stack');
   const editor = node('div', '', 'rover-stack');
   const memoryOnly = 'Working in memory. Export before leaving. The saved file could not be opened.';
+  let stamp;
   function readStored() {
-    const stored = localStorage.getItem(key)??localStorage.getItem(previousTerm)??localStorage.getItem(legacyTerm);
-    return stored === null ? empty() : readTerm(stored);
+    const stored = localStorage.getItem(key);
+    const prior = localStorage.getItem(previousTerm) ?? localStorage.getItem(legacyTerm);
+    const current = stored === null ? empty() : readTerm(stored);
+    stamp = undefined;
+    try {
+      const before = prior === null ? empty() : readTerm(prior);
+      const delta = previousEdits(before, current, localStorage.getItem(sourceStamp));
+      stamp = delta.stamp;
+      if (stored === null) return before;
+      if (delta.edits.goal !== undefined) current.goal = delta.edits.goal;
+      Object.assign(current.plans, delta.edits.plans);
+      for (const [id, row] of Object.entries(delta.edits.records || {})) {
+        current.records[id] = { ...current.records[id], ...row };
+      }
+    } catch (error) {
+      if (stored === null) throw error;
+    }
+    return current;
   }
   try {
     data = readStored();
@@ -146,7 +165,8 @@ export function semester(start, current, active) {
         data = next;
       }
       localStorage.setItem(key, JSON.stringify(data));
-      if(!change){localStorage.removeItem(previousTerm);localStorage.removeItem(legacyTerm);}
+      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(previousTerm);localStorage.removeItem(legacyTerm);}
+      else if (stamp !== undefined) localStorage.setItem(sourceStamp, stamp);
     } catch {
       available = false;
       feedback.textContent = 'Unable to save on this device. Export a semester backup.';

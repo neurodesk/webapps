@@ -147,11 +147,16 @@ try {
   }
   await see(a, 'campaignStage', '3 points');
   const rescue = await start('rescue');
+  const stationList = b.locator('#campaignStage details').first();
+  await stationList.locator('summary').click();
+  await stationList.locator('summary').focus();
   await select(a, 'repairSystem', '7');
   const q = task(rescue, 8);
   await run(a, q.prefix + q.solution, false);
   await see(a, 'campaignFeedback', 'Repair recorded');
   await see(b, 'campaignStage', '1 / 14 systems');
+  await expect(stationList).toHaveJSProperty('open', true);
+  await expect(stationList.locator('summary')).toBeFocused();
   await close();
   console.log('Two-way radio, tablet advance, shared city, Code Golf, three waves and repair passed.');
   await start('detective');
@@ -182,6 +187,14 @@ try {
   await see(host, 'classGoal', '1 of 3');
   await click(host, 'roundControl');
   await see(a, 'livePathway', 'Private practice');
+  const suggestion = (await a.locator('#livePathway strong').first().innerText()).startsWith('Guided')
+    ? 'laneguided'
+    : 'lanecore';
+  await click(a, suggestion);
+  await expect(a.locator('#' + suggestion)).toHaveAttribute('aria-pressed', 'true');
+  await expect(a.locator('#laneauto')).toHaveAttribute('aria-pressed', 'false');
+  await click(a, 'laneauto');
+  await expect(a.locator('#laneauto')).toHaveAttribute('aria-pressed', 'true');
   await click(a, 'laneguided');
   await a.locator('#livePathway summary').filter({ hasText: 'Catch up' }).click();
   await see(a, 'livePathway', '20–40 s');
@@ -192,7 +205,7 @@ try {
   await see(a, 'launchPanel', 'Your three next steps');
   assert.deepEqual(errors, []);
   console.log(
-    'Feedback privacy, tutor-free tablet controls and revocation, private live livePathways and three-task recap passed.',
+    'Feedback privacy, tablet controls and revocation, private learning paths and three-task recap passed.',
   );
 } finally {
   if (await host.locator('#arena').isVisible())

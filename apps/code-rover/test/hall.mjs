@@ -27,12 +27,15 @@ try {
     await p.evaluate(({ room, group }) => {
       const Socket = window.WebSocket;
       window.sockets = new Set();
-      window.traffic = { bytes: 0, retry: 0, errors: [] };
+      window.traffic = { bytes: 0, retry: 0, errors: [], examples:0 };
       window.WebSocket = class extends Socket {
         constructor(...args) {
           super(...args);
           window.sockets.add(this);
-          this.addEventListener('message', e => { window.traffic.bytes += e.data.length; });
+          this.addEventListener('message', e => {
+            window.traffic.bytes += e.data.length;
+            if (e.data.includes('GALLERY_SAMPLE_')) window.traffic.examples++;
+          });
           this.addEventListener('close', e => {
             if (e.code === 4013) window.traffic.retry++;
             window.sockets.delete(this);
@@ -49,6 +52,27 @@ try {
               window.traffic.errors.push('unexpected disclosure');
             }
             if (s.phase === 'lobby') seat.ready = true;
+            if (s.campaign?.kind === 'gallery') {
+              const e=s.campaign;
+              const send=payload=>client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,...payload});
+              if (!e.stage) {
+                if (e.items.length || s.campaignDesk) window.traffic.errors.push('unapproved excerpt');
+                if (!group && i<6 && !seat.offered) {
+                  seat.offered=true;
+                  send({consent:true,code:'# GALLERY_SAMPLE_'+i+'\n'+('# '+'x'.repeat(95)+'\n').repeat(11)+'print('+i+')'});
+                }
+              } else {
+                if (e.items.length !== 6 || !e.items.every(x=>x.code.includes('GALLERY_SAMPLE_')) ||
+                    (!e.closed && e.items.some(x=>x.counts))) window.traffic.errors.push('incorrect gallery frame');
+                if (!seat.ballot && !e.closed) {
+                  seat.ballot=true;
+                  const others=e.items.filter(x=>x.n!==s.me.cadet.offered);
+                  send({values:[others[i%others.length].n,others[(i+1)%others.length].n]});
+                }
+                if (s.me.cadet.sent) seat.galleryVoted=true;
+                if (e.closed) seat.revealed=[0,1].every(j=>e.items.reduce((n,x)=>n+x.counts[j],0)===e.entries);
+              }
+            }
             if (s.campaign?.kind === 'diagnose' && !s.campaign.closed) {
               if (s.campaign.summary || s.campaign.correct || s.campaignDesk || s.campaign.seed !== undefined) {
                 window.traffic.errors.push('diagnostic disclosure');
@@ -97,6 +121,23 @@ try {
   await host.locator('#sealCampaign').click();
   await host.locator('#campaignStage').filter({hasText:'Answer'}).waitFor({timeout:45000});
   console.log(total,'pre-lecture checks counted without publishing early answers');
+  await host.locator('#deskLabel').click();
+  await host.locator('#campaignGame').selectOption('gallery');
+  await host.locator('#launchCampaign').click();
+  for(let i=1; i<=6; i++) {
+    const approve=host.locator('#approveExcerpt'+i);
+    await approve.click({timeout:45000});
+    await approve.waitFor({state:'detached'});
+  }
+  await host.locator('#deskLabel').click();
+  await host.locator('#sealCampaign').click();
+  await all('galleryVoted');
+  await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+  await host.locator('#sealCampaign').click();
+  await all('revealed');
+  const examples=(await Promise.all(cohorts.map(p=>p.evaluate(()=>window.traffic.examples)))).reduce((n,k)=>n+k,0);
+  assert.equal(examples,2*total,'Only opening and revealing the vote should send the excerpts');
+  console.log(total,'gallery ballots verified in both categories. Frames with approved excerpts:',examples);
   await host.locator('#gameSettings summary').click();
   await host.locator('#launchGame').click();
   await all('built');

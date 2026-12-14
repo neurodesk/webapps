@@ -1,3 +1,4 @@
+import { previousEdits } from './upgrade.js';
 const oldKey = 'engg1001:rover:v1';
 const previous = 'engg1001:rover:v2';
 const colony = 'engg1001:rover:v3';
@@ -5,6 +6,7 @@ const voyage = 'engg1001:rover:v4';
 const launchpad='engg1001:rover:v5';
 const autopilot='engg1001:rover:v6';
 const key = 'engg1001:rover:v7';
+const sourceStamp = key + ':previous';
 const flags = ['exam', 'explored', 'paired', 'boss', 'evacuated'];
 const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition','decoded','practised','retried'];
 const format = 'engg1001-progress-7';
@@ -31,7 +33,7 @@ export function validated(raw, strict = true) {
       check(typeof value === 'boolean');
       out[name] = value;
     } else if (/^quiz-([1-9]|10)$/.test(name)) out[name] = count(value, 5);
-    else if (/^(book|field|flight|week|bug|log|lab|bridge|cadet|workshop|project)-([1-9]|1[0-4])$/.test(name) ||
+    else if (/^field-[1-5]$/.test(name) || /^(book|flight|week|bug|log|lab|bridge|cadet|workshop|project)-([1-9]|1[0-4])$/.test(name) ||
       /^mars-((colony|storm|golf|race)-([1-9]|1[0-4])|project-[0-5]|escape-([1-9]|1[0-4])-[0-2]|vault)$/.test(name)) {
       record(value);
       const row = out[name] = {};
@@ -138,16 +140,30 @@ function localWork(raw) {
 
 export function journal(remember, label) {
   const data = {};
-  let last, baseline = {}, unreadable = false;
+  let last, baseline = {}, unreadable = false, stamp;
   function load(raw) {
     if (!raw || raw === 'off') return {};
     return localWork(raw);
   }
   try {
     last = localStorage.getItem(key);
-    const raw = last ?? localStorage.getItem(autopilot) ?? localStorage.getItem(launchpad) ?? localStorage.getItem(voyage) ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
+    const prior = localStorage.getItem(autopilot);
+    const raw = prior === 'off' ? prior : last ?? prior ?? localStorage.getItem(launchpad) ?? localStorage.getItem(voyage) ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
     Object.assign(data, load(raw));
+    if (remember.checked) {
+      try {
+        const saved = localStorage.getItem(sourceStamp);
+        const delta = previousEdits(load(prior ?? (last === null ? raw : null)), data, saved);
+        if (last !== null && prior !== null) merge(data, delta.edits, structuredClone(data));
+        if (prior !== null || last === null || !saved) stamp = delta.stamp;
+      } catch { /* An unreadable rollback copy cannot invalidate the current journal. */ }
+    } else if (prior === 'off' && last !== null && last !== 'off') {
+      // An explicit opt-out in the previous release also applies after returning.
+      localStorage.setItem(key, 'off');
+      localStorage.removeItem(sourceStamp);
+      last = 'off';
+    }
     baseline = structuredClone(data);
   } catch {
     unreadable = true;
@@ -178,6 +194,8 @@ export function journal(remember, label) {
       last = next;
       baseline = structuredClone(data);
       if (!remember.checked || replace) {
+        stamp = undefined;
+        localStorage.removeItem(sourceStamp);
         localStorage.removeItem(oldKey);
         if (!remember.checked) localStorage.setItem(autopilot,'off');
         else localStorage.removeItem(autopilot);
@@ -189,6 +207,9 @@ export function journal(remember, label) {
         else localStorage.removeItem(colony);
         if (!remember.checked) localStorage.setItem(previous, 'off');
         else localStorage.removeItem(previous);
+      } else if (stamp !== undefined) {
+        localStorage.setItem(sourceStamp, stamp);
+        stamp = undefined;
       }
     } catch {
       label.textContent = 'Storage unavailable · download your work';

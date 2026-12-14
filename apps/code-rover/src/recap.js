@@ -250,9 +250,7 @@ export function pilot(read) {
       ' on demand';
   }
   target.oninput = refresh;
-  return {
-    refresh,
-    panel: disclose(
+  const panel = disclose(
       'Lecture theatre pilot',
       note(
         'Enter the expected headcount. Tick only checks observed on the actual devices. No names or room keys are recorded.',
@@ -279,6 +277,7 @@ export function pilot(read) {
         }),
       ),
       message,
-    ),
-  };
+    );
+  panel.ontoggle = () => { if (panel.open && panel.isConnected) refresh(); };
+  return {refresh, panel};
 }

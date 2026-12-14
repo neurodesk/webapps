@@ -95,6 +95,9 @@ export class Classroom {
   }
 
   save(key, data) {
+    if (key === 'room' && data.campaign?.kind === 'gallery' && data.campaign.id !== data.segment?.id) {
+      delete data.campaign;
+    }
     const { key: privateKey, ...value } = data;
     this.sql.exec('INSERT OR REPLACE INTO rover (key, value) VALUES (?, ?)', key, JSON.stringify(value));
   }
@@ -249,6 +252,13 @@ export class Classroom {
     const scores = JSON.stringify([leaders, teams]);
     const patch = { patch: true, round, phase, now, ...report.totals };
     if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony, season: lesson.season,voyage:lesson.voyage,campaign:lesson.campaign });
+    // Approved excerpts are immutable during voting. New seats and transitions
+    // get the full snapshot. Existing seats only need the two changing totals.
+    if (patch.campaign?.kind === 'gallery' && patch.campaign.stage === 1 && !patch.campaign.closed) {
+      const { id, entries, participants } = patch.campaign;
+      patch.gallery = { id, entries, participants };
+      delete patch.campaign;
+    }
     if (scores !== this.lastScores && !lesson.quiet) Object.assign(patch, { leaders, teams });
     for (const [ws, auth] of clients) {
       const { id, fresh } = auth;
@@ -397,7 +407,8 @@ export class Classroom {
       const close=msg.type==='sealCampaign' && !seat;
       const online=close||msg.type==='campaign'?new Set(this.ctx.getWebSockets().filter(s=>s.readyState===1).map(s=>s.deserializeAttachment()?.id).filter(id=>id>0)):null;
       if(!campaignAction(this.room,seat,msg,close?[...this.seats.values()]:[],online,()=>crypto.getRandomValues(new Uint32Array(1))[0])){
-        return send(ws,{error:'Activity changed, invalid submission or already recorded. Check the latest instructions.'});
+        return send(ws,{error:'Activity changed, invalid submission or already recorded. Check the latest instructions.',
+          ...(msg.type==='contribute'?{rejectedStep:msg.step,rejectedStage:msg.stage}:{})});
       }
       this.save('room',this.room);
       if(seat){

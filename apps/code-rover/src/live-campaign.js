@@ -602,8 +602,12 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
       if(['blocks','rescue','signal'].includes(e.kind)&&lastEntries!==latest.entries){
         lastEntries=latest.entries;
         const next=publicCampaign(latest);
+        const stations = display.querySelector('details');
+        const focused = stations?.contains(document.activeElement);
+        if (stations) next.querySelector('details').open = stations.open;
         display.replaceWith(next);
         display=next;
+        if (focused) display.querySelector('summary')?.focus({preventScroll:true});
       }
       const infoLine = display.querySelector('[data-info]');
       const label = info(latest);

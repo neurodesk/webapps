@@ -40,6 +40,7 @@ test('gallery needs consent, two approvals, no self vote, no open counts or unre
   assert(!offer(1, 'a'.repeat(1201)));
   assert(!offer(1, 'x\n'.repeat(21)));
   assert(!offer(1, '#\u202etest'));
+  assert(!offer(1, 'print("x\u200by")'));
   assert(offer(1, 'print("one")'));
   assert(!offer(1, 'print("two")'));
   assert(offer(2, 'print("two")'));
@@ -68,6 +69,21 @@ test('gallery needs consent, two approvals, no self vote, no open counts or unre
   assert(next());
   assert.deepEqual(view().items[0].counts, [2, 1]);
   assert(!send(4, [4, 1]));
+});
+test('gallery limits follow each seat across withdrawals and reset for a new activity', () => {
+  const { send, act, view, own, room } = roomFor('gallery');
+  const submit = (id) => send(id, null, { consent: true, code: 'print(42)' });
+  room.campaign.next = 2400;
+  for (let i = 0; i < 5; i++) {
+    assert(submit(1));
+    assert(act(1, 'curate', { n: own(1).offered, accept: false }));
+  }
+  assert.equal(own(1).remaining, 0);
+  assert(!submit(1));
+  assert(view().space);
+  assert(submit(2));
+  assert(act(0, 'campaign', { week: 1, kind: 'gallery', earlier: 0 }));
+  assert(submit(1));
 });
 test('small gallery and pulse totals withheld, weekly feedback retained for three respondents only', () => {
   const p = roomFor('pulse');
@@ -162,6 +178,9 @@ test('only integer city builds with valid budgets stack, and golf validates expr
   assert.deepEqual(a.view().blocks[0], [2, 2, 4, cap - 8]);
   const g = roomFor('shortest'),
     q = golf(g.view());
+  // Python integers do not round away a unit after a large multiplication.
+  const large = '999*999*999*999*999*999';
+  assert.equal(golfResult(g.view(), q.solution + '+(' + large + '+1-' + large + ')'), null);
   for (const s of ['', '0', 'x++x', 'x**2', 'print(x)', '(x', '1 2', '012', '-x', q.solution + '+1', null])
     assert.equal(golfResult(g.view(), s), null);
   assert(g.send(1, [], { expr: q.solution + '+0' }));

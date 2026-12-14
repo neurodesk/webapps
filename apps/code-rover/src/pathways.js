@@ -174,17 +174,18 @@ export function liveSupport(player, open) {
   const root = node('div', '', 'rover-stack');
   root.id = 'livePathway';
   $('studentActions').after(root);
-  let previous, last, saved, preference, round;
+  let previous, last, saved, preference, round, current;
   function move(inMission) {
     const target = $(inMission ? 'liveStrip' : 'studentActions');
     if (root.previousElementSibling !== target) target.after(root);
   }
   function clear() {
-    previous = last = saved = preference = round = undefined;
+    previous = last = saved = preference = round = current = undefined;
     root.replaceChildren();
     root.hidden = true;
   }
   function update(s, task) {
+    current = s;
     const me = s.me,
       w = s.week;
     root.hidden =
@@ -216,13 +217,13 @@ export function liveSupport(player, open) {
       }
     }
     const mode = preference || lane(me, wrong);
-    const signature = [s.round, s.phase, mode, me.passed].join('/');
+    const signature = [s.round, s.phase, mode, preference, me.passed].join('/');
     if (signature === previous) return;
     previous = signature;
     const controls = group();
     const change = (next) => {
       preference = next;
-      update(s, task);
+      update(current, task);
       $('lane' + (next || 'auto')).focus();
     };
     for (const [key, title] of [

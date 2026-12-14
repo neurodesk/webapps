@@ -143,6 +143,44 @@ function storageFixture(t, entries) {
 }
 const v1 = 'engg1001:rover:v1', v2 = 'engg1001:rover:v2';
 const v7 = 'engg1001:rover:v7';
+test('re-release imports rollback changes once and keeps current drafts, rewards and paper records', t => {
+  const v6 = 'engg1001:rover:v6';
+  const older = { 'week-1': { code:'prior draft', solved:true }, 'week-2':{code:'prior script'} };
+  const { stored } = storageFixture(t, { [v6]:JSON.stringify(older) });
+  const first = journal({}, {});
+  first.data['week-1'].code = 'new draft';
+  first.data['flight-2'] = {transfer:[100,120,7,3]};
+  first.save();
+  older['week-2'] = { code:'written in rollback', solved:true };
+  older['week-3'] = {code:'new work in rollback'};
+  stored.set(v6,JSON.stringify(older));
+  const again = journal({}, {});
+  assert.equal(again.data['week-1'].code,'new draft');
+  assert.deepEqual(again.data['week-2'],older['week-2']);
+  assert.equal(again.data['week-3'].code,'new work in rollback');
+  assert.deepEqual(again.data['flight-2'].transfer,[100,120,7,3]);
+  again.data['week-2'].code = 'edited after upgrade';
+  again.save();
+  assert.equal(journal({},{}).data['week-2'].code,'edited after upgrade');
+  assert.equal(stored.get(v6),JSON.stringify(older));
+  assert(!stored.get(v7+':previous').includes('prior draft'));
+  stored.set(v6,'off');
+  const remember={};
+  assert.deepEqual(journal(remember,{}).data,{});
+  assert.equal(remember.checked,false);
+  assert.equal(stored.get(v7),'off');
+  assert(!stored.has(v7+':previous'));
+});
+test('first use during a rollback adds completed weeks without damaging newer work', t => {
+  const { stored }=storageFixture(t,{});
+  const first=journal({},{});
+  first.data['week-1']={solved:true};
+  first.save();
+  stored.set('engg1001:rover:v6','{"week-2":{"solved":true}}');
+  assert.deepEqual(journal({},{}).data,{'week-1':{solved:true},'week-2':{solved:true}});
+  stored.set('engg1001:rover:v6','broken');
+  assert(journal({},{}).data['week-2'].solved);
+});
 test('v4 remains readable across a v7 upgrade and later progress stays isolated',t=>{
   const name='engg1001:rover:v4', raw='{"log-3":{"code":"print(8)","decoded":true}}';
   const {stored}=storageFixture(t,{[name]:raw});

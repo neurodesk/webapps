@@ -12,6 +12,8 @@ import {
   names,
   bits,
   metrics,
+  galleryLimit,
+  visibleExcerpt,
   pulseLabels,
 } from './fleet.js';
 import { relayStations } from './relay.js';
@@ -322,7 +324,9 @@ export function playFleet({ e, me, entry, area, output, run, stop, submit, contr
       let current;
       entry.append(
         note(
-          'Paste up to 20 lines and 1,200 bytes. Remove names, keys and personal data. Withdraw before the vote opens. Approved excerpts can be copied. The service retains them until replaced or the room ends.',
+          'Paste up to 20 lines and 1,200 bytes. Up to ' +
+            galleryLimit +
+            ' submissions each. Remove names, keys and personal data. Withdraw before voting. Approved excerpts can be copied. The service removes the gallery when the class moves on.',
         ),
         text,
         label,
@@ -336,6 +340,8 @@ export function playFleet({ e, me, entry, area, output, run, stop, submit, contr
       submit.onclick = () => {
         if (!confirm.checked || !text.value.trim())
           return (output.textContent = 'Enter your own code and confirm sharing first.');
+        if (!visibleExcerpt(text.value))
+          return (output.textContent = 'Remove invisible formatting characters before submitting.');
         if (text.value.split('\n').length > 20 || new TextEncoder().encode(text.value).length > 1200)
           return (output.textContent = 'Use up to 20 lines and 1,200 bytes.');
         contribute({ consent: true, code: text.value });
@@ -346,11 +352,13 @@ export function playFleet({ e, me, entry, area, output, run, stop, submit, contr
         remove.hidden = !current;
         label.hidden = !!current;
         text.readOnly = !!current;
-        submit.disabled = !!current || !latest.space;
+        submit.disabled = !!current || !latest.space || m.cadet.remaining === 0;
         const message = current
           ? m.cadet.review
             ? 'Waiting for lecturer review.'
             : 'Selected for display when the vote opens.'
+          : m.cadet.remaining === 0
+          ? 'Submission limit reached for this gallery. You can still vote.'
           : !latest.space
           ? 'Review queue full. Try again after a review.'
           : m.cadet.contributed

@@ -85,3 +85,32 @@ test('Five real datasets run in the notebook, and all new solo pages fit a phone
   }
   expect(errors).toEqual([]);
 });
+test('semester plans merge rollback changes only once and keep later edits', async ({ page }) => {
+  const v2 = 'engg1001:semester:2',
+    v3 = 'engg1001:semester:3';
+  const old = { schema: 1, goal: 7, records: {}, plans: { 1: { steps: ['vote'], discipline: 0, when: '' } } };
+  const edit = async (value) => {
+    await page.goto('./?today=home');
+    await page.locator('[data-view="tutor"]').click();
+    await page.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+    await page.locator('#step0').selectOption(value);
+    return page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v3);
+  };
+  await page.goto('./?today=home');
+  await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v2, old]);
+  expect((await edit('gallery')).plans[1].steps[0]).toBe('gallery');
+  old.goal = 12;
+  old.plans[3] = { steps: ['race'], discipline: 1, when: '' };
+  old.records['1800000000000'] = { units: [3, ...Array(13).fill(0)], lessons: [] };
+  await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v2, old]);
+  await page.reload();
+  await page.locator('[data-view="tutor"]').click();
+  await page.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await expect(page.locator('#step0')).toHaveValue('gallery');
+  await expect(page.locator('#classTarget')).toHaveValue('12');
+  const merged = await edit('pulse');
+  expect(merged.plans[3].steps[0]).toBe('race');
+  expect(merged.records['1800000000000'].units[0]).toBe(3);
+  expect(merged.plans[1].steps[0]).toBe('pulse');
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v2)).toEqual(old);
+});

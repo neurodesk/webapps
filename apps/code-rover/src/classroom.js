@@ -310,7 +310,14 @@ export function classroom({ player,openPractice,view, select, current, notebook,
     }, delay);
   }
 
-  function status(text, online = false) {
+  function status(text, online = false, error) {
+    const event = state?.campaign;
+    if (event && error?.rejectedStep === event.id && error.rejectedStage === event.stage) {
+      const result = $('campaignFeedback');
+      if (result?.textContent === 'Waiting for confirmation…') {
+        result.textContent = 'Submission declined. Check the latest instructions and try again.';
+      }
+    }
     if (!online) lecture.suspend();
     else if (text) lecture.questionError();
     if (!online || text) runNumber = state?.me?.runs || 0;

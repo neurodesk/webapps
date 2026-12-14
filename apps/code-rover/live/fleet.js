@@ -1,4 +1,15 @@
-import { cityGoal, continuing, crewIndex, golfResult, multiplier, navigator, pair, task } from '../src/fleet.js';
+import {
+  cityGoal,
+  continuing,
+  crewIndex,
+  galleryLimit,
+  golfResult,
+  multiplier,
+  navigator,
+  pair,
+  task,
+  visibleExcerpt,
+} from '../src/fleet.js';
 import { usableDemo } from '../src/campaign.js';
 
 const valid = (n, limit) => Number.isInteger(n) && n >= 0 && n < limit;
@@ -50,7 +61,12 @@ export function fleetSeat(e, s) {
     const n = s.cadet.offered,
       review = e.pending.some((x) => x.n === n),
       shown = e.items.some((x) => x.n === n);
-    return { offered: review || shown ? n : 0, review, sent: e.stage === 0 ? review || shown : sent };
+    return {
+      offered: review || shown ? n : 0,
+      review,
+      sent: e.stage === 0 ? review || shown : sent,
+      ...(e.stage === 0 ? { remaining: galleryLimit - (s.cadet.offers || 0) } : {}),
+    };
   }
   return {};
 }
@@ -58,7 +74,12 @@ export function galleryRoom(e) {
   return e.pending.length < 10 && e.items.length < 6;
 }
 function offerOK(code) {
-  return usableDemo(code) && code.split('\n').length <= 20 && new TextEncoder().encode(code).length <= 1200;
+  return (
+    usableDemo(code) &&
+    visibleExcerpt(code) &&
+    code.split('\n').length <= 20 &&
+    new TextEncoder().encode(code).length <= 1200
+  );
 }
 export function fleetAction(room, s, m) {
   const e = room.campaign;
@@ -143,7 +164,8 @@ export function fleetAction(room, s, m) {
     }
     case 'gallery': {
       if (!e.stage) {
-        if (!galleryRoom(e) || m.consent !== true || !offerOK(m.code) || e.next > 2400) return false;
+        cadet.offers = 1 + (same ? s.cadet.offers || 0 : 0);
+        if (!galleryRoom(e) || m.consent !== true || !offerOK(m.code) || cadet.offers > galleryLimit) return false;
         cadet.offered = e.next++;
         e.pending.push({ n: cadet.offered, code: m.code, counts: [0, 0] });
       } else {
