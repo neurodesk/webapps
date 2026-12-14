@@ -10,6 +10,9 @@ import { reviews, definition } from '../src/critical.js';
 import { diagnostic, component, same, showdown, evaluatePolicy } from '../src/voyage-data.js';
 import { arrangement, drill, writtenExample } from '../src/learning-data.js';
 import { simulateLab, experiment } from '../src/workshops.js';
+import { project, projectReport, matrixOf, robots, robotTarget } from '../src/engineering.js';
+import { relayTask, faulty, olympics } from '../src/campaign.js';
+import { markingExample } from '../src/recall.js';
 
 const indexURL = fileURLToPath(new URL('../public/kernel/', import.meta.url));
 const py = await loadPyodide({ indexURL, stdout() {}, stderr() {} });
@@ -25,6 +28,37 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+const samples=code=>run(code,'list(map(float,samples))')[1];
+for(let i=0;i<6;i++)for(let incident=0;incident<3;incident++){
+  const task=project(i,incident);
+  for(const code of [task.starter,task.solution])assert.equal(projectReport(task,samples(task.prefix+code)).ok,code===task.solution,task.title+' '+incident);
+}
+for(let i=0;i<5;i++){
+  const m=matrixOf([-3,0,1,2,3,4,5,6,7],i,4);
+  assert.deepEqual(samples(m.code),m.expected);
+}
+assert.deepEqual(samples(robots.starter.replace('self.x += 1','self.x += self.step')),robotTarget);
+for(let week=1;week<=14;week++) {
+  for(const v of [1,2,3]){
+    const m=markingExample(week,v);
+    if(m.mask===3)assert.throws(()=>run(m.code));
+    else run(m.code);
+  }
+  for(let seed=0;seed<5;seed++){
+    const e={week,seed};
+    for(e.stage=0;e.stage<3;e.stage++){
+      const task=relayTask(e);
+      e.input=samples(task.prefix+task.solution);
+      assert.ok(task.accepts(e.input));
+    }
+    const q=faulty(e);
+    assert.deepEqual(run(q.code,'[measure(x) for x in range(61)]')[1],Array.from({length:61},(_,i)=>q.wrong(i)));
+    assert.ok(q.ok(q.example,q.correct(q.example)));
+    const o=olympics(e);
+    assert.equal(o.scores(samples(o.prefix+o.solution))[0],100);
+  }
+}
+console.log('Launchpad verified · 18 projects, all matrix operations, robots, sample answers and 70 relay, fault and Olympic sets.');
 for (const kind of ['number','object','list','array']) for (const copy of [false,true]) for (const index of [0,1,2]) {
   const sample=arrangement(kind,7,9,copy,index);
   assert.equal(run(sample.code)[0],sample.values.join(' '),kind);

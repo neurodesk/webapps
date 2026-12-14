@@ -1,10 +1,11 @@
 const oldKey = 'engg1001:rover:v1';
 const previous = 'engg1001:rover:v2';
 const colony = 'engg1001:rover:v3';
-const key = 'engg1001:rover:v4';
+const voyage = 'engg1001:rover:v4';
+const key = 'engg1001:rover:v5';
 const flags = ['exam', 'explored', 'paired', 'boss', 'evacuated'];
 const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition','decoded','practised','retried'];
-const format = 'engg1001-progress-4';
+const format = 'engg1001-progress-5';
 
 function check(ok) {
   if (!ok) throw new Error('Invalid or incompatible progress file.');
@@ -28,7 +29,7 @@ export function validated(raw, strict = true) {
       check(typeof value === 'boolean');
       out[name] = value;
     } else if (/^quiz-([1-9]|10)$/.test(name)) out[name] = count(value, 5);
-    else if (/^(week|bug|log|lab|bridge)-([1-9]|1[0-4])$/.test(name) ||
+    else if (/^(week|bug|log|lab|bridge|cadet|workshop|project)-([1-9]|1[0-4])$/.test(name) ||
       /^mars-((colony|storm|golf|race)-([1-9]|1[0-4])|project-[0-5]|escape-([1-9]|1[0-4])-[0-2]|vault)$/.test(name)) {
       record(value);
       const row = out[name] = {};
@@ -37,6 +38,15 @@ export function validated(raw, strict = true) {
           check(typeof v === 'string' && (!strict || v.length <= (k === 'diagnosis' ? 150 : 150000)));
           row[k] = v;
         } else if (k==='route') row[k]=count(v,2);
+        else if (k==='settlement'&&name==='workshop-4') {
+          check(Array.isArray(v)&&v.length===6);
+          check(v[3]>=3);
+          row[k]=v.map((n,i)=>count(n,[10000,60,60,10,1000000,3][i]));
+        }
+        else if (k==='evidence'&&name.startsWith('cadet-')){
+          check(Array.isArray(v)&&v.length===7);
+          row[k]=v.map((n,i)=>count(n,[1000000,5,1,2,1000000,1000000,1000000][i]));
+        }
         else if (/^(issue|retry)[0-9]$/.test(k)) row[k]=count(v,999);
         else if (k==='returnMask') row[k]=count(v,8191);
         else if (k === 'ghost') {
@@ -61,7 +71,7 @@ export function exportProgress(data) {
 export function importProgress(text) {
   check(text.length <= 2000000);
   const payload = JSON.parse(text);
-  check([format, 'engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
+  check([format, 'engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
   const work = validated(payload.work);
   check(Object.keys(work).length > 0);
   return work;
@@ -75,6 +85,9 @@ export function merge(progress, incoming, baseline = {}) {
       const row = progress[key] ??= {};
       for (const [k, v] of Object.entries(value)) {
         if (earned.includes(k)) row[k] = Boolean(row[k] || v);
+        else if (k==='settlement'||k==='evidence'){
+          if(!row[k] || v[0]>row[k][0] || (v[0]===row[k][0] && JSON.stringify(row[k])===JSON.stringify(baseline[key]?.[k])))row[k]=[...v];
+        }
         else if (k === 'best' || /^(issue|retry)[0-9]$/.test(k)) row[k] = Math.max(row[k] || 0, v);
         else if (k==='returnMask') row[k]=(row[k]||0)|v;
         else if (row[k] === baseline[key]?.[k]) row[k] = v;
@@ -90,7 +103,7 @@ function localWork(raw) {
   record(old);
   const data = {};
   for (const [name, value] of Object.entries(old)) {
-    if (/^(week|bug|mars|log|lab|bridge)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
+    if (/^(week|bug|mars|log|lab|bridge|workshop|project|cadet)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
       const row = validated({ [name]: {} }, false)[name];
       if (!row) continue;
       for (const [field, item] of Object.entries(value)) {
@@ -116,7 +129,7 @@ export function journal(remember, label) {
   }
   try {
     last = localStorage.getItem(key);
-    const raw = last ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
+    const raw = last ?? localStorage.getItem(voyage) ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
     Object.assign(data, load(raw));
     baseline = structuredClone(data);
@@ -150,6 +163,8 @@ export function journal(remember, label) {
       baseline = structuredClone(data);
       if (!remember.checked || replace) {
         localStorage.removeItem(oldKey);
+        if (!remember.checked) localStorage.setItem(voyage,'off');
+        else localStorage.removeItem(voyage);
         if (!remember.checked) localStorage.setItem(colony,'off');
         else localStorage.removeItem(colony);
         if (!remember.checked) localStorage.setItem(previous, 'off');

@@ -10,7 +10,7 @@ export const score = progress => {
   }, 0);
   const puzzleXp = missions.filter(m => progress[m.id]?.scrambled).length * 20;
   const fieldXp = missions.filter(m => progress[m.id]?.expedition).length * 40;
-  const colonyXp = Object.keys(progress).filter(k => /^(mars|lab)-/.test(k) && progress[k]?.solved).length * 25
+  const colonyXp = Object.keys(progress).filter(k => /^(mars|lab|project)-/.test(k) && progress[k]?.solved).length * 25
     + missions.filter(m=>progress['log-'+m.week]?.decoded).length*15;
   return {
     solved, predicted, xp: 50 * solved + 10 * predicted + huntXp + puzzleXp + fieldXp + colonyXp,

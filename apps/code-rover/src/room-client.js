@@ -23,6 +23,7 @@ export function waitingForAck(action, s) {
   if (action.type === 'run') return p.runs < action.attempt;
   if (action.type === 'answer') return !p.won && p.tries < action.attempt;
   if (action.type === 'respond') return action.step === s.segment?.id && !p.answered;
+  if (action.type === 'contribute') return action.step===s.campaign?.id && action.stage===s.campaign?.stage && !s.campaign?.closed && !p.cadet?.sent;
   if (action.type !== 'solve' || s.voyage?.id !== action.step || s.voyage.closed || !p.voyager) return false;
   if (s.voyage.kind === 'assembly') return !(p.voyager.parts & (1 << action.part));
   if (s.voyage.kind === 'return') return !(p.voyager.mask & (1 << action.part));
@@ -172,7 +173,7 @@ export function roomClient({ update, status, exit, pairEvent }) {
     send(data) {
       if (ws?.readyState !== 1) return false;
       ws.send(JSON.stringify(data));
-      if (!session.host && ['vote', 'run', 'answer', 'respond', 'solve'].includes(data.type)) {
+      if (!session.host && ['vote', 'run', 'answer', 'respond', 'solve','contribute'].includes(data.type)) {
         const key = data.type + '-' + (data.part ?? data.attempt ?? 0);
         if (pending.size < 10) pending.set(key, data);
       }

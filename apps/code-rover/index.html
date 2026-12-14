@@ -76,6 +76,9 @@
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
         <p id="emptyState" class="nd-viewer-empty">Opening the mission notebook…</p>
+        <section id="today" class="nd-viewer-report nd-report-flow" aria-label="Today" hidden>
+          <div id="launchPanel" class="rover-lab nd-report-form"></div>
+        </section>
         <section id="mission" class="nd-viewer-report nd-report-flow" aria-label="Mission notebook" hidden>
           <div class="rover-lab">
             <div class="rover-header">
@@ -129,6 +132,15 @@
                     <span class="rover-meta">Values are shown before the highlighted line runs. A shared # means two names point to the same object.</span>
                   </div>
                 </div>
+                <div id="traceEdit" class="rover-stack" hidden>
+                  <strong>What if this value changed?</strong>
+                  <div class="rover-choices">
+                    <select id="changeName" aria-label="Variable to change"></select>
+                    <input id="changeValue" aria-label="Replacement value" maxlength="120" placeholder='e.g. 42, true or "blue"' />
+                    <button id="changeTrace" class="nd-btn nd-btn-secondary">Replay with change</button>
+                  </div>
+                  <span class="rover-meta">This runs from the beginning again, replaces one value before the selected line, then continues. Your source stays the same.</span>
+                </div>
                 <span class="rover-meta" id="traceNote"></span>
               </div>
             </section>
@@ -143,6 +155,8 @@
                   <span class="rover-meta" id="cellNumber">[ ]</span>
                   <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="reset">Reset cell</button>
                   <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="visualise" title="Run once and replay the steps privately">Visualise</button>
+                  <label for="pauseLine">Line</label><input id="pauseLine" type="number" value="2" min="1" max="1000"/>
+                  <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="runToLine">Run to line</button>
                   <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="quickRun" title="Shift + Enter">▶ Run</button>
                 </div>
                 <div id="editor"></div>
@@ -372,6 +386,8 @@
               </div>
               <div class="nd-stat-grid" id="classStats"></div>
               <div class="rover-stack nd-report-form" id="teaching"></div>
+              <div class="rover-stack nd-report-form" id="campaignControl"></div>
+              <div class="rover-stack nd-report-form" id="campaignStage"></div>
               <div class="rover-stack nd-report-form" id="voyageControl"></div>
               <div class="rover-stack nd-report-form" id="voyageStage"></div>
               <div class="rover-stack" id="currentSlide"></div>
@@ -484,6 +500,7 @@
                     <div class="rover-routes" id="paceTotals"></div>
                   </div>
                   <strong id="deskHands"></strong>
+                  <div id="campaignDesk" class="rover-stack nd-report-form"></div>
                   <div id="privateVoyage" class="rover-stack nd-report-form"></div>
                   <div id="supportDesk" class="rover-stack nd-report-form"></div>
                   <div class="rover-header">
@@ -626,6 +643,8 @@
       <p>Each run starts with fresh names. Choose Map for your awards, Paper for a written exercise or Tutor for a projection and pair timer. Download your current cell and checks as a Jupyter notebook. Practice results do not count towards course marks. Use Live for a class rally. On the Map, personalised practice adapts to your predictions and coding attempts.</p>
     </template>
     <template id="privacyContent">
+      <p>Today keeps practice, confidence history and the Tycoon settlement with local progress. Timed mock drafts use this tab’s session storage until hand-in or discard. Coding replay files include the recorded code and checkpoint answers. Read and trust the source before running imported code. A fresh Python worker still has browser capabilities.</p>
+      <p>Live diagnostics send choices. The room keeps group totals and a participation flag. The campaign shares counterexamples, numeric handoffs, speed profiles and rankings. Demo code is public to the room. Private forks stay local. Trading shares offered arithmetic functions with the lecturer, then the room on approval. Completed relay stations and group results carry into the lecturer’s semester record.</p>
       <p>Voyage keeps local drafts, error counts and route choices with your progress. Paper camera photos and notes stay in the open view. Digit recognition and topic suggestions run on this device only when selected. Live activities share Python readiness, choices, completed parts and numeric submissions. Puzzle text goes to the lecturer for review and may be displayed to everyone. Leave names and personal information out. Recaps contain group counts. Health checks use a separate test record.</p>
       <p>Mars shares numeric results only when you submit to a room. Leading speeds are shared for race replays. Squad members see the progress of their locks. Each room counts one contribution per seat per station.</p>
       <p>Confusion signals are attached to a connection. If you opt in, the service stores the current error category with your round. The lecturer sees only groups of three or more reports and can assign help requests to tutors. Semester totals and schedules are saved separately on the lecturer’s device. Clear them in Tutor.</p>

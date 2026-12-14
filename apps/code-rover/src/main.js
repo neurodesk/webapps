@@ -1,3 +1,4 @@
+import { todayPanel } from './today.js';
 import { voyage, companion } from './voyage.js';
 import { noteMistake } from './learning-data.js';
 import { tutorial } from './tutorial.js';
@@ -44,9 +45,9 @@ const progress = new ProgressManager();
 const log = createConsole({ id: 'technicalLog', resizable: true });
 const xp = element('strong', '', 'rover-reward');
 xp.id = 'xp';
-const views = ['mission', 'mars', 'live', 'voyage', 'arcade', 'study', 'map', 'paper', 'tutor'];
+const views = ['today', 'mission', 'mars', 'live', 'voyage', 'arcade', 'study', 'map', 'paper', 'tutor'];
 const toolbar = createViewerToolbar({
-  views: views.map((id, i) => ({ id, label: ['Mission', 'Mars', 'Live', 'Voyage', 'Arcade', 'Learn', 'Map', 'Paper', 'Tutor'][i], active: !i })),
+  views: views.map((id, i) => ({ id, label: ['Today', 'Mission', 'Mars', 'Live', 'Voyage', 'Arcade', 'Learn', 'Map', 'Paper', 'Tutor'][i], active: !i })),
   actions: [xp], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
 });
 $('viewer').prepend(toolbar);
@@ -54,7 +55,7 @@ $('viewer').append(log);
 const player = journal($('remember'), $('saveLabel'));
 const clearTutor = hintTutor();
 const notebook = new Notebook();
-const replay = visualiser();
+const replay = visualiser(run);
 const render = landscape($('landscape'));
 let journey = [1, 0, false];
 function drive(week, fraction, passed, animate) {
@@ -89,6 +90,7 @@ const live = classroom({ view, select, current: () => current, notebook, earn, l
   joinField: week => learn.open('play', week), joinFlight: flight.open, endFlight: flight.endEvent });
 const coach = tutor(player, select, () => current);
 const learn = study({ player, view, select, notebook, current: () => current, awards, progress, contest: live.contest });
+const launch = todayPanel({ player, view, awards, notebook, voyage: home.open, room: live.context, learn: learn.open, mission: week => select(missions[week - 1]) });
 for (const [id, mode] of Object.entries({ walkthrough: 'guide', explore: 'play', revise: 'revise', studyBank: 'bank', studyQuiz: 'quiz' })) {
   $(id).onclick = () => learn.open(mode);
 }
@@ -119,13 +121,19 @@ function view(id) {
   for (const name of views) $(name).hidden = id !== name;
   toolbar.setActive(id);
   live.onView(id);
+  if (compact.matches) {
+    if (id === 'today') $('inputSection').open = false;
+    else if (id === 'mission') $('inputSection').open = true;
+  }
+  if (id === 'today') launch.render();
+  else launch.hide();
   if (id !== 'mars') flight.hide();
   if (id === 'voyage') home.render();
   else home.hide();
-  $('pairs').hidden = ['mars', 'voyage'].includes(id);
+  $('pairs').hidden = ['mars', 'voyage', 'today'].includes(id);
   if (id === 'study') learn.render();
   else {
-    $('taskSection').hidden = ['mars', 'voyage'].includes(id);
+    $('taskSection').hidden = ['mars', 'voyage', 'today'].includes(id);
     learn.stop();
   }
   if (id === 'mars') flight.render();
@@ -307,6 +315,7 @@ function openMission(mission) {
   view('mission');
   $('mission').scrollTop = 0;
   const url = new URL(location.href);
+  url.searchParams.delete('today');
   if (mission.week) url.searchParams.set('week', mission.week);
   else url.searchParams.delete('week');
   if (mission.hunt) url.searchParams.set('hunt', '1');
@@ -455,15 +464,22 @@ $('stdin').oninput = () => {
   clearResult();
 };
 $('runButton').onclick = $('quickRun').onclick = () => {
+  if (!$('today').hidden) return $('runToday')?.click();
   if (!$('voyage').hidden) return $('runVoyage')?.click();
   if (!$('study').hidden) return $('runLab')?.click();
   if (!$('arcade').hidden && !$('scramble').hidden) $('checkPieces').click();
   else run();
 };
 $('visualise').onclick = () => run(true);
+$('runToLine').onclick = () => {
+  const pause = Number($('pauseLine').value);
+  if (Number.isInteger(pause) && pause >= 1 && pause <= 1000) run({pause});
+  else $('feedback').textContent = 'Choose a whole line number between 1 and 1,000.';
+};
 $('cancelButton').onclick = () => {
   attempt?.abort();
   home.stop();
+  launch.stop();
   live.stop();
   flight.stop();
   learn.stop();
@@ -522,6 +538,7 @@ $('copyLink').onclick = async () => {
 const clearImport = portability(player, () => {
   clearTutor();
   home.reset();
+  launch.reset();
   flight.reset();
   games.reset();
   learn.reset();
@@ -534,6 +551,7 @@ $('erase').onclick = () => {
   clearTutor();
   player.clear();
   home.reset();
+  launch.reset();
   flight.reset();
   clearImport();
   learn.reset();
@@ -569,7 +587,8 @@ $('timerButton').onclick = () => {
 };
 
 $('emptyState').hidden = true;
-const week = Number(new URL(location.href).searchParams.get('week'));
+const initialParams = new URL(location.href).searchParams;
+const week = Number(initialParams.get('week'));
 openMission(activity(week, new URL(location.href).searchParams.get('hunt') === '1') || missions[0]);
 const params = new URL(location.href).searchParams;
 games.init(params);
@@ -580,9 +599,13 @@ if (!games.active() && params.has('learn')) {
 }
 if (params.get('builder') === '1') author.open();
 if (!games.active() && params.has('voyage')) home.open(params.get('voyage'),current.week,Number(params.get('lab')));
+if (!games.active() && (initialParams.has('today') || !['room','live','week','hunt','builder','voyage','learn','arcade','mars'].some(k => initialParams.has(k)))) {
+  launch.open(initialParams.get('today') || 'home', week, Number(initialParams.get('project')) - 1);
+}
 live.init();
 window.addEventListener('pagehide', () => {
   home.hide();
+  launch.hide();
   flight.hide();
   learn.stop();
   games.stop();

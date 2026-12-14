@@ -1,3 +1,6 @@
+import {campaigns,relayStations} from './campaign.js';
+import {classStudio} from './studio.js';
+import {explain} from './recall.js';
 import {operations} from './voyage-data.js';
 import {priorDecisions,courseReport,teachingLinks} from './recap.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
@@ -17,6 +20,7 @@ export const choices = [
   ['vote', 'Coding rally'],
   ...modes.filter(([id]) => games.includes(id)),
   ...operations,
+  ...campaigns,
   ['exit', 'Exit ticket'],
 ];
 const template = ['intro', 'example', 'check', 'explain', 'retry', 'vote', 'colony', 'exit'];
@@ -35,7 +39,7 @@ export function readTerm(text) {
   const data = empty();
   data.goal = input.goal;
   check(Object.keys(input.records).length <= 500);
-  for (const [id, { units, lessons, cups, decisions, insights,covered }] of Object.entries(input.records)) {
+  for (const [id, { units, lessons, cups, decisions, insights,covered,relays,surveys }] of Object.entries(input.records)) {
     check(
       /^\d{13}$/.test(id) && Array.isArray(units) && units.length === 14 && units.every((v) => valid(v, 0, 1200)),
     );
@@ -44,7 +48,10 @@ export function readTerm(text) {
     if(decisions!==undefined)check(Array.isArray(decisions)&&decisions.length===14&&decisions.every(n=>valid(n,0,2)));
     if(insights!==undefined)check(Array.isArray(insights)&&insights.length<=42);
     if(covered!==undefined)check(Array.isArray(covered)&&covered.length<=14&&covered.every(w=>valid(w,1,14)));
+    if(relays!==undefined)check(valid(relays,0,16383));
+    if(surveys!==undefined)check(Array.isArray(surveys)&&surveys.length<=42&&surveys.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every(n=>valid(n,0,row[1]))));
     data.records[id] = {
+      ...(relays?{relays}:{}),...(surveys?{surveys}:{}),
       ...(covered?{covered}:{}),
       ...(decisions?{decisions}:{}),
       ...(insights?{insights:insights.map(({week,level,votes,correct,day})=>{
@@ -66,6 +73,14 @@ export function readTerm(text) {
     data.plans[week] = { steps: plan.steps, when: plan.when, discipline: plan.discipline };
   }
   return data;
+}
+export const relaysCompleted=data=>Object.values(data.records).reduce((mask,r)=>mask|(r.relays||0),0);
+export function obstacles(data){
+  return topics.map(([w,label])=>{
+    const sets=Object.values(data.records).map(r=>(r.surveys||[]).filter(a=>a[0]===w)).filter(a=>a.length);
+    const low=sets.filter(rows=>rows.some(([,n,...counts])=>Math.min(...counts)<.7*n)).length;
+    return {w,label,low,sessions:sets.length};
+  }).filter(r=>r.sessions).sort((a,b)=>b.low-a.low);
 }
 export function pennants(data, skip) {
   const out = Array(28).fill(0);
@@ -164,6 +179,11 @@ export function semester(start, current, active) {
     const count = Object.keys(data.records).length;
     summary.replaceChildren(node('strong', count + ' sessions · aggregate class progress'));
     summary.append(courseReport(data));
+    const complete=relayStations.filter((_,i)=>relaysCompleted(data)&(1<<i));
+    summary.append(node('strong','Mission Relay · '+complete.length+' / 14 stations'),note(complete.join(' · ')||'Run a relay in Live to power a station.'));
+    const gaps=obstacles(data);
+    if(gaps.length)summary.append(disclose('Recurring pre-lecture difficulties',note('Sessions with any question below 70% correct. Each check needs at least three responses. Groups can differ between sessions.'),
+      ...gaps.map(r=>node('p',r.label+' · '+r.low+' / '+r.sessions+' sessions. '+(r.low>=2?'Recurring. ':'')+(r.low?explain(r.w,'concrete'):'Try an extension.')))));
     const cups = pennants(data);
     if (cups.some(Boolean))
       summary.append(
@@ -383,6 +403,7 @@ export function semester(start, current, active) {
     ready = true;
     $('planner').replaceChildren(
       teachingLinks(),
+      classStudio(current()?.week||1),
       disclose('Lecture authoring · private schedule', editor),
       disclose('Semester analytics and backup', summary, group(saveFile, reset), file, confirm),
       note(
@@ -405,7 +426,7 @@ export function semester(start, current, active) {
     const sample = {...s.term,covered:[...covered]};
     // A lecturer can rehearse a plan alone. Do not make that empty room the latest class.
     if ((!covered.size || !s.joined) && !sample.lessons.length && !sample.units.some(Boolean) &&
-      !sample.decisions && !sample.insights?.length && !data.records[id]) return;
+      !sample.relays && !sample.surveys?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
     const signature = id + JSON.stringify(sample);
     if (signature === last) return;
     last = signature;
@@ -418,6 +439,7 @@ export function semester(start, current, active) {
     receive,
     nearest,
     plan,
+    relays: () => relaysCompleted(data),
     routes: () => priorDecisions(data),
     goal: () => data.goal,
     prior: (id) => totals(data, id).map((r) => r.units),

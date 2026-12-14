@@ -101,7 +101,9 @@ async function run({ indexUrl, code, setup, checks, position, imports, stdin, pr
   self.postMessage({ type: 'running' });
   if (trace) {
     const initial = setup ? '{"points": points}' : '{}';
-    const result = await cell(traceProgram + '\n_rover_report = _rover_trace(' + JSON.stringify(code) + ', ' + initial + ')');
+    const control = typeof trace === 'object'
+      ? '__import__("json").loads(' + JSON.stringify(JSON.stringify(trace)) + ')' : 'None';
+    const result = await cell(traceProgram + '\n_rover_report = _rover_trace(' + JSON.stringify(code) + ', ' + initial + ', ' + control + ')');
     if (result.error) throw new Error(result.error);
     const report = await cell('print(_rover_report)', 2400000);
     if (report.error) throw new Error(report.error);

@@ -138,7 +138,7 @@ test('pen, self marking, keyboard fallback, AI reasoning gate and local tutor', 
   });
   await expect(page.locator('#traceVars canvas')).toBeVisible();
   await expect(page.locator('#traceVars canvas')).toHaveAttribute('aria-label', /a → #1.*b → #1/);
-  expect(await page.evaluate(() => localStorage.getItem('engg1001:rover:v4'))).not.toContain('draft on paper');
+  expect(await page.evaluate(() => localStorage.getItem('engg1001:rover:v5'))).not.toContain('draft on paper');
 });
 test('Mars activities, tablet writing and knowledge map fit 320px with reduced motion', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });

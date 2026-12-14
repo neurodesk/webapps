@@ -1,0 +1,460 @@
+import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
+import { today, topic } from './study-bank.js';
+import {
+  confidence,
+  explain,
+  markingExample,
+  paperQuestion,
+  readinessRows,
+  recordAttempt,
+  weakest,
+} from './recall.js';
+import { writtenExample } from './learning-data.js';
+
+const slot = 'engg1001:mock:1';
+const heading = (s) => node('strong', s, 'rover-title');
+const choices = confidence.map((c, i) => [i, c]);
+const traceGrade = (q, v) => v.trim() === q.answer;
+const advice =
+  'Practice guide only. Mark syntax separately from the two reasoning criteria. This is not an official exam rubric.';
+function rubric(task, id) {
+  const rows = task.marks.map((text, i) => {
+    const input = node('input');
+    input.type = 'checkbox';
+    input.id = id + i;
+    const label = node('label');
+    label.append(input, node('span', (i ? ' Logic · ' : ' Syntax · ') + text));
+    return { input, label };
+  });
+  return {
+    box: box(...rows.map((r) => r.label)),
+    mask: () => rows.reduce((n, r, i) => n + (r.input.checked ? 4 >> i : 0), 0),
+  };
+}
+export function marking(panel, ctx) {
+  const w = ctx.week;
+  let v = 1;
+  const card = box();
+  function show() {
+    const q = markingExample(w, v),
+      marks = rubric(q.task, 'markExample'),
+      result = status('calibration');
+    card.replaceChildren(
+      note('Sample ' + v + ' · ' + topic(w)),
+      node('p', q.task.prompt),
+      codeBlock(q.code),
+      marks.box,
+      action('gradeSample', 'Compare my marks', () => {
+        const mark = marks.mask();
+        result.replaceChildren(
+          node('strong', mark === q.mask ? 'Your marks agree with the guide.' : 'Compare the three criteria.'),
+          ...q.task.marks.map((text, i) => note((q.mask & (4 >> i) ? '1' : '0') + ' / 1 · ' + text)),
+          note(q.why),
+          codeBlock(q.task.code),
+          action('nextMarker', 'Another response', () => {
+            v = (v % 20) + 1;
+            show();
+          }),
+        );
+      }),
+      result,
+    );
+  }
+  panel.append(heading('You are the marker'), note(advice), card);
+  show();
+}
+function timer(label, end, finish) {
+  const tick = () => {
+    const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    label.textContent = Math.floor(seconds / 60) + ' min ' + String(seconds % 60).padStart(2, '0') + ' s';
+    if (!seconds) {
+      clearInterval(loop);
+      finish();
+    }
+  };
+  const loop = setInterval(tick, 1000);
+  tick();
+  return () => clearInterval(loop);
+}
+export function daily(panel, ctx) {
+  const { player, week } = ctx;
+  const day = today(),
+    queue = weakest(player.data, week, 3, day, week);
+  const remaining = queue.filter((r) => r.last !== day);
+  const clock = node('strong'),
+    challenge = box(),
+    feedback = status('dailyResult');
+  let stop,
+    score = 0,
+    index = 0;
+  panel.append(
+    heading('Five-minute check-in'),
+    note(
+      'Pick your confidence before checking. The first attempt per topic today sets the next review. The timer is a guide.',
+    ),
+    clock,
+    challenge,
+    feedback,
+  );
+  function next() {
+    const item = remaining[index];
+    if (!item) {
+      stop?.();
+      clock.textContent = '';
+      challenge.replaceChildren(
+        node(
+          'strong',
+          remaining.length
+            ? score + ' / ' + remaining.length + ' traces correct today.'
+            : 'All selected topics checked today. Come back tomorrow.',
+        ),
+        action('seeReadiness', 'Review my evidence', () => ctx.open('readiness')),
+      );
+      return;
+    }
+    const w = item.w,
+      q = paperQuestion(w, ((day + w * 3) % 20) + 1).trace;
+    const input = node('input');
+    input.maxLength = 60;
+    input.setAttribute('aria-label', 'Exact output');
+    input.id = 'dailyGuess';
+    let certain = 1;
+    const commit = action('dailySubmit', 'Commit prediction', () => {
+      if (!input.value.trim()) {
+        input.focus();
+        return;
+      }
+      const right = traceGrade(q, input.value);
+      if (right) score++;
+      recordAttempt(player.data, w, right, certain, day);
+      player.save();
+      const row = readinessRows(player.data, day)[w - 1];
+      challenge.replaceChildren(
+        node('strong', right ? 'Correct · ' + q.answer : 'Printed output · ' + q.answer),
+        note('You entered ' + input.value + ' · ' + confidence[certain]),
+        ...q.steps.map(([code, reason]) => box(codeBlock(code), note(reason))),
+        note(
+          right
+            ? 'Next check in ' + (row.due - day) + ' day(s).'
+            : explain(w, certain === 2 ? 'concrete' : 'rule'),
+        ),
+        action('dailyNext', 'Continue', () => {
+          index++;
+          next();
+        }),
+      );
+    });
+    challenge.replaceChildren(
+      node('strong', topic(w) + ' · ' + (index + 1) + ' / ' + remaining.length),
+      codeBlock(q.code),
+      note('What exactly will Python print?'),
+      input,
+      field('dailyConfidence', 'Confidence', choices, certain, (v) => (certain = +v)),
+      commit,
+    );
+  }
+  if (remaining.length)
+    challenge.append(
+      note(remaining.map((r) => topic(r.w)).join(' · ')),
+      action('dailyStart', 'Begin five minutes', () => {
+        stop = timer(
+          clock,
+          Date.now() + 300000,
+          () => (feedback.textContent = 'Five minutes are up. Finish at your pace.'),
+        );
+        next();
+      }),
+    );
+  else next();
+  return () => stop?.();
+}
+export function readiness(panel, ctx) {
+  const rows = readinessRows(ctx.player.data);
+  panel.append(
+    heading('Exam readiness'),
+    note(
+      'First attempts on fresh output questions, one per topic each day. Written marks are self-reported. This is practice evidence, not a predicted grade.',
+    ),
+    node('strong', rows.filter((r) => r.days >= 2).length + ' / 14 topics recalled on at least two days'),
+    group(
+      action('personalPaper', 'Make a personal mock', () => ctx.open('mock')),
+      action('checkToday', 'Daily recall', () => ctx.open('daily')),
+    ),
+  );
+  for (const row of rows) {
+    const { w, last, state, hit, certainty, over, tries, days } = row;
+    const card = disclose(
+      'Week ' + w + ' · ' + topic(w) + ' · ' + state,
+      note(
+        !last
+          ? 'Try a trace without a hint to collect evidence.'
+          : days +
+              ' / ' +
+              tries +
+              ' days correct · ' +
+              over +
+              ' confident misses · Last response was ' +
+              (hit ? 'correct' : 'incorrect') +
+              ' (' +
+              confidence[certainty] +
+              ')',
+      ),
+      note(
+        row.syntax == null
+          ? 'No written self-mark yet.'
+          : 'Last self-mark · Syntax ' + row.syntax + ' / 1 · Logic ' + row.logic + ' / 2',
+      ),
+      note(explain(w, row.mismatch ? 'concrete' : 'check')),
+      group(
+        action('', 'Review ' + topic(w), () => ctx.voyage('catchup', w)),
+        action('', 'Mark a response', () => ctx.open('marker', w)),
+        action('', 'Practise on paper', () => ctx.voyage('paper', w)),
+      ),
+    );
+    if (row.mismatch) card.open = true;
+    panel.append(card);
+  }
+}
+export function clearMock() {
+  try {
+    sessionStorage.removeItem(slot);
+  } catch {
+    /* no storage */
+  }
+}
+export function readMock(raw, now = Date.now()) {
+  if (!raw || raw.length > 120000) return null;
+  try {
+    const s = JSON.parse(raw);
+    if (
+      !Number.isInteger(s.end) ||
+      s.end <= 0 ||
+      s.end > now + 3600000 ||
+      !Array.isArray(s.items) ||
+      !s.items.length ||
+      s.items.length > 5 ||
+      new Set(s.items.map((r) => r.w)).size !== s.items.length
+    )
+      return null;
+    if (
+      !s.items.every(
+        (r) =>
+          Number.isInteger(r.w) &&
+          r.w > 0 &&
+          r.w <= 14 &&
+          Number.isInteger(r.v) &&
+          r.v >= 1 &&
+          r.v <= 20 &&
+          [0, 1, 2].includes(r.c) &&
+          typeof r.answer === 'string' &&
+          r.answer.length <= 60 &&
+          typeof r.code === 'string' &&
+          r.code.length <= 6000,
+      )
+    )
+      return null;
+    return { end: s.end, items: s.items.map(({ w, v, c, answer, code }) => ({ w, v, c, answer, code })) };
+  } catch {
+    return null;
+  }
+}
+export function pendingMock() {
+  try {
+    return readMock(sessionStorage.getItem(slot));
+  } catch {
+    return null;
+  }
+}
+export function personalMock(panel, ctx) {
+  const { player, week } = ctx;
+  let session = pendingMock(),
+    stop,
+    locked = false;
+  const form = box(),
+    clock = node('strong'),
+    message = status('mockMessage');
+  panel.append(heading('Personalised practice paper'), clock, message, form);
+  function save() {
+    try {
+      sessionStorage.setItem(slot, JSON.stringify(session));
+    } catch {
+      message.textContent = 'This tab cannot save a draft. Stay on this screen until hand-in.';
+    }
+  }
+  function start(through) {
+    const chosen = weakest(player.data, week, 3, today(), through);
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    session = {
+      end: Date.now() + chosen.length * 300000,
+      items: chosen.map(({ w }, i) => ({ w, v: 1 + ((seed + i * 3) % 20), answer: '', code: '', c: 1 })),
+    };
+    save();
+    write();
+  }
+  function review() {
+    if (locked) return;
+    locked = true;
+    stop?.();
+    clearMock();
+    clock.textContent = 'Handed in';
+    const items = session.items;
+    const results = items.map(({ w, v, answer, code, c }) => {
+      const { trace, task } = paperQuestion(w, v),
+        right = traceGrade(trace, answer);
+      if (answer.trim()) recordAttempt(player.data, w, right, c);
+      const marks = rubric(task, 'selfMark' + w + '-'),
+        out = status('sampleOut' + w);
+      const card = box(
+        node('strong', topic(w) + ' · trace ' + Number(right) + ' / 1'),
+        note('Your prediction · ' + (answer || 'Blank') + ' · ' + confidence[c]),
+        codeBlock(trace.code),
+        note('Output · ' + trace.answer),
+        note(trace.steps.map((s) => s[1]).join(' ')),
+        note(task.prompt),
+        codeBlock(code || 'No written answer'),
+        marks.box,
+        disclose('One solution', codeBlock(task.code)),
+      );
+      if (code.trim())
+        card.append(
+          action('tryMock' + w, 'Test my own answer on one example', async () => {
+            const example = writtenExample(w, v);
+            const reply = await ctx.execute(code, out, example.check);
+            if (reply)
+              out.textContent =
+                (reply.checks[0] ? 'Example passes · ' : 'Recheck · ') +
+                example.call +
+                ' should give ' +
+                JSON.stringify(example.expected) +
+                '. This checks just one case.';
+          }),
+          out,
+        );
+      return { w, right, marks, card, code };
+    });
+    player.save();
+    form.replaceChildren(
+      note(advice),
+      ...results.map((r) => r.card),
+      action('saveMarks', 'Record my self-marks', () => {
+        let correct = 0,
+          syntax = 0,
+          logic = 0;
+        for (const { w, right, marks, code } of results) {
+          const row = (player.data['cadet-' + w] ??= {});
+          const mask = code.trim() ? marks.mask() : 0;
+          row.guide = (mask >> 2) & 1;
+          row.handScore = ((mask >> 1) & 1) + (mask & 1);
+          correct += Number(right);
+          syntax += row.guide;
+          logic += row.handScore;
+        }
+        player.save();
+        message.textContent =
+          'Traces ' +
+          correct +
+          ' / ' +
+          results.length +
+          ' · Self-rated syntax ' +
+          syntax +
+          ' / ' +
+          results.length +
+          ' · Logic ' +
+          logic +
+          ' / ' +
+          results.length * 2;
+      }),
+      action('', 'Review my evidence', () => ctx.open('readiness')),
+    );
+  }
+  function write() {
+    form.replaceChildren(
+      note(
+        'Five minutes per topic. No hints, highlighting or execution here. Drafts stay in this tab until hand-in or discard. The timer keeps running if you leave.',
+      ),
+    );
+    for (const item of session.items) {
+      const { w, v } = item,
+        { trace, task } = paperQuestion(w, v);
+      const input = node('input'),
+        text = node('textarea', '', 'rover-notes');
+      input.maxLength = 60;
+      input.value = item.answer;
+      input.id = 'mockOutput' + w;
+      input.setAttribute('aria-label', 'Printed output for ' + topic(w));
+      text.rows = 6;
+      text.maxLength = 6000;
+      text.spellcheck = false;
+      text.autocomplete = 'off';
+      text.autocapitalize = 'off';
+      text.value = item.code;
+      text.setAttribute('aria-label', 'Written response for ' + topic(w));
+      const change = (key, value) => {
+        if (Date.now() >= session.end) return review();
+        item[key] = value;
+        save();
+      };
+      text.oninput = () => change('code', text.value);
+      input.oninput = () => change('answer', input.value);
+      form.append(
+        box(
+          node('strong', topic(w)),
+          note('Predict the output exactly.'),
+          codeBlock(trace.code),
+          input,
+          field('mockConfidence' + w, 'Confidence', choices, item.c, (v) => change('c', +v)),
+          note(task.prompt),
+          text,
+        ),
+      );
+    }
+    form.append(
+      group(
+        action('mockSubmit', 'Hand in', () => {
+          if (
+            session.items.some((q) => !q.answer.trim() || !q.code.trim()) &&
+            !window.confirm('Hand in with unanswered questions?')
+          )
+            return;
+          review();
+        }),
+        action('discardMock', 'Discard draft', () => {
+          if (window.confirm('Discard this practice paper?')) {
+            clearMock();
+            ctx.open('readiness');
+          }
+        }),
+      ),
+    );
+    stop = timer(clock, session.end, review);
+  }
+  if (session) write();
+  else {
+    let through = week;
+    const list = note('');
+    function refresh() {
+      list.textContent = weakest(player.data, week, 3, today(), through)
+        .map((r) => topic(r.w) + ' · ' + r.state)
+        .join(' / ');
+    }
+    form.append(
+      note(
+        'Select up to three topics automatically from your recent attempts, overdue recall and confidence. You can limit the syllabus.',
+      ),
+      field(
+        'mockScope',
+        'Include content through',
+        Array.from({ length: 14 }, (_, i) => [i + 1, 'Week ' + (i + 1)]),
+        through,
+        (v) => {
+          through = +v;
+          refresh();
+        },
+      ),
+      list,
+      action('mockStart', 'Start my timed paper', () => start(through)),
+    );
+    refresh();
+  }
+  return () => stop?.();
+}

@@ -24,7 +24,7 @@ async function download(page) {
 
 test('mission, XP, paint, hints, persistence, notebook and private reset', async ({ page }) => {
   test.setTimeout(120000);
-  await page.goto('./');
+  await page.goto('./?week=1');
   await expect(page.locator('.nd-app-bar:visible')).toHaveCount(1);
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
   await page.getByRole('button', { name: 'About', exact: true }).click();
@@ -63,7 +63,7 @@ test('all starters and solutions run locally, including NumPy and real Matplotli
   test.setTimeout(180000);
   const hosts = new Set();
   page.on('request', request => hosts.add(new URL(request.url()).hostname));
-  await page.goto('./');
+  await page.goto('./?week=1');
   for (const m of missions) {
     await page.locator('#week').selectOption(m.id);
     await execute(page);
@@ -88,7 +88,7 @@ test('all starters and solutions run locally, including NumPy and real Matplotli
 
 test('all 14 Bug Hunts run, require repairs and preserve ordinary drafts and XP', async ({ page }) => {
   test.setTimeout(180000);
-  await page.goto('./');
+  await page.goto('./?week=1');
   await edit(page, 'print("my draft")');
   await page.locator('#swapHunt').click();
   for (const m of hunts) {
@@ -216,7 +216,7 @@ test('tutor can project the starter, reveal the answer and time paired work', as
 
 test('guided practice, a stretch question and a saved personal recommendation', async ({ page }) => {
   test.setTimeout(120000);
-  await page.goto('./');
+  await page.goto('./?week=1');
   await page.locator('#choices button').first().click();
   await expect(page.locator('#coaching')).toContainText('Guided practice');
   await page.locator('#practiceNumber').fill('5');
@@ -244,7 +244,7 @@ test('guided practice, a stretch question and a saved personal recommendation', 
 const example = examples[0];
 test('verified public example runs and exports coordinates', async ({ page }) => {
   test.setTimeout(120000);
-  await page.goto('./');
+  await page.goto('./?week=1');
   await page.locator('select[data-neurodesk-example]').selectOption(example.id);
   await expect(page.locator('#fileInfo')).toContainText(example.files[0].name, { timeout: 60000 });
   await execute(page);
@@ -263,7 +263,7 @@ test('failed or cancelled route imports are retryable and preserve weekly work',
     return route.continue();
   });
   test.setTimeout(90000);
-  await page.goto('./');
+  await page.goto('./?week=1');
   const select = page.locator('select[data-neurodesk-example]');
   const state = page.locator('[data-neurodesk-examples]');
   await select.selectOption(example.id);
@@ -279,7 +279,7 @@ test('failed or cancelled route imports are retryable and preserve weekly work',
 });
 
 test('batch notebook preparation never executes a cell', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./?week=1');
   await page.locator('#neurodesk-input-transfer').setInputFiles({
     name: 'route.csv', mimeType: 'text/csv', buffer: Buffer.from('x,y\n0,0\n3,4'),
   });

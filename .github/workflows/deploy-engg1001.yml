@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,9 +48,10 @@ jobs:
           curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:49771/ -o /dev/null
           curl -fsS 'http://127.0.0.1:49771/__scheduled?cron=*/15+*+*+*+*'
           curl -fsS http://127.0.0.1:49771/api/health | jq -e '.ok and .last.rooms'
-          CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/voyage.spec.js --workers=1
+          CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/voyage.spec.js e2e/launchpad.spec.js --workers=1
           node apps/code-rover/test/offline-practice.mjs
           node apps/code-rover/test/homeward.mjs
+          node apps/code-rover/test/campaign.mjs
           node apps/code-rover/test/colony.mjs
           node apps/code-rover/test/seminar.mjs
           node apps/code-rover/test/live.mjs
@@ -88,17 +89,23 @@ jobs:
           base=https://engg1001.sciget.org
           curl -fsS --retry 15 --retry-delay 10 --retry-all-errors "$base/?week=9" -o course.html
           grep -q 'data-neurodesk-app="code-rover"' course.html
-          curl -fsS --retry 3 "$base/" -o homepage.html
-          cmp dist-sites/engg1001/index.html homepage.html
-          curl -fsS --retry 3 "$base/kernel/pyodide.asm.wasm" -o runtime.wasm
-          cmp dist-sites/engg1001/kernel/pyodide.asm.wasm runtime.wasm
-          curl -fsS --retry 3 "$base/ENGG1001.pptx" -o lecture.pptx
-          cmp dist-sites/engg1001/ENGG1001.pptx lecture.pptx
+          verify_asset() {
+            for attempt in {1..12}; do
+              if curl -fsS --max-time 60 "$base/$1" -o "$3" && cmp "dist-sites/engg1001/$2" "$3"; then
+                return 0
+              fi
+              sleep 5
+            done
+            return 1
+          }
+          verify_asset "" index.html homepage.html
+          verify_asset kernel/pyodide.asm.wasm kernel/pyodide.asm.wasm runtime.wasm
+          verify_asset ENGG1001.pptx ENGG1001.pptx lecture.pptx
 
   verify-classroom:
     needs: publish
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v7
         with:
@@ -116,6 +123,7 @@ jobs:
           pnpm --filter neurodesk-webapps --filter code-rover... --filter @neurodesk/desktop... install --frozen-lockfile
           pnpm exec playwright install --with-deps --only-shell chromium
           node apps/code-rover/test/homeward.mjs
+          node apps/code-rover/test/campaign.mjs
           node apps/code-rover/test/colony.mjs
           node apps/code-rover/test/seminar.mjs
           node apps/code-rover/test/live.mjs

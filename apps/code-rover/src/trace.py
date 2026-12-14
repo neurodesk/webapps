@@ -1,5 +1,5 @@
 # Executed inside the existing JupyterLite kernel on an explicit Visualise run.
-def _rover_trace(source, initial):
+def _rover_trace(source, initial, control=None):
     import json
     import sys
     import types
@@ -18,6 +18,12 @@ def _rover_trace(source, initial):
 
     class ReplayLimit(BaseException):
         pass
+
+    class PauseHere(BaseException):
+        pass
+
+    control = control or {}
+    paused, changed = False, None
 
     out = Output()
     events = []
@@ -94,6 +100,7 @@ def _rover_trace(source, initial):
         return rows
 
     def visit(frame, event, arg):
+        nonlocal changed
         if frame.f_code.co_filename != file:
             return None
         if len(events) >= limit:
@@ -114,6 +121,16 @@ def _rover_trace(source, initial):
             stack.append(cur.f_code.co_name[:40])
             cur = cur.f_back
         detail = ""
+        if (event == "line" and len(events) == control.get("index")
+                and line == control.get("line")):
+            target = frame.f_locals if control.get("local") else scope
+            key, value = control.get("name"), control.get("value")
+            scalars = (int, float, bool, str, type(None))
+            if (key in target and type(target[key]) in scalars and type(value) in scalars
+                    and not key.startswith("__")):
+                target[key] = value
+                changed = len(events)
+                detail = "Changed " + key
         if event == "return" and not top:
             try:
                 detail = describe(arg)[:120]
@@ -126,6 +143,8 @@ def _rover_trace(source, initial):
         events.append(dict(event=event, line=line, stack=stack[::-1], detail=detail,
                            local=[] if top else snapshot(frame.f_locals),
                            names=snapshot(scope), output=out.text))
+        if event == "line" and line == control.get("pause"):
+            raise PauseHere
         return visit
 
     try:
@@ -133,6 +152,8 @@ def _rover_trace(source, initial):
         with redirect_stdout(out):
             sys.settrace(visit)
             exec(program, scope)
+    except PauseHere:
+        paused = True
     except ReplayLimit:
         clipped = True
     except BaseException as exc:
@@ -147,5 +168,6 @@ def _rover_trace(source, initial):
             tb = tb.tb_next
     finally:
         sys.settrace(previous)
-    return json.dumps(dict(events=events, clipped=clipped, error=error, line=failed_line),
+    return json.dumps(dict(events=events, clipped=clipped, error=error, line=failed_line,
+                           paused=paused, changed=changed, requested=bool(control)),
                       ensure_ascii=False)

@@ -1,3 +1,5 @@
+import {liveCampaign} from './live-campaign.js';
+import {titleOf} from './campaign.js';
 import { $, action, field, group, box, node, note, disclose } from './study-tools.js';
 import { chapters, modes, fields, courses } from './orbit-data.js';
 import { topics, errorKinds } from './inference.js';
@@ -166,6 +168,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     selected = 'colony',
     discipline = 0;
   const book = semester(begin, current, active);
+  const campaign = liveCampaign(send,book,notebook);
   const voyage = liveVoyage({send,book,notebook});
   function begin(lesson) {
     if (active() || pending) return;
@@ -188,6 +191,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
         teams: state.phase === 'lobby' ? Number($('teamCount').value) : state.teams?.length || 0,
       });
     }
+    if (titleOf(mode)) return campaign.launch(mode,week);
     if (operations.some(([kind])=>kind===mode)) return voyage.launch(mode,week);
     if (!games.includes(mode)) return send({ type: 'slide', week, step, part: mode });
     return send({
@@ -357,6 +361,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     state = s;
     room = id;
     voyage.update(s);
+    campaign.update(s);
     if (first) {
       first = false;
       if (s.host) {
@@ -442,6 +447,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
   }
   function clear() {
     voyage.clear();
+    campaign.clear();
     clearTimeout(unlock);
     endFlight();
     screen = null;
@@ -461,9 +467,10 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     update,
     clear,
     init: book.init,
-    stop: voyage.stop,
+    stop: () => {voyage.stop();campaign.stop();},
     hideDesk: () => {
       voyage.hideDesk();
+      campaign.hideDesk();
       $('supportDesk').replaceChildren();
       helpKey = null;
     },

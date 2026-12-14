@@ -18,7 +18,7 @@ const theme = EditorView.theme({
   '.cm-scroller': { fontFamily: 'Consolas, monospace', lineHeight: '1.6', minHeight: '8rem' },
   '.cm-content': { padding: 'var(--nd-space-md) 0', caretColor: 'var(--nd-color-text)' },
   '.cm-line': { padding: '0 var(--nd-space-sm)' },
-  '.cm-gutters': { background: 'var(--nd-color-surface)', color: 'var(--nd-color-text-dim)', border: 'none' },
+  '.cm-gutters': { background: 'var(--nd-color-surface)', color: 'var(--nd-color-text-muted)', border: 'none' },
   '.cm-lineNumbers .cm-gutterElement': { padding: '0 var(--nd-space-sm)' },
 });
 

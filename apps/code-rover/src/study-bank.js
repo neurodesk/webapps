@@ -129,7 +129,7 @@ export function writing(w, version) {
   switch (w) {
     case 1: return item(`Write cost(packs) for ${n} units per pack and ${k} fixed units.`,
       `def cost(packs):\n    return packs * ${n} + ${k}`, 'Multiply the pack count by the unit price.', 'Include the fixed charge exactly once and return the total.');
-    case 2: return item(`Write decode(text) to turn a decimal integer string into a number and subtract ${n}.`,
+    case 2: return item(`Write decode(text) to convert a decimal integer string to an integer and subtract ${n}.`,
       `def decode(text):\n    return int(text) - ${n}`, 'Convert the string to an integer.', 'Return the corrected value, including for negative results.');
     case 3: return item(`Write panels(area) to return the number of whole ${n} m² panels that fit by area alone.`,
       `def panels(area):\n    return area // ${n}`, 'Divide the area by panel size.', 'Discard the fractional part and return the count.');

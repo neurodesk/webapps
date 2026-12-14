@@ -1,0 +1,549 @@
+import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import {
+  campaigns,
+  titleOf,
+  relayTask,
+  relayStations,
+  squads,
+  olympics,
+  faulty,
+  disciplinesOfPlay,
+  codeTrade,
+  usableDemo,
+} from './campaign.js';
+import { node, action, group, field, note, box, codeBlock, disclose, status, $ } from './study-tools.js';
+import { formula } from './lesson.js';
+import { recordingTools } from './studio.js';
+import { Notebook } from './kernel.js';
+
+const is = (e, k) => e.kind === k;
+const info = (e) =>
+  is(e, 'demo')
+    ? 'Published revision ' + e.version
+    : is(e, 'relay')
+    ? e.entries +
+      ' passes on this leg · ' +
+      e.participants +
+      ' contributors' +
+      (e.week === 14 && !e.closed ? ' · ' + e.remaining + ' online still to contribute' : '')
+    : e.entries + ' submitted' + (e.closed ? ' · closed' : '');
+function podium(e) {
+  if (!e.closed || !e.winners)
+    return note(e.closed ? 'No entries.' : 'Entries are sealed. Earlier submissions win ties.');
+  return box(
+    ...e.winners.map(({ name, score }, i) =>
+      node(
+        'strong',
+        is(e, 'breakCode')
+          ? '#' + score + ' · ' + name
+          : disciplinesOfPlay[i] + ' · ' + name + ' · ' + score + ' points',
+      ),
+    ),
+  );
+}
+export function publicCampaign(e) {
+  const panel = box(node('strong', 'Week ' + e.week + ' · ' + titleOf(e.kind), 'rover-title'));
+  const counter = note(info(e));
+  counter.dataset.info = '';
+  panel.append(counter);
+  if (is(e, 'relay')) {
+    const q = relayTask(e);
+    const list = relayStations.filter((_, i) => e.completed & (1 << i));
+    panel.append(
+      node(
+        'strong',
+        e.closed
+          ? e.week === 14
+            ? 'Liftoff!'
+            : 'Station powered!'
+          : 'Leg ' + (e.stage + 1) + ' / 3 · ' + squads[e.stage],
+      ),
+      note(relayStations[e.week - 1] + ' · ' + list.length + ' of 14 stations powered'),
+      node('p', q.goal),
+      codeBlock(q.prefix),
+      note(
+        e.closed
+          ? 'Delivered to the engines · ' + e.handoff.join(', ')
+          : 'The first valid list becomes the next team’s input. Everyone can contribute to every leg.' +
+              (e.week === 14 ? ' All connected students must contribute at least once.' : ''),
+      ),
+    );
+  } else if (is(e, 'breakCode')) {
+    const q = faulty(e);
+    panel.append(
+      node('p', q.goal),
+      codeBlock(q.code),
+      note('Find a whole input from 0 to 60 and its correct output where this code fails.'),
+      podium(e),
+    );
+    if (e.closed)
+      panel.append(
+        note(
+          'An example · measure(' +
+            q.example +
+            ') returns ' +
+            q.wrong(q.example) +
+            ' but should return ' +
+            q.correct(q.example) +
+            '.',
+        ),
+      );
+  } else if (is(e, 'olympics')) {
+    const q = olympics(e);
+    panel.append(
+      node('p', q.goal),
+      codeBlock(q.prefix),
+      disclose(
+        'Scoring rules',
+        note(
+          'D is 10 × absolute distance error. Accuracy = 100 − D. Efficiency = 300 − sum of squared speeds − D. Reliability = 200 − 10 × worst absolute error after losing one second − D. Creativity = 20 × distinct speeds − D.',
+        ),
+      ),
+      podium(e),
+    );
+  } else if (is(e, 'diagnose')) {
+    panel.append(
+      note(
+        'Your answers count towards group totals only. Your seat records participation. Results need three responses. With few students or changes in totals, others may infer a choice.',
+      ),
+    );
+    e.cards.forEach((q, i) =>
+      panel.append(
+        codeBlock(q.code),
+        note(
+          e.summary
+            ? 'Answer · ' + e.summary[i].answer + ' · ' + e.summary[i].why
+            : q.options.map((s, j) => 'ABC'[j] + ' · ' + s).join('    '),
+        ),
+      ),
+    );
+    if (e.closed) panel.append(node('strong', e.advice || 'Fewer than three responses. Review these together.'));
+  } else if (is(e, 'market')) {
+    panel.append(
+      note('Offer one reusable function. A lecturer checks it before sharing. Each one takes a number x.'),
+    );
+    for (const { n, expr } of e.tools) panel.append(codeBlock(codeTrade(n, expr)));
+  } else {
+    const block = codeBlock(e.code);
+    block.dataset.demo = '';
+    panel.append(block);
+  }
+  return panel;
+}
+function text(id, label, type = 'text') {
+  const el = node('input');
+  el.id = id;
+  el.type = type;
+  el.setAttribute('aria-label', label);
+  el.placeholder = label;
+  return el;
+}
+function area(id, label) {
+  const el = node('textarea', '', 'rover-notes');
+  el.id = id;
+  el.setAttribute('aria-label', label);
+  el.rows = 8;
+  el.maxLength = 6000;
+  el.spellcheck = false;
+  el.autocapitalize = 'off';
+  return el;
+}
+
+export function liveCampaign(send, book, notebook) {
+  let state,
+    selected = 'diagnose',
+    signature,
+    privateSig,
+    cleanup,
+    job,
+    controls,
+    display,
+    card;
+  const control = $('campaignControl'),
+    stage = $('campaignStage'),
+    desk = $('campaignDesk');
+  function stop() {
+    job?.abort();
+  }
+  async function run(code, output) {
+    if (job) return;
+    const isolated = ['demo', 'market'].includes(state.campaign.kind);
+    const ticket = (job = new AbortController()),
+      runtime = isolated ? new Notebook() : notebook;
+    output.textContent = 'Preparing Python…';
+    try {
+      const res = await runtime.run(
+        { checks: [], telemetry: true },
+        code,
+        ticket.signal,
+        () => (output.textContent = 'Running Python…'),
+      );
+      if (ticket.signal.aborted || !output.isConnected) return;
+      output.textContent = res.error || res.text || 'Python finished.';
+      if (!res.error) return res;
+    } catch (error) {
+      output.textContent = ticket.signal.aborted ? 'Stopped.' : error.message;
+    } finally {
+      if (isolated) runtime.dispose();
+      if (job === ticket) job = null;
+    }
+  }
+  function launch(kind, week) {
+    return send({ type: 'campaign', kind, week, step: state.segment?.id || 0, earlier: book.relays() });
+  }
+  function hideDesk() {
+    desk.replaceChildren();
+    privateSig = null;
+  }
+  function clear() {
+    cleanup?.();
+    stop();
+    hideDesk();
+    signature = controls = card = cleanup = display = state = null;
+    stage.replaceChildren();
+    control.replaceChildren();
+  }
+  function configure() {
+    const go = action('launchCampaign', 'Launch activity', () => launch(selected, Number($('liveWeek').value)));
+    controls = disclose(
+      'Classroom campaign',
+      field('campaignGame', 'Activity', campaigns, selected, (v) => (selected = v)),
+      note('Uses Round mission for the week. Launch between rounds. Starting another activity replaces this one.'),
+      go,
+    );
+    controls.id = 'campaignSetup';
+    control.append(controls);
+  }
+  function build(e, host) {
+    const base = { step: e.id, stage: e.stage };
+    const transmit = (type, payload = {}) => send({ type, ...base, ...payload });
+    display = publicCampaign(e);
+    const workspace = node('div', '', 'rover-stack'),
+      output = status('campaignFeedback'),
+      badge = status('campaignReceipt');
+    stage.replaceChildren(display, workspace, badge);
+    const submit = action('sendCampaign', 'Submit', () => {});
+    const contribute = (payload) => {
+      if (!transmit('contribute', payload)) output.textContent = 'Reconnect and try again.';
+      else output.textContent = 'Waiting for confirmation…';
+    };
+    let onUpdate = () => {},
+      disable = () => {},
+      dispose = () => {};
+    if (host && !e.closed) {
+      const advance = action(
+        'sealCampaign',
+        is(e, 'relay') && e.stage < 2 ? 'Pass to ' + squads[e.stage + 1] : 'Close activity and reveal',
+        () => transmit('sealCampaign'),
+      );
+      workspace.append(advance);
+      disable = (latest) => {
+        advance.disabled =
+          !!state.hold ||
+          (is(e, 'relay') && (!latest.entries || (e.week === 14 && e.stage === 2 && latest.remaining > 0)));
+      };
+    }
+    if (is(e, 'demo') && !e.closed) {
+      const editor = area('codeAlong', host ? 'Code to publish' : 'My private copy'),
+        line = note('');
+      let timer,
+        dirty = false,
+        waiting = null,
+        last = e.version;
+      const recorder = host && recordingTools(() => editor.value);
+      const publish = () => {
+        clearTimeout(timer);
+        if (!dirty || waiting !== null || state.hold) return;
+        if (!usableDemo(editor.value) || JSON.stringify(editor.value).length > 7200) {
+          line.textContent = 'Use 1–3,200 characters and remove control characters.';
+          return;
+        }
+        if (transmit('publishDemo', { code: editor.value, version: last })) {
+          waiting = last;
+          line.textContent = 'Publishing…';
+          timer = setTimeout(() => {
+            waiting = null;
+            line.textContent = 'Check the published revision. Use Publish now to retry.';
+          }, 6000);
+        }
+      };
+      if (host) {
+        editor.value = e.code;
+        editor.maxLength = 3200;
+        const sync = text('syncDemo', 'Publish edits as I type', 'checkbox');
+        const label = node('label', 'Publish while typing · ');
+        label.htmlFor = sync.id;
+        label.append(sync);
+        sync.onchange = () => {
+          clearTimeout(timer);
+          if (sync.checked) publish();
+        };
+        editor.oninput = () => {
+          dirty = true;
+          if (waiting === null && sync.checked) {
+            clearTimeout(timer);
+            timer = setTimeout(publish, 950);
+          }
+        };
+        workspace.append(
+          note('Published Python goes to every student and the projector. Keep personal information out.'),
+          editor,
+          group(
+            label,
+            action('broadcastDemo', 'Publish now', () => {
+              dirty = true;
+              publish();
+            }),
+          ),
+          line,
+          recorder.controls,
+        );
+        onUpdate = (latest) => {
+          if (latest.version === last) return;
+          last = latest.version;
+          waiting = null;
+          clearTimeout(timer);
+          recorder.add(latest.code);
+          dirty = editor.value !== latest.code;
+          line.textContent = 'Published revision ' + last + (dirty ? ' · newer edits in progress' : '');
+          if (dirty && sync.checked) timer = setTimeout(publish, 950);
+        };
+        dispose = () => clearTimeout(timer);
+      } else {
+        editor.hidden = true;
+        const preview = action('runFork', 'Run my copy', () => run(editor.value, output));
+        preview.hidden = true;
+        workspace.append(
+          note(
+            'Read the lecturer’s code before running a copy. Only run code you trust. New revisions leave your edits intact.',
+          ),
+          action('forkDemo', 'Fork published code', () => {
+            if (
+              !editor.hidden &&
+              editor.value !== state.campaign.code &&
+              !confirm('Replace your edits with the latest revision?')
+            )
+              return;
+            editor.value = state.campaign.code;
+            editor.hidden = preview.hidden = false;
+            line.textContent = 'Private fork · revision ' + state.campaign.version;
+          }),
+          editor,
+          line,
+          preview,
+        );
+      }
+      if (host) workspace.append(action('runDemo', 'Run locally', () => run(editor.value, output)));
+      workspace.append(output);
+    }
+    if (!host && is(e, 'market')) {
+      const scratch = area('tradeCell', 'My Python toolbox');
+      scratch.value = '# Add a tool, then try it here.\n';
+      const buttons = group();
+      let tools = '';
+      onUpdate = (latest) => {
+        const key = latest.tools.map((t) => t.n).join('/');
+        if (tools === key) return;
+        tools = key;
+        const refreshed = publicCampaign(latest);
+        display.replaceWith(refreshed);
+        display = refreshed;
+        buttons.replaceChildren(
+          ...latest.tools.map(({ n, expr }) =>
+            action('copyTool' + n, 'Add tool ' + n, () => {
+              scratch.value = codeTrade(n, expr) + '\n\n' + scratch.value + '\nprint(tool_' + n + '(5))\n';
+              scratch.focus();
+            }),
+          ),
+        );
+      };
+      workspace.append(
+        buttons,
+        scratch,
+        group(
+          action('testTools', 'Run my toolbox', () => run(scratch.value, output)),
+          action('keepTools', 'Save Python file', () =>
+            downloadFile(new File([scratch.value], 'my-tools.py', { type: 'text/plain' })),
+          ),
+        ),
+        output,
+      );
+    }
+    if (!host && !e.closed && !is(e, 'demo')) {
+      const entry = box();
+      if (is(e, 'diagnose')) {
+        const choices = [-1, -1, -1];
+        e.cards.forEach((q, i) =>
+          entry.append(
+            field(
+              'prePick' + i,
+              'Output ' + (i + 1),
+              [[-1, 'Choose…'], ...q.options.map((s, j) => [j, s])],
+              -1,
+              (v) => (choices[i] = +v),
+            ),
+          ),
+        );
+        submit.onclick = () =>
+          choices.includes(-1)
+            ? (output.textContent = 'Choose all three predictions.')
+            : contribute({ picks: choices });
+      } else if (is(e, 'breakCode')) {
+        const x = text('testX', 'Input x', 'number'),
+          y = text('testY', 'Expected result', 'number');
+        entry.append(
+          group(x, y),
+          action('tryCounter', 'Run this input', () => {
+            if (
+              x.value !== '' &&
+              Number.isInteger(x.valueAsNumber) &&
+              x.valueAsNumber >= 0 &&
+              x.valueAsNumber <= 60
+            )
+              run(faulty(e).code + '\nprint(measure(' + x.valueAsNumber + '))', output);
+            else output.textContent = 'Use an integer from 0 to 60.';
+          }),
+        );
+        submit.onclick = () => {
+          if (!faulty(e).ok(x.valueAsNumber, y.valueAsNumber))
+            output.textContent =
+              'Check the expected output and find an input where Python gives a different result.';
+          else contribute({ x: x.valueAsNumber, y: y.valueAsNumber });
+        };
+      } else if (is(e, 'market')) {
+        const expr = text('offerExpr', 'Return expression, e.g. x * 2 + 1');
+        expr.maxLength = 96;
+        function check() {
+          try {
+            return formula(expr.value);
+          } catch (error) {
+            output.textContent = error.message;
+          }
+        }
+        entry.append(
+          note(
+            'Use x, decimal numbers, brackets and + − * / // % only. The lecturer sees your expression for moderation.',
+          ),
+          expr,
+          action('tryExpr', 'Test at x = 5', () => {
+            const f = check();
+            if (f) run(codeTrade(0, f) + '\nprint(tool_0(5))', output);
+          }),
+        );
+        submit.onclick = () => {
+          const f = check();
+          if (f) contribute({ expr: f });
+        };
+      } else {
+        const relay = is(e, 'relay'),
+          task = relay ? relayTask(e) : olympics(e),
+          cell = area('campaignPython', 'Python for ' + titleOf(e.kind));
+        if (relay) entry.append(note('Your team · ' + squads[(state.me.id - 1) % 3] + '. Help on any leg.'));
+        let submitted;
+        cell.value = task.starter;
+        cell.oninput = () => {
+          stop();
+          submitted = null;
+          submit.disabled = true;
+          output.textContent = '';
+        };
+        submit.disabled = true;
+        entry.append(
+          cell,
+          action('runCampaign', 'Run Python', async () => {
+            const out = await run(task.prefix + cell.value, output);
+            if (!out?.samples) {
+              if (out) output.textContent = 'Return a numeric list called samples.';
+              return;
+            }
+            const result = relay ? task.accepts(out.samples) : task.scores(out.samples);
+            if (!result) {
+              output.textContent = 'Revisit the limits and the sequence. Received ' + out.samples.join(', ');
+              return;
+            }
+            submitted = out.samples;
+            submit.disabled = false;
+            output.textContent =
+              (relay
+                ? 'Ready for handoff · '
+                : disciplinesOfPlay.map((name, i) => name + ' ' + result[i]).join(' / ') + ' · ') +
+              submitted.join(', ');
+          }),
+        );
+        submit.onclick = () => {
+          if (submitted) contribute({ values: submitted });
+        };
+      }
+      entry.append(submit);
+      if (!is(e, 'market')) entry.append(output);
+      workspace.prepend(entry);
+      disable = () => {
+        entry.hidden = !!state.me.cadet?.sent;
+      };
+    }
+    cleanup = dispose;
+    return (latest) => {
+      const infoLine = display.querySelector('[data-info]');
+      const label = info(latest);
+      if (infoLine.textContent !== label) infoLine.textContent = label;
+      const block = display.querySelector('[data-demo]');
+      if (block && block.textContent !== latest.code) block.textContent = latest.code;
+      if (host && is(e, 'market') && display.querySelectorAll('pre').length !== latest.tools.length) {
+        const next = publicCampaign(latest);
+        display.replaceWith(next);
+        display = next;
+      }
+      disable(latest);
+      onUpdate(latest);
+      const message = state.me?.cadet?.sent ? 'Contribution recorded.' : '';
+      if (badge.textContent !== message) badge.textContent = message;
+    };
+  }
+  function update(s) {
+    state = s;
+    if (s.host && !controls) configure();
+    if (controls) controls.hidden = !!s.hold || !['lobby', 'results'].includes(s.phase);
+    const e = s.campaign;
+    const key = e ? [e.id, e.stage, e.closed].join('/') : '';
+    if (signature !== key) {
+      cleanup?.();
+      cleanup = null;
+      stop();
+      stage.replaceChildren();
+      signature = key;
+      card = e ? build(e, s.host) : null;
+    }
+    stage.hidden = !e || !!s.hold;
+    if (e) card(e);
+    const priv = s.campaignDesk;
+    if (!s.host || !priv || !$('desk').open || s.hold) return hideDesk();
+    const next = key + JSON.stringify(priv);
+    if (next === privateSig) return;
+    privateSig = next;
+    const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
+    desk.replaceChildren();
+    if (priv.rates)
+      desk.append(
+        node('strong', 'Diagnostic · correct by question'),
+        note(priv.rates.map((n, i) => 'Q' + (i + 1) + ' · ' + n + '%').join(' / ')),
+        note(priv.advice),
+      );
+    if (!e.closed && priv.pending?.length) {
+      desk.append(node('strong', 'Review functions · private'));
+      for (const { n, expr } of priv.pending) {
+        const moderate = (accept) => send({ type: 'moderateTool', step: e.id, stage: e.stage, n, accept });
+        desk.append(
+          box(
+            codeBlock(codeTrade(n, expr)),
+            group(
+              action('approveTool' + n, 'Share tool ' + n, () => moderate(true)),
+              action('rejectTool' + n, 'Decline tool ' + n, () => moderate(false)),
+            ),
+          ),
+        );
+      }
+    }
+    if (active) ($(active) || desk.querySelector('button'))?.focus({ preventScroll: true });
+  }
+  return { launch, update, clear, hideDesk, stop };
+}

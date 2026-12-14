@@ -1,0 +1,167 @@
+import {
+  titleOf,
+  relayTask,
+  olympics,
+  faulty,
+  diagnosticSet,
+  screenCampaign,
+  usableDemo,
+} from '../src/campaign.js';
+import { explain } from '../src/recall.js';
+import { formula } from '../src/lesson.js';
+
+const current = (r) =>
+  ['lobby', 'results'].includes(r.phase) && r.campaign?.id === r.segment?.id ? r.campaign : null;
+const index = (i, n) => Number.isInteger(i) && i >= 0 && i < n;
+const played = (s, e) => s.cadet?.id === e.id && s.cadet.stage === e.stage;
+const missing = (e, seats, online) => seats.filter((s) => online.has(s.id) && s.cadet?.id !== e.id).length;
+const done = (r) => (r.relays || 0) | (r.earlier || 0);
+
+export function campaignAction(room, seat, m, seats, online, random) {
+  const step = room.segment?.id || 0;
+  if (
+    room.hold ||
+    !['lobby', 'results'].includes(room.phase) ||
+    room.weeks.length !== m.round ||
+    m.phase !== room.phase ||
+    m.step !== step
+  )
+    return false;
+  if (!seat && m.type === 'campaign') {
+    const { kind, week } = m;
+    if (
+      !index(week - 1, 14) ||
+      !Number.isInteger(week) ||
+      !titleOf(kind) ||
+      step >= 500 ||
+      !index(m.earlier, 16384)
+    )
+      return false;
+    room.earlier = m.earlier;
+    room.segment = { id: step + 1, part: 'off', week };
+    const e = (room.campaign = {
+      kind,
+      week,
+      id: step + 1,
+      stage: 0,
+      closed: false,
+      seed: random(),
+      completed: done(room),
+      participants: 0,
+      entries: 0,
+    });
+    if (kind === 'market') Object.assign(e, { offers: [], tools: [], next: 1 });
+    if (kind === 'demo') Object.assign(e, { code: '# Week ' + week + '\nprint("Hello, class!")', version: 0 });
+    if (kind === 'diagnose') e.correct = [0, 0, 0];
+    return 'room';
+  }
+  const e = current(room);
+  if (!e || e.closed || m.stage !== e.stage) return false;
+  const kind = e.kind;
+  if (!seat) {
+    if (m.type === 'publishDemo' && kind === 'demo' && m.version === e.version && usableDemo(m.code)) {
+      e.code = m.code;
+      e.version++;
+      return 'room';
+    }
+    if (m.type === 'moderateTool' && kind === 'market' && typeof m.accept === 'boolean') {
+      const pos = e.offers.findIndex((o) => o.n === m.n);
+      if (pos < 0 || (m.accept && e.tools.length >= 10)) return false;
+      const [item] = e.offers.splice(pos, 1);
+      if (m.accept) e.tools.push(item);
+      return 'room';
+    }
+    if (m.type !== 'sealCampaign') return false;
+    if (kind === 'relay') {
+      if (!e.entries) return false;
+      if (e.stage < 2) {
+        e.input = e.first;
+        e.first = null;
+        e.entries = 0;
+        e.stage++;
+        return 'room';
+      }
+      if (e.week === 14 && missing(e, seats, online)) return false;
+      room.relays = (room.relays || 0) | (1 << (e.week - 1));
+    }
+    if (kind === 'diagnose' && e.entries >= 3) {
+      const results = (room.surveys ??= []);
+      if (results.length < 42) results.push([e.week, e.entries, ...e.correct]);
+    }
+    e.closed = true;
+    return 'room';
+  }
+  if (m.type !== 'contribute' || played(seat, e) || kind === 'demo') return false;
+  if (kind === 'relay') {
+    if (!relayTask(e).accepts(m.values)) return false;
+    e.first ??= m.values;
+  } else if (kind === 'breakCode') {
+    if (!faulty(e).ok(m.x, m.y)) return false;
+    (e.winners ??= []).length < 5 && e.winners.push({ name: seat.name, score: e.entries + 1 });
+  } else if (kind === 'olympics') {
+    const scores = olympics(e).scores(m.values);
+    if (!scores) return false;
+    e.winners = scores.map((score, i) =>
+      !e.winners || score > e.winners[i].score ? { name: seat.name, score } : e.winners[i],
+    );
+  } else if (kind === 'diagnose') {
+    if (!Array.isArray(m.picks) || m.picks.length !== 3 || !m.picks.every((n) => index(n, 3))) return false;
+    const q = diagnosticSet(e);
+    m.picks.forEach((p, i) => {
+      if (p === q[i].key) e.correct[i]++;
+    });
+  } else if (kind === 'market') {
+    if (e.offers.length >= 12 || e.tools.length >= 10) return false;
+    let expr;
+    try {
+      expr = formula(m.expr);
+    } catch {
+      return false;
+    }
+    e.offers.push({ n: e.next++, expr });
+  } else return false;
+  if (seat.cadet?.id !== e.id) e.participants++;
+  // No submitted code, individual answers, test inputs or scores go in the seat.
+  seat.cadet = { id: e.id, stage: e.stage };
+  e.entries++;
+  return 'both';
+}
+export function ownCampaign(r, s) {
+  const e = current(r);
+  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id } : null };
+}
+export function campaignTerm(r) {
+  return { ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+}
+export function campaignReport(room, seats, online) {
+  const e = current(room);
+  if (!e) return { public: null };
+  const view = { ...e },
+    desk = {};
+  if (e.kind === 'relay')
+    Object.assign(view, {
+      completed: done(room),
+      remaining: e.closed ? 0 : missing(e, seats, online),
+      handoff: e.closed ? e.first : undefined,
+    });
+  if (e.kind === 'market') desk.pending = e.offers;
+  if (e.kind === 'diagnose') {
+    view.cards = diagnosticSet(e);
+    if (e.entries >= 3) {
+      const low = Math.min(...e.correct) / e.entries;
+      const method = low < 0.5 ? 'concrete' : low < 0.75 ? 'rule' : 'check';
+      desk.rates = e.correct.map((n) => Math.round((100 * n) / e.entries));
+      desk.advice =
+        (method === 'check'
+          ? 'Extend it · '
+          : method === 'concrete'
+          ? 'Use a physical model · '
+          : 'Try a second explanation · ') + explain(e.week, method);
+      if (e.closed) {
+        view.advice = desk.advice;
+        view.summary = view.cards.map((q) => ({ answer: q.options[q.key], why: q.why }));
+      }
+    }
+  }
+  return { public: screenCampaign(view), desk };
+}

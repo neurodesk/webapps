@@ -23,7 +23,7 @@ function values(title, rows, before) {
   return section;
 }
 
-export function visualiser() {
+export function visualiser(run) {
   const panel = $('trace'), slider = $('traceSlider'), lines = $('traceLines');
   let steps = [], index = 0, timer, active;
   function pause() {
@@ -45,6 +45,11 @@ export function visualiser() {
     $('traceVars').replaceChildren();
     $('traceStack').textContent = '';
     $('traceOutput').textContent = step?.output || '—';
+    const choices = step?.event === 'line' ? [step.names, step.local].flatMap((list, local) =>
+      list.map(([name, value]) => new Option((local ? 'Local · ' : 'Cell · ') + name + ' = ' + value,
+        JSON.stringify({name, local})))) : [];
+    $('traceEdit').hidden = !choices.length;
+    $('changeName').replaceChildren(...choices);
     if (!step) return;
     const stack = step.stack.map(s => s === '<module>' ? 'Cell' : s);
     const what = {
@@ -93,6 +98,16 @@ export function visualiser() {
 
   $('tracePlay').onclick = () => timer ? pause() : play();
   $('tracePrev').onclick = () => { pause(); seek(index - 1); };
+  $('traceEdit').onfocusin = pause;
+  $('changeTrace').onclick = () => {
+    let value;
+    try { value = JSON.parse($('changeValue').value); } catch { value = undefined; }
+    if (!(typeof value === 'string' || typeof value === 'boolean' || value === null || Number.isFinite(value))) {
+      $('traceNote').textContent = 'Enter a number, true, false, null or text in double quotes.';
+      return;
+    }
+    run({...JSON.parse($('changeName').value), value, index, line: steps[index].line});
+  };
   $('traceNext').onclick = () => { pause(); seek(index + 1); };
   slider.oninput = () => { pause(); seek(Number(slider.value)); };
   $('traceSpeed').onchange = () => { if (timer) { pause(); play(); } };
@@ -119,14 +134,17 @@ export function visualiser() {
       slider.max = Math.max(0, steps.length - 1);
       $('traceEvent').textContent = 'No executable lines. Add a statement and try again.';
       $('traceNote').textContent = [
+        result.paused ? 'Paused before this line. Change a value here or Visualise to run the whole program.' :
+          result.changed != null ? 'Value changed at step ' + (result.changed + 1) + '. Step forward to see its effect.' :
+            result.requested ? 'No change made. Select an executable line and a number, Boolean or text variable.' : '',
         result.error ? (result.line ? 'Line ' + result.line + ' · ' : '') + result.error : '',
         result.clipped ? 'Replay stopped after the first 200 steps. Check what changes each time through the loop.' : '',
         max < source.length ? 'Showing the first 1,000 lines.' : '',
         'Local replay · Up to 12 names per scope. Run the cell normally for checks and plots.',
       ].filter(Boolean).join(' ');
-      seek(0);
+      seek(result.paused ? steps.length - 1 : result.changed ?? 0);
       if (result.error && !steps.length) $('traceEvent').textContent = 'Python could not start this cell.';
-      const control = steps.length > 1 ? $('traceNext') : $('traceBack');
+      const control = result.paused && !$('traceEdit').hidden ? $('changeName') : steps.length > 1 ? $('traceNext') : $('traceBack');
       control.focus({ preventScroll: true });
       panel.scrollIntoView({ block: 'start' });
     },

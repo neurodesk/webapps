@@ -349,7 +349,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
     }
     const race = state.colony;
     if (state.host && race?.top && race.done && !race.closed &&
-      ['slide', 'start', 'launch', 'expedition', 'end'].includes(action.type) &&
+      ['slide', 'start', 'launch', 'expedition', 'campaign', 'end'].includes(action.type) &&
       !window.confirm('Leave this tournament without awarding pennants or showing the replay? Cancel to close entries first.')) return false;
     return client.send({ round: state.round, phase: state.phase, ...action });
   }
@@ -660,6 +660,10 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
       if (resume) busy(true);
       if (invite) $('roomCode').value = invite;
       if (resume || invite || new URL(location.href).searchParams.has('live')) view('live');
+    },
+    context() {
+      return state && { code: room, week: state.campaign?.week || state.voyage?.week || state.segment?.week || state.week,
+        label: (connected ? 'Classroom · ' : 'Reconnecting · ') + (state.hold ? 'paused' : state.campaign?.kind || state.voyage?.kind || state.phase) };
     },
     onView(id) {
       if (id === 'live') options();

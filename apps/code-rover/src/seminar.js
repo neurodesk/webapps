@@ -1,3 +1,5 @@
+import {screenCampaign} from './campaign.js';
+import {publicCampaign} from './live-campaign.js';
 import qrcode from 'qrcode-generator';
 import {screenEvent,pausedActivity,publicRound} from './live-voyage.js';
 import { broadcastGame, planet, seasonLabel } from './live-coach.js';
@@ -95,6 +97,7 @@ export function projection(s, room) {
     questions: (s.wall || []).map(({ text, votes }) => ({ text, votes })) };
   if(s.hold)return {room,online:s.online,voted:0,solved:0,questions:[],hold:{week:s.hold.week,mode:s.hold.mode}};
   if (s.season) out.season=seasonLabel(s.season);
+  if (s.campaign) return {...out,campaign:screenCampaign(s.campaign)};
   if (s.voyage) return {...out,voyage:screenEvent(s.voyage)};
   if (s.colony) out.colony=broadcastGame(s.colony);
   else if (s.segment && s.segment.part !== 'off') out.segment = { id: s.segment.id, part: s.segment.part, week: s.segment.week };
@@ -133,7 +136,7 @@ export function projectorPage(token) {
     const signature = JSON.stringify(s);
     if (signature === previous) return;
     previous = signature;
-    const now = s.voyage?.id ?? s.colony?.step ?? s.segment?.id;
+    const now = s.campaign?.id ?? s.voyage?.id ?? s.colony?.step ?? s.segment?.id;
     if (step !== now) screen.scrollTop = 0;
     step = now;
     const tally=s.online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
@@ -168,6 +171,7 @@ export function projectorPage(token) {
     const join = box(image, node('strong', location.host + ' → Live'), node('strong', s.room, 'rover-title'));
     grid.append(body, join);
     if(s.hold)body.append(pausedActivity(s.hold));
+    else if(s.campaign)body.append(publicCampaign(s.campaign));
     else if(s.voyage){
       voyage=publicRound(s.voyage);
       body.append(voyage.body);

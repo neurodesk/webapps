@@ -1,3 +1,4 @@
+import {campaignAction, campaignReport, campaignTerm, ownCampaign} from './campaign.js';
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
 import { teaching, publicLesson, privateLesson, ownLesson } from './seminar.js';
 import { pairInfo, pairAction } from './pairing.js';
@@ -110,7 +111,7 @@ export class Classroom {
 
   reclaim(now) {
     for (const [id, seat] of this.seats) {
-      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight || seat.submission || seat.proposals) continue;
+      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight || seat.submission || seat.proposals || seat.cadet) continue;
       if (this.ctx.getWebSockets('seat-' + id).some(s => s.readyState === 1)) continue;
       this.keys.delete(seat.key);
       this.seats.delete(id);
@@ -204,20 +205,22 @@ export class Classroom {
     lesson.season = season(this.room);
     const voyage = voyageReport(this.room,seats);
     lesson.voyage = voyage.public;
+    const campaign=campaignReport(this.room,seats,online);
+    lesson.campaign=campaign.public;
     lesson.hold = this.room.hold || null;
     lesson.pauseId = this.room.pauseId || 0;
     lesson.quiet = !!this.room.quiet;
     // Older classroom tabs recognise a closed slide while the separate game runs.
     if (lesson.colony) lesson.segment = { id: lesson.segment.id, part: 'off', week: lesson.segment.week };
-    const wall = JSON.stringify([lesson.wall, lesson.field, lesson.colony, lesson.season,lesson.voyage]);
+    const wall = JSON.stringify([lesson.wall, lesson.field, lesson.colony, lesson.season,lesson.voyage,lesson.campaign]);
     Object.assign(report.stage, lesson);
     Object.assign(report.host, lesson);
     const { round, phase, leaders, teams } = report.stage;
-    const turn = [round,phase,lesson.segment?.id||0,lesson.pauseId,lesson.quiet,!!lesson.voyage?.closed].join('-');
+    const turn = [round,phase,lesson.segment?.id||0,lesson.pauseId,lesson.quiet,!!lesson.voyage?.closed,lesson.campaign?.stage,lesson.campaign?.closed].join('-');
     const totals = JSON.stringify(report.totals);
     const scores = JSON.stringify([leaders, teams]);
     const patch = { patch: true, round, phase, now, ...report.totals };
-    if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony, season: lesson.season,voyage:lesson.voyage });
+    if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony, season: lesson.season,voyage:lesson.voyage,campaign:lesson.campaign });
     if (scores !== this.lastScores && !lesson.quiet) Object.assign(patch, { leaders, teams });
     for (const [ws, auth] of clients) {
       const { id, fresh } = auth;
@@ -227,10 +230,11 @@ export class Classroom {
         ws.serializeAttachment(auth);
       }
       if (id === 0) {
-        const term = {...termReport(this.room,report.host.history),...termExtras(this.room)};
+        const term = {...termReport(this.room,report.host.history),...termExtras(this.room),...campaignTerm(this.room)};
         report.host.term = report.stage.term = term;
         report.host.readiness=report.stage.readiness=readiness(clients.map(([,a])=>a));
         if (auth.dashboard) {
+          report.host.campaignDesk=campaign.desk;
           report.host.puzzles=this.room.puzzles||[];
           report.host.insight=voyage.insight;
           report.host.support = support(this.room,seats,clients.map(([,a])=>a));
@@ -245,11 +249,11 @@ export class Classroom {
         Object.assign(data, lesson);
         Object.assign(data.me, ownLesson(this.room, seat), { duo: pairInfo(this.room, seat, this.seats) });
         data.me.pace = paceOf(auth, round);
-        Object.assign(data.me,myEvent(this.room,seat,online),myVoyage(this.room,seat),{confused:auth.lost===epoch(this.room)});
+        Object.assign(data.me,myEvent(this.room,seat,online),myVoyage(this.room,seat),ownCampaign(this.room,seat),{confused:auth.lost===epoch(this.room)});
         send(ws, data);
       } else if (totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall) {
         const seat=this.seats.get(id);
-        send(ws, { ...patch, me: { ...report.standing(id), ...myEvent(this.room,seat,online), ...(lesson.voyage?myVoyage(this.room,seat):{}) } });
+        send(ws, { ...patch, me: { ...report.standing(id), ...myEvent(this.room,seat,online), ...(lesson.voyage?myVoyage(this.room,seat):{}),...(lesson.campaign?ownCampaign(this.room,seat):{}) } });
       }
     }
     this.lastWall = wall;
@@ -320,6 +324,21 @@ export class Classroom {
     }
     const seat = auth.id === 0 ? null : this.seats.get(auth.id);
     if (seat === undefined) return;
+    if(['campaign','contribute','sealCampaign','moderateTool','publishDemo'].includes(msg.type)) {
+      const close=msg.type==='sealCampaign' && !seat;
+      const online=close?new Set(this.ctx.getWebSockets().filter(s=>s.readyState===1).map(s=>s.deserializeAttachment()?.id)):null;
+      if(!campaignAction(this.room,seat,msg,close?[...this.seats.values()]:[],online,()=>crypto.getRandomValues(new Uint32Array(1))[0])){
+        return send(ws,{error:'Activity changed, invalid submission or already recorded. Check the latest instructions.'});
+      }
+      this.save('room',this.room);
+      if(seat){
+        this.save(seat.key,seat);
+        send(ws,{patch:true,round:msg.round,phase:msg.phase,now,me:ownCampaign(this.room,seat)});
+        this.queue();
+        return;
+      }
+      return this.broadcast();
+    }
     if(['expedition','dismissPuzzle','propose','solve','rate','seal'].includes(msg.type)) {
       const result=expeditionAction(this.room,seat,msg,msg.type==='seal'?[...this.seats.values()]:[],
         ()=>crypto.getRandomValues(new Uint32Array(1))[0]);
