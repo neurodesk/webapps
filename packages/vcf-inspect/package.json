@@ -1,0 +1,36 @@
+{
+  "name": "@neurodesk/vcf-inspect",
+  "version": "0.1.20261212",
+  "description": "Streaming VCF and BGZF .vcf.gz variant filtering, Ts/Tv, and summary portable command line",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@neurodesk/genomics-core": "workspace:*"
+  },
+  "bin": {
+    "vcf-inspect": "./bin/vcf-inspect.js"
+  },
+  "exports": {
+    ".": "./src/node.js",
+    "./node": "./src/node.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check bin/vcf-inspect.js && node --check src/node.js && node --check validation/cli-check.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/vcf-inspect"
+  }
+}
