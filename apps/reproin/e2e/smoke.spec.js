@@ -39,6 +39,10 @@ test("Standalone links the reproinx release with its dcm2niix prerequisite", asy
   await expect(dialog).not.toContainText("Models");
   await expect(dialog.getByRole("link", { name: "rordenlab/reproin-rs", exact: true })).toHaveAttribute("href", "https://github.com/rordenlab/reproin-rs");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  // A desktop window can be narrow enough to put Standalone inside Menu.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.locator(".nd-app-bar:visible .nd-app-bar__disclosure")).toBeVisible();
+  await expect(page.locator('[data-neurodesk-shell-control="standalone"]:visible')).toHaveCount(0);
   await verifyStandaloneDialog(page, "reproin");
 });
 
