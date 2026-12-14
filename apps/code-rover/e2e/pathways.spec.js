@@ -1,0 +1,87 @@
+import { test, expect } from '@playwright/test';
+import { traceCard, writing } from '../src/study-bank.js';
+import { series } from '../src/measurements.js';
+const click = (p, id) => p.locator('#' + id).click();
+const choose = (p, mode) => p.locator('#todayMode').selectOption(mode);
+async function write(p, id, code) {
+  const cell = p.locator('#' + id + ' .cm-content');
+  await cell.click();
+  await p.keyboard.press('ControlOrMeta+a');
+  await p.keyboard.insertText(code);
+}
+test('All fourteen chapters, experiments, portfolio and paired paper evidence travel together', async ({
+  page: p,
+}) => {
+  test.setTimeout(180000);
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.addInitScript(() => {
+    if (!localStorage.getItem('engg1001:rover:v6'))
+      localStorage.setItem('engg1001:rover:v6', JSON.stringify({ 'week-8': { code: '# old experiment' } }));
+  });
+  await p.goto('./?today=book&week=1');
+  for (let w = 1; w <= 14; w++) {
+    await p.locator('#chapterPrediction').fill(traceCard(w, 5).answer);
+    await click(p, 'chapterCheck');
+    await expect(p.locator('#chapterAnswer')).toContainText('Correct');
+    await click(p, 'chapterStep');
+    if (w < 14) await click(p, 'nextChapter');
+  }
+  await p.locator('#todayWeek').selectOption('8');
+  await click(p, 'chapterRun');
+  await expect(p.locator('#chapterOutput')).toContainText(traceCard(8, 5).answer, { timeout: 100000 });
+  await click(p, 'chapterApply');
+  await write(p, 'fadeEditor', writing(8, 3).code);
+  await click(p, 'fadeRun');
+  await expect(p.locator('#fadeStatus')).toContainText('Example passes', { timeout: 25000 });
+  await click(p, 'transferCheck');
+  await expect(p.locator('#transfer8')).toContainText('alternate');
+  await click(p, 'transfer8');
+  await expect(p.locator('#launchPanel')).not.toContainText(writing(8, 13).code);
+  await click(p, 'transferReveal');
+  await p.locator('#paperCriterion1').check();
+  await p.locator('#paperCriterion2').check();
+  await click(p, 'transferSave');
+  await p.reload();
+  await expect(p.locator('#launchPanel')).toContainText('Revisit Python syntax');
+  await expect(p.locator('#launchPanel')).toContainText('Alternate paper 2/3');
+  await choose(p, 'showcase');
+  const download = p.waitForEvent('download');
+  await click(p, 'downloadShowcase');
+  const notebook = JSON.parse(
+    await (await import('node:fs/promises')).readFile(await (await download).path(), 'utf8'),
+  );
+  expect(JSON.stringify(notebook)).toContain('old experiment');
+  expect(JSON.stringify(notebook)).toContain('2/3');
+  expect(
+    notebook.cells
+      .filter((c) => c.cell_type === 'code')
+      .every((c) => c.execution_count === null && !c.outputs.length),
+  ).toBe(true);
+  expect(await p.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('engg1001:rover:v6'))))).toEqual([
+    'week-8',
+  ]);
+  expect(errors).toEqual([]);
+});
+test('Five real datasets run in the notebook, and all new solo pages fit a phone', async ({ page: p }) => {
+  test.setTimeout(175000);
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto('./?today=datasets&week=8');
+  for (const [i, d] of series.entries()) {
+    await p.locator('#dataTrack').selectOption(String(i));
+    await write(p, 'dataEditor', d.starter + d.solution);
+    await click(p, 'dataRun');
+    await expect(p.locator('#dataFeedback')).toContainText('Checks passed', { timeout: 80000 });
+    await expect(p.locator('#launchPanel canvas')).toHaveCount(2);
+  }
+  await p.setViewportSize({ width: 320, height: 740 });
+  for (const mode of ['home', 'book', 'datasets', 'showcase', 'recap', 'transfer']) {
+    await choose(p, mode);
+    expect(
+      await p.locator('#launchPanel').evaluate((el) => el.scrollWidth - el.clientWidth),
+      mode,
+    ).toBeLessThanOrEqual(1);
+  }
+  expect(errors).toEqual([]);
+});

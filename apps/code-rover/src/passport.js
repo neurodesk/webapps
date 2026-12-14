@@ -57,12 +57,25 @@ export function portfolio(data) {
       metadata: {},
     });
   };
+  const summary=missions.map(m=>{
+    const w=m.week,flight=data['flight-'+w],paper=flight?.transfer;
+    const credit=paper?.[1]?[1,2,4].filter(bit=>bit&paper[2]).length+'/3':'—';
+    return '| '+w+' · '+m.topic+' | '+(data[m.id]?.solved?'Passed':'—')+' | '+(data['bug-'+w]?.solved?'Repaired':'—')+' | '+(data['book-'+w]?.predicted?'Correct':'—')+' | '+credit+' |';
+  });
+  cells.push(md(['## Skills and practice milestones','', 'These are local practice results and self-checks.','', '| Week | Mission | Bug hunt | Prediction | Paper |','| --- | --- | --- | --- | --- |',...summary].join('\n')));
   for (const m of missions) {
     const r = data[m.id] || {};
     add('Week ' + m.week + ' · ' + m.topic, r.code);
     add(m.title + ' · engineering playground', r.labCode);
     add(m.title + ' · debugging', data['bug-' + m.week]?.code);
+    add(m.title + ' · chapter experiment',data['book-'+m.week]?.code);
+    add(m.title + ' · Python to paper',data['flight-'+m.week]?.code);
   }
+  ['Biomedical','Civil','Mechanical','Electrical','Environmental'].forEach((label,i)=>{
+    const r=data['field-'+(i+1)];
+    add(label+' · measured data'+(r?.solved?' · checks passed':''),r?.code);
+  });
+  for(let i=1;i<=6;i++)add('Engineering project '+i,data['project-'+i]?.code);
   for (const [id, r] of Object.entries(data)) {
     if (!id.startsWith('mars-')) continue;
     const [, mode, k] = id.split('-');

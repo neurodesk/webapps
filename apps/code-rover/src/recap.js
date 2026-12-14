@@ -177,6 +177,8 @@ export function teachingLinks() {
   );
 }
 export function pilot(read) {
+  const history=note('');
+  let start,peak=0,worst=0,firstReady,previous=0;
   const message = status('serviceHealth'),
     target = node('input'),
     tasks = box(),
@@ -187,6 +189,8 @@ export function pilot(read) {
   target.setAttribute('aria-label', 'Expected seats');
   target.placeholder = 'Expected seats';
   const conditions = [
+    'Rehearse with 20–30 students and record the actual headcount',
+    'Use the lecturer remote, revoke it and confirm it disconnects',
     'Scan the projected QR from the back row',
     'Run a first Python cell on lecture Wi-Fi',
     'Try touch and a pen on a tablet',
@@ -205,6 +209,7 @@ export function pilot(read) {
     return input;
   });
   async function check() {
+    previous=Date.now();
     message.textContent = 'Checking service…';
     try {
       const res = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(7000) });
@@ -223,6 +228,12 @@ export function pilot(read) {
   function refresh() {
     const s = read(),
       r = s.readiness || {};
+    if(s.online)start??=Date.now();
+    peak=Math.max(peak,s.online||0);
+    worst=Math.max(worst,s.slowLinks||0);
+    if(start&&r.ready&&!firstReady)firstReady=1+Math.floor((Date.now()-start)/1000);
+    history.textContent='Peak attendance '+peak+' · '+worst+' slow or reconnecting at peak disruption · '+(firstReady?'first Python ready within '+firstReady+' s of observation':'waiting for first Python startup');
+    if(history.closest('details')?.open&&Date.now()-previous>60000)check();
     const head = target.valueAsNumber;
     metric.textContent =
       s.online +
@@ -248,6 +259,7 @@ export function pilot(read) {
       ),
       target,
       metric,
+      history,
       tasks,
       group(
         action('healthCheck', 'Check service', check),
@@ -258,6 +270,7 @@ export function pilot(read) {
               '# ENGG1001 pilot',
               new Date().toISOString(),
               metric.textContent,
+              history.textContent,
               message.textContent || 'Service sample not checked',
               ...conditions.map((text, i) => '- [' + (list[i].checked ? 'x' : ' ') + '] ' + text),
             ].join('\n\n'),

@@ -30,12 +30,19 @@ export function staffTools(send) {
     staff,
     info,
   );
-  $('campaignDesk').before(controls);
+  const remoteStatus=status('remoteStatus');
+  const remote=disclose('Lecturer remote · private',
+    note('Use your tablet as a clicker. Keep this lecturer tab connected. Load the private file at '+location.origin+'/?remote=1 on your tablet. A new file replaces the previous key.'),
+    group(action('inviteRemote','Download remote key',()=>send({type:'staff',slot:'remote',enable:true})),
+          action('revokeRemote','Revoke remote',()=>send({type:'staff',slot:'remote',enable:false}))),remoteStatus);
+  $('campaignDesk').before(controls,remote);
   $('openTutorDesk').onclick = () => window.open(location.pathname + '?assist=1', '_blank', 'noopener');
   return {
     update(s, code) {
       room = code;
       controls.hidden = !s.staff;
+      remote.hidden=!s.staff;
+      if(remoteStatus.textContent!==s.remoteStatus)remoteStatus.textContent=s.remoteStatus||'';
       const label =
         s.staff?.flatMap((v, i) => (v === 'off' ? [] : ['Tutor ' + (i + 1) + ' · ' + v])).join(' / ') ||
         'No active invitations.';
@@ -43,6 +50,10 @@ export function staffTools(send) {
     },
     file({ slot, key }) {
       if (!$('desk').open || !room) return;
+      if(slot==='remote'){
+        downloadFile(new File([JSON.stringify({code:room,key,slot})],'ENGG1001-remote.json',{type:'application/json'}));
+        return;
+      }
       downloadFile(
         new File([JSON.stringify({ code: room, key, slot })], 'ENGG1001-tutor-' + slot + '.json', {
           type: 'application/json',
@@ -54,6 +65,8 @@ export function staffTools(send) {
       room = null;
       info.textContent = staff.textContent = '';
       controls.open = false;
+      remote.open=false;
+      remoteStatus.textContent='';
     },
   };
 }

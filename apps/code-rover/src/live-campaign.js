@@ -1,3 +1,5 @@
+import {continuing,fleet} from './fleet.js';
+import {fleetBoard,playFleet,reviewGallery} from './fleet-ui.js';
 import {tournament,second} from './contests.js';
 import {arena,enter} from './contest-ui.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
@@ -49,7 +51,8 @@ export function publicCampaign(e) {
   counter.dataset.info = '';
   panel.append(counter);
   if(tournament(e.kind)&&!e.goal){panel.append(note('Classroom version changed. Reopen the course and start a new activity.'));return panel;}
-  if(tournament(e.kind))arena(panel,e);
+  if(fleet(e.kind))panel.append(fleetBoard(e));
+  else if(tournament(e.kind))arena(panel,e);
   else if (is(e, 'relay')) {
     const q = relayTask(e);
     const list = relayStations.filter((_, i) => e.completed & (1 << i));
@@ -240,9 +243,9 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
     clearTimeout(sealTimer);
     sealTimer = null;
   }
-  function launch(kind, week) {
+  function launch(kind, week, focus) {
     if (sealing()) return false;
-    return send({ type: 'campaign', kind, week, step: state.segment?.id || 0, earlier: book.relays() });
+    return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays() });
   }
   function hideDesk() {
     desk.replaceChildren();
@@ -293,6 +296,7 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
     if (host && !e.closed) {
       const advance = action(
         'sealCampaign',
+        continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
         second(e)?(e.kind==='court'?'Hear arguments and open vote':'Settle auction and start coding'):is(e, 'relay') && e.stage < 2 ? 'Pass to ' + squads[e.stage + 1] : 'Close activity and reveal',
         () => {
           if (sealing() || !transmit('sealCampaign')) return;
@@ -312,6 +316,7 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
       );
       const label = advance.textContent;
       workspace.append(advance);
+      if(e.kind==='gallery'&&!e.stage)workspace.append(note('Open the private dashboard to select at least two solutions before voting.'));
       disable = (latest) => {
         advance.disabled =
           sealing() || !!state.hold || (second(e)&&!latest.entries)||
@@ -449,7 +454,11 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
     }
     if (!host && !e.closed && !is(e, 'demo')) {
       const entry = box();
-      if(tournament(e.kind)) enter({e,id:state.me.id,entry,area,output,run,stop,submit,contribute});
+      if(fleet(e.kind)){
+        const refresh=playFleet({e,me:state.me,entry,area,output,run,stop,submit,contribute,transmit});
+        onUpdate=latest=>refresh(latest,state.me);
+      }
+      else if(tournament(e.kind)) enter({e,id:state.me.id,entry,area,output,run,stop,submit,contribute});
       else if (is(e, 'diagnose')) {
         const choices = [-1, -1, -1];
         e.cards.forEach((q, i) =>
@@ -557,7 +566,7 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
       if (!is(e, 'market')) entry.append(output);
       workspace.prepend(entry);
       disable = (latest) => {
-        entry.hidden = !!state.me.cadet?.sent;
+        entry.hidden = !!state.me.cadet?.sent && !(e.kind==='gallery'&&!e.stage);
         if (is(latest, 'market')) submit.disabled = !!latest.full;
         if (state.me.cadet?.contributed && output.textContent === 'Waiting for confirmation…')
           output.textContent = '';
@@ -571,6 +580,10 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
       try{
         const saved=JSON.parse(sessionStorage.getItem(storage));
         if(saved?.tag===tag&&typeof saved.code==='string'&&saved.code.length<=edit.maxLength){
+          if(e.kind==='rescue'&&/^(?:[0-9]|1[0-3])$/.test(saved.system)){
+            $('repairSystem').value=saved.system;
+            $('repairSystem').dispatchEvent(new Event('change'));
+          }
           edit.value=saved.code;
           if(edit.id==='codeAlong'&&!host){
             edit.hidden=false;
@@ -580,11 +593,18 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
         }
       }catch{/* memory only */}
       edit.addEventListener('input',()=>{
-        try{sessionStorage.setItem(storage,JSON.stringify({tag,code:edit.value}));}catch{/* memory only */}
+        try{sessionStorage.setItem(storage,JSON.stringify({tag,code:edit.value,system:$('repairSystem')?.value}));}catch{/* memory only */}
       });
     }
+    let lastEntries=e.entries;
     cleanup = dispose;
     return (latest) => {
+      if(['blocks','rescue','signal'].includes(e.kind)&&lastEntries!==latest.entries){
+        lastEntries=latest.entries;
+        const next=publicCampaign(latest);
+        display.replaceWith(next);
+        display=next;
+      }
       const infoLine = display.querySelector('[data-info]');
       const label = info(latest);
       if (infoLine.textContent !== label) infoLine.textContent = label;
@@ -597,7 +617,7 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
       }
       disable(latest);
       onUpdate(latest);
-      const message = state.me?.cadet?.sent
+      const message = e.kind==='gallery'&&!e.stage?'':state.me?.cadet?.sent
         ? 'Contribution recorded.'
         : is(latest, 'market') && !latest.closed
         ? latest.full ||
@@ -633,6 +653,7 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
     privateSig = next;
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
+    if(e)reviewGallery(desk,e,priv,send);
     if (priv.waiting?.length)
       desk.append(disclose(priv.waiting.length + ' still to contribute · private', note(priv.waiting.join(', '))));
     if (priv.rates)

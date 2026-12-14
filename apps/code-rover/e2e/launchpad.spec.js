@@ -171,6 +171,7 @@ test('Today has accessible form labels and stays in bounds at 320 px with reduce
     'robots',
     'tycoon',
     'recording',
+    'book','transfer','recap','datasets','showcase',
   ]) {
     await change(p, mode);
     if (mode === 'daily') await click(p, 'dailyStart');

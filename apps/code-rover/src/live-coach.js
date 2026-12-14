@@ -291,7 +291,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
   function dashboard(s) {
     const parent = $('supportDesk'),
       data = s.support;
-    const signature = JSON.stringify([data, s.phase, s.misses, $('desk').open, s.responses]);
+    const signature = JSON.stringify([data, s.phase, s.misses, $('desk').open, s.responses,s.campaign?.id,s.voyage?.id,s.colony?.step]);
     if (helpKey === signature) return;
     helpKey = signature;
     parent.replaceChildren();
@@ -325,6 +325,10 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
       : 'Ask someone to explain the next step in their own words.';
     heat.append(node('strong', 'Suggested next step'), node('span', message));
     parent.append(heat);
+    if(s.phase==='results'&&s.week&&!s.custom&&!s.campaign&&!s.voyage&&!s.colony){
+      const focus=max>=3&&bins.indexOf(max)<8?bins.indexOf(max):undefined;
+      heat.append(action('launchDetective',focus==null?'Turn this topic into a prediction':'Try a prediction · '+errorKinds[focus],()=>campaign.launch('detective',s.week,focus)),note('A fresh example. No student source or answers are projected.'));
+    }
     if (s.phase !== 'code') return;
     parent.append(
       node('strong', 'Tutor queue · longest waiting first'),

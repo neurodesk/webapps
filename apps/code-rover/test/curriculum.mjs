@@ -13,6 +13,8 @@ import { simulateLab, experiment } from '../src/workshops.js';
 import { project, projectReport, matrixOf, robots, robotTarget } from '../src/engineering.js';
 import { relayTask, faulty, olympics } from '../src/campaign.js';
 import { design, hearing } from '../src/contests.js';
+import {task as repair,cityGoal,golf,golfResult,mystery} from '../src/fleet.js';
+import {series} from '../src/measurements.js';
 import { markingExample } from '../src/recall.js';
 
 const indexURL = fileURLToPath(new URL('../public/kernel/', import.meta.url));
@@ -30,6 +32,26 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
+for(let focus=0;focus<8;focus++)for(const seed of [0,1,2]){
+ const q=mystery({focus,seed});
+ assert.equal(run(q.code)[0],q.options[q.key]);
+}
+for(const entry of series){
+  const values=samples(entry.starter+entry.solution);
+  assert.equal(values.length,entry.expected.length);
+  values.forEach((n,i)=>assert.ok(Math.abs(n-entry.expected[i])<1e-6,entry.name));
+}
+for(let week=1;week<=14;week++)for(const seed of [0,38,4294967295]){
+  for(let stage=0;stage<3;stage++){
+    const t=repair({week,seed,stage});
+    assert(t.accepts(samples(t.prefix+t.solution)));
+  }
+  const event={week,seed},g=golf(event),city=cityGoal(event);
+  assert(golfResult(event,g.solution));
+  assert.deepEqual(samples('samples = ['+g.solution+' for x in range(13)]'),g.values);
+  assert(city.valid(samples('budget = '+city.cap+'\n'+city.solution)));
+}
+console.log('Five recorded datasets, 126 wave and rescue solutions, 42 city builds and 42 golf solutions passed.');
 for (let week=1;week<=14;week++) {
   for (const seed of [0,17,39,100000003,4294967295]) {
     for(const kind of ['defence','auction','mystery','hack']){

@@ -1,3 +1,5 @@
+import {fleet} from '../src/fleet.js';
+import {fleetAction,initFleet,fleetSeat,galleryRoom} from './fleet.js';
 import {traceCard} from '../src/study-bank.js';
 import {tournament} from '../src/contests.js';
 import {startContest,enterContest,sealContest} from './contests.js';
@@ -58,6 +60,8 @@ export function campaignAction(room, seat, m, seats, online, random) {
     });
     if (kind === 'market') Object.assign(e, { offers: [], tools: [], next: 1 });
     if(tournament(kind))startContest(e,online?.size||1);
+    if(fleet(kind))initFleet(e);
+    if(kind==='detective'&&index(m.focus,8))e.focus=m.focus;
     if(kind==='demo')Object.assign(e,{code:'# Week '+week+'\n'+traceCard(week,3).code,version:0});
     if (kind === 'diagnose') e.correct = [0, 0, 0];
     return 'room';
@@ -65,6 +69,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
   const e = current(room);
   if (!e || e.closed || m.stage !== e.stage) return false;
   const kind = e.kind;
+  if(fleet(kind))return fleetAction(room,seat,m);
   if (!seat) {
     if (m.type === 'publishDemo' && kind === 'demo' && m.version === e.version && usableDemo(m.code)) {
       e.code = m.code;
@@ -139,16 +144,21 @@ export function campaignAction(room, seat, m, seats, online, random) {
 }
 export function ownCampaign(r, s) {
   const e = current(r);
-  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id } : null };
+  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...fleetSeat(e,s) } : null };
 }
 export function campaignTerm(r) {
-  return { ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+  return { ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
   const e = current(room);
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};
+  if(e.kind==='gallery'&&!e.stage){
+    desk.gallery=[...e.pending.map(({n,code})=>({n,code})),...e.items.map(({n,code})=>({n,code,approved:true}))];
+    view.space=galleryRoom(e);
+  }
+  if(e.kind==='pulse'&&e.closed&&e.entries>=3)desk.pulse=e.totals.map(n=>n/e.entries);
   if (e.kind === 'relay')
     Object.assign(view, {
       completed: done(room),

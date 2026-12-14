@@ -1,3 +1,4 @@
+import {liveSupport} from './pathways.js';
 import {staffTools} from './tutors.js';
 import { classroomTools } from './live-coach.js';
 import { classify } from './inference.js';
@@ -210,7 +211,7 @@ function poll(s, send, changed) {
   announce('classReason', s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message);
 }
 
-export function classroom({ view, select, current, notebook, earn, lesson, joinField, joinFlight, endFlight }) {
+export function classroom({ player,openPractice,view, select, current, notebook, earn, lesson, joinField, joinFlight, endFlight }) {
   let state, room, playing, pending, custom, offset = 0, connected = false, runNumber = 0;
   let warmup, finishGuard, guarded = false;
   const hosted = import.meta.env.BASE_URL === '/' && location.protocol.startsWith('http');
@@ -221,9 +222,18 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
   rally(10, 0.18, false, false, 2);
   $('liveWeek').replaceChildren(...missions.map(m => new Option('Week ' + m.week + ' · ' + m.topic, m.week)));
   const pairs = sharedCell(send);
+  const paths=liveSupport(player,openPractice);
   const lecture = seminar(send, joinField);
   const staff=staffTools(send);
-  const client = roomClient({ tutorFile:staff.file,update, status, exit, pairEvent: pairs.incoming });
+  const client = roomClient({ tutorFile:staff.file,update, status, exit, pairEvent: pairs.incoming,
+    press(button){
+      if(!connected||!state?.host)return;
+      const target=$(({pause:'pauseLive',next:'advancePlan',round:'roundControl',seal:'sealCampaign'})[button]);
+      if(!target||target.disabled||target.hidden||target.closest('[inert]'))return;
+      if(button==='next'&&(state.colony&&!state.colony.closed||state.voyage&&!state.voyage.closed))return;
+      target.click();
+    }
+  });
   const tools = classroomTools({send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
     active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
@@ -320,6 +330,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
       message += ' Export your semester backup from Tutor before leaving this computer.';
     staff.reset();
     tools.clear();
+    paths.clear();
     pairs.clear();
     lecture.clear();
     project(false);
@@ -394,6 +405,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
     }
     show('askLive', Boolean(competing));
     const inMission = !$('mission').hidden;
+    if(me)paths.move(inMission&&competing);
     const destination = $(inMission ? 'missionPace' : 'roomPace');
     if (me && $('pace').parentElement !== destination) destination.append($('pace'));
     show('missionPace', Boolean(me && inMission));
@@ -500,6 +512,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
     lecture.update(s, id);
     if(s.host)staff.update(s,id);
     tools.update(s,id);
+    paths.update(s,task);
     for(const name of ['currentSlide','classPlanet','sessionTools']) $(name).inert=!!s.hold;
     $('leaveRoom').textContent = s.host ? 'End class' : 'Leave rally';
     $('roundLabel').textContent = ({ lobby: 'Get ready', vote: s.pair ? 'Think · First vote' : 'Class vote', pair: 'Pair discussion', revote: 'Share · Second vote', code: 'Coding challenge', results: 'Round results' })[s.phase];

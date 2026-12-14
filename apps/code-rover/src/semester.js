@@ -1,3 +1,4 @@
+import {pulseLabels} from './fleet.js';
 import {lectures,route,minutes} from './autopilot.js';
 import {campaigns,relayStations} from './campaign.js';
 import {classStudio} from './studio.js';
@@ -5,13 +6,14 @@ import {explain} from './recall.js';
 import {operations} from './voyage-data.js';
 import {priorDecisions,courseReport,teachingLinks} from './recap.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
-import { $, node, group, note, field, action, disclose, status } from './study-tools.js';
+import { $, node, group, note, field, action, disclose, status, box } from './study-tools.js';
 import { missions } from './missions.js';
 import { modes, fields } from './orbit-data.js';
 import { games, standings } from '../live/colony.js';
 
 const legacyTerm='engg1001:semester:1';
-const key = 'engg1001:semester:2';
+const previousTerm='engg1001:semester:2';
+const key = 'engg1001:semester:3';
 const topics = missions.map((m) => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
 export const choices = [
   ['intro', 'Objective'],
@@ -41,7 +43,7 @@ export function readTerm(text) {
   const data = empty();
   data.goal = input.goal;
   check(Object.keys(input.records).length <= 500);
-  for (const [id, { units, lessons, cups, decisions, insights,covered,relays,surveys }] of Object.entries(input.records)) {
+  for (const [id, { units, lessons, cups, decisions, insights,covered,relays,surveys,pulses }] of Object.entries(input.records)) {
     check(
       /^\d{13}$/.test(id) && Array.isArray(units) && units.length === 14 && units.every((v) => valid(v, 0, 1200)),
     );
@@ -52,7 +54,9 @@ export function readTerm(text) {
     if(covered!==undefined)check(Array.isArray(covered)&&covered.length<=14&&covered.every(w=>valid(w,1,14)));
     if(relays!==undefined)check(valid(relays,0,16383));
     if(surveys!==undefined)check(Array.isArray(surveys)&&surveys.length<=42&&surveys.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every(n=>valid(n,0,row[1]))));
+    if(pulses!==undefined)check(Array.isArray(pulses)&&pulses.length<=42&&pulses.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every(n=>valid(n,row[1],5*row[1]))));
     data.records[id] = {
+      ...(pulses?{pulses}:{}),
       ...(relays?{relays}:{}),...(surveys?{surveys}:{}),
       ...(covered?{covered}:{}),
       ...(decisions?{decisions}:{}),
@@ -118,7 +122,7 @@ export function semester(start, current, active) {
   const editor = node('div', '', 'rover-stack');
   const memoryOnly = 'Working in memory. Export before leaving. The saved file could not be opened.';
   function readStored() {
-    const stored = localStorage.getItem(key)??localStorage.getItem(legacyTerm);
+    const stored = localStorage.getItem(key)??localStorage.getItem(previousTerm)??localStorage.getItem(legacyTerm);
     return stored === null ? empty() : readTerm(stored);
   }
   try {
@@ -142,7 +146,7 @@ export function semester(start, current, active) {
         data = next;
       }
       localStorage.setItem(key, JSON.stringify(data));
-      if(!change)localStorage.removeItem(legacyTerm);
+      if(!change){localStorage.removeItem(previousTerm);localStorage.removeItem(legacyTerm);}
     } catch {
       available = false;
       feedback.textContent = 'Unable to save on this device. Export a semester backup.';
@@ -182,6 +186,23 @@ export function semester(start, current, active) {
     const count = Object.keys(data.records).length;
     summary.replaceChildren(node('strong', count + ' sessions · aggregate class progress'));
     summary.append(courseReport(data));
+    const ratings=Object.values(data.records).flatMap(r=>r.pulses||[]);
+    if(ratings.length){
+      const trends=box(node('strong','Weekly feedback · scores out of 5'),note('Each poll needs three responses. Respondents may differ week to week.'));
+      for(const [w,label] of topics){
+        const set=ratings.filter(row=>row[0]===w);
+        const count=set.reduce((n,row)=>n+row[1],0);
+        if(!count)continue;
+        trends.append(node('strong',label+' · '+count+' responses'));
+        pulseLabels.forEach((title,i)=>{
+          const avg=set.reduce((n,row)=>n+row[i+2],0)/count;
+          const meter=node('meter');
+          meter.max=5;meter.value=avg;meter.setAttribute('aria-label',title);
+          trends.append(group(note(title),meter,note(avg.toFixed(1))));
+        });
+      }
+      summary.append(trends);
+    }
     const complete=relayStations.filter((_,i)=>relaysCompleted(data)&(1<<i));
     summary.append(node('strong','Mission Relay · '+complete.length+' / 14 stations'),note(complete.join(' · ')||'Run a relay in Live to power a station.'));
     const gaps=obstacles(data);
@@ -439,7 +460,7 @@ export function semester(start, current, active) {
     const sample = {...s.term,covered:[...covered]};
     // A lecturer can rehearse a plan alone. Do not make that empty room the latest class.
     if ((!covered.size || !s.joined) && !sample.lessons.length && !sample.units.some(Boolean) &&
-      !sample.relays && !sample.surveys?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
+      !sample.relays && !sample.surveys?.length && !sample.pulses?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
     const signature = id + JSON.stringify(sample);
     if (signature === last) return;
     last = signature;

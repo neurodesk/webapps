@@ -1,3 +1,5 @@
+import {recap,transfer,latestWeek} from './pathways.js';
+import {chapter,datasets,showcase} from './chapters.js';
 import {fade,examples,revision} from './teaching.js';
 import {planetWalk} from './red-planet.js';
 import {preflight} from './preflight.js';
@@ -23,8 +25,10 @@ const modes = [
   ['tycoon', 'Mars Tycoon'],
   ['recording', 'Coding replay'],
   ['examples','Worked examples'],['paper','Python to paper'],['revision','Revision planner'],['survey','Explore Mars in 3D'],['ready','Check my device'],
+  ['book','Interactive textbook'],['transfer','Python and paper record'],['recap','My lecture recap'],['datasets','Real engineering data'],['showcase','My portfolio'],
 ];
 const start = {
+  book:chapter,transfer,recap,datasets,showcase,
   home: overview,examples,paper:fade,revision,survey:planetWalk,ready:preflight,
   daily,
   readiness,
@@ -69,6 +73,8 @@ function overview(panel, ctx) {
     () => (live ? view('live') : draft ? open('mock') : mission(solved ? current : w)),
   );
   cta.className = 'nd-btn nd-btn-primary';
+  cta.textContent='Continue today’s adventure · '+cta.textContent;
+  const recent=latestWeek(data);
   const thisWeek = group(
     action('todayMission', 'Open mission', () => mission(w)),
     action('todayGuide', 'Step-by-step guide', () => learn('guide', w)),
@@ -91,12 +97,14 @@ function overview(panel, ctx) {
     node('strong', 'Today · Week ' + w + ' / 14', 'rover-title'),
     note(live ? live.label : atHome(data, w)),
     group(cta, ...(!live ? [action('todayJoin', 'Join class', () => view('live'))] : [])),
+    ...(recent?[action('lastLecture','My latest lecture recap · Week '+recent,()=>open('recap',recent))]:[]),
     layout,
+    box(node('strong','From class to independent practice'),cards(16)),
     box(node('strong','From Python to the exam'),cards(11,14)),
     box(
       node('strong', 'Engineering workshop'),
       note('Try a robot rendezvous or run the base in Mars Tycoon. Each weekly mission lights another window.'),
-      cards(5,11),cards(14),
+      cards(5,11),cards(14,16),
     ),
   );
   return art.stop;

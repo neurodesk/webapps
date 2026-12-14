@@ -2,6 +2,36 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students edit one Python cell, test a prediction, see the rover move and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## A first session with live practice and a gallery
+
+1. Open [Week 8](https://engg1001.sciget.org/?week=8), choose Tutor → Lecture authoring and start the lecture. Open the separate projector. In Live → Classroom campaign choose an activity between rounds. The same activities can be put in a weekly plan. Keep the lecturer dashboard private.
+2. Run a coding rally. In the coding phase the student's answer and attempts choose a private suggested challenge. A missed prediction or unsuccessful run offers a worked trace. Passing opens a harder prediction. Switch at any time or choose Catch up in 60 seconds. Everyone has the same scored mission. Student programs stay in their own browser.
+3. After coding choose the dashboard's prediction button. With three or more opt-in reports of a shared error, Misconception detective offers a related, prewritten example. Otherwise it uses the current topic. Discuss the prediction before revealing. Only groups of three or more get a breakdown.
+4. Launch Solution gallery. Students paste their own short excerpt, remove personal information and explicitly consent each time. The lecturer can approve or decline in the private dashboard. Withdrawals and removals are possible before voting. Select two to six entries. Open voting to show only approved text. Students vote once for readability and creativity and cannot vote for their own entry. Totals appear after closing with at least three ballots. A small group may infer choices. The app never executes shared text. Others can copy displayed examples. At most ten excerpts can await review, each up to 20 lines and 1,200 UTF-8 bytes. Live storage expires with the room.
+5. Close Weekly feedback to record the class ratings for clarity, pace and confidence. The lecturer sees averages only from three replies. Semester analytics combines the replies by week, including repeat visitors. It does not count unique students. Students can open [their recap](https://engg1001.sciget.org/?today=recap) after a rally for three local suggestions based on a missed vote, attempts and paper practice.
+
+### Multiplayer activities
+
+- **Split signal** assigns neighbours by seat number. Find someone with your channel and read out the five sensor values. The pilot sends only the computed list. Swap roles on the next stage. A pilot without a partner can request the readings. No microphone or chat is required.
+- **Python Battle Royale** runs three waves. Every accepted repair adds a crew point. Failed attempts can use a worked first value and retry with full credit. All crews stay in play. The final scoreboard uses raw contributions, so crew size matters.
+- **Build Mars together** uses a four-height Python list. Spend the exact floor budget, meet the solar constraint and inspect the design before publishing. The lecturer display draws the shared city from the sum of all builds in each of 16 districts. Heights are logarithmic to fit large classes.
+- **Code Golf** accepts only a short arithmetic expression. The server parses it without Python and checks the 13 integer inputs from 0 through 12. Operations rank first, non-space characters second, submission order last. Compare readability separately.
+- **Semester rescue** opens all 14 stations in one room. A passing set of Python outputs repairs each station for the whole room. A participant can contribute to multiple stations. A class can finish even with small numbers. Numeric answers are suitable for practice only.
+
+### Independent practice
+
+The [interactive textbook](https://engg1001.sciget.org/?today=book&week=8) offers a prediction, line explanations and a separate executable experiment for each week. In [Python to paper](https://engg1001.sciget.org/?today=paper&week=8), pass a sample call, then self-mark the written answer. [Compare the results](https://engg1001.sciget.org/?today=transfer) and try a second paper question with changed inputs. A later successful Python run needs another paper check. These pairings compare work on one device. They cannot prove independent understanding or predict a grade.
+
+[Engineering data](https://engg1001.sciget.org/?today=datasets) includes small offline extracts of R datasets, verified against [Rdatasets](https://vincentarelbundock.github.io/Rdatasets/datasets.html). The first twelve observations cover [signal smoothing](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/lh.html), [river flow](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/Nile.html), [stopping distance](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/cars.html), and [solar readings and ozone](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/airquality.html). These are programming examples. Gaps are preserved. [My portfolio](https://engg1001.sciget.org/?today=showcase) downloads an unexecuted Jupyter notebook with a skills table and personal drafts. Review it for private information before sharing.
+
+### Running from a tablet
+
+Use the private lecturer dashboard to download a Lecturer remote key. Open [the remote](https://engg1001.sciget.org/?remote=1) on the tablet and select the file. Keep the main lecturer tab open. The tablet requests pause or resume, campaign stage changes, scored round transitions and the next step of a loaded plan. Keep the main tab for manual launches, special activity controls and ending class. Only the main screen holds roster and moderation data. Revoke the key from the dashboard, including during a pause.
+
+In Lecture theatre pilot enter the expected attendance. While it is open the dashboard samples service health on updates and tracks peak online count, peak slow connections and the first observed Python startup. Use a real 20–30 student rehearsal before a full class. Record back-row scanning, touch, keyboard, zoom, pen and screen-reader checks on real devices. Synthetic sessions do not establish campus network capacity.
+
+Student storage v7 and semester storage v3 read older keys while preserving their prior contents on normal upgrade. Export both before switching devices or rolling back. Earlier releases cannot see newly earned progress or open plans with new activities. Explicit clear, replacement and opt-out remove or disable prior records.
+
 ## Teach with Lecturer Autopilot
 
 1. Before class, use [Check my device](https://engg1001.sciget.org/?today=ready) and download the Python packages. The three timed service requests check reachability. Join a rehearsal room on the lecture Wi-Fi to check real updates. In Live, students' devices warm Python automatically unless low bandwidth mode is active. A visible-tab heartbeat over 1.8 seconds or a reconnect flags the link until the next good probe. The lecturer sees counts and a suggested response to technical problems.

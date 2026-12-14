@@ -18,3 +18,5 @@ Add the Homeward voyage with 14 interactive chapters, six Python engineering sim
 Add Today, personalised exam preparation, Python breakpoints, interactive engineering labs and a 14-week classroom relay. Include diagnostics, live coding, moderated function sharing, Olympic scoring, coding replays and paired tutorial sheets.
 
 Add weekly lecture plans and Lecturer Autopilot, private tutor co-hosts, five live crew games, Python-to-paper practice, revision calendars and a 3D Mars survey. Check connections and Python readiness, recover interrupted classroom edits and guard the course release with automated rollback.
+
+Add five cooperative and competitive Python activities, a moderated gallery, weekly feedback, live learning support, personal recaps and a tablet remote. Connect Python checks to paper practice and add an interactive textbook, engineering measurements and a richer Jupyter portfolio.

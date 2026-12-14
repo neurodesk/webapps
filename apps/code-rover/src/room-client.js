@@ -1,7 +1,7 @@
 // One short-lived seat per tab. No identity or credentials in shared links.
 const slot = 'engg1001:rally:v1';
 export const validCode = (s) => /^[A-HJ-NP-Z2-9]{8}$/.test(s);
-const validKey = (s) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(s);
+export const validKey = (s) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(s);
 
 // Hidden tabs can sleep for a minute or more. A long gap between ticks
 // doesn't mean the socket is dead. Only time out an unanswered probe.
@@ -23,13 +23,16 @@ export function waitingForAck(action, s) {
   if (action.type === 'run') return p.runs < action.attempt;
   if (action.type === 'answer') return !p.won && p.tries < action.attempt;
   if (action.type === 'respond') return action.step === s.segment?.id && !p.answered;
-  if (action.type === 'contribute') return action.step===s.campaign?.id && action.stage===s.campaign?.stage && !s.campaign?.closed && !p.cadet?.sent;
+  if (action.type === 'contribute') {
+    if(action.step!==s.campaign?.id || action.stage!==s.campaign.stage || s.campaign.closed)return false;
+    return s.campaign.kind==='rescue' ? !(p.cadet?.repairs & (1<<action.system)) : !p.cadet?.sent;
+  }
   if (action.type !== 'solve' || s.voyage?.id !== action.step || s.voyage.closed || !p.voyager) return false;
   if (s.voyage.kind === 'assembly') return !(p.voyager.parts & (1 << action.part));
   if (s.voyage.kind === 'return') return !(p.voyager.mask & (1 << action.part));
   return !p.voyager.sent;
 }
-export function roomClient({ update, status, exit, pairEvent, tutorFile }) {
+export function roomClient({ update, status, exit, pairEvent, tutorFile, press }) {
   let session, ws, retry, heartbeat, tick;
   const pending = new Map();
   let failures = 0;
@@ -91,6 +94,7 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile }) {
         return;
       }
       const state = JSON.parse(event.data);
+      if(state.remotePress){if(session.host&&state.tag===snapshot?.remoteTag)press?.(state.remotePress);return;}
       if(state.tutorFile){if(session.host)tutorFile?.(state.tutorFile);return;}
       if (state.error) {
         if (!state.held) pending.clear();
@@ -187,8 +191,8 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile }) {
     send(data) {
       if (ws?.readyState !== 1) return false;
       ws.send(JSON.stringify(data));
-      if (!session.host && ['vote', 'run', 'answer', 'respond', 'solve','contribute'].includes(data.type)) {
-        const key = data.type + '-' + (data.part ?? data.attempt ?? 0);
+      if (!session.host && !data.consent && ['vote', 'run', 'answer', 'respond', 'solve','contribute'].includes(data.type)) {
+        const key = data.type + '-' + (data.system ?? data.part ?? data.attempt ?? 0);
         if (pending.size < 10) pending.set(key, data);
       }
       return true;

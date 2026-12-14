@@ -86,7 +86,7 @@ $('toColony').onclick = () => flight.open('colony', current.week);
 $('handPractice').onclick = () => learn.open('ink');
 const home = voyage({ player, notebook, view, awards, current: () => current, mission: week => select(missions[week - 1]) });
 $('beginVoyage').onclick = () => home.open('begin',1);
-const live = classroom({ view, select, current: () => current, notebook, earn, lesson: author.lesson,
+const live = classroom({ player, openPractice:(page,w)=>launch.open(page,w), view, select, current: () => current, notebook, earn, lesson: author.lesson,
   joinField: week => learn.open('play', week), joinFlight: flight.open, endFlight: flight.endEvent });
 const coach = tutor(player, select, () => current);
 const learn = study({ player, view, select, notebook, current: () => current, awards, progress, contest: live.contest });

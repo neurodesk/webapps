@@ -1,3 +1,4 @@
+import {remoteFrame,remotePress} from './remote.js';
 import {tutorFeed,tutorAction} from './tutors.js';
 import {campaignAction, campaignReport, campaignTerm, ownCampaign} from './campaign.js';
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
@@ -147,7 +148,7 @@ export class Classroom {
     if (!key) return this.reject('Invalid session.');
     if ((role === 'host') !== (key === this.room.host)) return this.reject('Invalid lecturer key.');
     if(role==='tutor'){
-      const tutor=this.room.tutors?.indexOf(key)+1;
+      const tutor=this.room.remote===key?'remote':this.room.tutors?.indexOf(key)+1;
       if(!tutor)return this.reject('Tutor access unavailable.');
       const label='tutor-'+tutor;
       this.closeTutor(label);
@@ -219,8 +220,11 @@ export class Classroom {
     const seats = [...this.seats.values()];
     if(!ending&&sockets.length>clients.length){
       const {queue}=support(this.room,seats,[]);
-      for(const [ws,a] of sockets)if(a.tutor&&this.room.tutors?.[a.tutor-1]===a.key)
-        send(ws,tutorFeed(this.room,a.tutor,queue));
+      for(const [ws,a] of sockets){
+        if(a.tutor==='remote'){
+          if(a.key===this.room.remote)send(ws,remoteFrame(this.room,clients.some(([,auth])=>auth.id===0)));
+        }else if(a.tutor&&this.room.tutors?.[a.tutor-1]===a.key)send(ws,tutorFeed(this.room,a.tutor,queue));
+      }
     }
     const online = new Set(clients.map(([, a]) => a.id));
     const report = summary(this.room, seats, online, now);
@@ -258,7 +262,9 @@ export class Classroom {
         report.host.term = report.stage.term = term;
         report.host.slowLinks=report.stage.slowLinks=clients.filter(([,a])=>a.id&&a.slow).length;
         report.host.readiness=report.stage.readiness=readiness(clients.map(([,a])=>a));
+        if(this.room.remote)report.stage.remoteTag=report.host.remoteTag=remoteFrame(this.room,true).tag;
         if (auth.dashboard) {
+          report.host.remoteStatus=!this.room.remote?'off':sockets.some(([,a])=>a.tutor==='remote')?'connected':'invited';
           report.host.staff=(this.room.tutors||[]).map((key,i)=>!key?'off':sockets.some(([,a])=>a.tutor===i+1)?'online':'invited');
           report.host.campaignDesk=campaign.desk;
           report.host.puzzles=this.room.puzzles||[];
@@ -316,16 +322,34 @@ export class Classroom {
     }
     let msg;
     try { msg = JSON.parse(text); } catch { return; }
-    if (!msg || typeof msg !== 'object' || (msg.type !== 'duo' && text.length > (auth.id === 0 ? 8192 : 512))) {
+    const gallery = this.room.campaign?.kind==='gallery' && msg?.type==='contribute';
+    if (!msg || typeof msg !== 'object' || (msg.type !== 'duo' && text.length > (auth.id === 0 ? 8192 : gallery ? 4096 : 512))) {
       return send(ws, { error: 'Check the length of your message.' });
     }
     if (this.advance(now)) this.broadcast();
+    if(auth.tutor==='remote'){
+      if(!this.room.remote||this.room.remote!==auth.key)return;
+      const command=remotePress(this.room,msg);
+      if(!command||now-(auth.lastPress||0)<1250)return;
+      auth.lastPress=now;ws.serializeAttachment(auth);
+      for(const target of this.ctx.getWebSockets('seat-0')){
+        if(target.readyState===1&&target.deserializeAttachment()?.id===0)send(target,command);
+      }
+      return;
+    }
     if(auth.tutor){
       if(this.room.tutors?.[auth.tutor-1]!==auth.key)return;
       msg=tutorAction(this.room,auth.tutor,msg,this.seats);
       if(!msg)return send(ws,{error:'Request unavailable or outside tutor permissions.'});
     }
     if(auth.id===0&&auth.dashboard&&msg.type==='staff'){
+      if(msg.slot==='remote'&&typeof msg.enable==='boolean'){
+        this.closeTutor('tutor-remote');
+        this.room.remote=msg.enable?crypto.randomUUID():null;
+        this.save('room',this.room);
+        if(this.room.remote)send(ws,{tutorFile:{slot:'remote',key:this.room.remote}});
+        return this.broadcast();
+      }
       const i=msg.slot-1;
       if(!Number.isInteger(msg.slot)||i<0||i>=8||typeof msg.enable!=='boolean')return;
       this.closeTutor('tutor-'+msg.slot);
@@ -369,7 +393,7 @@ export class Classroom {
     }
     const seat = auth.id === 0 || auth.tutor ? null : this.seats.get(auth.id);
     if (seat === undefined) return;
-    if(['campaign','contribute','sealCampaign','moderateTool','publishDemo'].includes(msg.type)) {
+    if(['campaign','contribute','sealCampaign','moderateTool','publishDemo','curate','radio'].includes(msg.type)) {
       const close=msg.type==='sealCampaign' && !seat;
       const online=close||msg.type==='campaign'?new Set(this.ctx.getWebSockets().filter(s=>s.readyState===1).map(s=>s.deserializeAttachment()?.id).filter(id=>id>0)):null;
       if(!campaignAction(this.room,seat,msg,close?[...this.seats.values()]:[],online,()=>crypto.getRandomValues(new Uint32Array(1))[0])){

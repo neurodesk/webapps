@@ -1,0 +1,28 @@
+import { visibleStep } from './seminar.js';
+import { continuing } from '../src/fleet.js';
+
+// A remote is a revocable clicker for the connected lecturer. It has no room
+// mutation path. Neither the private dashboard nor arbitrary commands cross it.
+export function remoteFrame(room, connected) {
+  const step = visibleStep(room);
+  const e = step && room.campaign?.id === step ? room.campaign : null;
+  const phase = room.phase,
+    round = room.weeks.length;
+  const tag = [round, phase, step, room.pauseId || 0, e?.stage, !!e?.closed].join('/');
+  const next = e && !e.closed ? 'seal' : !['lobby', 'results'].includes(phase) ? 'round' : 'next';
+  const label =
+    next === 'seal'
+      ? continuing(e) || (e.kind === 'relay' && e.stage < 2) || (!e.stage && ['court', 'auction'].includes(e.kind))
+        ? 'Next stage'
+        : 'Close and reveal'
+      : next === 'next'
+      ? 'Next planned activity'
+      : { vote: 'Advance vote', pair: 'Open second vote', revote: 'Reveal vote', code: 'Finish coding' }[phase];
+  return { remote: true, connected, tag, phase, round, paused: !!room.hold, next, label };
+}
+export function remotePress(room, m) {
+  const frame = remoteFrame(room, true);
+  if (m.type !== 'press' || frame.tag !== m.tag) return null;
+  if (m.button !== 'pause' && (frame.paused || m.button !== frame.next)) return null;
+  return { remotePress: m.button, tag: frame.tag };
+}

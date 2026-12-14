@@ -1,3 +1,4 @@
+import {saveTransfer,transferState} from './pathways.js';
 import { diagnostic } from './voyage-data.js';
 import { weakest, explain } from './recall.js';
 import { today, writing, topic } from './study-bank.js';
@@ -195,6 +196,7 @@ export function fade(panel, ctx) {
       if (level !== 0) return;
       const code = editor.read();
       const reply = await ctx.execute(code, out, example.check);
+      if(reply?.checks[0]&&out.isConnected&&editor.read()===code)saveTransfer(player,w,null);
       if (reply && out.isConnected)
         out.textContent =
           (reply.checks[0] ? 'Example passes. ' : 'Check the result. ') +
@@ -266,6 +268,7 @@ export function fade(panel, ctx) {
             action('saveFade', 'Save self-check', () => {
               data.handScore = checks.filter((c) => c.checked).length;
               data.practised = true;
+              saveTransfer(player,w,checks.reduce((m,c,i)=>m+(c.checked?1<<i:0),0));
               player.save();
               out.textContent =
                 'Recorded ' +
@@ -285,7 +288,7 @@ export function fade(panel, ctx) {
           draw();
         }),
       );
-    nav.append(action('toExamples', 'Worked examples', () => ctx.open('examples', w)));
+    nav.append(action('toExamples', 'Worked examples', () => ctx.open('examples', w)),action('transferCheck','Compare Python and paper',()=>ctx.open('transfer',w)));
   }
   draw();
   return () => editor?.destroy();
@@ -296,7 +299,7 @@ export function revisionPlan(data, w, last, day = today()) {
   const rows = weakest(data, Math.min(w, last), last, day, last);
   const weight = (r) => {
     const x = data['flight-' + r.w] || {};
-    return Math.min(3, Math.max(0, (x.issue0 || 0) + (x.issue1 || 0) - (x.hits || 0))) + (x.handScore < 3 ? 2 : 0);
+    return Math.min(3, Math.max(0, (x.issue0 || 0) + (x.issue1 || 0) - (x.hits || 0))) + (x.handScore < 3 ? 2 : 0)+(transferState(data,r.w).needsWork?6:0);
   };
   rows.sort((a, b) => weight(b) - weight(a));
   const days = Math.max(1, end - day);
