@@ -1,3 +1,4 @@
+import { dentalReportWorkflow } from '../../../test-utils/dental-offline.mjs';
 import { generatePeriapicalCbctPhantom } from '@neurodesk/dental-core';
 import examples from '../examples.json' with { type: 'json' };
 
@@ -17,3 +18,5 @@ export async function routeExampleAssets(page) {
     body: Buffer.from(phantom.t2NiftiGzBytes),
   }));
 }
+
+export const verifyOffline = dentalReportWorkflow('periapical-cbct', 'synthetic-endodontic-healing-pair', 'CBCTPAI 4 → 3');

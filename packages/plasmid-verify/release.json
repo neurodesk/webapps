@@ -1,0 +1,37 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "plasmid-verify-v",
+  "displayName": "Plasmid Verify",
+  "app": "plasmid-verify",
+  "bundleModels": false,
+  "run": "reads.fq ref.gb results",
+  "readme": {
+    "run": "Verify a circular or linear plasmid construct against Sanger AB1 or FASTQ/FASTA sequencing reads",
+    "notes": [
+      "Pass one or more read files (.ab1, .fastq, .fastq.gz, .fasta), a plasmid reference (.gb, .gbk, .fasta), and an output directory.",
+      "Pass --min-depth N (1..100, default 3), --min-alt-fraction F (0.05..1.0, default 0.25), or --linear. Add --help for every option.",
+      "Writes consensus FASTA, discrepancy VCF and CSV, and a provenance JSON summary.",
+      "",
+      "No network connection is required and no external model files are downloaded.",
+      "For research use only. Supports circular origin-spanning alignments and GenBank feature annotation."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "plasmid-verify"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "plasmid-verify.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "plasmid-verify"
+    }
+  }
+}

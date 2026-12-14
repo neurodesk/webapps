@@ -1,0 +1,9 @@
+Coverage QC (@neurodesk/coverage-qc)
+Copyright (c) 2026 Neurodesk.org and Sciget.org contributors
+Licensed under the MIT License (see LICENSE).
+
+Built on @neurodesk/genomics-core and fflate (MIT License).
+For research use only.
+References:
+- Li H et al. The Sequence Alignment/Map format and SAMtools. Bioinformatics 2009;25:2078-2079.
+- Pedersen BS, Quinlan AR. Mosdepth: quick coverage calculation for genomes and exomes. Bioinformatics 2018;34:867-868.

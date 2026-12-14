@@ -1444,9 +1444,14 @@ test('a change to the Playwright reporter ci.yml names runs the easter egg, as d
 test("the easter egg's input table holds every file its job reads", async () => {
   const ci = parse(await readFile(join(repoRoot, '.github/workflows/ci.yml'), 'utf8'));
   // The job's commands. A new one needs its inputs in EASTER_EGG_INPUTS before this list changes.
-  assert.deepEqual(ci.jobs[EASTER_EGG_JOB].steps.filter((step) => step.run).map((step) => step.run), [
+  const steps = ci.jobs[EASTER_EGG_JOB].steps;
+  const actions = steps.map(step => step.uses).filter(uses => uses?.startsWith('./'));
+  assert.deepEqual(actions, ['./.github/actions/setup-playwright']);
+  for (const action of [...actions, './.github/actions/setup-apt']) {
+    assert.ok(EASTER_EGG_INPUTS.includes(action.slice(2) + '/'), action);
+  }
+  assert.deepEqual(steps.filter((step) => step.run).map((step) => step.run), [
     'pnpm install --frozen-lockfile',
-    'node node_modules/@playwright/test/cli.js install --with-deps chromium',
     'node --test test/easter-egg.test.mjs',
     'pnpm --filter @neurodesk/vessel-surfer-easter-egg test',
     'pnpm --filter @neurodesk/vessel-surfer-leaderboard test',

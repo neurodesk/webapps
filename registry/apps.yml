@@ -3362,7 +3362,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: vcf-inspect
     path: vcf-inspect
     catalog: genomics
@@ -3388,7 +3388,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: sanger-trace
     path: sanger-trace
     catalog: genomics
@@ -3651,7 +3651,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: primer-check
     path: primer-check
     catalog: genomics
@@ -3729,7 +3729,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: cell-atlas
     path: cell-atlas
     catalog: genomics
@@ -3781,7 +3781,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: block-map
     path: block-map
     catalog: genomics
@@ -3885,7 +3885,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: plasmid-verify
     path: plasmid-verify
     catalog: genomics
@@ -3911,7 +3911,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: expression-de
     path: expression-de
     catalog: genomics
@@ -3937,7 +3937,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
 
   - id: table-profile
     path: table-profile

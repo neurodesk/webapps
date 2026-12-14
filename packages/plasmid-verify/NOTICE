@@ -1,0 +1,10 @@
+Plasmid Verify (@neurodesk/plasmid-verify)
+Copyright (c) 2026 Neurodesk.org and Sciget.org contributors
+Licensed under the MIT License (see LICENSE).
+
+Built on @neurodesk/genomics-core and fflate (MIT License).
+For research use only.
+References:
+- Li H. Minimap2: pairwise alignment for nucleotide sequences. Bioinformatics 2018;34:3094-3100.
+- Ewing B, Green P. Base-calling of automated sequencer traces using Phred. Genome Res 1998;8:186-194.
+- Gotoh O. An improved algorithm for matching biological sequences. J Mol Biol 1982;162:705-708.
