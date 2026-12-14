@@ -17,9 +17,10 @@ import { SHELL_COMPONENTS } from './standalone.mjs';
 // user before.
 
 export const SHARED_MODULE_PACKAGE = 'packages/components';
-export const SHARED_MODULE_PACKAGES = Object.freeze([SHARED_MODULE_PACKAGE, 'packages/genomics-core']);
+export const RUNTIME_SUPPORT_PACKAGE = 'packages/runtime-support';
+export const SHARED_MODULE_PACKAGES = Object.freeze([SHARED_MODULE_PACKAGE, 'packages/genomics-core', RUNTIME_SUPPORT_PACKAGE]);
 
-// Root scripts that name the package's source directory and read a fixed list
+// Root scripts that name a shared package's directory and read a fixed list
 // of modules from it. `expression` is the reference as the script writes it;
 // when the script no longer contains it, the script loads the whole package.
 // test/shared-module-users.test.mjs holds each list to its script.
@@ -30,11 +31,53 @@ export const LISTED_READS = Object.freeze([
   { file: 'scripts/lib/operation-parameters-runtime.mjs', expression: "join(repoRoot, 'packages', 'components', 'src', module)", modules: ['automation/parameters.js', 'automation/nv-mcp.js'] },
 ]);
 
+export const RUNTIME_SUPPORT_LISTED_READS = Object.freeze([
+  {
+    file: 'scripts/lib/runtime-support.mjs',
+    expression: "join(repoRoot, 'packages', 'runtime-support', 'src', 'coi-serviceworker.js')",
+    modules: ['coi-serviceworker.js'],
+  },
+  {
+    file: 'scripts/lib/license-staging.mjs',
+    expression: "Boolean(appPkg?.dependencies?.['@neurodesk/runtime-support'])",
+    modules: [],
+  },
+  {
+    file: 'scripts/lib/license-staging.mjs',
+    expression: "join(root, 'packages', 'runtime-support', 'package.json')",
+    modules: [],
+  },
+  {
+    file: 'scripts/lib/runtime-assets.mjs',
+    expression: "join(repoRoot, 'packages', 'runtime-support', file.source)",
+    modules: ['nifti-js/index.js'],
+  },
+  {
+    file: 'scripts/vendor-runtime-support.mjs',
+    expression: "join(repoRoot, 'packages', 'runtime-support')",
+    modules: [
+      'nifti-js/index.js',
+      'freebrowse-viewer/accessibility.js',
+      'freebrowse-viewer/drawing-lock.js',
+      'freebrowse-viewer/index.js',
+      'freebrowse-viewer/static.js',
+      'freebrowse-viewer/touch-gestures.js',
+    ],
+  },
+]);
+
+const DEFAULT_LISTED_READS = new Map([
+  [SHARED_MODULE_PACKAGE, LISTED_READS],
+  [RUNTIME_SUPPORT_PACKAGE, RUNTIME_SUPPORT_LISTED_READS],
+]);
+
 const WHOLE = Symbol('whole package');
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'dist-sites', 'target', '.turbo', '.vite', 'coverage', 'test-results', 'playwright-report']);
 const TEXT_FILE = /\.(?:[cm]?[jt]sx?|json|html|css|vue|svelte|sh|ya?ml|toml|py|rs)$|^Makefile$/;
 const MAX_TEXT_BYTES = 1024 * 1024;
-const MODULE = /\.[cm]?js$/;
+const MODULE = /\.[cm]?[jt]s$/;
+const DECLARATION = /\.d\.[cm]?ts$/;
+const CONFIG_JSON = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$/;
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const isFile = (path) => existsSync(path) && statSync(path).isFile();
 const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
@@ -131,7 +174,7 @@ function referencesOf(user, context, listed) {
   return found;
 }
 
-function singlePackageModuleUsers(root, graph, dir, listed) {
+function singlePackageModuleUsers(root, graph, dir, listed = DEFAULT_LISTED_READS.get(dir) ?? []) {
   if (!isFile(join(root, dir, 'package.json'))) return () => null;
   const manifest = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'));
   const exports = typeof manifest.exports === 'string' ? { '.': manifest.exports } : manifest.exports ?? { '.': manifest.main ?? './index.js' };
@@ -148,9 +191,14 @@ function singlePackageModuleUsers(root, graph, dir, listed) {
     // A module that was deleted is still loaded by the module that imports it.
     loads.set(user, references.has(WHOLE) ? WHOLE : new Set(moduleClosure(root, [...references], { missing: true }).filter(within)));
   }
-  // A declaration file stays with the whole package: TypeScript loads it
-  // through other declarations, which the import closure of modules does not follow.
-  const followed = (path) => (path.startsWith(`${dir}/src/`) && (MODULE.test(path) || path.endsWith('.json')) ? path : null);
+  // Declaration files and implicit package/tsconfig JSON files stay with the whole
+  // package: TypeScript, Vite and Node load them implicitly across sibling modules.
+  const followed = (path) => (
+    path.startsWith(`${dir}/src/`)
+    && ((MODULE.test(path) && !DECLARATION.test(path)) || (path.endsWith('.json') && !CONFIG_JSON.test(path)))
+      ? path
+      : null
+  );
   return (path) => {
     const module = followed(path);
     return module && users.filter((user) => loads.get(user) === WHOLE || loads.get(user).has(module));
@@ -160,15 +208,15 @@ function singlePackageModuleUsers(root, graph, dir, listed) {
 // Returns `usersOf(path)`: the graph nodes that load the file at `path` in one
 // of the shared module packages (`dir`, either a single package directory or a
 // list of directories), or null when the analysis does not follow that file
-// (the caller then treats it as the whole package). It follows JavaScript
-// modules and JSON under `src/`.
-export function sharedModuleUsers(root, graph, dir = SHARED_MODULE_PACKAGES, listed = LISTED_READS) {
+// (the caller then treats it as the whole package). It follows JavaScript,
+// TypeScript and JSON modules under `src/`.
+export function sharedModuleUsers(root, graph, dir = SHARED_MODULE_PACKAGES, listed) {
   if (!Array.isArray(dir)) return singlePackageModuleUsers(root, graph, dir, listed);
   const resolvers = dir.map((entry) => ({ prefix: `${entry}/`, entry, resolve: null }));
   return (path) => {
     const match = resolvers.find(({ prefix }) => path.startsWith(prefix));
     if (!match) return null;
-    match.resolve ??= singlePackageModuleUsers(root, graph, match.entry, match.entry === SHARED_MODULE_PACKAGE ? listed : []);
+    match.resolve ??= singlePackageModuleUsers(root, graph, match.entry, match.entry === SHARED_MODULE_PACKAGE ? listed : undefined);
     return match.resolve(path);
   };
 }

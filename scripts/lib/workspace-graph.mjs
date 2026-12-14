@@ -295,8 +295,9 @@ export async function loadConservativeWorkspaceGraph(root) {
       }
     }
   }
-  // `moduleUsers(path)`: the nodes that load one module of the shared component
-  // package, or null for a file the planner ties to the whole package.
+  // `moduleUsers(path)`: the nodes that load one module of a shared package
+  // (`packages/components`, `packages/runtime-support`), or null for a file
+  // the planner ties to the whole package.
   // `appReaders(path)`: the app ids whose code names `path`, or a directory
   // holding it, in another app's directory. `appsNaming(identifier)`: the app
   // ids whose code names `identifier`, read on first use.
