@@ -40,7 +40,7 @@ for (let s=0;s<3;s++) {
   }
   for(let w=1;w<=14;w++) {
     const q=diagnostic(w,s);
-    assert.equal(Number(run(q.code)[0]), Number(q.options[q.key]), 'Concept '+w+' / '+s);
+    assert.equal(run(q.code)[0], q.options[q.key], 'Exact printed output, concept '+w+' / '+s);
     assert.equal(new Set(q.options).size,3,'Distractors '+w+' / '+s);
     const ex=writtenExample(w,s+1);
     assert.equal(run(writing(w,s+1).code,ex.check)[1],true);

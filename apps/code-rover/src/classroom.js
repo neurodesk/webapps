@@ -679,10 +679,12 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
         ? { room, round: state.round, week: state.week, hunt: Boolean(state.hunt), custom: Boolean(state.custom) } : null;
     },
     report(ticket, checks, error) {
-      if (!ticket || !connected || state?.phase !== 'code' || ticket.round !== playing || ticket.room !== room) return;
+      if (!ticket || state?.phase !== 'code' || ticket.round !== playing || ticket.room !== room) return;
       const mask = checks.reduce((n, passed, i) => n | (passed ? 1 << i : 0), 0);
       const issue = tools.optIn() && (error || checks.includes(false)) ? classify(error) : undefined;
-      if (send({ type: 'run', week: ticket.week, hunt: ticket.hunt, custom: ticket.custom, mask, issue, attempt: runNumber + 1 })) runNumber++;
+      const result={type:'run', round:ticket.round, phase:'code', week:ticket.week, hunt:ticket.hunt,
+        custom:ticket.custom,mask,issue,attempt:runNumber+1};
+      if ((!connected || state.hold) ? client.deferRun(result) : send(result)) runNumber++;
     },
 
   };

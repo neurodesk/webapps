@@ -16,7 +16,13 @@ export function challenge(id, question, goal, win) {
       input.focus();
       return;
     }
-    const right = Number(input.value) === Number(question.answer);
+    const right = question.exact
+      ? input.value.trim() === question.answer
+      : Number(input.value) === Number(question.answer);
+    if (!right && question.exact && Number(input.value) === Number(question.answer)) {
+      result.textContent = 'The value matches. Check how Python prints the type, including the decimal point.';
+      return;
+    }
     result.textContent = right
       ? 'Correct · ' + (question.why || 'Signal received.')
       : (question.why || question.steps?.[0][1] || 'Trace each line in order.') + ' Try again.';
@@ -236,7 +242,8 @@ function mistakes(panel, w, { player, open, react }) {
     task.replaceChildren(
       node('strong', 'Week ' + week + ' · ' + label + ' · ' + count + ' observations'),
       challenge('retryAnswer', q, 'Predict the output', (result) => {
-        row.returnMask = (row.returnMask || 0) | (1 << index);
+        // A retry covers only the occurrences seen when this drill was chosen.
+        row['retry' + index] = count;
         row.tries = Math.min(1e7, (row.tries || 0) + 1);
         player.save();
         react('win', 'That trace worked. Now go back to your own code.');

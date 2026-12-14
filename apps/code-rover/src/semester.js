@@ -403,7 +403,9 @@ export function semester(start, current, active) {
     }
     if(s.voyage?.kind==='return')for(let i=1;i<=13;i++)covered.add(i);
     const sample = {...s.term,covered:[...covered]};
-    if (!covered.size && !sample.lessons.length && !sample.units.some(Boolean) && !sample.decisions && !sample.insights?.length) return;
+    // A lecturer can rehearse a plan alone. Do not make that empty room the latest class.
+    if ((!covered.size || !s.joined) && !sample.lessons.length && !sample.units.some(Boolean) &&
+      !sample.decisions && !sample.insights?.length && !data.records[id]) return;
     const signature = id + JSON.stringify(sample);
     if (signature === last) return;
     last = signature;

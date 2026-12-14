@@ -37,7 +37,7 @@ export function validated(raw, strict = true) {
           check(typeof v === 'string' && (!strict || v.length <= (k === 'diagnosis' ? 150 : 150000)));
           row[k] = v;
         } else if (k==='route') row[k]=count(v,2);
-        else if (/^issue[0-9]$/.test(k)) row[k]=count(v,999);
+        else if (/^(issue|retry)[0-9]$/.test(k)) row[k]=count(v,999);
         else if (k==='returnMask') row[k]=count(v,8191);
         else if (k === 'ghost') {
           check(typeof v === 'string' && /^\d{1,9}:[1-4]{24}$/.test(v));
@@ -75,7 +75,7 @@ export function merge(progress, incoming, baseline = {}) {
       const row = progress[key] ??= {};
       for (const [k, v] of Object.entries(value)) {
         if (earned.includes(k)) row[k] = Boolean(row[k] || v);
-        else if (k === 'best' || /^issue[0-9]$/.test(k)) row[k] = Math.max(row[k] || 0, v);
+        else if (k === 'best' || /^(issue|retry)[0-9]$/.test(k)) row[k] = Math.max(row[k] || 0, v);
         else if (k==='returnMask') row[k]=(row[k]||0)|v;
         else if (row[k] === baseline[key]?.[k]) row[k] = v;
       }

@@ -331,8 +331,9 @@ function buildStudent(e, initial, run, send, read) {
       button.disabled = marked(person.mask, part);
       if (button.disabled) msg.textContent = 'Your repair counted. Choose another system.';
     };
-    const first = e.lights.findIndex((n) => n === 0),
-      start = first < 0 ? 0 : first;
+    const assigned = (read().me.id - 1) % 13;
+    const remaining = Array.from({ length: 13 }, (_, i) => (assigned + i) % 13);
+    const start = remaining.find((i) => !e.lights[i]) ?? assigned;
     area.append(
       field(
         'earthStation',
@@ -379,7 +380,7 @@ export function liveVoyage({ send, book, notebook }) {
   function setup() {
     notice = node('div', '', 'rover-stack');
     const controls = $('voyageControl');
-    controls.replaceChildren(notice);
+    controls.replaceChildren(status('classPauseStatus'), notice);
     if (!state.host) {
       form = puzzleForm(send);
       controls.append(form.panel);
@@ -412,6 +413,7 @@ export function liveVoyage({ send, book, notebook }) {
     const key = JSON.stringify([items, insight, s.voyage?.id, s.phase, s.voyage?.closed, !!s.puzzles, !!s.hold]);
     if (key === privateKey) return;
     privateKey = key;
+    const focusId = desk.contains(document.activeElement) ? document.activeElement.id : '';
     desk.replaceChildren();
     if (!s.puzzles) return;
     if (insight && check(s.voyage)) {
@@ -462,6 +464,10 @@ export function liveVoyage({ send, book, notebook }) {
           ),
         ),
       );
+    }
+    if (focusId) {
+      const next = $(focusId) || desk.querySelector('button:enabled') || $('deskLabel');
+      next.focus({ preventScroll: true });
     }
   }
   async function run(code, output) {
@@ -520,6 +526,13 @@ export function liveVoyage({ send, book, notebook }) {
       form.panel.inert = !!s.hold;
     }
     if (paper !== s.pauseId) {
+      $('classPauseStatus').textContent = s.hold
+        ? s.hold.mode === 'paper'
+          ? 'Class paused. Switch to paper.'
+          : 'Class paused. Keep your draft.'
+        : paper != null
+        ? 'Class resumed.'
+        : '';
       paper = s.pauseId;
       notice.replaceChildren();
       if (s.hold) {

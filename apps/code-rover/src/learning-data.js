@@ -6,7 +6,6 @@ export function noteMistake(player, w, problem) {
   const key = 'issue' + (problem === null ? 9 : classify(problem)),
     row = (player.data['log-' + w] ??= {});
   row[key] = Math.min(999, (row[key] || 0) + 1);
-  row.returnMask = (row.returnMask || 0) & ~(1 << Number(key.slice(5)));
   player.save();
 }
 export function notebookQueue(data) {
@@ -15,7 +14,7 @@ export function notebookQueue(data) {
     const row = data['log-' + week];
     pitfalls.forEach((label, index) => {
       const count = row?.['issue' + index];
-      if (count) list.push({ week, index, label, count, retried: Boolean(row['returnMask'] & (1 << index)) });
+      if (count) list.push({ week, index, label, count, retried: row['retry' + index] === count });
     });
   }
   return list.sort((a, b) => Number(a.retried) - Number(b.retried) || b.count - a.count || b.week - a.week);
@@ -54,7 +53,7 @@ export function drill(index, w, v) {
   ];
   if (!rows[index]) {
     const d = diagnostic(w, v % 3);
-    return { code: d.code, answer: d.options[d.key], why: d.why };
+    return { code: d.code, answer: d.options[d.key], why: d.why, exact: true };
   }
   const [code, why, answer] = rows[index];
   return { code, why, answer: String(answer) };

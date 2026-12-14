@@ -32,8 +32,8 @@ export function admit(buckets, network, now) {
 }
 
 export default {
-  async scheduled(event,env,ctx) {
-    ctx.waitUntil(monitor(env));
+  async scheduled(event,env) {
+    await monitor(env);
   },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -304,7 +304,7 @@ export class Classroom {
       this.schedule();
       return this.broadcast();
     }
-    if(this.room.hold && msg.type!=='dashboard') return send(ws,{error:'Class paused. Keep your draft and retry after the lecturer resumes.'});
+    if(this.room.hold && msg.type!=='dashboard') return send(ws,{held:true,error:'Class paused. Keep your draft until the lecturer resumes.'});
     if (msg?.type === 'pace') {
       if (!setPace(this.room, auth, msg)) return;
       ws.serializeAttachment(auth);

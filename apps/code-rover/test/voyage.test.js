@@ -7,7 +7,8 @@ import { screenEvent } from '../src/live-voyage.js';
 import { readTerm } from '../src/semester.js';
 import { recap, retention, priorDecisions } from '../src/recap.js';
 import { notebookQueue, noteMistake } from '../src/learning-data.js';
-import { waitingForAck } from '../src/room-client.js';
+import { roomClient, waitingForAck } from '../src/room-client.js';
+import { merge } from '../src/journal.js';
 
 function fixture() {
   const room = { weeks: [], phase: 'lobby', expires: 200000 },
@@ -165,7 +166,7 @@ test('Reconnection resends only unacknowledged responses for this stage', () => 
   assert.ok(waitingForAck(action, snapshot));
   for (const patch of [{ step: 1 }, { part: 0 }, { type: 'propose' }, { phase: 'vote' }])
     assert.ok(!waitingForAck({ ...action, ...patch }, snapshot));
-  assert.ok(!waitingForAck(action, { ...snapshot, hold: { mode: 'paper' } }));
+  assert.ok(waitingForAck(action, { ...snapshot, hold: { mode: 'paper' } }));
   assert.ok(!waitingForAck({ ...action, type: 'run', attempt: 1 }, { ...snapshot, me: { runs: 1 } }));
 });
 test('Retry ranking uses local categories and never saves the error text', () => {
@@ -175,8 +176,79 @@ test('Retry ranking uses local categories and never saves the error text', () =>
   noteMistake(player, 3, null);
   assert.equal(notebookQueue(player.data)[0].count, 2);
   assert.ok(!JSON.stringify(player.data).includes('SECRET'));
-  player.data['log-8'].returnMask = 8;
+  player.data['log-8'].retry3 = 2;
   assert.equal(notebookQueue(player.data)[0].week, 3);
+  const older = structuredClone(player.data);
+  noteMistake(player, 8, 'IndexError: again');
+  merge(player.data, older);
+  assert.equal(notebookQueue(player.data)[0].week, 8);
+  assert.equal(notebookQueue(player.data)[0].retried, false);
+});
+test('True division always offers the exact decimal output in all three polls', () => {
+  for (let variant = 0; variant < 3; variant++) {
+    for (const [week, expected] of [
+      [10, '100.0'],
+      [11, 4 + variant + '.0'],
+    ]) {
+      const q = diagnostic(week, variant);
+      assert.equal(q.options[q.key], expected);
+    }
+  }
+});
+test('A paused reconnect waits for resume to resend a ballot and a check completed during pause', (t) => {
+  let socket;
+  const sent = [];
+  class Channel {
+    constructor() {
+      socket = this;
+      this.readyState = 1;
+    }
+    close() {}
+    send(data) {
+      sent.push(JSON.parse(data));
+    }
+    deliver(state) {
+      this.onmessage({ data: JSON.stringify(state) });
+    }
+  }
+  for (const [key, value] of Object.entries({
+    location: { origin: 'https://practice.invalid' },
+    WebSocket: Channel,
+    window: new EventTarget(),
+    document: new EventTarget(),
+  })) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (before) Object.defineProperty(globalThis, key, before);
+      else delete globalThis[key];
+    });
+  }
+  const client = roomClient({ update() {}, status() {}, exit() {} });
+  try {
+    client.join('ABCDEFGH', 'key');
+    const voting = { round: 1, phase: 'vote', me: { voted: false } };
+    const vote = { type: 'vote', round: 1, phase: 'vote', choice: 2 };
+    socket.deliver(voting);
+    client.send(vote);
+    socket.onclose({ code: 1006 });
+    window.dispatchEvent(new Event('online'));
+    socket.deliver({ ...voting, hold: { mode: 'pause' } });
+    socket.deliver({ ...voting, hold: { mode: 'paper' } });
+    assert.deepEqual(sent, [vote]);
+    socket.deliver(voting);
+    socket.deliver({ ...voting, me: { voted: true } });
+    assert.deepEqual(sent, [vote, vote]);
+    const coding = { phase: 'code', round: 1, me: { runs: 0 } };
+    const result = { type: 'run', phase: 'code', round: 1, attempt: 1, mask: 3 };
+    socket.deliver({ ...coding, hold: { mode: 'paper' } });
+    assert.ok(client.deferRun(result));
+    socket.deliver(coding);
+    socket.deliver({ ...coding, me: { runs: 1 } });
+    assert.deepEqual(sent, [vote, vote, result]);
+  } finally {
+    client.leave();
+  }
 });
 test('Scheduled monitor distinguishes a real runtime header, bad assets and an overdue sample', async () => {
   const snapshot = { at: Date.now(), python: true, page: true, rooms: true };

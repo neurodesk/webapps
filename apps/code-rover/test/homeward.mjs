@@ -1,5 +1,6 @@
 // Synthetic temporary classroom. Capture every public frame, including patches.
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { chromium, expect } from '@playwright/test';
 import { component, stationCard, showdown } from '../src/voyage-data.js';
 
@@ -7,6 +8,17 @@ const site = process.env.COURSE_TEST_URL || 'http://127.0.0.1:49771/';
 const browser = await chromium.launch(),
   errors = [],
   publicFrames = [];
+async function accessible(p, selectors) {
+  if (!site.startsWith('http://127.0.0.1')) return;
+  await p.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
+  const issues = await p.evaluate(async (context) => {
+    const results = await window.axe.run(context, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    });
+    return results.violations.flatMap((v) => v.nodes.map((n) => [v.id, n.target]));
+  }, selectors);
+  assert.deepEqual(issues, []);
+}
 async function visit(query, student = false) {
   const p = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1350, height: 900 } });
   p.setDefaultTimeout(23000);
@@ -41,6 +53,15 @@ try {
   const opened = host.context().waitForEvent('page');
   await click(host, 'openDisplay');
   const display = await opened;
+  await host.locator('#voyageControl summary').filter({ hasText: 'Voyage activities' }).click();
+  await launch('council', 'Crew decision');
+  assert.equal(
+    await host.evaluate(
+      () => Object.keys(JSON.parse(localStorage.getItem('engg1001:semester:1'))?.records || {}).length,
+    ),
+    0,
+    'Solo rehearsal does not count as a lecture',
+  );
   const people = [];
   for (let i = 0; i < 3; i++) {
     const p = await visit('?room=' + code, true);
@@ -51,8 +72,6 @@ try {
   }
   const [a, b] = people;
   await see(host, 'readySummary', '3 on demand');
-  await host.locator('#voyageControl summary').filter({ hasText: 'Voyage activities' }).click();
-  await launch('council', 'Crew decision');
   for (const [i, p] of people.entries()) await click(p, 'cast' + (i ? 1 : 0));
   await seal();
   await see(a, 'voyageStage', 'Course set');
@@ -61,9 +80,11 @@ try {
   await launch('assembly', 'Build a rover');
   await see(a, 'voyageStage', 'shortcut');
   await click(host, 'paperLive');
+  await see(a, 'classPauseStatus', 'Switch to paper');
   await see(a, 'voyageControl', 'Use paper');
   await expect(display.locator('body')).toContainText('Use paper', { timeout: 15000 });
   await click(host, 'pauseLive');
+  await see(a, 'classPauseStatus', 'resumed');
   await expect(a.locator('#crewPart')).toBeVisible({ timeout: 15000 });
   for (let i = 0; i < 4; i++) {
     const p = people[i % 3];
@@ -89,6 +110,17 @@ try {
   await a.locator('#puzzleKey').selectOption('1');
   await click(a, 'submitPuzzle');
   await see(host, 'privateVoyage', 'PENDING_SAMPLE');
+  await host.locator('#publishPuzzle1').focus();
+  await b.locator('#voyageControl summary').click();
+  for (const [i, text] of ['SECOND_SAMPLE 2 * 3', '6', '5', '23', 'Repeated addition'].entries())
+    await b.locator('#puzzleText' + i).fill(text);
+  await click(b, 'submitPuzzle');
+  await see(host, 'privateVoyage', 'SECOND_SAMPLE');
+  await expect(host.locator('#publishPuzzle1')).toBeFocused();
+  await accessible(host, '#privateVoyage, #voyageStage, #voyageControl');
+  await accessible(a, '#voyageStage, #voyageControl');
+  await click(host, 'dismissPuzzle2');
+  await expect(host.locator('#dismissPuzzle2')).toHaveCount(0, { timeout: 15000 });
   assert.ok(!JSON.stringify(publicFrames).includes('PENDING_SAMPLE'));
   await expect(display.locator('body')).not.toContainText('PENDING_SAMPLE');
   await click(host, 'publishPuzzle1');
@@ -112,6 +144,8 @@ try {
   await see(a, 'voyageStage', 'Your policy');
   await expect(display.locator('body')).toContainText('Reveal the three', { timeout: 15000 });
   await launch('return', 'Return to Earth');
+  for (const [i, p] of people.entries())
+    await expect(p.locator('#earthStation')).toHaveValue(String(i), { timeout: 18000 });
   for (let i = 0; i < 13; i++) {
     const p = people[i % 3];
     await p.locator('#earthStation').selectOption(String(i));

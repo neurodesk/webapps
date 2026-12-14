@@ -1,7 +1,7 @@
 // One short-lived seat per tab. No identity or credentials in shared links.
 const slot = 'engg1001:rally:v1';
-export const validCode = s => /^[A-HJ-NP-Z2-9]{8}$/.test(s);
-const validKey = s => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(s);
+export const validCode = (s) => /^[A-HJ-NP-Z2-9]{8}$/.test(s);
+const validKey = (s) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(s);
 
 // Hidden tabs can sleep for a minute or more. A long gap between ticks
 // doesn't mean the socket is dead. Only time out an unanswered probe.
@@ -16,27 +16,29 @@ export function probe(socket, since, now) {
 
 // Only replay bounded, idempotent contributions from the same activity.
 // Never retry chat, host controls, drafts or actions from a previous room.
-export function waitingForAck(action,s) {
-  if(!s.me || action.round!==s.round || action.phase!==s.phase || s.hold)return false;
-  const p=s.me;
-  if(action.type==='vote')return !p.voted;
-  if(action.type==='run')return p.runs<action.attempt;
-  if(action.type==='answer')return !p.won&&p.tries<action.attempt;
-  if(action.type==='respond')return action.step===s.segment?.id&&!p.answered;
-  if(action.type!=='solve'||s.voyage?.id!==action.step||s.voyage.closed||!p.voyager)return false;
-  if(s.voyage.kind==='assembly')return !(p.voyager.parts&(1<<action.part));
-  if(s.voyage.kind==='return')return !(p.voyager.mask&(1<<action.part));
+export function waitingForAck(action, s) {
+  if (!s.me || action.round !== s.round || action.phase !== s.phase) return false;
+  const p = s.me;
+  if (action.type === 'vote') return !p.voted;
+  if (action.type === 'run') return p.runs < action.attempt;
+  if (action.type === 'answer') return !p.won && p.tries < action.attempt;
+  if (action.type === 'respond') return action.step === s.segment?.id && !p.answered;
+  if (action.type !== 'solve' || s.voyage?.id !== action.step || s.voyage.closed || !p.voyager) return false;
+  if (s.voyage.kind === 'assembly') return !(p.voyager.parts & (1 << action.part));
+  if (s.voyage.kind === 'return') return !(p.voyager.mask & (1 << action.part));
   return !p.voyager.sent;
 }
 export function roomClient({ update, status, exit, pairEvent }) {
   let session, ws, retry, heartbeat, tick;
-  const pending=new Map();
+  const pending = new Map();
   let failures = 0;
   function remember() {
     try {
       if (session) sessionStorage.setItem(slot, JSON.stringify(session));
       else sessionStorage.removeItem(slot);
-    } catch { /* Rooms still work without browser storage until reload. */ }
+    } catch {
+      /* Rooms still work without browser storage until reload. */
+    }
   }
   function disconnect() {
     clearInterval(heartbeat);
@@ -61,17 +63,22 @@ export function roomClient({ update, status, exit, pairEvent }) {
     status(failures ? 'Reconnecting to the rally…' : 'Connecting to the rally…');
     const socket = new WebSocket(url, ['rover-v1', (session.host ? 'host-' : 'seat-') + session.key]);
     ws = socket;
-    let since = Date.now(), snapshot;
-    socket.onopen = () => { since = 0; };
-    tick = () => { since = probe(socket, since, Date.now()); };
+    let since = Date.now(),
+      snapshot;
+    socket.onopen = () => {
+      since = 0;
+    };
+    tick = () => {
+      since = probe(socket, since, Date.now());
+    };
     heartbeat = setInterval(tick, 18000);
-    socket.onmessage = event => {
+    socket.onmessage = (event) => {
       if (ws !== socket) return;
       since = 0;
       if (event.data === 'pong') return;
       const state = JSON.parse(event.data);
       if (state.error) {
-        pending.clear();
+        if (!state.held) pending.clear();
         status(state.error, true);
         return;
       }
@@ -80,18 +87,18 @@ export function roomClient({ update, status, exit, pairEvent }) {
         if (snapshot?.round === state.round && snapshot.phase === 'code') pairEvent?.(state.pairEvent);
         return;
       }
-      const resuming=!snapshot;
+      const resuming = !snapshot || !!snapshot.hold;
       if (state.patch) {
         if (!snapshot || state.round !== snapshot.round || state.phase !== snapshot.phase) return;
         snapshot = { ...snapshot, ...state, me: { ...snapshot.me, ...state.me } };
       } else snapshot = state;
-      for(const [key,action] of pending){
-        if(!waitingForAck(action,snapshot))pending.delete(key);
-        else if(resuming&&socket.readyState===1)socket.send(JSON.stringify(action));
+      for (const [key, action] of pending) {
+        if (!waitingForAck(action, snapshot)) pending.delete(key);
+        else if (resuming && !snapshot.hold && socket.readyState === 1) socket.send(JSON.stringify(action));
       }
       update(snapshot, session.code);
     };
-    socket.onclose = event => {
+    socket.onclose = (event) => {
       if (ws !== socket) return;
       clearInterval(heartbeat);
       tick = null;
@@ -101,7 +108,11 @@ export function roomClient({ update, status, exit, pairEvent }) {
       }
       ws = null;
       failures++;
-      status(event.code === 4013 ? 'Busy classroom. Retrying automatically…' : 'Connection lost. Reconnecting automatically…');
+      status(
+        event.code === 4013
+          ? 'Busy classroom. Retrying automatically…'
+          : 'Connection lost. Reconnecting automatically…',
+      );
       retry = setTimeout(connect, Math.min(15000, 800 * 2 ** Math.min(failures, 5)) + Math.random() * 5000);
     };
   }
@@ -118,22 +129,34 @@ export function roomClient({ update, status, exit, pairEvent }) {
       if (!saved || !validCode(saved.code) || (code && saved.code !== code) || !validKey(saved.key)) return false;
       join(saved.code, saved.key, saved.host === true);
       return true;
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick?.(); });
-  window.addEventListener('beforeunload', event => {
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) tick?.();
+  });
+  window.addEventListener('beforeunload', (event) => {
     if (!session?.host) return;
     event.preventDefault();
     event.returnValue = true;
   });
   window.addEventListener('pagehide', disconnect);
-  window.addEventListener('pageshow', event => { if (session && event.persisted) connect(); });
-  window.addEventListener('online', () => { if (session && !ws) connect(); });
+  window.addEventListener('pageshow', (event) => {
+    if (session && event.persisted) connect();
+  });
+  window.addEventListener('online', () => {
+    if (session && !ws) connect();
+  });
   return {
-    resume, join, leave,
+    resume,
+    join,
+    leave,
     backup() {
       if (!session?.host) return;
-      return new File([JSON.stringify(session)], 'ENGG1001-lecturer-' + session.code + '.json', { type: 'application/json' });
+      return new File([JSON.stringify(session)], 'ENGG1001-lecturer-' + session.code + '.json', {
+        type: 'application/json',
+      });
     },
     async restore(file) {
       if (file.size > 1024) throw new Error('Invalid key file');
@@ -141,12 +164,17 @@ export function roomClient({ update, status, exit, pairEvent }) {
       if (data?.host !== true || !validCode(data.code) || !validKey(data.key)) throw new Error('Invalid key file');
       join(data.code, data.key, true);
     },
+    deferRun(data) {
+      if (!session || session.host || data.type !== 'run' || pending.size >= 10) return false;
+      pending.set('run-' + data.attempt, data);
+      return true;
+    },
     send(data) {
       if (ws?.readyState !== 1) return false;
       ws.send(JSON.stringify(data));
-      if(!session.host && ['vote','run','answer','respond','solve'].includes(data.type)){
-        const key=data.type+'-'+(data.part??data.attempt??0);
-        if(pending.size<10)pending.set(key,data);
+      if (!session.host && ['vote', 'run', 'answer', 'respond', 'solve'].includes(data.type)) {
+        const key = data.type + '-' + (data.part ?? data.attempt ?? 0);
+        if (pending.size < 10) pending.set(key, data);
       }
       return true;
     },

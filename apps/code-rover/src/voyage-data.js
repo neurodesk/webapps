@@ -352,7 +352,9 @@ export function diagnostic(week, variant = 0) {
   options[key] = answer;
   options[(key + 1) % 3] = trap;
   options[(key + 2) % 3] = Math.max(answer, trap) + 2;
-  return { code, options: options.map(String), key, trap: (key + 1) % 3, idea, why, activity };
+  // These two questions use true division. Even an integral result prints as a float.
+  const rendered = week === 10 || week === 11 ? options.map((v) => v.toFixed(1)) : options.map(String);
+  return { code, options: rendered, key, trap: (key + 1) % 3, idea, why, activity };
 }
 export const checkLevel = { probe: 0, again: 1, later: 2 };
 export function stationCard(w, route = 0) {
