@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+
 // Regression checks on the original 344 Palmer LTER observations at default settings.
 export const penguinResults = {
   'table-profile': [8, 'species,Text,0,3'],
@@ -10,4 +12,49 @@ export const penguinResults = {
   'linear-regression': [344, '17.561136'],
   'pca-explorer': [344, '-1.95451'],
   'k-means': [344, '1,Adelie,Torgersen,39.1'],
+};
+
+function wisconsinClassifier(accuracy) {
+  return ['wisconsin-diagnostic', 'prediction', 143, 'Accuracy', accuracy, (lines, summary) => {
+    assert.equal(lines[0], 'record,observed,prediction');
+    const train = summary.trainingRecords;
+    assert.equal(train.length, 426);
+    const test = [];
+    let correct = 0;
+    for (const line of lines.slice(1)) {
+      assert.match(line, /^\d+,[01],[01]$/);
+      const [record, observed, prediction] = line.split(',');
+      test.push(Number(record));
+      if (observed === prediction) correct++;
+    }
+    // Every record must occur exactly once across the two partitions.
+    assert.deepEqual([...train, ...test].sort((a, b) => a - b), Array.from({ length: 569 }, (_, i) => i + 1));
+    assert.ok(Math.abs(correct / test.length - accuracy) < 1e-9);
+  }];
+}
+
+// Example id, CSV column, exported rows, summary statistic, reference value and optional CSV check.
+export const studyResults = {
+  'anomaly-detection': ['palmer-penguins', 'anomaly', 342, 'Flagged', 18],
+  'contingency-tables': ['palmer-penguins', 'observed', 6, 'χ²', 0.0486071701],
+  dbscan: ['palmer-penguins', 'cluster', 342, 'Noise', 1],
+  'decision-trees': wisconsinClassifier(0.8531468531),
+  'feature-selection': ['wisconsin-training', 'mutual_information', 3, 'Observations', 426],
+  'forecast-studio': ['bike-forecast', 'forecast', 14, 'Next', 4.9054291295],
+  'gradient-boosting': wisconsinClassifier(0.9090909091),
+  'group-comparison': ['adelie-mass', 'p_value', 1, 'Statistic', -13.1262859235],
+  'heatmap-studio': ['palmer-penguins', 'cluster', 342, 'Observations', 342],
+  'hierarchical-clustering': ['palmer-penguins', 'cluster', 342, 'Observations', 342],
+  'logistic-regression': ['wisconsin-diagnostic', 'probability', 569, 'Pseudo R²', 0.750758249],
+  'model-benchmark': ['wisconsin-diagnostic', 'mean_score', 4, 'Folds', 5],
+  'nearest-neighbours': wisconsinClassifier(0.9230769231),
+  'random-forest': wisconsinClassifier(0.9020979021),
+  'roc-explorer': ['wisconsin-scores', 'threshold', 570, 'ROC AUC', 0.9791105121],
+  'support-vector-machines': wisconsinClassifier(0.9230769231),
+  'survival-analysis': ['heart-failure-followup', 'survival', 148, 'Events', 96],
+  'table-join': ['bike-weather', 'hum', 731, 'Unmatched left', 0],
+  'table-stack': ['bike-years', 'source_file', 731, 'Columns', 17],
+  'time-series': ['bike-daily', 'seasonal', 731, 'Lag 1', 0.8461804479],
+  'tsne-explorer': ['palmer-penguins', 'tsne_1', 342, 'Embedded', 342],
+  'umap-explorer': ['palmer-penguins', 'umap_1', 344, 'Embedded', 342],
 };

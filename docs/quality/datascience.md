@@ -26,7 +26,54 @@ The limits of agreement are −9.39817 and 14.63703 mmHg using 1.96 sample
 standard deviations on either side of the mean. The observer's reading is a
 comparator. These results alone cannot establish clinical interchangeability.
 
-The ten small teaching tables come from [the example generator](../../scripts/examples/datascience.py)
+### Public table studies
+
+The [pinned tables and attribution](https://huggingface.co/datasets/neurodeskorg/webapps/tree/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1)
+support 22 more workflows. Selecting a study applies the same columns and settings
+as the browser automation contract. The examples illustrate the methods on
+particular observations. They cannot establish clinical performance.
+
+- **Palmer Penguins** (Gorman et al., [CC0](https://allisonhorst.github.io/palmerpenguins/)).
+  Heatmap Studio, DBSCAN, Hierarchical Clustering, Anomaly Detection, t-SNE
+  and UMAP use the four body measurements. There are 342 complete rows.
+  Contingency Tables uses the 333 observations with recorded species and sex.
+  Group Comparison uses the 152 Adélie records to compare mass by sex within
+  one species. Missing cells stay missing.
+- **[Wisconsin Diagnostic](https://doi.org/10.24432/C5DW2B)** (Wolberg et al.,
+  1993, UCI, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+  Remove sample IDs. Retain the means of radius, texture and smoothness.
+  The outcome is 0 for benign and 1 for malignant. Logistic Regression
+  fits all 569 observations. The five classifiers reserve 143 for testing
+  with a stratified split and seed 42. Feature Selection uses only the other
+  426. Model Benchmark compares four estimators on five shared folds.
+  ROC Explorer uses out-of-fold probabilities from five stratified folds.
+  Fit the scaler and logistic regression separately inside each training fold.
+  The resulting ROC area is about 0.9791.
+- **[Bike Sharing](https://doi.org/10.24432/C5W894)** (Fanaee-T, 2013, UCI,
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Table Join
+  matches daily counts with normalised weather observations by date. Table
+  Stack combines the 365 and 366 days of 2011 and 2012. Time Series fits a
+  seven-day period to the uninterrupted counts. Forecast Studio uses the
+  first 717 days in thousands of rentals for numerical stability. Multiply
+  its 14 Holt forecasts by 1,000 and compare them with the final 14 daily
+  counts in `rentals.csv`. The mean absolute error is about 2,543 rentals
+  per day. Repeating the last training week twice yields about 2,522.
+- **[Heart Failure Clinical Records](https://doi.org/10.24432/C5Z89R)** (UCI,
+  2020, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+  Survival Analysis uses only days of follow-up and event status, sorted
+  by time. The Kaplan–Meier curve has 96 deaths and 203 censored observations
+  at 148 distinct times. It never reaches the median. Cox regression starts
+  off because the example has no predictors.
+
+To reproduce the files, use the Python versions below and run
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 scripts/examples/table-studies.py "$TMPDIR/table-studies"`.
+The [preparation script](../../scripts/examples/table-studies.py) verifies each
+source digest before extracting any values. Compare the output hashes with
+the app manifests.
+
+### Other teaching examples
+
+The original small teaching tables come from [the example generator](../../scripts/examples/datascience.py)
 with seed 1729. Their [pinned revision](https://huggingface.co/datasets/neurodeskorg/webapps/tree/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1)
 also supplies Pipeline Builder's four-step measurement workflow in the
 `pipeline-builder/examples` directory. Regenerate the tables outside the

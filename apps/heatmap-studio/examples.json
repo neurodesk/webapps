@@ -1,17 +1,29 @@
 [
   {
-    "id": "synthetic-measurements",
-    "label": "Synthetic · Group measurements",
-    "description": "96 independent observations with correlated features and a binary outcome. Synthetic demonstration only. This example cannot establish accuracy.",
-    "expectedResult": "Inspect clustered measurements and the group annotation strip.",
+    "id": "palmer-penguins",
+    "label": "Palmer Penguins · 344 observations",
+    "description": "Palmer Station LTER, 2007–2009. Three penguin species from the Palmer Archipelago. Original missing values retained (Gorman et al., palmerpenguins, CC0).",
+    "expectedResult": "342 complete observations ordered by Ward linkage and annotated by species.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "dataset",
-        "name": "measurements.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
-        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
-        "bytes": 2980
+        "name": "penguins.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "group": "species",
+        "features": [
+          "bill_length_mm",
+          "bill_depth_mm",
+          "flipper_length_mm",
+          "body_mass_g"
+        ]
+      }
+    }
   }
 ]

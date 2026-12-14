@@ -1,17 +1,28 @@
 [
   {
-    "id": "synthetic-measurements",
-    "label": "Synthetic · Group measurements",
-    "description": "96 independent observations with correlated features and a binary outcome. Synthetic demonstration only. This example cannot establish accuracy.",
-    "expectedResult": "Compare four predictors on five shared validation folds.",
+    "id": "wisconsin-diagnostic",
+    "label": "Wisconsin · 569 samples",
+    "description": "Mean radius, texture and smoothness. Outcome 1 is malignant and 0 is benign. Sample IDs removed. For teaching only. Adapted from Wolberg et al., UCI, doi.org/10.24432/C5DW2B (CC BY 4.0).",
+    "expectedResult": "Four models evaluated on the same five stratified folds.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "measurements.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
-        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
-        "bytes": 2980
+        "name": "wisconsin.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin.csv",
+        "sha256": "824e2c4404680b2d9b398b883702fa9ec960614296b5c282fd36ec2833f8e933",
+        "bytes": 12146
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "target": "outcome",
+        "features": [
+          "mean_radius",
+          "mean_texture",
+          "mean_smoothness"
+        ]
+      }
+    }
   }
 ]

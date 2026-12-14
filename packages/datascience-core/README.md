@@ -23,13 +23,15 @@ app version, settings, row counts and method-specific results.
 
 ## Example workflow
 
-Load the synthetic coordinates in Table Profile. The 120 rows contain two
-numeric coordinates, an identifier and a group label. In Group Summary, choose
-the same example to compare the first coordinate across the three groups.
-In K-Means, use the two coordinates and three clusters. The group label stays
-in the output for comparison and does not enter the fit. Cluster numbers are
-arbitrary. The synthetic examples exercise the workflow and provide no evidence
-about predictive performance on independent observations.
+Load Palmer Penguins in Table Profile. The 344 observations include 342
+measured bill lengths. In Group Summary, compare bill length by recorded
+sex. In Heatmap Studio, the same table opens with four body measurements
+and species as the annotation. The measurements determine the clusters.
+Use the species labels to inspect the result. Cluster numbers are arbitrary.
+
+The shared picker applies the example's `automation.parameters` to the parsed
+columns before enabling analysis. This lets browser agents and people start
+with the same settings. See [study sources and examples](../../docs/quality/datascience.md).
 
 ## Table and method conventions
 

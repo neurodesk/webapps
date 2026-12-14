@@ -1,3 +1,4 @@
 import { verifyExampleTable } from '../../../test-utils/analysis-workflow.mjs';
+import { studyResults } from '../../../test-utils/public-tables.mjs';
 
-export const verifyOffline = verifyExampleTable('synthetic-measurements', 'cluster', 96, 'Clusters', 3);
+export const verifyOffline = verifyExampleTable(...studyResults['hierarchical-clustering']);

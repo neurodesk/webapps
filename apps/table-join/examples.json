@@ -1,24 +1,31 @@
 [
   {
-    "id": "synthetic-measurements",
-    "label": "Synthetic · Measurement and site tables",
-    "description": "Two tables linked by participant ID. Synthetic demonstration only. This example cannot establish accuracy.",
-    "expectedResult": "Match 96 site labels to their measurement rows.",
+    "id": "bike-weather",
+    "label": "Bike rentals and weather · 731 days",
+    "description": "Daily counts and normalised weather measurements in separate tables. Join by date. Adapted from Fanaee-T, UCI Bike Sharing, doi.org/10.24432/C5W894 (CC BY 4.0).",
+    "expectedResult": "731 dates with no unmatched rows in either table.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "measurements.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
-        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
-        "bytes": 2980
+        "name": "rentals.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/rentals.csv",
+        "sha256": "993f75507ad84be7f9a3af8b365c3458eb28e2f71d36a455ec5e89c7fbf129b8",
+        "bytes": 11690
       },
       {
         "role": "dataset",
-        "name": "sites.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/sites.csv",
-        "sha256": "bd64fd5c05e6cbe0dd05f16d1d5b9dc6fc1cedaea43749d07a8b1164fd4ec187",
-        "bytes": 1064
+        "name": "weather.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/weather.csv",
+        "sha256": "c7a47d2cec21c4d82dc11e8f923feca85d7a5e2305e8d043699b2db593cd6596",
+        "bytes": 26670
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "leftKey": "date",
+        "rightKey": "date"
+      }
+    }
   }
 ]

@@ -1,3 +1,4 @@
 import { verifyExampleTable } from '../../../test-utils/analysis-workflow.mjs';
+import { studyResults } from '../../../test-utils/public-tables.mjs';
 
-export const verifyOffline = verifyExampleTable('synthetic-measurements', 'p_value', 1, 'Two-sided p', 0.00103797835);
+export const verifyOffline = verifyExampleTable(...studyResults['group-comparison']);

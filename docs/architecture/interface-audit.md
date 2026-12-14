@@ -1,5 +1,19 @@
 # Interface consistency audit
 
+## Public table examples, 14 December 2026
+
+All 51 Data Science apps passed the layout audit at 390 and 1440 px.
+The 22 new study examples ran through the picker and downloaded CSV and
+JSON results on desktop and phone. The phone runs allowed only local files
+and each app's checksum-verified offline assets.
+
+- Table Join selected the date in both inputs and matched all 731 days.
+  Forecast Studio displayed 717 observations and 14 forecast steps.
+- ROC Explorer selected the outcome and held-out score columns. Survival
+  Analysis used days and event status with the optional Cox model off.
+- Cancelling a download, retrying after a failed request and replacing
+  the input after analysis worked across the 22 apps.
+
 ## Opening a result in another app, 13–14 December 2026
 
 The production build covered 205 apps across eight catalogues. Across the
