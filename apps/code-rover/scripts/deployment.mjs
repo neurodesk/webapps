@@ -31,13 +31,34 @@ export async function restore(previous, candidate, request) {
   }
   throw Error('Could not verify the restored version.');
 }
-async function request(body) {
+// Wrangler can activate the code and then fail configuring a trigger, before
+// printing a version ID. Identify this run by its own plain-text marker. A
+// change in the current id alone isn't sufficient authority to roll it back.
+export async function recoverRelease(previous, candidate, release, api) {
+  check(previous);
+  if (!candidate) {
+    const { deployments } = await api();
+    const active = single(deployments[0]);
+    if (active === previous) return;
+    if (single(deployments[1]) !== previous || !release)
+      throw Error('Unknown deployment. Check the active version.');
+    const version = await api(undefined, active);
+    const marker = version.resources?.bindings?.find(
+      (b) => b.type === 'plain_text' && b.name === 'ENGG1001_RELEASE',
+    );
+    if (marker?.text !== release) throw Error('Active version belongs to a different release.');
+    candidate = active;
+  }
+  return restore(previous, candidate, api);
+}
+async function request(body, version) {
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env;
   if (!account || !token) throw Error('Missing Cloudflare deployment credentials.');
   const response = await fetch(
     'https://api.cloudflare.com/client/v4/accounts/' +
       encodeURIComponent(account) +
-      '/workers/scripts/engg1001-sciget-org/deployments',
+      '/workers/scripts/engg1001-sciget-org/' +
+      (version ? 'versions/' + check(version) : 'deployments'),
     {
       method: body ? 'POST' : 'GET',
       signal: AbortSignal.timeout(20000),
@@ -53,7 +74,7 @@ async function request(body) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const mode = process.argv[2];
   if (mode === 'restore') {
-    await restore(process.env.PREVIOUS, process.env.CANDIDATE, request);
+    await recoverRelease(process.env.PREVIOUS, process.env.CANDIDATE, process.env.RELEASE_TAG, request);
     console.log('Previous Worker version verified.');
   } else {
     if (!['previous', 'candidate'].includes(mode)) throw Error('Unknown operation.');

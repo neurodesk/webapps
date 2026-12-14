@@ -71,7 +71,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 24
     outputs:
       previous: ${{ steps.previous.outputs.version }}
       candidate: ${{ steps.release.outputs.version }}
@@ -97,19 +97,20 @@ jobs:
         id: release
         shell: bash
         run: |
-          npx --yes wrangler@3.114.17 deploy --config dist-sites/engg1001.wrangler.json | tee "$RUNNER_TEMP/release.log"
+          timeout --kill-after=15s 9m npx --yes wrangler@3.114.17 deploy --var "ENGG1001_RELEASE:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --config dist-sites/engg1001.wrangler.json | tee "$RUNNER_TEMP/release.log"
           node apps/code-rover/scripts/deployment.mjs candidate "$RUNNER_TEMP/release.log"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Check HTTPS and the JupyterLite runtime
+        timeout-minutes: 8
         run: |
           base=https://engg1001.sciget.org
-          curl -fsS --retry 15 --retry-delay 10 --retry-all-errors "$base/?week=9" -o course.html
+          curl -fsS --max-time 15 --retry 5 --retry-delay 5 --retry-all-errors "$base/?week=9" -o course.html
           grep -q 'data-neurodesk-app="code-rover"' course.html
           verify_asset() {
-            for attempt in {1..12}; do
-              if curl -fsS --max-time 60 "$base/$1" -o "$3" && cmp "dist-sites/engg1001/$2" "$3"; then
+            for attempt in {1..6}; do
+              if curl -fsS --max-time 30 "$base/$1" -o "$3" && cmp "dist-sites/engg1001/$2" "$3"; then
                 return 0
               fi
               sleep 5
@@ -135,6 +136,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - name: Verify temporary rooms, Python, QR joining, revotes and boss battles
+        timeout-minutes: 23
         env:
           COURSE_TEST_URL: https://engg1001.sciget.org/
           ONNXRUNTIME_NODE_INSTALL: skip
@@ -142,18 +144,19 @@ jobs:
           pnpm --filter neurodesk-webapps --filter code-rover... --filter @neurodesk/desktop... install --frozen-lockfile
           pnpm exec playwright install --with-deps --only-shell chromium
           for suite in homeward campaign autopilot colony seminar live crew rescue; do
-            if ! node "apps/code-rover/test/$suite.mjs"; then
+            if ! timeout --kill-after=10s 4m node "apps/code-rover/test/$suite.mjs"; then
               echo "::warning::Retrying $suite in a fresh temporary room"
               sleep 8
-              node "apps/code-rover/test/$suite.mjs"
+              timeout --kill-after=10s 4m node "apps/code-rover/test/$suite.mjs"
             fi
           done
 
   rollback:
     needs: [publish, verify-classroom]
     if: >-
-      always() && needs.publish.outputs.previous != '' && needs.publish.outputs.candidate != '' &&
-      (needs.publish.result == 'failure' || needs.verify-classroom.result == 'failure')
+      always() && needs.publish.outputs.previous != '' &&
+      (contains(fromJSON('["failure","cancelled"]'), needs.publish.result) ||
+       contains(fromJSON('["failure","cancelled"]'), needs.verify-classroom.result))
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -170,6 +173,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIOUS: ${{ needs.publish.outputs.previous }}
           CANDIDATE: ${{ needs.publish.outputs.candidate }}
+          RELEASE_TAG: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           node apps/code-rover/scripts/deployment.mjs restore
           curl -fsS --retry 8 --retry-delay 5 --retry-all-errors https://engg1001.sciget.org/ -o restored.html

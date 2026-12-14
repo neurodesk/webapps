@@ -355,7 +355,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
 
   function send(action) {
     if (!connected || !state) return false;
-    if (state.hold && !['dashboard','hold','quiet','end','ready'].includes(action.type)) {
+    if (state.hold && !['dashboard','hold','quiet','end','ready','staff'].includes(action.type)) {
       announce('connection','Class paused. Keep your draft until the lecturer resumes.');
       show('connection',true);
       return false;

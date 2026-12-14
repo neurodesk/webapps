@@ -158,7 +158,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     pending,
     plan,
     cursor = 0,
-    waiting,
+    guided,waiting,
     target,
     helpKey,
     gameKey,
@@ -207,7 +207,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
       cups: book.cups(state.expires),
     });
   }
-  function advance({extra,jump}={}) {
+  function advance({extra,jump,evidence}={}) {
     if (!plan || !state.host || waiting || !['results', 'lobby'].includes(state.phase)) return;
     if(state.campaign&&!state.campaign.closed && !confirm('Leave this activity without revealing the results? Cancel to close it first.'))return;
     const index=jump??cursor;
@@ -215,7 +215,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     if (!mode) return;
     $('liveWeek').value = plan.week;
     if (play(mode, plan.week, plan.discipline)) {
-      waiting = { next:extra?cursor:index+1, step: state.segment?.id || 0, round: state.round };
+      waiting = { evidence,next:extra?cursor:index+1, step: state.segment?.id || 0, round: state.round };
       $('advancePlan').disabled = true;
       clearTimeout(unlock);
       unlock = setTimeout(() => {
@@ -263,15 +263,16 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     book.receive(s);
     if (waiting && (s.round !== waiting.round || (s.segment?.id || 0) !== waiting.step)) {
       cursor=waiting.next;
+      if(waiting.evidence)guided=waiting.evidence;
       clearTimeout(unlock);
       waiting = null;
       try {
-        sessionStorage.setItem('engg1001:plan:' + s.expires, JSON.stringify([plan.week, cursor]));
+        sessionStorage.setItem('engg1001:plan:' + s.expires, JSON.stringify([plan.week, cursor,guided]));
       } catch {
         /* in memory */
       }
     }
-    pilot.update(s,plan,cursor,!!waiting);
+    pilot.update(s,plan,cursor,!!waiting,guided);
     const playable = ['results', 'lobby'].includes(s.phase);
     $('gameSettings').hidden = !playable;
     $('followPlan').hidden = !playable || (plan && cursor < plan.steps.length);
@@ -381,10 +382,11 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
           advance();
         } else
           try {
-            const [week, step] = JSON.parse(sessionStorage.getItem('engg1001:plan:' + s.expires) || '[]');
+            const [week, step,used] = JSON.parse(sessionStorage.getItem('engg1001:plan:' + s.expires) || '[]');
             if (Number.isInteger(week) && week >= 1 && week <= 14 && Number.isInteger(step) && step >= 0) {
               plan = book.plan(week);
               cursor = step;
+              if(typeof used==='string')guided=used;
             }
           } catch {
             /* offer a fresh plan */
@@ -452,6 +454,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
   }
   function clear() {
     pilot.clear();
+    guided=null;
     voyage.clear();
     campaign.clear();
     clearTimeout(unlock);

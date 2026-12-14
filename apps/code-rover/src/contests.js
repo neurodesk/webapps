@@ -143,6 +143,7 @@ export function design(e, crew) {
 // private team records are derived from a spread of the underlying room.
 export function contestView(e) {
   const { kind, stage, seed, closed, goal } = e;
+  if (!goal) return {};
   const out = { seed, goal };
   if (kind === 'auction' && stage) Object.assign(out, { owners: e.owners, prices: e.prices });
   if (kind === 'court' && stage) out.arguments = e.arguments.map((a) => a.slice());

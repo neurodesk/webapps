@@ -114,6 +114,8 @@ try {
   await see(host, 'misses', 'Coding heatmap');
   const summary = host.locator('summary').filter({ hasText: 'Tutor co-hosts' });
   if (!(await host.locator('#revokeTutor').isVisible())) await summary.click();
+  await click(host, 'pauseLive');
+  await see(t, 'assistStatus', 'Paused');
   await click(host, 'revokeTutor');
   await see(t, 'assistStatus', 'ended');
   assert(!JSON.stringify(student).includes(JSON.parse(key).key));

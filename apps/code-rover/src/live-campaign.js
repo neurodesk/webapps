@@ -48,6 +48,7 @@ export function publicCampaign(e) {
   const counter = note(info(e));
   counter.dataset.info = '';
   panel.append(counter);
+  if(tournament(e.kind)&&!e.goal){panel.append(note('Classroom version changed. Reopen the course and start a new activity.'));return panel;}
   if(tournament(e.kind))arena(panel,e);
   else if (is(e, 'relay')) {
     const q = relayTask(e);
@@ -272,6 +273,7 @@ export function liveCampaign(send, book, notebook) {
       output = status('campaignFeedback'),
       badge = status('campaignReceipt');
     stage.replaceChildren(display, workspace, badge);
+    if(tournament(e.kind)&&!e.goal)return ()=>{};
     const submit = action('sendCampaign', 'Submit', () => {});
     const contribute = (payload) => {
       if (!transmit('contribute', payload)) output.textContent = 'Reconnect and try again.';
@@ -586,7 +588,7 @@ export function liveCampaign(send, book, notebook) {
     if (s.host && !controls) configure();
     if (controls) controls.hidden = !!s.hold || !['lobby', 'results'].includes(s.phase);
     const e = s.campaign;
-    const key = e ? [e.id, e.stage, e.closed].join('/') : '';
+    const key = e ? [e.id, e.stage, e.closed,!!e.goal].join('/') : '';
     if (signature !== key) {
       preserve(e);
       previous = e;

@@ -39,7 +39,7 @@ export const lectures = [
 export const route = (w) => ['diagnose', ...lectures[w - 1][1].split(' '), 'paper', 'exit'];
 export const minutes = (id) =>
   ({ diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
-export function advise(s, plan, cursor, left) {
+export function advise(s, plan, cursor, left, used) {
   const next = plan.steps[cursor],
     end = plan.steps.indexOf('exit', cursor),
     paper = plan.steps.indexOf('paper', cursor);
@@ -52,10 +52,13 @@ export function advise(s, plan, cursor, left) {
   if (left <= 4 && end > cursor) return { jump: end, text: 'Save the remaining time for an exit ticket.' };
   if (left <= 10 && paper > cursor)
     return { jump: paper, text: 'Keep six minutes for handwritten work and three for the exit ticket.' };
-  const survey = s.term?.surveys?.filter((r) => r[0] === plan.week).at(-1);
+  const surveys = s.term?.surveys?.filter((r) => r[0] === plan.week) || [];
+  const survey = surveys.at(-1);
   const weak = survey && Math.min(...survey.slice(2)) < 0.7 * survey[1];
   const practice = s.phase === 'results' && s.week === plan.week && s.active >= 3 && s.solved < 0.6 * s.active;
+  const evidence = practice ? 'code/' + s.round : 'survey/' + plan.week + '/' + surveys.length;
   if (
+    evidence !== used &&
     (weak || practice) &&
     left >= minutes(next) + 6 &&
     !['paper', 'exit', 'explain', 'example'].includes(next) &&
@@ -63,6 +66,7 @@ export function advise(s, plan, cursor, left) {
   ) {
     return {
       extra: 'example',
+      evidence,
       text: practice
         ? 'Fewer than 60% of active rovers solved the round. Trace together before continuing.'
         : 'A pre-lecture question was below 70%. Model one trace before moving on.',
@@ -80,6 +84,7 @@ export function advise(s, plan, cursor, left) {
 }
 export function navigation(label, move) {
   const panel = box(),
+    objective = note(''),
     advice = note(''),
     clock = node('strong'),
     extra = action('pilotSuggest', '', () => move(suggestion));
@@ -105,7 +110,7 @@ export function navigation(label, move) {
     const { s, plan, cursor } = current;
     const left = Math.max(0, Math.ceil(duration - (Date.now() - started) / 60000));
     clock.textContent = 'Lecturer Autopilot · ' + left + ' min left';
-    suggestion = advise(s, plan, cursor, left);
+    suggestion = advise(s, plan, cursor, left, current.used);
     advice.textContent = suggestion.text;
     extra.hidden = suggestion.jump === undefined && !suggestion.extra;
     extra.disabled = current.busy;
@@ -114,7 +119,7 @@ export function navigation(label, move) {
         ? 'Add a guided trace'
         : 'Skip ahead to ' + label(plan.steps[suggestion.jump]);
   }
-  function update(s, plan, cursor, busy) {
+  function update(s, plan, cursor, busy, used) {
     panel.hidden = !plan;
     if (!plan) return;
     if (!current) {
@@ -130,7 +135,7 @@ export function navigation(label, move) {
       started ??= Date.now();
       panel.replaceChildren(
         clock,
-        note(lectures[plan.week - 1][0]),
+        objective,
         group(
           field(
             'pilotLength',
@@ -154,7 +159,8 @@ export function navigation(label, move) {
       );
       timer = setInterval(tick, 15000);
     }
-    current = { s, plan, cursor, busy };
+    if (current?.plan.week !== plan.week) objective.textContent = lectures[plan.week - 1][0];
+    current = { s, plan, cursor, busy, used };
     remember();
     tick();
   }

@@ -10,7 +10,7 @@ import { diagnostic } from '../src/voyage-data.js';
 import { explanation, revisionPlan } from '../src/teaching.js';
 import { collection } from '../src/red-planet.js';
 import { importProgress, exportProgress } from '../src/journal.js';
-import { restore, single, deployed } from '../scripts/deployment.mjs';
+import { recoverRelease, restore, single, deployed } from '../scripts/deployment.mjs';
 
 test('coding difficulty groups only unresolved checks by current attempt count in the private dashboard', () => {
   const r = newRoom('host', 0);
@@ -49,6 +49,11 @@ test('weekly plan decisions respect both evidence and time without mutating the 
   const s = { phase: 'lobby', term: { surveys: [[8, 10, 9, 6, 7]] } };
   assert.equal(advise(s, { week: 8, steps: route(8) }, 1, 47).extra, 'example');
   assert.equal(advise(s, { week: 8, steps: route(8) }, 1, 4).extra, undefined);
+  const plan = { week: 8, steps: route(8) },
+    used = advise(s, plan, 1, 47).evidence;
+  assert.equal(advise(s, plan, 2, 35, used).extra, undefined);
+  s.term.surveys.push([8, 5, 1, 3, 3]);
+  assert.equal(advise(s, plan, 2, 35, used).extra, 'example');
 });
 test('personal dates and cards round trip with prior progress, and deadlines use calendar days', () => {
   const data = {
@@ -206,4 +211,33 @@ test('release recovery restores only the expected immediate predecessor after a 
   ids = [b, other, a];
   await assert.rejects(restore(a, b, api));
   assert.equal(writes, 1);
+});
+test('a partial upload requires the matching release marker before recovery', async () => {
+  const a = crypto.randomUUID(),
+    b = crypto.randomUUID();
+  const record = (id) => ({ versions: [{ version_id: id, percentage: 100 }] });
+  let ids = [b, a],
+    writes = 0;
+  const api = async (body, version) => {
+    if (version) {
+      assert.equal(version, b);
+      return { resources: { bindings: [{ name: 'ENGG1001_RELEASE', type: 'plain_text', text: '123-1' }] } };
+    }
+    if (body) {
+      writes++;
+      ids.unshift(body.versions[0].version_id);
+    }
+    return { deployments: ids.map(record) };
+  };
+  await assert.rejects(recoverRelease(a, '', '123-2', api));
+  assert.equal(writes, 0);
+  await recoverRelease(a, '', '123-1', api);
+  assert.equal(writes, 1);
+  assert.equal(ids[0], a);
+});
+test('an older server can close a game without the current score fields', () => {
+  for (const kind of ['auction', 'court', 'hack', 'defence', 'mystery']) {
+    const view = screenCampaign({ kind, id: 1, stage: 1, closed: true, participants: 2, week: 8 });
+    assert.equal(view.goal, undefined);
+  }
 });
