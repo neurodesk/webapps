@@ -94,6 +94,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Install browser
-        run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+        uses: ./.github/actions/setup-playwright
       - name: Rerun the browser CPU backend and niimath WebAssembly
         run: pnpm --filter @neurodesk/node-drivers validate:browser
