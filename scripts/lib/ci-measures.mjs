@@ -107,6 +107,7 @@ export const WORKFLOWS = Object.freeze({
   'elastix-native': TEST,
   'fireants-native': TEST,
   'greedy-native': TEST,
+  'histo-mri-mapper-native': TEST,
   'histo2mri-native': TEST,
   'hmc-native': TEST,
   'hmc-registration': TEST,

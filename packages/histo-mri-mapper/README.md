@@ -75,9 +75,17 @@ to the event loop.
 ## Build and test
 
 ```bash
-pnpm --filter @neurodesk/histo-mri-mapper build:wasm   # needs Rust + wasm32-unknown-unknown
+pnpm --filter @neurodesk/histo-mri-mapper build:wasm   # needs rustc 1.100.1 + wasm32-unknown-unknown
+node packages/histo-mri-mapper/scripts/build-wasm.mjs --check
 pnpm --filter @neurodesk/histo-mri-mapper test
 ```
+
+`wasm/histo_mri_mapper.wasm` is committed, so the web app and the Node tests run without a Rust
+toolchain. After a change to `exes/histo-mri-mapper`, rebuild it with `build:wasm` on Linux and
+commit the result. The build is byte-for-byte reproducible with the pinned rustc: source paths
+are remapped to fixed prefixes, so no path of the build machine ends up in the module. `--check`
+rebuilds and fails unless the result equals the committed module; CI
+(`.github/workflows/histo-mri-mapper-native.yml`) runs it on every change to either directory.
 
 The parity test checks every gate of Steps 1A–1D and the export against histo2mri container
 fixtures, with 1 and 4 workers, and that both worker counts write identical `.npz` bytes. It runs

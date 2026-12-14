@@ -56,13 +56,15 @@ Parity fixtures come from a histo2mri container run. They are not part of this r
 
 ## Build and test
 
-Requires Rust stable with the `wasm32-unknown-unknown` target.
+Requires Rust with the `wasm32-unknown-unknown` target. The committed WebAssembly module
+(`packages/histo-mri-mapper/wasm/histo_mri_mapper.wasm`) is built with rustc 1.100.1, the
+version CI checks it against.
 
 ```bash
 make build    # native release CLI
 make test     # unit tests
 make lint     # clippy (native and wasm32) and rustfmt check
-make wasm     # WebAssembly module for @neurodesk/histo-mri-mapper
+make wasm     # rebuild the committed WebAssembly module of @neurodesk/histo-mri-mapper
 HISTO2MRI_PARITY_FIXTURES_DIR=/path/to/parity/set make parity   # native CLI vs container fixtures
 ```
 
