@@ -71,6 +71,20 @@ test('a module reaches the users whose imports load it, through the package and 
   assert.deepEqual(repo.usersOf('src/extra/one.js'), []);
 });
 
+test('TypeScript imports follow emitted extensions and directory indexes, including deleted sources', async (t) => {
+  const repo = await fixture(t, {
+    'apps/stack/src/main.ts': "import '@scope/shared/tiff';\n",
+    'apps/other/src/main.js': "import '@scope/shared/fft';\n",
+    [`${SHARED}/src/tiff.js`]: "export * from './reader';\n",
+    [`${SHARED}/src/reader/index.ts`]: "export * from './decode.js';\n",
+    [`${SHARED}/src/reader/decode.ts`]: "import './view.js';\n",
+    [`${SHARED}/src/reader/view.tsx`]: "import './missing.js';\n",
+  }, ['apps/stack', 'apps/other']);
+  for (const file of ['index.ts', 'decode.ts', 'missing.ts']) {
+    assert.deepEqual(repo.usersOf(`src/reader/${file}`), ['apps/stack'], file);
+  }
+});
+
 test('declarations, implicit config json, styles and files outside the sources stay with the whole package', async (t) => {
   const repo = await fixture(t, { 'apps/stack/src/main.ts': "import { read } from '@scope/shared/tiff';\n" }, ['apps/stack']);
   // TypeScript reaches a declaration through other declarations, and Node/Vite/TS

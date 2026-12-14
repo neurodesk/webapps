@@ -39,7 +39,20 @@ const isFile = (path) => existsSync(path) && statSync(path).isFile();
 function resolveSpecifier(packages, specifier, from, missing) {
   if (specifier.startsWith('.')) {
     const base = resolve(dirname(from), specifier);
-    const candidates = [base, `${base}.js`, `${base}.mjs`, `${base}.ts`, join(base, 'index.js')];
+    if (isFile(base)) return [base];
+    // A TypeScript import can name the emitted JS file. Include the source
+    // spelling in missing targets too, so deleting it still selects its users.
+    missing?.add(base);
+    const candidates = [];
+    if (base.endsWith('.js') || base.endsWith('.jsx')) {
+      const stem = base.slice(0, base.lastIndexOf('.'));
+      candidates.push(`${stem}.ts`, `${stem}.tsx`);
+    } else if (/\.[cm]js$/.test(base)) {
+      candidates.push(base.slice(0, -2) + 'ts');
+    }
+    for (const stem of [base, join(base, 'index')]) {
+      for (const ext of ['.js', '.mjs', '.ts', '.tsx', '.jsx']) candidates.push(stem + ext);
+    }
     const file = candidates.find(isFile);
     if (!file) for (const candidate of candidates) missing?.add(candidate);
     return file ? [file] : [];
@@ -74,7 +87,7 @@ export function moduleClosure(root, seeds, { missing = false } = {}) {
     const file = pending.pop();
     if (seen.has(file)) continue;
     seen.add(file);
-    if (!/\.[cm]?[jt]s$/.test(file)) continue;
+    if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
     for (const match of readFileSync(file, 'utf8').matchAll(IMPORT)) {
       // A URL string is always relative to the module, with or without ./.
       const specifier = match[4] ? (match[4].startsWith('.') ? match[4] : `./${match[4]}`) : match[1] ?? match[2] ?? match[3];
