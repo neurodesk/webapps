@@ -1,0 +1,36 @@
+{
+  "name": "@neurodesk/expression-de",
+  "version": "0.1.20261213",
+  "description": "Raw-count RNA-seq differential expression with median-of-ratios normalization and empirical Bayes moderation portable command line",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@neurodesk/genomics-core": "workspace:*"
+  },
+  "bin": {
+    "expression-de": "./bin/expression-de.js"
+  },
+  "exports": {
+    ".": "./src/node.js",
+    "./node": "./src/node.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check bin/expression-de.js && node --check src/node.js && node --check validation/cli-check.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/expression-de"
+  }
+}

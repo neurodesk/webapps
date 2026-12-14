@@ -1167,7 +1167,11 @@ export function easterEggCannotRead(path) {
 // site/ files and packages/analytics/src/index.js; Playwright loads the
 // reporter ci.yml names in PW_TEST_REPORTER. test/app-plan.test.mjs holds the
 // table to the job and to the skip trees.
-export const EASTER_EGG_INPUTS = Object.freeze(['site/', 'test/easter-egg.test.mjs', 'scripts/lib/landing-page.mjs', 'scripts/lib/apps-registry.mjs', 'registry/apps.yml', 'packages/analytics/src/', 'test-utils/test-durations-reporter.mjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']);
+export const EASTER_EGG_INPUTS = Object.freeze([
+  'site/', 'test/easter-egg.test.mjs', 'scripts/lib/landing-page.mjs', 'scripts/lib/apps-registry.mjs', 'registry/apps.yml',
+  'packages/analytics/src/', 'test-utils/test-durations-reporter.mjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+  '.github/actions/setup-playwright/', '.github/actions/setup-apt/',
+]);
 
 // The app-plan job's easter_egg output: a pull request skips the job only on
 // `skip`; every other value, an empty one included, runs it (ci.yml).

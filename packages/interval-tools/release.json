@@ -1,0 +1,37 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "interval-tools-v",
+  "displayName": "Interval Tools",
+  "app": "interval-tools",
+  "bundleModels": false,
+  "run": "a.bed b.bed results",
+  "readme": {
+    "run": "Perform BED/GFF3 interval intersect, merge, subtract, complement, and Jaccard algebra",
+    "notes": [
+      "Input is one BED/GFF3/GTF track (for merge/complement) or two tracks (for intersect/subtract/jaccard).",
+      "Pass --op intersect|merge|subtract|complement|jaccard, --strand-specific, --merge-distance N, or --min-overlap N. Add --help for every option.",
+      "Writes a 0-based half-open result BED file, a per-chromosome summary CSV, and a provenance JSON report.",
+      "",
+      "No network connection is required and no external model files are downloaded.",
+      "For research use only. Shares the interval engine in @neurodesk/genomics-core with the Interval Tools web app."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "interval-tools"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "interval-tools.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "interval-tools"
+    }
+  }
+}

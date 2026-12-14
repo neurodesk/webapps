@@ -1,0 +1,36 @@
+{
+  "name": "@neurodesk/variant-effects",
+  "version": "0.1.20261212",
+  "description": "Ensembl VEP (CSQ) and SnpEff (ANN) Sequence Ontology variant consequence summary portable command line",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@neurodesk/genomics-core": "workspace:*"
+  },
+  "bin": {
+    "variant-effects": "./bin/variant-effects.js"
+  },
+  "exports": {
+    ".": "./src/node.js",
+    "./node": "./src/node.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check bin/variant-effects.js && node --check src/node.js && node --check validation/cli-check.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/variant-effects"
+  }
+}
