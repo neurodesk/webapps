@@ -3730,7 +3730,38 @@
       "desktop": true,
       "profile": "batch",
       "assets": [],
-      "downloads": [],
+      "downloads": [
+        {
+          "kind": "cli",
+          "platform": "linux-x64",
+          "version": "0.1.20261212",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vcf-inspect-v0.1.20261212/vcf-inspect-0.1.20261212-linux-x64.tar.gz",
+          "sha256": "c3956b030d212b999a018161bfbe218e573bcdd0140939a23b1674382c91a6cd",
+          "bytes": 43631555,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vcf-inspect-v0.1.20261212/vcf-inspect-0.1.20261212-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf vcf-inspect-0.1.20261212-linux-x64.tar.gz\n./vcf-inspect-0.1.20261212-linux-x64/vcf-inspect variants.vcf.gz results"
+        },
+        {
+          "kind": "cli",
+          "platform": "macos-arm64",
+          "version": "0.1.20261212",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vcf-inspect-v0.1.20261212/vcf-inspect-0.1.20261212-macos-arm64.pkg",
+          "sha256": "268b68631bc5feddbdaf248672295c0a1f2a3a59b7a9cf6fc0df2e8060efabc4",
+          "bytes": 37083015,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vcf-inspect-v0.1.20261212/vcf-inspect-0.1.20261212-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg vcf-inspect-0.1.20261212-macos-arm64.pkg -target /\nvcf-inspect self-check\nvcf-inspect variants.vcf.gz results"
+        },
+        {
+          "kind": "cli",
+          "platform": "windows-x64",
+          "version": "0.1.20261212",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vcf-inspect-v0.1.20261212/vcf-inspect-0.1.20261212-windows-x64.zip",
+          "sha256": "6e0112434d1a8fbf0184d4b0fe3107f403f6474d33fdaa109e5f21fed9f70d2d",
+          "bytes": 33317323,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vcf-inspect-v0.1.20261212/vcf-inspect-0.1.20261212-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\vcf-inspect-0.1.20261212-windows-x64.zip -DestinationPath .\n.\\vcf-inspect-0.1.20261212-windows-x64\\vcf-inspect.exe variants.vcf.gz results"
+        }
+      ],
       "containers": []
     },
     "sanger-trace": {
