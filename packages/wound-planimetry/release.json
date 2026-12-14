@@ -4,6 +4,7 @@
   "displayName": "Wound Planimetry",
   "app": "wound-planimetry",
   "bundleModels": false,
+  "usesModels": false,
   "run": "wound.jpg out",
   "readme": {
     "run": "Segment a wound photograph and compute planimetry and RYB tissue fractions",

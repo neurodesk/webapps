@@ -63,24 +63,43 @@ test('a verified portable release becomes one download per target with its insta
 });
 
 test('portable downloads describe model bundling from their release specification', async (t) => {
-  for (const [bundleModels, expected] of [[false, false], [true, true], [undefined, true]]) {
-    await t.test(`bundleModels=${bundleModels}`, async () => {
-      const releaseSpec = { ...spec, bundleModels };
+  for (const [bundleModels, usesModels, expected, expectedText] of [
+    [false, undefined, false, 'Download the archive for your platform. Models download when first used.'],
+    [false, false, undefined, 'Download the archive for your platform.'],
+    [true, undefined, true, 'Download the archive for your platform. Models are included.'],
+    [undefined, undefined, true, 'Download the archive for your platform. Models are included.'],
+  ]) {
+    await t.test(`bundleModels=${bundleModels}, usesModels=${usesModels}`, async () => {
+      const releaseSpec = { ...spec, bundleModels, ...(usesModels === undefined ? {} : { usesModels }) };
       const natives = nativeReleases(new Map([['tool', { packageDir: 'packages/tool', spec: releaseSpec }]]));
-      const catalog = { apps: { tool: { downloads: [{ kind: 'cli', platform: 'linux-x64', modelsIncluded: !expected }] } } };
+      const catalog = { apps: { tool: { downloads: [{ kind: 'cli', platform: 'linux-x64', modelsIncluded: expected !== true }] } } };
       applyCatalogUpdate(catalog, await update(catalog, verifiedRelease(archives), natives));
       assert.deepEqual(catalog.apps.tool.downloads.map((download) => download.modelsIncluded), [expected, expected, expected]);
+      if (expected === undefined) {
+        assert.ok(catalog.apps.tool.downloads.every((download) => !Object.hasOwn(download, 'modelsIncluded')));
+      }
       const dom = new JSDOM('<html><body></body></html>');
       try {
         const dialog = openStandalone({ title: 'Tool', app: { ...catalog.apps.tool, containers: [] } }, dom.window.document);
         const section = dialog.root.querySelector('section[aria-labelledby="standalone-downloads"]');
-        assert.match(section.textContent, expected ? /Models are included\./ : /Models download when first used\./);
-        assert.doesNotMatch(section.textContent, expected ? /Models download when first used\./ : /Models are included\./);
+        assert.equal(section.querySelector('p').textContent, expectedText);
       } finally {
         dom.window.close();
       }
     });
   }
+  await t.test('usesModels=false rejects bundleModels!=false', async () => {
+    for (const bundleModels of [true, undefined]) {
+      const releaseSpec = { ...spec, bundleModels, usesModels: false };
+      const natives = nativeReleases(new Map([['tool', { packageDir: 'packages/tool', spec: releaseSpec }]]));
+      await assert.rejects(update({ apps: { tool: { downloads: [] } } }, verifiedRelease(archives), natives), /usesModels: false without bundleModels: false/);
+    }
+  });
+  await t.test('usesModels rejects non-boolean values', async () => {
+    const releaseSpec = { ...spec, bundleModels: false, usesModels: 'false' };
+    const natives = nativeReleases(new Map([['tool', { packageDir: 'packages/tool', spec: releaseSpec }]]));
+    await assert.rejects(update({ apps: { tool: { downloads: [] } } }, verifiedRelease(archives), natives), /usesModels must be boolean/);
+  });
 });
 
 test('incomplete, unverified, draft or prerelease releases never reach the catalog', async () => {

@@ -4,6 +4,7 @@
   "displayName": "Coverage QC",
   "app": "coverage-qc",
   "bundleModels": false,
+  "usesModels": false,
   "run": "reads.bam results",
   "readme": {
     "run": "Compute BAM+BAI sequencing depth, breadth-of-coverage, and optional BED target QC",

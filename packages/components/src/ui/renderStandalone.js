@@ -253,8 +253,13 @@ export function openStandalone({ title, app, installed = false }, doc = globalTh
   // Only this app's own command line: the all-apps desktop suite is linked from the catalog page.
   const downloads = app.downloads;
   if (downloads.length) {
-    // An external command line states its own prerequisites instead of a model note.
-    const models = app.commandLine ? '' : downloads.every(download => download.modelsIncluded) ? ' Models are included.' : ' Models download when first used.';
+    // External command lines state their own prerequisites, and model-free command lines
+    // omit modelsIncluded so no misleading model note is shown.
+    const models = app.commandLine || downloads.every(download => download.modelsIncluded === undefined)
+      ? ''
+      : downloads.every(download => download.modelsIncluded === true)
+        ? ' Models are included.'
+        : ' Models download when first used.';
     const root = section('standalone-downloads', 'Command line', `Download the archive for your platform.${models}`);
     if (app.commandLine) {
       for (const note of app.commandLine.notes) root.append(element('p', note));

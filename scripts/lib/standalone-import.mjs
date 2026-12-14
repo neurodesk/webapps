@@ -130,6 +130,12 @@ function archiveStem(id, spec, platform) {
 export async function releaseDownloads({ id, version, release, native, previous = [], fetchText }) {
   if (release.draft || release.prerelease) throw new Error(`${id}: release ${release.tag_name} is not released yet`);
   const spec = native.spec;
+  if (spec && spec.usesModels !== undefined && typeof spec.usesModels !== 'boolean') {
+    throw new Error(`${id}: release.json usesModels must be boolean when present`);
+  }
+  if (spec && spec.usesModels === false && spec.bundleModels !== false) {
+    throw new Error(`${id}: release.json cannot set usesModels: false without bundleModels: false`);
+  }
   const embeddedModels = previous.some((download) => download.kind === 'cli' && native.targets.includes(download.platform) && download.modelsIncluded);
   const downloads = [];
   for (const asset of release.assets) {
@@ -150,7 +156,12 @@ export async function releaseDownloads({ id, version, release, native, previous 
       sha256: asset.digest.slice(7),
       bytes: asset.size,
       validationUrl: receipt.browser_download_url,
-      ...(spec ? { modelsIncluded: spec.bundleModels !== false, command: portableCommand(spec, platform, asset.name) } : {}),
+      ...(spec
+        ? {
+            ...(spec.usesModels === false ? {} : { modelsIncluded: spec.bundleModels !== false }),
+            command: portableCommand(spec, platform, asset.name),
+          }
+        : {}),
       ...(!spec && embeddedModels ? { modelsIncluded: true } : {}),
     });
   }

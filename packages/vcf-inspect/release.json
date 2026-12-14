@@ -4,6 +4,7 @@
   "displayName": "VCF Inspector",
   "app": "vcf-inspect",
   "bundleModels": false,
+  "usesModels": false,
   "run": "variants.vcf.gz results",
   "readme": {
     "run": "Filter VCF/BGZF variant calls and compute Ts/Tv, allele-type, and per-sample genotype summaries",

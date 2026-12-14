@@ -4,6 +4,7 @@
   "displayName": "Deconvolution",
   "app": "deconvolution",
   "bundleModels": false,
+  "usesModels": false,
   "run": "stack.tif results",
   "readme": {
     "run": "Deconvolve a 3D microscopy stack with Richardson-Lucy or RL-TV",

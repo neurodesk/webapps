@@ -4,6 +4,7 @@
   "displayName": "NeuroMorph",
   "app": "neuromorph",
   "bundleModels": false,
+  "usesModels": false,
   "run": "cell.swc results",
   "readme": {
     "run": "Measure neuron morphometrics and Sholl intersections from SWC reconstructions",

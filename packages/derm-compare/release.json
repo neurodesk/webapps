@@ -4,6 +4,7 @@
   "displayName": "DermCompare",
   "app": "derm-compare",
   "bundleModels": false,
+  "usesModels": false,
   "run": "t0.jpg t1.jpg out",
   "readme": {
     "run": "Align a follow-up dermoscopy image to baseline and map CIEDE2000 change",

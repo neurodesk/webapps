@@ -47,6 +47,7 @@ function validateDownloads(downloads, id) {
       if (!/^[a-f0-9]{64}$/.test(file.sha256)) throw new Error(`${id}: download must have a checksum`);
     }
     if (!download.platform || !download.version || !['desktop', 'cli', 'container', 'models'].includes(download.kind)) throw new Error(`${id}: incomplete release metadata`);
+    if (download.modelsIncluded !== undefined && typeof download.modelsIncluded !== 'boolean') throw new Error(`${id}: modelsIncluded must be boolean when present`);
   }
 }
 

@@ -4,6 +4,7 @@
   "displayName": "Skin Chromophore",
   "app": "skin-chromophore",
   "bundleModels": false,
+  "usesModels": false,
   "run": "skin.jpg out",
   "readme": {
     "run": "Compute melanin, hemoglobin, ITA° maps and CIEDE2000 skin colorimetry",

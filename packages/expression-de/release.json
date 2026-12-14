@@ -4,6 +4,7 @@
   "displayName": "Expression DE",
   "app": "expression-de",
   "bundleModels": false,
+  "usesModels": false,
   "run": "counts.tsv design.tsv out",
   "readme": {
     "run": "Run median-of-ratios normalization and empirical Bayes moderated t-test differential expression",
