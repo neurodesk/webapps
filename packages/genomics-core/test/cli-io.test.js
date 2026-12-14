@@ -55,7 +55,9 @@ test("option validators, Windows stem sanitizer, and path guards enforce strict 
   assert.equal(safeOutputStem("chr1:1-12", null, "fallback"), "chr1_1-12");
   assert.equal(safeOutputStem("CON.gb", /\.gb$/i, "fallback"), "CON_out");
   assert.equal(safeOutputStem("aux.", null, "fallback"), "aux_out");
-  assert.equal(safeOutputStem("aux.r1.fastq", /\.fastq$/i, "fallback"), "aux.r1_out");
+  assert.equal(safeOutputStem("aux.r1.fastq", /\.fastq$/i, "fallback"), "aux_out.r1");
+  assert.equal(safeOutputStem("nul.tar.fastq", /\.fastq$/i, "fallback"), "nul_out.tar");
+  assert.equal(safeOutputStem("COM1.sample.vcf", /\.vcf$/i, "fallback"), "COM1_out.sample");
   assert.equal(safeOutputStem("a\x01b*?\"<>", null, "fallback"), "a_b_");
   assert.ok(safeOutputStem("x".repeat(250), null, "fallback").length <= 120);
 
@@ -387,6 +389,70 @@ test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENO
       await claimReplacement?.release();
     }
     assert.equal(await readFile(foreignPartial, "utf8"), "foreign-partial");
+
+    // 4. handle.close() EIO propagates and triggers clean rollback (never silently publishes)
+    const outCloseErr = join(work, "out-close-eio");
+    const claimCloseErr = await claimOutputDirectory(outCloseErr);
+    try {
+      await assert.rejects(
+        () =>
+          writeStagedOutputs(
+            claimCloseErr.directory,
+            [{ name: "a.json", bytes: encoder.encode("payload") }],
+            {
+              claim: claimCloseErr,
+              async openFn(p, flags) {
+                const fh = await open(p, flags);
+                return {
+                  stat: () => fh.stat(),
+                  writeFile: (data) => fh.writeFile(data),
+                  async close() {
+                    await fh.close();
+                    const err = new Error("close flush I/O error");
+                    err.code = "EIO";
+                    throw err;
+                  },
+                };
+              },
+            },
+          ),
+        { code: "EIO" },
+      );
+      assert.deepEqual(await readdir(outCloseErr), [OUTPUT_LOCK_FILE]);
+    } finally {
+      await claimCloseErr.release({ removeDirIfEmpty: true });
+    }
+    assert.equal(existsSync(outCloseErr), false);
+
+    // 5. stat() failure right after exclusive open marks rollback incomplete and retains lock
+    const outStatErr = join(work, "out-stat-fail");
+    const claimStatErr = await claimOutputDirectory(outStatErr);
+    try {
+      await assert.rejects(
+        () =>
+          writeStagedOutputs(
+            claimStatErr.directory,
+            [{ name: "a.json", bytes: encoder.encode("payload") }],
+            {
+              claim: claimStatErr,
+              async openFn(p, flags) {
+                const fh = await open(p, flags);
+                return {
+                  async stat() {
+                    throw new Error("simulated fstat failure");
+                  },
+                  writeFile: (data) => fh.writeFile(data),
+                  close: () => fh.close(),
+                };
+              },
+            },
+          ),
+        /simulated fstat failure/,
+      );
+    } finally {
+      await claimStatErr.release({ removeDirIfEmpty: true });
+    }
+    assert.ok(existsSync(join(outStatErr, OUTPUT_LOCK_FILE)));
   } finally {
     await rm(work, { recursive: true, force: true });
   }

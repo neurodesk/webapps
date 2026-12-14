@@ -190,7 +190,11 @@ export function safeOutputStem(fileName, stripRegex, fallback = "output", maxLen
   const firstDot = cleaned.indexOf(".");
   const baseSegment = firstDot === -1 ? cleaned : cleaned.slice(0, firstDot);
   if (WINDOWS_RESERVED_NAME.test(baseSegment)) {
-    cleaned = `${cleaned}_out`;
+    const rest = firstDot === -1 ? "" : cleaned.slice(firstDot);
+    cleaned = `${baseSegment}_out${rest}`;
+    if (cleaned.length > maxLength) {
+      cleaned = cleaned.slice(0, maxLength).replace(/[.\s]+$/g, "");
+    }
   }
   return cleaned;
 }
@@ -279,8 +283,13 @@ function rollbackPublishSync(pub, claim = null) {
     if (!unlinkOwnedFileSync(item.finalPath, item.dev, item.ino)) clean = false;
   }
   for (const item of [...pub.staged].reverse()) {
-    if (!item.owned) continue;
-    if (!unlinkOwnedFileSync(item.partialPath, item.dev, item.ino)) clean = false;
+    if (item.owned) {
+      if (!unlinkOwnedFileSync(item.partialPath, item.dev, item.ino)) clean = false;
+    } else if (item.created) {
+      // File was exclusively created by this run, but failed/interrupted before stat() pinned (dev, ino):
+      // cannot safely unlink by pathname without identity, so mark rollback incomplete to retain lock.
+      clean = false;
+    }
   }
   return clean;
 }
@@ -517,11 +526,12 @@ export async function writeStagedOutputs(
       claim?.verifyOwnership?.();
       const partialPath = join(directory, `.${name}.${runId}.partial`);
       const finalPath = join(directory, name);
-      const item = { name, partialPath, finalPath, dev: null, ino: null, owned: false };
+      const item = { name, partialPath, finalPath, dev: null, ino: null, created: false, owned: false };
       pub.staged.push(item);
 
       if (writeFileFn) {
         await writeFileFn(partialPath, bytes, { flag: "wx" });
+        item.created = true;
         const stagedInfo = await lstat(partialPath);
         if (!stagedInfo.isFile() || stagedInfo.isSymbolicLink()) {
           throw new Error(`Staged output '${name}' is not a regular file.`);
@@ -533,6 +543,8 @@ export async function writeStagedOutputs(
         // Open exclusively and pin (dev, ino) from the open file descriptor BEFORE writing any bytes
         // so both mid-write failures/signals AND mid-write pathname replacement are handled safely.
         const handle = await openFn(partialPath, "wx");
+        item.created = true;
+        let writeFailed = false;
         try {
           const fdInfo = await handle.stat();
           if (!fdInfo.isFile()) {
@@ -542,8 +554,15 @@ export async function writeStagedOutputs(
           item.ino = fdInfo.ino;
           item.owned = true;
           await handle.writeFile(bytes);
+        } catch (error) {
+          writeFailed = true;
+          throw error;
         } finally {
-          await handle.close().catch(() => {});
+          if (writeFailed) {
+            await handle.close().catch(() => {});
+          } else {
+            await handle.close();
+          }
         }
       }
     }
