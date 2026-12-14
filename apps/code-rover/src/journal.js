@@ -42,7 +42,7 @@ export function validated(raw, strict = true) {
           check(typeof v === 'boolean');
           row[k] = v;
         } else if (['misses', 'review', 'errors', 'guide', 'best', 'due', 'correctDay', 'gap', 'tries', 'hits', 'handScore', 'scenario'].includes(k)) {
-          row[k] = count(v, k === 'guide' ? 3 : 10000000);
+          row[k] = count(v, k === 'guide' ? 3 : k === 'scenario' ? 100000000 : 10000000);
         } else check(!strict);
       }
     } else check(!strict);
@@ -79,44 +79,54 @@ export function merge(progress, incoming, baseline = {}) {
   }
 }
 
-function legacy(raw) {
+// Salvage independent fields on this device. A file import still requires a completely valid record.
+function localWork(raw) {
   const old = JSON.parse(raw);
   record(old);
   const data = {};
   for (const [name, value] of Object.entries(old)) {
-    if (/^(week|bug)-([1-9]|1[0-4])$/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
-      const row = data[name] = {};
+    if (/^(week|bug|mars)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
+      const row = validated({ [name]: {} }, false)[name];
+      if (!row) continue;
       for (const [field, item] of Object.entries(value)) {
         try { Object.assign(row, validated({ [name]: { [field]: item } }, false)[name]); }
-        catch { /* Keep the other fields of a damaged legacy draft. */ }
+        catch { /* Keep the other fields of a damaged draft. */ }
       }
+      if (Object.keys(row).length || !Object.keys(value).length) data[name] = row;
     } else {
       try { Object.assign(data, validated({ [name]: value }, false)); }
       catch { /* Leave invalid legacy fields in the untouched original. */ }
     }
   }
+  check(!Object.keys(old).length || Object.keys(data).length);
   return data;
 }
 
 export function journal(remember, label) {
   const data = {};
-  let last, baseline = {};
+  let last, baseline = {}, unreadable = false;
   function load(raw) {
     if (!raw || raw === 'off') return {};
-    return validated(JSON.parse(raw), false);
+    return localWork(raw);
   }
   try {
     last = localStorage.getItem(key);
     const raw = last ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
-    Object.assign(data, last === null && raw && raw !== 'off' ? legacy(raw) : load(raw));
+    Object.assign(data, load(raw));
     baseline = structuredClone(data);
   } catch {
+    unreadable = true;
     remember.checked = false;
     label.textContent = 'Could not read saved progress';
   }
 
   function save(replace = false) {
+    if (unreadable) {
+      remember.checked = false;
+      label.textContent = 'Could not read saved progress. Export this session before clearing or restoring.';
+      return;
+    }
     label.textContent = remember.checked ? 'Saved on this device' : 'This session only';
     if (!replace && !remember.checked) return;
     try {
@@ -163,11 +173,13 @@ export function journal(remember, label) {
   return {
     data, save,
     clear() {
+      unreadable = false;
       for (const id of Object.keys(data)) delete data[id];
       save(true);
     },
     restore(reviewed) {
       const next = validated(reviewed);
+      unreadable = false;
       for (const id of Object.keys(data)) delete data[id];
       Object.assign(data, next);
       save(true);

@@ -199,7 +199,7 @@ function poll(s, send, changed) {
   announce('classReason', s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message);
 }
 
-export function classroom({ view, select, current, notebook, earn, lesson, joinField, joinFlight }) {
+export function classroom({ view, select, current, notebook, earn, lesson, joinField, joinFlight, endFlight }) {
   let state, room, playing, pending, custom, offset = 0, connected = false, runNumber = 0;
   let warmup, finishGuard, guarded = false;
   const hosted = import.meta.env.BASE_URL === '/' && location.protocol.startsWith('http');
@@ -212,7 +212,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
   const pairs = sharedCell(send);
   const lecture = seminar(send, joinField);
   const client = roomClient({ update, status, exit, pairEvent: pairs.incoming });
-  const tools = classroomTools({send,view,joinFlight,current,startRoom:()=>$('createRoom').click(),
+  const tools = classroomTools({send,view,joinFlight,endFlight,current,startRoom:()=>$('createRoom').click(),
     active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
   const matching = () => state?.week && current() === taskFor(state);
@@ -295,6 +295,8 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
   }
 
   function exit(message) {
+    if (state?.host && state.term && (state.term.units.some(Boolean) || state.term.lessons.length))
+      message += ' Export your semester backup from Tutor before leaving this computer.';
     tools.clear();
     pairs.clear();
     lecture.clear();

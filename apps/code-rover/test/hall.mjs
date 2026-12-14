@@ -45,10 +45,17 @@ try {
           status() {},
           exit(m) { if (!m.includes('ended')) window.traffic.errors.push(m); },
           update(s) {
-            if (s.rows || s.pending || s.host || (s.phase === 'vote' && (s.counts || s.reason))) {
+            if (s.rows || s.pending || s.host || s.term || s.support || (s.phase === 'vote' && (s.counts || s.reason))) {
               window.traffic.errors.push('unexpected disclosure');
             }
             if (s.phase === 'lobby') seat.ready = true;
+            if (s.colony?.mode==='colony') {
+              if (!seat.launched) {
+                seat.launched = true;
+                client.send({type:'flight',values:[7],variant:0,step:s.colony.step,round:s.round,phase:s.phase});
+              }
+              if (s.me.flight === 100) seat.built = true;
+            }
             if (s.phase === 'vote') {
               if (!s.me.voted && !seat.sent) {
                 seat.sent = performance.now();
@@ -73,6 +80,11 @@ try {
     k => window.students.every(seat => seat[k]), prop, { timeout: 165000 })));
   await all('ready');
   console.log(total, 'admitted in', (Date.now() - start) / 1000, 'seconds');
+  await host.locator('#gameSettings summary').click();
+  await host.locator('#launchGame').click();
+  await all('built');
+  await host.locator('#classPlanet').filter({hasText:total+' contributors'}).waitFor({timeout:45000});
+  console.log(total,'unique colony contributions accepted');
   await host.locator('#roundControl').click();
   await all('voted');
   const restart = Date.now();

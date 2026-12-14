@@ -82,7 +82,7 @@ const flight = mars({ player, notebook, progress, awards, view, explain: explain
 $('toColony').onclick = () => flight.open('colony', current.week);
 $('handPractice').onclick = () => learn.open('ink');
 const live = classroom({ view, select, current: () => current, notebook, earn, lesson: author.lesson,
-  joinField: week => learn.open('play', week), joinFlight: flight.open });
+  joinField: week => learn.open('play', week), joinFlight: flight.open, endFlight: flight.endEvent });
 const coach = tutor(player, select, () => current);
 const learn = study({ player, view, select, notebook, current: () => current, awards, progress, contest: live.contest });
 for (const [id, mode] of Object.entries({ walkthrough: 'guide', explore: 'play', revise: 'revise', studyBank: 'bank', studyQuiz: 'quiz' })) {
@@ -411,6 +411,11 @@ async function run(trace = false) {
   } catch (error) {
     if (job.signal.aborted) {
       progress.reset('Run stopped');
+    } else if (!trace && error.message.includes('Time limit')) {
+      displayResult({ error: error.message, text: '', traceback: '' });
+      $('feedback').textContent = error.message;
+      coach.attempted(false);
+      live.report(ticket, [], error.message);
     } else {
       log.log(error.message, 'error');
       progress.end('Run interrupted', { success: false });

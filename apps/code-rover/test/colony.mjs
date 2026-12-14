@@ -39,9 +39,13 @@ const join = async () => {
 const play = async (p, mode, k = 0) => {
   await click(p, 'joinColony');
   const editor = p.locator('#marsEditor .cm-content');
+  const starter = await editor.innerText();
   await editor.click();
   await p.keyboard.press('ControlOrMeta+a');
-  await p.keyboard.insertText(assignment(mode, 1, 1001, k).solution);
+  const solution = assignment(mode, 1, 1001, k).solution;
+  await p.keyboard.insertText(
+    mode === 'escape' ? starter.split('\n')[0] + '\n' + solution.split('\n')[1] : solution,
+  );
   await click(p, 'marsRun');
   await expect(p.locator('#sendFlight')).toBeVisible({ timeout: 100000 });
   await click(p, 'sendFlight');
@@ -65,9 +69,26 @@ try {
   await expect(display.locator('body')).toContainText('1 / 14 systems online', { timeout: 12000 });
   await click(host, 'advancePlan');
   await see(a, 'classPlanet', 'Weekly tournament');
+  await see(b, 'classPlanet', 'Weekly tournament');
+  await expect(display.locator('body')).toContainText('Weekly tournament', { timeout: 12000 });
+  const canvas = await display.locator('canvas').first().elementHandle();
+  await b.locator('#joinColony').focus();
   await play(a, 'race');
   await see(b, 'classPlanet', '1 contributor');
+  await expect(b.locator('#joinColony')).toBeFocused();
+  assert.ok(await canvas.evaluate((el) => el.isConnected));
   await see(host, 'classPlanet', '1 / 1');
+  await Promise.all([play(b, 'race'), play(c, 'race')]);
+  await see(host, 'classPlanet', '3 contributors');
+  assert.ok(frames.every((f) => !f.colony?.paceCar));
+  await click(a, 'joinColony');
+  await expect(a.locator('#marsMode')).toBeDisabled();
+  await click(host, 'sealRace');
+  await see(host, 'semesterBoard', 'Pennants');
+  await expect(a.locator('#marsMode')).toBeEnabled({ timeout: 12000 });
+  await a.locator('[data-view="live"]').click();
+  await expect(display.locator('body')).toContainText('Entries closed', { timeout: 12000 });
+  assert.ok(await canvas.evaluate((el) => el.isConnected));
   await click(host, 'advancePlan');
   await see(b, 'classPlanet', '0 / 3 locks');
   for (const [i, p] of [a, b, a].entries()) {
@@ -104,6 +125,8 @@ try {
   await host.locator('[data-view="live"]').click();
   await click(host, 'startScheduled');
   await see(host, 'classPlanet', 'Landing pad online');
+  await see(host, 'semesterBoard', 'Pennants');
+  await see(host, 'classPlanet', '3 / 1');
   const stored = await host.evaluate(() => JSON.parse(localStorage.getItem('engg1001:semester:1')));
   assert.equal(Object.values(stored.records).length, 1);
   assert.equal(Object.values(stored.records)[0].lessons[0].votes, 3);

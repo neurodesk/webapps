@@ -28,6 +28,7 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
     lock = 0,
     region = 0,
     entry,
+    liveDraft,
     editor,
     controller,
     sound = false,
@@ -47,6 +48,10 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
     mode = modes.some(([name]) => name === next) ? next : 'colony';
     week = Number.isInteger(w) && w >= 1 && w <= 14 ? w : 1;
     entry = round;
+    if (entry) {
+      const id = [entry.step, entry.seed, mode, week, entry.variant].join('/');
+      if (id !== liveDraft?.id) liveDraft = { id };
+    }
     lock = entry?.variant || 0;
     if (mode === 'project' && entry) specialty = entry.variant;
     view('mars');
@@ -61,11 +66,12 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
     const variant = mode === 'project' ? specialty : mode === 'escape' ? lock : 0;
     const name = owner(mode, week, variant);
     const row = (data[name] ??= {});
+    const draft = entry ? liveDraft : row;
     const race = mode === 'race' || mode === 'golf';
-    const seed = entry?.seed ?? (mode === 'storm' ? (row.scenario ||= random()) : week * 1001);
+    const seed =
+      entry?.seed ?? (mode === 'storm' ? (row.scenario ||= random()) : mode === 'escape' ? 1001 : week * 1001);
     const task = assignment(mode, week, seed, variant);
-    const ownCode = mode !== 'storm' || row.scenario === seed;
-    const source = ownCode ? row.code ?? task.starter : task.starter;
+    const source = draft.code ?? task.starter;
     const controls = node('div', '', 'rover-routes');
     const opts = modes.filter(([id]) => id !== 'vault' || mode === 'vault' || data['mars-vault']?.solved);
     controls.append(option('marsMode', mode, opts, (id) => launch(id)));
@@ -170,9 +176,8 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
     };
     const editorHere = (editor = createEditor(input, run, (code) => {
       if (controller) controller.abort();
-      row.code = code;
-      if (mode === 'storm') row.scenario = seed;
-      player.save();
+      draft.code = code;
+      if (!entry) player.save();
       reset();
     }));
     editor.open(source);
@@ -256,9 +261,10 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
     if (entry)
       panel.append(
         note(
-          'Live · Submit numerical samples only. Leading speeds are shared for replays. Return to Live to switch activities.',
+          'Live · Submit numerical samples only. The winning speeds are shared when entries close. This draft stays in this tab until your next event.',
         ),
       );
+    if (!entry && liveDraft?.code) panel.append(disclose('Copy my last live draft', codeBlock(liveDraft.code)));
     if (mode === 'escape')
       panel.append(
         note(
@@ -266,7 +272,7 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
             (lock + 1) +
             ' of 3. ' +
             (entry
-              ? 'One accepted solve opens the lock for your squad.'
+              ? 'Open a lock and pass the next one to a connected squadmate.'
               : 'Solve each lock to move your crew to the escape pod.'),
         ),
       );
@@ -330,13 +336,14 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
         if (!result.ok) return;
         const first = !row.solved;
         row.solved = true;
-        row.code = editorHere.read();
-        if (mode === 'storm') row.scenario = seed;
+        draft.code = editorHere.read();
         current = answer.samples;
         output.textContent +=
           (first ? ' · +25 XP' : '') + (mode === 'escape' && lock === 2 ? ' · Crew evacuated!' : '');
         if (race) {
-          const ghost = row.ghost?.startsWith(seed + ':') ? row.ghost.split(':')[1].split('').map(Number) : null;
+          const ghost = draft.ghost?.startsWith(seed + ':')
+            ? draft.ghost.split(':')[1].split('').map(Number)
+            : null;
           const old = ghost && evaluate(mode, week, seed, variant, ghost);
           const rival =
             entry?.rival ||
@@ -369,7 +376,7 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
               rival,
               description,
             });
-          if (!old?.ok || old.cost > result.cost) row.ghost = seed + ':' + answer.samples.join('');
+          if (!old?.ok || old.cost > result.cost) draft.ghost = seed + ':' + answer.samples.join('');
           trophy.textContent = '★ Personal best · ' + Math.min(old?.cost ?? Infinity, result.cost);
           play();
         } else {
@@ -394,6 +401,13 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
   }
   return {
     open,
+    endEvent(step, variant, closed) {
+      if (!entry || (!closed && entry.step === step && entry.variant === variant)) return;
+      stop();
+      entry = null;
+      lock = 0;
+      if (!$('mars').hidden) render();
+    },
     render,
     stop,
     hide,
@@ -402,6 +416,7 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
       editor?.destroy();
       editor = null;
       entry = null;
+      liveDraft = null;
       region = 0;
       week = 1;
       mode = 'colony';

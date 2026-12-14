@@ -3,7 +3,7 @@ import { chapters, modes, fields, courses } from './orbit-data.js';
 import { topics, errorKinds } from './inference.js';
 import { diorama } from './mars-art.js';
 import { semester, choices } from './semester.js';
-import { games } from '../live/colony.js';
+import { games, standings, squadSeed } from '../live/colony.js';
 
 const label = (value) => choices.find(([id]) => id === value)?.[1] || 'Finish';
 export function broadcastGame(c) {
@@ -20,25 +20,42 @@ export function broadcastGame(c) {
     step,
     variant,
     paceCar,
+    closed: c.closed,
     top: top?.map(({ name, cost }) => ({ name, cost })),
   };
 }
-export function planet(c, me, join) {
+export function seasonLabel(summary) {
+  if (!summary) return '';
+  const table = summary.cups.some(Boolean)
+    ? ' · Pennants · ' +
+      standings(summary.cups)
+        .map((c) => c.name + ' ' + c.points)
+        .join(' · ')
+    : '';
+  return 'Class colony · ' + summary.built + ' / 14 systems online' + table;
+}
+
+// Keep controls and the animation clock alive when the roster or tally changes.
+export function planet(initial, join, finish) {
   const scene = diorama();
+  let c = initial,
+    visual;
   const i = c.week - 1;
-  const [, station] = chapters[i];
-  const built = c.counts.map((n) => n >= c.goal);
+  const station = chapters[i][1];
   const header = node(
     'strong',
     'Week ' + c.week + ' · ' + label(c.mode) + (c.mode === 'project' ? ' · ' + fields[c.variant] : ''),
     'rover-title',
   );
-  const total = node(
-    'strong',
-    c.counts[i] + ' / ' + c.goal + ' · ' + station + (built[i] ? ' online!' : ' under construction'),
-    'rover-reward',
-  );
+  const total = node('strong', '', 'rover-reward');
+  const count = node('strong');
+  const result = node('div', '', 'rover-stack');
   const body = box(header, total);
+  const open = join && action('joinColony', 'Open in Mars', join);
+  const seal = finish && c.top && action('sealRace', 'Close entries and replay leader', finish);
+  if (open) body.append(open);
+  if (seal) body.append(seal);
+  const built = () => c.counts.map((n) => n >= c.goal);
   const play = () => {
     if (c.paceCar) {
       const bot = courses(c.seed)
@@ -52,54 +69,76 @@ export function planet(c, me, join) {
         description: 'Top run against the training rival',
         spectator: true,
       });
-    } else scene.show({ built, week: c.week, storm: c.mode === 'storm', paint: 2 });
+    } else scene.show({ built: built(), week: c.week, storm: c.mode === 'storm', paint: 2 });
   };
-  if (me && !(c.mode === 'escape' && me.lock >= 3)) {
-    body.append(action('joinColony', c.mode === 'escape' ? 'Open lock ' + (me.lock + 1) : 'Open in Mars', join));
-  }
-  body.append(
-    scene.canvas,
-    group(action('', 'Replay', play), action('', 'Pause', scene.stop)),
-    node(
-      'strong',
+  body.append(scene.canvas, group(action('', 'Replay', play), action('', 'Pause', scene.stop)), count, result);
+  if (join)
+    body.append(note('Only numbers are shared. One contribution per station in this room. Practice only.'));
+  function update(next, me) {
+    c = next;
+    const systems = built();
+    total.textContent =
+      c.counts[i] + ' / ' + c.goal + ' · ' + station + (systems[i] ? ' online!' : ' under construction');
+    count.textContent =
       c.done +
-        (c.done === 1 ? ' contributor · ' : ' contributors · ') +
-        built.filter(Boolean).length +
-        ' / 14 systems online',
-    ),
-  );
-  if (c.mode === 'escape') {
-    body.append(node('span', c.locks + ' locks cleared · ' + c.escaped + ' squads escaped'));
-    if (me)
-      body.append(
-        node(
-          'strong',
-          'Squad ' +
-            me.squad +
-            ' · ' +
-            (me.lock === 3
-              ? 'All clear!' + (me.flight ? ' ★ All hands badge' : '')
-              : me.lock + ' / 3 locks · work together in groups of up to four.'),
+      (c.done === 1 ? ' contributor · ' : ' contributors · ') +
+      systems.filter(Boolean).length +
+      ' / 14 systems online';
+    if (open) {
+      open.hidden = !!c.closed || me.lock === 3;
+      open.disabled = !!me.relay;
+      open.textContent =
+        c.mode === 'escape' ? (me.relay ? 'Pass to a squadmate' : 'Open lock ' + (me.lock + 1)) : 'Open in Mars';
+    }
+    if (seal) {
+      seal.hidden = !!c.closed;
+      seal.disabled = !c.done;
+    }
+    result.replaceChildren();
+    if (c.mode === 'escape') {
+      result.append(node('span', c.locks + ' locks cleared · ' + c.escaped + ' squads escaped'));
+      if (me)
+        result.append(
+          node(
+            'strong',
+            'Squad ' +
+              me.squad +
+              ' · ' +
+              (me.lock === 3
+                ? 'All clear!' + (me.flight ? ' ★ All hands badge' : '')
+                : me.lock + ' / 3 locks · take turns in groups of up to four.'),
+          ),
+        );
+    }
+    if (c.top) {
+      result.append(
+        node('strong', 'Weekly tournament · lowest ' + (c.mode === 'race' ? 'time' : 'energy') + ' wins'),
+      );
+      result.append(
+        note(
+          c.closed
+            ? 'Entries closed · leading run versus training rival'
+            : 'Leading speeds stay private until entries close. With three or more finishers the winning clubs earn a weekly pennant. Ties share the win.',
         ),
       );
+      if (me)
+        result.append(
+          node('strong', 'Your club · ' + me.club + (me.flight ? ' · Your best · ' + (500 - me.flight) : '')),
+        );
+      for (const [rank, row] of c.top.entries())
+        result.append(node('div', rank + 1 + ' · ' + row.name + ' · ' + row.cost, 'rover-choice'));
+    }
+    const frame = JSON.stringify(c.paceCar || systems);
+    if (frame !== visual) {
+      visual = frame;
+      requestAnimationFrame(() => {
+        if (body.isConnected) play();
+      });
+    }
   }
-  if (c.top) {
-    body.append(node('strong', 'Weekly tournament · lowest ' + (c.mode === 'race' ? 'time' : 'energy') + ' wins'));
-    for (const [rank, row] of c.top.entries())
-      body.append(node('div', rank + 1 + ' · ' + row.name + ' · ' + row.cost, 'rover-choice'));
-    if (me?.flight) body.append(node('strong', 'Your best · ' + (500 - me.flight)));
-  }
-  if (me)
-    body.append(
-      note(
-        'Submit only numerical results. Leading speeds are shared for replays. One contribution per station in this room. Practice only.',
-      ),
-    );
-  requestAnimationFrame(play);
-  return body;
+  return { body, update, step: c.step };
 }
-
-export function classroomTools({ send, view, joinFlight, current, startRoom, active }) {
+export function classroomTools({ send, view, joinFlight, endFlight, current, startRoom, active }) {
   let state,
     room,
     pending,
@@ -109,6 +148,7 @@ export function classroomTools({ send, view, joinFlight, current, startRoom, act
     target,
     helpKey,
     gameKey,
+    screen,
     first = true,
     assigned = 1;
   let unlock,
@@ -145,6 +185,7 @@ export function classroomTools({ send, view, joinFlight, current, startRoom, act
       variant: mode === 'project' ? project : 0,
       goal: book.goal(),
       prior: book.prior(state.expires),
+      cups: book.cups(state.expires),
     });
   }
   function advance() {
@@ -306,6 +347,9 @@ export function classroomTools({ send, view, joinFlight, current, startRoom, act
       first = false;
       if (s.host) {
         setup();
+        const prior = book.prior(s.expires);
+        if (!s.season && prior.some(Boolean))
+          send({ type: 'carry', goal: book.goal(), prior, cups: book.cups(s.expires) });
         if (pending) {
           plan = pending;
           pending = null;
@@ -335,22 +379,31 @@ export function classroomTools({ send, view, joinFlight, current, startRoom, act
         ? 'In the tutor queue'
         : '';
     }
-    const key = JSON.stringify([s.colony, s.me?.flight, s.me?.lock]);
+    const banner = $('semesterBoard');
+    const title = seasonLabel(s.season);
+    banner.hidden = !title;
+    if (banner.textContent !== title) banner.textContent = title;
+    const key = JSON.stringify([s.colony, s.me?.flight, s.me?.lock, s.me?.relay]);
     if (key === gameKey) return;
     gameKey = key;
     const event = s.colony;
-    $('classPlanet').replaceChildren();
-    if (!event) return;
-    const variant = event.mode === 'escape' ? s.me?.lock : event.variant;
-    const join = () =>
+    if (!s.host) endFlight(event?.step, event?.mode === 'escape' ? s.me.lock : event?.variant, event?.closed);
+    if (!event) {
+      screen = null;
+      $('classPlanet').replaceChildren();
+      return;
+    }
+    const join = () => {
+      const variant = event.mode === 'escape' ? state.me.lock : event.variant;
       joinFlight(event.mode, event.week, {
-        seed: event.seed,
-        rival: event.paceCar,
+        step: event.step,
+        seed: event.mode === 'escape' ? squadSeed(event.seed, state.me.squad) : event.seed,
         variant,
         submit(values) {
           const current = state?.colony;
           if (
             !current ||
+            current.closed ||
             room !== id ||
             event.step !== current.step ||
             event.seed !== current.seed ||
@@ -362,10 +415,22 @@ export function classroomTools({ send, view, joinFlight, current, startRoom, act
           return true;
         },
       });
-    $('classPlanet').append(planet(event, s.me, join));
+    };
+    if (screen?.step !== event.step) {
+      screen = planet(
+        event,
+        s.host ? null : join,
+        s.host ? () => send({ type: 'closeRace', step: event.step }) : null,
+      );
+      $('classPlanet').replaceChildren(screen.body);
+    }
+    screen.update(event, s.me);
   }
   function clear() {
     clearTimeout(unlock);
+    endFlight();
+    screen = null;
+    $('semesterBoard').hidden = true;
     if (state?.host)
       try {
         sessionStorage.removeItem('engg1001:plan:' + state.expires);

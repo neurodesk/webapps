@@ -12,6 +12,29 @@ const act = (r, seat, type, fields = {}, now = 1000) => change(r, seat, { type, 
 const start = (r, week = 1) => act(r, null, 'start', { week, minutes: 2 });
 const report = (r, ...seats) => summary(r, seats, new Set(seats.map(s => s.id)), 1000);
 
+test('end flushes even the last contribution and completes a coding ballot before closing', async () => {
+  const frames = [];
+  const host = { readyState: 1, deserializeAttachment: () => ({ id: 0 }),
+    send: raw => frames.push(JSON.parse(raw)), close: () => frames.push('closed') };
+  const c = new Classroom({getWebSockets: () => [host], storage: {
+    sql:{exec: () => ({toArray:()=>[]})}, deleteAll:async()=>{}, deleteAlarm:async()=>{},
+  }});
+  const r = c.room = newRoom('host', Date.now());
+  assert.ok(start(r));
+  for(const id of [1,2,3]){
+    const seat = newSeat(id);
+    c.add('key'+id,seat);
+    assert.ok(act(r,seat,'vote',{choice:0}));
+  }
+  assert.ok(act(r,null,'reveal'));
+  r.base={units:[1,...Array(13).fill(0)],prior:Array(14).fill(0),goal:2};
+  c.queue();
+  await c.end();
+  assert.equal(frames[0].term.lessons[0].votes,3);
+  assert.equal(frames[0].term.units[0],1);
+  assert.equal(frames[1],'closed');
+});
+
 test('one vote, no early answers, no personal progress in student snapshots', () => {
   const r = room(), a = newSeat(1), b = newSeat(2);
   a.key = 'secret-a';

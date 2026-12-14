@@ -174,9 +174,32 @@ test('migration preserves healthy parts of a damaged v1 record and leaves the or
 });
 test('typing after a failed load cannot erase unreadable stored progress', t => {
   const { stored } = storageFixture(t, { [v1]: '{}', [v2]: 'bad json' });
-  const tab = journal({}, {});
+  const remember = {};
+  const tab = journal(remember, {});
   tab.data['week-1'] = { code: 'local only' };
   tab.save();
+  remember.checked = true;
+  remember.onchange();
+  assert.equal(remember.checked, false);
+  assert.equal(stored.has(v3), false);
   assert.equal(stored.get(v1), '{}');
   assert.equal(stored.get(v2), 'bad json');
+});
+test('large disaster seeds survive saving, reload and strict portable backups', t => {
+  const { stored } = storageFixture(t, {});
+  const tab = journal({}, {});
+  tab.data['week-1'] = { solved: true };
+  tab.data['mars-storm-7'] = { scenario: 73456789, code: 'def save(): pass' };
+  tab.data['mars-storm-8'] = { scenario: 100000000 };
+  tab.save();
+  const reopened = journal({}, {});
+  assert.deepEqual(importProgress(exportProgress(reopened.data)), tab.data);
+  const damaged = JSON.parse(stored.get(v3));
+  damaged['mars-storm-7'].scenario = 100000001;
+  damaged['week-1'].misses = -1;
+  assert.throws(() => exportProgress(damaged));
+  stored.set(v3, JSON.stringify(damaged));
+  const restored = journal({}, {});
+  assert.deepEqual(restored.data['week-1'], { solved: true });
+  assert.deepEqual(restored.data['mars-storm-7'], { code: 'def save(): pass' });
 });

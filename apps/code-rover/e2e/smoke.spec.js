@@ -190,6 +190,9 @@ test('Python errors, stale names, cancellation and restart', async ({ page }) =>
   await expect(page.locator('#statusText')).toContainText('Running Python');
   await page.locator('#cancelButton').click();
   await expect(page.locator('#statusText')).toContainText('Run stopped');
+  await page.locator('#runButton').click();
+  await expect(page.locator('#errorClinic')).toContainText('Loops and stops', { timeout: 50000 });
+  await expect(page.locator('#feedback')).toContainText('Time limit');
   await edit(page, missions[2].solution);
   await execute(page);
   await expect(page.locator('#advance')).toBeVisible();

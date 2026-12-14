@@ -4,7 +4,8 @@ import { chapters, fields } from './orbit-data.js';
 import { node, group, box, action, note, disclose, printSheet } from './study-tools.js';
 import { score } from './flight.js';
 
-export const today = () => Math.floor(Date.now() / 86400000);
+import { today } from './study-bank.js';
+export { today };
 export function recall(row, correct, day = today()) {
   row.tries = Math.min(1000000, (row.tries || 0) + 1);
   if (correct) row.hits = Math.min(1000000, (row.hits || 0) + 1);

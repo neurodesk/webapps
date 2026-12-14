@@ -2,7 +2,7 @@ import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { $, node, group, note, field, action, disclose, status } from './study-tools.js';
 import { missions } from './missions.js';
 import { modes, fields } from './orbit-data.js';
-import { games } from '../live/colony.js';
+import { games, standings } from '../live/colony.js';
 
 const key = 'engg1001:semester:1';
 const topics = missions.map((m) => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
@@ -29,13 +29,15 @@ export function readTerm(text) {
   const data = empty();
   data.goal = input.goal;
   check(Object.keys(input.records).length <= 500);
-  for (const [id, { units, lessons }] of Object.entries(input.records)) {
+  for (const [id, { units, lessons, cups }] of Object.entries(input.records)) {
     check(
       /^\d{13}$/.test(id) && Array.isArray(units) && units.length === 14 && units.every((v) => valid(v, 0, 1200)),
     );
     check(Array.isArray(lessons) && lessons.length <= 28);
+    if (cups !== undefined) check(Array.isArray(cups) && cups.length === 28 && cups.every((n) => valid(n, 0, 15)));
     data.records[id] = {
       units,
+      ...(cups ? { cups } : {}),
       lessons: lessons.map(({ week, votes, correct }) => {
         check(valid(week, 1, 14) && valid(votes, 3, 1200) && valid(correct, 0, votes));
         return { week, votes, correct };
@@ -52,6 +54,16 @@ export function readTerm(text) {
     data.plans[week] = { steps: plan.steps, when: plan.when, discipline: plan.discipline };
   }
   return data;
+}
+export function pennants(data, skip) {
+  const out = Array(28).fill(0);
+  for (const [key, rec] of Object.entries(data.records)) {
+    if (key !== String(skip))
+      rec.cups?.forEach((mask, i) => {
+        out[i] |= mask;
+      });
+  }
+  return out;
 }
 export function totals(data, skip) {
   const list = missions.map(({ week }) => ({ week, units: 0, correct: 0, votes: 0 }));
@@ -75,23 +87,52 @@ export function semester(start, current, active) {
   const feedback = status('plannerNote');
   const summary = node('div', '', 'rover-stack');
   const editor = node('div', '', 'rover-stack');
-  try {
+  const memoryOnly = 'Working in memory. Export before leaving. The saved file could not be opened.';
+  function readStored() {
     const stored = localStorage.getItem(key);
-    if (stored) data = readTerm(stored);
+    return stored === null ? empty() : readTerm(stored);
+  }
+  try {
+    data = readStored();
   } catch {
     available = false;
+    feedback.textContent = memoryOnly;
   }
-  function save() {
+  function save(change) {
     if (!available) {
-      feedback.textContent = 'Working in memory. Export before leaving. The saved file could not be opened.';
+      feedback.textContent = memoryOnly;
       return;
     }
     try {
+      // A stale tab can only modify its own plan, setting or active session.
+      if (change) {
+        const next = readStored();
+        if (change.week) next.plans[change.week] = data.plans[change.week];
+        if (change.goal) next.goal = data.goal;
+        if (change.id) next.records[change.id] = data.records[change.id];
+        data = next;
+      }
       localStorage.setItem(key, JSON.stringify(data));
     } catch {
+      available = false;
       feedback.textContent = 'Unable to save on this device. Export a semester backup.';
     }
   }
+  window.addEventListener('storage', (event) => {
+    if (event.key !== key || !available) return;
+    try {
+      const next = readStored();
+      const changed = JSON.stringify(next.plans[planWeek]) !== JSON.stringify(data.plans[planWeek]);
+      data = next;
+      if (!ready) return;
+      if (changed) configure(planWeek);
+      else $('classTarget').value = data.goal;
+      report();
+    } catch {
+      available = false;
+      feedback.textContent = memoryOnly;
+    }
+  });
   function plan(w) {
     const src = data.plans[w] || { steps: [...template], when: '', discipline: 0 };
     return { week: w, ...src, steps: [...src.steps] };
@@ -110,6 +151,16 @@ export function semester(start, current, active) {
     const rows = totals(data);
     const count = Object.keys(data.records).length;
     summary.replaceChildren(node('strong', count + ' sessions · aggregate class progress'));
+    const cups = pennants(data);
+    if (cups.some(Boolean))
+      summary.append(
+        note(
+          'Semester pennants · ' +
+            standings(cups)
+              .map((r) => r.name + ' ' + r.points)
+              .join(' · '),
+        ),
+      );
     const weak = rows
       .filter((r) => r.votes && r.correct / r.votes < 0.7)
       .sort((a, b) => a.correct / a.votes - b.correct / b.votes);
@@ -152,7 +203,7 @@ export function semester(start, current, active) {
     const savePlan = () => {
       const { steps, discipline, when } = dataForWeek;
       data.plans[week] = { steps: [...steps], discipline, when };
-      save();
+      save({ week });
       report();
     };
     const date = node('input');
@@ -174,7 +225,8 @@ export function semester(start, current, active) {
     goal.onchange = () => {
       if (valid(Number(goal.value), 1, 1200)) {
         data.goal = Number(goal.value);
-        savePlan();
+        save({ goal: true });
+        report();
       } else goal.value = data.goal;
     };
     const outline = node('div', '', 'rover-stack');
@@ -263,6 +315,7 @@ export function semester(start, current, active) {
     }
     data = next;
     available = true;
+    feedback.textContent = '';
     ticket++;
     save();
     configure(planWeek);
@@ -311,7 +364,7 @@ export function semester(start, current, active) {
       disclose('Lecture authoring · private schedule', editor),
       disclose('Semester analytics and backup', summary, group(saveFile, reset), file, confirm),
       note(
-        'Use one lecturer tab to record a semester. Plans and aggregate totals stay on this browser until cleared. Export between devices.',
+        'Plans and aggregate totals stay on this browser until cleared. Export before changing devices or leaving a shared computer.',
       ),
       feedback,
     );
@@ -328,7 +381,7 @@ export function semester(start, current, active) {
     if (signature === last) return;
     last = signature;
     data.records[id] = sample;
-    save();
+    save({ id });
     if (ready) report();
   }
   return {
@@ -338,5 +391,6 @@ export function semester(start, current, active) {
     plan,
     goal: () => data.goal,
     prior: (id) => totals(data, id).map((r) => r.units),
+    cups: (id) => pennants(data, id),
   };
 }

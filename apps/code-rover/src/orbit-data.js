@@ -233,8 +233,8 @@ export function project(index) {
     hint,
   );
 }
-export function escapeLock(week, index) {
-  const n = week + 3;
+export function escapeLock(week, index, seed = 1001) {
+  const n = week + 3 + ((seed - 1) % 100);
   return [
     task(
       '01 · Airlock',
@@ -401,7 +401,7 @@ export function assignment(mode, week, seed, variant = 0) {
   if (mode === 'race' || mode === 'golf') return raceTask(mode === 'golf');
   if (mode === 'project') return project(variant);
   if (mode === 'storm') return crisis(seed);
-  if (mode === 'escape') return escapeLock(week, variant);
+  if (mode === 'escape') return escapeLock(week, variant, seed);
   if (mode === 'vault')
     return task(
       'Hidden transmission',

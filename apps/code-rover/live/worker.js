@@ -1,7 +1,7 @@
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
 import { teaching, publicLesson, privateLesson, ownLesson } from './seminar.js';
 import { pairInfo, pairAction } from './pairing.js';
-import { epoch, support, board, dispatch, launch, contribute, myEvent, termReport } from './colony.js';
+import { epoch, support, board, dispatch, launch, contribute, myEvent, termReport, foundation, season, closeRace } from './colony.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -172,22 +172,31 @@ export class Classroom {
 
   // Send full questions on join or phase change. During play, batch only
   // changing totals and rankings. Private actions need no class-wide message.
-  broadcast() {
+  broadcast(ending = false) {
     clearTimeout(this.pending);
     this.pending = null;
     if (this.closed || !this.room) return;
     const now = Date.now();
-    if (now >= this.room.expires) return this.end();
-    this.advance(now);
+    if (ending) {
+      if (this.room.phase === 'code') {
+        this.room.phase = 'results';
+        this.room.deadline = 0;
+      }
+    } else {
+      if (now >= this.room.expires) return this.end();
+      this.advance(now);
+    }
     const clients = this.ctx.getWebSockets().filter(s => s.readyState === 1)
       .map(s => [s, s.deserializeAttachment()]).filter(([, auth]) => auth);
     const seats = [...this.seats.values()];
-    const report = summary(this.room, seats, new Set(clients.map(([, a]) => a.id)), now);
+    const online = new Set(clients.map(([, a]) => a.id));
+    const report = summary(this.room, seats, online, now);
     const lesson = publicLesson(this.room, seats);
     lesson.colony = board(this.room,seats);
+    lesson.season = season(this.room);
     // Older classroom tabs recognise a closed slide while the separate game runs.
     if (lesson.colony) lesson.segment = { id: lesson.segment.id, part: 'off', week: lesson.segment.week };
-    const wall = JSON.stringify([lesson.wall, lesson.field, lesson.colony]);
+    const wall = JSON.stringify([lesson.wall, lesson.field, lesson.colony, lesson.season]);
     Object.assign(report.stage, lesson);
     Object.assign(report.host, lesson);
     const { round, phase, leaders, teams } = report.stage;
@@ -195,10 +204,11 @@ export class Classroom {
     const totals = JSON.stringify(report.totals);
     const scores = JSON.stringify([leaders, teams]);
     const patch = { patch: true, round, phase, now, ...report.totals };
-    if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony });
+    if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony, season: lesson.season });
     if (scores !== this.lastScores) Object.assign(patch, { leaders, teams });
     for (const [ws, auth] of clients) {
       const { id, fresh } = auth;
+      if (ending && id !== 0) continue;
       if (fresh) {
         auth.fresh = false;
         ws.serializeAttachment(auth);
@@ -219,10 +229,10 @@ export class Classroom {
         Object.assign(data, lesson);
         Object.assign(data.me, ownLesson(this.room, seat), { duo: pairInfo(this.room, seat, this.seats) });
         data.me.pace = paceOf(auth, round);
-        Object.assign(data.me,myEvent(this.room,seat),{confused:auth.lost===epoch(this.room)});
+        Object.assign(data.me,myEvent(this.room,seat,online),{confused:auth.lost===epoch(this.room)});
         send(ws, data);
       } else if (totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall) {
-        send(ws, { ...patch, me: { ...report.standing(id), ...myEvent(this.room,this.seats.get(id)) } });
+        send(ws, { ...patch, me: { ...report.standing(id), ...myEvent(this.room,this.seats.get(id),online) } });
       }
     }
     this.lastWall = wall;
@@ -279,20 +289,31 @@ export class Classroom {
     }
     const seat = auth.id === 0 ? null : this.seats.get(auth.id);
     if (seat === undefined) return;
-    if (['launch','flight','assist','confused'].includes(msg.type)) {
+    if (['launch','flight','assist','confused','carry','closeRace'].includes(msg.type)) {
       const reject = () => send(ws,{error:'Activity changed or score already recorded. Check Live and try again.'});
       if (msg.round!==this.room.weeks.length || msg.phase!==this.room.phase) return reject();
       const delta = {patch:true,round:msg.round,phase:msg.phase,now};
+      if (!seat && msg.type === 'carry') {
+        if (this.room.base || !foundation(this.room,msg)) return;
+        this.save('room',this.room);
+        return this.broadcast();
+      }
+      if (!seat && msg.type === 'closeRace') {
+        if (!closeRace(this.room, [...this.seats.values()],msg.step)) return reject();
+        this.save('room',this.room);
+        return this.broadcast();
+      }
       if (msg.type==='launch' && !seat) {
         if (!launch(this.room,msg,crypto.getRandomValues(new Uint32Array(1))[0]%100000000+1)) return reject();
         this.save('room',this.room);
         return this.broadcast();
       }
       if (msg.type==='flight' && seat) {
-        if (!contribute(this.room,seat,msg))return reject();
+        const online = { has: id => this.ctx.getWebSockets('seat-' + id).some(socket => socket.readyState === 1) };
+        if (!contribute(this.room,seat,msg,online))return reject();
         this.save(seat.key,seat);
         this.save('room',this.room);
-        send(ws,{...delta,me:myEvent(this.room,seat)});
+        send(ws,{...delta,me:myEvent(this.room,seat,online)});
       } else if (msg.type==='assist' && !seat) {
         const target=this.seats.get(msg.id);
         if(!dispatch(this.room,target,msg))return reject();
@@ -381,6 +402,8 @@ export class Classroom {
   webSocketError(ws) { this.webSocketClose(ws); }
 
   async end() {
+    // Flush the lecturer's final aggregate before close, even during the batching window.
+    if (this.room && !this.closed) this.broadcast(true);
     this.closed = true;
     clearTimeout(this.pending);
     for (const ws of this.ctx.getWebSockets()) {

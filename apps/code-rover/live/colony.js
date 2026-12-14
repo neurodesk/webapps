@@ -2,10 +2,58 @@ import { evaluate } from '../src/orbit-data.js';
 
 export const games = ['colony', 'race', 'golf', 'escape', 'storm', 'project'];
 export const squad = (id) => 1 + Math.floor((id - 1) / 4);
+export const clubs = ['Meteor', 'Comet', 'Pulsar', 'Nova'];
+export const squadSeed = (seed, team) => 1 + ((seed - 1 + 37 * (team - 1)) % 100000000);
+const club = (id) => (id - 1) % clubs.length;
+const racing = (seg) => ['race', 'golf'].includes(seg?.mode);
 const integer = (x, n) => Number.isInteger(x) && x >= 0 && x <= n;
 const open = (room) => ['lobby', 'results'].includes(room.phase);
 export function epoch(room) {
   return [room.weeks.length, room.phase, room.segment?.id || 0].join('/');
+}
+export function foundation(room, msg) {
+  if (!integer(msg.goal, 1200) || !msg.goal) return false;
+  if (!room.base) {
+    const cups = msg.cups ?? Array(28).fill(0);
+    if (
+      !Array.isArray(msg.prior) ||
+      msg.prior.length !== 14 ||
+      !msg.prior.every((n) => integer(n, 1000000)) ||
+      !Array.isArray(cups) ||
+      cups.length !== 28 ||
+      !cups.every((n) => integer(n, 15))
+    )
+      return false;
+    room.base = { prior: msg.prior, units: Array(14).fill(0), priorCups: cups, cups: Array(28).fill(0) };
+  }
+  room.base.goal = msg.goal;
+  return true;
+}
+// A club can win at most one pennant per discipline per week, including tied finishes.
+export function standings(cups) {
+  return clubs
+    .map((name, i) => ({ name, points: cups.filter((mask) => mask & (1 << i)).length }))
+    .sort((a, b) => b.points - a.points);
+}
+export function season(room) {
+  if (!room.base) return;
+  const { prior, units, goal, priorCups, cups } = room.base;
+  const built = units.filter((v, i) => v + prior[i] >= goal).length;
+  return { built, cups: (cups || Array(28).fill(0)).map((mask, i) => mask | (priorCups?.[i] || 0)) };
+}
+export function closeRace(room, seats, step) {
+  const seg = room.segment;
+  if (!open(room) || seg?.part !== 'orbit' || !racing(seg) || step !== seg.id || seg.closed) return false;
+  const results = seats.filter((s) => s.flight?.step === step);
+  if (!results.length) return false;
+  if (results.length >= 3) {
+    const best = Math.max(...results.map((s) => s.flight.score));
+    const index = 2 * (seg.week - 1) + Number(seg.mode === 'golf');
+    room.base.cups ??= Array(28).fill(0);
+    for (const s of results) if (s.flight.score === best) room.base.cups[index] |= 1 << club(s.id);
+  }
+  seg.closed = true;
+  return true;
 }
 export function launch(room, msg, seed) {
   if (
@@ -20,37 +68,49 @@ export function launch(room, msg, seed) {
     (msg.mode !== 'project' && msg.variant !== 0)
   )
     return false;
-  if (!room.base) {
-    if (!Array.isArray(msg.prior) || msg.prior.length !== 14 || !msg.prior.every((n) => integer(n, 1000000)))
-      return false;
-    room.base = { prior: msg.prior, units: Array(14).fill(0), goal: msg.goal };
-  }
-  room.base.goal = msg.goal;
+  if (!foundation(room, msg)) return false;
   room.locks = {};
+  room.drivers = {};
   room.segment = { id: msg.step + 1, part: 'orbit', mode: msg.mode, week: msg.week, seed, variant: msg.variant };
   return true;
 }
-export function myEvent(room, seat) {
+function waitForPartner(room, seat, online) {
+  const team = squad(seat.id);
+  if (room.drivers?.[team] !== seat.id) return false;
+  for (let i = 4 * team - 3; i <= 4 * team; i++) if (i !== seat.id && online?.has(i)) return true;
+  return false;
+}
+export function myEvent(room, seat, online) {
   const seg = room.segment;
   if (!open(room) || seg?.part !== 'orbit') return {};
   const done = seat.flight?.step === seg.id;
   return {
     flight: done ? seat.flight.score : 0,
-    ...(seg.mode === 'escape' ? { squad: squad(seat.id), lock: room.locks?.[squad(seat.id)] || 0 } : {}),
+    ...(racing(seg) ? { club: clubs[club(seat.id)] } : {}),
+    ...(seg.mode === 'escape'
+      ? {
+          squad: squad(seat.id),
+          lock: room.locks?.[squad(seat.id)] || 0,
+          relay: waitForPartner(room, seat, online),
+        }
+      : {}),
   };
 }
-export function contribute(room, seat, msg) {
+export function contribute(room, seat, msg, online) {
   const seg = room.segment;
-  if (!open(room) || !room.base || seg?.part !== 'orbit' || msg.step !== seg.id) return false;
+  if (!open(room) || !room.base || seg?.part !== 'orbit' || msg.step !== seg.id || seg.closed) return false;
   const team = squad(seat.id);
   const escape = seg.mode === 'escape';
   const variant = escape ? room.locks[team] || 0 : seg.variant;
-  if (variant !== msg.variant || (escape && variant >= 3)) return false;
-  const result = evaluate(seg.mode, seg.week, seg.seed, variant, msg.values);
+  if (variant !== msg.variant || (escape && (variant >= 3 || waitForPartner(room, seat, online)))) return false;
+  const result = evaluate(seg.mode, seg.week, escape ? squadSeed(seg.seed, team) : seg.seed, variant, msg.values);
   if (!result.ok || !Number.isSafeInteger(result.score)) return false;
   if (!escape && seat.flight?.step === seg.id && seat.flight.score >= result.score) return false;
-  if (escape) room.locks[team] = variant + 1;
-  const race = ['race', 'golf'].includes(seg.mode);
+  if (escape) {
+    room.locks[team] = variant + 1;
+    (room.drivers ??= {})[team] = seat.id;
+  }
+  const race = racing(seg);
   seat.flight = { step: seg.id, score: result.score, ...(race ? { speeds: msg.values } : {}) };
   seat.built ??= [];
   if (!seat.built.includes(seg.week)) {
@@ -80,10 +140,11 @@ export function board(room, seats) {
     out.locks = locks.reduce((a, b) => a + b, 0);
     out.escaped = locks.filter((v) => v === 3).length;
   }
-  if (['race', 'golf'].includes(seg.mode)) {
+  if (racing(seg)) {
     done.sort((a, b) => b.flight.score - a.flight.score || a.id - b.id);
     out.top = done.slice(0, 8).map(({ name, flight }) => ({ name, cost: 500 - flight.score }));
-    out.paceCar = done[0]?.flight.speeds;
+    out.closed = !!seg.closed;
+    if (seg.closed) out.paceCar = done[0]?.flight.speeds;
   }
   return out;
 }
@@ -120,6 +181,7 @@ export function termReport(room, history) {
   );
   return {
     units: room.base?.units || Array(14).fill(0),
+    ...(room.base?.cups?.some(Boolean) ? { cups: room.base.cups } : {}),
     lessons: results.map(({ week, votes, correct }) => ({ week, votes, correct })),
   };
 }

@@ -39,13 +39,13 @@ export const topics = [
   ],
   [
     'References and mutation',
-    'alias aliases reference mutate mutating changes copy append object instance attributeerror class self method shared modify mutable',
+    'alias aliases reference references mutate mutating changes change copy append object instance attributeerror class self method shared modify mutable both lists change list other change',
     'Do both names point to the same object? Follow the arrows in Visualise.',
     'Compare a new list or instance with a second assignment to an existing object. Which change should be shared?',
   ],
   [
     'Arrays and plots',
-    'numpy np ndarray axis axes plot matplotlib graph array mask shape dimension broadcast vector boolean chart',
+    'numpy np ndarray axis axes plot matplotlib graph array arrays mask shape shapes dimension broadcast broadcasting vector boolean chart operands broadcast shapes',
     'Write the shape beside each intermediate value. Which dimension should disappear?',
     'Reduce the example to a two-by-three array. Label each axis and check the length of each plotted series.',
   ],

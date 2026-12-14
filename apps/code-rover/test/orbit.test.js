@@ -1,13 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRoom, newSeat, change } from '../live/engine.js';
-import { board, support, epoch, launch, dispatch, contribute, myEvent, termReport } from '../live/colony.js';
+import {
+  board,
+  support,
+  epoch,
+  launch,
+  dispatch,
+  contribute,
+  myEvent,
+  termReport,
+  squadSeed,
+  closeRace,
+  season,
+  standings,
+} from '../live/colony.js';
 import { courses, evaluate, assignment } from '../src/orbit-data.js';
 import { infer } from '../src/inference.js';
 import { distance } from '../src/mars-art.js';
 import { recall, evidence, portfolio } from '../src/passport.js';
-import { revision } from '../src/study-bank.js';
-import { readTerm, totals } from '../src/semester.js';
+import { revision, today } from '../src/study-bank.js';
+import { readTerm, totals, pennants } from '../src/semester.js';
 import { exportProgress, importProgress } from '../src/journal.js';
 
 const make = (mode = 'colony') => ({ mode, step: 0, week: 1, variant: 0, goal: 2, prior: Array(14).fill(0) });
@@ -48,15 +61,56 @@ test('squads advance sequentially, including after serialisation', () => {
     b = newSeat(3),
     other = newSeat(6);
   launch(r, make('escape'), 123);
+  const online = new Set([1, 3, 6]);
+  assert.notEqual(squadSeed(123, 1), squadSeed(123, 2));
   for (let i = 0; i < 3; i++) {
     const message = { step: 1, variant: i, values: assignment('escape', 1, 123, i).expected };
-    assert.ok(contribute(r, i === 1 ? b : a, message));
+    if (i === 1) {
+      assert.equal(myEvent(r, a, online).relay, true);
+      assert.equal(myEvent(r, a, new Set([1, 6])).relay, false);
+      assert.ok(!contribute(r, a, message, online));
+    }
+    assert.ok(contribute(r, i === 1 ? b : a, message, online));
     assert.ok(!contribute(r, b, message));
     assert.equal(myEvent(JSON.parse(JSON.stringify(r)), b).lock, i + 1);
     assert.equal(myEvent(r, other).lock, 0);
   }
   assert.equal(board(r, [a, b, other]).escaped, 1);
   assert.equal(r.base.units[0], 2);
+});
+test('sealed races keep speeds private until close and carry club awards once per week', () => {
+  const r = newRoom('host', 0);
+  const seats = [1, 2, 3].map((id) => newSeat(id));
+  const seed = 5230;
+  launch(r, make('race'), seed);
+  const msg = {
+    step: 1,
+    variant: 0,
+    values: courses(seed)
+      .flat()
+      .map((n) => Math.min(2, n)),
+  };
+  for (const seat of seats) assert.ok(contribute(r, seat, msg));
+  assert.ok(!('paceCar' in board(r, seats)));
+  assert.ok(!closeRace(r, seats, 0));
+  assert.ok(closeRace(r, seats, 1));
+  assert.deepEqual(board(r, seats).paceCar, msg.values);
+  assert.ok(!contribute(r, newSeat(4), msg));
+  const sample = termReport(r, []);
+  const term = readTerm(
+    JSON.stringify({ schema: 1, plans: {}, goal: 2, records: { 1800000000000: sample, 1800000000001: sample } }),
+  );
+  const next = newRoom('host', 0);
+  assert.ok(launch(next, { ...make('race'), cups: pennants(term) }, 20));
+  assert.deepEqual(
+    standings(season(next).cups).map((r) => r.points),
+    [1, 1, 1, 0],
+  );
+  assert.ok(!JSON.stringify(sample).includes('speeds'));
+  const small = newRoom('host', 0);
+  launch(small, make('race'), seed);
+  closeRace(small, seats.slice(0, 2), 1);
+  assert.equal(termReport(small, []).cups, undefined);
 });
 test('thresholded confusion, heatmap and tutor assignments stay out of the semester record', () => {
   const r = newRoom('k', 0);
@@ -121,8 +175,20 @@ test('spaced recall requires separate days, and portfolio drafts never execute o
   assert.throws(() => exportProgress({ 'mars-race-1': { ghost: 'malformed' } }));
 });
 test('local tutor distinguishes evidence and abstains on unknown vocabulary', () => {
+  assert.equal(infer('Why do both lists change?'), 6);
+  assert.equal(infer('Why does my list change when I change the other one?'), 6);
+  assert.equal(infer('ValueError: operands could not be broadcast together with shapes (2,) (3,)'), 7);
   assert.equal(infer('IndexError with list positions'), 3);
   assert.equal(infer('a while loop stays stuck'), 4);
   assert.equal(infer('numpy array shape'), 7);
   assert.equal(infer('xyzzy'), -1);
+});
+test('revision uses the local calendar and keeps a recent mistake available immediately', () => {
+  const morning = new Date(2027, 2, 1, 9, 50);
+  const later = new Date(2027, 2, 1, 10, 10);
+  assert.equal(today(morning), today(later));
+  assert.equal(today(new Date(2027, 2, 2, 0, 1)), today(morning) + 1);
+  const row = { review: 1 };
+  recall(row, false, today(morning));
+  assert.equal(revision({ 'week-8': row }, 1, today(later))[0].w, 8);
 });

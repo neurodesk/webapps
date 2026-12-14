@@ -5,6 +5,38 @@ import { definition, reviews } from '../src/critical.js';
 
 const click = (p, id) => p.locator('#' + id).click();
 const go = (p, tab) => p.locator('[data-view="' + tab + '"]').click();
+test('a second lecturer tab keeps other plans and recorded sessions when editing', async ({ page, context }) => {
+  const other = await context.newPage();
+  for (const p of [page, other]) {
+    await p.goto('./?week=1');
+    await go(p, 'tutor');
+    await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  }
+  await page.locator('#classTarget').fill('7');
+  await page.locator('#classTarget').blur();
+  await page.locator('#step0').selectOption('race');
+  await other.locator('#lectureWeek').selectOption('3');
+  // Simulate a room closing just before an old tab receives the storage event.
+  const saved = await other.evaluate(() => {
+    const k = 'engg1001:semester:1';
+    const term = JSON.parse(localStorage.getItem(k));
+    term.records['1800000000000'] = { units: [2, ...Array(13).fill(0)], lessons: [] };
+    localStorage.setItem(k, JSON.stringify(term));
+    const select = document.querySelector('#step0');
+    select.value = 'golf';
+    select.dispatchEvent(new Event('change'));
+    return JSON.parse(localStorage.getItem(k));
+  });
+  expect(saved.goal).toBe(7);
+  expect(saved.plans['1'].steps[0]).toBe('race');
+  expect(saved.plans['3'].steps[0]).toBe('golf');
+  expect(saved.records['1800000000000'].units[0]).toBe(2);
+  await expect(page.locator('#planner')).toContainText('2 contributions');
+  await other.evaluate(() => localStorage.setItem('engg1001:semester:1', 'broken'));
+  await other.reload();
+  await go(other, 'tutor');
+  await expect(other.locator('#plannerNote')).toContainText('could not be opened');
+});
 async function code(p, editor, text) {
   await p.locator('#' + editor + ' .cm-content').click();
   await p.keyboard.press('ControlOrMeta+a');
