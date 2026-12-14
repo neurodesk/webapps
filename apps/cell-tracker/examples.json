@@ -1,0 +1,57 @@
+[
+  {
+    "id": "migration",
+    "label": "Cell migration · six frames",
+    "description": "Six consecutive cancer cell label frames from Tinevez, Jacquemet and Pylvänäinen, Zenodo 5221424, CC BY 4.0.",
+    "expectedResult": "Review tracks and neighbours in pixels per frame. Physical calibration is unavailable.",
+    "files": [
+      {
+        "role": "frames",
+        "name": "migration-00.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-00.tif",
+        "sha256": "112ae86e29467d967155317b88f287bc6bf3866dc834192d527fc8656f58da42",
+        "bytes": 583408
+      },
+      {
+        "role": "frames",
+        "name": "migration-01.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-01.tif",
+        "sha256": "5113f7b8c7c6a82a849a6f03c6b7c001010b301df011e2f7e14bcd622c7154b0",
+        "bytes": 583408
+      },
+      {
+        "role": "frames",
+        "name": "migration-02.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-02.tif",
+        "sha256": "ccfb45530228c28ef07fba14223bb3b24127cf4d89dc041900014d248f20a769",
+        "bytes": 583408
+      },
+      {
+        "role": "frames",
+        "name": "migration-03.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-03.tif",
+        "sha256": "cb3f4b2474a6409ef72bbbe3cd8df2b250ce2bbe65d1f3d5c91696a2ee42b35f",
+        "bytes": 583408
+      },
+      {
+        "role": "frames",
+        "name": "migration-04.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-04.tif",
+        "sha256": "f17f9ba22cf6330a3e47ed7cd6edb1aa7d5c79b2c302487eb874a4a61d03a6ea",
+        "bytes": 583408
+      },
+      {
+        "role": "frames",
+        "name": "migration-05.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/migration-05.tif",
+        "sha256": "7a852a6c5ff7d82ae2cf9468c27f175707ca59bb731d5478f73496eb3dbd61e1",
+        "bytes": 583408
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "units": "pixels"
+      }
+    }
+  }
+]

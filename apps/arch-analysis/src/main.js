@@ -48,7 +48,7 @@ const workspace = mountImagingWorkspace({
 let viewMode = "3d";
 const toolbar = createViewerToolbar({
   views: [
-    { id: "3d", label: "3D Model" },
+    { active: true, id: "3d", label: "3D Model" },
     { id: "report", label: "Report" },
   ],
   contrast: false,
@@ -57,10 +57,11 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  onViewChange: (id) => {
-    viewMode = id;
-    updateViewMode();
-  },
+});
+toolbar.addEventListener("nd-view-change", ({ detail }) => {
+  if (detail.value === "report" && !lastRun) return toolbar.setActive(viewMode);
+  viewMode = detail.value;
+  updateViewMode();
 });
 $("viewer").prepend(toolbar);
 
@@ -77,7 +78,7 @@ const results = createResultList({
   element: $("resultList"),
   onView: () => {
     viewMode = "report";
-    toolbar.setView("report");
+    toolbar.setActive("report");
     updateViewMode();
   },
   onDownload: (_stage, item) => downloadFile(item.file),
@@ -113,11 +114,12 @@ function updateViewMode() {
 
 function clearRunOutput() {
   lastRun = null;
+  $("report").replaceChildren();
   results.render();
   $("outputSection").open = false;
   if (viewMode === "report") {
     viewMode = "3d";
-    toolbar.setView("3d");
+    toolbar.setActive("3d");
     updateViewMode();
   }
 }

@@ -307,7 +307,7 @@ test('every app belongs to exactly one declared catalogue', async () => {
   for (const app of registry.apps) assert.ok(ids.has(app.catalog), `${app.id} must name a declared catalogue`);
   assert.deepEqual(
     registry.apps.filter(({ catalog }) => catalog === 'msk').map(({ id }) => id).sort(),
-    ['carotid-flow', 'limbstack', 'musclemap', 'seedseg', 'totalsegmentator'],
+    ['carotid-flow', 'limbstack', 'msk-measures', 'musclemap', 'seedseg', 'totalsegmentator'],
   );
 });
 
@@ -331,6 +331,38 @@ test('registry rejects unknown, missing and repeated catalogue membership', asyn
   raw.apps[0].catalog = original;
   await writeFile(path, stringify(raw));
   await loadAppsRegistry(path);
+});
+
+test('analysis handoffs have a receiver on every catalogue hosting the sender', async () => {
+  const registry = await loadAppsRegistry();
+  const transfers = [
+    ['ants', 'transform-studio'],
+    ['brkraw', 'brainchomp'],
+    ['dwi2trx', 'tractstudio'],
+    ['limbstack', 'tractstudio'],
+    ['cbct-ceph', 'ceph-tracer'],
+    ['cbct-ceph', 'pa-ceph'],
+  ];
+  for (const [source, target] of transfers) {
+    const sender = registry.apps.find(app => app.id === source);
+    assert.ok(sender, source);
+    for (const host of [sender.catalog, ...(sender.also_in ?? [])]) {
+      const apps = catalogApps(registry, findCatalog(registry, host));
+      assert.ok(apps.some(app => app.path === target), `${source} needs ${target} on ${host}`);
+    }
+  }
+});
+
+test('catalogue search exposes supported image formats and spectroscopy workflows', async () => {
+  const registry = await loadAppsRegistry();
+  const byId = new Map(registry.apps.map(app => [app.id, app]));
+  for (const id of ['stardist', 'structure-tensor', 'microsam', 'histo2mri', 'cellpose', 'instanseg']) {
+    assert.ok(byId.get(id).inputs.includes('png'), id);
+  }
+  for (const id of ['structure-tensor', 'histo2mri']) assert.ok(byId.get(id).inputs.includes('jpeg'), id);
+  for (const key of ['MRSI', 'fMRS', 'CSI']) assert.ok(byId.get('lcmodel').keywords.includes(key), key);
+  assert.ok(byId.get('tractstudio').inputs.includes('tractogram'));
+  assert.ok(catalogApps(registry, findCatalog(registry, 'preclinical')).some(app => app.id === 'lightsheet-atlas'));
 });
 
 test('also_in lists other declared catalogues, each once', async () => {

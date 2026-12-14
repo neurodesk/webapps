@@ -58,6 +58,13 @@
         "pageViews": 0
       },
       "countries": []
+    },
+    "datascience": {
+      "totals": {
+        "users": 0,
+        "pageViews": 0
+      },
+      "countries": []
     }
   },
   "apps": [
@@ -1081,6 +1088,86 @@
       "id": "seq-align",
       "path": "seq-align",
       "title": "Seq Align",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "table-profile",
+      "path": "table-profile",
+      "title": "Table Profile",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "table-cleaner",
+      "path": "table-cleaner",
+      "title": "Table Cleaner",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "feature-scaling",
+      "path": "feature-scaling",
+      "title": "Feature Scaling",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "group-summary",
+      "path": "group-summary",
+      "title": "Group Summary",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "histogram",
+      "path": "histogram",
+      "title": "Histogram",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "outlier-check",
+      "path": "outlier-check",
+      "title": "Outlier Check",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "correlation-matrix",
+      "path": "correlation-matrix",
+      "title": "Correlation Matrix",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "linear-regression",
+      "path": "linear-regression",
+      "title": "Linear Regression",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "pca-explorer",
+      "path": "pca-explorer",
+      "title": "PCA Explorer",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "k-means",
+      "path": "k-means",
+      "title": "K-Means",
       "users": 0,
       "pageViews": 0,
       "countries": []

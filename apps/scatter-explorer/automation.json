@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 2,
+  "app": "scatter-explorer",
+  "title": "Scatter Explorer",
+  "description": "Explore grouped scatter plots with trend lines.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Plot pairs",
+      "description": "Choose a pair of measurements and inspect observations by pointer or keyboard. Fit one least-squares trend across complete pairs. Group colours are descriptive.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "x": {
+          "type": "string",
+          "description": "First measurement."
+        },
+        "y": {
+          "type": "string",
+          "description": "Second measurement."
+        },
+        "group": {
+          "type": "string",
+          "description": "Group."
+        },
+        "colour": {
+          "type": "boolean",
+          "default": true,
+          "description": "Colour by group."
+        },
+        "trend": {
+          "type": "boolean",
+          "default": true,
+          "description": "Fit trend line."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

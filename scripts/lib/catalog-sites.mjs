@@ -208,10 +208,23 @@ export function catalogAnalytics(report, apps, catalog) {
  * runtime families they reference, its landing page, usage report, 404
  * redirects and the standalone entries of its apps.
  */
-export async function projectCatalogSite({ repoRoot, siteDist, destination, registry, catalog, information, standalone, notFoundTemplate }) {
+export async function projectCatalogSite({ repoRoot, siteDist, destination, registry, catalog, information, standalone, notFoundTemplate, allowResultLinks = true }) {
   const apps = catalogApps(registry, catalog);
   const siteAppIds = apps.map((app) => app.id);
+  const catalogInputs = allowResultLinks ? [...new Set(apps.flatMap(app => app.inputs))].join(' ') : '';
   const listed = { ...registry, apps };
+  // The table workspace can transfer exactly one CSV. Derive destinations
+  // from the contracts served alongside it, independently of DICOM routing.
+  const tableTargets = [];
+  if (catalog.id === 'datascience') {
+    for (const { id, title, path } of apps) {
+      const contract = JSON.parse(await readFile(join(siteDist, path, 'automation.json'), 'utf8'));
+      const inputs = Object.values(contract.operations[contract.defaultOperation].inputs);
+      if (inputs.length === 1 && inputs[0].minimum === 1 && inputs[0].formats?.includes('csv')) {
+        tableTargets.push({ id, title, path });
+      }
+    }
+  }
   const primary = catalog.host === registry.site.domain;
   await rm(destination, { recursive: true, force: true });
   await mkdir(destination, { recursive: true });
@@ -223,10 +236,13 @@ export async function projectCatalogSite({ repoRoot, siteDist, destination, regi
     await cp(join(siteDist, app.path), join(destination, app.path), { recursive: true });
     const indexPath = join(destination, app.path, 'index.html');
     const version = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'package.json'), 'utf8')).version;
+    const theme = hostedThemeOptions({ registry, information, app, version, siteAppIds, catalog });
+    if (tableTargets.length) theme.information.tableTargets = tableTargets.filter(target => target.id !== app.id);
     // Only a catalogue site, hosted or in its desktop suite, names its catalogue; the all-app assembly has none.
     await writeFile(indexPath, useSharedSiteAssets(injectCompositeTheme(await readFile(indexPath, 'utf8'), {
-      ...hostedThemeOptions({ registry, information, app, version, siteAppIds, catalog }),
+      ...theme,
       catalogId: catalog.id,
+      catalogInputs,
       originTrial: catalog.webmcp_origin_trial ?? '',
     })));
   }

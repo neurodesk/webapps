@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 2,
+  "app": "contingency-tables",
+  "title": "Contingency Tables",
+  "description": "Run chi-square and Fisher tests on categorical counts.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Test association",
+      "description": "Construct a contingency table from paired categories. Report Pearson chi-square without continuity correction and expected counts, or a two-sided Fisher test for a two-by-two table.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "group": {
+          "type": "string",
+          "description": "Group."
+        },
+        "across": {
+          "type": "string",
+          "description": "Second category."
+        },
+        "method": {
+          "type": "string",
+          "default": "Chi-square",
+          "enum": [
+            "Chi-square",
+            "Fisher exact"
+          ],
+          "description": "Test."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -33,7 +33,7 @@ const workspace = mountImagingWorkspace({
 let viewMode = "heatmap";
 const toolbar = createViewerToolbar({
   views: [
-    { id: "heatmap", label: "Deviation" },
+    { active: true, id: "heatmap", label: "Deviation" },
     { id: "report", label: "Report" },
   ],
   contrast: false,
@@ -42,10 +42,11 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  onViewChange: (id) => {
-    viewMode = id;
-    updateViewMode();
-  },
+});
+toolbar.addEventListener("nd-view-change", ({ detail }) => {
+  if (detail.value === "report" && !lastRun) return toolbar.setActive(viewMode);
+  viewMode = detail.value;
+  updateViewMode();
 });
 $("viewer").prepend(toolbar);
 
@@ -62,7 +63,7 @@ const results = createResultList({
   element: $("resultList"),
   onView: () => {
     viewMode = "report";
-    toolbar.setView("report");
+    toolbar.setActive("report");
     updateViewMode();
   },
   onDownload: (_stage, item) => downloadFile(item.file),
@@ -126,11 +127,12 @@ function updateViewMode() {
 
 function clearRunOutput() {
   lastRun = null;
+  $("report").replaceChildren();
   results.render();
   $("outputSection").open = false;
   if (viewMode === "report") {
     viewMode = "heatmap";
-    toolbar.setView("heatmap");
+    toolbar.setActive("heatmap");
     updateViewMode();
   }
 }

@@ -21,6 +21,13 @@ export async function verifyMobileImageImport(page) {
   const name = 'mobile-check-a-long-image-filename-with-many-details-and-no-spaces.nii';
   await page.locator('#fileInput').setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
   await expect(page.locator('#fileList')).toContainText(name);
+  // MuscleMap lists the file before the viewer finishes staging the image.
+  await page.waitForFunction(async expected => {
+    const app = window.app;
+    if (!app?.inputReady) return false;
+    await app.inputReady;
+    return app.inputFile?.name === expected;
+  }, name, { timeout: LOAD_TIMEOUT_MS });
   await page.locator('#gl1').scrollIntoViewIfNeeded();
   const bounds = await page.locator('#gl1').boundingBox();
   expect(bounds.width).toBe(320);

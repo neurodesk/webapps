@@ -5058,3 +5058,1182 @@ apps:
         title: Airway smooth muscle dexamethasone RNA-seq dataset (GSE52778)
         reference: "Himes BE, Jiang X, Wagner P, et al. RNA-Seq transcriptome profiling identifies CRISPLD2 as a glucocorticoid responsive gene that modulates cytokine function in airway smooth muscle cells. PLoS ONE. 2014;9(6):e99625."
         doi: 10.1371/journal.pone.0099625
+
+  table-profile:
+    about:
+      - "Inspect column types, missing and distinct values, and exact duplicate records. Numeric columns include the mean, sample standard deviation and linearly interpolated quartiles. Distinct counts exclude missing cells and compare the original text."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Table Profile
+        title: Column profiling
+        reference: "Abedjan Z, Golab L, Naumann F. Profiling relational data, a survey. VLDB Journal. 2015, 24, 557–581."
+        doi: 10.1007/s00778-015-0389-y
+      - group: Table Profile
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  table-cleaner:
+    about:
+      - "Clean a table by trimming values, optionally excluding incomplete rows and keeping the first occurrence of each remaining record. Header normalization separates camel case and replaces punctuation with underscores. The original file is unchanged."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Table Cleaner
+        title: Data cleaning
+        reference: "Chu X, Ilyas IF, Krishnan S, Wang J. Data cleaning, overview and emerging challenges. SIGMOD. 2016, 2201–2206."
+        doi: 10.1145/2882903.2912574
+
+  feature-scaling:
+    about:
+      - "Scale each selected column independently with its sample standard deviation or map its minimum and maximum to zero and one. Missing values and unselected columns are preserved. Constant columns map to zero."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Feature Scaling
+        title: Centring and scaling
+        reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
+        doi: 10.1186/1471-2164-7-142
+
+  group-summary:
+    about:
+      - "Choose a group and a measurement to compare sample sizes, means, sample standard deviations and quartiles. Rows without a group are excluded. Each group reports missing measurements separately."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Group Summary
+        title: Grouped summaries
+        reference: "Wickham H. The split-apply-combine strategy for data analysis. Journal of Statistical Software. 2011, 40(1), 1–29."
+        doi: 10.18637/jss.v040.i01
+      - group: Group Summary
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  histogram:
+    about:
+      - "Count observations in equal-width bins. Automatic binning uses the ceiling of one plus the base-two logarithm of the sample size. Bins include the left edge, and the final bin includes both edges."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Histogram
+        title: Histogram intervals
+        reference: "Sturges HA. The choice of a class interval. Journal of the American Statistical Association. 1926, 21, 65–66."
+        doi: 10.1080/01621459.1926.10502161
+      - group: Histogram
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  outlier-check:
+    about:
+      - "Flag observations below Q1 minus a multiple of the interquartile range or above Q3 plus that amount. Quartiles use linear interpolation. Flags invite investigation and never remove observations."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Outlier Check
+        title: Quartile fences
+        reference: "McGill R, Tukey JW, Larsen WA. Variations of box plots. The American Statistician. 1978, 32, 12–16."
+        doi: 10.1080/00031305.1978.10479236
+      - group: Outlier Check
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  correlation-matrix:
+    about:
+      - "Calculate Pearson correlations or Spearman correlations using average ranks for ties. The matrix uses rows complete across the selected features. A constant column has undefined correlations."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Correlation Matrix
+        title: Pearson correlation
+        reference: "Pearson K. Mathematical contributions to the theory of evolution. III. Regression, heredity, and panmixia. Philosophical Transactions A. 1896, 187, 253–318."
+        doi: 10.1098/rsta.1896.0007
+      - group: Correlation Matrix
+        title: Rank correlation
+        reference: "Spearman C. The proof and measurement of association between two things. International Journal of Epidemiology. 2010 reprint, 39, 1137–1150."
+        doi: 10.1093/ije/dyq191
+
+  linear-regression:
+    about:
+      - "Fit ordinary least squares with an intercept to complete pairs. Inspect fitted values, residuals and in-sample R². A straight line describes association and cannot establish causation."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Linear Regression
+        title: Simple linear regression
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 7. Correlation and regression. Critical Care. 2003, 7, 451–459."
+        doi: 10.1186/cc2401
+
+  pca-explorer:
+    about:
+      - "Centre the selected measurements and optionally standardize them before decomposing the sample covariance matrix. Review scores on the first two components, variance explained and axis weights. Only complete observations enter the analysis."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "symmetric eigendecomposition" }
+    citations:
+      - group: PCA Explorer
+        title: Principal components
+        reference: "Jolliffe IT, Cadima J. Principal component analysis, a review and recent developments. Philosophical Transactions A. 2016, 374, 20150202."
+        doi: 10.1098/rsta.2015.0202
+      - group: PCA Explorer
+        title: Centring and scaling
+        reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
+        doi: 10.1186/1471-2164-7-142
+
+  k-means:
+    about:
+      - "Partition complete observations by squared Euclidean distance using Lloyd iterations and deterministic farthest-first starting centres. The plot shows the first two selected measurements. All selected measurements affect assignment. Solutions can depend on row order."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: K-Means
+        title: K-means clustering
+        reference: "Lloyd SP. Least squares quantization in PCM. IEEE Transactions on Information Theory. 1982, 28, 129–137."
+        doi: 10.1109/TIT.1982.1056489
+      - group: K-Means
+        title: Centring and scaling
+        reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
+        doi: 10.1186/1471-2164-7-142
+
+  mask-compare:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Segmentation metrics
+        reference: "Taha AA, Hanbury A. Metrics for evaluating 3D medical image segmentation. BMC Medical Imaging, 2015."
+        doi: 10.1186/s12880-015-0068-x
+
+  roi-statistics:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Region of interest analysis
+        reference: "Poldrack RA. Region of interest analysis for fMRI. Social Cognitive and Affective Neuroscience, 2007."
+        doi: 10.1093/scan/nsm006
+
+  transform-studio:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: ANTs SyN (WebAssembly), url: https://github.com/ANTsX/ANTs, role: image transformation }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: ANTs transforms
+        reference: "Tustison NJ et al. The ANTsX ecosystem for quantitative biological and medical imaging. Scientific Reports, 2021."
+        doi: 10.1038/s41598-021-87564-6
+
+  cohort-explorer:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+    citations:
+      - group: Methods
+        title: Quartiles and fences
+        reference: "McGill R, Tukey JW, Larsen WA. Variations of box plots. The American Statistician, 1978."
+        doi: 10.1080/00031305.1978.10479236
+
+  connectome-studio:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Seed correlation
+        reference: "Biswal B et al. Functional connectivity in the motor cortex of resting human brain using echo-planar MRI. Magnetic Resonance in Medicine, 1995."
+        doi: 10.1002/mrm.1910340409
+
+  radiomics:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Feature definitions
+        reference: "Zwanenburg A et al. The Image Biomarker Standardization Initiative. Radiology, 2020."
+        doi: 10.1148/radiol.2020191145
+
+  cell-tracker:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: GeoTIFF.js, url: https://github.com/geotiffjs/geotiff.js, role: TIFF decoding }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Cell trajectories
+        reference: "Meijering E, Dzyubachyk O, Smal I. Methods for cell and particle tracking. Methods in Enzymology, 2012."
+        doi: 10.1016/B978-0-12-391857-4.00009-4
+
+  colocalisation:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: GeoTIFF.js, url: https://github.com/geotiffjs/geotiff.js, role: TIFF decoding }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Fluorescence colocalisation
+        reference: "Dunn KW, Kamocka MM, McDonald JH. A practical guide to evaluating colocalization in biological microscopy. American Journal of Physiology, 2011."
+        doi: 10.1152/ajpcell.00462.2010
+
+  asl-perfusion:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Single-delay pCASL
+        reference: "Alsop DC et al. Recommended implementation of arterial spin-labeled perfusion MRI for clinical applications. Magnetic Resonance in Medicine, 2015."
+        doi: 10.1002/mrm.25197
+
+  t2-mapping:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: T2 relaxometry
+        reference: "In-vivo quantitative T2 mapping of carotid arteries in atherosclerotic patients. Journal of Cardiovascular Magnetic Resonance, 2013."
+        doi: 10.1186/1532-429X-15-69
+
+  pet-suvr:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Uptake ratios
+        reference: "Quantification of amyloid PET for future clinical use. European Journal of Nuclear Medicine and Molecular Imaging, 2022."
+        doi: 10.1007/s00259-022-05784-y
+
+  msk-measures:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Regional muscle volume
+        reference: "Automatic and quantitative assessment of regional muscle volume by multi-atlas segmentation using whole-body water-fat MRI. Journal of Magnetic Resonance Imaging."
+        doi: 10.1002/jmri.24726
+
+  rodent-atlas:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: ANTs SyN (WebAssembly), url: https://github.com/ANTsX/ANTs, role: image transformation }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Symmetric diffeomorphic registration
+        reference: "Avants BB et al. Symmetric diffeomorphic image registration with cross-correlation. Medical Image Analysis, 2008."
+        doi: 10.1016/j.media.2007.06.004
+      - group: Methods
+        title: ANTs transforms
+        reference: "Tustison NJ et al. The ANTsX ecosystem for quantitative biological and medical imaging. Scientific Reports, 2021."
+        doi: 10.1038/s41598-021-87564-6
+
+  tooth-segmentation:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Watershed segmentation
+        reference: "Vincent L, Soille P. Watersheds in digital spaces. IEEE Transactions on Pattern Analysis and Machine Intelligence, 1991."
+        doi: 10.1109/34.87344
+
+  photo-followup:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Digital planimetry
+        reference: "Methods to assess area and volume of wounds. International Wound Journal."
+        doi: 10.1111/iwj.12472
+
+  ortho-progress:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+    citations:
+      - group: Methods
+        title: Measurement uncertainty
+        reference: "Houston WJ. The analysis of errors in orthodontic measurements. American Journal of Orthodontics, 1983."
+        doi: 10.1016/0002-9416(83)90322-6
+
+  table-join:
+    about:
+      - "Match exact text keys across two files in selection order. Blank keys never match. Literal keys allow matching codes such as NA. Repeated keys produce all matching pairs."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Table Join
+        title: "Relational tables"
+        reference: "Codd EF. A relational model of data for large shared data banks. Communications of the ACM. 1970."
+        doi: "10.1145/362384.362685"
+
+  table-stack:
+    about:
+      - "Append rows by header name. Union keeps every field and fills gaps with blanks. Strict requires identical column sets."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Table Stack
+        title: "Relational tables"
+        reference: "Codd EF. A relational model of data for large shared data banks. Communications of the ACM. 1970."
+        doi: "10.1145/362384.362685"
+      - group: Table Stack
+        title: "Tidy data"
+        reference: "Wickham. Tidy Data. 2014."
+        doi: "10.18637/jss.v059.i10"
+
+  data-wrangler:
+    about:
+      - "Filter or sort by one field. Optionally rename it and calculate a numeric column using a second operand. Equality compares original text. Ordered filters require numbers."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Data Wrangler
+        title: "Tidy data"
+        reference: "Wickham. Tidy Data. 2014."
+        doi: "10.18637/jss.v059.i10"
+
+  pivot-tables:
+    about:
+      - "Compute one value per row and column category pair. Empty combinations remain blank. Summaries ignore missing measurements."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Pivot Tables
+        title: "The split-apply-combine strategy"
+        reference: "Wickham. The Split-Apply-Combine Strategy for Data Analysis. 2011."
+        doi: "10.18637/jss.v040.i01"
+      - group: Pivot Tables
+        title: "Tidy data"
+        reference: "Wickham. Tidy Data. 2014."
+        doi: "10.18637/jss.v059.i10"
+
+  missing-data:
+    about:
+      - "Show gaps by column. Replace selected missing measurements with their observed mean or median, forward fill from earlier rows, or keep the gaps. Imputation can bias estimates."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Missing Data
+        title: "Missing measurements"
+        reference: "Sterne et al. Multiple imputation for missing data in epidemiological and clinical research. potential and pitfalls. 2009."
+        doi: "10.1136/bmj.b2393"
+
+  format-converter:
+    about:
+      - "Convert one flat table. Excel uses the first worksheet. Text fields stay text and JSON requires an array of flat objects. DuckDB and Arrow read Parquet and larger delimited files."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "ExcelJS", url: https://github.com/exceljs/exceljs, role: "Excel workbooks" }
+      - { name: "DuckDB-Wasm", url: https://duckdb.org/, role: "columnar queries" }
+      - { name: "Apache Arrow", url: https://arrow.apache.org/, role: "column vectors" }
+    citations:
+      - group: Format Converter
+        title: "DuckDB"
+        reference: "Raasveldt et al. DuckDB. 2019."
+        doi: "10.1145/3299869.3320212"
+      - group: Format Converter
+        title: "Tidy data"
+        reference: "Wickham. Tidy Data. 2014."
+        doi: "10.18637/jss.v059.i10"
+
+  scatter-explorer:
+    about:
+      - "Choose a pair of measurements and inspect observations by pointer or keyboard. Fit one least-squares trend across complete pairs. Group colours are descriptive."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Scatter Explorer
+        title: "Linear regression"
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 7. Correlation and regression. Critical Care. 2003."
+        doi: "10.1186/cc2401"
+
+  distribution-plots:
+    about:
+      - "Inspect quartiles, spread, individual observations and a Gaussian kernel density estimate. The raincloud combines these layers."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Distribution Plots
+        title: "Raincloud plots"
+        reference: "Allen et al. Raincloud plots. a multi-platform tool for robust data visualization. 2019."
+        doi: "10.12688/wellcomeopenres.15191.1"
+      - group: Distribution Plots
+        title: "Box plots"
+        reference: "Mcgill et al. Variations of Box Plots. 1978."
+        doi: "10.1080/00031305.1978.10479236"
+      - group: Distribution Plots
+        title: "Violin plots"
+        reference: "Hintze et al. Violin Plots. A Box Plot-Density Trace Synergism. 1998."
+        doi: "10.1080/00031305.1998.10480559"
+
+  heatmap-studio:
+    about:
+      - "Order complete rows by Ward linkage on Euclidean distances. Optional column standardization precedes clustering. The annotation stripe shows the selected group."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Heatmap Studio
+        title: "Hierarchical clustering"
+        reference: "Ward. Hierarchical Grouping to Optimize an Objective Function. 1963."
+        doi: "10.1080/01621459.1963.10500845"
+      - group: Heatmap Studio
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  chart-studio:
+    about:
+      - "Display a measurement in file order, labelled by a second column. Lines connect successive complete rows. Bars and filled areas include zero."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Chart Studio
+        title: "Statistical graphics"
+        reference: "Wickham H. A layered grammar of graphics. Journal of Computational and Graphical Statistics. 2010."
+        doi: "10.1080/10618600.2010.528273"
+
+  group-comparison:
+    about:
+      - "Use Welch or Mann–Whitney for two independent groups. Paired t and Wilcoxon signed-rank tests use two columns matched within rows. Tests are two-sided."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Group Comparison
+        title: "Welch test"
+        reference: "WELCH. The generalization of ‘student's’ problem when several different population varlances are involved. 1947."
+        doi: "10.1093/biomet/34.1-2.28"
+      - group: Group Comparison
+        title: "Rank tests"
+        reference: "Wilcoxon. Individual Comparisons by Ranking Methods. 1945."
+        doi: "10.2307/3001968"
+      - group: Group Comparison
+        title: "Mann–Whitney test"
+        reference: "Mann et al. On a Test of Whether one of Two Random Variables is Stochastically Larger than the Other. 1947."
+        doi: "10.1214/aoms/1177730491"
+      - group: Group Comparison
+        title: "Paired t-test"
+        reference: "Student. The Probable Error of a Mean. 1908."
+        doi: "10.1093/biomet/6.1.1"
+      - group: Group Comparison
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  anova:
+    about:
+      - "Fit one-way or two-factor ANOVA with interaction and type II sums of squares. Repeated measures require one complete observation per subject and condition in a balanced table."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: ANOVA
+        title: "Analysis of variance"
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 9. One-way analysis of variance. Critical Care. 2004."
+        doi: "10.1186/cc2836"
+      - group: ANOVA
+        title: "Repeated measures"
+        reference: "Kim HY. Statistical notes for clinical researchers. A one-way repeated measures ANOVA. Restorative Dentistry & Endodontics. 2015."
+        doi: "10.5395/rde.2015.40.1.91"
+      - group: ANOVA
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  contingency-tables:
+    about:
+      - "Construct a contingency table from paired categories. Report Pearson chi-square without continuity correction and expected counts, or a two-sided Fisher test for a two-by-two table."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Contingency Tables
+        title: "Categorical association"
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 8. Qualitative data. Critical Care. 2004."
+        doi: "10.1186/cc2428"
+      - group: Contingency Tables
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  multiple-regression:
+    about:
+      - "Fit ordinary least squares with an intercept to complete cases. Inspect confidence intervals, leverage and Cook’s distance. In-sample diagnostics do not measure performance on new data."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Multiple Regression
+        title: "Linear regression"
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 7. Correlation and regression. Critical Care. 2003."
+        doi: "10.1186/cc2401"
+      - group: Multiple Regression
+        title: "Influential observations"
+        reference: "Cook RD. Detection of influential observation in linear regression. Technometrics. 1977."
+        doi: "10.1080/00401706.1977.10489493"
+      - group: Multiple Regression
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  logistic-regression:
+    about:
+      - "Fit a binary logit with an intercept. Review Wald intervals on the odds ratio scale and fitted probabilities for the positive class. Complete rows only."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Logistic Regression
+        title: "Logistic regression"
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 14. Logistic regression. Critical Care. 2005."
+        doi: "10.1186/cc3045"
+      - group: Logistic Regression
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  mixed-effects:
+    about:
+      - "Fit a Gaussian random-intercept model with one numeric fixed predictor and restricted maximum likelihood. Compare the between-group variance with the residual variance."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Mixed Effects Models
+        title: "Random effects"
+        reference: "Laird et al. Random-Effects Models for Longitudinal Data. 1982."
+        doi: "10.2307/2529876"
+      - group: Mixed Effects Models
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  survival-analysis:
+    about:
+      - "Report the Kaplan–Meier curve using event code 1 and censoring code 0. Optionally fit a univariate Cox proportional hazards model with Breslow ties."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Survival Analysis
+        title: "Kaplan–Meier estimator"
+        reference: "Kaplan et al. Nonparametric Estimation from Incomplete Observations. 1958."
+        doi: "10.1080/01621459.1958.10501452"
+      - group: Survival Analysis
+        title: "Cox regression"
+        reference: "Cox. Regression Models and Life-Tables. 1972."
+        doi: "10.1111/j.2517-6161.1972.tb00899.x"
+      - group: Survival Analysis
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  power-calculator:
+    about:
+      - "Plan a two-sided independent t-test with equal group sizes and variance using a noncentral t distribution. Compare planned power to the power at a specified sample size. A reference table is optional."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Power Calculator
+        title: "Statistical power"
+        reference: "Cohen. A power primer. 1992."
+        doi: "10.1037/0033-2909.112.1.155"
+      - group: Power Calculator
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  meta-analysis:
+    about:
+      - "Combine independent estimates on the same scale with inverse-variance weights. Random effects use the DerSimonian–Laird estimator. Intervals are normal approximations."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Meta-Analysis
+        title: "Random-effects meta-analysis"
+        reference: "DerSimonian et al. Meta-analysis in clinical trials. 1986."
+        doi: "10.1016/0197-2456(86)90046-2"
+      - group: Meta-Analysis
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  bootstrap-explorer:
+    about:
+      - "Bootstrap a mean or median with replacement and report a 95% percentile interval. The two-sided permutation test compares two group means using random label exchanges."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Bootstrap Explorer
+        title: "Bootstrap"
+        reference: "Efron B. Bootstrap methods. Another look at the jackknife. Annals of Statistics. 1979."
+        doi: "10.1214/aos/1176344552"
+      - group: Bootstrap Explorer
+        title: "Permutation tests"
+        reference: "Phipson et al. Permutation P-values Should Never Be Zero. Calculating Exact P-values When Permutations Are Randomly Drawn. 2010."
+        doi: "10.2202/1544-6115.1585"
+      - group: Bootstrap Explorer
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  decision-trees:
+    about:
+      - "Train a CART decision tree on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Decision Trees
+        title: "Classification and regression trees"
+        reference: "Breiman L, Friedman J, Olshen R, Stone C. Classification and Regression Trees. 1984."
+        doi: "10.1201/9781315139470"
+      - group: Decision Trees
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  random-forest:
+    about:
+      - "Train a random forest on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Random Forest
+        title: "Random forests"
+        reference: "Breiman. Random Forests. 2001."
+        doi: "10.1023/A:1010933404324"
+      - group: Random Forest
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  gradient-boosting:
+    about:
+      - "Train gradient-boosted trees on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Gradient Boosting
+        title: "Gradient boosting"
+        reference: "Friedman. Greedy function approximation. A gradient boosting machine. 2001."
+        doi: "10.1214/aos/1013203451"
+      - group: Gradient Boosting
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  support-vector-machines:
+    about:
+      - "Train a support vector machine on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Support Vector Machines
+        title: "Support vector classification"
+        reference: "Cortes et al. Support-vector networks. 1995."
+        doi: "10.1007/BF00994018"
+      - group: Support Vector Machines
+        title: "Support vector regression"
+        reference: "Smola AJ, Schölkopf B. A tutorial on support vector regression. Statistics and Computing. 2004."
+        doi: "10.1023/B:STCO.0000035301.49549.88"
+      - group: Support Vector Machines
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  nearest-neighbours:
+    about:
+      - "Train nearest neighbours on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: K-Nearest Neighbours
+        title: "Nearest neighbours"
+        reference: "Cover et al. Nearest neighbor pattern classification. 1967."
+        doi: "10.1109/TIT.1967.1053964"
+      - group: K-Nearest Neighbours
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  umap-explorer:
+    about:
+      - "Compute a seeded UMAP embedding with Euclidean distances. Inspect local neighbours. Global separation and distances between clusters can be misleading."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "umap-js", url: https://github.com/PAIR-code/umap-js, role: "manifold embedding" }
+    citations:
+      - group: UMAP Explorer
+        title: "UMAP"
+        reference: "McInnes L et al. UMAP. Uniform Manifold Approximation and Projection. Journal of Open Source Software. 2018."
+        doi: "10.21105/joss.00861"
+
+  tsne-explorer:
+    about:
+      - "Reduce complete rows to two dimensions using seeded t-SNE with PCA initialization. Perplexity must be smaller than the number of rows. Distances between groups are exploratory."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: t-SNE Explorer
+        title: "t-SNE"
+        reference: "van der Maaten L, Hinton G. Visualizing data using t-SNE. JMLR. 2008."
+        url: "https://www.jmlr.org/papers/v9/vandermaaten08a.html"
+      - group: t-SNE Explorer
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  hierarchical-clustering:
+    about:
+      - "Apply agglomerative clustering to complete rows with Euclidean distance. Cut the tree at the requested number of groups. The dendrogram follows the same leaf order."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Hierarchical Clustering
+        title: "Hierarchical clustering"
+        reference: "Ward. Hierarchical Grouping to Optimize an Objective Function. 1963."
+        doi: "10.1080/01621459.1963.10500845"
+      - group: Hierarchical Clustering
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  dbscan:
+    about:
+      - "Group complete rows within a fixed Euclidean neighbourhood. The minimum count includes the point itself. Noise is labelled −1. The plot uses the first two features."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: DBSCAN
+        title: "DBSCAN"
+        reference: "Schubert et al. DBSCAN Revisited, Revisited. 2017."
+        doi: "10.1145/3068335"
+      - group: DBSCAN
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  model-benchmark:
+    about:
+      - "Compare a baseline, tree, forest and nearest neighbours on identical shuffled folds. Classification is stratified. Scaling is fitted inside each training fold. Model selection needs independent confirmation."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Model Benchmark
+        title: "Cross-validation"
+        reference: "Stone. Cross-Validatory Choice and Assessment of Statistical Predictions. 1974."
+        doi: "10.1111/j.2517-6161.1974.tb00994.x"
+      - group: Model Benchmark
+        title: "Classification and regression trees"
+        reference: "Breiman L, Friedman J, Olshen R, Stone C. Classification and Regression Trees. 1984."
+        doi: "10.1201/9781315139470"
+      - group: Model Benchmark
+        title: "Random forests"
+        reference: "Breiman. Random Forests. 2001."
+        doi: "10.1023/A:1010933404324"
+      - group: Model Benchmark
+        title: "Nearest neighbours"
+        reference: "Cover et al. Nearest neighbor pattern classification. 1967."
+        doi: "10.1109/TIT.1967.1053964"
+      - group: Model Benchmark
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  roc-explorer:
+    about:
+      - "Compare binary labels with scores where higher scores favour the positive class. Inspect all distinct thresholds, area under the ROC curve and average precision."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: ROC Explorer
+        title: "ROC curves"
+        reference: "Fawcett T. An introduction to ROC analysis. Pattern Recognition Letters. 2006."
+        doi: "10.1016/j.patrec.2005.10.010"
+      - group: ROC Explorer
+        title: "Precision and recall"
+        reference: "Saito et al. The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets. 2015."
+        doi: "10.1371/journal.pone.0118432"
+      - group: ROC Explorer
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  agreement-analysis:
+    about:
+      - "Plot paired differences against paired means. Limits are the mean difference plus and minus 1.96 sample standard deviations. Assess whether agreement varies with magnitude."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Agreement Analysis
+        title: "Limits of agreement"
+        reference: "Martin Bland et al. Statistical methods for assessing agreement between two methods of clinical measurement. 1986."
+        doi: "10.1016/S0140-6736(86)90837-8"
+
+  reliability-analysis:
+    about:
+      - "Compute the two-way random single-measure absolute-agreement ICC, unweighted Cohen’s kappa for two categorical ratings, or raw Cronbach alpha across selected numeric items."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Reliability Analysis
+        title: "Intraclass correlation"
+        reference: "Shrout et al. Intraclass correlations. Uses in assessing rater reliability. 1979."
+        doi: "10.1037/0033-2909.86.2.420"
+      - group: Reliability Analysis
+        title: "Cohen’s kappa"
+        reference: "Cohen. A Coefficient of Agreement for Nominal Scales. 1960."
+        doi: "10.1177/001316446002000104"
+      - group: Reliability Analysis
+        title: "Coefficient alpha"
+        reference: "Cronbach. Coefficient Alpha and the Internal Structure of Tests. 1951."
+        doi: "10.1007/BF02310555"
+      - group: Reliability Analysis
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  time-series:
+    about:
+      - "Decompose an uninterrupted, regularly sampled series with robust STL in file order. Inspect sample autocorrelation by lag. At least two complete cycles are required."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Time Series Explorer
+        title: "Seasonal trend decomposition"
+        reference: "Cleveland RB et al. STL. A seasonal-trend decomposition procedure based on Loess. Journal of Official Statistics. 1990."
+        url: "https://www.wessa.net/download/stl.pdf"
+      - group: Time Series Explorer
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  forecast-studio:
+    about:
+      - "Fit Holt exponential smoothing or a non-seasonal ARIMA model to a complete regularly spaced series in file order. Forecasts extrapolate the fitted dynamics."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Forecast Studio
+        title: "Forecasting"
+        reference: "Hyndman RJ, Khandakar Y. Automatic time series forecasting. The forecast package for R. Journal of Statistical Software. 2008."
+        doi: "10.18637/jss.v027.i03"
+      - group: Forecast Studio
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  signal-explorer:
+    about:
+      - "Compute a one-sided real FFT spectrum and filter a regularly sampled signal by zeroing frequencies outside the passband. A sharp cutoff can introduce ringing."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Signal Explorer
+        title: "Fourier transform"
+        reference: "Cooley JW, Tukey JW. An algorithm for the machine calculation of complex Fourier series. Mathematics of Computation. 1965."
+        doi: "10.1090/S0025-5718-1965-0178586-1"
+      - group: Signal Explorer
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  feature-selection:
+    about:
+      - "Rank continuous features by estimated mutual information with a class or numeric response. Greedily exclude features correlated with higher-ranked selections. Use training data only."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Feature Selection
+        title: "Feature selection"
+        reference: "Hanchuan Peng et al. Feature selection based on mutual information criteria of max-dependency, max-relevance, and min-redundancy. 2005."
+        doi: "10.1109/TPAMI.2005.159"
+      - group: Feature Selection
+        title: "Mutual information"
+        reference: "Kraskov et al. Estimating mutual information. 2004."
+        doi: "10.1103/PhysRevE.69.066138"
+      - group: Feature Selection
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  anomaly-detection:
+    about:
+      - "Score observations with an isolation forest or robust Mahalanobis distance using minimum covariance determinant. Flag the specified fraction. Flags need independent investigation."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Anomaly Detection
+        title: "Isolation forests"
+        reference: "Liu et al. Isolation Forest. 2008."
+        doi: "10.1109/ICDM.2008.17"
+      - group: Anomaly Detection
+        title: "Robust covariance"
+        reference: "Rousseeuw et al. A Fast Algorithm for the Minimum Covariance Determinant Estimator. 1999."
+        doi: "10.1080/00401706.1999.10485670"
+      - group: Anomaly Detection
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  network-explorer:
+    about:
+      - "Build an undirected simple graph from pairs of node names. Ignore loops, incomplete edges and repeated edges. Compute degrees, degree centrality and connected components."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Network Explorer
+        title: "Network centrality"
+        reference: "Freeman. Centrality in social networks conceptual clarification. 1978."
+        doi: "10.1016/0378-8733(78)90021-7"
+
+  synthetic-data:
+    about:
+      - "Generate two balanced groups with correlated Gaussian measurements using a seeded generator. The optional input table supplies a reference for comparison only. Synthetic output cannot establish model accuracy."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Synthetic Data Generator
+        title: "Gaussian variates"
+        reference: "Box GEP, Muller ME. A note on the generation of random normal deviates. Annals of Mathematical Statistics. 1958."
+        doi: "10.1214/aoms/1177706645"

@@ -17,6 +17,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await page.setViewportSize(viewport);
     await page.goto(site.origin);
     const cite = page.locator('[data-neurodesk-shell-control="cite"]');
+    if (viewport.width === 390) await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await cite.click();
     const dialog = page.locator('.nd-app-dialog[data-dialog="cite"]');
     await expect(dialog).toBeVisible();
@@ -31,6 +32,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
     await dialog.locator('.nd-app-dialog__close').click();
     await expect(dialog).toBeHidden();
+    if (viewport.width === 390) await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await cite.click();
     await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');

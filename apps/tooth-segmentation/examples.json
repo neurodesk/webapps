@@ -1,0 +1,25 @@
+[
+  {
+    "id": "sts3d",
+    "label": "Dental CBCT · partial arch",
+    "description": "STS-3D-Tooth ROI_L_004 (CC BY 4.0), partial arch crop at 0.5 mm with restorations.",
+    "expectedResult": "Inspect thresholded candidates for splits, metal and bone. Numbering is turned off for this crop.",
+    "files": [
+      {
+        "role": "image",
+        "name": "sts3d-partial.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/sts3d-partial.nii.gz",
+        "sha256": "5eb82864b561d2b3c90d54ee493871e45fb7ab00a858120d71e12bc9a1453a4d",
+        "bytes": 1116625
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "arch": "unassigned",
+        "threshold": 1400,
+        "minimum": 20,
+        "separation": 5
+      }
+    }
+  }
+]

@@ -1,3 +1,4 @@
+import { takeHandoff } from "@neurodesk/webapp-components/handoff";
 // PA Ceph: interactive posteroanterior (PA) frontal cephalometric tracing and
 // Grummons (1987) + Ricketts (1978, 1981) asymmetry analysis in a Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
@@ -990,5 +991,29 @@ window.addEventListener("pagehide", () => {
 });
 
 updateControls();
+
+async function receiveProjection() {
+  const transfer = await takeHandoff();
+  if (!transfer || input || loading || running) return;
+  if (transfer.source.app !== "cbct-ceph") {
+    await loadFiles(transfer.files);
+    return;
+  }
+  const [file, metadata] = transfer.files;
+  const scale = JSON.parse(await metadata.text());
+  if (!Number.isFinite(scale.midplaneMmPerPx) || scale.midplaneMmPerPx <= 0 || (scale.view === "pa") !== true) {
+    throw new Error("Check the projection and midplane scale.");
+  }
+  if (input || loading || running) return;
+  await loadFiles([file]);
+  if (input?.file !== file) return;
+  if (input.width !== scale.width || input.height !== scale.height) throw new Error("Projection size differs from its calibration.");
+  $("pixelsPerMm").value = String(1 / scale.midplaneMmPerPx);
+  handlePixelsPerMmChange();
+  $("fileInfo").textContent = file.name + " · " + (1 / scale.midplaneMmPerPx).toFixed(3) + " px/mm (midplane)";
+  status("CBCT projection loaded. Verify the midplane scale and place landmarks.");
+}
+
+receiveProjection().catch(error => status(error.message, true));
 
 export default Object.freeze({ workspace, toolbar, log, info, results, viewer });

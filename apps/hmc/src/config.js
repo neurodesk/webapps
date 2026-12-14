@@ -2,5 +2,5 @@
 // without a browser (see test/config.test.js).
 export const APP = Object.freeze({
   id: "hmc",
-  version: "0.5.20261124",
+  version: "0.5.20261212",
 });

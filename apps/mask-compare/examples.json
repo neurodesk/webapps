@@ -1,0 +1,24 @@
+[
+  {
+    "id": "motor-masks",
+    "label": "Motor fMRI · two brain masks",
+    "description": "Compare the EPI brain mask with the region retaining at least two usable echoes in the same motor run (Rorden, CC0).",
+    "expectedResult": "Inspect the difference map and overlap measures. Neither mask is a reference standard.",
+    "files": [
+      {
+        "role": "reference",
+        "name": "epi-mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/epi-mask.nii.gz",
+        "sha256": "57f3718239c802d245ff3360a01ad430c6c9748eef371ed370b4fa214748ae66",
+        "bytes": 8696
+      },
+      {
+        "role": "candidate",
+        "name": "multi-echo-mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/multi-echo-mask.nii.gz",
+        "sha256": "e3d6a2157069d4ba241390a165e347f029af4b4273b6e95a42540e9a2fd9ac56",
+        "bytes": 9131
+      }
+    ]
+  }
+]

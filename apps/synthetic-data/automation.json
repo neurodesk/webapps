@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "app": "synthetic-data",
+  "title": "Synthetic Data Generator",
+  "description": "Simulate reproducible groups and correlated variables.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Generate table",
+      "description": "Generate two balanced groups with correlated Gaussian measurements using a seeded generator. The optional input table supplies a reference for comparison only. Synthetic output cannot establish model accuracy.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Optional reference table for comparison. Parameters determine the result.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "rows": {
+          "type": "integer",
+          "default": 200,
+          "minimum": 4,
+          "maximum": 100000,
+          "description": "Rows."
+        },
+        "rho": {
+          "type": "number",
+          "default": 0.6,
+          "minimum": -1,
+          "maximum": 1,
+          "description": "Within-group correlation."
+        },
+        "shift": {
+          "type": "number",
+          "default": 1,
+          "minimum": -100,
+          "maximum": 100,
+          "description": "Second group mean shift."
+        },
+        "seed": {
+          "type": "integer",
+          "default": 42,
+          "minimum": 0,
+          "maximum": 2147483647,
+          "description": "Random seed."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

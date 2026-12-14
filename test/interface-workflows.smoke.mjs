@@ -6,6 +6,7 @@ import { chromium, expect } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
+import { analysisApps } from '../test-utils/analysis-workflows.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
@@ -107,6 +108,12 @@ const site = await serveSite(join(repoRoot, 'dist'));
 const browser = await chromium.launch({ args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader'] });
 const failures = [];
 let checked = 0;
+async function openInformation(page, name) {
+  const bar = page.locator('.nd-app-bar:visible');
+  await bar.getByRole('button', { name: 'Menu', exact: true }).tap();
+  await bar.getByRole('button', { name, exact: true }).tap();
+}
+
 async function check(id, workflow) {
   const app = apps.find(app => app.id === id);
   if (!app) throw new Error(`Unknown app ${id}`);
@@ -133,6 +140,70 @@ async function check(id, workflow) {
   finally { await page.close(); }
 }
 try {
+  for (const id of analysisApps) {
+    await check(id, async page => {
+      const contract = JSON.parse(await readFile(join(repoRoot, 'apps', id, 'automation.json'), 'utf8'));
+      for (const key of Object.keys(contract.operations.analyze.inputs)) {
+        await expect(page.locator('#' + key + 'Input')).toHaveCount(1);
+      }
+      const file = page.locator('input[type=file][data-neurodesk-input]').first();
+      await file.setInputFiles({ name: 'sample.nii', mimeType: 'application/octet-stream', buffer: Buffer.from('input') });
+      const title = page.locator('#inputSection > summary');
+      await title.tap();
+      await title.tap();
+      await expect(page.locator('#fileInfo')).toHaveText('1 file selected');
+      const advanced = page.locator('#advancedSettings > summary');
+      if (await advanced.count()) {
+        await advanced.tap();
+        const control = page.locator('#advancedSettings input, #advancedSettings select').first();
+        const before = await control.inputValue();
+        await advanced.tap();
+        await advanced.tap();
+        await expect(control).toHaveValue(before);
+      }
+    });
+  }
+  const tableWorkflows = [
+    'table-profile', 'table-cleaner', 'feature-scaling', 'group-summary', 'histogram',
+    'outlier-check', 'correlation-matrix', 'linear-regression', 'pca-explorer', 'k-means',
+    'table-join', 'table-stack', 'data-wrangler', 'pivot-tables', 'missing-data',
+    'scatter-explorer', 'distribution-plots', 'chart-studio', 'synthetic-data',
+  ];
+  for (const { id } of apps.filter(app => app.catalog === 'datascience')) {
+    await check(id, async page => {
+      const file = {
+        name: 'observations.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('group,x,y\nA,1,3\nA,2,5\nB,3,6\nB,4,10\nC,5,11\n'),
+      };
+      const files = [file];
+      if (['table-join', 'table-stack'].includes(id)) files.push({ ...file, name: 'more.csv' });
+      await page.locator('#datasetInput').setInputFiles(files);
+      const run = page.locator('#runButton');
+      await expect(page.locator('#fileInfo')).toHaveText(files.map(item => item.name).join(' · '));
+      await expect(run).toBeEnabled();
+      const input = page.locator('#inputSection > summary');
+      await input.tap();
+      await expect(page.locator('#fileInfo')).toBeHidden();
+      await input.tap();
+      await expect(page.locator('#fileInfo')).toHaveText(files.map(item => item.name).join(' · '));
+      const task = page.locator('#taskSection > summary');
+      await task.tap();
+      await expect(run).toBeHidden();
+      await task.tap();
+      await expect(run).toBeEnabled();
+      const settings = page.locator('#settingsSection > summary');
+      await settings.tap();
+      await expect(page.getByRole('button', { name: 'Save settings' })).toBeVisible();
+      await settings.tap();
+      // The app e2e suites run the larger scientific runtimes with their pinned datasets.
+      if (!tableWorkflows.includes(id)) return;
+      await run.tap();
+      await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
+      await expect(page.locator('#resultList .nd-download-btn')).toHaveCount(2);
+      await expect(page.locator('#statusText')).toHaveText('Analysis complete');
+    });
+  }
   await check('bison', async page => {
     await page.locator('#imageInput').setInputFiles(nifti('t1.nii'));
     await expect(page.locator('#fileInfo')).toContainText('t1.nii');
@@ -262,7 +333,7 @@ try {
     const toggle = page.locator('#paramsSection [data-disclosure-toggle]');
     await toggle.tap();
     await page.locator('#magField').fill('7');
-    await page.locator('[data-neurodesk-shell-control="cite"]').tap();
+    await openInformation(page, 'Cite');
     const dialog = page.locator('.nd-app-dialog[data-dialog="cite"]');
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('HD-BET');
@@ -421,7 +492,7 @@ try {
     await page.locator('#inputSection > summary').tap();
     await expect(page.locator('#lesionDropZone')).toContainText('lesion.nii');
     await expect(page.locator('#pathologicalDropZone')).toContainText('pathological.nii');
-    await page.getByRole('button',{name:'About',exact:true}).tap();
+    await openInformation(page, 'About');
     await expect(page.locator('#info')).toContainText('MindGrab brain extraction');
     await page.locator('#info').getByRole('button',{name:'Close',exact:true}).tap();
     await expect(page.locator('#info')).toBeHidden();
@@ -439,7 +510,7 @@ try {
     await expect(page.locator('#run')).toBeEnabled();
     await page.locator('#run').tap();
     await expect(page.locator('#downloads a:visible').first()).toBeVisible({timeout:60000});
-    await page.getByRole('button',{name:'About',exact:true}).tap();
+    await openInformation(page, 'About');
     await expect(page.locator('dialog[data-dialog="about"]')).toContainText('MP2RAGE');
     await page.locator('dialog[data-dialog="about"] .nd-app-dialog__close').tap();
     await expect(page.locator('dialog[data-dialog="about"]')).toBeHidden();
@@ -452,7 +523,7 @@ try {
     await page.locator('#pickFiles').setInputFiles(nifti('interface-volume.nii'));
     await expect(page.locator('#optionsPanel')).toBeVisible();
     for (const kind of ['About','Privacy']) {
-      await page.getByRole('button',{name:kind,exact:true}).tap();
+      await openInformation(page, kind);
       const dialog = page.locator(`#${kind.toLowerCase()}Dialog`);
       await expect(dialog).toBeVisible();
       await dialog.locator('.nd-app-dialog__close').tap();
@@ -497,6 +568,14 @@ try {
     await expect(page.locator('#fineFitThreshold')).toBeHidden();
     await task.tap();
     await expect(page.locator('#fineFitThreshold')).toHaveValue('0.2');
+    const editor = page.locator('#modelJson');
+    await editor.fill('{invalid');
+    await editor.dispatchEvent('change');
+    await expect(editor).toHaveAttribute('aria-invalid', 'true');
+    await page.locator('#preset').selectOption('tuning-circular');
+    await expect(editor).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('.nd-field-error')).toHaveCount(0);
+    await expect(page.locator('#runsInfo')).toHaveText('lh_uBars1.gii');
   });
   await check('dicompare', async page => {
     const toggle = page.locator('button[aria-controls="workflow-compare"]');
@@ -1358,7 +1437,8 @@ try {
       dt.items.add(new File([new Uint8Array(bytes)], 'dropped-t1.nii.gz', { type: 'application/gzip' }));
       document.body.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
     }, dropBytes);
-    await expect(file).toHaveText('dropped-t1.nii.gz');
+    // SimCortex commits the filename only after staging the new preview.
+    await expect(file).toHaveText('dropped-t1.nii.gz', { timeout: 60000 });
     const undo = page.locator('#status button', { hasText: 'Undo' });
     await expect(undo).toBeVisible();
     await undo.tap();

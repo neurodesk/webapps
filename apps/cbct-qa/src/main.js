@@ -2,7 +2,7 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import {
-  bindFileDrop,
+  bindFileInputDrop,
   bindInfoTooltips,
   createConsole,
   createExampleSelector,
@@ -50,7 +50,7 @@ const workspace = mountImagingWorkspace({
 let viewMode = 'qa';
 const toolbar = createViewerToolbar({
   views: [
-    { id: 'qa', label: 'Slice & MTF' },
+    { active: true, id: 'qa', label: 'Slice & MTF' },
     { id: 'report', label: 'QA Report' },
   ],
   contrast: false,
@@ -59,10 +59,11 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  onViewChange: (id) => {
-    viewMode = id;
-    updateViewMode();
-  },
+});
+toolbar.addEventListener('nd-view-change', ({ detail }) => {
+  if (detail.value === 'report' && !lastRun) return toolbar.setActive(viewMode);
+  viewMode = detail.value;
+  updateViewMode();
 });
 $('viewer').prepend(toolbar);
 
@@ -120,11 +121,21 @@ function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
   ctx.fillStyle = colors.fg;
   ctx.font = '12px Inter, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('Presampled MTF (Samei 1998)', x0 + 10, y0 + 18);
+  const title = 'Presampled MTF (Samei 1998)';
+  ctx.fillText(title, x0 + 10, y0 + 18);
+  if (!mtf?.curve?.length) {
+    ctx.fillStyle = colors.muted;
+    ctx.textAlign = 'center';
+    ctx.fillText('The curve requires an MTF edge ROI.', x0 + w / 2, y0 + h / 2);
+    ctx.restore();
+    return;
+  }
 
+  const values = `MTF50: ${mtf.mtf50LpMm ?? '—'} · MTF10: ${mtf.mtf10LpMm ?? '—'} lp/mm`;
+  const splitHeader = ctx.measureText(title).width + ctx.measureText(values).width + 32 > w;
   const padL = 40;
   const padR = 14;
-  const padT = 30;
+  const padT = splitHeader ? 48 : 30;
   const padB = 30;
   const pw = Math.max(40, w - padL - padR);
   const ph = Math.max(40, h - padT - padB);
@@ -138,14 +149,6 @@ function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
   ctx.lineTo(gx, gy + ph);
   ctx.lineTo(gx + pw, gy + ph);
   ctx.stroke();
-
-  if (!mtf || !mtf.curve?.length) {
-    ctx.fillStyle = colors.muted;
-    ctx.textAlign = 'center';
-    ctx.fillText('Run QA on a phantom with an MTF edge ROI.', x0 + w / 2, y0 + h / 2);
-    ctx.restore();
-    return;
-  }
 
   const fMax = mtf.curve[mtf.curve.length - 1].freqLpMm || 1.5;
   const toX = (f) => gx + (f / fMax) * pw;
@@ -185,8 +188,8 @@ function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
 
   ctx.textAlign = 'center';
   ctx.fillText('Spatial frequency (lp/mm)', gx + pw / 2, y0 + h - 8);
-  ctx.textAlign = 'right';
-  ctx.fillText(`MTF50: ${mtf.mtf50LpMm ?? '—'} · MTF10: ${mtf.mtf10LpMm ?? '—'} lp/mm`, x0 + w - 10, y0 + 18);
+  ctx.textAlign = splitHeader ? 'left' : 'right';
+  ctx.fillText(values, splitHeader ? x0 + 10 : x0 + w - 10, y0 + (splitHeader ? 35 : 18));
   ctx.restore();
 }
 
@@ -194,7 +197,7 @@ function renderQaCanvas() {
   const canvas = $('canvas');
   const ctx = canvas.getContext('2d');
   const rect = canvas.getBoundingClientRect();
-  const w = Math.max(400, Math.round(rect.width || canvas.width || 760));
+  const w = Math.max(300, Math.round(rect.width || canvas.width || 760));
   const h = Math.max(260, Math.round(rect.height || canvas.height || 520));
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
@@ -213,15 +216,12 @@ function renderQaCanvas() {
   ctx.fillStyle = colors.bg;
   ctx.fillRect(0, 0, w, h);
 
-  if (!volState) {
-    ctx.fillStyle = colors.fg;
-    ctx.font = '14px Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Load a 3D CBCT QA phantom volume or select the SEDENTEXCT-style example.', w / 2, h / 2);
-    return;
-  }
+  if (!volState) return;
 
-  const leftW = Math.floor(w * 0.52);
+  // Leave the graph room for its labels on narrow screens and in the saved PNG.
+  const stacked = w < 660;
+  const imageW = stacked ? w : Math.floor(w * 0.52);
+  const imageH = stacked ? Math.floor(h * 0.52) : h;
   const idx = Number($('sliceIndex').value) || 0;
   const slice = extractOrthoSlice(volState.vol, 'axial', idx);
   const rgba = sliceToRgba(slice.data, slice.width, slice.height, {
@@ -234,7 +234,7 @@ function renderQaCanvas() {
   off.height = slice.height;
   off.getContext('2d').putImageData(new ImageData(rgba, slice.width, slice.height), 0, 0);
 
-  const tr = computeSliceTransform(leftW, h, slice.width, slice.height, {
+  const tr = computeSliceTransform(imageW, imageH, slice.width, slice.height, {
     spacingX: slice.spacingX,
     spacingY: slice.spacingY,
     pad: 24,
@@ -250,8 +250,9 @@ function renderQaCanvas() {
   ctx.textAlign = 'left';
   ctx.fillText(`Axial slice ${idx + 1}/${volState.vol.dims[2]} (Z = ${zWorld.toFixed(1)} mm)`, 12, 18);
 
-  // Right panel: MTF curve plot
-  drawMtfCurvePlot(ctx, lastRun?.result?.mtf || null, leftW + 8, 12, w - leftW - 20, h - 24, colors);
+  const plotX = stacked ? 12 : imageW + 8;
+  const plotY = stacked ? imageH : 12;
+  drawMtfCurvePlot(ctx, lastRun?.result?.mtf, plotX, plotY, w - plotX - 12, h - plotY - 12, colors);
 }
 
 function updateViewMode() {
@@ -309,6 +310,12 @@ async function loadPhantomFiles(files, signal = null) {
   $('emptyState').hidden = true;
   lastRun = null;
   results.render({});
+  $('reportView').replaceChildren();
+  if (viewMode === 'report') {
+    viewMode = 'qa';
+    toolbar.setActive(viewMode);
+    updateViewMode();
+  }
 
   if (isVerifiedCbctQaPhantom(volState.meta)) {
     activeProtocol = structuredClone(VERIFIED_PHANTOM.protocol);
@@ -468,7 +475,7 @@ $('runBtn').addEventListener('click', () => {
   runQa().catch(() => {});
 });
 
-bindFileDrop($('phantomField'), (files) => loadPhantomFiles(files).catch((err) => status(err.message, true)));
+bindFileInputDrop($('phantomInput'), (err) => status(err.message, true));
 
 const exampleSelector = createExampleSelector({
   examples,
@@ -502,7 +509,10 @@ $('cancelButton').onclick = () => {
 
 updateProtocolReadout();
 updateRunButton();
-renderQaCanvas();
+const canvasResize = new ResizeObserver(([{ contentRect }]) => {
+  if (contentRect.width && contentRect.height) renderQaCanvas();
+});
+canvasResize.observe($('canvas'));
 
 registerAppAutomation({
   app: APP.id,
@@ -532,6 +542,7 @@ registerAppAutomation({
 });
 
 window.addEventListener('pagehide', () => {
+  canvasResize.disconnect();
   exampleSelector.destroy?.();
   activeWorker?.terminate();
 });

@@ -19,6 +19,72 @@ const information = await loadAppInformation(registry);
 // Methods each app implements, by DOI or URL. Add a line when an app gains a
 // method; the entry must then be cited in registry/app-information.yml.
 const REQUIRED_METHODS = {
+  'table-join': ['10.1145/362384.362685'],
+  'table-stack': ['10.1145/362384.362685', '10.18637/jss.v059.i10'],
+  'data-wrangler': ['10.18637/jss.v059.i10'],
+  'pivot-tables': ['10.18637/jss.v040.i01', '10.18637/jss.v059.i10'],
+  'missing-data': ['10.1136/bmj.b2393'],
+  'format-converter': ['10.1145/3299869.3320212', '10.18637/jss.v059.i10'],
+  'scatter-explorer': ['10.1186/cc2401'],
+  'distribution-plots': ['10.12688/wellcomeopenres.15191.1', '10.1080/00031305.1978.10479236', '10.1080/00031305.1998.10480559'],
+  'heatmap-studio': ['10.1080/01621459.1963.10500845', '10.1038/s41592-019-0686-2'],
+  'chart-studio': ['10.1080/10618600.2010.528273'],
+  'group-comparison': ['10.1093/biomet/34.1-2.28', '10.2307/3001968', '10.1214/aoms/1177730491', '10.1093/biomet/6.1.1', '10.1038/s41592-019-0686-2'],
+  'anova': ['10.1186/cc2836', '10.5395/rde.2015.40.1.91', '10.25080/Majora-92bf1922-011'],
+  'contingency-tables': ['10.1186/cc2428', '10.1038/s41592-019-0686-2'],
+  'multiple-regression': ['10.1186/cc2401', '10.1080/00401706.1977.10489493', '10.25080/Majora-92bf1922-011'],
+  'logistic-regression': ['10.1186/cc3045', '10.25080/Majora-92bf1922-011'],
+  'mixed-effects': ['10.2307/2529876', '10.25080/Majora-92bf1922-011'],
+  'survival-analysis': ['10.1080/01621459.1958.10501452', '10.1111/j.2517-6161.1972.tb00899.x', '10.25080/Majora-92bf1922-011'],
+  'power-calculator': ['10.1037/0033-2909.112.1.155', '10.1038/s41592-019-0686-2'],
+  'meta-analysis': ['10.1016/0197-2456(86)90046-2', '10.1038/s41592-019-0686-2'],
+  'bootstrap-explorer': ['10.1214/aos/1176344552', '10.2202/1544-6115.1585', '10.1038/s41592-019-0686-2'],
+  'decision-trees': ['10.1201/9781315139470', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'random-forest': ['10.1023/A:1010933404324', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'gradient-boosting': ['10.1214/aos/1013203451', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'support-vector-machines': ['10.1007/BF00994018', '10.1023/B:STCO.0000035301.49549.88', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'nearest-neighbours': ['10.1109/TIT.1967.1053964', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'umap-explorer': ['10.21105/joss.00861'],
+  'tsne-explorer': ['www.jmlr.org/papers/v9/vandermaaten08a.html', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'hierarchical-clustering': ['10.1080/01621459.1963.10500845', '10.1038/s41592-019-0686-2'],
+  'dbscan': ['10.1145/3068335', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'model-benchmark': ['10.1111/j.2517-6161.1974.tb00994.x', '10.1201/9781315139470', '10.1023/A:1010933404324', '10.1109/TIT.1967.1053964', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'roc-explorer': ['10.1016/j.patrec.2005.10.010', '10.1371/journal.pone.0118432', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'agreement-analysis': ['10.1016/S0140-6736(86)90837-8'],
+  'reliability-analysis': ['10.1037/0033-2909.86.2.420', '10.1177/001316446002000104', '10.1007/BF02310555', '10.1038/s41592-019-0686-2'],
+  'time-series': ['www.wessa.net/download/stl.pdf', '10.25080/Majora-92bf1922-011'],
+  'forecast-studio': ['10.18637/jss.v027.i03', '10.25080/Majora-92bf1922-011'],
+  'signal-explorer': ['10.1090/S0025-5718-1965-0178586-1', '10.1038/s41592-019-0686-2'],
+  'feature-selection': ['10.1109/TPAMI.2005.159', '10.1103/PhysRevE.69.066138', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'anomaly-detection': ['10.1109/ICDM.2008.17', '10.1080/00401706.1999.10485670', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'network-explorer': ['10.1016/0378-8733(78)90021-7'],
+  'synthetic-data': ['10.1214/aoms/1177706645'],
+  'mask-compare': ['10.1186/s12880-015-0068-x'],
+  'roi-statistics': ['10.1016/j.jneumeth.2016.03.001', '10.1093/scan/nsm006'],
+  'transform-studio': ['10.1016/j.jneumeth.2016.03.001', '10.1038/s41598-021-87564-6'],
+  'cohort-explorer': ['10.1080/00031305.1978.10479236'],
+  'connectome-studio': ['10.1016/j.jneumeth.2016.03.001', '10.1002/mrm.1910340409'],
+  'radiomics': ['10.1016/j.jneumeth.2016.03.001', '10.1148/radiol.2020191145'],
+  'cell-tracker': ['10.1016/B978-0-12-391857-4.00009-4'],
+  'colocalisation': ['10.1152/ajpcell.00462.2010'],
+  'asl-perfusion': ['10.1016/j.jneumeth.2016.03.001', '10.1002/mrm.25197'],
+  't2-mapping': ['10.1016/j.jneumeth.2016.03.001', '10.1186/1532-429X-15-69'],
+  'pet-suvr': ['10.1016/j.jneumeth.2016.03.001', '10.1007/s00259-022-05784-y'],
+  'msk-measures': ['10.1016/j.jneumeth.2016.03.001', '10.1002/jmri.24726'],
+  'rodent-atlas': ['10.1016/j.jneumeth.2016.03.001', '10.1016/j.media.2007.06.004', '10.1038/s41598-021-87564-6'],
+  'tooth-segmentation': ['10.1016/j.jneumeth.2016.03.001', '10.1109/34.87344'],
+  'photo-followup': ['10.1111/iwj.12472'],
+  'ortho-progress': ['10.1016/0002-9416(83)90322-6'],
+  'k-means': ['10.1109/TIT.1982.1056489', '10.1186/1471-2164-7-142'],
+  'pca-explorer': ['10.1098/rsta.2015.0202', '10.1186/1471-2164-7-142'],
+  'linear-regression': ['10.1186/cc2401'],
+  'correlation-matrix': ['10.1098/rsta.1896.0007', '10.1093/ije/dyq191'],
+  'outlier-check': ['10.1080/00031305.1978.10479236', '10.1080/00031305.1996.10473566'],
+  'histogram': ['10.1080/01621459.1926.10502161', '10.1080/00031305.1996.10473566'],
+  'group-summary': ['10.18637/jss.v040.i01', '10.1080/00031305.1996.10473566'],
+  'feature-scaling': ['10.1186/1471-2164-7-142'],
+  'table-cleaner': ['10.1145/2882903.2912574'],
+  'table-profile': ['10.1007/s00778-015-0389-y', '10.1080/00031305.1996.10473566'],
   hmc: ['10.58530/2025/3252', '10.1016/j.neuroimage.2015.07.067', '10.1016/j.neuroimage.2010.09.025', 'arxiv.org/abs/2506.11860', '10.21105/joss.05098', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   dcm2niix: ['10.1016/j.jneumeth.2016.03.001', '10.1038/sdata.2016.44', '10.1038/s41597-021-01064-w', '10.7937/TCIA.9YTJ-5Q73'],
   'brain-extraction': ['10.1002/hbm.10062', 'arxiv.org/abs/2506.11860', '10.1016/j.neuroimage.2022.119474', 'github.com/niivue/niivue'],
@@ -444,7 +510,7 @@ test('every registered app has app information with packages and cited methods',
         }
       }
     }
-    assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|canvas 2d|fast-png/i.test(item.name)), `${app.id} names its runtime`);
+    assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|canvas 2d|neurodesk analysis workspace|fast-png|^csv-parse$/i.test(item.name)), `${app.id} names its runtime`);
     const cited = info.citations.map((item) => `${item.doi ?? ''} ${item.url ?? ''} ${item.code ?? ''} ${item.title}`).join('\n');
     for (const method of REQUIRED_METHODS[app.id] ?? []) {
       assert.ok(cited.includes(method), `${app.id} must cite ${method}`);
@@ -562,6 +628,7 @@ test('every Privacy dialog, the app\'s own included, ends with what a browser AI
   fallback.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
   const shared = fallback.document.querySelector('.nd-app-dialog[data-dialog="privacy"] [data-neurodesk-app-info="privacy"]');
   assert.equal(shared?.textContent.includes(information.shared.agents), true);
+  assert.match(shared.textContent, /five recent app IDs in this browser/);
   const window = await mountShell('qsmbly', `
     <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
     <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>App text</p></div></div></div>`);
@@ -573,6 +640,7 @@ test('every Privacy dialog, the app\'s own included, ends with what a browser AI
   }
   const blocks = overlay.querySelectorAll('.modal-body [data-neurodesk-app-info="privacy"]');
   assert.equal(blocks.length, 1, 'appended once inside the app\'s own dialog');
+  assert.match(blocks[0].textContent, /Clear history/);
   assert.match(blocks[0].textContent, /Nothing reaches the agent until it calls a tool/);
   assert.match(blocks[0].textContent, /file names and checksums, measurements, the viewer's state/);
   assert.match(blocks[0].textContent, /cannot take a picture of the viewer/);

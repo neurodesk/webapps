@@ -1,0 +1,37 @@
+{
+  "neuroflow": "0.1.1",
+  "kind": "workflow",
+  "id": "neurodesk.pipelines/measurement-analysis",
+  "version": "0.1.0",
+  "description": "Clean a measurement table, standardize its numeric features, fit the first two and report on fitted values and residuals.",
+  "inputs": {
+    "measurements": {
+      "type": "file:table",
+      "formats": ["csv", "tsv"],
+      "description": "Headered table with at least two varying numeric measurements"
+    }
+  },
+  "steps": {
+    "clean": {
+      "tool": "neurodesk.webapps/table-cleaner/analyze",
+      "inputs": { "input_dataset": { "ref": "inputs.measurements" } }
+    },
+    "scale": {
+      "tool": "neurodesk.webapps/feature-scaling/analyze",
+      "inputs": { "input_dataset": { "ref": "steps.clean.outputs.output_table" } }
+    },
+    "fit": {
+      "tool": "neurodesk.webapps/linear-regression/analyze",
+      "inputs": { "input_dataset": { "ref": "steps.scale.outputs.output_table" } }
+    },
+    "report": {
+      "tool": "neurodesk.webapps/table-profile/analyze",
+      "inputs": { "input_dataset": { "ref": "steps.fit.outputs.output_table" } }
+    }
+  },
+  "outputs": {
+    "predictions": { "type": "file:table", "ref": "steps.fit.outputs.output_table" },
+    "model": { "type": "file:json", "ref": "steps.fit.outputs.output_summary" },
+    "profile": { "type": "file:table", "ref": "steps.report.outputs.output_table" }
+  }
+}

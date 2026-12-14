@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 2,
+  "app": "rodent-atlas",
+  "title": "Rodent Atlas",
+  "description": "Align atlas labels to rodent MRI and measure regions.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Register atlas",
+      "description": "Supply a matching species and contrast template and its integer labels. ANTs SyN maps the atlas to subject MRI using nearest interpolation for labels. Check the aligned anatomy and label boundaries before interpreting volumes.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Mouse or rat MRI",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "template": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Matching atlas MRI",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "labels": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Atlas labels",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {},
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "aligned": {
+          "type": "neuro:label-map",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "registered": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "affine": {
+          "type": "neuro:transform",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "warp": {
+          "type": "neuro:displacement-field",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "inverse": {
+          "type": "neuro:displacement-field",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

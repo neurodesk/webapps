@@ -230,6 +230,8 @@ function createToolbarClass(view) {
       const doc = this.ownerDocument;
       const root = this;
       this.classList.add('nd-viewer-toolbar');
+      // Only defer image tools. Custom actions may be needed to load an image.
+      this.toggleAttribute('data-image-tools', config.deferUntilImage ?? (!config.views && !config.actions));
       this.id ||= `nd-viewer-toolbar-${++nextId}`;
       const viewTabs = createElement('div', { className: 'nd-view-tabs', role: 'group', 'aria-label': config.viewsLabel || 'Displayed view', ownerDocument: doc });
       const views = config.views === undefined ? defaultViews() : (config.views || []);

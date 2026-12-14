@@ -417,6 +417,13 @@ test('every non-MIT workspace dependency and bundled runtime npm dependency is s
 
     // Check key bundled external runtime npm dependencies.
     const deps = appPkg.dependencies ?? {};
+    if (deps['@duckdb/duckdb-wasm']) {
+      const license = staged.find(({ dest }) => dest === 'licenses/duckdb-duckdb-wasm/LICENSE');
+      assert.ok(license, `${app.id}: missing @duckdb/duckdb-wasm LICENSE`);
+      const text = normalizeText(license.source ? await readFile(license.source, 'utf8') : license.content);
+      assert.match(text, /Stichting DuckDB Foundation/);
+      assert.ok(textMatchesLicenseId(text, 'MIT'));
+    }
     if (deps['@niivue/niivue']) {
       assert.ok(stagedDests.has('licenses/niivue-niivue/LICENSE'), `${app.id}: missing @niivue/niivue LICENSE`);
     }

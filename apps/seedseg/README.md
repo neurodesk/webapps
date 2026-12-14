@@ -36,8 +36,11 @@ Training and evaluation code remains upstream. Both local adapters use QSM
 homogeneity correction, while training used N4. Off-protocol resampling uses
 linear interpolation, as in the upstream browser. These choices need clinical
 validation against the upstream reference; software parity alone does not
-establish clinical accuracy. The app has no public example because the existing
-synthetic fixture is unsuitable as an example.
+establish clinical accuracy. The [PROSTATEx example](../../docs/quality/analysis-examples.md)
+loads the first T1-weighted dynamic volume of a diagnostic scan. Its spacing
+differs from the training protocol and no fiducial locations are available.
+Use it to exercise inference and download. Any detected candidates need
+review. An empty result is possible.
 
 For offline installation, options, output names and validation commands, see
 the [command-line reference](../../packages/seedseg/README.md). Cite the methods
