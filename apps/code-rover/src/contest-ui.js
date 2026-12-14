@@ -1,6 +1,62 @@
+import { animation } from './voyage-art.js';
 import { crews, team, fragments, lotNames, conditions, design, hearing, second } from './contests.js';
 import { node, group, box, field, note, codeBlock, action } from './study-tools.js';
 
+// Replay the actual six power settings locally. Only the best accepted
+// design is exposed to the display, and only after the lecturer closes.
+function replay(e, values) {
+  const { demand } = design(e, -1),
+    meteor = e.kind === 'defence';
+  const caption =
+    (meteor ? 'Shield power' : 'Water delivered') +
+    ' against demand · ' +
+    values.map((v, i) => Math.min(v, demand[i]) + '/' + demand[i]).join(' · ');
+  return animation(
+    caption,
+    ({ circle, rect, text, line }, time) => {
+      for (let i = 0; i < 70; i++) rect((i * 137) % 680, (i * i * 11) % 157, i % 4 ? 1 : 2, 2, 2);
+      rect(0, 174, 680, 28, 1);
+      text(meteor ? 'METEOR FRONT' : 'PUMP NETWORK', 15, 24, 3);
+      demand.forEach((n, i) => {
+        const x = 60 + 112 * i,
+          filled = Math.min(n, values[i]),
+          ok = filled === n,
+          colour = ok ? 5 : 4;
+        const t = Math.max(0, Math.min(1, (time - 0.06 * i) / 0.69));
+        if (meteor) {
+          circle(x, 169, 28, 2);
+          rect(x - 28, 168, 56, 6, 7);
+          rect(x - 8, 154, 16, 20, 1);
+          for (let j = 0; j < 19; j++) {
+            const a = (Math.PI * j) / 18;
+            if (j / 18 <= filled / n && filled > 0)
+              circle(x + 40 * Math.cos(a), 165 - 40 * Math.sin(a), 3, colour);
+          }
+          const f = Math.min(1, t / 0.84);
+          const y = 28 + (ok ? 90 : 110) * f * f;
+          if (f < 1) {
+            line(x - 38 * (1 - f) - 12, y - 23, x - 38 * (1 - f), y, 4, 4);
+            circle(x - 38 * (1 - f), y, n + 2, 6);
+          } else
+            for (let j = 0; j < 8; j++) {
+              const z = (t - 0.84) / 0.16;
+              circle(x + 30 * Math.cos(j * 2.4) * z, y - ((j % 3) + 1) * 11 * z + 15 * z * z, 3 - z, colour);
+            }
+          if (t >= 0.84) text(ok ? 'SAFE' : 'GAP', x - 17, 92, colour);
+        } else {
+          if (i < 5) line(x, 161, x + 112, 161, 2, 5);
+          rect(x - 24, 55, 48, 119, 7);
+          rect(x - 20, 59, 40, 110, 1);
+          const h = 13 * filled * t;
+          rect(x - 20, 169 - h, 40, h, 5);
+          line(x - 28, 169 - 13 * n, x + 28, 169 - 13 * n, 3, 2);
+        }
+        text(filled + ' / ' + n, x - 21, 219, colour);
+      });
+    },
+    4,
+  ).panel;
+}
 export function arena(panel, e) {
   const weather = conditions(e);
   panel.append(
@@ -61,6 +117,7 @@ export function arena(panel, e) {
         ),
       );
     panel.append(node('p', task.goal), codeBlock(task.prefix.trim()));
+    if (e.best && task.demand) panel.append(replay(e, e.best.values));
     if (e.closed) panel.append(note(task.reason), codeBlock(task.solution));
   }
   if (e.closed) {
@@ -136,11 +193,13 @@ export function enter({ e, id, entry, area, output, run, stop, submit, contribut
     submit.onclick = () => contribute({ values: [...bids] });
   } else {
     const task = design(e, crew);
+    const preview = node('div');
     const cell = area('campaignPython', 'Your Python design');
     cell.value = task.starter;
     let values;
     cell.oninput = () => {
       stop();
+      preview.replaceChildren();
       values = null;
       submit.disabled = true;
       output.textContent = '';
@@ -161,6 +220,7 @@ export function enter({ e, id, entry, area, output, run, stop, submit, contribut
             return;
           }
           values = out.samples;
+          if (task.demand) preview.replaceChildren(replay(e, values));
           submit.disabled = false;
           output.textContent =
             'Ready · ' +
@@ -170,6 +230,7 @@ export function enter({ e, id, entry, area, output, run, stop, submit, contribut
         action('haltContest', 'Stop', stop),
       ),
     );
+    entry.append(preview);
     submit.onclick = () => values && contribute({ values });
   }
 }

@@ -116,6 +116,7 @@ export function design(e, crew) {
   }
   const defence = kind === 'defence';
   return {
+    demand: values,
     prefix,
     starter,
     goal:

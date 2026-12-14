@@ -51,7 +51,7 @@ test('one vote, no early answers, no personal progress in student snapshots', ()
   assert.deepEqual(vote.host.counts, [0, 1, 0]);
   assert.equal(vote.host.rows[0].score, 0);
   const view = vote.student(b);
-  for (const field of ['rows', 'counts', 'history', 'answer', 'reason', 'misses']) assert.ok(!(field in view));
+  for (const field of ['rows', 'counts', 'history', 'answer', 'reason', 'misses', 'difficulty']) assert.ok(!(field in view));
   assert.equal(view.me.choice, null);
   assert.ok(!JSON.stringify([vote.host, view]).includes('secret'));
   assert.ok(act(r, null, 'reveal'));

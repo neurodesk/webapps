@@ -194,6 +194,7 @@ export function summary(room, seats, online, now) {
   const counts = [0, 0, 0];
   const hunt = Boolean(room.hunts?.[round - 1]);
   const misses = lesson ? lesson.cases.map(() => 0) : week ? activity(week, hunt).checks.map(() => 0) : [];
+  const difficulty=misses.map(()=>[0,0,0]);
   const history = room.weeks.map((w, i) => ({
     round: i + 1, week: w, hunt: Boolean(room.hunts?.[i]), custom: Boolean(room.modes?.[i]?.lesson),
     votes: 0, correct: 0, solved: 0, finishes: 0, boss: room.modes?.[i]?.hp || 0,
@@ -213,7 +214,12 @@ export function summary(room, seats, online, now) {
     }
     const choice = choiceOf(room, turn);
     if (choice !== null) counts[choice]++;
-    if (turn.runs && !turn.passed) misses.forEach((_, i) => { if (!(turn.mask & (1 << i))) misses[i]++; });
+    if (turn.runs && !turn.passed) misses.forEach((_, i) => {
+      if (!(turn.mask & (1 << i))) {
+        misses[i]++;
+        difficulty[i][Math.min(turn.runs,3)-1]++;
+      }
+    });
     let correct = 0, solved = 0, finishes = 0;
     seat.turns.forEach((item, i) => {
       if (!item) return;
@@ -275,7 +281,7 @@ export function summary(room, seats, online, now) {
   const stage = { ...shared, host: true, locked: room.locked };
   return {
     totals, stage,
-    host: { ...stage, counts, rows, history, misses, hands: rows.filter(r => r.help).length },
+    host: { ...stage, counts, rows, history, misses, difficulty, hands: rows.filter(r => r.help).length },
     standing(id) {
       const { rank, score } = roster.get(id);
       return { rank, score };

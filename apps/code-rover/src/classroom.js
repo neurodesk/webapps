@@ -78,6 +78,8 @@ function dashboard(s) {
       const row=node('div','','rover-badge'), bar=node('progress');
       bar.max=Math.max(1,attempted);bar.value=n;bar.setAttribute('aria-label',checks[i][0]+' still missing');
       row.append(node('span',n+' still missing · '+checks[i][0]),bar);
+      const groups=s.difficulty?.[i];
+      if(groups&&n>=3)row.append(node('small',groups.map((value,j)=>['1 run','2 runs','3+ runs'][j]+' · '+value).join('   /   ')));
       return row;
     }));
   }

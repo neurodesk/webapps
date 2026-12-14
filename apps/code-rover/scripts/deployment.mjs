@@ -1,5 +1,6 @@
 // Course-only release guard. Never change bindings, secrets, migrations or another Worker.
 import { appendFileSync, readFileSync } from 'node:fs';
+import { stripVTControlCharacters } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 const check = (id) => {
@@ -8,7 +9,7 @@ const check = (id) => {
   return id;
 };
 export function deployed(log) {
-  return check(/Current Version ID:\s*([a-f0-9-]+)/i.exec(log.replace(/\x1b\[[0-9;]*m/g, ''))?.[1]);
+  return check(/Current Version ID:\s*([a-f0-9-]+)/i.exec(stripVTControlCharacters(log))?.[1]);
 }
 export function single(deployment) {
   const versions = deployment?.versions;

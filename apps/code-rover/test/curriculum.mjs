@@ -12,6 +12,7 @@ import { arrangement, drill, writtenExample } from '../src/learning-data.js';
 import { simulateLab, experiment } from '../src/workshops.js';
 import { project, projectReport, matrixOf, robots, robotTarget } from '../src/engineering.js';
 import { relayTask, faulty, olympics } from '../src/campaign.js';
+import { design, hearing } from '../src/contests.js';
 import { markingExample } from '../src/recall.js';
 
 const indexURL = fileURLToPath(new URL('../public/kernel/', import.meta.url));
@@ -29,6 +30,23 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
+for (let week=1;week<=14;week++) {
+  for (const seed of [0,17,39,100000003,4294967295]) {
+    for(const kind of ['defence','auction','mystery','hack']){
+      const task=design({kind,week,seed,stage:1,owners:[0,1,2]},0);
+      const result=task.score(samples(task.prefix+task.solution));
+      if(kind==='mystery') assert.equal(result,100);
+      else if(kind==='auction') assert.equal(result,80);
+      else assert.ok(result>0&&Number.isFinite(result));
+    }
+    const q=hearing({seed});
+    for(const [i,code] of q.choices.entries()) for(const [j,x] of q.witnesses.entries()) {
+      const [value,count]=run('class Readings(list):\n    def __iter__(self):\n        self.count=0\n        for v in super().__iter__():\n            self.count+=1\n            yield v\n'+code+'\ndata=Readings('+JSON.stringify(x)+')','(safe(data),data.count)')[1];
+      assert.equal(q.results[j][i],(value?'True':'False')+' / '+count);
+    }
+  }
+}
+console.log('Autopilot verified 280 Python contest designs and 840 court verdicts and inspection counts.');
 for(let i=0;i<6;i++)for(let incident=0;incident<3;incident++){
   const task=project(i,incident);
   for(const code of [task.starter,task.solution])assert.equal(projectReport(task,samples(task.prefix+code)).ok,code===task.solution,task.title+' '+incident);

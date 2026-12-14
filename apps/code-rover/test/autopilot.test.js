@@ -1,3 +1,4 @@
+import { newRoom, newSeat, summary } from '../live/engine.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lectures, route, advise } from '../src/autopilot.js';
@@ -11,6 +12,21 @@ import { collection } from '../src/red-planet.js';
 import { importProgress, exportProgress } from '../src/journal.js';
 import { restore, single, deployed } from '../scripts/deployment.mjs';
 
+test('coding difficulty groups only unresolved checks by current attempt count in the private dashboard', () => {
+  const r = newRoom('host', 0);
+  r.phase = 'code';
+  r.weeks.push(1);
+  r.hunts.push(false);
+  const seats = [1, 2, 3, 4, 5].map((id) => {
+    const seat = newSeat(id);
+    seat.turns = [{ runs: id, mask: id === 2 ? 1 : 0, passed: id === 4, vote: null }];
+    return seat;
+  });
+  const report = summary(r, seats, new Set(), 0);
+  assert.deepEqual(report.host.difficulty[0], [1, 0, 2]);
+  assert.deepEqual(report.host.difficulty[1], [1, 1, 2]);
+  assert(!report.stage.difficulty && !report.student(seats[0]).difficulty);
+});
 test('weekly plan decisions respect both evidence and time without mutating the plan', () => {
   assert.equal(lectures.length, 14);
   for (let w = 1; w <= 14; w++) {

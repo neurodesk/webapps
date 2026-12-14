@@ -125,10 +125,10 @@ export function projectorPage(token) {
   screen.append(root);
   document.body.replaceChildren(screen);
   document.title = 'ENGG1001 · Classroom display';
-  let expiry, previous, step, game, headerText, publicNotes, voyage;
+  let expiry, previous, step, game, headerText, publicNotes, voyage, replay;
   function blank() {
     voyage=null;
-    previous = null;
+    previous = replay = null;
     game = null;
     root.replaceChildren(node('strong', 'Waiting for the lecturer display…', 'rover-title'));
   }
@@ -145,6 +145,13 @@ export function projectorPage(token) {
     step = now;
     const tally=s.online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
     const questions=s.questions.map(q=>node('div','▲ '+q.votes+' · '+q.text,'rover-choice'));
+    // A changing join count or question must not restart a sealed design replay.
+    if(s.campaign?.closed && s.campaign.best && replay===s.campaign.id){
+      headerText.textContent=tally;
+      publicNotes.replaceChildren(...questions);
+      return;
+    }
+    replay=s.campaign?.closed&&s.campaign.best?s.campaign.id:null;
     if(s.voyage && voyage?.id===s.voyage.id && voyage.closed===s.voyage.closed){
       headerText.textContent=tally;
       publicNotes.replaceChildren(...questions);

@@ -90,6 +90,7 @@ try {
       await a.locator('#campaignPython').fill(design(e, 0).solution);
       await click(a, 'runCampaign');
       await expect(a.locator('#sendCampaign')).toBeEnabled({ timeout: 100000 });
+      if (kind === 'defence' || kind === 'hack') await expect(a.locator('#campaignStage canvas')).toBeVisible();
     }
     await click(a, 'sendCampaign');
     await see(a, 'campaignReceipt', 'recorded');
