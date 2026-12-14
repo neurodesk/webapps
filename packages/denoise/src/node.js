@@ -668,7 +668,7 @@ async function isTransientLockTmpDir(tmpPath, tmpPid, tmpToken, { onLockTmpInspe
     ) {
       // POSIX readdir may briefly observe both names during atomic rename(.owner-*.tmp -> owner-*.json).
       if (isLocalProcessAlive(tmpPid) && attempt < 3) continue;
-      return false;
+      return !(await pathExists(tmpPath).catch(() => true));
     }
 
     if (tmpEntries.length === 1 && tmpEntries[0] === expectedOwner) {
