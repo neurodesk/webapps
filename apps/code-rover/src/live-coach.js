@@ -170,7 +170,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     discipline = 0;
   const pilot=navigation(label, suggestion=>advance(suggestion));
   const book = semester(begin, current, active);
-  const campaign = liveCampaign(send,book,notebook);
+  const campaign = liveCampaign(send, book, notebook, refreshPlan);
   const voyage = liveVoyage({send,book,notebook});
   function begin(lesson) {
     if (active() || pending) return;
@@ -208,7 +208,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     });
   }
   function advance({extra,jump,evidence}={}) {
-    if (!plan || !state.host || waiting || !['results', 'lobby'].includes(state.phase)) return;
+    if (!plan || !state.host || waiting || campaign.sealing() || !['results', 'lobby'].includes(state.phase)) return;
     if(state.campaign&&!state.campaign.closed && !confirm('Leave this activity without revealing the results? Cancel to close it first.'))return;
     const index=jump??cursor;
     const mode = extra||plan.steps[index];
@@ -216,11 +216,11 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     $('liveWeek').value = plan.week;
     if (play(mode, plan.week, plan.discipline)) {
       waiting = { evidence,next:extra?cursor:index+1, step: state.segment?.id || 0, round: state.round };
-      $('advancePlan').disabled = true;
+      refreshPlan();
       clearTimeout(unlock);
       unlock = setTimeout(() => {
         waiting = null;
-        if ($('advancePlan')) $('advancePlan').disabled = false;
+        refreshPlan();
       }, 7500);
     }
   }
@@ -272,13 +272,18 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
         /* in memory */
       }
     }
-    pilot.update(s,plan,cursor,!!waiting,guided);
-    const playable = ['results', 'lobby'].includes(s.phase);
+    refreshPlan();
+  }
+  function refreshPlan() {
+    const busy = !!waiting || campaign.sealing();
+    pilot.update(state, plan, cursor, busy, guided);
+    const playable = ['results', 'lobby'].includes(state.phase);
     $('gameSettings').hidden = !playable;
+    $('followPlan').disabled = busy;
     $('followPlan').hidden = !playable || (plan && cursor < plan.steps.length);
     const next = $('advancePlan');
     next.hidden = !plan || cursor >= plan.steps.length || !playable;
-    next.disabled = !!waiting;
+    next.disabled = busy;
     if (!next.hidden)
       next.textContent =
         'Step ' + (cursor + 1) + ' / ' + plan.steps.length + ' · ' + label(plan.steps[cursor]) + ' →';

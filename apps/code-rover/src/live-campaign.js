@@ -153,8 +153,9 @@ function area(id, label) {
   return el;
 }
 
-export function liveCampaign(send, book, notebook) {
+export function liveCampaign(send, book, notebook, refreshPlan) {
   let state,
+    sealTimer,
     selected = 'diagnose',
     signature,
     privateSig,
@@ -234,7 +235,13 @@ export function liveCampaign(send, book, notebook) {
       if (job === ticket) job = null;
     }
   }
+  const sealing = () => sealTimer != null;
+  function resetSeal() {
+    clearTimeout(sealTimer);
+    sealTimer = null;
+  }
   function launch(kind, week) {
+    if (sealing()) return false;
     return send({ type: 'campaign', kind, week, step: state.segment?.id || 0, earlier: book.relays() });
   }
   function hideDesk() {
@@ -242,6 +249,7 @@ export function liveCampaign(send, book, notebook) {
     privateSig = null;
   }
   function clear() {
+    resetSeal();
     try{sessionStorage.removeItem('engg1001:lab-draft');}catch{/* memory only */}
     cleanup?.();
     stop();
@@ -286,12 +294,27 @@ export function liveCampaign(send, book, notebook) {
       const advance = action(
         'sealCampaign',
         second(e)?(e.kind==='court'?'Hear arguments and open vote':'Settle auction and start coding'):is(e, 'relay') && e.stage < 2 ? 'Pass to ' + squads[e.stage + 1] : 'Close activity and reveal',
-        () => transmit('sealCampaign'),
+        () => {
+          if (sealing() || !transmit('sealCampaign')) return;
+          // Only a changed stage or closed flag confirms this request. A tally
+          // update can still describe the open activity while the reply travels.
+          sealTimer = setTimeout(() => {
+            resetSeal();
+            advance.textContent = label;
+            $('launchCampaign').disabled = false;
+            disable(state.campaign);
+            refreshPlan();
+          }, 7500);
+          advance.textContent = 'Waiting for the room…';
+          advance.disabled = $('launchCampaign').disabled = true;
+          refreshPlan();
+        },
       );
+      const label = advance.textContent;
       workspace.append(advance);
       disable = (latest) => {
         advance.disabled =
-          !!state.hold || (second(e)&&!latest.entries)||
+          sealing() || !!state.hold || (second(e)&&!latest.entries)||
           (is(e, 'relay') && (!latest.entries || (e.week === 14 && e.stage === 2 && latest.remaining > 0)));
       };
     }
@@ -590,6 +613,8 @@ export function liveCampaign(send, book, notebook) {
     const e = s.campaign;
     const key = e ? [e.id, e.stage, e.closed,!!e.goal].join('/') : '';
     if (signature !== key) {
+      resetSeal();
+      if (s.host) $('launchCampaign').disabled = false;
       preserve(e);
       previous = e;
       cleanup?.();
@@ -633,5 +658,5 @@ export function liveCampaign(send, book, notebook) {
     }
     if (active) ($(active) || desk.querySelector('button'))?.focus({ preventScroll: true });
   }
-  return { launch, update, clear, hideDesk, stop };
+  return { launch, update, clear, hideDesk, stop, sealing };
 }

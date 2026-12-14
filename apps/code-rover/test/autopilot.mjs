@@ -26,6 +26,17 @@ const click = (p, id) => p.locator('#' + id).click();
 const see = (p, id, s) => expect(p.locator('#' + id)).toContainText(s, { timeout: 26000 });
 const host = await visit('?live=1&week=8');
 const seal = () => click(host, 'sealCampaign');
+async function revealThenAdvance() {
+  // Inspect synchronously, before even a loopback server can acknowledge the click.
+  const blocked = await host.locator('#sealCampaign').evaluate((button) => {
+    button.click();
+    return ['sealCampaign', 'advancePlan', 'pilotSuggest', 'launchCampaign'].every(
+      (id) => document.getElementById(id).disabled,
+    );
+  });
+  assert(blocked, 'Hold the next activity until the room confirms the reveal');
+  await click(host, 'advancePlan');
+}
 try {
   await host.locator('[data-view="tutor"]').click();
   await host.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
@@ -54,16 +65,14 @@ try {
   assert(!JSON.stringify(student).includes('trace a column'));
   await click(t, 'approve1');
   await see(a, 'questionWall', 'trace a column');
-  await seal();
-  await click(host, 'advancePlan');
+  await revealThenAdvance();
   await see(a, 'campaignStage', 'Code along');
   await click(a, 'forkDemo');
   await a.locator('#codeAlong').fill('print("LOCAL_FORK")');
   await a.reload();
   await see(a, 'campaignStage', 'Recovered');
   await expect(a.locator('#codeAlong')).toHaveValue('print("LOCAL_FORK")');
-  await seal();
-  await click(host, 'advancePlan');
+  await revealThenAdvance();
   await see(a, 'currentSlide', 'First check');
   await host.reload();
   await see(host, 'advancePlan', 'Worked example');
