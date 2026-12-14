@@ -199,16 +199,17 @@ test('the Worker-hosted sites deploy as assets-only Workers on their own domains
 
 test('the deploy workflow deploys every Worker site the registry declares', async () => {
   const { parse } = await import('yaml');
-  const workflow = parse(await readFile(join(repoRoot, '.github/workflows/deploy-pages.yml'), 'utf8'));
+  const prepare = parse(await readFile(join(repoRoot, '.github/workflows/deploy-pages.yml'), 'utf8'));
+  const workflow = parse(await readFile(join(repoRoot, '.github/workflows/publish-sites.yml'), 'utf8'));
   const matrix = workflow.jobs['deploy-workers'].strategy.matrix.include;
   assert.deepEqual(matrix, workerSites(full).map(({ host, site }) => ({ site, url: `https://${host}/` })));
   const catalogSites = workerSites(full).filter(({ site }) => site !== 'hub');
   assert.deepEqual(workflow.jobs['verify-workers'].strategy.matrix.include, catalogSites.map(({ host, site }) => ({ site, url: `https://${host}/` })));
-  const upload = workflow.jobs.build.steps.find((step) => step.with?.name === 'worker-sites');
+  const upload = prepare.jobs.build.steps.find((step) => step.with?.name === 'worker-sites');
   assert.deepEqual(upload.with.path.trim().split('\n'), workerSites(full).flatMap(({ site }) => [`dist-sites/${site}`, `dist-sites/${site}.wrangler.json`]));
   const hubCheck = workflow.jobs['deploy-workers'].steps.find((step) => step.name === 'Check the hub lists every catalogue');
   assert.match(hubCheck.run, new RegExp(`for host in ${full.site.catalogs.map(({ host }) => host).join(' ')}; do`), 'the hub check covers every catalogue');
-  const pages = workflow.jobs.build.steps.find((step) => step.uses?.startsWith('actions/upload-pages-artifact'));
+  const pages = prepare.jobs.build.steps.find((step) => step.uses?.startsWith('actions/upload-pages-artifact'));
   const primary = full.site.catalogs.find((catalog) => catalog.hosting === 'pages');
   assert.equal(pages.with.path, `dist-sites/${primary.id}`);
   for (const step of workflow.jobs.deploy.steps.filter((candidate) => candidate.env?.BASE_URL)) {

@@ -489,7 +489,7 @@ test('every catalogue serving vesselboost also serves vesselcharter for direct s
 });
 
 test('both deployment paths verify public examples and transfers on their own host', async () => {
-  const { jobs } = parse(await readFile(join(repoRoot, '.github/workflows/deploy-pages.yml'), 'utf8'));
+  const { jobs } = parse(await readFile(join(repoRoot, '.github/workflows/publish-sites.yml'), 'utf8'));
   for (const name of ['deploy', 'verify-workers']) {
     const job = jobs[name];
     const step = job.steps.find(item => item.run === 'pnpm test:public-examples');

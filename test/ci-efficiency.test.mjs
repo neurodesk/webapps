@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
@@ -238,16 +240,51 @@ test('only a main push consumes the verified caller artifact and publication wai
     const check = steps.findIndex((step) => step.run?.includes(cmd));
     assert.ok(check > projection && check < upload && !steps[check].if, cmd);
   }
-  assert.equal(deploy.jobs['deploy-workers'].if, "needs.build.outputs.current == 'true'");
-  assert.deepEqual(deploy.jobs.deploy.needs, ['build', 'deploy-workers']);
+  assert.equal(deploy.jobs.release.if, "needs.build.outputs.current == 'true'");
+  assert.deepEqual(Object.keys(deploy.jobs.release.secrets).sort(), ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']);
+});
+
+test('publication rechecks main after waiting and fails closed on an unreadable ref', (t) => {
+  const check = flow('publish-sites').jobs['check-main'];
+  assert.equal(check.if, "github.ref == 'refs/heads/main'");
+  const step = check.steps.find(({ id }) => id === 'main');
+  assert.equal(check.outputs.current, '${{ steps.main.outputs.current }}');
+  const dir = mkdtempSync(join(tmpdir(), 'publish-sites-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sha = 'a'.repeat(40);
+  for (const [head, status] of [[sha, 0], ['b'.repeat(40), 0], ['unavailable', 1], ['null', 1]]) {
+    const output = join(dir, head);
+    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `
+      gh() {
+        [[ "$1" == api && "$2" == repos/neurodesk/webapps/git/ref/heads/main && "$3" == --jq && "$4" == .object.sha ]] || return 2
+        [[ "$HEAD_SHA" != unavailable ]] || return 1
+        echo "$HEAD_SHA"
+      }
+      : > "$GITHUB_OUTPUT"
+      ${step.run}
+    `], {
+      env: { HEAD_SHA: head, GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_SHA: sha, GITHUB_OUTPUT: output },
+    });
+    assert.equal(result.status, status, result.stderr.toString());
+    assert.equal(readFileSync(output, 'utf8').trim(), head === sha ? 'current=true' : '');
+  }
+});
+
+test('merge to live recognizes both generations of publication jobs and ignores superseded refreshes', () => {
   const push = { name: 'ci', event: 'push', head_branch: 'main', head_sha: 'a', created_at: '2026-11-11T00:00:00Z', id: 1, conclusion: 'failure' };
   const jobs = ['deploy', 'verify-workers (msk, https://example.com)'].map((name) => ({ name: `publish / ${name}`, conclusion: 'success', completed_at: '2026-11-11T00:15:00Z' }));
   assert.equal(mergeToLive([push], [], new Map([[1, jobs]])).median, 15);
+  const nested = jobs.map((job) => ({ ...job, name: job.name.replace('publish / ', 'publish / release / ') }));
+  assert.equal(mergeToLive([push], [], new Map([[1, nested]])).median, 15);
+  assert.equal(mergeToLive([push], [], new Map([[1, [nested[0], { ...nested[1], conclusion: 'failure' }]]])).count, 0);
   assert.equal(mergeToLive([push], [], new Map([[1, jobs.slice(0, 1)]])).count, 0);
   const later = { ...push, head_sha: 'b', id: 2, created_at: '2026-11-11T00:05:00Z' };
   const afterMidnight = mergeToLive([push], [], new Map([[2, jobs]]), [later]);
   assert.equal(afterMidnight.pushes, 1);
   assert.equal(afterMidnight.median, 15);
   const stale = { ...push, name: 'deploy-github-pages', conclusion: 'success', updated_at: '2026-11-11T00:10:00Z' };
-  assert.equal(mergeToLive([push], [stale], new Map([[1, [{ name: 'deploy', conclusion: 'skipped' }]]])).count, 0);
+  for (const name of ['deploy', 'release', 'release / deploy']) {
+    assert.equal(mergeToLive([push], [stale], new Map([[1, [{ name, conclusion: 'skipped' }]]])).count, 0);
+  }
+  assert.equal(mergeToLive([push], [stale], new Map([[1, [{ name: 'release / deploy', conclusion: 'success' }]]])).median, 10);
 });
