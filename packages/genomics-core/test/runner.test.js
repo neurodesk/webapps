@@ -120,3 +120,36 @@ test('external AbortSignal remains active after worker completion (during PNG ex
   assert.equal(run.isOwner(), true);
   run.dispose();
 });
+
+test('a late example cannot replace a newer input or reset its progress', async () => {
+  const runner = createGenomicsRunController();
+  const runButton = { disabled: false };
+  const progress = { begin() {}, end: assert.fail };
+  let finish;
+  const load = runner.exampleLoader({ runButton, progress, hasInput: () => true, applyFiles: assert.fail });
+  const pending = load({ label: 'Reference' }, {
+    fetchFiles: () => new Promise(resolve => { finish = resolve; }),
+    assertCurrent() {},
+  });
+  assert.equal(runButton.disabled, true);
+  const newer = runner.beginRun();
+  finish([new File([], 'late.tsv')]);
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(runButton.disabled, true);
+  assert.ok(newer.isActive());
+  newer.dispose();
+});
+
+test('a failed example unlocks a previously loaded input for analysis', async () => {
+  const runner = createGenomicsRunController();
+  const runButton = { disabled: false };
+  const messages = [];
+  const progress = { begin() {}, end: text => messages.push(text) };
+  const load = runner.exampleLoader({ runButton, progress, hasInput: () => true, applyFiles: assert.fail });
+  await assert.rejects(load({ label: 'Reference' }, {
+    fetchFiles: async () => { throw new Error('Offline'); },
+  }), /Offline/);
+  assert.equal(runButton.disabled, false);
+  assert.deepEqual(messages, ['Offline']);
+  assert.equal(runner.isRunning, false);
+});

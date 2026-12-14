@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- Explore the 34 members and 78 observed contacts of Zachary’s karate club.
 - Updated dependencies
   - @neurodesk/datascience-core@0.1.20261214
 

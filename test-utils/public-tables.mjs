@@ -46,10 +46,28 @@ export const studyResults = {
   'heatmap-studio': ['palmer-penguins', 'cluster', 342, 'Observations', 342],
   'hierarchical-clustering': ['palmer-penguins', 'cluster', 342, 'Observations', 342],
   'logistic-regression': ['wisconsin-diagnostic', 'probability', 569, 'Pseudo R²', 0.750758249],
+  'meta-analysis': ['bcg-trials', 'weight', 14, 'Pooled', -0.7141172221, lines => {
+    const [study, estimate] = lines.at(-1).split(',');
+    assert.equal(study, 'Pooled');
+    assert.ok(Math.abs(Number(estimate) + 0.7141172221) < 1e-5);
+  }],
   'model-benchmark': ['wisconsin-diagnostic', 'mean_score', 4, 'Folds', 5],
   'nearest-neighbours': wisconsinClassifier(0.9230769231),
+  'network-explorer': ['zachary-karate', 'degree', 34, 'Edges', 78, (lines, summary) => {
+    assert.equal(summary.Components, 1);
+    assert.equal(lines.slice(1).reduce((sum, row) => sum + Number(row.split(',')[1]), 0), 156);
+  }],
   'random-forest': wisconsinClassifier(0.9020979021),
+  'reliability-analysis': ['psg-ipa-stages', 'estimate', 1, 'Estimate', 0.7904681285, (lines, summary) => {
+    assert.equal(summary['Rated items'], 898);
+    assert.equal(lines[0], 'method,estimate,rated_items,ratings');
+    assert.match(lines[1], /^Cohen kappa,0\.79046\d*,898,2$/);
+  }],
   'roc-explorer': ['wisconsin-scores', 'threshold', 570, 'ROC AUC', 0.9791105121],
+  'signal-explorer': ['mhealth-walk', 'amplitude', 3072, 'Peak Hz', 1.8229166667, (lines, summary) => {
+    assert.equal(summary['Nyquist Hz'], 25);
+    assert.equal(Number(lines[2].split(',')[0]), 0.02);
+  }],
   'support-vector-machines': wisconsinClassifier(0.9230769231),
   'survival-analysis': ['heart-failure-followup', 'survival', 148, 'Events', 96],
   'table-join': ['bike-weather', 'hum', 731, 'Unmatched left', 0],

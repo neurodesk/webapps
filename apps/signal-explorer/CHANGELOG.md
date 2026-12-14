@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- Inspect a continuous MHEALTH walking recording at the measured sampling rate of 50 Hz.
 - Updated dependencies
   - @neurodesk/datascience-core@0.1.20261214
 

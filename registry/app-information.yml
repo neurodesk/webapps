@@ -4889,7 +4889,7 @@ apps:
   cell-atlas:
     packages:
       - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "MatrixMarket CSR sparse indexing, log1p-CP10K normalization, and per-cluster Welch marker ranking" }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell UMAP scatter and marker gene dotplot rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell embedding and marker gene dotplot rendering" }
       - { name: fflate, url: https://github.com/101arrowz/fflate, role: "gzip and BGZF decompression for 10x MatrixMarket bundles" }
     citations:
       - group: Single-cell transcriptomics workflows

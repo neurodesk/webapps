@@ -382,15 +382,16 @@ $("maskInput").addEventListener("nd-replace", () => {
 
 const exampleControl = createExampleSelector({
   examples,
+  footerStatus: true,
   onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    signal?.throwIfAborted();
-    if (!files.length) throw new Error("Example returned no files");
-    setInputs(files[0], files[1] ?? null, { announcePrimary: true, announceSecondary: true, fromExample: true });
-    status(`Ready · ${files[0].name}`, false, "technical");
-  },
+  onLoad: runner.exampleLoader({
+    progress,
+    runButton: $("runButton"),
+    hasInput: () => currentCoordsFile,
+    applyFiles(files) {
+      setInputs(files[0], files[1] ?? null, { announcePrimary: true, announceSecondary: true, fromExample: true });
+    },
+  }),
 });
 $("exampleControl").append(exampleControl);
 

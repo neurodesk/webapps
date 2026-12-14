@@ -31,7 +31,7 @@ export function verifyExampleTable(id, header, count, statistic, value, verifyRo
   };
 }
 
-async function download(page, selector) {
+export async function download(page, selector) {
   const pending = page.waitForEvent('download');
   await page.locator(selector).click();
   const file = await pending;
@@ -54,6 +54,10 @@ export function analysisWorkflowTests(example, verify, { plot, optional }) {
     await expect(page.locator(stage('table'))).toHaveCount(0);
   });
 
+  exampleRetryTest(example);
+}
+
+export function exampleRetryTest(example) {
   test('a cancelled or failed example can be retried', async ({ page }) => {
     await page.goto('./');
     const url = example.files[0].url;
@@ -68,7 +72,9 @@ export function analysisWorkflowTests(example, verify, { plot, optional }) {
     const requested = page.waitForRequest(url);
     await menu.selectOption(example.id);
     await requested;
-    await page.locator('#cancelButton').click();
+    await expect(selector).toHaveAttribute('data-example-state', 'loading');
+    await expect(selector.getByRole('button', { name: 'Cancel example download' })).toBeHidden();
+    await page.locator('#cancelButton').click({ timeout: 10000 });
     release();
     await expect(selector).toHaveAttribute('data-example-state', 'cancelled');
     await page.unroute(url);
@@ -78,5 +84,6 @@ export function analysisWorkflowTests(example, verify, { plot, optional }) {
     await page.unroute(url);
     await menu.selectOption(example.id);
     await expect(selector).toHaveAttribute('data-example-state', 'ready', { timeout: 60000 });
+    await expect(page.locator('#runButton')).toBeEnabled();
   });
 }

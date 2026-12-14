@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { genomicsStudies } from '../test-utils/public-genomics.mjs';
 import { penguinResults, studyResults } from '../test-utils/public-tables.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadAppExamples, exampleAssets } from '../scripts/lib/app-examples.mjs';
@@ -102,12 +103,18 @@ test('all catalog apps retain a browser workflow command', async () => {
 test('quantitative apps and SeedSeg ship only the reviewed real-data bundles', async () => {
   const { analysisApps } = await import('../test-utils/analysis-workflows.mjs');
   const lock = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json')));
-  for (const id of [...analysisApps, ...Object.keys(penguinResults), ...Object.keys(studyResults), 'agreement-analysis', 'seedseg']) {
+  for (const id of [...analysisApps, ...Object.keys(genomicsStudies), ...Object.keys(penguinResults), ...Object.keys(studyResults), 'agreement-analysis', 'seedseg']) {
     const examples = await loadAppExamples({ id, ci: { browser_test: true } });
+    if (genomicsStudies[id]) {
+      assert.equal(examples[0].id, genomicsStudies[id].id, id);
+      const licenses = { 'coverage-qc': 'LGPL-2.1-or-later', 'block-map': 'CC0-1.0' };
+      assert.equal(examples[0].license, licenses[id] ?? 'CC-BY-4.0', id);
+    }
     if (studyResults[id]) {
       const [study] = examples;
       assert.equal(study.id, studyResults[id][0], id);
-      assert.ok(['CC0-1.0', 'CC-BY-4.0'].includes(study.license), id);
+      const licenses = id === 'meta-analysis' ? ['GPL-2.0-or-later'] : ['CC0-1.0', 'CC-BY-4.0'];
+      assert.ok(licenses.includes(study.license), id);
       const parameters = study.automation.parameters;
       assert.ok(Object.keys(parameters).length, id);
       if (parameters.features) {
@@ -163,6 +170,23 @@ test('public measurements are the first menu choice and locked to the reviewed s
         assert.equal(growth[0].files[0].sha256, '35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2');
         assert.equal(study.files[0].sha256, 'f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93');
       }
+    }
+  }
+});
+
+test('offline examples include source notices and the terms for redistributed package data', async () => {
+  const lock = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json')));
+  const required = {
+    'meta-analysis': ['metadat/COPYING', 'metadat/DESCRIPTION', 'metadat/dat.bcg.rda', 'metadat/dat.bcg.Rd', 'public-studies.py'],
+    'coverage-qc': ['pasilla/COPYING', 'pasilla/COPYING.LESSER', 'pasilla/DESCRIPTION', 'pasilla/pasillaBamSubset-package.Rd'],
+  };
+  for (const id of [...Object.keys(genomicsStudies), 'signal-explorer', 'reliability-analysis', 'network-explorer', 'meta-analysis']) {
+    const [example] = await loadAppExamples({ id, ci: { browser_test: true } });
+    const base = new URL(required[id] ? '../' : './', example.files[0].url);
+    for (const path of ['README.md', ...(required[id] ?? [])]) {
+      const url = new URL(path, base).href;
+      assert.ok(lock.apps[id].includes(url), id + ' missing ' + path);
+      assert.equal(lock.assets[url].kind, 'attribution');
     }
   }
 });

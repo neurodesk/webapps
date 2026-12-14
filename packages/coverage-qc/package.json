@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/coverage-qc",
-  "version": "0.1.20261212",
+  "version": "0.1.20261214",
   "description": "BAM+BAI sequencing depth, breadth-of-coverage, and BED target QC portable command line",
   "type": "module",
   "license": "MIT",

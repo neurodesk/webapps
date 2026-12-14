@@ -1,17 +1,24 @@
 [
   {
-    "id": "synthetic-edges",
-    "label": "Synthetic · Undirected network",
-    "description": "Six edges clustered into two components. Synthetic demonstration only. This example cannot establish accuracy.",
-    "expectedResult": "Inspect seven nodes in two connected components.",
+    "id": "zachary-karate",
+    "label": "Zachary’s karate club · 34 members",
+    "description": "Undirected contacts between club members. Adapted from Zachary (1977), Nooribakhsh et al., doi.org/10.5281/zenodo.18442776 (CC BY 4.0).",
+    "expectedResult": "34 nodes and 78 edges in one connected component.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "edges.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/edges.csv",
-        "sha256": "ccfa87fe7ac634d3934121d9a82e6d5e03fdf1619bd22a7ae0744155bc60beeb",
-        "bytes": 43
+        "name": "karate.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/karate.tsv",
+        "sha256": "f8da20a7b20d1616b2259d1f2c546c36f73d24366ff5873f1504583bd7fbe2d2",
+        "bytes": 426
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "source": "source",
+        "destination": "destination"
+      }
+    }
   }
 ]

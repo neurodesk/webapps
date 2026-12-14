@@ -680,3 +680,19 @@ The category counts changed without moving the buttons.
 
 The interface audit, mobile layout and workflow checks covered Table Profile,
 Linear Regression, K-Means, Cohort Explorer, Scatter Explorer and Signal Explorer.
+
+## Public study examples, 14 December 2026
+
+The interface audit loaded the public examples at 1440 and 390 pixels in
+Network Explorer, Reliability Analysis, Signal Explorer, Meta-Analysis,
+Cell Atlas, Spatial Map, GWAS View, Coverage QC and Block Map. Mobile layout
+and navigation passed at 320, 390, 768 and 844 pixels. The four table apps
+also passed the workflow disclosure and settings checks.
+
+All nine pickers showed the footer cancel control during a held download.
+Chromium cancelled, triggered an HTTP error and retried each example. All
+nine workflows produced the [expected results](../quality/public-studies.md)
+from the public downloads and again on a 390-pixel viewport with external
+requests blocked and only locked assets available. Chromium's WebMCP tools
+also loaded, ran and exported the examples with live downloads and with
+the cache. These checks used local production builds.

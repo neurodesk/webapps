@@ -112,9 +112,24 @@ test('an invalid rotation aborts an earlier import and clears its identity', asy
   assert.equal(control.dataset.exampleState, 'error');
   control.destroy();
 });
-function setup(onLoad) {
+test('a footer-managed picker reports state without a second message or cancel button', async () => {
+  let release;
+  const { control, choose } = setup(() => new Promise(resolve => { release = resolve; }), { footerStatus: true });
+  const states = [];
+  control.addEventListener('nd-example-status', event => states.push(event.detail.state));
+  choose();
+  assert.equal(control.querySelector('button').hidden, true);
+  assert.equal(control.querySelector('[role="status"]').hidden, true);
+  control.cancel();
+  release();
+  await tick();
+  assert.deepEqual(states, ['loading', 'cancelled']);
+  assert.equal(control.select.disabled, false);
+});
+
+function setup(onLoad, options = {}) {
   const { window } = new JSDOM('<!doctype html><body><input type="file"></body>');
-  const control = createExampleSelector({ examples, onLoad }, window.document);
+  const control = createExampleSelector({ examples, onLoad, ...options }, window.document);
   window.document.body.append(control);
   const choose = () => {
     control.select.value = 'brain';

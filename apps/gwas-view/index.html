@@ -75,11 +75,11 @@
 
     <template id="aboutContent">
       <p>GWAS View plots genome-wide association study (GWAS) summary statistics locally inside a Web Worker, rendering pixel-binned Manhattan plots, Quantile-Quantile (QQ) plots, genomic inflation factor (λGC), and lead-variant hit tables.</p>
-      <p><strong>Methods &amp; scale.</strong> Follows standard Manhattan/QQ coordinate conventions (Turner 2018, qqman) and computes λGC = median(χ²1) / 0.454936 (Devlin &amp; Roeder 1999). Pixel-binning renders up to 1,000,000 variants smoothly on CPU canvas without dropping genome-wide significant peaks. The bundled example is a deterministic synthetic 3,000-SNP GWAS table across 6 chromosomes with 2 planted peaks.</p>
+      <p><strong>Methods &amp; scale.</strong> Follows standard Manhattan/QQ coordinate conventions (Turner 2018, qqman) and computes λGC = median(χ²1) / 0.454936 (Devlin &amp; Roeder 1999). Pixel-binning renders up to 1,000,000 variants smoothly on CPU canvas without dropping genome-wide significant peaks. The Arabidopsis example uses the focal plant association results from Montazeaud et al. (2024). The display threshold is a viewer setting.</p>
       <p>For research use only; does not generate clinical or polygenic risk reports.</p>
     </template>
     <template id="privacyContent">
-      <p>GWAS summary statistics are parsed and plotted locally inside your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+      <p>GWAS summary statistics are parsed and plotted locally inside your browser Web Worker and are never uploaded. Selecting the public example downloads its files from the Neurodesk dataset on Hugging Face.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>
