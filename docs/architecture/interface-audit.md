@@ -1,5 +1,29 @@
 # Interface consistency audit
 
+## Agreement Analysis, 14 December 2026
+
+The growth example paired years with millimetres. The replacement opens
+[247 paired systolic readings](../quality/datascience.md) with both columns
+in mmHg. The measurement names and units fit at 390 px and 1440 px.
+The browser checks cover cancellation, retry and the exported differences.
+
+## Public examples and result transfers, 13 December 2026
+
+- Mixed example menus list public studies before labelled simulations. The
+  original manifest order stays intact for apps that recognise calibrated
+  phantoms by their file digests.
+- At 390 px the serial cast viewer showed both visit years and filenames.
+  The registration report now retains the names and hashes of both meshes.
+- On the 51-app Data Science site, Table Cleaner's shared CSV menu passed
+  27 participants at four visits to Cohort Explorer. Table Profile and
+  Histogram each read the exported visit summary. On desktop and phone,
+  the original ten table apps opened the Palmer Penguins study first.
+- ROI Statistics passed the original PET volume and its labels to Radiomics.
+  SynthSeg only offers that first measurement step for matching voxel grids.
+- Cellpose sent two ordered label frames to Cell Tracker. Clearing a series,
+  rejecting mismatched frame dimensions and invalidating a pending transfer
+  are covered by component tests.
+
 ## Quantitative analysis workspaces, 13 December 2026
 
 The [16 analysis apps](../quality/analysis-examples.md) share a results list

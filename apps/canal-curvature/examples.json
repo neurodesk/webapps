@@ -13,5 +13,24 @@
         "bytes": 216555
       }
     ]
+  },
+  {
+    "id": "periapical-101",
+    "label": "Periapical film · anterior teeth",
+    "description": "Fretes López et al., Zenodo 13772918, CC BY 4.0. Digitized film 1.101, rotated and reduced. Initial guides are unverified.",
+    "expectedResult": "Place canal points to measure a projected angle. Lengths are uncalibrated.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "periapical-101.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/periapical-101.png",
+        "bytes": 792052,
+        "sha256": "59c34c9635f7053306b1c252be4012bc48d7f64143e6825363284f487af11406"
+      }
+    ],
+    "automation": {
+      "unavailable": "Manual placement is required on the uncalibrated radiograph."
+    }
   }
 ]

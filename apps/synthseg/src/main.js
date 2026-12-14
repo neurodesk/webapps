@@ -6,6 +6,7 @@ import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from '@niivue/niivu
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import {
   createResultList,
+  createResultTransfers,
   bindFileDrop,
   bindInfoTooltips,
   createInfoDialog,
@@ -111,7 +112,11 @@ const normsLoads = new Map();
 // Scanner field strength in tesla from the DICOM header; null for NIfTI input.
 let fieldStrengthT = null;
 // The last run's GM, WM and CSF probability maps as Files, or null.
+const editing = () => Boolean(editor) && editor.session.state !== 'idle';
 let tissues = null;
+const transfers = createResultTransfers(
+  $('resultList'), { app: 'synthseg', title: 'SynthSeg' }, message => status(message, true),
+);
 renderResults();
 
 const outputFile = (stage) => (stage === 'labels' ? labels?.file : tissues?.[stage]);
@@ -127,9 +132,14 @@ function renderResults() {
     row(tissue).querySelector('.nd-download-btn').id = `${tissue}SaveBtn`;
     row(tissue).querySelector('.nd-view-btn').id = `${tissue}ViewBtn`;
   }
+  // ROI measurements require the original intensities and labels on exactly the same grid.
+  transfers.render(labels && sameGrid(sourceGrid, labels.grid)
+    ? [{ target: 'roi-statistics', title: 'ROI Statistics', files: [source, labels.file] }]
+    : []);
   syncResultButtons();
 }
 function syncResultButtons() {
+  transfers.setDisabled(busy || editing());
   $('saveBtn').disabled = busy || !labels;
   $('viewResultBtn').disabled = busy || !labels;
   for (const tissue of TISSUES) {
@@ -137,7 +147,6 @@ function syncResultButtons() {
     $(`${tissue}ViewBtn`).disabled = busy || !tissues;
   }
 }
-const editing = () => Boolean(editor) && editor.session.state !== 'idle';
 function status(message, error = false) {
   $('statusText').textContent = message;
   $('statusText').classList.toggle('error', error);
@@ -276,6 +285,7 @@ async function view(stage) {
 async function editLabels() {
   if (!labels || busy || editing()) return;
   const { file } = labels;
+  transfers.setDisabled(true);
   results.setEditingEnabled(false);
   $('opacity').disabled = true;
   try {
@@ -289,6 +299,7 @@ async function editLabels() {
   }
 }
 function endEdit() {
+  transfers.setDisabled(busy || editing());
   results.setEditingEnabled(!busy && !editing());
   $('opacity').disabled = busy || !labels || editing();
 }

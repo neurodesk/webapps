@@ -1,3 +1,3 @@
 import { verifyExampleTable } from '../../../test-utils/analysis-workflow.mjs';
 
-export const verifyOffline = verifyExampleTable('synthetic-measurements', 'difference', 96, 'Bias', -0.01300937);
+export const verifyOffline = verifyExampleTable('osc-aus-systolic', 'difference', 247, 'Bias', 2.6194332);

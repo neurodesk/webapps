@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/stardist",
-  "version": "0.2.20261124",
+  "version": "0.2.20261213",
   "description": "StarDist 2D and 3D star-convex nucleus segmentation core and portable command line",
   "type": "module",
   "license": "BSD-3-Clause",

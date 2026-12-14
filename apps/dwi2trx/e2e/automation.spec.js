@@ -35,12 +35,15 @@ test('explicit roles fit a known tensor through the real CPU worker and download
 });
 
 async function receiveInTractStudio(page, send) {
-  // The preview serves the shared modules under the sender's base. Resolve it
-  // before navigating to the simulated TractStudio document.
-  const receiver = new URL('shell-adapters/components/handoff/index.js', page.url()).href;
+  // Resolve the shipped module before navigation. The standalone preview
+  // and the full catalogue mount the shell at different paths.
+  const receiver = await page.locator('script[data-neurodesk-app-shell]').evaluate(script => {
+    const components = new URL(script.dataset.componentsHref || 'shell-adapters/components/', script.src);
+    return new URL('handoff/index.js', components).href;
+  });
   await page.context().route('**/tractstudio/', route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Receive tracts</title>' }));
-  await send();
+  await send(receiver);
   await page.waitForURL('**/tractstudio/#handoff=*');
   return page.evaluate(async url => {
     const { takeHandoff } = await import(url);
@@ -57,14 +60,14 @@ async function receiveInTractStudio(page, send) {
 // Exercise the same receiver and navigation without a GPU or reference acquisition.
 test('the standalone preview can claim results at the TractStudio path', async ({ page }) => {
   await page.goto('/');
-  const received = await receiveInTractStudio(page, () => page.evaluate(async () => {
-    const { sendHandoff } = await import('./shell-adapters/components/handoff/index.js');
+  const received = await receiveInTractStudio(page, receiver => page.evaluate(async url => {
+    const { sendHandoff } = await import(url);
     await sendHandoff({
       source: { app: 'dwi2trx', title: 'dwi2trx' },
       target: 'tractstudio',
       files: [new File(['tracks'], 'scan.trx'), new File(['map'], 'scan_FA.nii.gz')],
     });
-  }));
+  }, receiver));
   expect(received).toEqual({
     app: 'dwi2trx',
     payload: [

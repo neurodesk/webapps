@@ -1,3 +1,4 @@
+import { exampleMenuOrder } from './example-order.js';
 import { defineElement, upgradeProperties } from './define.js';
 import { bindInfoTooltips, renderInfoIcon } from '../ui/bindInfoTooltips.js';
 import { fetchModel } from '../worker/fetchModel.js';
@@ -51,7 +52,7 @@ export function defineExampleSelector(view = globalThis.window) {
     get examples() { return this.#examples; }
     set examples(value) {
       this.cancel();
-      this.#examples = value;
+      this.#examples = exampleMenuOrder(value);
       this.#rotationIndex.clear();
       if (this.#select) {
         this.#renderOptions();
