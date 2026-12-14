@@ -105,11 +105,14 @@ export function change(room, seat, msg, now, present = []) {
     else turn.vote = msg.choice;
   } else if (phase === 'code' && msg.type === 'help' && typeof msg.value === 'boolean' && turn.help !== msg.value) {
     turn.help = msg.value;
+    turn.order = now;
+    turn.assigned = 0;
   } else if (phase === 'code' && msg.type === 'run' && msg.week === weekOf(room)
       && (msg.hunt ?? false) === Boolean(room.hunts?.[i])
       && (msg.custom ?? false) === Boolean(mode(room).lesson)
       && Number.isInteger(msg.mask) && msg.mask >= 0 && msg.mask <= maskFor(room) && msg.attempt === turn.runs + 1) {
     turn.runs++;
+    turn.issue = Number.isInteger(msg.issue) && msg.issue >= 0 && msg.issue <= 8 ? msg.issue : undefined;
     turn.mask = msg.mask;
     turn.passed ||= msg.mask === maskFor(room);
     if (turn.passed) turn.help = false;
@@ -130,6 +133,7 @@ export function personal(room, seat) {
     choice, voted: choice !== null, runs: turn.runs, checks: count(turn.mask),
     both: turn.first != null && turn.vote !== null,
     passed: turn.passed, won: turn.won, help: turn.help, tries: turn.tries,
+    assigned: turn.help ? turn.assigned || 0 : 0,
   };
   if (turn.passed && (room.phase === 'code' || room.phase === 'results')) {
     const [problem, answer] = challenge(room, seat);

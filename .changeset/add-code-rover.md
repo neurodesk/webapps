@@ -10,3 +10,5 @@ Replay Python execution line by line, repair a different bug each week and compe
 Add fourteen Code Scrambles, timed practice papers and rover equipment with achievement badges. Lecturers can compare two votes around a peer discussion, run a cooperative boss battle and build a tested numeric Python mission. Shared report controls support touch and keyboard reordering.
 
 Add guided practice, revision, ten quiz trainers, printable questions, Python testing exercises and a fourteen-stop engineering expedition. Support classroom projection, lectures and interventions, paired coding, moderated questions, exit tickets, tutor rehearsals, progress backups and offline practice.
+
+Add the shared Mars colony, racing, cooperative escapes, six discipline projects, simulated emergencies and scheduled lectures. Support a private tutor queue, aggregate semester reports, local hints, AI code reviews, handwritten practice, spaced recall, portfolios and certificates.

@@ -45,8 +45,9 @@ jobs:
           worker=$!
           trap 'kill "$worker" 2>/dev/null || true' EXIT
           curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:49771/ -o /dev/null
-          CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js --workers=1
+          CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js --workers=1
           node apps/code-rover/test/offline-practice.mjs
+          node apps/code-rover/test/colony.mjs
           node apps/code-rover/test/seminar.mjs
           node apps/code-rover/test/live.mjs
           node apps/code-rover/test/crew.mjs
@@ -108,6 +109,7 @@ jobs:
         run: |
           pnpm --filter neurodesk-webapps --filter code-rover... --filter @neurodesk/desktop... install --frozen-lockfile
           pnpm exec playwright install --with-deps --only-shell chromium
+          node apps/code-rover/test/colony.mjs
           node apps/code-rover/test/seminar.mjs
           node apps/code-rover/test/live.mjs
           node apps/code-rover/test/crew.mjs

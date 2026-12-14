@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { traceCard, writing, versions, quizzes, quiz } from '../src/study-bank.js';
 import { testProgram, testCases } from '../src/study-tools.js';
 import { fieldwork, simulate } from '../src/fieldwork.js';
+import { assignment, raceProgram, evaluate as grade } from '../src/orbit-data.js';
+import { reviews, definition } from '../src/critical.js';
 
 const indexURL = fileURLToPath(new URL('../public/kernel/', import.meta.url));
 const py = await loadPyodide({ indexURL, stdout() {}, stderr() {} });
@@ -55,3 +57,29 @@ for (const { week, starter, solution } of fieldwork) {
   }
 }
 console.log('Python verified 1,000 quiz items, 320 tracing answers, 280 written functions, eight counterexamples and 14 pairs of field programs.');
+let trials = 0;
+function checkFlight(mode,week,variant=0,seed=week*1001){
+  const task = assignment(mode,week,seed,variant);
+  for(const code of [task.starter,task.solution]){
+    const source=['race','golf'].includes(mode)?raceProgram(code,seed):code;
+    const [,values]=run(source,'list(map(float,samples))');
+    assert.equal(grade(mode,week,seed,variant,values).ok,code===task.solution,mode+' '+week+' '+variant+' '+seed);
+  }
+  trials++;
+}
+for(let week=1;week<=14;week++){
+  checkFlight('colony',week);
+  for(let k=0;k<3;k++)checkFlight('escape',week,k);
+}
+for(let i=0;i<6;i++)checkFlight('project',1,i);
+checkFlight('vault',1);
+for(let i=1;i<=75;i++)for(const mode of ['storm','race','golf'])checkFlight(mode,1,0,i*95381);
+for(const [name,,bad,good,,, ,other,tests] of reviews){
+  const check=code=>run(definition(code),'all(['+tests.join(',')+'])')[1];
+  let accepted=false;
+  try { accepted=check(bad); }catch{/* Imaginary APIs and invalid indices must fail. */}
+  assert.equal(accepted,false,name);
+  assert.ok(check(good),name);
+  assert.ok(check(other),name);
+}
+console.log('Python verified',trials,'Mission Control starter/solution pairs and all six AI review cases.');

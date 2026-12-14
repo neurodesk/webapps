@@ -1,3 +1,5 @@
+import { classroomTools } from './live-coach.js';
+import { classify } from './inference.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { missions } from './missions.js';
 import { activity } from './bugs.js';
@@ -197,7 +199,7 @@ function poll(s, send, changed) {
   announce('classReason', s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message);
 }
 
-export function classroom({ view, select, current, notebook, earn, lesson, joinField }) {
+export function classroom({ view, select, current, notebook, earn, lesson, joinField, joinFlight }) {
   let state, room, playing, pending, custom, offset = 0, connected = false, runNumber = 0;
   let warmup, finishGuard, guarded = false;
   const hosted = import.meta.env.BASE_URL === '/' && location.protocol.startsWith('http');
@@ -210,6 +212,8 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
   const pairs = sharedCell(send);
   const lecture = seminar(send, joinField);
   const client = roomClient({ update, status, exit, pairEvent: pairs.incoming });
+  const tools = classroomTools({send,view,joinFlight,current,startRoom:()=>$('createRoom').click(),
+    active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
   const matching = () => state?.week && current() === taskFor(state);
   const inviteLink = () => {
@@ -291,6 +295,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
   }
 
   function exit(message) {
+    tools.clear();
     pairs.clear();
     lecture.clear();
     project(false);
@@ -410,6 +415,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
         'Class goal · ' + total + ' of ' + target + (votes ? ' voted' : ' finished');
     }
     if (s.me?.both) earn('paired');
+    if (s.colony?.mode==='escape' && s.me?.lock===3 && s.me.flight) earn('evacuated');
     if (s.me?.passed && s.hp && s.solved >= s.hp) earn('boss');
     show('codeGoal', s.phase === 'code');
     const task = taskFor(s);
@@ -452,6 +458,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
     $('classCode').textContent = 'Room ' + id;
     pairs.update(s, task, reconnect);
     lecture.update(s, id);
+    tools.update(s,id);
     $('leaveRoom').textContent = s.host ? 'End class' : 'Leave rally';
     $('roundLabel').textContent = ({ lobby: 'Get ready', vote: s.pair ? 'Think · First vote' : 'Class vote', pair: 'Pair discussion', revote: 'Share · Second vote', code: 'Coding challenge', results: 'Round results' })[s.phase];
     $('roundPoints').textContent = (s.phase === 'vote' && !s.pair) || s.phase === 'revote' ? '+10 points' : s.phase === 'code' ? '+50 points' : '';
@@ -577,7 +584,10 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
   }
   $('desk').ontoggle = () => {
     const open = $('desk').open;
-    if (!open) $('privateLesson').replaceChildren();
+    if (!open) {
+      $('privateLesson').replaceChildren();
+      tools.hideDesk();
+    }
     if (state?.host) send({ type: 'dashboard', open });
     if (open) {
       project(false);
@@ -616,6 +626,7 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
     },
     clearDraft() { if (custom) delete custom.draft; },
     init() {
+      tools.init();
       show('classForms', hosted);
       show('externalLive', !hosted);
       const resume = hosted && client.resume(invite);
@@ -633,10 +644,11 @@ export function classroom({ view, select, current, notebook, earn, lesson, joinF
       return connected && playing && state?.phase === 'code' && matching()
         ? { room, round: state.round, week: state.week, hunt: Boolean(state.hunt), custom: Boolean(state.custom) } : null;
     },
-    report(ticket, checks) {
+    report(ticket, checks, error) {
       if (!ticket || !connected || state?.phase !== 'code' || ticket.round !== playing || ticket.room !== room) return;
       const mask = checks.reduce((n, passed, i) => n | (passed ? 1 << i : 0), 0);
-      if (send({ type: 'run', week: ticket.week, hunt: ticket.hunt, custom: ticket.custom, mask, attempt: runNumber + 1 })) runNumber++;
+      const issue = tools.optIn() && (error || checks.includes(false)) ? classify(error) : undefined;
+      if (send({ type: 'run', week: ticket.week, hunt: ticket.hunt, custom: ticket.custom, mask, issue, attempt: runNumber + 1 })) runNumber++;
     },
 
   };

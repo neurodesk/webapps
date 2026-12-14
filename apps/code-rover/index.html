@@ -87,6 +87,7 @@
                 <span class="rover-reward" id="reward"></span>
                 <button id="walkthrough" class="nd-btn nd-btn-secondary" type="button">Learn step by step</button>
                 <button id="explore" class="nd-btn nd-btn-secondary" type="button">Playground</button>
+                <button id="toColony" class="nd-btn nd-btn-secondary" type="button">Build on Mars</button>
                 <button id="swapHunt" class="nd-btn nd-btn-secondary" type="button">Bug Hunt</button>
                 <button id="openScramble" class="nd-btn nd-btn-secondary" type="button">Scramble</button>
               </div>
@@ -155,6 +156,8 @@
                   <pre id="output" class="rover-code"></pre>
                   <img id="plot" class="rover-plot" alt="Matplotlib output from your Python cell" hidden />
                   <div class="rover-meta" id="feedback"></div>
+                  <div class="rover-stack" id="errorClinic"></div>
+                  <div class="rover-stack nd-report-form" id="localTutor"></div>
                   <button id="coachLink" class="nd-btn nd-btn-secondary" hidden></button>
                   <div id="finishMission" hidden></div>
                   <button id="tryPractice" class="nd-btn nd-btn-secondary" hidden></button>
@@ -179,6 +182,9 @@
               </div>
             </div>
           </div>
+        </section>
+        <section id="mars" class="nd-viewer-report nd-report-flow" aria-label="Mars Mission Control" hidden>
+          <div id="marsPanel" class="rover-lab nd-report-form"></div>
         </section>
         <section id="study" class="nd-viewer-report nd-report-flow" aria-label="Study and engineering playground" hidden>
           <div class="rover-lab nd-report-form">
@@ -291,6 +297,7 @@
             <div id="badges" class="rover-choices"></div>
             <div class="rover-header"><strong id="expeditionCount"></strong><button id="revise" class="nd-btn nd-btn-secondary">My revision session</button></div>
             <div id="expeditionStops" class="rover-choices"></div>
+            <div class="rover-stack nd-report-form" id="skillMap"></div>
             <div class="rover-header"><strong>Rover paint shop</strong><button id="openGarage" class="nd-btn nd-btn-secondary">Rover garage and achievements</button></div>
             <div id="paint" class="rover-choices" role="group" aria-label="Choose rover colours"></div>
             <div id="routes" class="rover-routes"></div>
@@ -322,6 +329,7 @@
                   <strong class="rover-goal">Host a rally</strong>
                   <span>Choose a week, run a class vote and launch a coding challenge.</span>
                   <button type="button" id="createRoom" class="nd-btn nd-btn-secondary">Create lecturer room</button>
+                  <button type="button" id="startScheduled" class="nd-btn nd-btn-secondary">Start planned lecture</button>
                   <label class="nd-file">
                     <input type="file" id="lecturerKey" data-neurodesk-input="metadata" aria-label="Resume with lecturer key" accept=".json" />
                     <span>Resume with lecturer key</span>
@@ -359,6 +367,9 @@
               <div class="nd-stat-grid" id="classStats"></div>
               <div class="rover-stack nd-report-form" id="teaching"></div>
               <div class="rover-stack" id="currentSlide"></div>
+              <div id="sessionTools" class="rover-stack nd-report-form"></div>
+              <div id="classPlanet" class="rover-stack"></div>
+              <div id="askSupport" class="rover-stack nd-report-form"></div>
               <details class="nd-sidebar-section" id="pairCell" hidden></details>
               <details class="nd-sidebar-section" id="pairCopy" hidden></details>
               <details class="nd-sidebar-section" id="wallBox">
@@ -464,6 +475,7 @@
                     <div class="rover-routes" id="paceTotals"></div>
                   </div>
                   <strong id="deskHands"></strong>
+                  <div id="supportDesk" class="rover-stack nd-report-form"></div>
                   <div class="rover-header">
                     <label class="nd-check"><input type="checkbox" id="showHelp" /> Only students asking for help</label>
                     <button id="saveClass" class="nd-btn nd-btn-secondary">Download progress CSV</button>
@@ -497,6 +509,7 @@
             <div class="rover-choices">
               <button id="studyBank" class="nd-btn nd-btn-secondary">Printable exam bank</button>
               <button id="studyQuiz" class="nd-btn nd-btn-secondary">Practical quiz trainer</button>
+              <button id="handPractice" class="nd-btn nd-btn-secondary">Handwritten simulator</button>
             </div>
             <div class="rover-header"><strong class="rover-title">Try it on paper</strong><button id="openExam" class="nd-btn nd-btn-secondary">Exam simulator</button></div>
             <div class="rover-goal" id="paperPrompt"></div>
@@ -518,6 +531,7 @@
               <button class="nd-btn nd-btn-secondary" id="goLive">Open live classroom</button>
             </div>
             <div class="rover-stack nd-report-form" id="teachingPlan"></div>
+            <div class="rover-stack nd-report-form" id="planner"></div>
             <details id="builder" class="nd-sidebar-section">
               <summary class="nd-section-title" id="buildLabel">Lecturer mission builder · Edit privately</summary>
               <div class="nd-section-content">
@@ -595,12 +609,16 @@
       <button id="cancelButton" class="nd-btn-cancel" type="button" title="Stop running" aria-label="Stop running" hidden>×</button>
     </footer>
     <template id="aboutContent">
+      <p>Build 14 stations in Mars, pilot a rover across hidden tracks or work through a station escape with classmates. The Map tracks practice, offers a personal notebook portfolio and unlocks a practice certificate.</p>
       <p>Learn includes guided examples, revision, weekly quiz training, a printable question bank, assertion challenges and 14 engineering simulations. Earn 40 XP at each expedition stop. Tutor includes rehearsals and 50-minute teaching plans.</p>
       <p>Open Arcade to order Python lines, sit a timed practice paper or customise your rover. Tutor includes a private mission builder. In Live, a lecturer can lead a second vote after discussion or set a shared boss challenge.</p>
       <p>Code Rover is an ENGG1001 practice lab. Predict, change one thing, run the Python cell and explain the result. Every week is open. Earn 10 XP per prediction and 50 per mission. Retry as often as you like. The bonus route is unscored.</p>
       <p>Each run starts with fresh names. Choose Map for your awards, Paper for a written exercise or Tutor for a projection and pair timer. Download your current cell and checks as a Jupyter notebook. Practice results do not count towards course marks. Use Live for a class rally. On the Map, personalised practice adapts to your predictions and coding attempts.</p>
     </template>
     <template id="privacyContent">
+      <p>Mars shares numeric results only when you submit to a room. Leading speeds are shared for race replays. Squad members see the progress of their locks. Each room counts one contribution per seat per station.</p>
+      <p>Confusion signals are attached to a connection. If you opt in, the service stores the current error category with your round. The lecturer sees only groups of three or more reports and can assign help requests to tutors. Semester totals and schedules are saved separately on the lecturer’s device. Clear them in Tutor.</p>
+      <p>The local hint classifier uses your question on this device. Handwriting is held in this tab and cleared when you leave the exercise. Only the optional self-mark is recorded. Portfolio notebooks contain private solo drafts. Review imported code before running it.</p>
       <p>Code Rover runs Python in this browser. Solo work stays on this device. Weekly code, notes, practice progress and awards are saved on this browser unless you switch off saving. Clear your work before leaving a shared computer.</p>
       <p>Live rooms share an assigned rover name, votes, check results, finish answers and help requests with the room service. Lecturers can download progress by rover name. Classmates see totals and leading individual or crew scores. Optional pace choices are held on the current connection. Lecturers see totals with at least three responses. A change in totals can reveal a choice in a small group. Pace choices are excluded from exports. Rooms close after three hours or when the host ends them. The tab keeps a room key for reconnection.</p>
       <p>Solo drafts, replays and practice exam answers stay in the browser. A progress backup includes code and notes. With saving enabled, unfinished exams use this tab’s session storage until hand-in. The offline download stores course files on this device.</p>

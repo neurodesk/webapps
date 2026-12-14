@@ -229,12 +229,14 @@ export function quiz(number, version) {
   return [first, second, ...extra[number]()];
 }
 
-export function revision(data, current) {
+export function revision(data, current, day = Math.floor(Date.now()/86400000)) {
   const ranked = missions.map(({ week: w, id }) => {
     const row = data[id] || {};
     const gap = (row.errors || 0) + 2 * (row.review || 0) + (row.misread && !row.predicted ? 2 : 0)
       + (row.needsReview ? 2 : 0) + (row.solved ? 0 : 1);
-    return { w, gap, reason: row.diagnosis || (row.review ? 'Recent quiz' : row.misread ? 'Prediction' : 'Practice') };
+    const due = row.due && row.due <= day;
+    const weight = due ? 100 + Math.min(30, day - row.due) : row.due > day ? -40 : 0;
+    return { w, gap: gap + weight, reason: due ? 'Due for spaced recall' : row.diagnosis || (row.review ? 'Recent quiz' : row.misread ? 'Prediction' : 'Practice') };
   }).sort((a, b) => b.gap - a.gap || Math.abs(a.w - current) - Math.abs(b.w - current));
   return ranked.slice(0, 3);
 }

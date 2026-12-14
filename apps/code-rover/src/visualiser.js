@@ -1,3 +1,4 @@
+import { memoryDiagram } from './clinic.js';
 const $ = id => document.getElementById(id);
 function item(tag, text, cls) {
   const el = document.createElement(tag);
@@ -54,6 +55,8 @@ export function visualiser() {
     };
     $('traceEvent').textContent = what[step.event];
     $('traceStack').textContent = stack.join(' → ');
+    const diagram = memoryDiagram(step,before);
+    if (diagram) $('traceVars').append(diagram);
     if (step.local.length) {
       const same = before?.stack.join('/') === step.stack.join('/');
       $('traceVars').append(values('Local names', step.local, same ? before.local : []));

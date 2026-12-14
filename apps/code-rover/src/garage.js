@@ -23,6 +23,10 @@ export function badges(data) {
     ['Second opinion', 'Vote before and after a discussion', data.paired],
     ['Rescue crew', 'Land a hit in a class boss victory', data.boss],
     ['Field engineer', 'Collect all 14 playground samples', missions.every(m => data[m.id]?.expedition)],
+    ['Settlement founder', 'Bring all 14 stations online', missions.every(m => data['mars-colony-'+m.week]?.solved)],
+    ['All hands', 'Open all three station locks, solo or with a squad', data.evacuated || missions.some(m => [0,1,2].every(k=>data['mars-escape-'+m.week+'-'+k]?.solved))],
+    ['Mission analyst', 'Review six AI suggestions', Array.from({length:6},(_,i)=>data['audit-'+i]).every(Boolean)],
+    ['Signal hunter', 'Decode the signal hidden in the Martian sky', data['mars-vault']?.solved],
     ['Test pilot', 'Expose all eight faulty suggestions', Array.from({ length: 8 }, (_, i) => data['case-' + i]).every(Boolean)],
   ];
 }

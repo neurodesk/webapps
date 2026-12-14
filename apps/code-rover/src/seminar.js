@@ -1,4 +1,5 @@
 import qrcode from 'qrcode-generator';
+import { broadcastGame, planet } from './live-coach.js';
 import { missions } from './missions.js';
 import { contests, prompts } from '../live/seminar.js';
 import { fieldwork } from './fieldwork.js';
@@ -91,7 +92,8 @@ export function projection(s, room) {
   const out = { room, online: s.online, phase: s.phase, voted: s.voted, solved: s.solved, hp: s.hp,
     field: s.field?.map(({ name, score }) => ({ name, score })),
     questions: (s.wall || []).map(({ text, votes }) => ({ text, votes })) };
-  if (s.segment && s.segment.part !== 'off') out.segment = { id: s.segment.id, part: s.segment.part, week: s.segment.week };
+  if (s.colony) out.colony=broadcastGame(s.colony);
+  else if (s.segment && s.segment.part !== 'off') out.segment = { id: s.segment.id, part: s.segment.part, week: s.segment.week };
   else if (s.round) {
     out.question = s.question;
     out.choices = s.choices;
@@ -125,8 +127,9 @@ export function projectorPage(token) {
     const signature = JSON.stringify(s);
     if (signature === previous) return;
     previous = signature;
-    if (step !== s.segment?.id) screen.scrollTop = 0;
-    step = s.segment?.id;
+    const now = s.colony?.step ?? s.segment?.id;
+    if (step !== now) screen.scrollTop = 0;
+    step = now;
     const qr = qrcode(0, 'M');
     qr.addData(location.origin + location.pathname + '?room=' + s.room);
     qr.make();
@@ -141,7 +144,8 @@ export function projectorPage(token) {
     const body = node('div', '', 'rover-stack');
     const join = box(image, node('strong', location.host + ' → Live'), node('strong', s.room, 'rover-title'));
     grid.append(body, join);
-    if (s.segment) body.append(slide(s.segment));
+    if (s.colony) body.append(planet(s.colony));
+    else if (s.segment) body.append(slide(s.segment));
     else if (s.question) {
       body.append(node('strong', s.phase === 'pair' ? 'Discuss your reasoning' : s.phase === 'revote' ? 'Vote again' : 'Class challenge', 'rover-title'),
         node('p', s.question, 'rover-choice'));

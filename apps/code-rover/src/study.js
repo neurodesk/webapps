@@ -4,10 +4,14 @@ import { topic, traceCard, quiz, quizzes, revision, weeks, versions } from './st
 import { $, node, note, codeBlock, group, box, action, field, disclose, status, printSheet, paperBody, testCases, testProgram } from './study-tools.js';
 import { playground } from './playground.js';
 import { fieldwork } from './fieldwork.js';
+import { recall, today } from './passport.js';
+import { auditLesson } from './critical.js';
+import { handwriting } from './handwriting.js';
 
 const modes = [
   ['guide', 'Beginner walkthrough'], ['revise', 'My revision session'], ['quiz', 'Practical quiz trainer'],
   ['bank', 'Printable exam bank'], ['tests', 'Test a suggested solution'], ['play', 'Engineering playground'],
+  ['audit', 'AI code review'], ['ink', 'Handwritten simulator'],
 ];
 const weekList = missions.map(m => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
 const sets = Array.from({ length: versions }, (_, i) => [i + 1, 'Set ' + (i + 1)]);
@@ -33,6 +37,7 @@ export function study({ player, view, select, notebook, current, awards, progres
   const record = w => data['week-' + w] ??= {};
   const lessons = playground({ player, awards, execute, changeWeek, stop, contest });
   function stop() {
+    if (mode === 'ink' && $('study').hidden) panel.replaceChildren();
     running?.abort();
     lessons.pause();
   }
@@ -60,6 +65,7 @@ export function study({ player, view, select, notebook, current, awards, progres
     week = w;
     guideLine = 0;
     revisionSet = null;
+    if (name === 'revise') version = 1 + today() % versions;
     if (name === 'quiz') number = choice || Math.max(1, quizzes.findLastIndex(([scheduled]) => scheduled <= w) + 1);
     view('study');
   }
@@ -152,6 +158,7 @@ export function study({ player, view, select, notebook, current, awards, progres
         const w = weeks(card.w);
         const row = record(w);
         const correct = answer.value.trim() === card.answer;
+        recall(row,correct);
         if (correct) right++;
         answer.readOnly = true;
         row.review = Math.min(10, Math.max(0, (row.review || 0) + (correct ? -1 : 2)));
@@ -221,11 +228,11 @@ export function study({ player, view, select, notebook, current, awards, progres
     $('taskSection').hidden = mode !== 'play';
     if (mode === 'play') $('answerButton').disabled = false;
     tools.replaceChildren(field('studyMode', 'Activity', modes, mode, v => open(v, week)));
-    if (['guide', 'play'].includes(mode)) tools.append(field('studyWeek', 'Expedition stop', weekList, week, changeWeek));
+    if (['guide', 'play', 'ink'].includes(mode)) tools.append(field('studyWeek', 'Expedition stop', weekList, week, changeWeek));
     if (mode === 'quiz') tools.append(field('quizNumber', 'Practical', quizzes.map(([w, name], i) =>
       [i + 1, 'Quiz ' + (i + 1) + ' · Week ' + w + ' · ' + name]), number, v => { number = Number(v); render(); }));
     if (mode === 'bank') tools.append(field('bankPaper', 'Paper', papers.map(([name], i) => [i, name]), paper, v => { paper = Number(v); render(); }));
-    if (['quiz', 'bank', 'revise'].includes(mode)) tools.append(field('studySet', 'Version', sets, version, v => { version = Number(v); render(); }));
+    if (['quiz', 'bank', 'revise', 'ink'].includes(mode)) tools.append(field('studySet', 'Version', sets, version, v => { version = Number(v); render(); }));
     if (mode === 'tests') tools.append(field('caseNumber', 'Test case', testCases.map(([goal], i) =>
       [i, (data['case-' + i] ? '✓ ' : '') + (i + 1) + ' · ' + goal]), test, v => { test = Number(v); render(); }));
     if (mode === 'guide') guide();
@@ -233,6 +240,8 @@ export function study({ player, view, select, notebook, current, awards, progres
     if (mode === 'bank') bank();
     if (mode === 'tests') tests();
     if (mode === 'play') lessons.show(panel, week);
+    if (mode === 'audit') auditLesson(panel,player,execute,stop);
+    if (mode === 'ink') handwriting(panel,week,version,player);
     if (focused) $(focused)?.focus();
     $('study').scrollTop = 0;
   }

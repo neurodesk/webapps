@@ -1,0 +1,342 @@
+import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { $, node, group, note, field, action, disclose, status } from './study-tools.js';
+import { missions } from './missions.js';
+import { modes, fields } from './orbit-data.js';
+import { games } from '../live/colony.js';
+
+const key = 'engg1001:semester:1';
+const topics = missions.map((m) => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
+export const choices = [
+  ['intro', 'Objective'],
+  ['example', 'Trace together'],
+  ['check', 'First check'],
+  ['explain', 'Worked example'],
+  ['retry', 'Second check'],
+  ['vote', 'Coding rally'],
+  ...modes.filter(([id]) => games.includes(id)),
+  ['exit', 'Exit ticket'],
+];
+const template = ['intro', 'example', 'check', 'explain', 'retry', 'vote', 'colony', 'exit'];
+const empty = () => ({ schema: 1, records: {}, plans: {}, goal: 5 });
+const valid = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+const check = (ok) => {
+  if (!ok) throw new Error('Choose a valid lecturer semester backup.');
+};
+export function readTerm(text) {
+  check(text.length <= 1000000);
+  const input = JSON.parse(text);
+  check(input?.schema === 1 && valid(input.goal, 1, 1200) && input.plans && input.records);
+  const data = empty();
+  data.goal = input.goal;
+  check(Object.keys(input.records).length <= 500);
+  for (const [id, { units, lessons }] of Object.entries(input.records)) {
+    check(
+      /^\d{13}$/.test(id) && Array.isArray(units) && units.length === 14 && units.every((v) => valid(v, 0, 1200)),
+    );
+    check(Array.isArray(lessons) && lessons.length <= 28);
+    data.records[id] = {
+      units,
+      lessons: lessons.map(({ week, votes, correct }) => {
+        check(valid(week, 1, 14) && valid(votes, 3, 1200) && valid(correct, 0, votes));
+        return { week, votes, correct };
+      }),
+    };
+  }
+  for (const [week, plan] of Object.entries(input.plans)) {
+    check(/^(?:[1-9]|1[0-4])$/.test(week) && Array.isArray(plan.steps) && valid(plan.steps.length, 1, 24));
+    check(plan.steps.every((id) => choices.some((c) => c[0] === id)) && valid(plan.discipline, 0, 5));
+    check(
+      typeof plan.when === 'string' &&
+        (!plan.when || (/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(plan.when) && Number.isFinite(Date.parse(plan.when)))),
+    );
+    data.plans[week] = { steps: plan.steps, when: plan.when, discipline: plan.discipline };
+  }
+  return data;
+}
+export function totals(data, skip) {
+  const list = missions.map(({ week }) => ({ week, units: 0, correct: 0, votes: 0 }));
+  for (const [key, rec] of Object.entries(data.records)) {
+    if (key === String(skip)) continue;
+    rec.units.forEach((n, i) => {
+      list[i].units += n;
+    });
+    for (const { week, votes, correct } of rec.lessons) {
+      list[week - 1].votes += votes;
+      list[week - 1].correct += correct;
+    }
+  }
+  return list;
+}
+export function semester(start, current, active) {
+  let data = empty(),
+    available = true,
+    planWeek = 1,
+    ready = false;
+  const feedback = status('plannerNote');
+  const summary = node('div', '', 'rover-stack');
+  const editor = node('div', '', 'rover-stack');
+  try {
+    const stored = localStorage.getItem(key);
+    if (stored) data = readTerm(stored);
+  } catch {
+    available = false;
+  }
+  function save() {
+    if (!available) {
+      feedback.textContent = 'Working in memory. Export before leaving. The saved file could not be opened.';
+      return;
+    }
+    try {
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch {
+      feedback.textContent = 'Unable to save on this device. Export a semester backup.';
+    }
+  }
+  function plan(w) {
+    const src = data.plans[w] || { steps: [...template], when: '', discipline: 0 };
+    return { week: w, ...src, steps: [...src.steps] };
+  }
+  function nearest() {
+    const now = Date.now();
+    const dates = Object.keys(data.plans).filter(
+      (w) => data.plans[w].when && Date.parse(data.plans[w].when) >= now - 3 * 3600000,
+    );
+    dates.sort(
+      (a, b) => Math.abs(Date.parse(data.plans[a].when) - now) - Math.abs(Date.parse(data.plans[b].when) - now),
+    );
+    return plan(Number(dates[0]) || current()?.week || 1);
+  }
+  function report() {
+    const rows = totals(data);
+    const count = Object.keys(data.records).length;
+    summary.replaceChildren(node('strong', count + ' sessions · aggregate class progress'));
+    const weak = rows
+      .filter((r) => r.votes && r.correct / r.votes < 0.7)
+      .sort((a, b) => a.correct / a.votes - b.correct / b.votes);
+    if (weak.length)
+      summary.append(
+        note(
+          'Revisit ' +
+            weak.map((r) => 'Week ' + r.week).join(', ') +
+            ' · fewer than 70% correct on the scored ballot.',
+        ),
+      );
+    for (const r of rows) {
+      const bar = node('progress');
+      bar.setAttribute('aria-label', 'Week ' + r.week + ' contributions');
+      bar.max = data.goal;
+      bar.value = Math.min(r.units, data.goal);
+      summary.append(
+        group(
+          node('strong', 'W' + r.week),
+          bar,
+          node(
+            'span',
+            r.units +
+              ' contributions · ' +
+              (r.votes ? r.correct + ' / ' + r.votes + ' votes correct' : 'No class results'),
+          ),
+        ),
+      );
+    }
+    summary.append(
+      note(
+        'Only completed weekly rounds with three or more votes count. Repeat attempts in different rounds count again. Activity totals do not identify unique people or measure learning gains.',
+      ),
+    );
+    if ($('startScheduled')) $('startScheduled').textContent = 'Start planned lecture · Week ' + nearest().week;
+  }
+  function configure(week) {
+    planWeek = week;
+    const dataForWeek = plan(week);
+    const savePlan = () => {
+      const { steps, discipline, when } = dataForWeek;
+      data.plans[week] = { steps: [...steps], discipline, when };
+      save();
+      report();
+    };
+    const date = node('input');
+    date.type = 'datetime-local';
+    date.id = 'lectureDate';
+    date.value = dataForWeek.when;
+    date.setAttribute('aria-label', 'Scheduled local date and time');
+    date.onchange = () => {
+      dataForWeek.when = date.value;
+      savePlan();
+    };
+    const goal = node('input');
+    goal.type = 'number';
+    goal.min = 1;
+    goal.max = 1200;
+    goal.value = data.goal;
+    goal.id = 'classTarget';
+    goal.setAttribute('aria-label', 'Contributions to build a station');
+    goal.onchange = () => {
+      if (valid(Number(goal.value), 1, 1200)) {
+        data.goal = Number(goal.value);
+        savePlan();
+      } else goal.value = data.goal;
+    };
+    const outline = node('div', '', 'rover-stack');
+    function list() {
+      const items = dataForWeek.steps;
+      function move(i, j) {
+        if (j < 0 || j >= items.length) return;
+        [items[i], items[j]] = [items[j], items[i]];
+        savePlan();
+        list();
+        $('step' + j)?.focus();
+      }
+      outline.replaceChildren(
+        ...items.map((id, i) => {
+          const select = field('step' + i, 'Step ' + (i + 1), choices, id, (value) => {
+            items[i] = value;
+            savePlan();
+          });
+          const up = action('', '↑', () => move(i, i - 1)),
+            down = action('', '↓', () => move(i, i + 1));
+          const remove = action('', 'Remove', () => {
+            items.splice(i, 1);
+            savePlan();
+            list();
+          });
+          up.setAttribute('aria-label', 'Move step ' + (i + 1) + ' earlier');
+          down.setAttribute('aria-label', 'Move step ' + (i + 1) + ' later');
+          up.disabled = !i;
+          down.disabled = i === items.length - 1;
+          remove.disabled = items.length === 1;
+          return group(select, up, down, remove);
+        }),
+      );
+    }
+    list();
+    const add = action('addStep', 'Add activity', () => {
+      if (dataForWeek.steps.length < 24) {
+        dataForWeek.steps.push('example');
+        list();
+        savePlan();
+      } else feedback.textContent = 'A plan can contain up to 24 activities.';
+    });
+    const run = action('runPlan', 'Start this lecture', () => {
+      savePlan();
+      if (active()) {
+        feedback.textContent = 'Leave the current room before starting a new lecture.';
+        return;
+      }
+      start(plan(week));
+    });
+    editor.replaceChildren(
+      field('lectureWeek', 'Plan a week', topics, week, (n) => configure(Number(n))),
+      node('span', 'Scheduled start · local time'),
+      date,
+      note(
+        'Start planned lecture selects the closest event, including one started within three hours. You control when the room opens and when to advance.',
+      ),
+      field(
+        'lectureDiscipline',
+        'Discipline for project rounds',
+        fields.map((v, i) => [i, v]),
+        dataForWeek.discipline,
+        (v) => {
+          dataForWeek.discipline = Number(v);
+          savePlan();
+        },
+      ),
+      node('span', 'Contributions per station · same goal across the colony'),
+      goal,
+      outline,
+      group(add, run),
+    );
+  }
+  const file = node('input');
+  file.type = 'file';
+  file.id = 'semesterImport';
+  file.accept = '.json';
+  file.dataset.neurodeskInput = 'metadata';
+  file.setAttribute('aria-label', 'Import semester backup');
+  const confirm = node('div', '', 'rover-stack');
+  let ticket = 0;
+  function replace(next) {
+    if (active()) {
+      feedback.textContent = 'Leave the current room first.';
+      return;
+    }
+    data = next;
+    available = true;
+    ticket++;
+    save();
+    configure(planWeek);
+    report();
+    confirm.replaceChildren();
+    file.value = '';
+  }
+  function offer(next) {
+    confirm.replaceChildren(
+      note(
+        'Replace all plans and class totals with ' +
+          Object.keys(next.plans).length +
+          ' plans and ' +
+          Object.keys(next.records).length +
+          ' sessions? Export your existing copy first.',
+      ),
+      group(
+        action('confirmTerm', 'Replace semester', () => replace(next)),
+        action('', 'Cancel', () => confirm.replaceChildren()),
+      ),
+    );
+  }
+  file.onchange = async () => {
+    const f = file.files?.[0];
+    const mine = ++ticket;
+    confirm.replaceChildren();
+    try {
+      check(f && f.size <= 1000000);
+      const next = readTerm(await f.text());
+      if (mine === ticket) offer(next);
+    } catch {
+      feedback.textContent = 'Select a valid semester file up to 1 MB.';
+    }
+  };
+  const saveFile = action('exportTerm', 'Export semester', () =>
+    downloadFile(new File([JSON.stringify(data)], 'ENGG1001-semester.json', { type: 'application/json' })),
+  );
+  const reset = action('clearTerm', 'New semester', () => {
+    ticket++;
+    offer(empty());
+  });
+  function init() {
+    if (ready) return;
+    ready = true;
+    $('planner').replaceChildren(
+      disclose('Lecture authoring · private schedule', editor),
+      disclose('Semester analytics and backup', summary, group(saveFile, reset), file, confirm),
+      note(
+        'Use one lecturer tab to record a semester. Plans and aggregate totals stay on this browser until cleared. Export between devices.',
+      ),
+      feedback,
+    );
+    configure(current()?.week || 1);
+    report();
+  }
+  let last = '';
+  function receive(s) {
+    if (!s.term || !s.host) return;
+    const id = String(s.expires);
+    const sample = s.term;
+    if (!sample.lessons.length && !sample.units.some(Boolean)) return;
+    const signature = id + JSON.stringify(sample);
+    if (signature === last) return;
+    last = signature;
+    data.records[id] = sample;
+    save();
+    if (ready) report();
+  }
+  return {
+    init,
+    receive,
+    nearest,
+    plan,
+    goal: () => data.goal,
+    prior: (id) => totals(data, id).map((r) => r.units),
+  };
+}

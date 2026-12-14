@@ -54,7 +54,8 @@ test('old drafts migrate and awards merge while progress files reject unknown re
     assert.throws(() => exportProgress(value));
   }
   assert.throws(() => importProgress('{"format":"engg1001-progress-2","work":{"__proto__":{}}}'));
-  assert.throws(() => importProgress('{"format":"engg1001-progress-3","work":{"week-1":{}}}'));
+  assert.throws(() => importProgress('{"format":"engg1001-progress-4","work":{"week-1":{}}}'));
+  assert.equal(importProgress('{"format":"engg1001-progress-2","work":{"week-1":{"solved":true}}}')['week-1'].solved,true);
 });
 
 test('independent lecture steps reject delayed and duplicate ballots and compare only the same three students', () => {
@@ -141,22 +142,34 @@ function storageFixture(t, entries) {
   return { stored, listeners };
 }
 const v1 = 'engg1001:rover:v1', v2 = 'engg1001:rover:v2';
+const v3 = 'engg1001:rover:v3';
+test('old releases cannot overwrite the upgraded colony record', t => {
+  const old = '{"week-1":{"code":"draft"}}';
+  const { stored } = storageFixture(t, { [v2]: old });
+  const tab=journal({}, {});
+  assert.equal(tab.data['week-1'].code,'draft');
+  tab.data['mars-colony-1']={solved:true};
+  tab.save();
+  assert.equal(stored.get(v2),old);
+  stored.set(v2,'{}');
+  assert.equal(journal({},{}).data['mars-colony-1'].solved,true);
+});
 test('a tab paused by a reset cannot overwrite later work on the device', t => {
   const { stored, listeners } = storageFixture(t, { [v2]: '{"week-1":{"code":"draft"}}' });
   const first = journal({}, {}), second = journal({}, {});
   first.clear();
-  listeners[1]({ key: v2, newValue: stored.get(v2) });
+  listeners[1]({ key: v3, newValue: stored.get(v3) });
   first.data['week-3'] = { code: 'new work' };
   first.save();
   second.data['week-1'].code = 'stale edit';
   second.save();
-  assert.equal(JSON.parse(stored.get(v2))['week-3'].code, 'new work');
+  assert.equal(JSON.parse(stored.get(v3))['week-3'].code, 'new work');
 });
 test('migration preserves healthy parts of a damaged v1 record and leaves the original intact', t => {
   const raw = JSON.stringify({ paint: 5, gear: [0], 'week-1': null, 'week-2': { code: 'saved', misses: -1 } });
   const { stored } = storageFixture(t, { [v1]: raw });
   assert.equal(journal({}, {}).data['week-2'].code, 'saved');
-  assert.deepEqual(JSON.parse(stored.get(v2))['week-2'], { code: 'saved' });
+  assert.deepEqual(JSON.parse(stored.get(v3))['week-2'], { code: 'saved' });
   assert.equal(stored.get(v1), raw);
 });
 test('typing after a failed load cannot erase unreadable stored progress', t => {

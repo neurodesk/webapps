@@ -1,0 +1,120 @@
+import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { assignment } from '../src/orbit-data.js';
+import { definition, reviews } from '../src/critical.js';
+
+const click = (p, id) => p.locator('#' + id).click();
+const go = (p, tab) => p.locator('[data-view="' + tab + '"]').click();
+async function code(p, editor, text) {
+  await p.locator('#' + editor + ' .cm-content').click();
+  await p.keyboard.press('ControlOrMeta+a');
+  await p.keyboard.insertText(text);
+}
+async function run(page, mode, w, k = 0) {
+  await code(page, 'marsEditor', assignment(mode, w, 1001, k).solution);
+  await click(page, 'marsRun');
+  await expect(page.locator('#marsResult')).toContainText('+25 XP', { timeout: 90000 });
+}
+test('build all systems, unlock a biome and certificate, race the ghost, export a notebook', async ({ page }) => {
+  test.setTimeout(160000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('./?mars=colony');
+  for (let w = 1; w <= 14; w++) {
+    await page.locator('#marsWeek').selectOption(String(w));
+    await run(page, 'colony', w);
+  }
+  await expect(page.locator('#xp')).toContainText('350 XP');
+  await page.locator('#marsPanel summary').filter({ hasText: 'Station log' }).click();
+  await page.locator('#marsRegion').selectOption('2');
+  await click(page, 'marsSignal');
+  await run(page, 'vault', 14);
+  await page.locator('#marsMode').selectOption('race');
+  await run(page, 'race', 14);
+  await click(page, 'marsRun');
+  await expect(page.locator('#marsPanel')).toContainText('previous best');
+  await page.locator('#marsMode').selectOption('escape');
+  for (let k = 0; k < 3; k++) {
+    await run(page, 'escape', 14, k);
+    if (k < 2) await click(page, 'nextFlight');
+  }
+  await expect(page.locator('#marsResult')).toContainText('Crew evacuated');
+  await page.locator('#marsMode').selectOption('project');
+  await page.locator('#projectTrack').selectOption('0');
+  await run(page, 'project', 14);
+  await go(page, 'map');
+  await expect(page.locator('#certificate')).toBeEnabled();
+  const download = page.waitForEvent('download');
+  await click(page, 'portfolio');
+  const nb = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(nb.cells.filter((c) => c.cell_type === 'code').length).toBeGreaterThanOrEqual(20);
+  expect(nb.cells.every((c) => !c.execution_count)).toBeTruthy();
+  const opened = page.context().waitForEvent('page');
+  await click(page, 'certificate');
+  const print = await opened;
+  await expect(print.locator('body')).toContainText('14 colony systems');
+  await print.close();
+  expect(errors).toEqual([]);
+});
+test('pen, self marking, keyboard fallback, AI reasoning gate and local tutor', async ({ page }) => {
+  test.setTimeout(130000);
+  await page.goto('./?learn=ink&week=3');
+  const pad = page.locator('#writingPad');
+  await pad.waitFor();
+  await pad.scrollIntoViewIfNeeded();
+  const empty = await pad.evaluate((c) => c.toDataURL());
+  const { x, y } = await pad.boundingBox();
+  await page.mouse.move(x + 50, y + 25);
+  await page.mouse.down();
+  await page.mouse.move(x + 120, y + 72, { steps: 8 });
+  await page.mouse.up();
+  expect(await pad.evaluate((c) => c.toDataURL())).not.toEqual(empty);
+  await click(page, 'penUndo');
+  expect(await pad.evaluate((c) => c.toDataURL())).toEqual(empty);
+  await page.locator('#paperWorking').fill('draft on paper');
+  await click(page, 'showRubric');
+  await click(page, 'showWritten');
+  await page.locator('#studyPanel input[type="checkbox"]').first().check();
+  await click(page, 'handMark');
+  await expect(page.locator('#handTotal')).toContainText('1 / 4');
+  await page.locator('#studyMode').selectOption('audit');
+  await page.locator('#auditCode').fill(definition(reviews[0][3]));
+  await click(page, 'auditRun');
+  await expect(page.locator('#auditReport')).toContainText('Explain');
+  await page.locator('#reasonChoice').selectOption('1');
+  await click(page, 'auditRun');
+  await expect(page.locator('#auditReport')).toContainText('Reviewed and repaired', { timeout: 90000 });
+  await go(page, 'mission');
+  await page.locator('#localTutor summary').first().click();
+  await page.locator('#hintQuery').fill('Why is my while loop stuck?');
+  await click(page, 'askHint');
+  await expect(page.locator('#localTutor')).toContainText('Loops and stops');
+  await code(page, 'editor', 'a = [1]\nb = a\nprint(b[4])');
+  await click(page, 'quickRun');
+  await page.locator('#errorClinic summary').click();
+  await click(page, 'clinicTrace');
+  await expect(page.locator('#traceSlider')).toBeVisible({ timeout: 25000 });
+  await page.locator('#traceSlider').evaluate((el) => {
+    el.value = el.max;
+    el.dispatchEvent(new Event('input'));
+  });
+  await expect(page.locator('#traceVars canvas')).toBeVisible();
+  await expect(page.locator('#traceVars canvas')).toHaveAttribute('aria-label', /a → #1.*b → #1/);
+  expect(await page.evaluate(() => localStorage.getItem('engg1001:rover:v3'))).not.toContain('draft on paper');
+});
+test('Mars activities, tablet writing and knowledge map fit 320px with reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./?mars=colony');
+  for (const mode of ['colony', 'race', 'golf', 'storm', 'project', 'escape']) {
+    await page.locator('#marsMode').selectOption(mode);
+    expect(await page.locator('#mars').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), mode).toBeTruthy();
+  }
+  await go(page, 'map');
+  await page.locator('#skillMap summary').click();
+  await expect(page.locator('#skill14')).toBeVisible();
+  await go(page, 'paper');
+  await click(page, 'handPractice');
+  await expect(page.locator('#writingPad')).toBeVisible();
+  expect(await page.locator('#study').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+});

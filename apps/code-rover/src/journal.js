@@ -1,8 +1,9 @@
 const oldKey = 'engg1001:rover:v1';
-const key = 'engg1001:rover:v2';
-const flags = ['exam', 'explored', 'paired', 'boss'];
+const previous = 'engg1001:rover:v2';
+const key = 'engg1001:rover:v3';
+const flags = ['exam', 'explored', 'paired', 'boss', 'evacuated'];
 const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition'];
-const format = 'engg1001-progress-2';
+const format = 'engg1001-progress-3';
 
 function check(ok) {
   if (!ok) throw new Error('Invalid or incompatible progress file.');
@@ -22,21 +23,25 @@ export function validated(raw, strict = true) {
     else if (name === 'gear') {
       check(Array.isArray(value) && value.length === 4);
       out.gear = value.map(n => count(n, 2));
-    } else if (flags.includes(name) || /^case-[0-7]$/.test(name)) {
+    } else if (flags.includes(name) || /^case-[0-7]$/.test(name) || /^audit-[0-5]$/.test(name)) {
       check(typeof value === 'boolean');
       out[name] = value;
     } else if (/^quiz-([1-9]|10)$/.test(name)) out[name] = count(value, 5);
-    else if (/^(week|bug)-([1-9]|1[0-4])$/.test(name)) {
+    else if (/^(week|bug)-([1-9]|1[0-4])$/.test(name) ||
+      /^mars-((colony|storm|golf|race)-([1-9]|1[0-4])|project-[0-5]|escape-([1-9]|1[0-4])-[0-2]|vault)$/.test(name)) {
       record(value);
       const row = out[name] = {};
       for (const [k, v] of Object.entries(value)) {
         if (['code', 'notes', 'labCode', 'diagnosis'].includes(k)) {
           check(typeof v === 'string' && (!strict || v.length <= (k === 'diagnosis' ? 150 : 150000)));
           row[k] = v;
+        } else if (k === 'ghost') {
+          check(typeof v === 'string' && /^\d{1,9}:[1-4]{24}$/.test(v));
+          row[k] = v;
         } else if ([...earned, 'misread', 'needsReview'].includes(k)) {
           check(typeof v === 'boolean');
           row[k] = v;
-        } else if (['misses', 'review', 'errors', 'guide', 'best'].includes(k)) {
+        } else if (['misses', 'review', 'errors', 'guide', 'best', 'due', 'correctDay', 'gap', 'tries', 'hits', 'handScore', 'scenario'].includes(k)) {
           row[k] = count(v, k === 'guide' ? 3 : 10000000);
         } else check(!strict);
       }
@@ -52,7 +57,7 @@ export function exportProgress(data) {
 export function importProgress(text) {
   check(text.length <= 2000000);
   const payload = JSON.parse(text);
-  check(payload?.format === format && Object.keys(payload).length === 2);
+  check([format, 'engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
   const work = validated(payload.work);
   check(Object.keys(work).length > 0);
   return work;
@@ -102,7 +107,7 @@ export function journal(remember, label) {
   }
   try {
     last = localStorage.getItem(key);
-    const raw = last ?? localStorage.getItem(oldKey);
+    const raw = last ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
     Object.assign(data, last === null && raw && raw !== 'off' ? legacy(raw) : load(raw));
     baseline = structuredClone(data);
@@ -128,7 +133,11 @@ export function journal(remember, label) {
       localStorage.setItem(key, next);
       last = next;
       baseline = structuredClone(data);
-      if (!remember.checked || replace) localStorage.removeItem(oldKey);
+      if (!remember.checked || replace) {
+        localStorage.removeItem(oldKey);
+        if (!remember.checked) localStorage.setItem(previous, 'off');
+        else localStorage.removeItem(previous);
+      }
     } catch {
       label.textContent = 'Storage unavailable · download your work';
     }

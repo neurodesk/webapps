@@ -1,6 +1,7 @@
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
 import { teaching, publicLesson, privateLesson, ownLesson } from './seminar.js';
 import { pairInfo, pairAction } from './pairing.js';
+import { epoch, support, board, dispatch, launch, contribute, myEvent, termReport } from './colony.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -102,7 +103,7 @@ export class Classroom {
 
   reclaim(now) {
     for (const [id, seat] of this.seats) {
-      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field) continue;
+      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight) continue;
       if (this.ctx.getWebSockets('seat-' + id).some(s => s.readyState === 1)) continue;
       this.keys.delete(seat.key);
       this.seats.delete(id);
@@ -183,7 +184,10 @@ export class Classroom {
     const seats = [...this.seats.values()];
     const report = summary(this.room, seats, new Set(clients.map(([, a]) => a.id)), now);
     const lesson = publicLesson(this.room, seats);
-    const wall = JSON.stringify([lesson.wall, lesson.field]);
+    lesson.colony = board(this.room,seats);
+    // Older classroom tabs recognise a closed slide while the separate game runs.
+    if (lesson.colony) lesson.segment = { id: lesson.segment.id, part: 'off', week: lesson.segment.week };
+    const wall = JSON.stringify([lesson.wall, lesson.field, lesson.colony]);
     Object.assign(report.stage, lesson);
     Object.assign(report.host, lesson);
     const { round, phase, leaders, teams } = report.stage;
@@ -191,7 +195,7 @@ export class Classroom {
     const totals = JSON.stringify(report.totals);
     const scores = JSON.stringify([leaders, teams]);
     const patch = { patch: true, round, phase, now, ...report.totals };
-    if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field });
+    if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony });
     if (scores !== this.lastScores) Object.assign(patch, { leaders, teams });
     for (const [ws, auth] of clients) {
       const { id, fresh } = auth;
@@ -200,7 +204,10 @@ export class Classroom {
         ws.serializeAttachment(auth);
       }
       if (id === 0) {
+        const term = termReport(this.room,report.host.history);
+        report.host.term = report.stage.term = term;
         if (auth.dashboard) {
+          report.host.support = support(this.room,seats,clients.map(([,a])=>a));
           report.host.pace = paceTotals(clients.map(([, a]) => a), round);
           Object.assign(report.host, privateLesson(this.room, seats));
         }
@@ -212,9 +219,10 @@ export class Classroom {
         Object.assign(data, lesson);
         Object.assign(data.me, ownLesson(this.room, seat), { duo: pairInfo(this.room, seat, this.seats) });
         data.me.pace = paceOf(auth, round);
+        Object.assign(data.me,myEvent(this.room,seat),{confused:auth.lost===epoch(this.room)});
         send(ws, data);
       } else if (totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall) {
-        send(ws, { ...patch, me: report.standing(id) });
+        send(ws, { ...patch, me: { ...report.standing(id), ...myEvent(this.room,this.seats.get(id)) } });
       }
     }
     this.lastWall = wall;
@@ -271,6 +279,36 @@ export class Classroom {
     }
     const seat = auth.id === 0 ? null : this.seats.get(auth.id);
     if (seat === undefined) return;
+    if (['launch','flight','assist','confused'].includes(msg.type)) {
+      const reject = () => send(ws,{error:'Activity changed or score already recorded. Check Live and try again.'});
+      if (msg.round!==this.room.weeks.length || msg.phase!==this.room.phase) return reject();
+      const delta = {patch:true,round:msg.round,phase:msg.phase,now};
+      if (msg.type==='launch' && !seat) {
+        if (!launch(this.room,msg,crypto.getRandomValues(new Uint32Array(1))[0]%100000000+1)) return reject();
+        this.save('room',this.room);
+        return this.broadcast();
+      }
+      if (msg.type==='flight' && seat) {
+        if (!contribute(this.room,seat,msg))return reject();
+        this.save(seat.key,seat);
+        this.save('room',this.room);
+        send(ws,{...delta,me:myEvent(this.room,seat)});
+      } else if (msg.type==='assist' && !seat) {
+        const target=this.seats.get(msg.id);
+        if(!dispatch(this.room,target,msg))return reject();
+        this.save(target.key,target);
+        for (const socket of this.ctx.getWebSockets('seat-'+target.id)) {
+          if (socket.deserializeAttachment()?.id===target.id) send(socket,{...delta,me:personal(this.room,target)});
+        }
+      } else if(msg.type==='confused' && seat && typeof msg.value==='boolean' &&
+        msg.step===(['lobby','results'].includes(this.room.phase)?this.room.segment?.id||0:0)){
+        auth.lost=msg.value?epoch(this.room):null;
+        ws.serializeAttachment(auth);
+        send(ws,{...delta,me:{confused:msg.value}});
+      } else return reject();
+      this.queue();
+      return;
+    }
     if (msg.type === 'duo') {
       const delta = pairAction(this.room, seat, msg, this.seats, () => crypto.randomUUID(), now);
       if (!delta) return send(ws, { error: 'Pair action expired or unavailable. Check your invite, role and draft size.' });

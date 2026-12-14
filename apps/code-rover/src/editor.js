@@ -39,6 +39,7 @@ export function createEditor(parent, run, change) {
   const view = new EditorView({ parent, state: state('') });
   return {
     read: () => view.state.doc.toString(),
+    destroy: () => view.destroy(),
     // A new mission gets a separate undo history. A reset remains undoable.
     open: code => view.setState(state(code)),
     reset: code => {

@@ -18,6 +18,9 @@ import { visualiser } from './visualiser.js';
 import { arcade } from './arcade.js';
 import { builder } from './builder.js';
 import { study } from './study.js';
+import { mars } from './mars.js';
+import { clinic, hintTutor } from './clinic.js';
+import { passport } from './passport.js';
 
 const $ = id => document.getElementById(id);
 function element(tag, text, className = '') {
@@ -39,14 +42,15 @@ const progress = new ProgressManager();
 const log = createConsole({ id: 'technicalLog', resizable: true });
 const xp = element('strong', '', 'rover-reward');
 xp.id = 'xp';
-const views = ['mission', 'live', 'arcade', 'study', 'map', 'paper', 'tutor'];
+const views = ['mission', 'mars', 'live', 'arcade', 'study', 'map', 'paper', 'tutor'];
 const toolbar = createViewerToolbar({
-  views: views.map((id, i) => ({ id, label: ['Mission', 'Live', 'Arcade', 'Learn', 'Map', 'Paper', 'Tutor'][i], active: !i })),
+  views: views.map((id, i) => ({ id, label: ['Mission', 'Mars', 'Live', 'Arcade', 'Learn', 'Map', 'Paper', 'Tutor'][i], active: !i })),
   actions: [xp], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
 });
 $('viewer').prepend(toolbar);
 $('viewer').append(log);
 const player = journal($('remember'), $('saveLabel'));
+const clearTutor = hintTutor();
 const notebook = new Notebook();
 const replay = visualiser();
 const render = landscape($('landscape'));
@@ -74,8 +78,11 @@ function earn(badge) {
 const games = arcade({ player, view, select, current: () => current, notebook, awards, toolbar, busy: () => Boolean(attempt), earn,
   stopCell: () => attempt?.abort() });
 const author = builder({ view, select, notebook, busy: () => Boolean(attempt) });
+const flight = mars({ player, notebook, progress, awards, view, explain: explainError });
+$('toColony').onclick = () => flight.open('colony', current.week);
+$('handPractice').onclick = () => learn.open('ink');
 const live = classroom({ view, select, current: () => current, notebook, earn, lesson: author.lesson,
-  joinField: week => learn.open('play', week) });
+  joinField: week => learn.open('play', week), joinFlight: flight.open });
 const coach = tutor(player, select, () => current);
 const learn = study({ player, view, select, notebook, current: () => current, awards, progress, contest: live.contest });
 for (const [id, mode] of Object.entries({ walkthrough: 'guide', explore: 'play', revise: 'revise', studyBank: 'bank', studyQuiz: 'quiz' })) {
@@ -108,11 +115,14 @@ function view(id) {
   for (const name of views) $(name).hidden = id !== name;
   toolbar.setActive(id);
   live.onView(id);
+  if (id !== 'mars') flight.hide();
+  $('pairs').hidden = id === 'mars';
   if (id === 'study') learn.render();
   else {
-    $('taskSection').hidden = false;
+    $('taskSection').hidden = id === 'mars';
     learn.stop();
   }
+  if (id === 'mars') flight.render();
   if (id === 'map') drawMap();
   if (id === 'mission' && !attempt) drive(...journey);
   if (id !== 'tutor') resetTimer();
@@ -126,7 +136,7 @@ function awards() {
     ? record.solved ? '✓ Bug repaired' : '★ +30 XP' : record.solved ? '✓ Mission complete' : '★ +50 XP';
   $('swapHunt').hidden = !current.week;
   $('openScramble').hidden = !current.week;
-  $('walkthrough').hidden = $('explore').hidden = !current.week;
+  $('walkthrough').hidden = $('explore').hidden = $('toColony').hidden = !current.week;
   $('predictionPanel').hidden = Boolean(current.custom);
   $('swapHunt').textContent = current.hunt ? 'Back to mission' : 'Bug Hunt';
   $('predictionLabel').textContent = current.hunt ? 'Find the bug' : 'Predict first';
@@ -142,6 +152,7 @@ function awards() {
 
 function drawMap() {
   coach.path();
+  passport($('skillMap'),player.data,learn.open,flight.open);
   const stops = missions.filter(m => player.data[m.id]?.expedition).length;
   $('expeditionCount').textContent = 'Expedition · ' + stops + ' / 14 field samples';
   $('expeditionStops').replaceChildren(...missions.map(m => {
@@ -228,6 +239,7 @@ function checks(results) {
 }
 
 function clearResult() {
+  $('errorClinic').replaceChildren();
   $('coachLink').hidden = true;
   replay.clear();
   $('output').textContent = '';
@@ -326,6 +338,7 @@ function displayResult(result) {
     const line = result.traceback.match(/line (\d+)/)?.[1];
     $('output').textContent += (result.text ? '\n' : '') + (line ? 'Line ' + line + ' · ' : '') + result.error;
     $('feedback').textContent = explainError(result.error);
+    clinic(result.error,result.traceback,()=>run(true));
     progress.end('Check your Python', { success: false });
     return;
   }
@@ -390,7 +403,7 @@ async function run(trace = false) {
     displayResult(result);
     learn.observe(current, result, code);
     coach.attempted(!result.error && result.checks.every(Boolean));
-    live.report(ticket, result.checks || []);
+    live.report(ticket, result.checks || [], result.error);
     // Wait for the plot to take up space before scrolling to the feedback.
     if (result.image) await $('plot').decode().catch(() => {
       if (!job.signal.aborted) $('plot').alt = 'Plot unavailable. Try running the cell again.';
@@ -424,6 +437,7 @@ $('runButton').onclick = $('quickRun').onclick = () => {
 $('visualise').onclick = () => run(true);
 $('cancelButton').onclick = () => {
   attempt?.abort();
+  flight.stop();
   learn.stop();
 };
 $('reset').onclick = () => {
@@ -478,6 +492,8 @@ $('copyLink').onclick = async () => {
   }
 };
 const clearImport = portability(player, () => {
+  clearTutor();
+  flight.reset();
   games.reset();
   learn.reset();
   select(missions[0]);
@@ -486,7 +502,9 @@ offlineControls();
 $('forget').onclick = () => { $('confirm').hidden = false; };
 $('keep').onclick = () => { $('confirm').hidden = true; };
 $('erase').onclick = () => {
+  clearTutor();
   player.clear();
+  flight.reset();
   clearImport();
   learn.reset();
   games.reset();
@@ -525,6 +543,7 @@ const week = Number(new URL(location.href).searchParams.get('week'));
 openMission(activity(week, new URL(location.href).searchParams.get('hunt') === '1') || missions[0]);
 const params = new URL(location.href).searchParams;
 games.init(params);
+if (!games.active() && params.has('mars')) flight.open(params.get('mars'), current.week);
 if (!games.active() && params.has('learn')) {
   const number = Number(params.get('quiz'));
   learn.open(params.get('learn'), current.week, Number.isInteger(number) && number >= 1 && number <= 10 ? number : undefined);
@@ -532,6 +551,7 @@ if (!games.active() && params.has('learn')) {
 if (params.get('builder') === '1') author.open();
 live.init();
 window.addEventListener('pagehide', () => {
+  flight.hide();
   learn.stop();
   games.stop();
   attempt?.abort();
