@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "bd-7e8bbc8a",
-  "revision": 3,
-  "stateRevision": 2,
+  "revision": 4,
+  "stateRevision": 3,
   "title": "Remove unused fast-png dependency from ios-superimpose",
   "summary": "Knip flags fast-png; a full-app search finds its only occurrence is the package.json declaration (complete search). Safe to drop after a lockfile refresh.",
   "kind": "maintenance",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 3,
   "scope": {
     "type": "app",
@@ -21,19 +21,17 @@
     "discoveredFrom": null
   },
   "links": {
+    "pr": 1124,
     "branch": "chore/dental-remove-unused-fast-png",
     "evidence": [
       "apps/ios-superimpose/package.json",
       "quality-artifacts/unused-code/knip.json"
     ]
   },
-  "lease": {
-    "owner": "antigravity",
-    "branch": "chore/dental-remove-unused-fast-png",
-    "claimedAt": "2026-12-15T11:20:20.087Z",
-    "expiresAt": "2026-12-16T11:20:20.087Z"
-  },
-  "releasedLeases": [],
+  "lease": null,
+  "releasedLeases": [
+    "v2:2026-12-15T11:20:20.087Z|2026-12-16T11:20:20.087Z|d239d3c6bb43"
+  ],
   "leaseFloorAt": null,
   "journal": [
     {
@@ -50,13 +48,18 @@
       "at": "2026-12-15T11:32:00.502Z",
       "actor": "antigravity",
       "note": "Opened draft PR #1124 removing unused direct fast-png dependency"
+    },
+    {
+      "at": "2026-12-15T12:13:19.190Z",
+      "actor": "ubuntu",
+      "note": "Closed: Retained fast-png in package.json so scripts/lib/license-staging.mjs continues staging licenses/fast-png/LICENSE for the bundled @neurodesk/dental-core dependency, and documented the transitive dependency in knip.config.mjs (PR #1124)"
     }
   ],
   "createdAt": "2026-12-15T04:01:18.611Z",
-  "updatedAt": "2026-12-15T11:32:00.502Z",
-  "stateUpdatedAt": "2026-12-15T11:20:20.087Z",
+  "updatedAt": "2026-12-15T12:13:19.190Z",
+  "stateUpdatedAt": "2026-12-15T12:13:19.190Z",
   "lastSeenAt": "2026-12-15T04:01:18.611Z",
-  "closedAt": null,
+  "closedAt": "2026-12-15T12:13:19.190Z",
   "reopenedAt": null,
-  "closeReason": null
+  "closeReason": "Retained fast-png in package.json so scripts/lib/license-staging.mjs continues staging licenses/fast-png/LICENSE for the bundled @neurodesk/dental-core dependency, and documented the transitive dependency in knip.config.mjs (PR #1124)"
 }
