@@ -119,11 +119,10 @@ function verifyDefacing(input, image, method) {
   const frameVoxels = output.nx * output.ny * output.nz;
   const frames = total(output) / frameVoxels;
   const minChanged = Math.min(50, Math.ceil(frameVoxels * 0.0005));
-  const srcZeroEpsBase = Math.max(1e-4, Math.abs(source.sclSlope) * 1e-3);
-  const outZeroEpsBase = Math.max(1e-4, Math.abs(output.sclSlope) * 1e-3);
   const sameScaling = source.sclSlope === output.sclSlope && source.sclInter === output.sclInter;
-  const isPhysicallyZero = (raw, scaled, slope, inter, baseEps) => {
-    const eps = Math.max(baseEps, 2e-6 * (Math.abs(raw * slope) + Math.abs(inter)));
+  const isPhysicallyZero = (raw, scaled, slope, inter, maxEps) => {
+    const cancelEps = inter !== 0 ? 2e-6 * (Math.abs(raw * slope) + Math.abs(inter)) : 0;
+    const eps = Math.max(1e-4, Math.min(maxEps, cancelEps));
     return Math.abs(scaled) <= eps;
   };
   let dest = output.voxOffset;
@@ -139,7 +138,8 @@ function verifyDefacing(input, image, method) {
         }
       }
     }
-    const significantFloor = Math.max(srcZeroEpsBase, maxAbs * 0.01);
+    const maxZeroEps = Math.max(1e-4, maxAbs * 0.005);
+    const significantFloor = Math.max(1e-4, maxAbs * 0.01);
     let changed = 0;
     let rawChanged = 0;
     let zeroed = 0;
@@ -153,8 +153,8 @@ function verifyDefacing(input, image, method) {
           const rawA = before[reader](src, source.littleEndian);
           const rawB = after[reader](dest, output.littleEndian);
           const b = rawB * output.sclSlope + output.sclInter;
-          const outZero = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, outZeroEpsBase)
-            || (rawB === 0 && sameScaling);
+          const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
+          const outZero = physZeroB || (rawB === 0 && sameScaling);
           const finiteB = Number.isFinite(b);
           if (finiteB && !outZero) retained++;
           if (rawA === rawB && sameScaling) {
@@ -180,8 +180,9 @@ function verifyDefacing(input, image, method) {
           changed++;
           if (rawA === rawB) continue;
           rawChanged++;
-          const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, srcZeroEpsBase);
-          if (!srcZero && outZero && Math.abs(a) >= significantFloor) zeroed++;
+          const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, maxZeroEps);
+          const droppedToZero = (rawB === 0 && sameScaling) || (physZeroB && Math.abs(b) <= Math.abs(a) * 0.01);
+          if (!srcZero && droppedToZero && Math.abs(a) >= significantFloor) zeroed++;
         }
       }
     }

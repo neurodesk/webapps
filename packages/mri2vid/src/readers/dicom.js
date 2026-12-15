@@ -174,10 +174,20 @@ function parseDataset(ctx, start, end, { stopGroupAbove = null, topLevel = false
       }
     }
 
+    const record = (entry) => {
+      const prev = map.get(tag);
+      if (prev) {
+        const duplicates = prev.duplicates ? [...prev.duplicates, prev] : [prev];
+        map.set(tag, { ...entry, duplicates });
+      } else {
+        map.set(tag, entry);
+      }
+    };
+
     if (vr === 'SQ') {
       const seqEnd = length === 0xffffffff ? end : Math.min(off + length, end);
       const { items, next, truncated } = parseSequence(ctx, off, seqEnd, length === 0xffffffff);
-      map.set(tag, { vr, items });
+      record({ vr, items });
       // A header prefix can end inside a sequence; what follows the cut is not an element.
       if ((truncated || (length !== 0xffffffff && off + length > end)) && ctx.header) return { map, next, stop: 'truncated' };
       off = length === 0xffffffff ? next : Math.max(next, off + length);
@@ -188,7 +198,7 @@ function parseDataset(ctx, start, end, { stopGroupAbove = null, topLevel = false
       // Undefined length on a non-SQ element: encapsulated (compressed) pixel data
       // or an undefined-length item. We do not support compressed pixels.
       if (tag === T.PixelData) {
-        map.set(tag, { vr, encapsulated: true });
+        record({ vr, encapsulated: true });
         if (!ctx.header) throw new DicomError('This DICOM uses a compressed transfer syntax (encapsulated pixel data). Decode it to uncompressed DICOM/NIfTI locally first.');
       }
       // Skip to sequence delimiter.
@@ -203,14 +213,14 @@ function parseDataset(ctx, start, end, { stopGroupAbove = null, topLevel = false
     }
 
     if (tag === T.PixelData) {
-      map.set(tag, { vr, pixelOffset: off, pixelLength: length });
+      record({ vr, pixelOffset: off, pixelLength: length });
     } else if (NUM_VR.has(vr)) {
-      map.set(tag, { vr, numbers: decodeNumbers(vr, view, off, length, littleEndian) });
+      record({ vr, numbers: decodeNumbers(vr, view, off, length, littleEndian) });
     } else if (BYTES_VR.has(vr)) {
-      map.set(tag, { vr, bytes: new Uint8Array(bytes.buffer, bytes.byteOffset + off, length) });
+      record({ vr, bytes: new Uint8Array(bytes.buffer, bytes.byteOffset + off, length) });
     } else {
       const str = decodeString(new Uint8Array(bytes.buffer, bytes.byteOffset + off, length));
-      map.set(tag, { vr, str });
+      record({ vr, str });
     }
     off = valEnd;
   }

@@ -24,13 +24,13 @@ const softwareVersionPattern = /^v?\d+(?:\.\d+){1,3}(?:-(?:rc|alpha|beta|dev)\.?
 const fold = value => String(value).normalize('NFC').toLowerCase();
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function numericBoundaryPattern(value) {
-  const core = value.replace(/^0+/, '') || '0';
-  if (core.length >= 4) return `(?<![0-9])0*${core}(?![0-9])`;
-  if (core.length === 3) return `(?<![\\p{L}\\p{N}])0*${core}(?![\\p{L}\\p{N}])`;
-  if (value.length >= 3 && /^0+\d+$/.test(value)) {
-    const minPadded = core.padStart(3, '0');
-    return `(?<![\\p{L}\\p{N}])0*${minPadded}(?![\\p{L}\\p{N}])`;
+  if (value.length >= 4) {
+    const core = value.replace(/^0+/, '');
+    return `(?<![0-9])0*${core.length >= 4 ? core : value}(?![0-9])`;
   }
+  const core = value.replace(/^0+/, '') || '0';
+  if (core.length === 3) return `(?<![\\p{L}\\p{N}])0*${core}(?![\\p{L}\\p{N}])`;
+  if (value.length === 3 && /^0+\d+$/.test(value)) return `(?<![\\p{L}\\p{N}])0*${value}(?![\\p{L}\\p{N}])`;
   return `(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`;
 }
 
@@ -165,10 +165,9 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
       // An explicitly approved keepExtra key is exempted only when no other key recorded the value.
       if (allowedKeepExtra && [...keys].every(key => key === allowedKeepExtra)) continue;
       if (!phone && /^\d+$/.test(value)) {
-        const core = value.replace(/^0+/, '') || '0';
-        if ((allowed?.technicalVersion || allowed?.physicsValue) && core.length < 4) continue;
-        if (allowed?.physicsValue && allowed.isSmallFraction && core.length <= 4 && value.length <= 4) continue;
-        const target = allowed?.isPath && core.length < 4
+        if ((allowed?.technicalVersion || allowed?.physicsValue) && value.length < 4) continue;
+        if (allowed?.physicsValue && allowed.isSmallFraction && value.length <= 4) continue;
+        const target = allowed?.isPath && value.length < 4
           ? haystack.replace(/_(?:run|echo)-[1-9]\d?(?=[_./]|$)/g, '')
           : haystack;
         if (!new RegExp(numericBoundaryPattern(value), 'u').test(target)) continue;

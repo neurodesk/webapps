@@ -59,7 +59,9 @@ function matchesGlob(pattern, value) {
 }
 
 function seriesMatches(row, s) {
-  return (!row.study_uid || row.study_uid === s.studyUid)
+  const sourcePath = s.sourcePath ?? s.files?.[0]?.path ?? '';
+  return (!row.source_path || row.source_path === sourcePath)
+    && (!row.study_uid || row.study_uid === s.studyUid)
     && (!row.study_date || row.study_date === s.studyDate)
     && (!row.series_uid || row.series_uid === s.seriesUid)
     && (!has(row.series_number) || String(row.series_number) === String(s.seriesNumber))
@@ -67,7 +69,7 @@ function seriesMatches(row, s) {
 }
 
 function specificity(row) {
-  if (row.series_uid || has(row.series_number) || row.series_description) return 2;
+  if (row.source_path || row.series_uid || has(row.series_number) || row.series_description) return 2;
   return row.study_uid || row.study_date ? 1 : 0;
 }
 
@@ -176,6 +178,12 @@ function matchesForbidden(target, forbidden, { standardSuffix = false, exactAllo
     : text.includes(token)));
 }
 
+function matchesZeroPaddedPid(code, rawPid, exactAllowed) {
+  if (!rawPid || !/^0+\d+$/.test(rawPid) || !/^\d+$/.test(code)) return false;
+  if (exactAllowed && fold(code) === fold(rawPid)) return false;
+  return (code.replace(/^0+/, '') || '0') === (rawPid.replace(/^0+/, '') || '0');
+}
+
 function checkTargets(item, forbidden, layout, checkLedger, autoRuns, exactAllowed) {
   for (const [key, prefix] of [['participant', 'sub-'], ['session', 'ses-']]) {
     if (!item[key]) continue;
@@ -194,9 +202,7 @@ function checkTargets(item, forbidden, layout, checkLedger, autoRuns, exactAllow
   if (!item.filename && !item.suffix) throw new Error('Select a suffix or filename.');
   const { participant, session, acq, run, suffix, filename } = item;
   const rawPid = item.series?.patientId == null ? '' : String(item.series.patientId).trim();
-  if (rawPid && /^0+\d+$/.test(rawPid) && /^\d+$/.test(participant)
-      && !(exactAllowed && fold(participant) === fold(rawPid))
-      && (participant.replace(/^0+/, '') || '0') === (rawPid.replace(/^0+/, '') || '0')) {
+  if (matchesZeroPaddedPid(participant, rawPid, exactAllowed)) {
     throw new Error('Source identifier in output target.');
   }
   for (const target of [participant, session, acq, filename].filter(Boolean)) {
@@ -289,7 +295,16 @@ export function buildPlan(study, mappingResult, options = {}) {
       for (const variant of idVariants(extra.studyId)) forbidden.add(compact(variant));
     }
   }
-  for (const row of rows) identity(row.source_id, row.source_name, row.source_dob, { sourceFolder: row.source_folder }, { fromCsv: true });
+  for (const row of rows) {
+    identity(row.source_id, row.source_name, row.source_dob, { sourceFolder: row.source_folder }, { fromCsv: true });
+    if (row.source_path) {
+      for (const seg of String(row.source_path).split('/').slice(0, -1)) {
+        if (seg && !/^\d{1,4}$/.test(seg) && !GENERIC_FOLDERS.has(seg.toLowerCase())) {
+          identity(null, null, null, { sourceFolder: seg }, { fromCsv: true });
+        }
+      }
+    }
+  }
   const items = study.series.map((series, index) => {
     const p = study.participants?.find(p => (p.id && p.id === series.participantId) || p.series?.includes(series));
     const s = { ...series };
@@ -337,9 +352,13 @@ export function buildPlan(study, mappingResult, options = {}) {
         if (!assigned.has(item.source)) {
           let chosen = null;
           if (!checkLedger.contains('sub-')) {
+            const rawPid = item.series?.patientId == null ? '' : String(item.series.patientId).trim();
             for (let tries = 0; tries < 10000; tries++) {
               const code = String(next++).padStart(2, '0');
-              if (!used.has(code) && !forbidden.has(code) && !checkLedger.contains(code) && !checkLedger.contains('sub-' + code)) {
+              if (!used.has(code) && !forbidden.has(code)
+                  && !matchesZeroPaddedPid(code, rawPid, exactAllowed)
+                  && ![...primaryPatientIds].some(pid => matchesZeroPaddedPid(code, pid, exactAllowed))
+                  && !checkLedger.contains(code) && !checkLedger.contains('sub-' + code)) {
                 chosen = code;
                 break;
               }

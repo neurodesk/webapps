@@ -390,4 +390,28 @@ test('indexed StudyID variants, array OtherPatientIDs, unmatched CSV source_id u
   assert.deepEqual(roundTripped.errors, []);
   assert.equal(roundTripped.items.every(item => item.errors.length === 0), true);
   assert.equal(new Set(roundTripped.items.map(item => item.path)).size, 2);
+
+  // Per-session Include and Defacing overrides on identical-description BIDS sessions round-trip without conflict.
+  const overriddenPlan = buildPlan(sesStudy, null, {
+    overrides: { [sesStudy.series[1].id]: { include: false, deface: 'mindgrab' } },
+  });
+  assert.deepEqual(overriddenPlan.errors, []);
+  const overriddenReimported = readMapping(parseDelimited(studyCsv(sesStudy, overriddenPlan)));
+  const overriddenRoundTrip = buildPlan(sesStudy, overriddenReimported);
+  assert.deepEqual(overriddenRoundTrip.errors, []);
+  assert.equal(overriddenRoundTrip.items.every(item => item.errors.length === 0), true);
+  assert.equal(overriddenRoundTrip.items[0].include, true);
+  assert.equal(overriddenRoundTrip.items[1].include, false);
+  assert.equal(overriddenRoundTrip.items[1].deface, 'mindgrab');
+
+  // Auto-numbering skips 01 for zero-padded PatientIDs 001 and 000001 without rejecting its own choice.
+  for (const pid of ['001', '000001']) {
+    const paddedAuto = buildPlan({
+      series: [{ id: 's1', patientId: pid, suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }],
+      ledgerSeeds: [{ key: 'PatientID', value: pid }],
+    });
+    assert.deepEqual(paddedAuto.errors, [], pid);
+    assert.equal(paddedAuto.items[0].errors.length, 0, pid);
+    assert.equal(paddedAuto.items[0].participant, '02', pid);
+  }
 });

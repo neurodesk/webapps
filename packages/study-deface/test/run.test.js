@@ -1161,17 +1161,70 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
     /residual identifier/i,
   );
 
-  // B4: Symmetric zero-padding normalization for PatientID "000123" -> "0123".
+  // B4: Symmetric zero-padding normalization for PatientID "000123" -> "0123",
+  // while preserving exact padded detection in versions and unseparated names.
   const padLedger = createLedger([['PatientID', '000123']]);
   assert.equal(padLedger.contains('0123'), true);
   assert.equal(padLedger.contains('sub-0123'), true);
+  assert.equal(padLedger.contains('Trial000123'), true);
   assert.equal(padLedger.redactor()('sub-0123'), 'sub-[REDACTED]');
+  assert.equal(padLedger.redactor()('Trial000123'), 'Trial[REDACTED]');
   const padPlan = buildPlan({
     series: [{ id: 's0', patientId: '000123', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
   }, { rows: [{ source_id: '000123', participant: '0123', include: 'yes', deface: 'default' }] });
   assert.ok(padPlan.items[0].errors.length > 0);
+  const padExactVer = await runStudy({
+    plan: buildPlan({
+      series: [{ id: 's0', patientId: '000123', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+    }),
+    convert: async () => ({ nifti: image(), json: { Modality: 'MR', ConversionSoftwareVersion: '1.2.000123' } }),
+    deface,
+  });
+  assert.equal(padExactVer.report.completed, 0);
+  assert.equal(padExactVer.report.series[0].reasonCode, 'residual-identifier');
+  await assert.rejects(
+    runStudy({
+      plan: buildPlan({
+        series: [{ id: 's0', patientId: '000123', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+      }, null, { datasetName: 'Trial000123' }),
+      convert,
+      deface,
+    }),
+    /residual identifier/i,
+  );
   assert.throws(
     () => scrubSidecar({ Modality: 'MR', PatientID: '000123' }, defaultPolicy('clinical_research'), { researchId: '0123', item: { patientId: '000123' } }),
     /unsafe or original research ID/i,
   );
+
+  // B1 (slope-inflated zero tolerance) and B2 (scientific notation unsafe integers).
+  const slopeSrc = f32.slice();
+  const sSrcView = new DataView(slopeSrc.buffer);
+  const slopeOut = f32.slice();
+  const sOutView = new DataView(slopeOut.buffer);
+  sOutView.setFloat32(112, 16384, true);
+  sOutView.setFloat32(116, 0, true);
+  for (let i = 0; i < count; i++) {
+    const val = i < 18000 ? 16 : 1000 + (i % 500);
+    sSrcView.setFloat32(352 + i * 4, val, true);
+    sOutView.setFloat32(352 + i * 4, (val - shift) / 16384, true);
+  }
+  const slopeRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: slopeSrc, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: slopeOut }),
+  });
+  assert.equal(slopeRes.report.completed, 0);
+  assert.equal(slopeRes.report.series[0].reasonCode, 'defacing-unchanged');
+
+  const sciDirect = await indexStudy(filesToEntries([
+    new File([vol8], 'sci1.nii'),
+    new File(['{"Modality":"MR","SeriesDescription":"T1w","PatientID":123456789012345678e0,"ConversionSoftwareVersion":"1.2.123456789012345678"}'], 'sci1.json'),
+    new File([vol8], 'sci2.nii'),
+    new File(['{"Modality":"MR","SeriesDescription":"T1w","PatientID":123456789012345679e0}'], 'sci2.json'),
+  ]));
+  assert.equal(sciDirect.participants.length, 2);
+  assert.deepEqual(sciDirect.series.map(s => s.patientId), ['123456789012345678', '123456789012345679']);
+  const sciVer = await runStudy({ plan: buildPlan(sciDirect), deface: deface32 });
+  assert.equal(sciVer.report.series[0].reasonCode, 'residual-identifier');
 });

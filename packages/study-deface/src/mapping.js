@@ -4,7 +4,7 @@ import { normalizeDicomDate } from './dicom-tags.js';
 
 export const CLINICAL_TEMPLATE_COLUMNS = ['patient name', 'DOB', 'UR number', 'research ID'];
 export const CANONICAL_COLUMNS = [
-  'source_id', 'source_name', 'source_dob', 'source_folder', 'study_uid', 'study_date',
+  'source_id', 'source_name', 'source_dob', 'source_folder', 'source_path', 'study_uid', 'study_date',
   'series_uid', 'series_number', 'series_description', 'participant', 'session', 'suffix',
   'acq', 'run', 'include', 'deface', 'filename',
 ];
@@ -77,7 +77,7 @@ export function readMapping(table) {
     columns.forEach((column, index) => {
       if (column) row[column] = cells[index].trim();
     });
-    if (!CANONICAL_COLUMNS.slice(0, 9).some(c => row[c])) fail('An empty selector cannot match a source.');
+    if (!CANONICAL_COLUMNS.slice(0, 10).some(c => row[c])) fail('An empty selector cannot match a source.');
     if (row.source_dob && !normalizeDob(row.source_dob).iso) fail('Invalid DOB.');
     if (row.study_date) {
       row.study_date = normalizeDicomDate(row.study_date);
@@ -103,13 +103,15 @@ export function templateCsv() {
 export function studyCsv(study, plan) {
   const rawRows = study.series.map((s, index) => {
     const item = plan?.items?.find(x => x.series === s || (s.id && x.seriesId === s.id)) ?? plan?.items?.[index] ?? {};
+    const sourcePath = s.sourcePath ?? s.files?.[0]?.path ?? '';
     return {
+      sourcePath,
       selectorKey: JSON.stringify([
         s.patientId ?? '', s.patientName ?? '', s.patientBirthDate ?? '', s.sourceFolder ?? '',
         s.studyUid ?? '', s.studyDate ?? '', s.seriesUid ?? '', s.seriesNumber ?? '', s.description ?? '',
       ]),
       row: [
-        s.patientId, s.patientName, s.patientBirthDate, s.sourceFolder, s.studyUid, s.studyDate,
+        s.patientId, s.patientName, s.patientBirthDate, s.sourceFolder, '', s.studyUid, s.studyDate,
         s.seriesUid, s.seriesNumber, s.description, item.participant, item.session, item.suffix ?? s.suffix,
         item.acq, item.run, item.include ?? s.defaultInclude, item.deface ?? s.defaultDeface, item.filename,
       ],
@@ -119,16 +121,20 @@ export function studyCsv(study, plan) {
   for (const entry of rawRows) counts.set(entry.selectorKey, (counts.get(entry.selectorKey) ?? 0) + 1);
   const seen = new Set();
   const rows = [];
-  for (const { selectorKey, row } of rawRows) {
+  for (const { sourcePath, selectorKey, row } of rawRows) {
     if (counts.get(selectorKey) > 1) {
-      // Multiple series share identical CSV selectors (e.g. multi-session BIDS without UIDs).
-      // Emit one rule without a fixed run number so reimporting assigns runs without conflict.
-      const collapsed = [...row];
-      collapsed[13] = '';
-      const dedupKey = selectorKey + '\0' + JSON.stringify(collapsed.slice(9));
-      if (seen.has(dedupKey)) continue;
-      seen.add(dedupKey);
-      rows.push(collapsed);
+      if (sourcePath) {
+        const specific = [...row];
+        specific[4] = sourcePath;
+        rows.push(specific);
+      } else {
+        const collapsed = [...row];
+        collapsed[14] = '';
+        const dedupKey = selectorKey + '\0' + JSON.stringify(collapsed.slice(10));
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+        rows.push(collapsed);
+      }
     } else {
       rows.push(row);
     }

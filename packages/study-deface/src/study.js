@@ -53,7 +53,7 @@ function extract(fields) {
     const date = normalizeDicomDate(fields[key]);
     if (date) dicomDates[key] = date;
   }
-  const str = value => (value == null ? '' : String(value).trim());
+  const str = value => (value == null || typeof value === 'object' ? '' : String(value).trim());
   const comments = ['ImageComments', 'PatientComments', 'StudyComments', 'StudyDescription',
     'SeriesDescription', 'ProtocolName', 'PerformedProcedureStepDescription'].map(k => str(fields[k])).filter(Boolean);
   return {
@@ -95,29 +95,32 @@ function extract(fields) {
 function harvest(map, seed, warnings, inherited = '', nested = false) {
   const fields = {};
   const charset = decodeDicomText(map.get(0x00080005)).text || inherited;
-  for (const [tag, element] of map) {
-    if (element.items) {
-      for (const item of element.items) {
-        const nestedFields = harvest(item, seed, warnings, charset, true);
-        if (/^YES$/i.test(String(nestedFields.BurnedInAnnotation ?? '').trim())) fields.BurnedInAnnotation = 'YES';
+  for (const [tag, rawElement] of map) {
+    const occurrences = rawElement.duplicates ? [...rawElement.duplicates, rawElement] : [rawElement];
+    for (const element of occurrences) {
+      if (element.items) {
+        for (const item of element.items) {
+          const nestedFields = harvest(item, seed, warnings, charset, true);
+          if (/^YES$/i.test(String(nestedFields.BurnedInAnnotation ?? '').trim())) fields.BurnedInAnnotation = 'YES';
+        }
+        continue;
       }
-      continue;
-    }
-    const spec = DICOM_TAGS.get(tag);
-    if (!spec && element.numbers) continue;
-    const isBinary = !spec || /^(?:OB|OW|OF|OD|OL|OV|UN)$/i.test(spec?.vr || element.vr || '');
-    const { text, rawLatin1, unsupportedCharset } = decodeDicomText(element, charset, { binary: isBinary });
-    if (unsupportedCharset) warnings.add('Unsupported DICOM character set. Review identifiers manually.');
-    if (spec && !(spec.keyword === 'BurnedInAnnotation' && /^YES$/i.test(fields.BurnedInAnnotation ?? ''))) {
-      fields[spec.keyword] = text.trim();
-    }
-    if (spec?.category === 'technical') continue;
-    // Nested PatientID (e.g. inside OtherPatientIDsSequence) is an alternate ID, never the primary code.
-    const seedKey = spec ? (nested && spec.keyword === 'PatientID' ? 'OtherPatientIDs' : spec.keyword) : 'Private';
-    for (const value of new Set([text, rawLatin1])) {
-      if (spec) seed(seedKey, value);
-      else for (const run of value.matchAll(/[^\p{C}]{5,}/gu)) {
-        if (run[0].trim().length >= 5) seed('Private', run[0]);
+      const spec = DICOM_TAGS.get(tag);
+      if (!spec && element.numbers) continue;
+      const isBinary = !spec || /^(?:OB|OW|OF|OD|OL|OV|UN)$/i.test(spec?.vr || element.vr || '');
+      const { text, rawLatin1, unsupportedCharset } = decodeDicomText(element, charset, { binary: isBinary });
+      if (unsupportedCharset) warnings.add('Unsupported DICOM character set. Review identifiers manually.');
+      if (spec && !(spec.keyword === 'BurnedInAnnotation' && /^YES$/i.test(fields.BurnedInAnnotation ?? ''))) {
+        fields[spec.keyword] = text.trim();
+      }
+      if (spec?.category === 'technical') continue;
+      // Nested PatientID (e.g. inside OtherPatientIDsSequence) is an alternate ID, never the primary code.
+      const seedKey = spec ? (nested && spec.keyword === 'PatientID' ? 'OtherPatientIDs' : spec.keyword) : 'Private';
+      for (const value of new Set([text, rawLatin1])) {
+        if (spec) seed(seedKey, value);
+        else for (const run of value.matchAll(/[^\p{C}]{5,}/gu)) {
+          if (run[0].trim().length >= 5) seed('Private', run[0]);
+        }
       }
     }
   }
@@ -225,8 +228,12 @@ async function seedNiftiText(file, voxOffset, seed) {
 const isBurnedInValue = value => value === true || /^(?:YES|TRUE)$/i.test(String(value ?? '').trim());
 const isBurnedInKey = key => {
   const norm = String(key).replace(/[^a-z0-9]/gi, '').toLowerCase();
-  return norm === 'burnedinannotation' || norm === '00280301';
+  return norm === 'burnedinannotation' || norm === '00280301' || norm === 'x00280301';
 };
+const structuredIdentityKeys = [
+  'PatientID', 'IssuerOfPatientID', 'PatientName', 'PatientBirthDate',
+  'StudyInstanceUID', 'SeriesInstanceUID', 'SOPInstanceUID', 'AccessionNumber',
+];
 
 export function hasBurnedInAnnotation(value) {
   if (!value || typeof value !== 'object') return false;
@@ -235,7 +242,11 @@ export function hasBurnedInAnnotation(value) {
     if (isBurnedInKey(key)) {
       if (isBurnedInValue(child)) return true;
       if (Array.isArray(child) && child.some(isBurnedInValue)) return true;
-      if (child && typeof child === 'object' && Array.isArray(child.Value) && child.Value.some(isBurnedInValue)) return true;
+      if (child && typeof child === 'object') {
+        const wrapped = child.Value ?? child.value;
+        if (Array.isArray(wrapped) && wrapped.some(isBurnedInValue)) return true;
+        if (isBurnedInValue(wrapped)) return true;
+      }
     }
     if (child && typeof child === 'object' && hasBurnedInAnnotation(child)) return true;
   }
@@ -290,6 +301,9 @@ async function readNifti(entry, lookup, seed) {
     companionErrors.push('Invalid sidecar JSON.');
   }
   const json = parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson) ? parsedJson : {};
+  if (structuredIdentityKeys.some(key => json[key] !== null && typeof json[key] === 'object')) {
+    companionErrors.push('Unsupported structured identity field in sidecar JSON.');
+  }
   const file = await entry.file();
   const { dims, voxOffset } = await readNiftiHeader(file);
   await seedNiftiText(file, voxOffset, seed);

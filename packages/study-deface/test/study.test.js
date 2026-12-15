@@ -297,13 +297,15 @@ test('NIfTI sidecar whitespace burned-in flags, unknown long numbers, invalid Im
   assert.equal(arrayWrapped.series[0].isBurnedIn, true);
   assert.ok(arrayWrapped.series[0].errors.some(e => /Invalid sidecar/.test(e)));
 
-  // Boolean true, DICOM-JSON Value objects, case-insensitive keys, and tag 00280301 burned-in declarations are all held.
+  // Boolean true, DICOM-JSON Value/value objects, case-insensitive keys, and tag 00280301 burned-in declarations are all held.
   for (const variant of [
     { Modality: 'MR', BurnedInAnnotation: true },
     { Modality: 'MR', BurnedInAnnotation: { vr: 'CS', Value: ['YES'] } },
+    { Modality: 'MR', BurnedInAnnotation: { vr: 'CS', value: ['YES'] } },
     { Modality: 'MR', '00280301': { vr: 'CS', Value: ['YES'] } },
     { Modality: 'MR', burnedInAnnotation: 'YES' },
     { Modality: 'MR', '(0028,0301)': 'YES' },
+    { Modality: 'MR', x00280301: 'YES' },
   ]) {
     const held = await indexStudy(filesToEntries([
       new File([image()], 'T1w.nii'),
@@ -312,6 +314,54 @@ test('NIfTI sidecar whitespace burned-in flags, unknown long numbers, invalid Im
     assert.equal(held.series[0].isBurnedIn, true, JSON.stringify(variant));
     assert.equal(held.series[0].defaultInclude, false, JSON.stringify(variant));
   }
+
+  // Structured identity objects (e.g. DICOM-JSON { vr, Value }) are held and never merge on "[object Object]".
+  const structuredStudy = await indexStudy(filesToEntries([
+    new File([image()], 'a.nii'),
+    new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', PatientID: { vr: 'LO', Value: ['Alpha123'] } })], 'a.json'),
+    new File([image()], 'b.nii'),
+    new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', PatientID: { vr: 'LO', Value: ['Beta456'] } })], 'b.json'),
+  ]));
+  assert.equal(structuredStudy.participants.length, 2);
+  for (const s of structuredStudy.series) {
+    assert.equal(s.defaultInclude, false);
+    assert.ok(s.errors.some(e => /Unsupported structured identity/.test(e)));
+  }
+  const structuredLedger = createLedger(structuredStudy.ledgerSeeds);
+  assert.ok(structuredLedger.contains('Alpha123'));
+  assert.ok(structuredLedger.contains('Beta456'));
+
+  // Duplicate DICOM tags in real implicit-VR input preserve earlier BurnedInAnnotation=YES and earlier PatientName.
+  function dicomEl(tag, value) {
+    const data = typeof value === 'string' ? new TextEncoder().encode(value) : value;
+    const bytes = new Uint8Array(8 + data.length + data.length % 2);
+    const view = new DataView(bytes.buffer);
+    view.setUint16(0, tag >>> 16, true);
+    view.setUint16(2, tag & 0xffff, true);
+    view.setUint32(4, bytes.length - 8, true);
+    bytes.set(data, 8);
+    return bytes;
+  }
+  const dupDicom = new File([
+    dicomEl(0x00080018, '1.2.3.201'),
+    dicomEl(0x00080060, 'MR'),
+    dicomEl(0x0008103e, 'MPRAGE'),
+    dicomEl(0x00100010, 'FirstCanary^Alice'),
+    dicomEl(0x00100010, 'SecondName^Bob'),
+    dicomEl(0x00100020, 'UR7777'),
+    dicomEl(0x0020000d, '1.2.3.5'),
+    dicomEl(0x0020000e, '1.2.3.5.1'),
+    dicomEl(0x00280008, '64'),
+    dicomEl(0x00280301, 'YES'),
+    dicomEl(0x00280301, 'NO'),
+    dicomEl(0x7fe00010, new Uint8Array(64)),
+  ], 'dup.dcm');
+  const dupDicomStudy = await indexStudy(filesToEntries([dupDicom]));
+  assert.equal(dupDicomStudy.series[0].isBurnedIn, true);
+  assert.equal(dupDicomStudy.series[0].defaultInclude, false);
+  const dupDicomLedger = createLedger(dupDicomStudy.ledgerSeeds);
+  assert.ok(dupDicomLedger.contains('FirstCanary'));
+  assert.ok(dupDicomLedger.contains('SecondName'));
 
   // Nested DICOM sequence BurnedInAnnotation propagates even if top-level BurnedInAnnotation is NO.
   const nestedDicom = await indexStudy(filesToEntries([new File(['1'], 'nested.dcm')]), {

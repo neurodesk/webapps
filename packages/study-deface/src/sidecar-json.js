@@ -48,10 +48,22 @@ export function parseSidecarJson(text) {
     pos += lexeme.length;
     const num = Number(lexeme);
     if (!Number.isFinite(num)) throw new SyntaxError('Non-finite JSON number.');
-    if (/^-?\d+(?:\.0+)?$/.test(lexeme)) {
-      const intLexeme = lexeme.replace(/\.0+$/, '');
-      if (intLexeme !== '-0' && (!Number.isSafeInteger(num) || String(num) !== intLexeme)) {
-        return intLexeme;
+    const parts = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(lexeme);
+    if (parts) {
+      const [, sign, intPart, fracPart = '', expStr] = parts;
+      const exp = expStr ? Number(expStr) : 0;
+      if (Number.isSafeInteger(exp)) {
+        const digits = intPart + fracPart;
+        const shift = exp - fracPart.length;
+        if (shift >= 0 && shift <= 1000) {
+          const exact = (digits + '0'.repeat(shift)).replace(/^0+/, '') || '0';
+          const signed = sign && exact !== '0' ? '-' + exact : exact;
+          if (lexeme !== '-0' && (!Number.isSafeInteger(num) || String(num) !== signed)) return signed;
+        } else if (shift < 0 && -shift <= digits.length && /^0+$/.test(digits.slice(digits.length + shift))) {
+          const exact = digits.slice(0, digits.length + shift).replace(/^0+/, '') || '0';
+          const signed = sign && exact !== '0' ? '-' + exact : exact;
+          if (lexeme !== '-0' && (!Number.isSafeInteger(num) || String(num) !== signed)) return signed;
+        }
       }
     }
     return num;
