@@ -192,9 +192,9 @@ test('Every weekly challenge has numeric locks, finite results and a distinct te
     [50, 100, 100, 0],
   );
 });
-test('Arena seals and semester progress survive v9 migration, rollback edits and strict backup import', (t) => {
+test('Arena seals and semester progress survive v10 migration, rollback edits and strict backup import', (t) => {
   const map = new Map();
-  const prior = 'engg1001:rover:v9';
+  const prior = 'engg1001:rover:v10';
   const original = {
     'week-3': { solved: true },
     'paperlab-2': { code: 'original', sealed: false, labCode: 'practice' },

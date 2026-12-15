@@ -153,7 +153,7 @@ export function planet(initial, join, finish) {
   }
   return { body, update, step: c.step };
 }
-export function classroomTools({ player, send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
+export function classroomTools({ openPractice,player,awards, send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
   let state,
     room,
     pending,
@@ -171,7 +171,7 @@ export function classroomTools({ player, send, view, joinFlight, endFlight, curr
     discipline = 0;
   const pilot=navigation(label, suggestion=>advance(suggestion));
   const book = semester(begin, current, active);
-  const campaign = liveCampaign(send, book, notebook, refreshPlan,player);
+  const campaign = liveCampaign(send, book, notebook, refreshPlan,player,openPractice,awards);
   const tape=recorder();
   const voyage = liveVoyage({send,book,notebook});
   function begin(lesson) {
@@ -489,6 +489,7 @@ export function classroomTools({ player, send, view, joinFlight, endFlight, curr
   return {
     update,
     clear,
+    refreshOffer:campaign.refreshOffer,
     init: book.init,
     stop: () => {voyage.stop();campaign.stop();},
     hideDesk: () => {

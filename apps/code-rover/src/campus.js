@@ -1,4 +1,7 @@
 export const classrooms = [
+  ['spaceport','Build the spacecraft · W14 launch'],
+  ['disaster','Engineering Disaster Day'],
+  ['makers','Student challenges'],
   ['labEscape', 'Python Escape Lab'],
   ['battle', 'Code Battles'],
   ['lecture', 'Interactive lecture slides'],
@@ -15,6 +18,9 @@ export const isSnippet = (code) =>
 // object from the transport into a view.
 export function campusView(e) {
   const out = { levels: [...e.levels] };
+  if(e.kind==='spaceport')return {...out, modules:[...e.modules],launched:!!e.launched};
+  if(e.kind==='makers')return {...out,...(e.stage?{parts:[...e.parts]}:{})};
+  if(e.kind==='disaster')return {...out,seed:e.seed,damage:[...e.damage],targets:[...e.targets],repairs:[...e.repairs],history:[...e.history]};
   if (e.kind === 'labEscape') return { ...out, deadline: e.deadline, escaped: e.escaped };
   if (e.kind === 'battle') return { ...out, pairs: e.pairs, finished: e.finished };
   const { code, options, key, why } = e.card;

@@ -385,6 +385,10 @@
                 <button id="endClass" class="nd-btn nd-btn-danger">End for everyone</button>
                 <button id="keepClass" class="nd-btn nd-btn-secondary">Keep open</button>
               </div>
+              <div id="followControls" class="rover-choices" hidden>
+                <label class="nd-check"><input type="checkbox" id="followRoom" /> Follow the lecturer</label>
+                <span class="rover-meta" id="followHint" role="status">Open new class activities automatically from saved work. Timed exercises stay in place.</span>
+              </div>
               <div class="nd-stat-grid" id="classStats"></div>
               <div class="rover-stack nd-report-form" id="teaching"></div>
               <div class="rover-stack nd-report-form" id="campaignControl"></div>
@@ -499,6 +503,7 @@
                     <strong>Class pace · Group totals</strong>
                     <span class="rover-meta">Keep this panel private. Changes in small groups can reveal a choice.</span>
                     <div class="rover-routes" id="paceTotals"></div>
+                    <div id="paceCoach" class="rover-reward" role="status"></div>
                   </div>
                   <strong id="deskHands"></strong>
                   <div id="campaignDesk" class="rover-stack nd-report-form"></div>
@@ -656,6 +661,7 @@
       <p>Confusion signals are attached to a connection. If you opt in, the service stores the current error category with your round. The lecturer sees only groups of three or more reports and can assign help requests to tutors. Semester totals and schedules are saved separately on the lecturer’s device. Clear them in Tutor.</p>
       <p>The local hint classifier uses your question on this device. Handwriting is held in this tab and cleared when you leave the exercise. Only the optional self-mark is recorded. Portfolio notebooks contain private solo drafts. Review imported code before running it.</p>
       <p>Code Rover runs Python in this browser. Solo work stays on this device. Weekly code, notes, practice progress and awards are saved on this browser unless you switch off saving. Clear your work before leaving a shared computer.</p>
+      <p>Academy stores local plots, private notes, contracts, exam drafts and medals with your practice progress. Jupyter exports can include your own code, lecture choices and mistake history. Review them before sharing. Live engineering challenges send numbers and module choices. The lecturer can save aggregate module strengths across classes. Student designs send operations and numbers with your permission for review. A lecturer can publish the selected design to the room.</p>
       <p>Live rooms share an assigned rover name, votes, check results, finish answers and help requests with the room service. Lecturers can download progress by rover name. Classmates see totals and leading individual or crew scores. Optional pace choices are held on the current connection. Lecturers see totals with at least three responses. A change in totals can reveal a choice in a small group. Pace choices are excluded from exports. Rooms close after three hours or when the host ends them. The tab keeps a room key for reconnection.</p>
       <p>Solo drafts, replays and practice exam answers stay in the browser. A progress backup includes code and notes. With saving enabled, unfinished exams use this tab’s session storage until hand-in. The offline download stores course files on this device.</p>
       <p>Pairing sends the separate shared draft through the service to your chosen partner. Only run trusted code. Pair roles are kept for reconnection. Questions go to the lecturer before publication without the author’s name. Check-ins, exit responses and upvotes are linked to temporary seats. Avoid personal details.</p>

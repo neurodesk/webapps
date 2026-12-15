@@ -1,3 +1,5 @@
+import {isAcademy} from './academy-data.js';
+import {academyLine,academyBoard,academyEntry,designDesk} from './academy-live.js';
 import {inClass} from './campus.js';
 import {campusBoard,campusEntry,summaryLine,recordCampus,radar} from './campus-ui.js';
 import {problems} from './class-challenges.js';
@@ -29,7 +31,7 @@ import { Notebook } from './kernel.js';
 
 const is = (e, k) => e.kind === k;
 const info = (e) =>
-  inClass(e.kind)?summaryLine(e):e.kind==='tempest'?e.entries+' submitted · '+Math.min(e.target,e.entries)+' / '+e.target+' shield power':is(e, 'demo')
+  isAcademy(e.kind)?academyLine(e):inClass(e.kind)?summaryLine(e):e.kind==='tempest'?e.entries+' submitted · '+Math.min(e.target,e.entries)+' / '+e.target+' shield power':is(e, 'demo')
     ? 'Published revision ' + e.version+(e.closed?' · closed':'')
     : is(e, 'relay')
     ? e.entries +
@@ -58,7 +60,8 @@ export function publicCampaign(e) {
   counter.dataset.info = '';
   panel.append(counter);
   if(tournament(e.kind)&&!e.goal){panel.append(note('Classroom version changed. Reopen the course and start a new activity.'));return panel;}
-  if(inClass(e.kind))panel.append(campusBoard(e));
+  if(isAcademy(e.kind))panel.append(academyBoard(e));
+  else if(inClass(e.kind))panel.append(campusBoard(e));
   else if(isLeague(e.kind))panel.append(leagueBoard(e));
   else if(fleet(e.kind))panel.append(fleetBoard(e));
   else if(tournament(e.kind))arena(panel,e);
@@ -165,8 +168,8 @@ function area(id, label) {
   return el;
 }
 
-export function liveCampaign(send, book, notebook, refreshPlan,player) {
-  let state,
+export function liveCampaign(send, book, notebook, refreshPlan,player,openPractice,awards) {
+  let refreshOffer,state,
     sealTimer,
     selected = 'diagnose',
     signature,
@@ -254,7 +257,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
   }
   function launch(kind, week, focus, setup={}) {
     if (sealing()) return false;
-    return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays(), ...setup,...(inClass(kind)?{goal:book.goal(),prior:book.prior(state.expires),cups:book.cups(state.expires)}:{}),...(kind==='tempest'?{shields:book.shields(state.expires)}:{}), ...(competition(kind)?{season:book.league(state.expires)}:{}) });
+    return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays(), ...setup,...(kind==='spaceport'?{modules:book.modules(state.expires)}:{}),...(inClass(kind)?{goal:book.goal(),prior:book.prior(state.expires),cups:book.cups(state.expires)}:{}),...(kind==='tempest'?{shields:book.shields(state.expires)}:{}), ...(competition(kind)?{season:book.league(state.expires)}:{}) });
   }
   function hideDesk() {
     desk.replaceChildren();
@@ -270,6 +273,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
     history.replaceChildren();
     copies.hidden = true;
     copies.open = false;
+    refreshOffer=null;
     previous = recorder = toolbox = null;
     signature = controls = card = cleanup = display = state = null;
     stage.replaceChildren();
@@ -311,7 +315,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
     if (host && !e.closed) {
       const advance = action(
         'sealCampaign',
-        e.kind==='lecture'&&e.stage<2?(e.stage?'Open the next prediction':'Reveal and experiment'):more(e)?nextLabel(e):continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
+        e.kind==='spaceport'&&e.week===14?'Launch spacecraft':e.kind==='disaster'&&e.stage<2?'Advance to next shift':e.kind==='makers'&&!e.stage?'Close without publishing':e.kind==='lecture'&&e.stage<2?(e.stage?'Open the next prediction':'Reveal and experiment'):more(e)?nextLabel(e):continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
         second(e)?(e.kind==='court'?'Hear arguments and open vote':'Settle auction and start coding'):is(e, 'relay') && e.stage < 2 ? 'Pass to ' + squads[e.stage + 1] : 'Close activity and reveal',
         () => {
           if (sealing() || !transmit('sealCampaign')) return;
@@ -334,7 +338,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
       if(e.kind==='gallery'&&!e.stage)workspace.append(note('Open the private dashboard to select at least two solutions before voting.'));
       disable = (latest) => {
         advance.disabled =
-          sealing() || !!state.hold || (second(e)&&!latest.entries)||
+          sealing() || !!state.hold || (latest.kind==='spaceport'&&latest.week===14&&latest.modules.includes(0))|| (second(e)&&!latest.entries)||
           (is(e, 'relay') && (!latest.entries || (e.week === 14 && e.stage === 2 && latest.remaining > 0)));
       };
     }
@@ -474,7 +478,8 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
       onUpdate=latest=>{updateTools(latest);panel.hidden=!!state.me.cadet?.reacted};
     }
     if(inClass(e.kind)&&!e.closed){
-      const panel=campusEntry({e,host,workspace,area,output,run,submit,contribute});
+      const panel=(isAcademy(e.kind)?academyEntry:campusEntry)({e,host,me:state.me,workspace,area,output,run,stop,submit,contribute,player,openPractice,awards});
+      refreshOffer=panel.refresh;
       onUpdate=latest=>{
         panel.update?.(latest,state.me?.cadet,state);
         const clock=display.querySelector('[data-escape-clock]');
@@ -604,7 +609,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
     }
     // Restore local edits for this room and stage only. Never execute or publish a recovered draft.
     const edit=workspace.querySelector('#codeAlong,#tradeCell,#campaignPython,#slideCode');
-    if(edit){
+    if(edit&&e.kind!=='spaceport'){
       const storage='engg1001:lab-draft';
       const tag=[state.expires,e.id,e.stage,state.me?.id||0,edit.id].join('/');
       try{
@@ -629,7 +634,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
     let lastEntries=e.entries,lastMask=e.mask;
     cleanup = dispose;
     return (latest) => {
-      if((['blocks','rescue','signal'].includes(e.kind)&&lastEntries!==latest.entries)||lastMask!==latest.mask){
+      if((['blocks','rescue','signal','disaster','spaceport'].includes(e.kind)&&lastEntries!==latest.entries)||lastMask!==latest.mask){
         lastMask=latest.mask;
         lastEntries=latest.entries;
         const next=publicCampaign(latest);
@@ -676,6 +681,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
       if (s.host) $('launchCampaign').disabled = false;
       preserve(e);
       previous = e;
+      refreshOffer=null;
       cleanup?.();
       cleanup = null;
       stop();
@@ -692,6 +698,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
     privateSig = next;
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
+    if(priv.designs&&e)designDesk(desk,e,priv.designs,send);
     if(priv.radar&&e)radar(desk,e,priv.radar,launch);
     if(priv.matched)desk.append(transferBoard(priv.matched));
     if(priv.trend)desk.append(trendBoard(priv.trend));
@@ -722,5 +729,5 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
     }
     if (active) ($(active) || desk.querySelector('button'))?.focus({ preventScroll: true });
   }
-  return { launch, update, clear, hideDesk, stop, sealing };
+  return { refreshOffer:()=>refreshOffer?.(), launch, update, clear, hideDesk, stop, sealing };
 }

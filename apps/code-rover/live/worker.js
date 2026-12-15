@@ -97,7 +97,7 @@ export class Classroom {
   }
 
   save(key, data) {
-    if (key === 'room' && ['gallery','battle'].includes(data.campaign?.kind) && (data.campaign.id !== data.segment?.id || !['lobby','results'].includes(data.phase))) {
+    if (key === 'room' && ['gallery','battle','makers'].includes(data.campaign?.kind) && (data.campaign.id !== data.segment?.id || !['lobby','results'].includes(data.phase))) {
       delete data.campaign;
     }
     const { key: privateKey, ...value } = data;

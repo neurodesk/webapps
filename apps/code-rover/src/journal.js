@@ -1,3 +1,4 @@
+import { validWorld } from './outpost.js';
 import { previousEdits } from './upgrade.js';
 const oldKey = 'engg1001:rover:v1';
 const previous = 'engg1001:rover:v2';
@@ -8,11 +9,12 @@ const autopilot='engg1001:rover:v6';
 const rescue = 'engg1001:rover:v7';
 const frontier = 'engg1001:rover:v8';
 const capstone = 'engg1001:rover:v9';
-const key = 'engg1001:rover:v10';
+const campus = 'engg1001:rover:v10';
+const key = 'engg1001:rover:v11';
 const sourceStamp = key + ':previous';
 const flags = ['exam', 'explored', 'paired', 'boss', 'evacuated'];
 const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition','previewed','decoded','practised','retried'];
-const format = 'engg1001-progress-10';
+const format = 'engg1001-progress-11';
 
 function check(ok) {
   if (!ok) throw new Error('Invalid or incompatible progress file.');
@@ -36,7 +38,7 @@ export function validated(raw, strict = true) {
       check(typeof value === 'boolean');
       out[name] = value;
     } else if (/^quiz-([1-9]|10)$/.test(name)) out[name] = count(value, 5);
-    else if (/^field-[1-5]$/.test(name) || /^(assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|flight|week|bug|log|lab|bridge|cadet|workshop|project)-([1-9]|1[0-4])$/.test(name) ||
+    else if (/^field-[1-5]$/.test(name) || /^(academy|job[0-4]|maker|time|cup|assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|flight|week|bug|log|lab|bridge|cadet|workshop|project)-([1-9]|1[0-4])$/.test(name) ||
       /^mars-((colony|storm|golf|race)-([1-9]|1[0-4])|project-[0-5]|escape-([1-9]|1[0-4])-[0-2]|vault)$/.test(name)) {
       record(value);
       const row = out[name] = {};
@@ -44,7 +46,19 @@ export function validated(raw, strict = true) {
         if (['code', 'notes', 'labCode', 'diagnosis'].includes(k)) {
           check(typeof v === 'string' && (!strict || v.length <= (k === 'diagnosis' ? 150 : 150000)));
           row[k] = v;
-        } else if ((name.startsWith('paperlab-') || name.startsWith('arena-')) && k==='sealed') {
+        } else if(name.startsWith('cup-') && ['version','deadline','marks','graded','sealed'].includes(k)){
+          if(k==='sealed'||k==='graded'){check(typeof v==='boolean');row[k]=v}
+          else { if (k==='version')check(v>0);row[k]=count(v,{version:20,deadline:8640000000000000,marks:7}[k]) }
+        } else if(name==='academy-1'&&k==='world'){
+          check(validWorld(v));row.world=[...v];
+        } else if(name==='academy-1'&&k==='path')row.path=count(v,4);
+        else if(name.startsWith('maker-')&&k==='parts'){
+          check(Array.isArray(v)&&v.length===5);
+          row.parts=v.map((n,i)=>{check(n>=[0,2,0,2,1][i]);return count(n,[4,9,4,9,20][i])});
+        } else if(name.startsWith('maker-')&&k==='tested'){
+          check(typeof v==='boolean');row.tested=v;
+        } else if(name.startsWith('job')&&k==='capacity')row.capacity=count(v,9);
+        else if ((name.startsWith('paperlab-') || name.startsWith('arena-')) && k==='sealed') {
           check(typeof v === 'boolean');
           row[k]=v;
         } else if (name.startsWith('district-') && k==='lecture') {
@@ -110,7 +124,7 @@ export function exportProgress(data) {
 export function importProgress(text) {
   check(text.length <= 2000000);
   const payload = JSON.parse(text);
-  check([format, 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
+  check([format, 'engg1001-progress-10', 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
   const work = validated(payload.work);
   check(Object.keys(work).length > 0);
   return work;
@@ -124,12 +138,12 @@ function completion(r){
 export function merge(progress, incoming, baseline = {}, partial = false) {
   for (const [key, value] of Object.entries(incoming)) {
     if (typeof value === 'object' && !Array.isArray(value)) {
-      if (key.startsWith('paperlab-') || key.startsWith('arena-')) {
+      if (/^(cup|maker|paperlab|arena)-/.test(key)) {
         // A seal, original and repair form one attempt. Never attach another tab's
         // seal or solution to an edited draft. Keep the editor's row reference.
         if (JSON.stringify(progress[key]) === JSON.stringify(baseline[key])) {
           const current = progress[key] ??= {};
-          if (!partial && (key.startsWith('arena-') || Object.hasOwn(value, 'sealed'))) for (const field of Object.keys(current)) delete current[field];
+          if (!partial && (!key.startsWith('paperlab-') || Object.hasOwn(value, 'sealed'))) for (const field of Object.keys(current)) delete current[field];
           Object.assign(current, value);
         }
         continue;
@@ -174,7 +188,7 @@ function localWork(raw) {
   record(old);
   const data = {};
   for (const [name, value] of Object.entries(old)) {
-    if (/^(assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|field|flight|week|bug|mars|log|lab|bridge|workshop|project|cadet)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
+    if (/^(academy|job[0-4]|maker|time|cup|assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|field|flight|week|bug|mars|log|lab|bridge|workshop|project|cadet)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
       const row = validated({ [name]: {} }, false)[name];
       if (!row) continue;
       for (const [field, item] of Object.entries(value)) {
@@ -207,19 +221,19 @@ export function journal(remember, label) {
   }
   try {
     last = localStorage.getItem(key);
-    const v9 = localStorage.getItem(capstone);
-    const prior = v9 ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
+    const v10 = localStorage.getItem(campus);
+    const prior = v10 ?? localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
     const raw = prior === 'off' ? prior : last ?? prior ?? localStorage.getItem(autopilot) ?? localStorage.getItem(launchpad) ?? localStorage.getItem(voyage) ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
     Object.assign(data, load(raw));
     if (remember.checked) {
       try {
         const saved = localStorage.getItem(sourceStamp);
-        // A v9 clear saves exactly {}. Only honour a transition from a known
-        // non-empty v9 record. A first visit to an older build also writes {}.
-        if (last !== null && v9 === '{}' && saved) {
+        // A v10 clear saves exactly {}. Only honour a transition from a known
+        // non-empty v10 record. A first visit to an older build also writes {}.
+        if (last !== null && v10 === '{}' && saved) {
           const priorFields = JSON.parse(saved);
-          if (priorFields && Object.hasOwn(priorFields, 'v9Populated') && priorFields.v9Populated === true) {
+          if (priorFields && Object.hasOwn(priorFields, 'v10Populated') && priorFields.v10Populated === true) {
             for (const id of Object.keys(data)) delete data[id];
           }
         }
@@ -227,7 +241,7 @@ export function journal(remember, label) {
         if (last !== null && prior !== null) merge(data, delta.edits, structuredClone(data), true);
         if (prior !== null || last === null || !saved) {
           const tracked = JSON.parse(delta.stamp);
-          if (v9 !== null && Object.keys(tracked).length) tracked.v9Populated = true;
+          if (v10 !== null && Object.keys(tracked).length) tracked.v10Populated = true;
           stamp = JSON.stringify(tracked);
         }
       } catch { /* An unreadable rollback copy cannot invalidate the current journal. */ }
@@ -270,6 +284,9 @@ export function journal(remember, label) {
         stamp = undefined;
         localStorage.removeItem(sourceStamp);
         localStorage.removeItem(oldKey);
+        localStorage.removeItem(campus+':previous');
+        if (!remember.checked) localStorage.setItem(campus,'off');
+        else localStorage.removeItem(campus);
         localStorage.removeItem(capstone+':previous');
         if (!remember.checked) localStorage.setItem(capstone,'off');
         else localStorage.removeItem(capstone);

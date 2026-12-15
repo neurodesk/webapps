@@ -3,6 +3,8 @@
 "@neurodesk/webapp-components": patch
 ---
 
+Build a spacecraft across 14 teaching weeks, automate a Mars settlement in Python and explore 70 engineering contracts. Add side-by-side execution replay, timed paper rematches, personal Jupyter notes, moderated student challenges, crew disaster drills, opt-in lecture following, tutor practice, local lecture rehearsal and aggregate teaching feedback.
+
 Organise Today by teaching session. Build a Mars settlement through interactive slides, cooperative escape challenges and peer code battles. Add memory diagrams, four engineering simulations, assignment and AI review, paper practice, personal replays, tutor briefings and live misconception feedback.
 
 Connect seven weeks of Python engineering in a Mars rescue capstone. Add guided first steps, detective cases, written answer comparisons and personalised revision. Rehearse classroom rallies privately, run crew explanations and counterexample competitions, build shared shields across lectures and use paired transfer checks to generate recovery lessons and student study sheets.

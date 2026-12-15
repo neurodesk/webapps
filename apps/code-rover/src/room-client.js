@@ -25,7 +25,7 @@ export function waitingForAck(action, s) {
   if (action.type === 'respond') return action.step === s.segment?.id && !p.answered;
   if (action.type === 'contribute') {
     if(action.step!==s.campaign?.id || action.stage!==s.campaign.stage || s.campaign.closed)return false;
-    return s.campaign.kind==='rescue' ? !(p.cadet?.repairs & (1<<action.system)) : !p.cadet?.sent;
+    return ['rescue','spaceport'].includes(s.campaign.kind) ? !(p.cadet?.repairs & (1<<action.system)) : !p.cadet?.sent;
   }
   if (action.type !== 'solve' || s.voyage?.id !== action.step || s.voyage.closed || !p.voyager) return false;
   if (s.voyage.kind === 'assembly') return !(p.voyager.parts & (1 << action.part));

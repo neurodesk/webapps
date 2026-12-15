@@ -13,7 +13,7 @@ export function remoteFrame(room, connected) {
   const next = e && !e.closed ? 'seal' : !['lobby', 'results'].includes(phase) ? 'round' : 'next';
   const label =
     next === 'seal'
-      ? more(e) || continuing(e) || (['lecture','relay'].includes(e.kind) && e.stage < 2) || (!e.stage && ['court', 'auction'].includes(e.kind))
+      ? more(e) || continuing(e) || (['lecture','relay','disaster'].includes(e.kind) && e.stage < 2) || (!e.stage && ['court', 'auction'].includes(e.kind))
         ? 'Next stage'
         : 'Close and reveal'
       : next === 'next'

@@ -1,3 +1,4 @@
+import {paceAdvice} from './academy-teaching.js';
 import {studentShare} from './consult.js';
 import {liveSupport} from './pathways.js';
 import {staffTools} from './tutors.js';
@@ -63,6 +64,8 @@ function dashboard(s) {
   $('deskTally').replaceChildren(...(['vote', 'pair', 'revote'].includes(s.phase) ? s.counts.map((n, i) =>
     node('strong', 'ABC'[i] + ' · ' + n + (n === 1 ? ' vote' : ' votes'))) : []));
   const pace = s.pace;
+  const week=s.campaign?.week||s.segment?.week||s.week||1;
+  announce('paceCoach',paceAdvice(week,pace,s.campaignDesk?.radar,s.support?.signals,s.phase==='code'&&!s.custom?{n:s.rows.filter(r=>r.runs).length,correct:s.solved}:null).join(' · '));
   $('paceTotals').replaceChildren(...(pace ? paceLabels.map((label, i) => {
     const card = node('div', '', 'rover-badge');
     const bar = document.createElement('progress');
@@ -212,7 +215,7 @@ function poll(s, send, changed) {
   announce('classReason', s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message);
 }
 
-export function classroom({ player,openPractice,view, select, current, notebook, earn, lesson, joinField, joinFlight, endFlight }) {
+export function classroom({ player,awards,canFollow,openPractice,view, select, current, notebook, earn, lesson, joinField, joinFlight, endFlight }) {
   let state, room, playing, pending, custom, offset = 0, connected = false, runNumber = 0;
   let warmup, finishGuard, guarded = false;
   const hosted = import.meta.env.BASE_URL === '/' && location.protocol.startsWith('http');
@@ -236,7 +239,7 @@ export function classroom({ player,openPractice,view, select, current, notebook,
       target.click();
     }
   });
-  const tools = classroomTools({player,send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
+  const tools = classroomTools({openPractice,player,awards,send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
     active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
   const matching = () => state?.week && current() === taskFor(state);
@@ -334,8 +337,12 @@ export function classroom({ player,openPractice,view, select, current, notebook,
     if (!online && state) $('runLive').textContent = 'Offline · rerun after reconnecting';
   }
 
+  let stepKey;
   function exit(message) {
-    if (state?.host && state.term && (state.term.units.some(Boolean) || state.term.lessons.length))
+    stepKey=null;
+    $('followRoom').checked=false;
+    announce('followHint','Open new class activities automatically from saved work. Timed exercises stay in place.');
+    if (state?.host && state.term && (state.term.units.some(Boolean) || state.term.modules?.some(Boolean) || state.term.lessons.length))
       message += ' Export your semester backup from Tutor before leaving this computer.';
     staff.reset();
     share.clear();
@@ -498,6 +505,10 @@ export function classroom({ player,openPractice,view, select, current, notebook,
       if (s.phase === 'results') $('liveWeek').value = Math.min(missions.length, s.week + 1);
       if (state && !s.host && (s.phase === 'vote' || s.phase === 'results') && !$('live').hidden) $('live').scrollTop = 0;
     }
+    const incoming=[s.round,s.phase,s.segment?.id,s.campaign?.stage,s.voyage?.stage].join('/');
+    const follow=!s.host&&!s.hold&&stepKey&&stepKey!==incoming&&$('followRoom').checked;
+    if(!s.hold)stepKey=incoming;
+    show('followControls',!s.host);
     state = s;
     room = id;
     offset = s.now - Date.now();
@@ -524,6 +535,15 @@ export function classroom({ player,openPractice,view, select, current, notebook,
     if(s.host)staff.update(s,id);
     tools.update(s,id);
     paths.update(s,task);
+    if(follow){
+      if($('live').hidden&&canFollow())view('live');
+      const here=!$('live').hidden;
+      announce('followHint',here?'New activity received · your other drafts stay private.':'New activity waiting. Your current exercise stayed open.');
+      if(here){
+        const target=$(s.campaign?'campaignStage':s.voyage?'voyageStage':s.colony?'classPlanet':s.phase==='code'?'studentActions':s.phase==='vote'||s.phase==='revote'?'voteList':'currentSlide');
+        if(target?.textContent)target.scrollIntoView({block:'nearest'});
+      }
+    }
     for(const name of ['currentSlide','classPlanet','sessionTools']) $(name).inert=!!s.hold;
     $('leaveRoom').textContent = s.host ? 'End class' : 'Leave rally';
     $('roundLabel').textContent = ({ lobby: 'Get ready', vote: s.pair ? 'Think · First vote' : 'Class vote', pair: 'Pair discussion', revote: 'Share · Second vote', code: 'Coding challenge', results: 'Round results' })[s.phase];
@@ -660,6 +680,7 @@ export function classroom({ player,openPractice,view, select, current, notebook,
       refreshDesk(0);
     }
     else {
+      $('paceCoach').textContent='';
       for (const id of ['roster', 'historyTable', 'misses', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
     }
   };
@@ -705,7 +726,7 @@ export function classroom({ player,openPractice,view, select, current, notebook,
         label: (connected ? 'Classroom · ' : 'Reconnecting · ') + (state.hold ? 'paused' : state.campaign?.kind || state.voyage?.kind || state.phase) };
     },
     onView(id) {
-      if (id === 'live') options();
+      if (id === 'live') {options();tools.refreshOffer();}
       if (!matching()) playing = null;
       if (id === 'live' && !state && current()?.week) $('liveWeek').value = current().week;
       missionView();

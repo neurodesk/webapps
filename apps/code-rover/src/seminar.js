@@ -148,12 +148,12 @@ export function projectorPage(token) {
     const tally=s.online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
     const questions=s.questions.map(q=>node('div','▲ '+q.votes+' · '+q.text,'rover-choice'));
     // A changing join count or question must not restart a sealed design replay.
-    if(s.campaign?.closed && s.campaign.best && replay===s.campaign.id){
+    if(s.campaign?.closed && (s.campaign.best||s.campaign.launched) && replay===s.campaign.id){
       headerText.textContent=tally;
       publicNotes.replaceChildren(...questions);
       return;
     }
-    replay=s.campaign?.closed&&s.campaign.best?s.campaign.id:null;
+    replay=s.campaign?.closed&&(s.campaign.best||s.campaign.launched)?s.campaign.id:null;
     if(s.voyage && voyage?.id===s.voyage.id && voyage.closed===s.voyage.closed){
       headerText.textContent=tally;
       publicNotes.replaceChildren(...questions);

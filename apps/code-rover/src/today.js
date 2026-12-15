@@ -1,4 +1,9 @@
-import { weekPlan, chapterLine, settlement, soloLevels, interactiveSlides } from './weekly.js';
+import { career, world, creator } from './academy.js';
+import { machine } from './time-machine.js';
+import { championship, notes } from './academy-paper.js';
+import { freshWorld, personal } from './outpost.js';
+import { vista } from './academy-art.js';
+import { weekPlan, chapterLine, interactiveSlides } from './weekly.js';
 import { memoryLab } from './memory-lab.js';
 import { sandbox } from './engineering-sandbox.js';
 import { assignment, arenaExam } from './practice-studio.js';
@@ -24,6 +29,12 @@ import { watchRecording } from './studio.js';
 
 const modes = [
   ['home', 'My day'],
+  ['world','Explore Mars · Python builder'],
+  ['career','Engineering careers'],
+  ['time','Programming Time Machine'],
+  ['cup','Exam Championship'],
+  ['notes','My lecture notebook'],
+  ['creator','Student challenge creator'],
   ['slides', 'Interactive slides'],
   ['review', 'Personal lecture replay'],
   ['memory', 'Memory Playground'],
@@ -64,6 +75,7 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
+  world, career, time:machine, cup:championship, notes, creator,
   memory: memoryLab,
   sandbox,
   assignment,
@@ -119,12 +131,20 @@ function overview(panel, ctx) {
     () => (live ? view('live') : draft ? open('mock') : mission(current)),
   );
   cta.className = 'nd-btn nd-btn-primary';
-  const controls = group(
+  const controls = node('div','','nd-stat-grid');
+  controls.append(
     cta,
-    action('todayJoin', live ? 'Rejoin class' : 'Join today’s class', () => view('live')),
-    action('friends', 'Play with friends', () => open('friends')),
-    action('prepare', 'Prepare for exams', () => open('journey')),
+    action('todayJoin', live ? 'Rejoin class' : 'Join today’s lecture', () => view('live')),
+    action('exploreMars', 'Explore Mars', () => open('world')),
+    action('prepare', 'Prepare for my exam', () => open('journey')),
   );
+  const subtitles=['Open the next mission','Vote and code together','Build with Python','Paper drills and medals'];
+  [...controls.children].forEach((button,i)=>{
+    const title=button.textContent.split(' · ');
+    const label=node('span','','rover-stack');
+    label.append(node('strong',title[0]),node('small',title[1]||subtitles[i]));
+    button.replaceChildren(label);
+  });
   const layout = node('div', '', 'rover-grid'),
     now = node('div', '', 'rover-stack');
   const focus = weakest(data, w, 1, undefined, w)[0];
@@ -132,13 +152,11 @@ function overview(panel, ctx) {
     .filter((k) => k.startsWith('trail-') && dueForLater(data[k]?.recall))
     .map((k) => Number(k.slice(6)))[0];
   const [lecture, practical] = weekPlan(ctx);
-  const personal = settlement(soloLevels(data), w);
-  const story = box(
-    node('strong', 'My Mars settlement'),
-    note(chapterLine(w)),
-    personal,
-    action('openValley', 'Drive the rover and program your scout', () => open('valley')),
-  );
+  const levels=personal(data);
+  const art=vista([data['academy-1']?.world||freshWorld()],levels,'Your Mars settlement');
+  art.stop();
+  const story=box(node('strong','Mars Academy · '+levels.filter(Boolean).length+' / 14 flight systems'),art.canvas,
+    note(chapterLine(w)),group(action('tryCareer','Engineer a system',()=>open('career')),action('friends','Play with friends',()=>open('friends'))));
   const next = box(
     node('strong', 'Week ' + w + ' · ' + topic(w)),
     note(live ? live.label : atHome(data, w)),
@@ -146,15 +164,17 @@ function overview(panel, ctx) {
       later
         ? action('dueFollow', 'Seven-day check due · Week ' + later, () => open('follow', later))
         : action('today-daily', 'Five-minute check-in · W' + focus.w, () => open('daily', focus.w)),
+      action('lectureNotes','My notes',()=>open('notes')),
+      action('openMachine','Time Machine',()=>open('time')),
       action('weeklyReview', 'Personal lecture replay', () => open('review')),
       action('startSmall', 'Beginner mode', () => open('beginner')),
     ),
   );
   if (recent)
     next.append(action('lastLecture', 'My latest lecture recap · Week ' + recent, () => open('recap', recent)));
-  now.append(lecture, story);
+  now.append(story,lecture);
   const other = node('div', '', 'rover-stack');
-  other.append(practical, next);
+  other.append(next, practical);
   layout.append(now, other);
   const list = (label, ids) =>
     disclose(
@@ -166,17 +186,11 @@ function overview(panel, ctx) {
   panel.append(
     controls,
     layout,
-    group(
-      action('openMemory', 'Memory Playground', () => open('memory')),
-      action('openSandbox', 'Engineering Sandbox', () => open('sandbox')),
-      action('openArena', 'Exam Arena', () => open('arena')),
-      action('startBase', 'Mars Engineering Capstone · W8–14', () => open('capstone', Math.max(8, w))),
-      action('startCases', 'Python Detective', () => open('detective')),
-    ),
-    list('Coding and debugging', 'assignment ai visual book'),
+    list('More coding and debugging', 'memory sandbox assignment ai visual book detective creator'),
+    list('More Mars missions','valley capstone'),
     list(
       'Study and revision',
-      'weekly written examples paper transfer follow readiness revision marker mock recap',
+      'arena cup weekly written examples paper transfer follow readiness revision marker mock recap',
     ),
     list('Engineering, projects and portfolio', 'matrix race robots projects datasets tycoon survey showcase'),
     list('Recordings and device setup', 'recording playback ready'),
@@ -327,6 +341,7 @@ export function todayPanel(deps) {
     render,
     hide,
     stop,
+    canFollow:()=>!job && ['home','world','career','notes','creator','journey','readiness','friends','ready'].includes(mode),
     reset(erase = false) {
       hide();
       if (erase) clearMock();

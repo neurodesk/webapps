@@ -1,3 +1,5 @@
+import {validModules,isAcademy} from '../src/academy-data.js';
+import {beginAcademy,playAcademy,academySeat,academyReport} from './academy.js';
 import {inClass} from '../src/campus.js';
 import {foundation} from './colony.js';
 import {startCampus,playCampus,campusSeat,campusReport} from './campus.js';
@@ -47,7 +49,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
     if (
       !index(week - 1, 14) ||
       !Number.isInteger(week) ||
-      !titleOf(kind) || !validStart(m) || (m.season!==undefined&&!validTable(m.season)) ||
+      !titleOf(kind) || (kind==='spaceport'&&m.modules!==undefined&&!validModules(m.modules)) || !validStart(m) || (m.season!==undefined&&!validTable(m.season)) ||
       step >= 500 ||
       !index(m.earlier, 16384)
     )
@@ -66,7 +68,8 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
       participants: 0,
       entries: 0,
     });
-    if(inClass(kind))startCampus(e,now);
+    if(isAcademy(kind))beginAcademy(e,m,online);
+    else if(inClass(kind))startCampus(e,now);
     if (kind === 'market') Object.assign(e, { offers: [], tools: [], next: 1 });
     if(tournament(kind))startContest(e,online?.size||1);
     if(isLeague(kind))startLeague(room,e,m,online?.size);
@@ -80,6 +83,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
   if(e&&m.type==='react'&&m.stage===e.stage)return react(room,e,seat,m);
   if (!e || e.closed || m.stage !== e.stage) return false;
   const kind = e.kind;
+  if(isAcademy(kind))return playAcademy(room,seat,m);
   if(inClass(kind))return playCampus(room,seat,m,random,now);
   if(isLeague(kind))return leagueAction(room,seat,m);
   if(fleet(kind))return fleetAction(room,seat,m);
@@ -157,10 +161,10 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
 }
 export function ownCampaign(r, s) {
   const e = current(r);
-  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...fleetSeat(e,s), ...ownLeague(e,s),...(inClass(e.kind)?campusSeat(e,s):{}) } : null };
+  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...fleetSeat(e,s), ...ownLeague(e,s),...(isAcademy(e.kind)?academySeat(e,s,s.cadet?.id===e.id?s.cadet:null):inClass(e.kind)?campusSeat(e,s):{}) } : null };
 }
 export function campaignTerm(r) {
-  return { ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+  return { ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
   const e = current(room);
@@ -168,6 +172,7 @@ export function campaignReport(room, seats, online) {
   const view = { ...e },
     desk = {};
   if (inClass(e.kind)) campusReport(room,e,view,desk);
+  if(isAcademy(e.kind))academyReport(room,e,view,desk);
   if (e.kind === 'reasons' || e.kind === 'apply') view.card = questionFor(e);
   if (e.kind === 'apply' && e.closed) view.initial = questionFor(e, 0);
   if(e.kind==='apply'&&e.closed&&e.matched[1]>=3)desk.matched=e.matched;

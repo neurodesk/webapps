@@ -1,3 +1,5 @@
+import {conceptPanel,tutorPractice,dressRehearsal} from './academy-teaching.js';
+import {combineModules,validModules} from './academy-data.js';
 import {validShields,shields} from './class-challenges.js';
 import {stormBoard,transferBoard} from './challenge-ui.js';
 import {rehearsal,recoveryPanel,validComparison} from './teaching-lab.js';
@@ -21,8 +23,9 @@ const legacyTerm='engg1001:semester:1';
 const oldTerm='engg1001:semester:2';
 const rescueTerm='engg1001:semester:3';
 const frontierTerm='engg1001:semester:4';
-const previousTerm='engg1001:semester:5';
-const key = 'engg1001:semester:6';
+const campusTerm='engg1001:semester:5';
+const previousTerm='engg1001:semester:6';
+const key = 'engg1001:semester:7';
 const sourceStamp = key + ':previous';
 const topics = missions.map((m) => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
 export const choices = [
@@ -53,7 +56,7 @@ export function readTerm(text) {
   const data = empty();
   data.goal = input.goal;
   check(Object.keys(input.records).length <= 500);
-  for (const [id, { units, lessons, cups, decisions, insights,covered,relays,surveys,pulses,league,trends,shields,applications }] of Object.entries(input.records)) {
+  for (const [id, { modules, units, lessons, cups, decisions, insights,covered,relays,surveys,pulses,league,trends,shields,applications }] of Object.entries(input.records)) {
     check(
       /^\d{13}$/.test(id) && Array.isArray(units) && units.length === 14 && units.every((v) => valid(v, 0, 1200)),
     );
@@ -66,10 +69,12 @@ export function readTerm(text) {
     if(surveys!==undefined)check(Array.isArray(surveys)&&surveys.length<=42&&surveys.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every(n=>valid(n,0,row[1]))));
     if(pulses!==undefined)check(Array.isArray(pulses)&&pulses.length<=42&&pulses.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every(n=>valid(n,row[1],5*row[1]))));
     if(league!==undefined)check(validTable(league));
+    if(modules!==undefined)check(validModules(modules));
     if(shields!==undefined)check(validShields(shields));
     if(applications!==undefined)check(Array.isArray(applications)&&applications.length<=42&&applications.every(validComparison));
     if(trends!==undefined)check(Array.isArray(trends)&&trends.length<=42&&trends.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every((v,i)=>valid(v,i===2?-1:0,row[1]))));
     data.records[id] = {
+      ...(modules?{modules}:{}),
       ...(shields?{shields}:{}),...(applications?{applications}:{}),
       ...(league?{league}:{}),...(trends?{trends}:{}),
       ...(pulses?{pulses}:{}),
@@ -140,7 +145,7 @@ export function semester(start, current, active) {
   let stamp;
   function readStored() {
     const stored = localStorage.getItem(key);
-    const prior = localStorage.getItem(previousTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
+    const prior = localStorage.getItem(previousTerm) ?? localStorage.getItem(campusTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
     const current = stored === null ? empty() : readTerm(stored);
     stamp = undefined;
     try {
@@ -179,7 +184,7 @@ export function semester(start, current, active) {
         data = next;
       }
       localStorage.setItem(key, JSON.stringify(data));
-      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(frontierTerm);localStorage.removeItem(frontierTerm+':previous');localStorage.removeItem(rescueTerm);localStorage.removeItem(rescueTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
+      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(campusTerm);localStorage.removeItem(campusTerm+':previous');localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(frontierTerm);localStorage.removeItem(frontierTerm+':previous');localStorage.removeItem(rescueTerm);localStorage.removeItem(rescueTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
       else if (stamp !== undefined) localStorage.setItem(sourceStamp, stamp);
     } catch {
       available = false;
@@ -221,7 +226,7 @@ export function semester(start, current, active) {
     const rows = totals(data);
     const count = Object.keys(data.records).length;
     summary.replaceChildren(node('strong', count + ' sessions · aggregate class progress'));
-    summary.append(recoveryPanel(data,start,active,feedback),courseReport(data));
+    summary.append(conceptPanel(data),recoveryPanel(data,start,active,feedback),courseReport(data));
     const applied=Object.values(data.records).flatMap(r=>r.applications||[]);
     if(applied.length)summary.append(disclose('Learning transfer · matched responses',...applied.slice(-42).reverse().map(transferBoard)));
     const shield=shieldHistory();
@@ -394,6 +399,12 @@ export function semester(start, current, active) {
       field('lectureWeek', 'Plan a week', topics, week, (n) => configure(Number(n))),
       node('strong',lectures[week-1][0]),
       rehearsal(week),
+      dressRehearsal(week,dataForWeek,choices),
+      tutorPractice(week),
+      action('academyPlan','Use spacecraft campaign for W'+week,()=>{
+        if(!window.confirm('Use the weekly route with a spacecraft contract in place of the final game?'))return;
+        dataForWeek.steps=route(week);dataForWeek.steps.splice(-3,1,'spaceport');savePlan();configure(week);
+      }),
       timing,
       group(run,action('resetLecture','Use weekly plan',()=>{
         if(data.plans[week]&&!window.confirm('Replace the activities for this week with the course plan?'))return;
@@ -519,6 +530,7 @@ export function semester(start, current, active) {
     nearest,
     plan,
     league,
+    modules:id=>combineModules(data.records,id),
     shields:shieldHistory,
     relays: () => relaysCompleted(data),
     routes: () => priorDecisions(data),

@@ -1,11 +1,13 @@
 // Local simulation only. Exercise the actual seat client, including its
 // admission backoff, full rejoin, duplicate prevention and patch merging.
+import {contract} from '../src/academy-data.js';
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 
 const base = 'http://127.0.0.1:49771/';
+const flightCases=Array.from({length:14},(_,i)=>contract(i+1,0).answer);
 const total = Number(process.argv[2] || 800);
 assert.ok([24, 800, 1000].includes(total));
 const source = await build({
@@ -24,7 +26,7 @@ try {
     const p = await browser.newPage({ serviceWorkers: 'block' });
     await p.goto(base + '404.html');
     await p.addScriptTag({ content: source.outputFiles[0].text });
-    await p.evaluate(({ room, group, total }) => {
+    await p.evaluate(({ room, group, total,flightCases }) => {
       const Socket = window.WebSocket;
       window.sockets = new Set();
       window.traffic = { bytes: 0, retry: 0, errors: [], examples:0 };
@@ -71,6 +73,16 @@ try {
               }
               if(s.me.cadet?.sent)seat['applied'+e.stage]=true;
               if(e.closed&&e.initial&&e.entries===total)seat.compared=true;
+            }
+            if (s.campaign?.kind==='spaceport'){
+              const e=s.campaign;
+              if(!e.closed&&!seat.design){
+                seat.design=true;
+                const system=(s.me.id-1)%14;
+                client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:e.stage,system,path:0,values:flightCases[system]});
+              }
+              if(s.me.cadet?.repairs)seat.installed=true;
+              if(e.closed&&e.launched&&e.entries===total)seat.liftOff=true;
             }
             if (s.campaign?.kind === 'lecture') {
               const e=s.campaign;
@@ -148,7 +160,7 @@ try {
         client.join(room);
         return seat;
       });
-    }, { room, group, total });
+    }, { room, group, total,flightCases });
     return p;
   }));
   const all = prop => Promise.all(cohorts.map(page => page.waitForFunction(
@@ -204,6 +216,15 @@ try {
   }
   await all('slideComplete');
   console.log(total,'interactive slide pairs completed with private responses');
+  await host.locator('#liveWeek').selectOption('14');
+  await host.locator('#campaignGame').selectOption('spaceport');
+  await host.locator('#launchCampaign').click();
+  await all('installed');
+  await host.locator('#campaignStage').filter({hasText:total+' contributions'}).waitFor({timeout:45000});
+  await host.locator('#sealCampaign').click();
+  await all('liftOff');
+  console.log(total,'flight contracts verified and one collective launch');
+  await host.locator('#liveWeek').selectOption('1');
   await host.locator('#campaignGame').selectOption('industry');
   await host.locator('#launchCampaign').click();
   for(let i=0;i<3;i++){

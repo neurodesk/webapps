@@ -1,3 +1,6 @@
+import { contract,incident,blueprint,correct } from '../src/academy-data.js';
+import { builderProgram,freshWorld,journey,recipes } from '../src/outpost.js';
+import {timelineExample} from '../src/time-machine.js';
 import { brief } from '../src/field-briefs.js';
 import { experiment as model } from '../src/engineering-sandbox.js';
 import { memoryLessons } from '../src/memory-lab.js';
@@ -42,6 +45,27 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
+function checkAcademy(t){
+  assert.deepEqual(samples(t.solution+t.runner),t.answer,t.goal);
+  assert(!correct(samples(t.starter+t.runner),t.answer),t.goal);
+}
+for(let w=1;w<=14;w++){
+  assert.equal(run(timelineExample(w))[0],traceCard(w,4).answer);
+  for(let d=0;d<5;d++)checkAcademy(contract(w,d));
+}
+for(let shift=0;shift<3;shift++)for(let crew=0;crew<4;crew++)for(const seed of [0,873,4294967295])checkAcademy(incident(shift,crew,seed,seed%11));
+for(let i=0;i<5;i++)for(let j=0;j<5;j++){
+  const t=blueprint({parts:[i,3,j,7,2]});
+  if(t)checkAcademy(t);
+}
+let colonyMap=freshWorld();
+for(const [,program] of recipes){
+  const trip=journey(colonyMap,samples(builderProgram(program,colonyMap)),[]);
+  assert(!trip.error,trip.error);
+  colonyMap=trip.steps.at(-1);
+}
+assert.equal(colonyMap[3],4);
+console.log('Academy verified 70 career contracts, 36 incidents, creator operations, 14 branching examples and three rover programs.');
 for (const [, code] of memoryLessons) run(code);
 for (let id=0;id<4;id++) for(const [d,k] of [[1,1],[1,10],[7,3],[10,10]]) {
   const q=model(id,d,k);
