@@ -140,5 +140,6 @@
   "dixon-fat": "Dixon Fat runs through the browser analysis workspace and its automation contract",
   "microct-bone": "Micro-CT Bone runs through the browser analysis workspace and its automation contract",
   "ivim-dki": "IVIM & DKI runs through the browser analysis workspace and its automation contract",
-  "t1-mapping": "T1 Mapping runs through the browser analysis workspace and its automation contract"
+  "t1-mapping": "T1 Mapping runs through the browser analysis workspace and its automation contract",
+  "eeg-explorer": "EEG Explorer runs through the browser EEG workspace and its automation contract"
 }

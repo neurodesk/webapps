@@ -14145,6 +14145,26 @@
         "sha256": "25074bfa3c791c111bc65139b14fe76750120dbb7dc082bff6a50f2a2d766e88",
         "bytes": 2330
       }
+    ],
+    "eeg-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/rest_eyesclosed_64ch.edf",
+        "kind": "example",
+        "sha256": "f21db9e51e090b7708cdd9a3d8e130243eb48c835f66b9fd48a1aabf14adb4d4",
+        "bytes": 1589504
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/rest_healthy_32ch.bdf",
+        "kind": "example",
+        "sha256": "48e3dab5fae543e383d95e1eb590dc47c6322be1869a9de86f49fbd2652474c4",
+        "bytes": 1018368
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/README.md",
+        "kind": "attribution",
+        "sha256": "1ecb01278266e6cb654819cc48e21dc989fe1af17fcd1438ad88e7e00c5f0d8d",
+        "bytes": 3121
+      }
     ]
   },
   "exclusions": [],

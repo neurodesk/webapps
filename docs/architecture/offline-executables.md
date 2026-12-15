@@ -31,6 +31,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
 | `t1-mapping` | No separate command line | T1 Mapping runs through the browser analysis workspace and its automation contract. |
+| `eeg-explorer` | No separate command line | EEG Explorer runs through the browser EEG workspace and its automation contract. |
 | `ivim-dki` | No separate command line | IVIM & DKI runs through the browser analysis workspace and its automation contract. |
 | `synthetic-data` | No separate command line | Synthetic Data Generator runs through the browser table workspace and its automation contract. |
 | `network-explorer` | No separate command line | Network Explorer runs through the browser table workspace and its automation contract. |

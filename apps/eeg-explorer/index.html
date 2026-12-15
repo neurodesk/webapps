@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EEG Explorer — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="recordingInput">EEG recording (EDF / BDF)</label>
+            <div id="recordingSlot"></div>
+            <p class="nd-file-info" id="recordingFiles" hidden></p>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="reference">Spatial reference</label>
+            <select id="reference">
+              <option value="car" selected>Common average (CAR)</option>
+              <option value="none">As recorded</option>
+              <option value="linked_mastoids">Linked mastoids (M1/M2)</option>
+              <option value="cz">Vertex (Cz)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="highpassHz">High-pass cutoff (Hz)</label>
+            <input id="highpassHz" type="number" min="0" max="40" step="any" value="0.5" />
+          </div>
+          <div class="nd-field">
+            <label for="lowpassHz">Low-pass cutoff (Hz)</label>
+            <input id="lowpassHz" type="number" min="0" max="500" step="any" value="70" />
+          </div>
+          <div class="nd-field">
+            <label for="notchHz">Power-line notch (Hz)</label>
+            <select id="notchHz">
+              <option value="50" selected>50 Hz (Europe / AU)</option>
+              <option value="60">60 Hz (Americas)</option>
+              <option value="0">None</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="spectrogramChannel">Focus channel</label>
+            <select id="spectrogramChannel">
+              <option value="auto" selected>Auto (occipital / peak alpha)</option>
+            </select>
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="filterOrder">Butterworth order</label>
+                <input id="filterOrder" type="number" min="1" max="6" step="1" value="4" />
+              </div>
+              <div class="nd-field">
+                <label for="welchWindowSec">Welch window (s)</label>
+                <input id="welchWindowSec" type="number" min="0.5" max="10" step="any" value="2" />
+              </div>
+              <div class="nd-field">
+                <label for="welchOverlapPct">Welch overlap (%)</label>
+                <input id="welchOverlapPct" type="number" min="0" max="75" step="5" value="50" />
+              </div>
+              <div class="nd-field">
+                <label class="nd-checkbox-label">
+                  <input id="excludeBadFromCar" type="checkbox" checked />
+                  <span>Exclude flagged channels from CAR</span>
+                </label>
+              </div>
+              <div class="nd-field">
+                <label for="startSec">Start offset (s)</label>
+                <input id="startSec" type="number" min="0" max="86400" step="any" value="0" />
+              </div>
+              <div class="nd-field">
+                <label for="durationSec">Window duration (s, 0 = full)</label>
+                <input id="durationSec" type="number" min="0" max="3600" step="any" value="0" />
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Analyze EEG</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" class="nd-plot-canvas" aria-label="EEG visualization"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose an EDF or BDF recording or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Band power summary" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All EDF/BDF parsing, zero-phase filtering, Welch spectral analysis, STFT spectrograms, and scalp topomap
+        interpolation run locally in your browser inside a Web Worker. No EEG recordings leave your device, and
+        patient or recording header identifiers are never written into summaries or exported provenance files.
+        Free-text EDF+/BDF+ annotation strings are preserved as recorded when exporting event tables and may contain
+        user-entered notes.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

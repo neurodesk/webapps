@@ -4634,6 +4634,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "eeg-explorer": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

@@ -5863,3 +5863,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: eeg-explorer
+    path: eeg-explorer
+    catalog: neuro
+    title: EEG Explorer
+    description: Inspect EDF/BDF EEG traces, spectra, spectrograms and maps.
+    categories: [functional-imaging, visualization]
+    keywords: [EEG, EDF, BDF, power spectrum, Welch PSD, spectrogram, topomap, alpha peak, electroencephalography, neuroscience]
+    anatomy: [brain]
+    modalities: [eeg]
+    inputs: [edf]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

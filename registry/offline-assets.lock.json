@@ -9448,6 +9448,27 @@
       "contentType": "text/plain; charset=utf-8",
       "kind": "attribution",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/rest_eyesclosed_64ch.edf": {
+      "sha256": "f21db9e51e090b7708cdd9a3d8e130243eb48c835f66b9fd48a1aabf14adb4d4",
+      "bytes": 1589504,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/rest_healthy_32ch.bdf": {
+      "sha256": "48e3dab5fae543e383d95e1eb590dc47c6322be1869a9de86f49fbd2652474c4",
+      "bytes": 1018368,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/README.md": {
+      "sha256": "1ecb01278266e6cb654819cc48e21dc989fe1af17fcd1438ad88e7e00c5f0d8d",
+      "bytes": 3121,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
     }
   },
   "apps": {
@@ -12104,6 +12125,11 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/brain_vfa_spgr.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/brain_vfa_b1_pct.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/README.md"
+    ],
+    "eeg-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/rest_eyesclosed_64ch.edf",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/rest_healthy_32ch.bdf",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/README.md"
     ]
   }
 }
