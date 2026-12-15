@@ -6469,3 +6469,61 @@ apps:
         title: OSIPI TF2.4 human abdominal 3T IVIM dataset (CC BY 4.0)
         reference: "Gurney-Champion O, Rashid I, van der Thiel M, Kuppens D, Voorter P, van Houdt P, Peterson E, Jalnefjord O, Pasini S. Data to https://github.com/OSIPI/TF2.4_IVIM-MRI_CodeCollection [Data set]. Zenodo. 2026."
         doi: 10.5281/zenodo.22959607
+
+  t1-mapping:
+    about:
+      - "T1 Mapping fits voxelwise longitudinal relaxation time T1 (ms) and relaxation rate R1 (s⁻¹) maps directly in this browser from 4D MRI series using three quantitative protocols: MOLLI Look-Locker inversion recovery, Barral RD-NLS inversion recovery (magnitude with polarity restoration or signed real), and Variable Flip Angle (VFA) spoiled gradient-echo (SPGR / DESPOT1 linear or raw-signal variable-projection NLLS with optional B1+ flip-angle correction in relative or BIDS percentage units). In IR and MOLLI modes, the solver scans a 64-point log-spaced variable-projection grid across all distinct TI polarity splits, refines every grid local minimum by golden-section search, and classifies the lowest-SSE candidate strictly (rejecting non-inverting curves and bound hits without falling back to suboptimal points). VFA estimates assume ideal RF and gradient spoiling (incomplete spoiling and uncorrected B1+ inhomogeneity bias T1); two-angle VFA fits have zero residual degrees of freedom. The Look-Locker MOLLI correction T1 = T1*(B/A − 1) is an approximation for intermittent bSSFP readouts that depends on flip angle, inversion efficiency, heart rate, and recovery pauses. Outputs are for research and educational use and are not clinically validated."
+    packages:
+      - { name: "@neurodesk/t1-mapping", url: "https://github.com/neurodesk/webapps/tree/main/packages/t1-mapping", role: "browser VFA (DESPOT1 / VarPro NLLS), Barral RD-NLS inversion recovery, and MOLLI Look-Locker T1 solver" }
+      - { name: Neurodesk analysis workspace, url: "https://github.com/neurodesk/webapps", role: "worker orchestration, CSV tables, provenance, and WebMCP contract" }
+      - { name: Canvas 2D, url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "slice viewer and distribution plots" }
+      - { name: dcm2niix (WebAssembly), url: "https://github.com/rordenlab/dcm2niix", role: "DICOM to NIfTI conversion when a DICOM study is supplied" }
+    citations:
+      - group: Variable Flip Angle (VFA / DESPOT1)
+        title: Variable flip angle SPGR T1 calculation
+        reference: "Fram EK, Herfkens RJ, Johnson GA, Glover GH, Karis JP, Shimakawa A, Perkins TG, Pelc NJ. Rapid calculation of T1 using variable flip angle gradient refocused imaging. Magnetic Resonance Imaging. 1987;5(3):201–208."
+        doi: 10.1016/0730-725X(87)90021-X
+      - group: Variable Flip Angle (VFA / DESPOT1)
+        title: DESPOT1 steady-state T1 mapping
+        reference: "Deoni SCL, Rutt BK, Peters TM. Rapid combined T1 and T2 mapping using gradient recalled acquisition in the steady state. Magnetic Resonance in Medicine. 2003;49(3):515–526."
+        doi: 10.1002/mrm.10407
+      - group: Variable Flip Angle (VFA / DESPOT1)
+        title: Noise bias in unweighted linear VFA estimation
+        reference: "Chang LC, Koay CG, Basser PJ, Pierpaoli C. Linear least-squares method for unbiased estimation of T1 from SPGR signals. Magnetic Resonance in Medicine. 2008;60(2):496–501."
+        doi: 10.1002/mrm.21669
+      - group: Numerical optimization
+        title: Variable projection for separable nonlinear least squares
+        reference: "Golub GH, Pereyra V. The differentiation of pseudo-inverses and nonlinear least squares problems whose variables separate. SIAM Journal on Numerical Analysis. 1973;10(2):413–432."
+        doi: 10.1137/0710036
+      - group: Inversion Recovery & MOLLI
+        title: Barral RD-NLS polarity-restored magnitude IR T1 mapping
+        reference: "Barral JK, Gudmundson E, Stikov N, Etezadi-Amoli M, Stoica P, Nishimura DG. A robust methodology for in vivo T1 mapping. Magnetic Resonance in Medicine. 2010;64(4):1057–1067."
+        doi: 10.1002/mrm.22497
+      - group: Inversion Recovery & MOLLI
+        title: Look-Locker apparent T1* correction
+        reference: "Deichmann R, Haase A. Quantification of T1 values by SNAPSHOT-FLASH NMR imaging. Journal of Magnetic Resonance. 1992;96(3):608–612."
+        doi: 10.1016/0022-2364(92)90347-A
+      - group: Inversion Recovery & MOLLI
+        title: Modified Look-Locker Inversion Recovery (MOLLI)
+        reference: "Messroghli DR, Radjenovic A, Kozerke S, Higgins DM, Sivananthan MU, Ridgway JP. Modified Look-Locker inversion recovery (MOLLI) for high-resolution T1 mapping of the heart. Magnetic Resonance in Medicine. 2004;52(1):141–146."
+        doi: 10.1002/mrm.20110
+      - group: Inversion Recovery & MOLLI
+        title: MOLLI accuracy and Look-Locker approximation review
+        reference: "Kellman P, Hansen MS. T1-mapping in the heart: accuracy and precision. Journal of Cardiovascular Magnetic Resonance. 2014;16(1):2."
+        doi: 10.1186/1532-429X-16-2
+      - group: Example datasets
+        title: Philips 3T human renal MOLLI dataset (CC BY 4.0)
+        reference: "Daniel AJ, Buchanan C. Example T1-MOLLI data acquired on a Philips scanner [Data set]. Zenodo. 2022."
+        doi: 10.5281/zenodo.5846750
+      - group: Example datasets
+        title: qMRI-BIDS 3D human brain VFA + B1+ dataset (ds-mpm, CC BY 4.0)
+        reference: "Karakuzu A, Appelhoff S, Auer T, Boudreau M, Feingold F, Khan AR, Lazari A, Markiewicz C, Mulder M, Phillips C, Salo T, Stikov N, Whitaker K, de Hollander G. qMRI-BIDS example dataset [Data set]. OSF. 2022."
+        doi: 10.17605/OSF.IO/K4BS5
+      - group: Example datasets
+        title: qMRI-BIDS specification paper
+        reference: "Karakuzu A, Appelhoff S, Auer T, Boudreau M, Feingold F, Khan AR, Lazari A, Markiewicz C, Mulder M, Phillips C, Salo T, Stikov N, Whitaker K, de Hollander G. qMRI-BIDS: An extension to the brain imaging data structure for quantitative magnetic resonance imaging data. Scientific Data. 2022;9:517."
+        doi: 10.1038/s41597-022-01571-4
+      - group: Example datasets
+        title: qMRLab quantitative MRI framework
+        reference: "Karakuzu A, Boudreau M, Duval T, Boshkovski T, Leppert IR, Cabana JF, Gagnon I, Beliveau P, Pike GB, Cohen-Adad J, Stikov N. qMRLab: Quantitative MRI analysis, under one umbrella. Journal of Open Source Software. 2020;5(53):2343."
+        doi: 10.21105/joss.02343

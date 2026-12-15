@@ -553,6 +553,20 @@ const REQUIRED_METHODS = {
     'openneuro.org/datasets/ds005134',
     '10.5281/zenodo.22959607',
   ],
+  't1-mapping': [
+    '10.1016/0730-725X(87)90021-X',
+    '10.1002/mrm.10407',
+    '10.1002/mrm.21669',
+    '10.1137/0710036',
+    '10.1002/mrm.22497',
+    '10.1016/0022-2364(92)90347-A',
+    '10.1002/mrm.20110',
+    '10.1186/1532-429X-16-2',
+    '10.5281/zenodo.5846750',
+    '10.17605/OSF.IO/K4BS5',
+    '10.1038/s41597-022-01571-4',
+    '10.21105/joss.02343',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

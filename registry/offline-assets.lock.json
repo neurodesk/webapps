@@ -9420,6 +9420,34 @@
       "contentType": "text/plain; charset=utf-8",
       "kind": "attribution",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/renal_molli_3t.nii.gz": {
+      "sha256": "18d6271244a84129a03187374541fbb6786558a9f8faa54e63be5dee158f421e",
+      "bytes": 600071,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/brain_vfa_spgr.nii.gz": {
+      "sha256": "ff9654b6e97c6690b10c48350873f8d244d2a079b5376c1ffc6874846de7b5da",
+      "bytes": 329181,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/brain_vfa_b1_pct.nii.gz": {
+      "sha256": "8d59f8f9da6e65d07e19338952e08367917fa27e6420fb68b42cfeb91565b7ab",
+      "bytes": 415844,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/README.md": {
+      "sha256": "25074bfa3c791c111bc65139b14fe76750120dbb7dc082bff6a50f2a2d766e88",
+      "bytes": 2330,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
     }
   },
   "apps": {
@@ -12070,6 +12098,12 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_slab.bval",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_mask.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/README.md"
+    ],
+    "t1-mapping": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/renal_molli_3t.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/brain_vfa_spgr.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/brain_vfa_b1_pct.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/README.md"
     ]
   }
 }

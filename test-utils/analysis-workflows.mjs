@@ -147,6 +147,17 @@ const checks = {
     near(rows[0].mkt_median, 0.7929, 0.001);
     near(rows[0].r2_median, 0.9435, 0.001);
   },
+  "t1-mapping": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "whole_mask");
+    near(rows[0].eligible_voxels, 60270, 1);
+    near(rows[0].valid_voxels, 37670, 1);
+    near(rows[0].t1_median_ms, 1241.60, 0.05);
+    near(rows[0].t1star_median_ms, 1101.35, 0.05);
+    near(rows[0].r1_median_s1, 0.8054, 0.001);
+    near(rows[0].inv_ratio_median, 2.1052, 0.001);
+    near(rows[0].fit_r2_median, 0.9649, 0.001);
+  },
   "msk-measures": (rows) => {
     assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
     near(rows[0].volume_ml, 127.099419);
@@ -276,6 +287,13 @@ const imageReferences = {
     fa: [[0, 0], [32009, 0.641067], [31182, 0.242607]],
     mk: [[0, 0], [32009, 0.934151], [31182, 0.843387]],
     valid_mask: [[0, 0], [32009, 1], [31182, 1]],
+  },
+  "t1-mapping": {
+    dims: [144, 144, 3],
+    t1_ms: [[10, 0], [33703, 1105.633057], [34798, 1494.197144]],
+    t1star_ms: [[10, 0], [33703, 968.635620], [34798, 1454.140015]],
+    fit_r2: [[10, 0], [33703, 0.992524], [34798, 0.980823]],
+    valid_mask: [[10, 0], [33703, 1], [34798, 1]],
   },
 };
 

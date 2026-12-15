@@ -1,0 +1,215 @@
+{
+  "schemaVersion": 2,
+  "app": "t1-mapping",
+  "title": "T1 Mapping",
+  "description": "Fit T1 and R1 maps from VFA, IR, and MOLLI MRI.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Fit T1 map",
+      "description": "Fit voxelwise longitudinal relaxation time T1 (ms) and relaxation rate R1 (s⁻¹) maps from 4D MRI using MOLLI Look-Locker inversion recovery, Barral RD-NLS inversion recovery (magnitude or signed), or Variable Flip Angle SPGR (DESPOT1 linear or variable-projection NLLS with optional B1+ flip-angle correction).",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D T1-weighted MRI series (NIfTI / DICOM)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "b1map": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D B1+ flip-angle map for VFA (NIfTI)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D ROI label mask (NIfTI)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "molli",
+            "vfa",
+            "ir"
+          ],
+          "default": "molli",
+          "description": "Relaxometry acquisition model (MOLLI Look-Locker, Variable Flip Angle SPGR, or Inversion Recovery)"
+        },
+        "inversionTimesMs": {
+          "type": "string",
+          "default": "",
+          "description": "Comma-separated inversion times in ms for IR/MOLLI (must match 4D frame count)"
+        },
+        "irDataType": {
+          "type": "string",
+          "enum": [
+            "magnitude",
+            "signed"
+          ],
+          "default": "magnitude",
+          "description": "Inversion-recovery signal polarity (magnitude with Barral polarity restoration or signed real)"
+        },
+        "vfaEstimator": {
+          "type": "string",
+          "enum": [
+            "nlls",
+            "linear"
+          ],
+          "default": "nlls",
+          "description": "VFA estimator (raw-signal variable-projection NLLS or DESPOT1 linear regression)"
+        },
+        "trMs": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0.5,
+          "maximum": 5000,
+          "description": "SPGR repetition time TR in ms (VFA mode)"
+        },
+        "flipAnglesDeg": {
+          "type": "string",
+          "default": "",
+          "description": "Comma-separated nominal flip angles in degrees for VFA (must match 4D frame count)"
+        },
+        "b1Units": {
+          "type": "string",
+          "enum": [
+            "relative",
+            "percent"
+          ],
+          "default": "relative",
+          "description": "Units of optional B1+ flip-angle map (relative scale 1 = nominal, or BIDS percentage 100 = nominal)"
+        },
+        "t1MinMs": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 5000,
+          "description": "Minimum accepted T1 in ms"
+        },
+        "t1MaxMs": {
+          "type": "number",
+          "default": 6000,
+          "minimum": 100,
+          "maximum": 20000,
+          "description": "Maximum accepted T1 in ms"
+        },
+        "t1StarMinMs": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 5000,
+          "description": "Minimum apparent T1* search bound in ms (MOLLI mode)"
+        },
+        "t1StarMaxMs": {
+          "type": "number",
+          "default": 6000,
+          "minimum": 100,
+          "maximum": 20000,
+          "description": "Maximum apparent T1* search bound in ms (MOLLI mode)"
+        },
+        "maskThresholdPct": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 95,
+          "description": "Auto foreground mask threshold (% of 99th-percentile mean absolute signal)"
+        },
+        "minR2": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 0.9999,
+          "description": "Optional minimum raw-signal R² cutoff (0 retains all fitted voxels)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "curves": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "t1_ms": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "r1_s1": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "m0": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "amplitude": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "inv_ratio": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "t1star_ms": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fit_r2": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "valid_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

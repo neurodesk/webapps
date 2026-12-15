@@ -14119,6 +14119,32 @@
         "sha256": "4186f2647549ac258df2f5c94362a21939d4233e08911ead8a069c4ed132f70f",
         "bytes": 1585
       }
+    ],
+    "t1-mapping": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/renal_molli_3t.nii.gz",
+        "kind": "example",
+        "sha256": "18d6271244a84129a03187374541fbb6786558a9f8faa54e63be5dee158f421e",
+        "bytes": 600071
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/brain_vfa_spgr.nii.gz",
+        "kind": "example",
+        "sha256": "ff9654b6e97c6690b10c48350873f8d244d2a079b5376c1ffc6874846de7b5da",
+        "bytes": 329181
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/brain_vfa_b1_pct.nii.gz",
+        "kind": "example",
+        "sha256": "8d59f8f9da6e65d07e19338952e08367917fa27e6420fb68b42cfeb91565b7ab",
+        "bytes": 415844
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/README.md",
+        "kind": "attribution",
+        "sha256": "25074bfa3c791c111bc65139b14fe76750120dbb7dc082bff6a50f2a2d766e88",
+        "bytes": 2330
+      }
     ]
   },
   "exclusions": [],
