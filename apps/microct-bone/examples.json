@@ -1,0 +1,27 @@
+[
+  {
+    "id": "xradia-trabecular-17um",
+    "label": "Trabecular bone 17 µm Xradia micro-CT (Kuczynski 2024)",
+    "description": "Segmented 100×100×100 human trabecular bone volume scanned on an Xradia micro-CT at 17.4 µm isotropic voxel spacing (BMLPL_001_REF_17_SEG_SUB, Zenodo 10.5281/zenodo.11061947, Kuczynski 2024, CC BY 4.0).",
+    "expectedResult": "Measures BV/TV ≈ 29.3%, direct 3D local Tb.Th ≈ 0.233 mm, Tb.Sp ≈ 0.607 mm, BS/BV ≈ 16.1 mm⁻¹, and Odgaard–Gundersen connectivity density (Conn.D ≈ 32.7 mm⁻³) with interactive local-thickness and separation NIfTI maps.",
+    "files": [
+      {
+        "role": "image",
+        "name": "bmlpl_001_trabecular_17um.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a56002f3f742c1fbd2ab3de912b6b68c6fd495e1/microct-bone/examples/bmlpl_001_trabecular_17um.nii.gz",
+        "sha256": "95802d5363d083306b0101cc5bb27146c6c0498d58c56e496ad48734f90a8f61",
+        "bytes": 36726
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "analysisMode": "trabecular",
+        "thresholdMode": "auto",
+        "thresholdValue": 0,
+        "removeFloatingIslands": "off",
+        "sliceAxis": "z"
+      }
+    }
+  }
+]

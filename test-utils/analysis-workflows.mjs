@@ -120,6 +120,20 @@ const checks = {
     near(rows[0].off_resonance_median_hz, 13.47, 0.5);
     near(rows[0].explained_energy_median, 0.9949, 0.005);
   },
+  "microct-bone": (rows) => {
+    const byMetric = Object.fromEntries(rows.map((r) => [r.metric, r.value]));
+    near(byMetric["BV/TV"], 29.291, 0.01);
+    near(byMetric["TV"], 5.2764, 0.002);
+    near(byMetric["BV"], 1.5455, 0.002);
+    near(byMetric["BS"], 24.8348, 0.01);
+    near(byMetric["BS/BV"], 16.0689, 0.01);
+    near(byMetric["Tb.Th (mean)"], 0.2329, 0.001);
+    near(byMetric["Tb.Sp (mean)"], 0.6071, 0.001);
+    near(byMetric["Tb.N (spacing-derived)"], 1.1906, 0.002);
+    near(byMetric["Conn.D (BoneJ)"], 32.6928, 0.01);
+    assert.equal(Number(byMetric["Euler χ_raw"]), -162);
+    near(byMetric["Euler χ_edge"], -171.5, 0.01);
+  },
   "msk-measures": (rows) => {
     assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
     near(rows[0].volume_ml, 127.099419);
@@ -236,6 +250,12 @@ const imageReferences = {
     r2star: [[0, 0], [100002, 212.118149], [101518, 52.076725]],
     off_resonance_hz: [[0, 0], [100002, 31.422335], [101518, 53.091648]],
     valid_mask: [[0, 0], [100002, 1], [101518, 1]],
+  },
+  "microct-bone": {
+    dims: [100, 100, 100],
+    tb_th_mm: [[64356, 0], [24852, 0.151770], [582347, 0.349922]],
+    tb_sp_mm: [[64356, 0.383003], [24852, 0], [582347, 0]],
+    bone_mask: [[64356, 0], [24852, 1], [582347, 1]],
   },
 };
 

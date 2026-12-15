@@ -2688,6 +2688,28 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/microct-bone:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/microct-bone':
+        specifier: workspace:*
+        version: link:../../packages/microct-bone
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/microsam:
     dependencies:
       '@neurodesk/webapp-components':
@@ -5321,6 +5343,8 @@ importers:
       onnxruntime-web:
         specifier: 1.29.0
         version: 1.29.0
+
+  packages/microct-bone: {}
 
   packages/microscope-qc:
     dependencies:

@@ -14059,6 +14059,22 @@
         "sha256": "41d8d769f2c003b5bbc06e90230b54a4ddfa4bd061b7474da5172f2a5f4f3901",
         "bytes": 2430
       }
+    ],
+    "microct-bone": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a56002f3f742c1fbd2ab3de912b6b68c6fd495e1/microct-bone/examples/bmlpl_001_trabecular_17um.nii.gz",
+        "kind": "example",
+        "license": "CC-BY-4.0",
+        "sha256": "95802d5363d083306b0101cc5bb27146c6c0498d58c56e496ad48734f90a8f61",
+        "bytes": 36726
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a56002f3f742c1fbd2ab3de912b6b68c6fd495e1/microct-bone/examples/README.md",
+        "kind": "attribution",
+        "license": "CC-BY-4.0",
+        "sha256": "2334f52f5bf12afb4f5c68ae5dce69ed7ab355c90a26df3927f7b4625951d6c0",
+        "bytes": 1660
+      }
     ]
   },
   "exclusions": [],
