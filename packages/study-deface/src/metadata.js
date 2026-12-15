@@ -77,10 +77,57 @@ export function isPhysicsValue(key, value) {
 
 export const finite = value => typeof value === 'number' && Number.isFinite(value);
 export const token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._+()/:-]{0,63}$/.test(value);
+const manufacturer = value => typeof value === 'string' && /^(?:Siemens(?:\s+Healthineers)?|GE\s+(?:MEDICAL\s+SYSTEMS|Healthcare)|Philips(?:\s+(?:Medical\s+Systems|Healthcare))?|Toshiba(?:\s+MEC)?|Canon(?:\s+Medical\s+Systems)?|Bruker(?:\s+BioSpin)?|Hitachi(?:\s+Medical\s+Corporation)?|Fujifilm(?:\s+Healthcare)?|United\s+Imaging(?:\s+Healthcare)?|Esaote|Varian|Agilent|Neusoft|Aspect(?:\s+Imaging)?|Hyperfine|FONAR|Time\s+Medical|Neurodesk)$/i.test(value.trim());
+const KNOWN_MODELS = new Set([
+  'PRISMA', 'PRISMA_FIT', 'PRISMA FIT', 'MAGNETOM PRISMA', 'MAGNETOM PRISMA_FIT', 'MAGNETOM PRISMA FIT',
+  'SKYRA', 'SKYRA_FIT', 'MAGNETOM SKYRA', 'TRIO', 'TRIOTIM', 'MAGNETOM TRIO', 'MAGNETOM TRIOTIM',
+  'AVANTO', 'AVANTO_FIT', 'MAGNETOM AVANTO', 'MAGNETOM AVANTO_FIT', 'AERA', 'MAGNETOM AERA',
+  'VIDA', 'VIDA_FIT', 'MAGNETOM VIDA', 'SOLA', 'SOLA_FIT', 'MAGNETOM SOLA',
+  'VERIO', 'MAGNETOM VERIO', 'ESPREE', 'MAGNETOM ESPREE', 'SYMPHONY', 'MAGNETOM SYMPHONY',
+  'SONATA', 'MAGNETOM SONATA', 'ALLEGRA', 'MAGNETOM ALLEGRA', 'TERRA', 'TERRA.X', 'MAGNETOM TERRA', 'MAGNETOM TERRA.X',
+  'CIMA.X', 'MAGNETOM CIMA.X', 'ALTEA', 'MAGNETOM ALTEA', 'LUMINA', 'MAGNETOM LUMINA',
+  'FREE.MAX', 'MAGNETOM FREE.MAX', 'FREE.STAR', 'MAGNETOM FREE.STAR', 'AMIRA', 'MAGNETOM AMIRA',
+  'SEMPRA', 'MAGNETOM SEMPRA', 'SPECTRA', 'MAGNETOM SPECTRA', 'BIOGRAPH MMR', 'BIOGRAPH_MMR',
+  'SIGNA', 'SIGNA PREMIER', 'SIGNA ARCHITECT', 'SIGNA ARTIST', 'SIGNA EXPLORER', 'SIGNA HDXT', 'SIGNA EXCITE',
+  'SIGNA HERO', 'SIGNA VOYAGER', 'SIGNA PIONEER', 'SIGNA CREATOR', 'SIGNA PET/MR', 'SIGNA 7.0T',
+  'DISCOVERY MR750', 'DISCOVERY MR750W', 'DISCOVERY MR450', 'OPTIMA MR450W', 'OPTIMA MR360', 'BRIVO MR355',
+  'GENESIS_SIGNA', 'GENESIS SIGNA',
+  'INGENIA', 'INGENIA ELITION', 'INGENIA ELITION X', 'INGENIA AMBITION', 'INGENIA AMBITION X', 'INGENIA OMEGA',
+  'INGENIA CX', 'ACHIEVA', 'ACHIEVA DSTREAM', 'INTERA', 'INTERA ACHIEVA', 'PANORAMA HFO', 'PRODIVA 1.5T',
+  'MR 5300', 'MR 7700', 'GYROSCAN INTERA', 'GYROSCAN NT',
+  'VANTAGE GALAN 3T', 'VANTAGE ORIAN', 'VANTAGE TITAN', 'VANTAGE ELAN', 'VANTAGE FORTIAN', 'VANTAGE', 'EXCELART VANTAGE',
+  'UMR 790', 'UMR 890', 'UMR 880', 'UMR 780', 'UMR 680', 'UMR 580', 'UMR 570', 'UMR OMEGA',
+  'BIOSPEC', 'PHARMASCAN', 'CLINSCAN', 'SWOOP', 'ECHELON', 'OASIS', 'APERTO', 'AIRIS', 'G-SCAN', 'O-SCAN',
+]);
+const modelName = value => typeof value === 'string' && KNOWN_MODELS.has(value.trim().replace(/\s+/g, ' ').toUpperCase());
+const conversionSoftware = value => typeof value === 'string' && /^(?:dcm2niix|dcm2nii|dicm2nii|mrconvert|mri_convert|heudiconv|dcmstack|nibabel|SimpleITK|ITK|SPM|FSL|AFNI|FreeSurfer|niimath|StudyDeface)$/i.test(value.trim());
+const softwareVersion = value => typeof value === 'string' && /^v?\d+(?:\.\d+){1,3}(?:-(?:rc|alpha|beta|dev)\.?\d{1,4})?$/i.test(value.trim());
+const csEnumList = allowed => value => {
+  if (typeof value !== 'string' || !value || value.length > 64) return false;
+  const parts = value.split('\\');
+  return parts.length <= 8 && parts.every(part => allowed.has(part.toUpperCase()));
+};
+const SCANNING_SEQUENCES = new Set(['SE', 'IR', 'GR', 'EP', 'RM', 'NONE']);
+const SEQUENCE_VARIANTS = new Set(['SK', 'MTC', 'SS', 'TRSS', 'SP', 'MP', 'OSP', 'NONE']);
+const SCAN_OPTIONS = new Set([
+  'PER', 'RG', 'CG', 'PPG', 'FC', 'PFF', 'PFP', 'SP', 'FS', 'IR', 'CT', 'SFS', 'SAT1', 'SAT2', 'SAT3',
+  'NPW', 'VB', 'EDR', 'ZIP', 'ZIP2', 'ZIP4', 'ZIP512', 'ACC', 'ASSET', 'ARC', 'SENSE', 'GRAPPA', 'CS',
+  'CAIPIRINHA', 'SMS', 'MB', 'EPI', 'FAST', 'GEMS', 'FILTERED', 'SEQ', 'TRF', 'MP', 'NONE',
+]);
+const IMAGE_TYPE_TERMS = new Set([
+  'ORIGINAL', 'DERIVED', 'PRIMARY', 'SECONDARY', 'M', 'P', 'R', 'I', 'MAGNITUDE', 'PHASE', 'REAL', 'IMAGINARY',
+  'ND', 'NORM', 'DIS2D', 'DIS3D', 'FM', 'MFSPLIT', 'MOSAIC', 'RETRO', 'PROSPECTIVE', 'DIFFUSION', 'TRACEW',
+  'ADC', 'FA', 'TENSOR', 'B0', 'NONE', 'MIXED', 'OTHER', 'SINGLE', 'MULTI', 'AXIAL', 'LOCALIZER', 'REFORMATTED',
+  'MPR', 'PROJECTION', 'CSA', 'SH', 'S', 'C', 'T1', 'T2', 'FLAIR', 'MPRAGE', 'REST', 'BOLD', 'ASL', 'PERFUSION',
+  'ANGIO', 'TOF', 'MIP', 'SWI', 'QSM', 'GRE', 'SE', 'FSE', 'TSE', 'EPI', 'IR', 'FL2D', 'FL3D', 'NON_PARALLEL',
+  'PARALLEL', 'ADD', 'SUB', 'MEAN', 'STD', 'T1_MAP', 'T2_MAP', 'B1', 'FIELD_MAP', 'UNIFIED', 'WATER', 'FAT',
+  'IN_PHASE', 'OUT_PHASE', 'OPPOSED', 'COMP', 'GADO', 'STILL', 'DYNAMIC', 'CARDIAC', 'CINE', 'TAGGING',
+  'VELOCITY', 'FLOW', 'RESAMPLED', 'DUMMY', 'SPEC', 'MRS', 'FMRI', 'DTI', 'DWI', 'PWI', 'DCE', 'DSC', 'MRA',
+  'MRV', 'MTC', 'CEST', '3D', '2D', 'FFE', 'TFE', 'BTFE', 'SSFP', 'SPGR', 'MP2RAGE', 'INV1', 'INV2', 'UNI',
+  'DEN', 'HE', 'M_FFE', 'M_SE', 'M_IR', 'M_B1', 'P_FFE', 'P_SE', 'T2_STAR', 'B1_MAP',
+]);
 const enumOf = (...values) => value => values.includes(value);
-const vector = size => value => Array.isArray(value) && (size ? value.length === size : value.length <= 65536)
-  && value.length > 0 && value.every(finite);
-const numericFields = [
+const boundedPhysicsFields = [
   'MagneticFieldStrength', 'ImagingFrequency', 'EchoTime', 'EchoTime1', 'EchoTime2', 'EchoNumber',
   'RepetitionTime', 'InversionTime', 'FlipAngle', 'SliceThickness', 'SpacingBetweenSlices', 'SeriesNumber',
   'NumberOfAverages', 'MultibandAccelerationFactor', 'EffectiveEchoSpacing', 'TotalReadoutTime',
@@ -89,16 +136,17 @@ const numericFields = [
   'DwellTime', 'DelayTime', 'AcquisitionDuration', 'WaterFatShift', 'SAR', 'EchoTrainLength',
 ];
 export const TECHNICAL_FIELDS = Object.freeze({
-  ...Object.fromEntries(numericFields.map(key => [key, finite])),
+  ...Object.fromEntries(boundedPhysicsFields.map(key => [key, value => isPhysicsValue(key, value)])),
   Modality: enumOf('MR', 'CT', 'PT', 'NM'),
   MRAcquisitionType: enumOf('2D', '3D'),
   PhaseEncodingDirection: enumOf('i', 'i-', 'j', 'j-', 'k', 'k-'),
   SliceEncodingDirection: enumOf('i', 'i-', 'j', 'j-', 'k', 'k-'),
   InPlanePhaseEncodingDirectionDICOM: enumOf('ROW', 'COL'),
-  Manufacturer: token, ManufacturersModelName: token, ManufacturerModelName: token,
-  ScanningSequence: token, SequenceVariant: token, ScanOptions: token,
-  ConversionSoftware: token, ConversionSoftwareVersion: token,
-  ImageType: value => Array.isArray(value) && value.length <= 32 && value.every(token),
-  ImageOrientationPatientDICOM: vector(6), PixelSpacing: vector(2), SliceTiming: vector(), VolumeTiming: vector(),
+  Manufacturer: manufacturer, ManufacturersModelName: modelName, ManufacturerModelName: modelName,
+  ScanningSequence: csEnumList(SCANNING_SEQUENCES), SequenceVariant: csEnumList(SEQUENCE_VARIANTS), ScanOptions: csEnumList(SCAN_OPTIONS),
+  ConversionSoftware: conversionSoftware, ConversionSoftwareVersion: softwareVersion,
+  ImageType: value => Array.isArray(value) && value.length <= 32 && value.every(v => typeof v === 'string' && IMAGE_TYPE_TERMS.has(v.toUpperCase())),
+  ImageOrientationPatientDICOM: isValidOrientation, PixelSpacing: isValidPixelSpacing,
+  SliceTiming: isValidSliceTiming, VolumeTiming: isValidVolumeTiming,
   NonlinearGradientCorrection: value => typeof value === 'boolean',
 });

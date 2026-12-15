@@ -17,25 +17,41 @@ export function filesToEntries(files) {
 }
 
 // Only MR Image Storage (standard, Enhanced MR, Legacy Converted Enhanced MR) can default-include as structural MR.
-const isMrImageSop = uid => /^1\.2\.840\.10008\.5\.1\.4\.1\.1\.4(?:\.[14])?$/.test(String(uid ?? '').trim());
+// Permit DICOM UI trailing NUL/whitespace padding, while keeping leading/internal NULs and non-UID text invalid.
+function normalizeSopUid(uid) {
+  const s = String(uid ?? '');
+  let start = 0;
+  let end = s.length;
+  while (start < end && (s[start] === ' ' || s[start] === '\t' || s[start] === '\r' || s[start] === '\n')) start++;
+  while (end > start && (s[end - 1] === '\0' || s[end - 1] === ' ' || s[end - 1] === '\t' || s[end - 1] === '\r' || s[end - 1] === '\n')) end--;
+  return s.slice(start, end);
+}
+const isMrImageSop = uid => /^1\.2\.840\.10008\.5\.1\.4\.1\.1\.4(?:\.[14])?$/.test(normalizeSopUid(uid));
 const isNonMrSop = uid => {
-  const trimmed = String(uid ?? '').trim();
-  return Boolean(trimmed) && !isMrImageSop(trimmed);
+  const norm = normalizeSopUid(uid);
+  return Boolean(norm) && !isMrImageSop(norm);
 };
 const isSopClassKey = key => {
   const keyword = resolveDicomTag(key)?.keyword;
   return keyword === 'SOPClassUID' || keyword === 'MediaStorageSOPClassUID';
 };
+const isWrapperMetaKey = (key, value) => key === 'vr' && typeof value === 'string' && /^[A-Z]{2}$/.test(value);
 function containsNonMrSop(node) {
-  if (typeof node === 'string') return isNonMrSop(node);
+  if (typeof node === 'string') return isNonMrSop(node) || (node.includes('\u0000') && !normalizeSopUid(node));
+  if (typeof node === 'number' || typeof node === 'boolean') return true;
   if (!node || typeof node !== 'object') return false;
   if (Array.isArray(node)) return node.some(containsNonMrSop);
-  return Object.values(node).some(containsNonMrSop);
+  return Object.entries(node).some(([k, v]) => !isWrapperMetaKey(k, v) && containsNonMrSop(v));
 }
 function collectSopUidValues(node, out) {
   if (typeof node === 'string') {
-    const trimmed = node.trim();
-    if (/^\d+(?:\.\d+)+$/.test(trimmed)) out.add(trimmed);
+    const norm = normalizeSopUid(node);
+    if (norm) out.add(norm);
+    else if (node.includes('\u0000')) out.add('<invalid-sop-uid>');
+    return;
+  }
+  if (typeof node === 'number' || typeof node === 'boolean') {
+    out.add(String(node));
     return;
   }
   if (!node || typeof node !== 'object') return;
@@ -43,7 +59,10 @@ function collectSopUidValues(node, out) {
     for (const item of node) collectSopUidValues(item, out);
     return;
   }
-  for (const val of Object.values(node)) collectSopUidValues(val, out);
+  for (const [k, val] of Object.entries(node)) {
+    if (isWrapperMetaKey(k, val)) continue;
+    collectSopUidValues(val, out);
+  }
 }
 export function collectSopClasses(value, out = new Set()) {
   if (!value || typeof value !== 'object') return out;
@@ -196,9 +215,10 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
         if (norm) seenIdentity.add(norm);
       }
       if (spec && (spec.keyword === 'SOPClassUID' || spec.keyword === 'MediaStorageSOPClassUID')) {
-        const uid = text.trim();
-        if (seenSopClass && uid) seenSopClass.add(uid);
-        if (isNonMrSop(uid)) fields._isSecondaryCapture = true;
+        const uid = normalizeSopUid(text);
+        const rawNonEmpty = Boolean(uid) || text.includes('\u0000');
+        if (seenSopClass && rawNonEmpty) seenSopClass.add(uid || '<invalid-sop-uid>');
+        if (isNonMrSop(uid) || (rawNonEmpty && !uid)) fields._isSecondaryCapture = true;
       }
       const keepExisting = spec && (
         (spec.keyword === 'BurnedInAnnotation' && /^YES$/i.test(fields.BurnedInAnnotation ?? ''))
@@ -280,7 +300,6 @@ async function readDicom(entry, parse, seed, warnings, signal) {
 }
 
 const tagByName = new Map([...DICOM_TAGS.values()].map(spec => [spec.keyword, spec]));
-const isWrapperMetaKey = (key, value) => key === 'vr' && typeof value === 'string' && /^[A-Z]{2}$/.test(value);
 const isValidBidsGuess = value => Array.isArray(value) && value.length <= 8
   && value.every(entry => typeof entry === 'string' && /^[_A-Za-z0-9-]{1,64}$/.test(entry));
 function harvestJson(json, seed, nested = false, parentKey = null) {

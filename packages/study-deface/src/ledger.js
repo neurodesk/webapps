@@ -15,10 +15,12 @@ export class ResidualIdentifierError extends Error {
 const freeTextKeys = new Set(['StudyDescription', 'SeriesDescription', 'ProtocolName', 'ImageComments',
   'StudyComments', 'PerformedProcedureStepDescription']);
 const dateKeys = new Set(['StudyDate', 'SeriesDate', 'AcquisitionDate']);
-const incidentalDateKeys = new Set([
-  ...dateKeys, 'ContentDate', 'AcquisitionDateTime', 'Path',
+const incidentalUidKeys = new Set([
   'StudyInstanceUID', 'SeriesInstanceUID', 'SOPInstanceUID', 'FrameOfReferenceUID',
   'MediaStorageSOPInstanceUID', 'ReferencedSOPInstanceUID',
+]);
+const incidentalDateKeys = new Set([
+  ...dateKeys, 'ContentDate', 'AcquisitionDateTime', 'Path', ...incidentalUidKeys,
 ]);
 let institution;
 function institutionKeys() {
@@ -245,6 +247,11 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
       // coincides with day/month components inside an explicitly kept ISO StudyDate/SeriesDate/AcquisitionDate.
       if (allowedDate && isPureDigits && digitCore.length <= 2 && value.length <= 3
           && /^\d{4}-\d{2}-\d{2}$/.test(allowedDate) && normalized === allowedDate) continue;
+      // An approved date's 4-digit year may appear as an incidental numeric component inside a source UID
+      // (e.g. 1.2.840.2024.6.1.2.1). Exempt only UID-derived year components, never PatientID/Accession/DOB.
+      if (allowedDate && isPureDigits && digitCore === allowedDate.slice(0, 4)
+          && /^(?:\d{4}-\d{2}-\d{2}|\d{4})$/.test(allowedDate) && normalized === allowedDate
+          && [...keys].every(key => incidentalUidKeys.has(key))) continue;
       // Keeping institution fields never waives a coincident patient, staff or address identifier.
       if (allowedInstitution && [...keys].every(key => institutionKeys().has(key))) continue;
       // An explicitly approved keepExtra key is exempted only when no other key recorded the value.

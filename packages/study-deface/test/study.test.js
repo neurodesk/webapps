@@ -617,6 +617,16 @@ test('Secondary Capture evidence across DICOM file meta, duplicate SOP tags, JSO
     { SOPClassUID: ct },
     { Modality: 'MR', SOPClassUID: ct },
     { MediaStorageSOPClassUID: ct },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', SOPClassUID: `${ct}\u0000` },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', MediaStorageSOPClassUID: `${ct}\u0000` },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', SOPClassUID: `${mr}\\${ct}` },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', SOPClassUID: 'not-a-uid' },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', SOPClassUID: '\u0000' },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', SOPClassUID: `\u0000${mr}` },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', SOPClassUID: 12345 },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', SOPClassUID: true },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', '0x00080016': ct },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', '0x00080060': 'CT' },
   ]) {
     const structuredStudy = await indexStudy(filesToEntries([
       new File([nii32], 'T1w.nii'),
@@ -627,12 +637,33 @@ test('Secondary Capture evidence across DICOM file meta, duplicate SOP tags, JSO
     const structSeries = structuredStudy.series.find(s => s.files[0].name === 'T1w.nii');
     assert.equal(structSeries.defaultInclude, false, JSON.stringify(sidecar));
   }
+  // Permitted DICOM trailing NUL padding on a valid MR SOP Class UID still includes normally.
+  const paddedMrStudy = await indexStudy(filesToEntries([
+    new File([nii32], 'T1w.nii'),
+    new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'MPRAGE', SOPClassUID: `${mr}\u0000` })], 'T1w.json'),
+  ]));
+  assert.equal(paddedMrStudy.series[0].defaultInclude, true);
+  // 0x-prefixed BurnedInAnnotation alias sets isBurnedIn and holds with 'Burned-in annotation'.
+  for (const burnedSidecar of [
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', '0x00280301': 'YES' },
+    { Modality: 'MR', SeriesDescription: 'MPRAGE', DICOM: { '0x00280301': { vr: 'CS', Value: ['YES'] } } },
+  ]) {
+    const burnedStudy = await indexStudy(filesToEntries([
+      new File([nii32], 'T1w.nii'),
+      new File([JSON.stringify(burnedSidecar)], 'T1w.json'),
+    ]));
+    assert.equal(burnedStudy.series[0].isBurnedIn, true, JSON.stringify(burnedSidecar));
+    assert.equal(burnedStudy.series[0].holdReason, 'Burned-in annotation', JSON.stringify(burnedSidecar));
+    assert.equal(burnedStudy.series[0].defaultInclude, false, JSON.stringify(burnedSidecar));
+  }
 
-  // Round 18 #1: nested primary identity fields (DICOM.PatientID / DICOM.00100020) are held with errors
+  // Round 18 #1 + Round 19 #1: nested/raw primary identity fields (including 0x hex aliases) are held with errors
   // so distinct patients in the same folder are never merged, while legitimate OtherPatientIDsSequence passes.
   for (const wrapper of [
     id => ({ DICOM: { PatientID: id } }),
     id => ({ DICOM: { '00100020': { vr: 'LO', Value: [id] } } }),
+    id => ({ DICOM: { '0x00100020': { vr: 'LO', Value: [id] } } }),
+    id => ({ DICOM: { '(0x0010,0x0020)': { vr: 'LO', Value: [id] } } }),
   ]) {
     const pair = (stem, fields) => [
       new File([nii32], `${stem}.nii`),

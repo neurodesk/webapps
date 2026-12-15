@@ -153,8 +153,8 @@ export function resolveDicomTag(key) {
   const norm = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
   const byName = tagByKeyword.get(norm);
   if (byName) return byName;
-  const hexMatch = /^x?([0-9a-f]{8})$/.exec(norm);
-  return hexMatch ? tagByHex.get(hexMatch[1]) ?? null : null;
+  const hexMatch = /^(?:0?x)?([0-9a-f]{4})(?:0?x)?([0-9a-f]{4})$/.exec(norm);
+  return hexMatch ? tagByHex.get(hexMatch[1] + hexMatch[2]) ?? null : null;
 }
 
 const encodings = {

@@ -1776,14 +1776,17 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
     );
   }
 
-  // Round 17 B3 + Round 18 #3: compact/ISO date-only AcquisitionDateTime, UID date components
-  // (including MediaStorageSOPInstanceUID and ReferencedSOPInstanceUID) and session-date filenames succeed under clinical_research.
+  // Round 17 B3 + Round 18 #3 + Round 19 #3: compact/ISO date-only AcquisitionDateTime, UID date/year components
+  // (including MediaStorageSOPInstanceUID and ReferencedSOPInstanceUID) and session-date filenames succeed under clinical_research,
+  // while independent PatientID/AccessionNumber year collisions still block.
   for (const [stem, fields] of [
     ['T1w', { AcquisitionDateTime: '20240601' }],
     ['T1w', { AcquisitionDateTime: '2024-06-01' }],
     ['T1w', { StudyDate: '20240601', AcquisitionDateTime: '20240601' }],
     ['T1w', { StudyDate: '20240601', StudyInstanceUID: '1.2.840.20240601.2.133' }],
+    ['T1w', { StudyDate: '20240601', StudyInstanceUID: '1.2.840.2024.6.1.2.133' }],
     ['T1w', { StudyDate: '20240601', MediaStorageSOPInstanceUID: '1.2.840.20240601.2.1', ReferencedSOPInstanceUID: '1.2.840.20240601.2.2' }],
+    ['T1w', { StudyDate: '20240601', MediaStorageSOPInstanceUID: '1.2.840.2024.6.1.2.1', SOPInstanceUID: '1.2.840.2024.6.1.2.1', ReferencedSOPInstanceUID: '1.2.840.2024.6.1.2.2' }],
     ['sub-XY_ses-20240601_T1w', { StudyDate: '20240601' }],
   ]) {
     const dtStudy = await indexStudy(filesToEntries([
@@ -1795,4 +1798,63 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
     const dtRes = await runStudy({ plan: dtPlan, ledger: dtLedger, policy: defaultPolicy('clinical_research'), deface });
     assert.equal(dtRes.report.completed, 1, `${stem} ${JSON.stringify(fields)} should succeed`);
   }
+  // Real synthetic explicit-VR 32-instance DICOM series with dotted year component in UID passes clinical_research (keep & year_only),
+  // whereas an independent PatientID or AccessionNumber equal to the year 2024 still blocks.
+  const explicitTag = (tag, vr, str) => {
+    const payload = Buffer.from(str.length % 2 ? str + (vr === 'UI' ? '\0' : ' ') : str, 'latin1');
+    const out = Buffer.alloc(8 + payload.length);
+    out.writeUInt16LE(tag >>> 16, 0);
+    out.writeUInt16LE(tag & 0xffff, 2);
+    out.write(vr, 4, 2, 'ascii');
+    out.writeUInt16LE(payload.length, 6);
+    payload.copy(out, 8);
+    return out;
+  };
+  const dicom32 = Array.from({ length: 32 }, (_, i) => new File([
+    Buffer.alloc(128), 'DICM',
+    explicitTag(0x00020002, 'UI', '1.2.840.10008.5.1.4.1.1.4'),
+    explicitTag(0x00020003, 'UI', `1.2.840.2024.6.1.2.${i + 1}`),
+    explicitTag(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+    explicitTag(0x00080016, 'UI', '1.2.840.10008.5.1.4.1.1.4'),
+    explicitTag(0x00080018, 'UI', `1.2.840.2024.6.1.2.${i + 1}`),
+    explicitTag(0x00080020, 'DA', '20240601'),
+    explicitTag(0x00080060, 'CS', 'MR'),
+    explicitTag(0x0008103e, 'LO', 'MPRAGE'),
+    explicitTag(0x00100020, 'LO', 'CODE4567'),
+    explicitTag(0x0020000d, 'UI', '1.2.840.2024.6.1.1'),
+    explicitTag(0x0020000e, 'UI', '1.2.840.2024.6.1.2'),
+    Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+  ], `im${i}.dcm`));
+  const dicomYearStudy = await indexStudy(filesToEntries(dicom32));
+  assert.equal(dicomYearStudy.series[0].defaultInclude, true);
+  for (const datesMode of ['keep', 'year_only']) {
+    const yLedger = createLedger(dicomYearStudy.ledgerSeeds);
+    const yPlan = buildPlan(dicomYearStudy, null, { ledger: yLedger });
+    const yRes = await runStudy({
+      plan: yPlan,
+      ledger: yLedger,
+      policy: defaultPolicy({ preset: 'clinical_research', actions: { dates: datesMode } }),
+      convert: async () => ({ nifti: image(), json: { Modality: 'MR', StudyDate: '20240601' } }),
+      deface,
+    });
+    assert.equal(yRes.report.completed, 1, `32-DICOM UID year component under dates=${datesMode}`);
+  }
+  for (const idKey of ['PatientID', 'AccessionNumber']) {
+    const clashLedger = createLedger([
+      [idKey, '2024'],
+      ['SOPInstanceUID', '1.2.840.2024.6.1.2.1'],
+      ['StudyDate', '20240601'],
+    ]);
+    assert.ok(
+      scanResidual({ StudyDate: '2024-06-01' }, clashLedger, { keptDates: { StudyDate: '2024-06-01' }, policy: defaultPolicy('clinical_research') }).length > 0,
+      `${idKey}=2024 must still block StudyDate even when UID also contains 2024`,
+    );
+    assert.ok(
+      scanResidual({ StudyDate: '2024' }, clashLedger, { keptDates: { StudyDate: '2024' }, policy: defaultPolicy({ preset: 'clinical_research', actions: { dates: 'year_only' } }) }).length > 0,
+      `${idKey}=2024 must still block year_only StudyDate`,
+    );
+  }
+  const { TECHNICAL_FIELDS: metaTech } = await import('../src/metadata.js');
+  const { TECHNICAL_FIELDS: scrubTech } = await import('../src/scrub.js');
+  assert.strictEqual(metaTech, scrubTech);
 });
