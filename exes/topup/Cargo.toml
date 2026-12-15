@@ -1,0 +1,15 @@
+[workspace]
+members = ["core", "cli", "wasm"]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+license-file = "LICENCE.FSL"
+version = "0.1.0"
+rust-version = "1.85"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+panic = "abort"

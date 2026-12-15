@@ -1,0 +1,18 @@
+[package]
+name = "topup-rs-core"
+# Fixed, not the workspace's release version: Cargo hashes it into the symbols of the committed
+# packages/topup/wasm-single build.
+version = "0.0.0"
+edition.workspace = true
+license-file.workspace = true
+rust-version.workspace = true
+description = "Rust port of FSL topup (susceptibility field estimation from reversed phase-encode pairs)"
+
+[features]
+default = ["parallel", "gzip"]
+parallel = ["dep:rayon"]
+gzip = ["dep:flate2"]
+
+[dependencies]
+rayon = { version = "1", optional = true }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
