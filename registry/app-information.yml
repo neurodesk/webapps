@@ -6415,3 +6415,57 @@ apps:
         title: Xradia 17 µm human trabecular bone benchmark dataset (CC BY 4.0)
         reference: "Kuczynski M. MicroCT Trabecular Bone Samples for Trabecular Thickness and Separation Measures [Data set]. Zenodo. 2024."
         doi: 10.5281/zenodo.11061947
+
+  ivim-dki:
+    about:
+      - "IVIM & DKI fits voxelwise Diffusion Kurtosis Imaging (DKI) and Intravoxel Incoherent Motion (IVIM) bi-exponential perfusion-diffusion models to 4D diffusion-weighted MRI directly in this browser, with no server uploads. DKI fits the 21-parameter linear log-signal model via two-step Veraart weighted least squares (default) or ordinary least squares, dropping non-positive samples per voxel without flooring, and outputs MD, AD, RD, FA, analytic MK, AK, RK, Hansen mean kurtosis tensor (MKT), S0, signal-space R², and a valid-voxel mask; AK and RK are omitted when the principal diffusion axis is degenerate ((λ1 − λ2)/λ1 < 10⁻⁴). IVIM fits S(b) = S0[(1 − f) exp(−bD) + f exp(−bD*)] in signal space via segmented-initialized multi-start bounded nonlinear least squares (default) or two-stage segmented fitting, outputting f (%), D, D*, f·D*, S0, R², and a valid-voxel mask while reporting D*-identifiable voxel counts separately when perfusion is negligible or boundary-active. Fit preprocessed DWI (denoised and motion/eddy-corrected); outputs are for research and educational use and are not clinically validated."
+    packages:
+      - { name: "@neurodesk/ivim-dki", url: "https://github.com/neurodesk/webapps/tree/main/packages/ivim-dki", role: "browser DKI (two-step Veraart WLS / OLS + analytic kurtosis invariants) and IVIM (segmented / multi-start bounded NLLS) solver" }
+      - { name: Neurodesk analysis workspace, url: "https://github.com/neurodesk/webapps", role: "worker orchestration, CSV tables, provenance, and WebMCP contract" }
+      - { name: Canvas 2D, url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "slice viewer and distribution plots" }
+      - { name: dcm2niix (WebAssembly), url: "https://github.com/rordenlab/dcm2niix", role: "DICOM to NIfTI conversion when a DICOM study is supplied" }
+    citations:
+      - group: Intravoxel incoherent motion (IVIM)
+        title: Original IVIM bi-exponential diffusion-perfusion model
+        reference: "Le Bihan D, Breton E, Lallemand D, Aubin ML, Vignaud J, Laval-Jeantet M. Separation of diffusion and perfusion in intravoxel incoherent motion MR imaging. Radiology. 1988;168(2):497–505."
+        doi: 10.1148/radiology.168.2.3393671
+      - group: Intravoxel incoherent motion (IVIM)
+        title: Segmented and nonlinear bi-exponential IVIM fitting algorithms
+        reference: "Barbieri S, Donati OF, Froehlich JM, Thoeny HC. Impact of the calculation algorithm on biexponential fitting of diffusion-weighted MRI in upper abdominal organs. Magnetic Resonance in Medicine. 2016;75(5):2175–2184."
+        doi: 10.1002/mrm.25765
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Diffusional kurtosis imaging
+        reference: "Jensen JH, Helpern JA, Ramani A, Lu H, Kaczynski K. Diffusional kurtosis imaging: the quantification of non-Gaussian water diffusion by means of magnetic resonance imaging. Magnetic Resonance in Medicine. 2005;53(6):1432–1440."
+        doi: 10.1002/mrm.20508
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Analytic DKI tensor-derived invariants (MK, AK, RK)
+        reference: "Tabesh A, Jensen JH, Ardekani BA, Helpern JA. Estimation of tensors and tensor-derived measures in diffusional kurtosis imaging. Magnetic Resonance in Medicine. 2011;65(3):823–836."
+        doi: 10.1002/mrm.22655
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Erratum to Tabesh et al. (2011) DKI invariant formulas
+        reference: "Tabesh A, Jensen JH, Ardekani BA, Helpern JA. Erratum: Estimation of tensors and tensor-derived measures in diffusional kurtosis imaging. Magnetic Resonance in Medicine. 2011;65(5):1507."
+        doi: 10.1002/mrm.22932
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Two-step weighted linear least squares DKI estimation
+        reference: "Veraart J, Sijbers J, Sunaert S, Leemans A, Jeurissen B. Weighted linear least squares estimation of diffusion MRI parameters: strengths, limitations, and pitfalls. NeuroImage. 2013;81:335–346."
+        doi: 10.1016/j.neuroimage.2013.05.028
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Mean kurtosis tensor (MKT)
+        reference: "Hansen B, Lund TE, Sangill R, Jespersen SN. Experimentally and computationally fast method for estimation of a mean kurtosis. Magnetic Resonance in Medicine. 2013;69(6):1754–1760."
+        doi: 10.1002/mrm.24743
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Erratum to Hansen et al. (2013) MKT derivation
+        reference: "Hansen B, Lund TE, Sangill R, Jespersen SN. Erratum: Experimentally and computationally fast method for estimation of a mean kurtosis. Magnetic Resonance in Medicine. 2014;71(6):2250."
+        doi: 10.1002/mrm.25090
+      - group: Diffusion kurtosis imaging (DKI)
+        title: DKI reference implementation and conventions in DIPY
+        reference: "Henriques RN, Correia MM, Marrale M, Huber E, Kruper J, Koudoro S, Yeatman JD, Garyfallidis E, Rokem A. Diffusional Kurtosis Imaging in the Diffusion Imaging in Python Project. Frontiers in Human Neuroscience. 2021;15:675433."
+        doi: 10.3389/fnhum.2021.675433
+      - group: Example datasets
+        title: Multi-shell human brain DWI (OpenNeuro ds005134, CC0)
+        reference: "OpenNeuro ds005134 multi-shell human brain diffusion MRI acquisition (sub-01, CC0)."
+        url: https://openneuro.org/datasets/ds005134
+      - group: Example datasets
+        title: OSIPI TF2.4 human abdominal 3T IVIM dataset (CC BY 4.0)
+        reference: "Gurney-Champion O, Rashid I, van der Thiel M, Kuppens D, Voorter P, van Houdt P, Peterson E, Jalnefjord O, Pasini S. Data to https://github.com/OSIPI/TF2.4_IVIM-MRI_CodeCollection [Data set]. Zenodo. 2026."
+        doi: 10.5281/zenodo.22959607

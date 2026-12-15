@@ -138,5 +138,6 @@
   "pet-kinetics": "PET Kinetics runs through the browser analysis workspace and its automation contract",
   "dce-mri": "DCE-MRI runs through the browser analysis workspace and its automation contract",
   "dixon-fat": "Dixon Fat runs through the browser analysis workspace and its automation contract",
-  "microct-bone": "Micro-CT Bone runs through the browser analysis workspace and its automation contract"
+  "microct-bone": "Micro-CT Bone runs through the browser analysis workspace and its automation contract",
+  "ivim-dki": "IVIM & DKI runs through the browser analysis workspace and its automation contract"
 }

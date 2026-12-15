@@ -1,0 +1,83 @@
+[
+  {
+    "id": "ds005134-dki-slab",
+    "label": "Multi-shell human brain DWI (DKI, OpenNeuro ds005134)",
+    "description": "OpenNeuro ds005134 sub-01 (CC0): 10 axial human brain slices at 2 mm isotropic with 137 volumes (13 b=0, 12 b=500, 48 b=1000, 64 b=2000 s/mm²) and matching .bval/.bvec tables.",
+    "expectedResult": "Produces two-step WLS diffusion and kurtosis maps (MD, AD, RD, FA, MK, AK, RK, MKT, S0, R², valid mask) with regional summary metrics and shell-averaged signal decay curves.",
+    "files": [
+      {
+        "role": "image",
+        "name": "sub-01_dir-AP_desc-slab_dwi.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ce028ecca10e9abe7988f965e03ad51627ca9c52/noddi/examples/sub-01_dir-AP_desc-slab_dwi.nii.gz",
+        "sha256": "1e7c8461d9bfc3c80633f930dc1df16d892a6bfd5e15db4c5a2be9d021e48d00",
+        "bytes": 8353126
+      },
+      {
+        "role": "bval",
+        "name": "sub-01_dir-AP_desc-slab_dwi.bval",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ce028ecca10e9abe7988f965e03ad51627ca9c52/noddi/examples/sub-01_dir-AP_desc-slab_dwi.bval",
+        "sha256": "5f990dc6bfeb61653df62e49437d1e71c1a4e4d487c478c7dd7571307566ff19",
+        "bytes": 634
+      },
+      {
+        "role": "bvec",
+        "name": "sub-01_dir-AP_desc-slab_dwi.bvec",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ce028ecca10e9abe7988f965e03ad51627ca9c52/noddi/examples/sub-01_dir-AP_desc-slab_dwi.bvec",
+        "sha256": "7141cc17a90f78c29dbdc1218755081d51c93988d139886fcb9871d9e3fdfd6d",
+        "bytes": 3619
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "mode": "dki",
+        "dkiEstimator": "wls",
+        "maxBValue": 0,
+        "maskThresholdPct": 5,
+        "minR2": 0
+      }
+    }
+  },
+  {
+    "id": "osipi-abdomen-ivim",
+    "label": "Human abdomen 3T IVIM (OSIPI TF2.4, Zenodo 22959607)",
+    "description": "Philips 3T human abdominal trace-weighted IVIM DWI (4 axial slices z=16:20, 3×3×4 mm, 104 volumes across 12 b-values 0–600 s/mm²) with 3 homogeneous numeric ROI masks from the OSIPI TF2.4 IVIM benchmark archive (Zenodo 10.5281/zenodo.22959607, CC BY 4.0).",
+    "expectedResult": "Fits bi-exponential perfusion fraction f (%), tissue diffusivity D, pseudo-diffusion D*, fD*, S0, and R² across all 3 ROIs with median b-value decay curves.",
+    "files": [
+      {
+        "role": "image",
+        "name": "abdomen_ivim_slab.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_slab.nii.gz",
+        "sha256": "260c288fb7e5618a9a297d0d0031efb1e6c55ddde50612daabf93ac658c5f238",
+        "bytes": 4595465
+      },
+      {
+        "role": "bval",
+        "name": "abdomen_ivim_slab.bval",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_slab.bval",
+        "sha256": "3c7107ec6e76bb64d51b8e34d28c3950bf4cfac0a0a8605d10df808404a9496e",
+        "bytes": 339
+      },
+      {
+        "role": "mask",
+        "name": "abdomen_ivim_mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_mask.nii.gz",
+        "sha256": "07f8c31bc27de3a8ace7fb82cf04a57a4ffd540e97ae71cca7102a0877e8e408",
+        "bytes": 641
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "mode": "ivim",
+        "ivimEstimator": "segmented-nlls",
+        "bSplit": 200,
+        "maxBValue": 0,
+        "maskThresholdPct": 5,
+        "minR2": 0,
+        "maxPerfusionFraction": 0.8,
+        "maxDStar": 300
+      }
+    }
+  }
+]

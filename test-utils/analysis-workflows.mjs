@@ -134,6 +134,19 @@ const checks = {
     assert.equal(Number(byMetric["Euler χ_raw"]), -162);
     near(byMetric["Euler χ_edge"], -171.5, 0.01);
   },
+  "ivim-dki": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "whole_mask");
+    near(rows[0].eligible_voxels, 49335, 1);
+    near(rows[0].valid_voxels, 49147, 1);
+    near(rows[0].md_median_1e_3 ?? rows[0]["md_median_1e-3"], 1.0234, 0.001);
+    near(rows[0].fa_median, 0.2918, 0.001);
+    near(rows[0].mk_median, 0.7537, 0.001);
+    near(rows[0].ak_median, 0.7571, 0.001);
+    near(rows[0].rk_median, 0.7120, 0.001);
+    near(rows[0].mkt_median, 0.7929, 0.001);
+    near(rows[0].r2_median, 0.9435, 0.001);
+  },
   "msk-measures": (rows) => {
     assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
     near(rows[0].volume_ml, 127.099419);
@@ -256,6 +269,13 @@ const imageReferences = {
     tb_th_mm: [[64356, 0], [24852, 0.151770], [582347, 0.349922]],
     tb_sp_mm: [[64356, 0.383003], [24852, 0], [582347, 0]],
     bone_mask: [[64356, 0], [24852, 1], [582347, 1]],
+  },
+  "ivim-dki": {
+    dims: [67, 92, 10],
+    md: [[0, 0], [32009, 0.981850], [31182, 1.196844]],
+    fa: [[0, 0], [32009, 0.641067], [31182, 0.242607]],
+    mk: [[0, 0], [32009, 0.934151], [31182, 0.843387]],
+    valid_mask: [[0, 0], [32009, 1], [31182, 1]],
   },
 };
 
