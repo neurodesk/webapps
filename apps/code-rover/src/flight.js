@@ -12,12 +12,13 @@ export const score = progress => {
     const r=progress['casebook-'+week];
     return sum + (week>=8 && progress['base-'+week]?.solved?40:0) + (r?.decoded?15:0) + (r?.guided?5:0) + (r?.practised?10:0);
   },0);
+  const labXp=Object.keys(progress).filter(key=>/^(assignment|ai|sim)-/.test(key)&&progress[key]?.solved).length*20;
   const puzzleXp = missions.filter(m => progress[m.id]?.scrambled).length * 20;
   const fieldXp = missions.filter(m => progress[m.id]?.expedition).length * 40;
   const colonyXp = Object.keys(progress).filter(k => /^(mars|lab|project)-/.test(k) && progress[k]?.solved).length * 25
     + missions.filter(m=>progress['log-'+m.week]?.decoded).length*15;
   return {
-    solved, predicted, xp: 50 * solved + 10 * predicted + huntXp + puzzleXp + fieldXp + colonyXp + capstoneXp,
+    solved, predicted, xp: 50 * solved + 10 * predicted + huntXp + puzzleXp + fieldXp + colonyXp + capstoneXp + labXp,
     rank: ranks[Number(solved >= 3) + Number(solved >= 8) + Number(solved === missions.length)],
   };
 };

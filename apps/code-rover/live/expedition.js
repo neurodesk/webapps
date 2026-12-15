@@ -19,15 +19,28 @@ const empty = () => Array(14).fill(0);
 const answered = (s, e) => s?.submission?.step === e.id;
 const check = (kind) => Object.hasOwn(checkLevel, kind);
 
+function currentEscape(room){
+  const e=room.campaign;
+  if (e?.kind==='labEscape'&&!e.closed&&e.id===room.segment?.id&&available(room))return e;
+}
 export function suspend(room, mode, now, week) {
   if (!['pause', 'paper', 'resume'].includes(mode)) return false;
+  const event=currentEscape(room);
   if (mode === 'resume') {
     if (!room.hold) return false;
     if (room.hold.remaining) room.deadline = Math.min(room.expires, now + room.hold.remaining);
+    if(event&&event.pausedAt!==undefined){
+      const delta=now-event.pausedAt;
+      event.deadline+=delta;
+      event.begun+=delta;
+      for(const team of Object.values(event.teams)) team.since+=delta;
+      delete event.pausedAt;
+    }
     delete room.hold;
   } else {
     if (!validWeek(week)) return false;
     const remaining = room.hold?.remaining ?? (room.deadline ? Math.max(1, room.deadline - now) : 0);
+    if(event)event.pausedAt??=now;
     room.hold = { mode, week, remaining };
     room.deadline = 0;
   }

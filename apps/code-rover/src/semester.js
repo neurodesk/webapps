@@ -20,8 +20,9 @@ import { games, standings } from '../live/colony.js';
 const legacyTerm='engg1001:semester:1';
 const oldTerm='engg1001:semester:2';
 const rescueTerm='engg1001:semester:3';
-const previousTerm='engg1001:semester:4';
-const key = 'engg1001:semester:5';
+const frontierTerm='engg1001:semester:4';
+const previousTerm='engg1001:semester:5';
+const key = 'engg1001:semester:6';
 const sourceStamp = key + ':previous';
 const topics = missions.map((m) => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
 export const choices = [
@@ -139,7 +140,7 @@ export function semester(start, current, active) {
   let stamp;
   function readStored() {
     const stored = localStorage.getItem(key);
-    const prior = localStorage.getItem(previousTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
+    const prior = localStorage.getItem(previousTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
     const current = stored === null ? empty() : readTerm(stored);
     stamp = undefined;
     try {
@@ -178,7 +179,7 @@ export function semester(start, current, active) {
         data = next;
       }
       localStorage.setItem(key, JSON.stringify(data));
-      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(rescueTerm);localStorage.removeItem(rescueTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
+      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(frontierTerm);localStorage.removeItem(frontierTerm+':previous');localStorage.removeItem(rescueTerm);localStorage.removeItem(rescueTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
       else if (stamp !== undefined) localStorage.setItem(sourceStamp, stamp);
     } catch {
       available = false;
@@ -497,7 +498,7 @@ export function semester(start, current, active) {
     if (!s.term || !s.host) return;
     const id = String(s.expires);
     const covered=new Set(data.records[id]?.covered || []);
-    for(const w of [s.week,s.segment?.week,s.voyage?.week,s.hold?.week]){
+    for(const w of [s.week,s.segment?.week,s.voyage?.week,s.campaign?.week,s.hold?.week]){
       if(valid(w,1,14))covered.add(w);
     }
     if(s.voyage?.kind==='return')for(let i=1;i<=13;i++)covered.add(i);

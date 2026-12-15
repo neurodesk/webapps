@@ -80,6 +80,17 @@ def _rover_trace(source, initial, control=None):
                 vals = [describe(v.item(), depth + 1) for v in islice(value.flat, 5)]
                 if value.size > 5:
                     vals.append("…")
+                if control.get("memory"):
+                    # NumPy views have distinct Python identities but may use
+                    # one backing allocation. No addresses leave the kernel.
+                    root = value
+                    while type(root) is kind and root.base is not None:
+                        root = root.base
+                    key = id(root)
+                    if key not in refs and len(refs) < 180:
+                        refs[key] = (len(refs) + 1, root)
+                    if key in refs:
+                        ref += "buffer " + str(refs[key][0]) + " · "
                 return ref + "array " + str(value.shape) + " [" + ", ".join(vals) + "]"
             return str(value)[:50]
         if kind.__module__ == "__main__" and hasattr(value, "__dict__"):

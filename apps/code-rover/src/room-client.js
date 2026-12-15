@@ -198,7 +198,7 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press, 
     send(data) {
       if (ws?.readyState !== 1) return false;
       ws.send(JSON.stringify(data));
-      if (!session.host && !data.consent && ['vote', 'run', 'answer', 'respond', 'solve','contribute'].includes(data.type)) {
+      if (!session.host && !data.consent && !data.move && ['vote', 'run', 'answer', 'respond', 'solve','contribute'].includes(data.type)) {
         const key = data.type + '-' + (data.system ?? data.part ?? data.attempt ?? 0);
         if (pending.size < 10) pending.set(key, data);
       }

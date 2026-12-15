@@ -3,6 +3,8 @@
 "@neurodesk/webapp-components": patch
 ---
 
+Organise Today by teaching session. Build a Mars settlement through interactive slides, cooperative escape challenges and peer code battles. Add memory diagrams, four engineering simulations, assignment and AI review, paper practice, personal replays, tutor briefings and live misconception feedback.
+
 Connect seven weeks of Python engineering in a Mars rescue capstone. Add guided first steps, detective cases, written answer comparisons and personalised revision. Rehearse classroom rallies privately, run crew explanations and counterexample competitions, build shared shields across lectures and use paired transfer checks to generate recovery lessons and student study sheets.
 
 Add Code Rover for ENGG1001. Run Python in a local JupyterLite kernel, drive a rover through weekly practice problems, project a pair challenge and take the current cell home as a Jupyter notebook. The course site supports live voting, multiplayer coding rallies, a lecturer dashboard and personalised practice.

@@ -1,3 +1,4 @@
+import { brief } from '../src/field-briefs.js';
 import { test, expect } from '@playwright/test';
 import { projectTask } from '../src/capstone.js';
 import { investigation, revisionRoute } from '../src/investigations.js';
@@ -62,7 +63,7 @@ test('Visual models respond to input, seven-day recall uses local dates and repl
   }
   await expect(p.locator('#launchPanel')).toContainText('follow-up opens');
   await p.evaluate((d) => {
-    const k = 'engg1001:rover:v9',
+    const k = 'engg1001:rover:v10',
       data = JSON.parse(localStorage.getItem(k));
     data['trail-1'].recall[0] = d;
     localStorage.setItem(k, JSON.stringify(data));
@@ -185,7 +186,7 @@ test('Simulated students stay local, recover after a dropout and leave the lates
   const sockets = [];
   p.on('websocket', (s) => sockets.push(s.url()));
   await p.goto('./?today=home');
-  const id = 'engg1001:semester:5';
+  const id = 'engg1001:semester:6';
   await p.evaluate(
     (key) =>
       localStorage.setItem(
@@ -228,4 +229,91 @@ test('Simulated students stay local, recover after a dropout and leave the lates
     '1800000000000',
   ]);
   expect(sockets).toEqual([]);
+});
+
+test('Campus timetable, private replay and runnable slides fit a small screen', async ({ page: p }) => {
+  test.setTimeout(120000);
+  await p.setViewportSize({ width: 320, height: 760 });
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.goto('./?today=home&week=8');
+  await expect(p.locator('#todayQuiz')).toContainText('Quiz 6');
+  await expect(p.locator('#launchPanel')).toContainText('Dictionaries and debugging');
+  await p.click('#weeklySlides');
+  await p.selectOption('#slidePick', '1');
+  await p.click('#advanceSlide');
+  await p.fill('#slideCode', 'print(777211)');
+  await p.click('#runSlide');
+  await expect(p.locator('#launchPanel')).toContainText('777211', { timeout: 85000 });
+  await p.click('#advanceSlide');
+  await p.selectOption('#slidePick', '2');
+  await p.click('#advanceSlide');
+  await expect(p.locator('#slidePath')).toBeVisible();
+  await p.selectOption('#todayMode', 'review');
+  await expect(p.locator('#launchPanel')).toContainText('private rehearsal');
+  for (const mode of ['home', 'slides', 'assignment', 'ai', 'arena', 'memory', 'sandbox']) {
+    await p.selectOption('#todayMode', mode);
+    expect(await p.evaluate(() => document.documentElement.scrollWidth), mode).toBeLessThanOrEqual(320);
+  }
+});
+test('Campus memory diagrams track aliases and NumPy buffers and models compare real edits', async ({
+  page: p,
+}) => {
+  test.setTimeout(180000);
+  await p.goto('./?today=memory&week=5');
+  await p.click('#traceMemory');
+  await p.locator('#memoryEnd').click({ timeout: 90000 });
+  const graph = p.locator('canvas[aria-label^="Python bindings"]');
+  const text = await graph.getAttribute('aria-label');
+  expect(text).toMatch(/fuel → (#\d+).*crew → \1 /);
+  expect(text).toContain('spare →');
+  await p.selectOption('#memoryTopic', '3');
+  await p.click('#traceMemory');
+  await p.locator('#memoryEnd').click({ timeout: 60000 });
+  expect(await graph.getAttribute('aria-label')).toMatch(/a → #\d+ buffer (\d+) .*b → #\d+ buffer \1 /);
+  await p.selectOption('#todayMode', 'sandbox');
+  for (let i = 0; i < 4; i++) {
+    await p.selectOption('#scenario', String(i));
+    await p.click('#runModel');
+    await expect(p.locator('#modelStatus')).toContainText('Matches the reference', { timeout: 15000 });
+  }
+  await p.fill('#modelPython', 'def model(*args):\n    return 0');
+  await p.click('#runModel');
+  await expect(p.locator('#modelStatus')).toContainText('+20 XP');
+  await p.click('#runModel');
+  await expect(p.locator('#modelStatus')).toContainText('Already earned');
+});
+test('Campus counterexamples unlock repairs and Exam Arena protects fresh attempts', async ({ page: p }) => {
+  test.setTimeout(160000);
+  await p.goto('./?today=assignment&week=5');
+  await p.selectOption('#witness', '4');
+  await p.click('#findWitness');
+  await p.locator('#repairCell').fill(brief(5).solutions[1], { timeout: 90000 });
+  await p.click('#checkRepair');
+  await expect(p.locator('#briefStatus')).toContainText('All checks passed');
+  await p.selectOption('#todayWeek', '1');
+  await p.selectOption('#todayMode', 'ai');
+  await p.selectOption('#witness', '0');
+  await p.click('#findWitness');
+  await expect(p.locator('#briefStatus')).toContainText('private work');
+  await p.selectOption('#ethics', '1');
+  await p.click('#findWitness');
+  await p.fill('#repairCell', brief(1).solutions[0]);
+  await p.click('#checkRepair');
+  await expect(p.locator('#briefStatus')).toContainText('All checks passed');
+  await p.selectOption('#todayMode', 'arena');
+  await expect(p.locator('#testArena')).toHaveCount(0);
+  await p.fill('#arenaTrace', traceCard(1, 9).answer);
+  await p.fill('#arenaCode', brief(1).solutions[0]);
+  await p.fill('#arenaPlan', 'Try zero.');
+  await p.click('#submitArena');
+  await p.click('#testArena');
+  await expect(p.locator('#arenaStatus')).toContainText('Input 4 ✓');
+  await p.reload();
+  await expect(p.locator('#arenaMarks')).toContainText('1 / 5');
+  p.once('dialog', (d) => d.accept());
+  await p.click('#resetArena');
+  await p.fill('#arenaCode', '# unfinished');
+  await p.reload();
+  await expect(p.locator('#arenaCode')).toHaveValue('# unfinished');
+  await expect(p.locator('#testArena')).toHaveCount(0);
 });

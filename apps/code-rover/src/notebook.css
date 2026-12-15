@@ -9,10 +9,10 @@
 .rover-panorama { display: block; width: 100%; height: clamp(140px, 24vh, 280px); image-rendering: pixelated; border-radius: var(--nd-radius-sm); }
 .rover-goal { flex: 1 1 70%; font-size: 1rem; font-weight: 500; }
 .rover-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(270px, 1fr); gap: var(--nd-space-md); align-items: start; }
+.rover-experiment { grid-template-columns: minmax(300px, 1fr) minmax(0, 1.5fr); }
 .rover-cell { border: 1px solid var(--nd-color-border-light); border-radius: var(--nd-radius-sm); overflow: hidden; background: var(--nd-color-surface); }
 .rover-bar { padding: var(--nd-space-sm) var(--nd-space-md); font-size: 0.83rem; background: var(--nd-color-surface-elevated); }
-.rover-bar > :last-child:not(:first-child), .rover-bar > :nth-child(3) { margin-left: auto; }
-.rover-bar > :nth-child(4):last-child { margin-left: 0; }
+.rover-bar > :last-child:not(:first-child, :nth-child(4)), .rover-bar > :nth-child(3) { margin-left: auto; }
 .rover-stack, .rover-block { display: grid; gap: var(--nd-space-sm); min-width: 0; }
 .rover-block { padding: var(--nd-space-md); overflow-wrap: anywhere; }
 .rover-choices > button { flex: 1 1 auto; min-height: 36px; }

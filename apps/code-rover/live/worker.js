@@ -95,7 +95,7 @@ export class Classroom {
   }
 
   save(key, data) {
-    if (key === 'room' && data.campaign?.kind === 'gallery' && data.campaign.id !== data.segment?.id) {
+    if (key === 'room' && ['gallery','battle'].includes(data.campaign?.kind) && (data.campaign.id !== data.segment?.id || !['lobby','results'].includes(data.phase))) {
       delete data.campaign;
     }
     const { key: privateKey, ...value } = data;
@@ -332,8 +332,8 @@ export class Classroom {
     }
     let msg;
     try { msg = JSON.parse(text); } catch { return; }
-    const gallery = this.room.campaign?.kind==='gallery' && msg?.type==='contribute';
-    if (!msg || typeof msg !== 'object' || (msg.type !== 'duo' && text.length > (auth.id === 0 ? 8192 : gallery || msg.type==='consult' ? 4096 : 512))) {
+    const excerpt = ['gallery','battle'].includes(this.room.campaign?.kind) && msg?.type==='contribute';
+    if (!msg || typeof msg !== 'object' || (msg.type !== 'duo' && text.length > (auth.id === 0 ? 8192 : excerpt || msg.type==='consult' ? 4096 : 512))) {
       return send(ws, { error: 'Check the length of your message.' });
     }
     if (this.advance(now)) this.broadcast();
@@ -434,7 +434,7 @@ export class Classroom {
     if(['react','campaign','contribute','sealCampaign','moderateTool','publishDemo','curate','radio'].includes(msg.type)) {
       const close=msg.type==='sealCampaign' && !seat;
       const online=close||msg.type==='campaign'?new Set(this.ctx.getWebSockets().filter(s=>s.readyState===1).map(s=>s.deserializeAttachment()?.id).filter(id=>id>0)):null;
-      if(!campaignAction(this.room,seat,msg,close?[...this.seats.values()]:[],online,()=>crypto.getRandomValues(new Uint32Array(1))[0])){
+      if(!campaignAction(this.room,seat,msg,close?[...this.seats.values()]:[],online,()=>crypto.getRandomValues(new Uint32Array(1))[0],now)){
         return send(ws,{error:'Activity changed, invalid submission or already recorded. Check the latest instructions.',
           ...(msg.type==='contribute'?{rejectedStep:msg.step,rejectedStage:msg.stage}:{})});
       }

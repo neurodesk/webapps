@@ -1,3 +1,5 @@
+import { brief } from '../src/field-briefs.js';
+import { traceCard } from '../src/study-bank.js';
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -108,7 +110,7 @@ try {
   await respond(lectureProblem(1, 2).answer);
   await close();
   await expect(host.locator('#campaignDesk')).not.toContainText('matched follow-ups');
-  assert(await a.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v9'))['trail-1'].previewed));
+  assert(await a.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v10'))['trail-1'].previewed));
   for (const kind of ['industry', 'outbreak', 'finale']) {
     await start(kind);
     for (let stage = 0; stage < 3; stage++) {
@@ -183,12 +185,78 @@ try {
   await see(a, 'campaignStage', '50% best');
   await expect(display.locator('body')).toContainText('50% best', { timeout: 15000 });
   const sample = await host.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:5')).records)[0],
+    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:6')).records)[0],
   );
   assert.equal(sample.league[14][0], 300);
   assert.equal(sample.shields[0], 50);
   assert.equal(sample.applications[0][1], 3);
   assert.deepEqual(sample.trends, [[1, 3, 3, 0, -1]]);
+  const slides = await start('lecture');
+  assert.equal(slides.card.key, undefined);
+  const ballot = async (p, i) => {
+    await select(p, 'lectureVote', i);
+    await click(p, 'sendCampaign');
+    await see(p, 'campaignReceipt', 'recorded');
+  };
+  await Promise.all([ballot(a, 0), ballot(b, 1)]);
+  await see(host, 'campaignStage', '2 submitted');
+  await expect(host.locator('#teachRadar')).toHaveCount(0);
+  await ballot(students[2], 0);
+  await see(host, 'campaignDesk', 'Misconception radar');
+  await click(host, 'sealCampaign');
+  await expect(a.locator('#runSlide')).toBeVisible({ timeout: 15000 });
+  await a.fill('#slideCode', 'print(7721)');
+  await click(a, 'runSlide');
+  await see(a, 'campaignStage', '7721');
+  await click(host, 'sealCampaign');
+  await Promise.all(students.map(ballot));
+  await see(host, 'campaignStage', '3 submitted');
+  await close();
+  await see(a, 'campaignStage', 'Shared city');
+  const choices = await a.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v10'))['district-1']);
+  assert.equal(choices.solved, true);
+  assert.deepEqual(choices.lecture.slice(3), [1, 1]);
+  await start('labEscape');
+  let carry = 0;
+  for (let j = 0; j < 3; j++) {
+    await Promise.all(students.map((p) => see(p, 'campaignStage', j + ' / 3 locks')));
+    const values = students.map((p) => {
+      const c = frames.get(p).findLast((f) => f.me?.cadet?.lock === j).me.cadet;
+      assert.equal(c.clues.filter(Boolean).length, 1);
+      return Number(traceCard(1, c.clues[c.role]).answer);
+    });
+    const [x, y, z] = values;
+    carry = [x + y + z, carry + 2 * x + y - z, carry + Math.max(...values) - Math.min(...values)][j];
+    await students[j].fill('#escapeGuess', String(carry));
+    await click(students[j], 'sendCampaign');
+  }
+  await see(host, 'campaignStage', '1 teams out');
+  await close();
+  await start('battle');
+  await click(a, 'inviteBattle');
+  await see(a, 'campaignStage', 'private invitation');
+  const pin = (await a.locator('#campaignStage').innerText()).match(/invitation to your opponent · (\d{6})/)[1];
+  await b.fill('#battlePin', pin);
+  await click(b, 'joinBattle');
+  const marker = 'test_shared_by_A_only';
+  for (const [i, p] of [a, b].entries()) {
+    await p.fill('#campaignPython', brief(1).solutions[i] + (i ? '' : '\n# ' + marker));
+    await click(p, 'runBattle');
+    await see(p, 'campaignFeedback', 'Ready to compete');
+    if (!i) await p.getByLabel('Share this solution').check();
+    await click(p, 'sendCampaign');
+    await see(p, 'campaignReceipt', 'recorded');
+    if (!i) assert(!JSON.stringify(frames.get(b)).includes(marker));
+  }
+  await see(b, 'campaignStage', marker);
+  await see(a, 'campaignStage', 'Code kept private');
+  await expect(display.locator('body')).toContainText('1 finished', { timeout: 15000 });
+  for (const p of [host, students[2]]) assert(!JSON.stringify(frames.get(p)).includes(marker));
+  await expect(display.locator('body')).not.toContainText(marker);
+  await close();
+  console.log(
+    'Private radar, interactive slides, all three locks and consent-based opponent comparison passed.',
+  );
   await host.locator('summary').filter({ hasText: 'Tutor co-hosts' }).click();
   const file = host.waitForEvent('download');
   await click(host, 'inviteTutor');

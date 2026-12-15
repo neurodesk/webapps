@@ -1,3 +1,6 @@
+import {inClass} from '../src/campus.js';
+import {foundation} from './colony.js';
+import {startCampus,playCampus,campusSeat,campusReport} from './campus.js';
 import {questionFor} from './questions.js';
 import {validStart} from './class-challenges.js';
 import {startLeague,leagueAction,ownLeague,react} from './league.js';
@@ -29,7 +32,7 @@ const played = (s, e) =>
 const missing = (e, seats, online) => seats.filter((s) => online.has(s.id) && s.cadet?.id !== e.id).length;
 const done = (r) => (r.relays || 0) | (r.earlier || 0);
 
-export function campaignAction(room, seat, m, seats, online, random) {
+export function campaignAction(room, seat, m, seats, online, random, now=Date.now()) {
   const step = room.segment?.id || 0;
   if (
     room.hold ||
@@ -49,6 +52,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
       !index(m.earlier, 16384)
     )
       return false;
+    if(inClass(kind)&&!foundation(room,m))return false;
     room.earlier = m.earlier;
     room.segment = { id: step + 1, part: 'off', week };
     const e = (room.campaign = {
@@ -62,12 +66,13 @@ export function campaignAction(room, seat, m, seats, online, random) {
       participants: 0,
       entries: 0,
     });
+    if(inClass(kind))startCampus(e,now);
     if (kind === 'market') Object.assign(e, { offers: [], tools: [], next: 1 });
     if(tournament(kind))startContest(e,online?.size||1);
     if(isLeague(kind))startLeague(room,e,m,online?.size);
     if(fleet(kind))initFleet(e);
     if(kind==='detective'&&index(m.focus,8))e.focus=m.focus;
-    if(kind==='demo')Object.assign(e,{code:'# Week '+week+'\n'+traceCard(week,4).code,version:0});
+    if(kind==='demo')Object.assign(e,{code:'# Week '+week+'\n'+traceCard(week,[11,15,19].includes(m.example)?m.example:4).code,version:0});
     if (kind === 'diagnose') e.correct = [0, 0, 0];
     return 'room';
   }
@@ -75,6 +80,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
   if(e&&m.type==='react'&&m.stage===e.stage)return react(room,e,seat,m);
   if (!e || e.closed || m.stage !== e.stage) return false;
   const kind = e.kind;
+  if(inClass(kind))return playCampus(room,seat,m,random,now);
   if(isLeague(kind))return leagueAction(room,seat,m);
   if(fleet(kind))return fleetAction(room,seat,m);
   if (!seat) {
@@ -151,7 +157,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
 }
 export function ownCampaign(r, s) {
   const e = current(r);
-  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...fleetSeat(e,s), ...ownLeague(e,s) } : null };
+  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...fleetSeat(e,s), ...ownLeague(e,s),...(inClass(e.kind)?campusSeat(e,s):{}) } : null };
 }
 export function campaignTerm(r) {
   return { ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
@@ -161,6 +167,7 @@ export function campaignReport(room, seats, online) {
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};
+  if (inClass(e.kind)) campusReport(room,e,view,desk);
   if (e.kind === 'reasons' || e.kind === 'apply') view.card = questionFor(e);
   if (e.kind === 'apply' && e.closed) view.initial = questionFor(e, 0);
   if(e.kind==='apply'&&e.closed&&e.matched[1]>=3)desk.matched=e.matched;

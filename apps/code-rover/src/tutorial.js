@@ -1,3 +1,4 @@
+import { tutorKit } from './weekly.js';
 import { missions } from './missions.js';
 import { $, node, action, note, box, group, disclose, field } from './study-tools.js';
 import { insights, slide, slides } from './seminar.js';
@@ -48,5 +49,5 @@ export function tutorial(w) {
     group(...slides.slice(0, -1).map(([part, name]) => action('demo-' + part, name, () => show(part)))), stage, analytics);
   rehearsal.append(tools);
   reset(12);
-  $('teachingPlan').replaceChildren(plan, rehearsal);
+  $('teachingPlan').replaceChildren(tutorKit(w), plan, rehearsal);
 }

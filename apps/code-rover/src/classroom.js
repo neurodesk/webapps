@@ -317,7 +317,7 @@ export function classroom({ player,openPractice,view, select, current, notebook,
     if (event && error?.rejectedStep === event.id && error.rejectedStage === event.stage) {
       const result = $('campaignFeedback');
       if (result?.textContent === 'Waiting for confirmation…') {
-        result.textContent = 'Submission declined. Check the latest instructions and try again.';
+        result.textContent = event.kind==='labEscape'?'Check the code, clock and whose turn it is. Try again.':event.kind==='battle'?'Check the invitation and your latest results. Try again.':'Submission declined. Check the latest instructions and try again.';
       }
     }
     if (!online) lecture.suspend();

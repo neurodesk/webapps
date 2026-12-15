@@ -244,7 +244,7 @@ export function recorder() {
     },
   };
 }
-export function playback(panel) {
+export function playback(panel, {open,week}) {
   const out = status('playbackStatus'),
     card = box();
   let frames, index, passed;
@@ -299,6 +299,7 @@ export function playback(panel) {
         passed.add(index);
         answer.textContent = (ok ? 'Correct. ' : 'Expected ' + correct + '. ') + why;
         next.disabled = false;
+        if (!answer.querySelector('button')) answer.append(action('lectureRevision',ok?'Try a related challenge':'Revisit this idea',()=>open(ok?'assignment':'beginner',f.week||week)));
       };
       if (trace) {
         const guess = node('input');

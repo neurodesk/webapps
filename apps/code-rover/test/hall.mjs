@@ -72,6 +72,17 @@ try {
               if(s.me.cadet?.sent)seat['applied'+e.stage]=true;
               if(e.closed&&e.initial&&e.entries===total)seat.compared=true;
             }
+            if (s.campaign?.kind === 'lecture') {
+              const e=s.campaign;
+              if(e.votes||s.campaignDesk||(!e.closed&&e.stage!==1&&'key' in e.card))window.traffic.errors.push('private slide data');
+              if(!e.closed&&e.stage!==1&&seat.slide!==e.stage){
+                seat.slide=e.stage;
+                client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:e.stage,pick:i%3});
+              }
+              if(s.me.cadet?.sent)seat['slide'+e.stage]=true;
+              if(e.stage===1&&'key' in e.card)seat.revealed=true;
+              if(e.closed&&e.entries===total&&s.me.cadet?.built)seat.slideComplete=true;
+            }
             if (s.campaign?.kind === 'industry') {
               const e=s.campaign;
               if(s.campaignDesk||s.term||(!e.closed&&e.points)||e.totals)window.traffic.errors.push('private league data');
@@ -184,6 +195,15 @@ try {
   }
   await all('compared');
   console.log(total,'matched two-stage transfer submissions without early keys');
+  await host.locator('#campaignGame').selectOption('lecture');
+  await host.locator('#launchCampaign').click();
+  for(const step of ['slide0','revealed','slide2']){
+    await all(step);
+    await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+    await host.locator('#sealCampaign').click();
+  }
+  await all('slideComplete');
+  console.log(total,'interactive slide pairs completed with private responses');
   await host.locator('#campaignGame').selectOption('industry');
   await host.locator('#launchCampaign').click();
   for(let i=0;i<3;i++){

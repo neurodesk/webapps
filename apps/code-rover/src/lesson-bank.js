@@ -74,6 +74,10 @@ export function captured(s) {
     });
   }
   const e = s.campaign;
+  if (e?.kind === 'lecture') {
+    if(e.stage===1) add('interactive'+e.id,{kind:'checkpoint',week:e.week,version:5+e.version});
+    if(e.stage===1||e.closed) add('reveal'+e.id+'-'+e.stage,{kind:'poll',title:e.card.code,options:e.card.options,key:e.card.key,explain:e.card.why});
+  }
   if (e?.kind === 'demo') add('demo' + e.id + '-' + e.version, { kind: 'code', code: e.code });
   if (e?.kind === 'clinic') add('clinic' + e.id, { kind: 'note', code: e.example });
   const seg = s.segment;

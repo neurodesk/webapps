@@ -86,23 +86,23 @@ test('Five real datasets run in the notebook, and all new solo pages fit a phone
   expect(errors).toEqual([]);
 });
 test('semester plans merge rollback changes only once and keep later edits', async ({ page }) => {
-  const v3 = 'engg1001:semester:4',
-    v4 = 'engg1001:semester:5';
+  const v5 = 'engg1001:semester:5',
+    v6 = 'engg1001:semester:6';
   const old = { schema: 1, goal: 7, records: {}, plans: { 1: { steps: ['vote'], discipline: 0, when: '' } } };
   const edit = async (value) => {
     await page.goto('./?today=home');
     await page.locator('[data-view="tutor"]').click();
     await page.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
     await page.locator('#step0').selectOption(value);
-    return page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v4);
+    return page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v6);
   };
   await page.goto('./?today=home');
-  await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v3, old]);
-  expect((await edit('gallery')).plans[1].steps[0]).toBe('gallery');
+  await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v5, old]);
+  expect((await edit('lecture')).plans[1].steps[0]).toBe('lecture');
   old.goal = 12;
   old.plans[3] = { steps: ['race'], discipline: 1, when: '' };
   old.records['1800000000000'] = { units: [3, ...Array(13).fill(0)], lessons: [] };
-  await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v3, old]);
+  await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v5, old]);
   await page.reload();
   await page.locator('[data-view="tutor"]').click();
   await page.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
@@ -112,5 +112,5 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   expect(merged.plans[3].steps[0]).toBe('race');
   expect(merged.records['1800000000000'].units[0]).toBe(3);
   expect(merged.plans[1].steps[0]).toBe('pulse');
-  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v3)).toEqual(old);
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v5)).toEqual(old);
 });

@@ -7,11 +7,12 @@ const launchpad='engg1001:rover:v5';
 const autopilot='engg1001:rover:v6';
 const rescue = 'engg1001:rover:v7';
 const frontier = 'engg1001:rover:v8';
-const key = 'engg1001:rover:v9';
+const capstone = 'engg1001:rover:v9';
+const key = 'engg1001:rover:v10';
 const sourceStamp = key + ':previous';
 const flags = ['exam', 'explored', 'paired', 'boss', 'evacuated'];
 const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition','previewed','decoded','practised','retried'];
-const format = 'engg1001-progress-9';
+const format = 'engg1001-progress-10';
 
 function check(ok) {
   if (!ok) throw new Error('Invalid or incompatible progress file.');
@@ -35,7 +36,7 @@ export function validated(raw, strict = true) {
       check(typeof value === 'boolean');
       out[name] = value;
     } else if (/^quiz-([1-9]|10)$/.test(name)) out[name] = count(value, 5);
-    else if (/^field-[1-5]$/.test(name) || /^(base|casebook|paperlab|trail|book|flight|week|bug|log|lab|bridge|cadet|workshop|project)-([1-9]|1[0-4])$/.test(name) ||
+    else if (/^field-[1-5]$/.test(name) || /^(assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|flight|week|bug|log|lab|bridge|cadet|workshop|project)-([1-9]|1[0-4])$/.test(name) ||
       /^mars-((colony|storm|golf|race)-([1-9]|1[0-4])|project-[0-5]|escape-([1-9]|1[0-4])-[0-2]|vault)$/.test(name)) {
       record(value);
       const row = out[name] = {};
@@ -43,9 +44,12 @@ export function validated(raw, strict = true) {
         if (['code', 'notes', 'labCode', 'diagnosis'].includes(k)) {
           check(typeof v === 'string' && (!strict || v.length <= (k === 'diagnosis' ? 150 : 150000)));
           row[k] = v;
-        } else if (name.startsWith('paperlab-') && k==='sealed') {
+        } else if ((name.startsWith('paperlab-') || name.startsWith('arena-')) && k==='sealed') {
           check(typeof v === 'boolean');
           row[k]=v;
+        } else if (name.startsWith('district-') && k==='lecture') {
+          check(Array.isArray(v) && v.length===5);
+          row[k]=v.map((n,i)=>count(n,[8640000000000000,500,2,3,3][i]));
         } else if (name.startsWith('casebook-') && k==='weekly') {
           check(Array.isArray(v) && v.length >= 3 && v.length <= 5);
           const weeks = v.slice(2).map(n=>Math.floor(count(n,149)/10));
@@ -106,7 +110,7 @@ export function exportProgress(data) {
 export function importProgress(text) {
   check(text.length <= 2000000);
   const payload = JSON.parse(text);
-  check([format, 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
+  check([format, 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
   const work = validated(payload.work);
   check(Object.keys(work).length > 0);
   return work;
@@ -117,15 +121,15 @@ export function importProgress(text) {
 function completion(r){
   return !r?0:r[4]?3:r[2]?2:1;
 }
-export function merge(progress, incoming, baseline = {}) {
+export function merge(progress, incoming, baseline = {}, partial = false) {
   for (const [key, value] of Object.entries(incoming)) {
     if (typeof value === 'object' && !Array.isArray(value)) {
-      if (key.startsWith('paperlab-')) {
+      if (key.startsWith('paperlab-') || key.startsWith('arena-')) {
         // A seal, original and repair form one attempt. Never attach another tab's
         // seal or solution to an edited draft. Keep the editor's row reference.
         if (JSON.stringify(progress[key]) === JSON.stringify(baseline[key])) {
           const current = progress[key] ??= {};
-          for (const field of Object.keys(current)) delete current[field];
+          if (!partial && (key.startsWith('arena-') || Object.hasOwn(value, 'sealed'))) for (const field of Object.keys(current)) delete current[field];
           Object.assign(current, value);
         }
         continue;
@@ -134,6 +138,11 @@ export function merge(progress, incoming, baseline = {}) {
       for (const [k, v] of Object.entries(value)) {
         if (earned.includes(k)) row[k] = Boolean(row[k] || v);
         else if(k==='cache') row[k]=(row[k]||0)|v;
+        else if(k==='lecture'){
+          const old=row[k];
+          if (!old || v[0]>old[0] || (old[0]===v[0] && v[1]>old[1])) row[k]=[...v];
+          else if(old[0]===v[0] && old[1]===v[1]) { old[3] ||= v[3]; old[4] ||= v[4]; }
+        }
         else if(k==='weekly') {
           const old=row[k];
           if (!old || v[0]>old[0]) row[k]=[...v];
@@ -165,7 +174,7 @@ function localWork(raw) {
   record(old);
   const data = {};
   for (const [name, value] of Object.entries(old)) {
-    if (/^(base|casebook|paperlab|trail|book|field|flight|week|bug|mars|log|lab|bridge|workshop|project|cadet)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
+    if (/^(assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|field|flight|week|bug|mars|log|lab|bridge|workshop|project|cadet)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
       const row = validated({ [name]: {} }, false)[name];
       if (!row) continue;
       for (const [field, item] of Object.entries(value)) {
@@ -198,7 +207,7 @@ export function journal(remember, label) {
   }
   try {
     last = localStorage.getItem(key);
-    const prior = localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
+    const prior = localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
     const raw = prior === 'off' ? prior : last ?? prior ?? localStorage.getItem(autopilot) ?? localStorage.getItem(launchpad) ?? localStorage.getItem(voyage) ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
     Object.assign(data, load(raw));
@@ -206,7 +215,7 @@ export function journal(remember, label) {
       try {
         const saved = localStorage.getItem(sourceStamp);
         const delta = previousEdits(load(prior ?? (last === null ? raw : null)), data, saved);
-        if (last !== null && prior !== null) merge(data, delta.edits, structuredClone(data));
+        if (last !== null && prior !== null) merge(data, delta.edits, structuredClone(data), true);
         if (prior !== null || last === null || !saved) stamp = delta.stamp;
       } catch { /* An unreadable rollback copy cannot invalidate the current journal. */ }
     } else if (prior === 'off' && last !== null && last !== 'off') {
@@ -248,6 +257,9 @@ export function journal(remember, label) {
         stamp = undefined;
         localStorage.removeItem(sourceStamp);
         localStorage.removeItem(oldKey);
+        localStorage.removeItem(capstone+':previous');
+        if (!remember.checked) localStorage.setItem(capstone,'off');
+        else localStorage.removeItem(capstone);
         localStorage.removeItem(frontier+':previous');
         if (!remember.checked) localStorage.setItem(frontier,'off');
         else localStorage.removeItem(frontier);

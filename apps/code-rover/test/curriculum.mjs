@@ -1,3 +1,6 @@
+import { brief } from '../src/field-briefs.js';
+import { experiment as model } from '../src/engineering-sandbox.js';
+import { memoryLessons } from '../src/memory-lab.js';
 import { projectTask } from '../src/capstone.js';
 import { questionFor, application } from '../live/questions.js';
 import { investigation } from '../src/investigations.js';
@@ -39,6 +42,23 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
+for (const [, code] of memoryLessons) run(code);
+for (let id=0;id<4;id++) for(const [d,k] of [[1,1],[1,10],[7,3],[10,10]]) {
+  const q=model(id,d,k);
+  const results=samples(q.prefix+q.code+q.suffix);
+  assert.equal(results.length,q.reference.length);
+  assert.ok(results.every((n,i)=>Math.abs(n-q.reference[i])<1e-7),q.title);
+}
+for (let week=1;week<=14;week++){
+  for (const ai of [false,true]) {
+    const t=brief(week,ai);
+    for(const source of [t.fault,...t.solutions]){
+      const checks = run(t.prefix+source+t.runner,'[bool('+t.cases.join('), bool(')+')]')[1];
+      assert.equal(checks.every(Boolean),source!==t.fault,'Week '+week+' '+source+' '+checks);
+    }
+  }
+}
+console.log('All 28 faulty examples, 28 repairs, 16 engineering models and five memory examples checked in Pyodide.');
 for (let week=1;week<=14;week++){
   const q=investigation(week);
   assert.equal(run(q.code)[0],q.answer);

@@ -1,0 +1,276 @@
+import { node, box, note, action, group, codeBlock, status, field, disclose } from './study-tools.js';
+import { notebookCell, award } from './practice-studio.js';
+import { animation } from './voyage-art.js';
+
+const models = [
+  [
+    'Bridge',
+    'Load',
+    'Stiffness',
+    'Track the elastic response of a toy span as a carrier crosses.',
+    'deflection',
+    'return demand * (4*t*(1-t))**2 / design',
+    (t, d, k) => (d * (4 * t * (1 - t)) ** 2) / k,
+    'Predict which position gives the largest deflection.',
+    't is the fraction of the span travelled. The deck shape is illustrative.',
+  ],
+  [
+    'Solar farm',
+    'Cloud cover',
+    'Panel count',
+    'Simulate storage for one daylight period. A nearby base draws 2 units each tick.',
+    'stored',
+    'sun = max(0, sin(pi*t))\nreturn max(0, last + design*sun*(1-demand/10) - 2)',
+    (t, d, k, x) => Math.max(0, x + k * Math.sin(Math.PI * t) * (1 - d / 10) - 2),
+    'Will the battery finish with energy to spare?',
+    't runs from sunrise to sunset. The initial charge is zero.',
+  ],
+  [
+    'Traffic',
+    'Arrivals',
+    'Capacity',
+    'Compare arrivals and capacity during a short rush hour.',
+    'waiting',
+    'arrivals = demand + (4 if 0.25 <= t <= 0.6 else 0)\nreturn max(0, last + arrivals - design)',
+    (t, d, k, x) => Math.max(0, x + d + (t >= 0.25 && t <= 0.6 ? 4 : 0) - k),
+    'How long does the queue take to clear?',
+    'A tick is one traffic cycle. The queue starts empty.',
+  ],
+  [
+    'Spring and mass',
+    'Initial pull',
+    'Spring strength',
+    'Trace damped motion with two previous positions.',
+    'position',
+    'if tick == 0:\n    return demand\nif tick == 1:\n    return last\nreturn last + 0.93*(last-previous) - design*last*0.01',
+    (t, d, k, x, b, i) => (!i ? d : i === 1 ? x : x + 0.93 * (x - b) - k * x * 0.01),
+    'How does the spring strength change the oscillation?',
+    'A tick is one fixed time step. The force pulls toward zero.',
+  ],
+];
+export function experiment(id, demand, design) {
+  const [title, x, y, goal, unit, body, step, question, definition] = models[id];
+  const code = 'def model(tick, t, demand, design, last, previous):\n    ' + body.replaceAll('\n', '\n    ');
+  const prefix = 'from math import sin, pi\n';
+  const suffix =
+    '\nsamples = []\nfor tick in range(41):\n    last = samples[-1] if samples else 0\n    prev = samples[-2] if len(samples)>1 else 0\n    samples.append(model(tick, tick/40, ' +
+    demand +
+    ', ' +
+    design +
+    ', last, prev))\nprint("Final", round(samples[-1], 3))';
+  const reference = [];
+  for (let i = 0; i <= 40; i++)
+    reference.push(step(i / 40, demand, design, reference.at(-1) || 0, reference.at(-2) || 0, i));
+  return { title, x, y, goal, unit, code, prefix, suffix, reference, question, definition };
+}
+export function validSeries(a) {
+  return Array.isArray(a) && a.length === 41 && a.every((v) => Number.isFinite(v) && Math.abs(v) <= 1e5);
+}
+const fmt = (x) => Number(x.toFixed(2));
+export function simulation(id, values, unit, baseline) {
+  const peak = Math.max(1, ...values.map(Math.abs), ...baseline.map(Math.abs));
+  const min = Math.min(...values),
+    max = Math.max(...values);
+  const caption =
+    unit +
+    ' · minimum ' +
+    fmt(min) +
+    ' · peak ' +
+    fmt(max) +
+    ' · final ' +
+    fmt(values.at(-1)) +
+    ' · reference final ' +
+    fmt(baseline.at(-1));
+  return animation(
+    caption,
+    ({ line, circle, rect, text }, t) => {
+      const pos = Math.min(t * 40, 40),
+        i = Math.floor(pos);
+      const value = values[i] + ((values[i + 1] ?? values[i]) - values[i]) * (pos - i);
+      const h = value / peak;
+      const graph = (a, k, m) => {
+        for (let j = 1; j <= m; j++)
+          line(
+            348 + (j - 1) * 7.6,
+            121 - (70 * a[j - 1]) / peak,
+            348 + j * 7.6,
+            121 - (70 * a[j]) / peak,
+            k,
+            2,
+          );
+      };
+      rect(334, 36, 330, 166, 1);
+      line(348, 121, 652, 121, 2, 1);
+      graph(baseline, 2, 40);
+      graph(values, 5, i);
+      circle(348 + pos * 7.6, 121 - 70 * h, 4, 4);
+      text('REFERENCE', 354, 24, 2);
+      text('YOUR MODEL', 518, 24, 5);
+      text('0', 348, 221, 2);
+      text('40', 632, 221, 2);
+      text('TICK ' + i, 18, 25, 4);
+      text(unit.toUpperCase() + ' ' + fmt(value), 16, 218, 5);
+      if (id === 0) {
+        rect(0, 154, 320, 36, 7);
+        for (const x of [20, 292]) rect(x, 102, 16, 88, 2);
+        const y = (x) => 101 + 42 * h * Math.sin(x * Math.PI);
+        for (let j = 0; j < 40; j++) line(28 + j * 6.8, y(j / 40), 28 + (j + 1) * 6.8, y((j + 1) / 40), 3, 5);
+        const x = 28 + 272 * t;
+        rect(x - 14, y(t) - 18, 28, 9, 4);
+        rect(x - 7, y(t) - 27, 14, 9, 4);
+        for (const off of [-9, 9]) circle(x + off, y(t) - 6, 5, 1);
+      } else if (id === 1) {
+        circle(24 + 268 * t, 124 - 84 * Math.sin(t * Math.PI), 14, 4);
+        rect(0, 160, 314, 28, 1);
+        for (let k = 0; k < 4; k++) {
+          const x = 13 + 51 * k;
+          rect(x + 17, 144, 4, 18, 2);
+          rect(x, 118, 42, 26, 7);
+          line(x + 21, 118, x + 21, 144, 2, 1);
+          line(x, 131, x + 42, 131, 2, 1);
+        }
+        rect(233, 64, 60, 105, 2);
+        rect(237, 68, 52, 97, 0);
+        rect(248, 58, 30, 8, 2);
+        const p = 96 * Math.max(0, h);
+        rect(238, 164 - p, 50, p, 5);
+      } else if (id === 2) {
+        rect(0, 96, 315, 62, 1);
+        for (let x = 0; x < 300; x += 26) rect(x, 126, 14, 3, 3);
+        rect(272, 60, 4, 37, 2);
+        circle(274, 58, 10, value > 0 ? 6 : 5);
+        for (let k = 0; k < Math.min(10, Math.ceil(value)); k++) {
+          rect(246 - 25 * k, 104, 21, 13, k % 2 ? 4 : 5);
+          rect(250 - 25 * k, 105, 5, 11, 1);
+        }
+        text('Queue display capped at 10', 16, 178, 2, 13);
+      } else {
+        const cy = 116 + 56 * h;
+        rect(102, 40, 98, 5, 2);
+        for (let j = 0; j < 14; j++)
+          line(
+            151 + (j % 2 ? 18 : -18),
+            45 + ((cy - 45) * j) / 14,
+            151 + (j % 2 ? -18 : 18),
+            45 + ((cy - 45) * (j + 1)) / 14,
+            4,
+          );
+        line(50, 116, 256, 116, 2, 1);
+        circle(151, cy, 15, 5);
+      }
+    },
+    6,
+  );
+}
+export function sandbox(panel, ctx) {
+  const { player, execute, stop } = ctx;
+  let id = 0,
+    scene;
+  const workspace = box();
+  function load() {
+    stop();
+    scene?.stop();
+    const row = (player.data['sim-' + (id + 1)] ??= {});
+    const t = experiment(id, 6, 5);
+    const view = box(),
+      out = codeBlock(''),
+      msg = status('modelStatus');
+    const refresh = () => {
+      scene?.stop();
+      view.replaceChildren();
+      out.textContent = '';
+      msg.textContent = 'Run to update the chart.';
+    };
+    const cell = notebookCell(
+      'modelPython',
+      'Python model',
+      row.code ?? t.code,
+      (code) => {
+        row.code = code;
+        player.save();
+        refresh();
+      },
+      9,
+    );
+    const controls = [t.x, t.y].map((label, i) => {
+      const input = node('input'),
+        value = node('span');
+      input.type = 'range';
+      input.min = 1;
+      input.max = 10;
+      input.value = i ? 5 : 6;
+      input.id = i ? 'designLevel' : 'demandLevel';
+      const el = node('label', '', 'nd-field');
+      const update = () => (value.textContent = label + ' · ' + input.value);
+      el.append(value, input);
+      update();
+      input.oninput = () => {
+        update();
+        refresh();
+      };
+      return { el, input };
+    });
+    const params = () => controls.map((c) => +c.input.value);
+    const run = action('runModel', 'Simulate 41 steps', async () => {
+      const code = cell.value,
+        inputs = params(),
+        q = experiment(id, ...inputs);
+      run.disabled = true;
+      const result = await execute(q.prefix + code + q.suffix, out);
+      run.disabled = false;
+      if (!result || !cell.isConnected || cell.value !== code || params().join() !== inputs.join()) return;
+      if (!validSeries(result.samples)) {
+        msg.textContent = 'Return one finite number between −100,000 and 100,000 each step.';
+        return;
+      }
+      scene?.stop();
+      scene = simulation(id, result.samples, q.unit, q.reference);
+      const same = result.samples.every((n, i) => Math.abs(n - q.reference[i]) < 1e-6);
+      const log = result.samples.map((n, i) => [i, fmt(n), fmt(q.reference[i])].join('\t')).join('\n');
+      view.replaceChildren(scene.panel, disclose('Tick · model · reference', codeBlock(log)));
+      msg.textContent = same
+        ? 'Matches the reference. Change one rule and compare.'
+        : 'Model differs from the reference' + award(ctx, row);
+    });
+    const grid = node('div', '', 'rover-grid rover-experiment');
+    grid.append(
+      box(
+        node('strong', t.title),
+        note(t.goal),
+        note(t.definition),
+        group(...controls.map((c) => c.el)),
+        cell,
+        group(
+          run,
+          action('restoreModel', 'Reset model', () => {
+            if (cell.value !== t.code && !window.confirm('Replace this model with the original?')) return;
+            row.code = t.code;
+            player.save();
+            load();
+          }),
+        ),
+        out,
+        msg,
+      ),
+      box(note(t.question), view),
+    );
+    workspace.replaceChildren(grid);
+  }
+  panel.append(
+    node('strong', 'Engineering Sandbox', 'rover-title'),
+    note('Illustrative models in arbitrary units. Use for coding practice only.'),
+    field(
+      'scenario',
+      'System',
+      models.map(([n], i) => [i, n]),
+      id,
+      (v) => {
+        id = +v;
+        load();
+      },
+    ),
+    workspace,
+  );
+  load();
+  return () => scene?.stop();
+}

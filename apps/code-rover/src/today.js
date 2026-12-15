@@ -1,6 +1,10 @@
+import { weekPlan, chapterLine, settlement, soloLevels, interactiveSlides } from './weekly.js';
+import { memoryLab } from './memory-lab.js';
+import { sandbox } from './engineering-sandbox.js';
+import { assignment, arenaExam } from './practice-studio.js';
 import { capstone } from './rescue-base.js';
 import { beginner, detective, examPro, revisionMission } from './practice-lab.js';
-import { drawWorld, worldCanvas, stations, traverse } from './traverse.js';
+import { traverse } from './traverse.js';
 import { animationLab } from './lenses.js';
 import { follow, journey, dueForLater } from './follow-up.js';
 import { playback } from './lecture.js';
@@ -10,7 +14,7 @@ import { fade, examples, revision } from './teaching.js';
 import { planetWalk } from './red-planet.js';
 import { preflight } from './preflight.js';
 import { node, group, box, note, field, action, disclose, $ } from './study-tools.js';
-import { topic, quizzes } from './study-bank.js';
+import { topic } from './study-bank.js';
 import { names, nextWeek, weakest, atHome } from './recall.js';
 import { pendingMock, clearMock, daily, readiness, marking, personalMock } from './exam-lab.js';
 import { disciplines } from './engineering.js';
@@ -20,6 +24,13 @@ import { watchRecording } from './studio.js';
 
 const modes = [
   ['home', 'My day'],
+  ['slides', 'Interactive slides'],
+  ['review', 'Personal lecture replay'],
+  ['memory', 'Memory Playground'],
+  ['sandbox', 'Engineering Sandbox'],
+  ['assignment', 'Assignment Detective'],
+  ['ai', 'AI Reality Check'],
+  ['arena', 'Exam Arena'],
   ['beginner', 'Beginner mode'],
   ['capstone', 'Mars Engineering Capstone'],
   ['detective', 'Python Detective'],
@@ -53,6 +64,13 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
+  memory: memoryLab,
+  sandbox,
+  assignment,
+  ai: assignment,
+  arena: arenaExam,
+  slides: interactiveSlides,
+  review: interactiveSlides,
   capstone,
   beginner,
   detective,
@@ -87,7 +105,7 @@ const start = {
   recording: watchRecording,
 };
 function overview(panel, ctx) {
-  const { week: w, player, view, open, mission, learn, room } = ctx;
+  const { week: w, player, view, open, mission, room } = ctx;
   const data = player.data,
     live = room(),
     draft = pendingMock(),
@@ -107,52 +125,37 @@ function overview(panel, ctx) {
     action('friends', 'Play with friends', () => open('friends')),
     action('prepare', 'Prepare for exams', () => open('journey')),
   );
-  const map = worldCanvas(),
-    row = data['trail-1'] || {},
-    i = row.location ?? 146;
-  drawWorld(
-    map,
-    player,
-    [i % 24, Math.floor(i / 24)],
-    stations[w - 1],
-    stations[w - 1],
-    [],
-    'WEEK ' + w + '    /    CANDOR VALLEY',
-  );
-  const route = node('div', '', 'rover-stack');
-  route.append(
-    map,
-    action('openValley', 'Drive the rover and program your scout', () => open('valley')),
-  );
-  const weekButtons = group(
-    action('todayMission', 'Open mission', () => mission(w)),
-    action('todayGuide', 'Step-by-step guide', () => learn('guide', w)),
-  );
-  const quiz = quizzes.findIndex((q) => q[0] === w);
-  if (quiz >= 0)
-    weekButtons.append(
-      action('todayQuiz', 'Quiz ' + (quiz + 1) + ' · ' + quizzes[quiz][1], () => learn('quiz', w, quiz + 1)),
-    );
-  if (w === 5 || w === 14) weekButtons.append(action('todayExam', 'Exam rehearsal', () => open('mock')));
   const layout = node('div', '', 'rover-grid'),
     now = node('div', '', 'rover-stack');
   const focus = weakest(data, w, 1, undefined, w)[0];
   const later = Object.keys(data)
     .filter((k) => k.startsWith('trail-') && dueForLater(data[k]?.recall))
     .map((k) => Number(k.slice(6)))[0];
-  now.append(
-    box(node('strong', 'Week ' + w + ' · ' + topic(w)), note(live ? live.label : atHome(data, w)), weekButtons),
+  const [lecture, practical] = weekPlan(ctx);
+  const personal = settlement(soloLevels(data), w);
+  const story = box(
+    node('strong', 'My Mars settlement'),
+    note(chapterLine(w)),
+    personal,
+    action('openValley', 'Drive the rover and program your scout', () => open('valley')),
+  );
+  const next = box(
+    node('strong', 'Week ' + w + ' · ' + topic(w)),
+    note(live ? live.label : atHome(data, w)),
     group(
-      action('openVisual', 'Visual explanation', () => open('visual')),
-      action('openBook', 'Interactive textbook', () => open('book')),
+      later
+        ? action('dueFollow', 'Seven-day check due · Week ' + later, () => open('follow', later))
+        : action('today-daily', 'Five-minute check-in · W' + focus.w, () => open('daily', focus.w)),
+      action('weeklyReview', 'Personal lecture replay', () => open('review')),
+      action('startSmall', 'Beginner mode', () => open('beginner')),
     ),
-    later
-      ? action('dueFollow', 'Seven-day check due · Week ' + later, () => open('follow', later))
-      : action('today-daily', 'Five-minute check-in · W' + focus.w, () => open('daily', focus.w)),
   );
   if (recent)
-    now.append(action('lastLecture', 'My latest lecture recap · Week ' + recent, () => open('recap', recent)));
-  layout.append(route, now);
+    next.append(action('lastLecture', 'My latest lecture recap · Week ' + recent, () => open('recap', recent)));
+  now.append(lecture, story);
+  const other = node('div', '', 'rover-stack');
+  other.append(practical, next);
+  layout.append(now, other);
   const list = (label, ids) =>
     disclose(
       label,
@@ -164,10 +167,13 @@ function overview(panel, ctx) {
     controls,
     layout,
     group(
-      action('startSmall', 'Beginner mode', () => open('beginner')),
+      action('openMemory', 'Memory Playground', () => open('memory')),
+      action('openSandbox', 'Engineering Sandbox', () => open('sandbox')),
+      action('openArena', 'Exam Arena', () => open('arena')),
       action('startBase', 'Mars Engineering Capstone · W8–14', () => open('capstone', Math.max(8, w))),
       action('startCases', 'Python Detective', () => open('detective')),
     ),
+    list('Coding and debugging', 'assignment ai visual book'),
     list(
       'Study and revision',
       'weekly written examples paper transfer follow readiness revision marker mock recap',
@@ -195,6 +201,11 @@ function friends(panel, { view, open, player }) {
   );
   panel.append(
     node('strong', 'Play with friends', 'rover-title'),
+    box(
+      node('strong', 'Escape Lab and Code Battles'),
+      note('Join a room together. The host launches either game in Classroom campaign.'),
+      action('playCampus', 'Open Live', () => view('live')),
+    ),
     clubs,
     note('Use the same club across sessions. Your first round entry fixes it for the room.'),
     group(
@@ -230,7 +241,7 @@ export function todayPanel(deps) {
     cleanup = null;
     host.replaceChildren();
   }
-  async function execute(code, target, check) {
+  async function execute(code, target, check, trace = false) {
     if (job) return;
     const run = (job = new AbortController());
     // Imported recordings get a disposable interpreter. Local exercises can reuse the warm kernel.
@@ -248,8 +259,14 @@ export function todayPanel(deps) {
         () => {
           target.textContent = 'Running Python…';
         },
+        '',
+        trace,
       );
       if (run.signal.aborted || !target.isConnected) return;
+      if (trace) {
+        target.textContent = out.error || (out.clipped ? 'Replay stopped at the step limit.' : '');
+        return out;
+      }
       target.textContent = out.error || out.text || 'Python finished.';
       if (!out.error) return out;
     } catch (e) {
