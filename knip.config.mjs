@@ -51,6 +51,21 @@ workspaces['packages/greedy'].entry.push('src/worker.js');
 // Imported via @neurodesk/bison/browser and bundled as niimath.wasm; declared in apps/bison/package.json
 // so scripts/lib/license-staging.mjs stages licenses/niivue-niimath/LICENSE into dist/bison/.
 workspaces['apps/bison'].ignoreDependencies = ['@niivue/niimath'];
+// Imported via @neurodesk/dental-core and bundled into each app's dist; declared in apps/<id>/package.json
+// so scripts/lib/license-staging.mjs stages licenses/fast-png/LICENSE into each app's distribution.
+for (const app of [
+  'arch-analysis',
+  'cbct-ios-fuse',
+  'cbct-qa',
+  'ceph-3d',
+  'ios-superimpose',
+  'occlusion-map',
+  'periapical-cbct',
+  'prep-checker',
+  'root-resorption',
+]) {
+  workspaces[`apps/${app}`].ignoreDependencies = ['fast-png'];
+}
 workspaces['site/easter-eggs/vessel-surfer-leaderboard'].entry.push('src/worker.js');
 // The reverse-PE validation shell invokes this checked-in Node command by filename.
 workspaces['.'].entry.push('docs/architecture/dwi-reverse-pe-options/mindgrab-mask.mjs');
