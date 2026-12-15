@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "bd-95f52ba5",
-  "revision": 2,
+  "revision": 3,
   "stateRevision": 2,
   "title": "Remove unused fast-png dependency from periapical-cbct",
   "summary": "Knip flags fast-png; a full-app search finds its only occurrence is the package.json declaration (complete search, no skipped files). Safe to drop after a lockfile refresh.",
@@ -45,10 +45,15 @@
       "at": "2026-12-15T11:20:18.449Z",
       "actor": "antigravity",
       "note": "Claimed until 2026-12-16T11:20:18.449Z"
+    },
+    {
+      "at": "2026-12-15T11:31:59.409Z",
+      "actor": "antigravity",
+      "note": "Opened draft PR #1124 removing unused direct fast-png dependency"
     }
   ],
   "createdAt": "2026-12-15T04:01:18.608Z",
-  "updatedAt": "2026-12-15T11:20:18.449Z",
+  "updatedAt": "2026-12-15T11:31:59.409Z",
   "stateUpdatedAt": "2026-12-15T11:20:18.449Z",
   "lastSeenAt": "2026-12-15T04:01:18.608Z",
   "closedAt": null,
