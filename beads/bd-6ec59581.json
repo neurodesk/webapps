@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "bd-6ec59581",
-  "revision": 1,
-  "stateRevision": 1,
+  "revision": 2,
+  "stateRevision": 2,
   "title": "Remove unused fast-png dependency from cbct-qa",
   "summary": "Knip flags fast-png; a full-app search finds its only occurrence is the package.json declaration (complete search). Safe to drop after a lockfile refresh.",
   "kind": "maintenance",
-  "status": "open",
+  "status": "in_progress",
   "priority": 3,
   "scope": {
     "type": "app",
@@ -21,12 +21,18 @@
     "discoveredFrom": null
   },
   "links": {
+    "branch": "chore/dental-remove-unused-fast-png",
     "evidence": [
       "apps/cbct-qa/package.json",
       "quality-artifacts/unused-code/knip.json"
     ]
   },
-  "lease": null,
+  "lease": {
+    "owner": "antigravity",
+    "branch": "chore/dental-remove-unused-fast-png",
+    "claimedAt": "2026-12-15T11:20:19.014Z",
+    "expiresAt": "2026-12-16T11:20:19.014Z"
+  },
   "releasedLeases": [],
   "leaseFloorAt": null,
   "journal": [
@@ -34,11 +40,16 @@
       "at": "2026-12-15T04:01:18.609Z",
       "actor": "gh-aw/unused-code-triage",
       "note": "Verified by search_app_files: 1 match, package.json only."
+    },
+    {
+      "at": "2026-12-15T11:20:19.014Z",
+      "actor": "antigravity",
+      "note": "Claimed until 2026-12-16T11:20:19.014Z"
     }
   ],
   "createdAt": "2026-12-15T04:01:18.609Z",
-  "updatedAt": "2026-12-15T04:01:18.609Z",
-  "stateUpdatedAt": "2026-12-15T04:01:18.609Z",
+  "updatedAt": "2026-12-15T11:20:19.014Z",
+  "stateUpdatedAt": "2026-12-15T11:20:19.014Z",
   "lastSeenAt": "2026-12-15T04:01:18.609Z",
   "closedAt": null,
   "reopenedAt": null,
