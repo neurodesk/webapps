@@ -2297,7 +2297,7 @@ apps:
 
   brainqcnet:
     packages:
-      - { name: BrainQCNet, url: https://github.com/garciaml/BrainQCNet_CPU, role: slice classifier (ResNet152 ProtoPNet checkpoint 19112020) and the BIDS app's preprocessing and summaries, ported in packages/brainqcnet }
+      - { name: BrainQCNet, url: https://github.com/garciaml/BrainQCNet_CPU, role: "slice classifier (ResNet152 ProtoPNet checkpoint 19112020, ONNX converted copy under CC BY-NC-SA 4.0, non-commercial use) and the BIDS app's preprocessing and summaries (Apache-2.0), ported in packages/brainqcnet" }
       - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: inference on WebGPU or the CPU }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
@@ -4889,7 +4889,7 @@ apps:
   cell-atlas:
     packages:
       - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "MatrixMarket CSR sparse indexing, log1p-CP10K normalization, and per-cluster Welch marker ranking" }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell UMAP scatter and marker gene dotplot rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell embedding and marker gene dotplot rendering" }
       - { name: fflate, url: https://github.com/101arrowz/fflate, role: "gzip and BGZF decompression for 10x MatrixMarket bundles" }
     citations:
       - group: Single-cell transcriptomics workflows
@@ -6237,6 +6237,47 @@ apps:
         title: "Gaussian variates"
         reference: "Box GEP, Muller ME. A note on the generation of random normal deviates. Annals of Mathematical Statistics. 1958."
         doi: "10.1214/aoms/1177706645"
+
+  pet-kinetics:
+    packages:
+      - { name: "@neurodesk/pet-kinetics", url: https://github.com/neurodesk/webapps/tree/main/packages/pet-kinetics, role: reference-tissue PET kinetic modelling }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: Methods
+        title: Simplified Reference Tissue Model (SRTM)
+        reference: "Lammertsma AA, Hume SP. Simplified reference tissue model for PET receptor studies. NeuroImage. 1996;4(3 Pt 1):153–158."
+        doi: 10.1006/nimg.1996.0066
+      - group: Methods
+        title: SRTM basis function parametric imaging
+        reference: "Gunn RN, Lammertsma AA, Hume SP, Cunningham VJ. Parametric imaging of ligand-receptor binding in PET using a simplified reference region model. NeuroImage. 1997;6(4):279–287."
+        doi: 10.1006/nimg.1997.0303
+      - group: Methods
+        title: SRTM2 (fixed reference efflux)
+        reference: "Wu Y, Carson RE. Noise reduction in the simplified reference tissue model for neuroreceptor functional imaging. Journal of Cerebral Blood Flow & Metabolism. 2002;22(12):1440–1452."
+        doi: 10.1097/01.WCB.0000033967.83623.34
+      - group: Methods
+        title: Logan reference graphical analysis
+        reference: "Logan J, Fowler JS, Volkow ND, Wang GJ, Ding YS, Alexoff DL. Distribution volume ratios without blood sampling from graphical analysis of PET data. Journal of Cerebral Blood Flow & Metabolism. 1996;16(5):834–840."
+        doi: 10.1097/00004647-199609000-00008
+      - group: Methods
+        title: Patlak reference graphical analysis
+        reference: "Patlak CS, Blasberg RG. Graphical evaluation of blood-to-brain transfer constants from multiple-time uptake data: generalizations. Journal of Cerebral Blood Flow & Metabolism. 1985;5(4):584–590."
+        doi: 10.1038/jcbfm.1985.87
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Example data
+        title: Cimbi [11C]SB207145 PET database
+        reference: "Knudsen GM, Jensen PS, Erritzoe D, et al. The Center for Integrated Molecular Brain Imaging (Cimbi) database. NeuroImage. 2016;124(Pt B):1213–1219."
+        doi: 10.1016/j.neuroimage.2015.04.025
+      - group: Example data
+        title: OpenNeuro ds001421 (v1.4.1, CC0)
+        reference: "Knudsen GM, Jensen PS, Erritzoe D, et al. Cimbi [11C]SB207145 brain PET dataset (OpenNeuro ds001421, version 1.4.1, CC0)."
+        doi: 10.18112/openneuro.ds001421.v1.4.1
 
   study-deface:
     packages:

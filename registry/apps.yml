@@ -5705,6 +5705,32 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: pet-kinetics
+    path: pet-kinetics
+    catalog: neuro
+    also_in: [preclinical]
+    title: PET Kinetics
+    description: Dynamic PET kinetic modelling (SRTM, SRTM2, Logan, Patlak)
+    categories: [functional-imaging]
+    keywords: [pet, kinetics, srtm, srtm2, logan, patlak, bpnd, pharmacokinetic, tac]
+    anatomy: [brain]
+    modalities: [pet]
+    inputs: [dicom, nifti, table]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
   - id: study-deface
     path: study-deface
     catalog: neuro

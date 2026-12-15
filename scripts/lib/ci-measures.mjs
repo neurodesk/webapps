@@ -170,6 +170,7 @@ export const WORKFLOWS = Object.freeze({
   'windows-signing-policy': TEST,
   'wound-planimetry-native': TEST,
   'deploy-github-pages': 'deliver',
+  'Deploy ENGG1001': 'deliver',
   'publish-sites': 'deliver',
   'deploy-vessel-surfer-leaderboard': 'deliver',
   'release-apps': 'deliver',

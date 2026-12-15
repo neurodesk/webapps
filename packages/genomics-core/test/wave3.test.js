@@ -203,6 +203,18 @@ test('Variant Effects parses VEP CSQ and SnpEff ANN accurately with worst-conseq
   drawVariantEffectsPlot(canvas, res, { mode: 'genes' });
 });
 
+test('PAF preserves untagged blocks and treats MAPQ 255 as unavailable', async () => {
+  const row = 'chr1\t248387328\t5618\t12693\t+\tchr1\t248956422\t260873\t267915\t7028\t7089\t';
+  const source = new TextEncoder().encode(row + '255\n' + row + '256\n');
+  const result = await analyzePafSynteny(source, { primaryOnly: true });
+  assert.equal(result.totalLines - result.validLines, 1);
+  assert.equal(result.keptBlocks, 1);
+  assert.equal(result.blocks[0].mapq, 255);
+  assert.equal(result.blocks[0].tp, '');
+  const filtered = await analyzePafSynteny(source, { minMapq: 1 });
+  assert.equal(filtered.keptBlocks, 0);
+});
+
 test('PAF Synteny computes exact block counts, identity, inversion percentage, and primary filter', async () => {
   const fx = generateSyntheticPafSynteny();
   const allRes = await analyzePafSynteny(new TextEncoder().encode(fx.paf.text), { minMapq: 0, minBlockLen: 100 });
@@ -418,6 +430,11 @@ test('Wave 3 Round 1 regressions: exact Welch t-stat, MatrixMarket dedup/bounds,
   const combRes = await analyzeSpatialDataset({ coordsFile: reorderedCombined });
   assert.equal(combRes.nSpots, 4);
   assert.equal(combRes.spots[0].expr, 10);
+  assert.deepEqual(combRes.domains.map(d => d.domain), ['D1', 'D2']);
+  const unlabelled = await analyzeSpatialDataset({
+    coordsFile: 'spot_id\tx\ty\tG1\nS1\t0\t0\t10\nS2\t1\t0\t5\nS3\t1\t1\t1\n',
+  });
+  assert.deepEqual(unlabelled.domains.map(d => d.domain), ['Unassigned']);
 
   // 5. Large-n (>3000) expanding-ring spatial hash k-NN graph builds cleanly
   const nBig = 3050;

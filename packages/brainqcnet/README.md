@@ -24,3 +24,12 @@ files equal the original Docker image's on the examples.
 Garcia M, Dosenbach N, Kelly C. BrainQCNet: A Deep Learning attention-based
 model for the automated detection of artifacts in brain structural MRI scans.
 Imaging Neuroscience 2024; 2: 1–16. https://doi.org/10.1162/imag_a_00300
+
+## License
+
+Package source code is licensed under Apache-2.0 (`LICENSE`). The trained
+BrainQCNet ONNX weights pinned in `model.manifest.json` are a converted copy
+(no retraining) of the authors' checkpoint from
+[garciaml/BrainQCNet](https://github.com/garciaml/BrainQCNet), licensed under
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+(non-commercial use, attribution, and ShareAlike required; see `NOTICE`).

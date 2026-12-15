@@ -47,7 +47,7 @@ function setControls({ columns, secondary = [] }, schema, selectors, parameters,
         label.append(box, ' ' + name);
         return label;
       }));
-      byId('featuresSection').hidden = !columns.length;
+      byId('featuresSection').hidden = !available.length;
       updateFeatureCount();
     } else if (field.type === 'string' && !field.enum && field.default === undefined) {
       const available = availableColumns(key, field, columns, secondary, selectors);
@@ -298,6 +298,7 @@ export function mountTableWorkspace({ contract, version, examples, workerUrl, ta
 
   const picker = createExampleSelector({
     examples,
+    footerStatus: true,
     onLoad: async (example, { signal, fetchFiles, assertCurrent, setMessage }) => {
       await load(fetchFiles(), { signal, assertCurrent, requested: example.automation?.parameters });
       setMessage('Ready', { inline: false });

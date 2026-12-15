@@ -85,28 +85,30 @@ self.onmessage = async (e: MessageEvent<RunRequest>) => {
     // Choose (and report) the compute back end first, before any download.
     backend = await phase("prepare", () => makeBackend(req));
     const be = backend;
+    let input: ArrayBuffer | Uint8Array | null = null;
+    let template: ArrayBuffer | Uint8Array | null = null;
     const assets = await phase("load", async () => {
-      let input: ArrayBuffer | Uint8Array;
-      let template: ArrayBuffer | Uint8Array;
       if (req.mode === "demo") ({ input, template } = demoInputs());
       else {
         if (!req.input) throw new VolumeFormatError("no input file");
         if (!req.assets.template || !req.assets.seg) throw new Error("this deployment has no model assets configured");
         input = req.input;
+        req.input = undefined;
         template = await fetchVerified(req.assets.template, (loaded, total) => post({ type: "asset", name: "template", loaded, total }));
       }
       const seg = req.mode === "demo" ? null : await loadWeightPack(req.assets.seg!, "seg", (loaded, total) => post({ type: "asset", name: "seg", loaded, total }));
       const deform =
         req.mode === "full" && req.assets.deform ? await loadWeightPack(req.assets.deform, "deform", (loaded, total) => post({ type: "asset", name: "deform", loaded, total })) : null;
-      return { input, template, seg, deform };
+      return { seg, deform };
     });
-    const result = await runPipeline({
-      input: assets.input,
-      template: assets.template,
+    const runPromise = runPipeline({
+      input: input!,
+      template: template!,
       segWeights: assets.seg ?? { has: () => false, get: () => { throw new Error("no weights in demo mode"); } },
       deformWeights: assets.deform,
       backend: be,
       skipDeform: req.mode !== "full",
+      releaseInputs: true,
       progress: (p) =>
         post(
           p.event === "start"
@@ -117,6 +119,11 @@ self.onmessage = async (e: MessageEvent<RunRequest>) => {
         ),
       testHooks: req.mode === "demo" ? { segment: demoSegment } : undefined,
     });
+    // Release raw input/template references from this worker frame so readVolume's
+    // decoded volume does not coexist with the raw file bytes during preprocessing/GPU stages.
+    input = null;
+    template = null;
+    const result = await runPromise;
     post({ type: "result", result, backendDetail: `${be.info.name} (${be.info.detail})` }, transferables(result));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

@@ -56,7 +56,7 @@
 
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="canvas" tabindex="0" aria-label="Single-cell UMAP embedding and marker gene dotplot"></canvas>
+        <canvas id="canvas" tabindex="0" aria-label="Single-cell embedding and marker gene dotplot"></canvas>
         <p id="emptyState" class="nd-viewer-empty">Drop a 10x MatrixMarket bundle (matrix.mtx.gz + barcodes/features/embeddings TSVs) or choose an example.</p>
         <section id="report" class="nd-viewer-report" aria-label="Single-cell cluster and marker gene summary" hidden></section>
       </div>
@@ -80,7 +80,7 @@
       <p>For research use only; exploratory single-cell visualization only.</p>
     </template>
     <template id="privacyContent">
-      <p>All single-cell matrices, barcodes, and embeddings are parsed locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+      <p>All single-cell matrices, barcodes, and embeddings are parsed locally in your browser Web Worker and are never uploaded. Selecting the public example downloads its files from the Neurodesk dataset on Hugging Face.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

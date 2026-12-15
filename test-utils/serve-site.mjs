@@ -3,17 +3,21 @@ import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 
-export async function serveSite(dist, { isolationHeaders = true, port = 0, files = new Map() } = {}) {
-  const mimeTypes = new Map([
-    ['.css', 'text/css; charset=utf-8'],
-    ['.html', 'text/html; charset=utf-8'],
-    ['.js', 'text/javascript; charset=utf-8'],
-    ['.json', 'application/json; charset=utf-8'],
-    ['.mjs', 'text/javascript; charset=utf-8'],
-    ['.svg', 'image/svg+xml'],
-    ['.wasm', 'application/wasm'],
-  ]);
+const mimeTypes = new Map([
+  ['.css', 'text/css; charset=utf-8'],
+  ['.html', 'text/html; charset=utf-8'],
+  ['.js', 'text/javascript; charset=utf-8'],
+  ['.json', 'application/json; charset=utf-8'],
+  ['.mjs', 'text/javascript; charset=utf-8'],
+  ['.svg', 'image/svg+xml'],
+  ['.wasm', 'application/wasm'],
+]);
 
+export function siteContentType(path) {
+  return mimeTypes.get(extname(path)) ?? 'application/octet-stream';
+}
+
+export async function serveSite(dist, { isolationHeaders = true, port = 0, files = new Map() } = {}) {
   function resolveRequest(pathname) {
     const decoded = decodeURIComponent(pathname);
     const relative = normalize(decoded).replace(/^[/\\]+/, '');
@@ -61,7 +65,7 @@ export async function serveSite(dist, { isolationHeaders = true, port = 0, files
 
       response.writeHead(200, {
         'content-length': metadata.size,
-        'content-type': mapped?.contentType ?? mimeTypes.get(extname(path)) ?? 'application/octet-stream',
+        'content-type': mapped?.contentType ?? siteContentType(path),
         ...(isolationHeaders ? {
           'cross-origin-embedder-policy': 'credentialless',
           'cross-origin-opener-policy': 'same-origin',
