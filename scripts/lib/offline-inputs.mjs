@@ -9,12 +9,12 @@ const additionalInputs = new Map([
   ['dicompare', ['packages/dicompare/python.manifest.json']],
   ['sdc', ['apps/sdc/e2e/native-reference.json', 'docs/architecture/dwi-reverse-pe-options/results.manifest.json']],
   ['dcm2niix', ['apps/dcm2niix/validation/dwi.manifest.json']],
+  // Study Deface fetches the MNI template and face mask that @neurodesk/deface pins.
+  ['study-deface', ['packages/deface/model.manifest.json']],
   ['dwi2trx', ['validation/dwi-vendors/sources.json']],
   ['nesvor', ['packages/nesvor/src/masking/manifest.json']],
   ['noddi', ['exes/dwi/dmipy/validation/reference.manifest.json']],
   ['syncro', ['models/synthsr.manifest.json']],
-  // Study Deface fetches the MNI template and face mask that @neurodesk/deface pins.
-  ['study-deface', ['packages/deface/model.manifest.json']],
 ]);
 
 const read = (root, file) => JSON.parse(readFileSync(join(root, file), 'utf8'));

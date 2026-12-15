@@ -30,7 +30,6 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
-| `study-deface` | No default batch equivalent | Interactive study curation: names, inclusion and per-series defacing are user decisions. Its pipeline is the pure `packages/study-deface`, with tools injected, so a command line can later drive it with `@neurodesk/deface/node` and `@neurodesk/node-drivers/dcm2niix`; `deface` and dcm2niix already ship the batch steps. |
 | `synthetic-data` | No separate command line | Synthetic Data Generator runs through the browser table workspace and its automation contract. |
 | `network-explorer` | No separate command line | Network Explorer runs through the browser table workspace and its automation contract. |
 | `anomaly-detection` | No separate command line | Anomaly Detection runs through the browser table workspace and its automation contract. |
@@ -201,6 +200,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `qsmbly` | QSM reconstruction | `apps/qsmbly/js/qsm-worker-pure.js` and `rust-wasm`. Add native input/output and an execution adapter for the full reconstruction sequence. |
 | `seedseg` | Fiducial marker segmentation | `apps/seedseg/web/js/inference-worker.js`. Add headless inference, local model resolution and packaging. |
 | `deface` | Batch MRI defacing | `apps/deface/src/main.ts` and `src/mindgrab`. Separate reusable execution from UI and provide headless inference. |
+| `study-deface` | No default batch equivalent | Interactive study curation: names, inclusion and per-series defacing are user decisions. Its pipeline is the pure `packages/study-deface`, with tools injected, so a command line can later drive it with `@neurodesk/deface/node` and `@neurodesk/node-drivers/dcm2niix`; `deface` and dcm2niix already ship the batch steps. |
 | `browserqc` | Segmentation and QC reports | `apps/browserqc/src/qc.ts` separates metrics, but `src/main.ts` owns inference. Add headless execution and report export. |
 | `topofit` | Cortical surface reconstruction | `packages/topofit/bin/topofit.js` runs reconstruction on the CPU with `onnxruntime-node`; `exes/node-cli` packages it with its models for Linux x64, Windows x64 and macOS arm64. Surface analysis and DICOM input remain web-only. |
 | `dwi2trx` | Tensor fitting and tractography | `apps/dwi2trx/src/dwi2trx` needs WebGPU and subgroup support for tracking. Prove a headless GPU runtime and keep the pinned registry `@niivue/niimath` dtifit build. |
