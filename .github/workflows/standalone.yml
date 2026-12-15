@@ -168,7 +168,12 @@ jobs:
         suite: ${{ fromJSON(needs.bundle.outputs.suites) }}
         os: [ubuntu-22.04, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 100
+    # The primary suite has hit 100 minutes before finishing offline computations.
+    # Linux also builds and tests the Docker and Apptainer distributions.
+    timeout-minutes: >-
+      ${{ matrix.suite.catalog == needs.bundle.outputs.primary_catalog
+          && (startsWith(matrix.os, 'ubuntu-') && 180 || startsWith(matrix.os, 'windows-') && 150)
+          || 100 }}
     permissions:
       contents: read
       id-token: write
