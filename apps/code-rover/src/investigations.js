@@ -1,10 +1,10 @@
 import { diagnostic } from './voyage-data.js';
-import { notebookQueue } from './learning-data.js';
+import { notebookQueue, pitfalls } from './learning-data.js';
 import { weakest } from './recall.js';
 import { today } from './study-bank.js';
 
 // Each case has a surprising observation, a discriminating experiment and
-// rival explanations. Only the code and shuffled claims are shared in play.
+// rival explanations. The live games use separate cases.
 const cases = [
   [
     'The missing fuel',
@@ -171,92 +171,17 @@ export function investigation(w, seed = 0) {
   return { title, code, answer, experiment, evidence, why, options, key, hint };
 }
 
-// The second task changes the representation or control flow, not just
-// constants. Keep this bank separate from the solo practice bank.
-const applications = [
-  [
-    'distance = 18\nprint(distance - 2 ** 3 * 2)',
-    2,
-    32,
-    'Evaluate the exponent first, then multiply before subtracting.',
-  ],
-  ['a = "7"\nprint(int(a + "0") - int(a))', 63, 0, 'Join text first, then convert both strings to numbers.'],
-  [
-    'x = 9\ndef turn(y):\n    return y - 2\nx = turn(turn(x))\nprint(x)',
-    5,
-    9,
-    'Two returned values flow back into the outer assignment.',
-  ],
-  [
-    'n = 8\ncount = 0\nwhile n > 2:\n    n //= 2\n    count += 1\nprint(count)',
-    2,
-    3,
-    'The loop enters at eight and four. Two fails the test.',
-  ],
-  ['a = [8,4]\nb = a[:]\na.pop()\nprint(len(b))', 2, 1, 'The slice made a second outer list.'],
-  [
-    's = "  A B  "\nprint(len(s.strip().split()))',
-    2,
-    3,
-    'Stripping leaves an internal space. Splitting produces two tokens.',
-  ],
-  [
-    'd = {"x": 3}\nfor k in ["x","y","x"]:\n    d[k] = d.get(k, 0) + 1\nprint(sum(d.values()))',
-    6,
-    3,
-    'The previous count is retained for x. The new key starts at zero.',
-  ],
-  [
-    'import numpy as np\na = np.arange(12).reshape(3,4)\nprint(a[1:, ::2].sum())',
-    28,
-    36,
-    'Rows 1 and 2 contribute 4, 6, 8 and 10.',
-  ],
-  [
-    'import numpy as np\nt = np.array([4,7,8,9])\nprint(t[(t>=7) & (t<9)].sum())',
-    15,
-    24,
-    'Both comparisons must be true. Seven is included and nine is excluded.',
-  ],
-  [
-    'target = [10,20]\nseen = [8,25]\nprint(max(round(100*abs(a-b)/a) for a,b in zip(target,seen)))',
-    25,
-    20,
-    'Compare relative deviations of 20 and 25 percent.',
-  ],
-  [
-    'x = [0,6,14]\nt = [0,2,6]\nprint(min((x[i]-x[i-1])//(t[i]-t[i-1]) for i in [1,2]))',
-    2,
-    3,
-    'Compute a rate for each time interval before comparing.',
-  ],
-  [
-    'class Box:\n    def __init__(self):\n        self.n = 1\nbins = [Box()] * 3\nbins[0].n += 2\nprint(sum(b.n for b in bins))',
-    9,
-    5,
-    'Repeating a list repeats references to the same instance.',
-  ],
-  [
-    'wins = 0\nfor trial in [[2,3],[4,4],[5,1]]:\n    energy = 7\n    for loss in trial:\n        energy -= loss\n    wins += energy > 0\nprint(wins)',
-    2,
-    1,
-    'Reset energy at the start of every trial. Two finish above zero.',
-  ],
-  [
-    'n = 0\nfor x in [2,-1,4,0,8]:\n    if x < 0:\n        continue\n    if x == 0:\n        break\n    n += x\nprint(n)',
-    6,
-    14,
-    'Skip the negative entry, then stop at zero.',
-  ],
-];
-export function application(w, seed = 0) {
-  const [code, answer, trap, why] = applications[w - 1];
-  const options = [String(trap), String(Math.max(answer, trap) + 1)];
-  const key = (w + seed) % 3;
-  options.splice(key, 0, String(answer));
-  return { code, key, options, why, trap: String(trap) };
-}
 export function revisionRoute(data, w, day = today()) {
+  const cycle = Math.floor((day + 3) / 7);
+  const row = (data['casebook-' + w] ??= {});
+  if (row.weekly?.[0] === cycle) {
+    return row.weekly.slice(2).map((encoded) => {
+      const week = Math.floor(encoded / 10),
+        index = encoded % 10;
+      const count = data['log-' + week]?.['issue' + index];
+      return { week, index, count, label: count ? pitfalls[index] : diagnostic(week).idea };
+    });
+  }
   const issues = notebookQueue(data).filter((r) => r.week <= w && !r.retried);
   const route = [];
   for (const issue of [
@@ -266,5 +191,7 @@ export function revisionRoute(data, w, day = today()) {
     if (!route.some((r) => r.week === issue.week)) route.push(issue);
     if (route.length === 3) break;
   }
+  // [local calendar week, completed stops, one topic/error pair per stop]
+  row.weekly = [cycle, 0, ...route.map((r) => r.week * 10 + r.index)];
   return route;
 }

@@ -1,5 +1,6 @@
 import { projectTask } from '../src/capstone.js';
-import { investigation, application } from '../src/investigations.js';
+import { questionFor, application } from '../live/questions.js';
+import { investigation } from '../src/investigations.js';
 import { examTask, revisionCase } from '../src/practice-lab.js';
 import {scene} from '../src/lenses.js';
 import {lectureProblem,jobFor} from '../src/league.js';
@@ -42,6 +43,9 @@ for (let week=1;week<=14;week++){
   const q=investigation(week);
   assert.equal(run(q.code)[0],q.answer);
   assert.equal(run(q.experiment)[0],q.evidence);
+  const live=questionFor({kind:'reasons',week,seed:11});
+  assert.notEqual(live.code,q.code);
+  assert.equal(run(live.code)[0],live.answer);
   const u=application(week);
   assert.equal(run(u.code)[0],u.options[u.key]);
   const exam=examTask(week);
@@ -58,6 +62,7 @@ for (let route=0;route<3;route++)for(const scenario of [1,42,100000000]){
     const result=samples(q.solution+q.suffix);
     assert(q.correct(result));
     assert(run(q.solution+q.suffix,'bool('+q.test+')')[1]);
+    if(week===8) assert(!run(q.solution.replace('int(', 'float(')+q.suffix,'bool('+q.test+')')[1]);
     let initial;
     try { initial=samples(q.starter+q.suffix); }
     catch (error) { assert.equal(error.type,'TypeError'); }

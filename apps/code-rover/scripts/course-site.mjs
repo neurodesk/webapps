@@ -1,7 +1,8 @@
 // The course serves the app at / and the optional live rooms at /api/class.
 // Run after building Code Rover with WEBAPPS_BASE_PATH=/.
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { rounds } from '../live/rounds.js';
 import { build } from 'esbuild';
 import { stageOffline } from './offline.mjs';
 import { classPack } from './class-pack.mjs';
@@ -38,6 +39,16 @@ const page = injectCompositeTheme(html, {
 const source = 'https://github.com/neurodesk/webapps/tree/deploy/engg1001/apps/code-rover';
 await mkdir(output, { recursive: true });
 await cp(join(dir, 'dist'), root, { recursive: true });
+// Reject any public chunk containing the private ballot bank, including
+// dynamically loaded chunks and files left by an earlier local build.
+const assets = join(root, 'assets');
+for (const name of await readdir(assets, { recursive: true })) {
+  if (!/\.(?:m?js|map)$/.test(name)) continue;
+  const source = await readFile(join(assets, name), 'utf8');
+  if (rounds.some(([question, , , reason]) => source.includes(question) || source.includes(reason))) {
+    throw new Error('Private classroom ballot in public asset ' + name);
+  }
+}
 await cp(join(repoRoot, 'site', hub.brand.icon), join(root, hub.brand.icon));
 await writeFile(join(root, 'index.html'), page.replace(/data-source-href="[^"]*"/, 'data-source-href="' + source + '"'));
 // This classroom site has no need for the catalogue's page-view tracking.

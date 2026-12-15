@@ -1,10 +1,6 @@
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
-import { change, newRoom, newSeat, summary } from '../live/engine.js';
-import { rounds } from '../live/rounds.js';
-import { activity } from './bugs.js';
 import { diagnostic } from './voyage-data.js';
-import { application, investigation } from './investigations.js';
-import { topic, writing } from './study-bank.js';
+import { topic, writing, traceCard } from './study-bank.js';
 import { action, group, node, box, note, field, codeBlock, disclose, printSheet } from './study-tools.js';
 
 export function validComparison(a) {
@@ -25,16 +21,20 @@ export function validComparison(a) {
   );
 }
 export function evidence(r) {
-  const rows = [];
+  // Later-stage evidence supersedes screening, even when it rules out recovery.
+  const rows = new Map();
   const collect = (w, n, hits, source) => {
-    if (n >= 3 && hits / n < 0.7) rows.push({ w, n, hits, source });
+    if (n >= 3) rows.set(w, { w, n, hits, source });
   };
-  for (const [w, n, , second] of r.applications || []) collect(w, n, second, 'new application');
   for (const [w, n, ...values] of r.surveys || [])
     collect(w, n, Math.min(...values), 'weakest pre-lecture question');
-  for (const { week, votes, correct } of r.insights || []) collect(week, votes, correct, 'concept check');
+  for (const { week, votes, correct } of [...(r.insights || [])].sort((a, b) => a.level - b.level))
+    collect(week, votes, correct, 'concept check');
   for (const { week, votes, correct } of r.lessons) collect(week, votes, correct, 'coding poll');
-  return rows.sort((a, b) => a.hits / a.n - b.hits / b.n || b.n - a.n);
+  for (const [w, n, , second] of r.applications || []) collect(w, n, second, 'new application');
+  return [...rows.values()]
+    .filter((e) => e.hits / e.n < 0.7)
+    .sort((a, b) => a.hits / a.n - b.hits / b.n || b.n - a.n);
 }
 const last = (data) => data.records[Object.keys(data.records).sort().at(-1)];
 export function recoveryPlan(data) {
@@ -54,28 +54,22 @@ export function studySheet(r) {
     .sort((a, b) => a - b)
     .map((w) => {
       const concept = diagnostic(w),
-        q = investigation(w);
+        q = traceCard(w, 8);
       const common = r.applications?.some((row) => row[0] === w && row[5] >= 3);
       const focus = weak.some((row) => row.w === w);
       const link = 'https://engg1001.sciget.org/?week=' + w + '&today=';
       return [
         'Week ' + w + ' · ' + topic(w),
         concept.idea + ' · ' + concept.why,
-        common
-          ? 'Try this example\n' +
-            application(w).code +
-            '\nFrequent incorrect answer · ' +
-            application(w).trap +
-            '. ' +
-            application(w).why
-          : 'Trace this example\n' +
-            q.code +
-            '\nOutput · ' +
-            q.answer +
-            '\nCommon pitfall to consider · ' +
-            q.options[(q.key + 1) % 3] +
-            ' Correction · ' +
-            q.why,
+        (common
+          ? 'Frequent incorrect answer in the application. Work through this separate example.'
+          : 'Trace this example') +
+          '\n' +
+          q.code +
+          '\nOutput · ' +
+          q.answer +
+          '\n' +
+          q.steps.map(([, reason]) => reason).join(' '),
         focus ? 'Practise together · ' + concept.activity : 'Try independently · ' + writing(w, 5).prompt,
         'Open practice · ' + link + (focus ? 'beginner' : 'written'),
         'Investigate · ' + link + 'detective',
@@ -143,49 +137,67 @@ export function recoveryPanel(data, start, active, message) {
   return body;
 }
 
-// This private exercise drives the same ballot and code-round state machine
-// as the Worker. It never opens a socket, runs student Python or writes a term.
+// Rehearsal uses a public practice example and simulated responses only.
+// The live rally questions and scoring functions stay in the Worker.
 export function cast(w, n = 24) {
-  const room = newRoom('practice', 0),
-    seats = Array.from({ length: n }, (_, i) => newSeat(i + 1));
-  const online = new Set(seats.map((s) => s.id));
-  const act = (s, type, payload = {}) =>
-    change(room, s, { type, round: room.weeks.length, phase: room.phase, ...payload }, 1, online);
-  const [, , key] = rounds[w - 1];
-  const read = () => summary(room, seats, online, 1).host;
-  const mask = (1 << activity(w, false).checks.length) - 1;
-  act(null, 'start', { week: w, teams: 4, minutes: 0, pair: true });
+  const q = diagnostic(w, 1);
+  let phase = 'vote';
+  const seats = Array.from({ length: n }, (_, i) => ({
+    id: i + 1,
+    name: 'Practice rover ' + (i + 1),
+    online: true,
+    voted: false,
+    passed: false,
+    help: false,
+  }));
   function votes(accuracy) {
-    for (const s of seats)
-      if (online.has(s.id)) act(s, 'vote', { choice: s.id <= accuracy * n ? key : (key + 1) % 3 });
+    for (const s of seats) {
+      s.voted = s.online;
+      s.choice = s.id <= accuracy * n ? q.key : (q.key + 1) % 3;
+    }
   }
   return {
-    read,
+    read() {
+      return {
+        phase,
+        question: q.code,
+        choices: q.options,
+        reason: phase === 'code' || phase === 'results' ? q.why : '',
+        counts: q.options.map((_, k) => seats.filter((s) => s.voted && s.choice === k).length),
+        online: seats.filter((s) => s.online).length,
+        voted: seats.filter((s) => s.voted).length,
+        solved: seats.filter((s) => s.passed).length,
+        hands: seats.filter((s) => s.help).length,
+        rows: seats.map((s) => ({ ...s })),
+      };
+    },
     disconnect() {
-      for (const s of seats.filter((s) => s.id % 4 === 0)) online.delete(s.id);
+      for (const s of seats) if (s.id % 4 === 0) s.online = false;
     },
     reconnect() {
-      for (const s of seats) online.add(s.id);
+      for (const s of seats) s.online = true;
     },
     step() {
-      if (room.phase === 'vote') {
+      if (phase === 'vote') {
         votes(0.42);
-        act(null, 'discuss');
-      } else if (room.phase === 'pair') {
-        act(null, 'revote');
+        phase = 'pair';
+      } else if (phase === 'pair') {
         votes(0.75);
-      } else if (room.phase === 'revote') {
-        act(null, 'reveal');
+        phase = 'revote';
+      } else if (phase === 'revote') {
         for (const s of seats)
-          if (online.has(s.id)) {
-            const failed = s.id % 3 === 0;
-            act(s, 'run', { week: w, mask: failed ? 0 : mask, attempt: 1, issue: failed ? 3 : undefined });
-            if (failed) act(s, 'help', { value: true });
+          if (s.online) {
+            s.help = s.id % 3 === 0;
+            s.passed = !s.help;
           }
-      } else if (room.phase === 'code') {
+        phase = 'code';
+      } else if (phase === 'code') {
         for (const s of seats)
-          if (online.has(s.id) && s.turns[0]?.help) act(s, 'run', { week: w, mask, attempt: 2 });
-        act(null, 'finish');
+          if (s.online && s.help) {
+            s.help = false;
+            s.passed = true;
+          }
+        phase = 'results';
       }
     },
   };
@@ -260,7 +272,7 @@ export function rehearsal(w) {
   return disclose(
     'Simulated classroom · private rehearsal',
     note(
-      'Synthetic students. Rehearse the weekly coding rally without a room or a saved report. This does not test Wi-Fi.',
+      'Rehearse a coding rally with simulated students and a practice question. No room or report is created. This does not test Wi-Fi.',
     ),
     field(
       'castSize',

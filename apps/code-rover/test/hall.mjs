@@ -52,6 +52,16 @@ try {
               window.traffic.errors.push('unexpected disclosure');
             }
             if (s.phase === 'lobby') seat.ready = true;
+            if (s.campaign?.kind === 'reasons') {
+              const e=s.campaign;
+              if(!e.closed && (e.scores || 'key' in e.card || 'answer' in e.card))window.traffic.errors.push('early crew scores');
+              if(!e.closed && !seat.explained) {
+                seat.explained=true;
+                client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,answer:'3',pick:i%3});
+              }
+              if(s.me.cadet?.sent)seat.explanationSent=true;
+              if(e.closed && e.entries===total && e.scores.length===4)seat.scoresShown=true;
+            }
             if (s.campaign?.kind === 'apply') {
               const e=s.campaign;
               if(e.matched||s.campaignDesk||(!e.closed&&('key' in e.card||e.initial)))window.traffic.errors.push('early transfer answer');
@@ -158,6 +168,13 @@ try {
   const examples=(await Promise.all(cohorts.map(p=>p.evaluate(()=>window.traffic.examples)))).reduce((n,k)=>n+k,0);
   assert.equal(examples,2*total,'Only opening and revealing the vote should send the excerpts');
   console.log(total,'gallery ballots verified in both categories. Frames with approved excerpts:',examples);
+  await host.locator('#campaignGame').selectOption('reasons');
+  await host.locator('#launchCampaign').click();
+  await all('explanationSent');
+  await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+  await host.locator('#sealCampaign').click();
+  await all('scoresShown');
+  console.log(total,'crew explanations accepted without early scores');
   await host.locator('#campaignGame').selectOption('apply');
   await host.locator('#launchCampaign').click();
   for(let stage=0;stage<2;stage++){

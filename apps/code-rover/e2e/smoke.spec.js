@@ -28,7 +28,7 @@ test('mission, XP, paint, hints, persistence, notebook and private reset', async
   await expect(page.locator('.nd-app-bar:visible')).toHaveCount(1);
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
   await page.getByRole('button', { name: 'About', exact: true }).click();
-  await expect(page.locator('#infoDialog')).toContainText('About Code Rover');
+  await expect(page.getByRole('dialog').filter({hasText:'About Code Rover'})).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('#hintButton').click();
   await page.getByRole('button', { name: 'Another hint' }).click();

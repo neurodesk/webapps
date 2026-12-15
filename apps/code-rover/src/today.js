@@ -219,6 +219,7 @@ export function todayPanel(deps) {
   const host = $('launchPanel');
   let mode = 'home',
     preferred,
+    capstoneWeek,
     index = 0,
     cleanup,
     job;
@@ -259,15 +260,17 @@ export function todayPanel(deps) {
     }
   }
   function open(m = 'home', w, i) {
-    if (m === 'capstone') w = Math.max(8, w || preferred || deps.room()?.week || nextWeek(deps.player.data));
+    if (m === 'capstone')
+      capstoneWeek = Math.max(8, nextWeek(deps.player.data, w || preferred || deps.room()?.week));
     mode = modes.some((a) => a[0] === m) ? m : 'home';
-    if (w) preferred = nextWeek(deps.player.data, w);
+    if (w && m !== 'capstone') preferred = nextWeek(deps.player.data, w);
     if (Number.isInteger(i) && disciplines[i]) index = i;
     deps.view('today');
   }
   function render() {
     hide();
-    const week = nextWeek(deps.player.data, preferred || deps.room()?.week);
+    const week =
+      mode === 'capstone' ? capstoneWeek : nextWeek(deps.player.data, preferred || deps.room()?.week);
     const tabs = group(
       field('todayMode', 'Today', modes, mode, (m) => open(m)),
       field('todayWeek', 'Teaching week', mode === 'capstone' ? names.slice(7) : names, week, (v) =>
@@ -297,7 +300,7 @@ export function todayPanel(deps) {
     ])
       url.searchParams.delete(key);
     url.searchParams.set('today', mode);
-    if (preferred) url.searchParams.set('week', week);
+    if (preferred || mode === 'capstone') url.searchParams.set('week', week);
     else url.searchParams.delete('week');
     if (mode === 'projects') url.searchParams.set('project', index + 1);
     history.replaceState(null, '', url);

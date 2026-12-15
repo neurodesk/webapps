@@ -163,6 +163,8 @@ try {
     if (!stage) {
       await click(host, 'sealCampaign');
       await see(a, 'campaignStage', 'new setting');
+      await students[2].reload();
+      await see(students[2], 'campaignStage', 'new setting');
       await expect(display.locator('body')).not.toContainText('matched responses');
     } else await close();
   }

@@ -177,6 +177,7 @@ export function examPro(panel, { week: w, player, execute, stop }) {
       row.code || '',
       (v) => {
         row.code = v;
+        row.sealed = false;
         player.save();
       },
     );
@@ -190,6 +191,7 @@ export function examPro(panel, { week: w, player, execute, stop }) {
           return;
         }
         row.code = row.labCode = blank.value;
+        row.sealed = true;
         player.save();
         review(true);
       }),
@@ -279,6 +281,7 @@ export function examPro(panel, { week: w, player, execute, stop }) {
         stop();
         row.code = '';
         row.labCode = '';
+        row.sealed = false;
         row.handScore = 0;
         player.save();
         guide.replaceChildren();
@@ -303,7 +306,7 @@ export function examPro(panel, { week: w, player, execute, stop }) {
     result,
     guide,
   );
-  if (row.code && typeof row.labCode === 'string') review();
+  if (row.sealed === true && row.code && typeof row.labCode === 'string') review();
   else write();
 }
 
@@ -441,10 +444,12 @@ export function revisionMission(panel, { week: w, player, open, awards }) {
   const day = today(),
     cycle = Math.floor((day + 3) / 7);
   const route = revisionRoute(player.data, w, day);
+  const weekly = player.data['casebook-' + w].weekly;
+  player.save();
   function draw() {
-    const passed = (r) => player.data['casebook-' + r.week]?.best === cycle * 10 + r.index;
-    const next = route.find((r) => !passed(r));
-    const progress = route.map((r) => (passed(r) ? '✓ ' : '') + 'W' + r.week + ' · ' + r.label);
+    const passed = (_, i) => (weekly[1] & (1 << i)) !== 0;
+    const next = route.find((r, i) => !passed(r, i));
+    const progress = route.map((r, i) => (passed(r, i) ? '✓ ' : '') + 'W' + r.week + ' · ' + r.label);
     panel.replaceChildren(
       node('strong', 'My weekly revision mission', 'rover-title'),
       note(progress.join('   →   ')),
@@ -470,7 +475,7 @@ export function revisionMission(panel, { week: w, player, open, awards }) {
         return;
       }
       const row = (player.data['casebook-' + next.week] ??= {});
-      row.best = cycle * 10 + next.index;
+      weekly[1] |= 1 << route.indexOf(next);
       row.practised = true;
       awards();
       player.save();

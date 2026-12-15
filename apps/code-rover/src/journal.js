@@ -43,6 +43,16 @@ export function validated(raw, strict = true) {
         if (['code', 'notes', 'labCode', 'diagnosis'].includes(k)) {
           check(typeof v === 'string' && (!strict || v.length <= (k === 'diagnosis' ? 150 : 150000)));
           row[k] = v;
+        } else if (name.startsWith('paperlab-') && k==='sealed') {
+          check(typeof v === 'boolean');
+          row[k]=v;
+        } else if (name.startsWith('casebook-') && k==='weekly') {
+          check(Array.isArray(v) && v.length >= 3 && v.length <= 5);
+          const weeks = v.slice(2).map(n=>Math.floor(count(n,149)/10));
+          check(weeks.every(w=>w>0 && w<=Number(name.slice(9))) && new Set(weeks).size===weeks.length);
+          count(v[0], 420000);
+          count(v[1], (1 << weeks.length)-1);
+          row[k]=[...v];
         } else if (name.startsWith('base-') && k==='samples') {
           check(Array.isArray(v) && v.length>0 && v.length<=8 && v.every(n=>Number.isInteger(n)&&n>=-1&&n<=1000));
           row[k]=[...v];
@@ -110,10 +120,25 @@ function completion(r){
 export function merge(progress, incoming, baseline = {}) {
   for (const [key, value] of Object.entries(incoming)) {
     if (typeof value === 'object' && !Array.isArray(value)) {
+      if (key.startsWith('paperlab-')) {
+        // A seal, original and repair form one attempt. Never attach another tab's
+        // seal or solution to an edited draft. Keep the editor's row reference.
+        if (JSON.stringify(progress[key]) === JSON.stringify(baseline[key])) {
+          const current = progress[key] ??= {};
+          for (const field of Object.keys(current)) delete current[field];
+          Object.assign(current, value);
+        }
+        continue;
+      }
       const row = progress[key] ??= {};
       for (const [k, v] of Object.entries(value)) {
         if (earned.includes(k)) row[k] = Boolean(row[k] || v);
         else if(k==='cache') row[k]=(row[k]||0)|v;
+        else if(k==='weekly') {
+          const old=row[k];
+          if (!old || v[0]>old[0]) row[k]=[...v];
+          else if (v[0]===old[0] && v.slice(2).join()===old.slice(2).join()) old[1]|=v[1];
+        }
         else if(k==='recall') {
           const old=row[k];
           if(completion(v)>completion(old) || (completion(v)===completion(old) && (v[0]>old[0] || (v[0]===old[0]&&v[3]>old[3]))))row[k]=[...v];

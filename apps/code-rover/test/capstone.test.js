@@ -1,13 +1,15 @@
+import { rounds } from '../live/rounds.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { campaignAction, campaignTerm, campaignReport, ownCampaign } from '../live/campaign.js';
 import { newRoom, newSeat } from '../live/engine.js';
 import { chain, projectTask } from '../src/capstone.js';
 import { revisionRoute } from '../src/investigations.js';
-import { duel, questionFor, stormTask, shields } from '../src/class-challenges.js';
+import { questionFor, application } from '../live/questions.js';
+import { duel, stormTask, shields } from '../src/class-challenges.js';
 import { screenCampaign } from '../src/campaign.js';
 import { cast, recoveryPlan, studySheet, validComparison } from '../src/teaching-lab.js';
-import { exportProgress, importProgress } from '../src/journal.js';
+import { exportProgress, importProgress, merge } from '../src/journal.js';
 import { readTerm } from '../src/semester.js';
 
 function fixture(week, kind, params = {}) {
@@ -49,7 +51,9 @@ test('seven verified numerical handovers are portable and a design change revali
   const saved = importProgress(exportProgress(data));
   assert(chain(saved).own.every(Boolean));
   assert(!projectTask(saved, 14).suffix.includes('Exception'));
+  assert(chain(saved).route >= 0);
   saved['base-10'].route = 0;
+  assert.equal(chain(saved).route, -1);
   assert.deepEqual(chain(saved).own.slice(0, 4), [true, true, false, false]);
   assert.throws(() => exportProgress({ 'base-10': { samples: ['bad'] } }));
   assert.throws(() => exportProgress({ 'base-8': { samples: Array(9).fill(42) } }));
@@ -71,6 +75,44 @@ test('weekly revision favours unresolved mistakes, respects the teaching week an
   );
   assert.equal(route[1].index, 1);
   assert.equal(route[2].index, 9);
+});
+test('a weekly route and its completed checkpoints survive changed priorities and backups until Monday', () => {
+  const data = { 'log-2': { issue1: 5 } };
+  const ids = (day) => revisionRoute(data, 8, day).map((r) => [r.week, r.index]);
+  const monday = 20003;
+  assert.equal((monday + 3) % 7, 0);
+  const route = ids(monday);
+  const key = 'casebook-8';
+  data[key].weekly[1] = 1;
+  const copy = importProgress(exportProgress(data));
+  copy[key].weekly[1] = 2;
+  merge(data, copy);
+  assert.equal(data[key].weekly[1], 3);
+  data['log-8'] = { issue4: 10 };
+  assert.deepEqual(ids(monday + 6), route);
+  assert.deepEqual(ids(monday + 7)[0], [8, 4]);
+  assert.equal(data[key].weekly[1], 0);
+  for (const weekly of [
+    [9, 8, 21, 31, 42],
+    [9, 1, 10, 11],
+    [9, 0, 91],
+    [9, 0, 11.5],
+  ]) {
+    assert.throws(() => exportProgress({ [key]: { weekly } }));
+  }
+});
+test('a fresh written attempt remains private after a stale sealed copy is merged or restored', () => {
+  const key = 'paperlab-5';
+  const draft = { code: 'def tail(x):', labCode: '', handScore: 0, sealed: false };
+  const prior = { [key]: { code: 'old', labCode: 'solution', handScore: 5, sealed: true } };
+  const local = structuredClone(prior);
+  const ref = local[key];
+  merge(local, { [key]: draft }, prior);
+  assert.equal(ref, local[key]);
+  assert.deepEqual(ref, draft);
+  merge(local, prior, {});
+  assert.deepEqual(importProgress(exportProgress(local)), { [key]: draft });
+  assert.throws(() => exportProgress({ [key]: { sealed: 1 } }));
 });
 test('every lecturer puzzle has a smallest counterexample. Bad parameters, duplicate and stale submissions fail', () => {
   for (let rule = 0; rule < 4; rule++)
@@ -109,6 +151,7 @@ test('private transfer statistics match only the same respondents, survive rehyd
       f.close();
       assert(!f.play(0, { stage: 0, pick: q.key }));
       f.r.campaign = structuredClone(f.r.campaign);
+      for (let i = 0; i < n; i++) f.seats[i] = structuredClone(f.seats[i]);
       const second = questionFor(f.r.campaign);
       assert.notEqual(q.code, second.code);
       assert(!('initial' in f.report().public));
@@ -160,9 +203,10 @@ test('course storm shield bests carry over across rooms without cumulative repea
   }
   assert(previous.every((v) => v === 100));
 });
-test('rehearsal uses real votes, dropout, help and reconnect without a term or sockets', () => {
+test('rehearsal models votes, dropout, help and reconnect without a term or sockets', () => {
   for (let w = 1; w <= 14; w++) {
     const c = cast(w, 24);
+    assert(!rounds.some(([question]) => question === c.read().question));
     c.disconnect();
     c.step();
     assert.equal(c.read().voted, 18);
@@ -198,4 +242,29 @@ test('study sheet and one-click recovery use current aggregate evidence. Invalid
   }
   r.applications = [[8, 6, 5, 5, 4, 0]];
   assert(!recoveryPlan(data));
+  r.surveys = [[8, 60, 24, 40, 50]];
+  r.insights = [
+    { week: 8, votes: 60, correct: 57, level: 1 },
+    { week: 8, votes: 60, correct: 24, level: 0 },
+  ];
+  r.lessons = [{ week: 8, votes: 60, correct: 57 }];
+  r.applications = [[8, 60, 24, 57, 23, 0]];
+  assert(!recoveryPlan(data));
+  r.applications = [];
+  r.lessons = [];
+  assert(!recoveryPlan(data));
+  r.insights = [];
+  assert.equal(recoveryPlan(data).plan.steps.length, 4);
+});
+test('worked examples exclude every live explanation game and application', () => {
+  for (let w = 1; w <= 14; w++) {
+    const q = questionFor({ kind: 'reasons', week: w, seed: 13 });
+    for (const trap of [0, 3]) {
+      const sheet = studySheet({ covered: [w], lessons: [], applications: [[w, 6, 4, 2, 1, trap]] })[0].join(
+        ' ',
+      );
+      assert(!sheet.includes(q.code) && !sheet.includes(q.why));
+      assert(!sheet.includes(application(w).code));
+    }
+  }
 });

@@ -165,6 +165,18 @@ test('Beginner steps fade, detective evidence runs in Python, revision responds 
   await expect(p.locator('#paperFix')).toHaveValue(examTask(5).code);
   await expect(p.locator('#launchPanel')).toContainText('def tail(values): return values');
   await expect(p.locator('#paperResult')).toBeEmpty();
+  p.once('dialog', (d) => d.accept());
+  await p.click('#freshPaper');
+  await p.fill('#paperOriginal', 'def tail(values):');
+  await p.reload();
+  await expect(p.locator('#paperOriginal')).toHaveValue('def tail(values):');
+  await expect(p.locator('#paperFix')).toHaveCount(0);
+  await expect(p.locator('#launchPanel')).not.toContainText(examTask(5).code);
+  await p.selectOption('#todayMode', 'capstone');
+  await expect(p.locator('#todayWeek')).toHaveValue('8');
+  await p.selectOption('#todayMode', 'written');
+  await expect(p.locator('#todayWeek')).toHaveValue('5');
+  await expect(p.locator('#paperOriginal')).toHaveValue('def tail(values):');
 });
 
 test('Simulated students stay local, recover after a dropout and leave the latest class unchanged', async ({

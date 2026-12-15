@@ -134,7 +134,7 @@ export function challengeBoard(e) {
     if (explain)
       root.append(
         note(
-          'Each correct explanation earns two crew points. The output earns one. Crew totals appear at the reveal.',
+          'A correct explanation earns two crew points. The output earns one. Larger crews can earn more. Totals at reveal may identify individual scores in small groups.',
         ),
       );
     for (const card of [e.initial, e.card].filter(Boolean)) {

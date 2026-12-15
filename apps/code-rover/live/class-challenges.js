@@ -1,12 +1,5 @@
-import {
-  duel,
-  questionFor,
-  stormTask,
-  shields,
-  targetFor,
-  problems,
-  validShields,
-} from '../src/class-challenges.js';
+import { questionFor } from './questions.js';
+import { duel, stormTask, shields, targetFor, problems, validShields } from '../src/class-challenges.js';
 import { crewIndex } from '../src/fleet.js';
 
 const option = (i, n = 3) => Number.isInteger(i) && i >= 0 && i < n;

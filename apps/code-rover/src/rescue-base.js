@@ -148,7 +148,9 @@ export function capstone(panel, { week, player, execute, stop, open, awards }) {
     draw();
     result.textContent =
       w === 14
-        ? 'Rescue plan verified. Watch the crew return to base.'
+        ? task.model.route < 0
+          ? 'Shelter plan verified. No safe route is available. Try a larger array in Week 10.'
+          : 'Rescue plan verified. Watch the crew return to base.'
         : 'System online. Your output now feeds the next stage.';
     next.textContent = w === 14 ? 'Review from Week 8' : 'Continue to Week ' + (w + 1);
   });
@@ -164,7 +166,7 @@ export function capstone(panel, { week, player, execute, stop, open, awards }) {
         'arraySize',
         'Panel rating · kW',
         [
-          [0, 6],
+          [0, 3],
           [1, 9],
           [2, 12],
         ],

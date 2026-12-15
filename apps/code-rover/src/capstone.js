@@ -71,7 +71,7 @@ const sum = (a) => a.reduce((s, x) => s + x, 0);
 const match = (a, b) => Array.isArray(a) && a.length === b.length && b.every((v, i) => a[i] === v);
 export function chain(data) {
   const panels = data['base-10']?.route ?? 1;
-  const rating = [6, 9, 12][panels];
+  const rating = [3, 9, 12][panels];
   const trials = delays(data['base-13']?.scenario || 42);
   const outputs = [],
     own = [];
@@ -133,7 +133,7 @@ export function projectTask(data, week) {
     '[rescue(' + air + ', ' + o[5][0] + ', 40, ' + literal(routes) + ')]',
   ];
   const tests = [
-    'list(read_light("hour,light\\n0,-5\\n1,80\\n")) == [-5,80] and list(read_light("hour,light")) == []',
+    'type(samples) is list and all(type(v) is int for v in samples) and list(read_light("hour,light\\n0,-5\\n1,80\\n")) == [-5,80] and list(read_light("hour,light")) == []',
     'isinstance(clean(np.array([0])), np.ndarray) and np.array_equal(clean(np.array([0,101,4,-1,100,4])), [0,4,100,4])',
     'harvest([25,25,50], 3)==3 and harvest([50], 3)==1',
     'hours(0,3)==6 and hours(12,5)==8',

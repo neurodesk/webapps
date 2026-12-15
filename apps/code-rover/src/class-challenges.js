@@ -1,5 +1,3 @@
-import { diagnostic } from './voyage-data.js';
-import { investigation, application } from './investigations.js';
 import { task } from './fleet.js';
 
 export const challenges = [
@@ -52,10 +50,6 @@ export function duel(rule, n) {
   const minimum = Array.from({ length: 61 }, (_, i) => i).find((x) => accepts(x, correct(x)));
   return { brief, code: 'def lecturer(x):\n    return ' + expr, correct, wrong, why, accepts, minimum };
 }
-export function questionFor(e, stage = e.stage) {
-  if (e.kind === 'reasons') return investigation(e.week, e.seed);
-  return stage ? application(e.week, e.seed) : diagnostic(e.week, e.seed % 3);
-}
 export const stormTask = (e) => task(e, e.week);
 export const targetFor = (n) => Math.max(1, Math.ceil(n * 0.55));
 export function challengeView(e) {
@@ -69,7 +63,7 @@ export function challengeView(e) {
     return out;
   }
   // The projector runs the same allowlist on an already public question.
-  const q = e.card || questionFor(e);
+  const q = e.card;
   const card = { code: q.code, options: q.options.slice() };
   if (e.closed) {
     Object.assign(card, { why: q.why, key: q.key });
@@ -78,7 +72,7 @@ export function challengeView(e) {
   const out = { card };
   if (e.closed && e.kind === 'reasons') out.scores = (e.scores || []).slice();
   if (e.closed && e.kind === 'apply') {
-    const first = e.initial || questionFor(e, 0);
+    const first = e.initial;
     out.initial = { code: first.code, options: first.options.slice(), key: first.key, why: first.why };
   }
   return out;

@@ -1,3 +1,4 @@
+import {questionFor} from './questions.js';
 import {validStart} from './class-challenges.js';
 import {startLeague,leagueAction,ownLeague,react} from './league.js';
 import {isLeague,validTable} from '../src/league.js';
@@ -160,6 +161,8 @@ export function campaignReport(room, seats, online) {
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};
+  if (e.kind === 'reasons' || e.kind === 'apply') view.card = questionFor(e);
+  if (e.kind === 'apply' && e.closed) view.initial = questionFor(e, 0);
   if(e.kind==='apply'&&e.closed&&e.matched[1]>=3)desk.matched=e.matched;
   if(e.closed&&e.trend?.[1]>=3)desk.trend=e.trend;
   if(e.closed&&e.reactions?.reduce((a,b)=>a+b,0)>=3)desk.reactions=e.reactions;
