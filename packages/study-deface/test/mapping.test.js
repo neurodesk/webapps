@@ -250,7 +250,7 @@ test('auto-numbering avoids source folder collisions, CSV suffix updates datatyp
   };
   const shortPlan = buildPlan(shortStudy, null);
   assert.equal(shortPlan.errors.length, 0);
-  assert.equal(shortPlan.items[0].path, 'sub-01/anat/sub-01_FLAIR.nii.gz');
+  assert.equal(shortPlan.items[0].path, 'sub-02/anat/sub-02_FLAIR.nii.gz');
 
   const overrideMap = readMapping(parseDelimited('source_id,participant,suffix\nUR1,AA,dwi\n'));
   const overridePlan = buildPlan({

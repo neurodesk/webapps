@@ -568,4 +568,38 @@ test('Secondary Capture evidence across DICOM file meta, duplicate SOP tags, JSO
     assert.equal(study.series[0].isDerivedOrScout, true, JSON.stringify(meta));
     assert.equal(study.series[0].defaultInclude, false, JSON.stringify(meta));
   }
+
+  // Round 14 B3: conflicting SOP classes across structured DICOM-JSON aliases and multi-instance DICOMs
+  // (including when instance 0 omits SOPClassUID) must hold the series by default.
+  const ct = '1.2.840.10008.5.1.4.1.1.2';
+  for (const meta of [
+    { SOPClassUID: mr, MediaStorageSOPClassUID: ct },
+    { '00080016': { vr: 'UI', Value: [mr] }, '00020002': { vr: 'UI', Value: [ct] } },
+    { '00080016': ct, SOPClassUID: mr },
+  ]) {
+    const study = await indexStudy(filesToEntries([
+      new File([nii32], 'T1w.nii'),
+      new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'MPRAGE', ...meta })], 'T1w.json'),
+    ]));
+    assert.equal(study.series[0].conflictingSopClass, true, JSON.stringify(meta));
+    assert.equal(study.series[0].defaultInclude, false, JSON.stringify(meta));
+  }
+  for (const firstMissing of [false, true]) {
+    const files = Array.from({ length: 32 }, (_, i) => new File([
+      Buffer.alloc(128), 'DICM',
+      explicitEl(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+      ...(firstMissing && i === 0 ? [] : [explicitEl(0x00080016, 'UI', i === 31 ? ct : mr)]),
+      explicitEl(0x00080018, 'UI', `1.2.3.5.${i}`),
+      explicitEl(0x00080060, 'CS', 'MR'),
+      explicitEl(0x0008103e, 'LO', 'MPRAGE'),
+      explicitEl(0x00100020, 'LO', 'CODE4567'),
+      explicitEl(0x0020000d, 'UI', '1.2.3'),
+      explicitEl(0x0020000e, 'UI', '1.2.3.5'),
+      Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+    ], `m${i}.dcm`));
+    const study = await indexStudy(filesToEntries(files));
+    assert.equal(study.series[0].sliceCount, 32);
+    assert.equal(study.series[0].conflictingSopClass, true, `firstMissing=${firstMissing}`);
+    assert.equal(study.series[0].defaultInclude, false, `firstMissing=${firstMissing}`);
+  }
 });

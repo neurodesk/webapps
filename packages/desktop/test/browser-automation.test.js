@@ -214,9 +214,10 @@ test('disposing a completed renderer watcher leaves intentional destruction succ
 });
 
 test('file transfer rejects duplicate basenames before flattening directories', async t => {
-  for (const countInput of [false, true]) {
-    const { root, run, request, adopted, appContract } = await fixture(t, { countInput });
+  for (const mode of ['count', 'bids']) {
+    const { root, run, request, adopted, appContract } = await fixture(t, { countInput: mode === 'count' });
     appContract.operations.register.inputs.moving.maximum = 2;
+    if (mode === 'bids') appContract.operations.register.inputs.moving.type = 'neuro:bids';
     await mkdir(join(root, 'private'));
     const copy = join(root, 'private', 'moving.nii');
     await writeFile(copy, await readFile(request.inputs.moving[0]));
@@ -344,4 +345,27 @@ test('service.validate redacts count-only paths, rejects selections on count-onl
   csvFixture.request.inputs.moving = [csvA, csvB];
   const csvRes = await csvFixture.run();
   assert.equal(csvRes.inputs.moving.length, 2);
+
+  // Independent multi-directory NIfTI stacks without sidecar/gradient companions (e.g. NeSVoR)
+  // must not be rejected for sharing a basename, while NIfTI + cross-directory sidecar still rejects.
+  const stackFixture = await fixture(t, { countInput: false });
+  stackFixture.appContract.operations.register.inputs.moving.type = 'neuro:volume';
+  stackFixture.appContract.operations.register.inputs.moving.formats = ['nifti'];
+  stackFixture.appContract.operations.register.inputs.moving.maximum = 2;
+  const stackA = join(stackFixture.root, 'stack1', 'acquisition.nii');
+  const stackB = join(stackFixture.root, 'stack2', 'acquisition.nii');
+  const stackBJson = join(stackFixture.root, 'stack2', 'acquisition.json');
+  await mkdir(join(stackFixture.root, 'stack1'));
+  await mkdir(join(stackFixture.root, 'stack2'));
+  await writeFile(stackA, bytes);
+  await writeFile(stackB, bytes);
+  await writeFile(stackBJson, '{}');
+  stackFixture.request.inputs.moving = [stackA, stackB];
+  const stackRes = await stackFixture.run();
+  assert.equal(stackRes.inputs.moving.length, 2);
+
+  const pairFixture = await fixture(t, { countInput: false });
+  pairFixture.appContract.operations.register.inputs.moving.maximum = 2;
+  pairFixture.request.inputs.moving = [stackA, stackBJson];
+  await assert.rejects(pairFixture.run(), error => error.code === 'DUPLICATE_BASENAME');
 });

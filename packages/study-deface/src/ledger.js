@@ -29,9 +29,7 @@ function numericBoundaryPattern(value) {
     return `(?<![0-9])0*${core.length >= 4 ? core : value}(?![0-9])`;
   }
   const core = value.replace(/^0+/, '') || '0';
-  if (core.length === 3) return `(?<![\\p{L}\\p{N}])0*${core}(?![\\p{L}\\p{N}])`;
-  if (value.length === 3 && /^0+\d+$/.test(value)) return `(?<![\\p{L}\\p{N}])0*${value}(?![\\p{L}\\p{N}])`;
-  return `(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`;
+  return `(?<![\\p{L}\\p{N}])0*${core}(?![\\p{L}\\p{N}])`;
 }
 
 function addNumericVariants(out, digits) {
@@ -48,14 +46,13 @@ export function normalizeNumericPadding(value) {
 }
 
 function paddedAlnumPattern(value) {
-  const parts = value.split(/(\d+)/);
-  const body = parts.map((p, i) => (i % 2 === 1
-    ? `0*${p.replace(/^0+/, '') || '0'}`
-    : p.split(/[-_\s]+/).map(escape).join('[-_\\s]*'))).join('');
-  const coreLen = normalizeNumericPadding(value).length;
+  const tokens = value.match(/\p{L}+|\d+/gu) ?? [];
+  if (!tokens.length) return escape(value);
+  const body = tokens.map(t => (/^\d+$/.test(t) ? `0*${t.replace(/^0+/, '') || '0'}` : escape(t))).join('[-_.\\s/]*');
+  const coreLen = tokens.map(t => (/^\d+$/.test(t) ? (t.replace(/^0+/, '') || '0') : t)).join('').length;
   if (coreLen < 4) return `(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`;
-  const left = /^\d/.test(value) ? '(?<![0-9])' : '';
-  const right = /\d$/.test(value) ? '(?![0-9])' : '';
+  const left = /^\d/.test(tokens[0]) ? '(?<![0-9])' : (tokens[0].length === 1 ? '(?<![\\p{L}\\p{N}])' : '');
+  const right = /\d$/.test(tokens.at(-1)) ? '(?![0-9])' : '';
   return `${left}${body}${right}`;
 }
 
@@ -63,7 +60,7 @@ export function matchesPaddedId(candidate, raw) {
   const a = fold(String(candidate ?? '')).trim();
   const b = fold(String(raw ?? '')).trim();
   if (!a || !b) return false;
-  if (/^0+\d+$/.test(b) && /^\d+$/.test(a)) {
+  if (/^\d+$/.test(b) && /^\d+$/.test(a)) {
     return (a.replace(/^0+/, '') || '0') === (b.replace(/^0+/, '') || '0');
   }
   if (/\p{L}/u.test(b) && /\d/.test(b)) {
@@ -196,23 +193,31 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
       const haystack = codeExempt ? strippedApproved : normalized;
       const phone = phones.get(value);
       const padded = !phone ? paddedIds.get(value) : null;
+      const isPureDigits = !phone && /^\d+$/.test(value);
       if (phone) {
         phone.lastIndex = 0;
         if (!phone.test(haystack)) continue;
       } else if (padded) {
         if (!padded.test(haystack) && (value.length < 4 || !haystack.includes(value))) continue;
+      } else if (isPureDigits) {
+        const core = value.replace(/^0+/, '') || '0';
+        if (!haystack.includes(value.length >= 4 && core.length < 4 ? value : core)) continue;
       } else if (!haystack.includes(value)) continue;
       // ContentDate often repeats an approved date. It never authorizes
       // a field on its own, and a coincident birth date must still block it.
       if (allowedDate && value === allowedDate && [...keys].every(key => dateKeys.has(key) || key === 'ContentDate')
           && [...keys].some(key => dateKeys.has(key))) continue;
+      // A 1-2 digit numeric ID (e.g. PatientID "1" or "06") coincides with day/month numbers
+      // inside an explicitly kept ISO StudyDate/SeriesDate/AcquisitionDate.
+      if (allowedDate && isPureDigits && value.length <= 2
+          && /^\d{4}-\d{2}-\d{2}$/.test(allowedDate) && normalized === allowedDate) continue;
       // Keeping institution fields never waives a coincident patient, staff or address identifier.
       if (allowedInstitution && [...keys].every(key => institutionKeys.has(key))) continue;
       // An explicitly approved keepExtra key is exempted only when no other key recorded the value.
       if (allowedKeepExtra && [...keys].every(key => key === allowedKeepExtra)) continue;
-      if (!phone && /^\d+$/.test(value)) {
+      if (isPureDigits) {
         const target = allowed?.isPath && value.length < 4
-          ? haystack.replace(/_(?:run|echo)-[1-9]\d?(?=[_./]|$)/g, '')
+          ? haystack.replace(/_(?:run|echo)-0*[1-9]\d?(?=[_./]|$)/g, '')
           : haystack;
         const found = [...target.matchAll(new RegExp(numericBoundaryPattern(value), 'gu'))];
         if (!found.length) continue;

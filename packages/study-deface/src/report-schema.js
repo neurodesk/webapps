@@ -28,13 +28,14 @@ const closed = [
   Object.fromEntries(['patientId', 'accession', 'dates', 'times', 'uids', 'institution', 'demographics', 'freeText', 'niftiHeader']
     .map(name => [name, action])),
   {
+    id: value => typeof value === 'string' && /^s(?:0|[1-9]\d*)$/.test(value),
     status: seriesStatus, reasonCode: value => value === null || REASON_CODES.includes(value),
     method: value => value === 'none' || Object.hasOwn(METHODS, value),
     defaced: flag, reviewRequired: flag, removedCount: count, keptExemptCount: count,
   },
 ];
 // Keys that hold source-derived values, which are always scanned; the keys themselves are ours.
-const open = [['policyActions', 'series'], [], ['id', 'participant', 'session', 'outputs', 'removedFields', 'keptExemptFields', 'keptFreeTextTokens']];
+const open = [['policyActions', 'series'], [], ['participant', 'session', 'outputs', 'removedFields', 'keptExemptFields', 'keptFreeTextTokens']];
 
 /** Whether `key` at `depth` is part of the report's schema, so the key is not source text. */
 export function isReportKey(key, depth) {

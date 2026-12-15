@@ -90,29 +90,35 @@ export async function runBrowserOperation(contents, { contract, operation, reque
       const source = request.inputs[role];
       if (field.source === 'files') {
         // Chromium transfers plain File objects and discards their parent directories.
-        // Reject colliding basenames on private count-only inputs and NIfTI/BIDS companion files
-        // (and colliding companion stems across directories) before flattening can mis-pair files.
-        const names = new Set();
-        const stemDirs = new Map();
-        for (const path of source ?? []) {
-          const base = basename(path).normalize('NFC').toLowerCase();
-          const isCompanion = companionPattern.test(base);
-          if (field.record === 'count' || isCompanion) {
-            if (names.has(base)) {
-              throw Object.assign(new Error('Duplicate input basename. Rename colliding files before browser transfer.'),
-                { code: 'DUPLICATE_BASENAME' });
+        // Reject colliding basenames only when flattening can break interpretation: private
+        // count-only study inputs, BIDS datasets, or file lists that carry sidecar/gradient companions.
+        const sidecarPattern = /\.(?:json|bval|bvec)$/i;
+        const hasCompanionPairing = field.record === 'count'
+          || field.type === 'neuro:bids'
+          || (source ?? []).some(path => sidecarPattern.test(basename(path)));
+        if (hasCompanionPairing) {
+          const names = new Set();
+          const stemDirs = new Map();
+          for (const path of source ?? []) {
+            const base = basename(path).normalize('NFC').toLowerCase();
+            const isCompanion = companionPattern.test(base);
+            if (field.record === 'count' || isCompanion) {
+              if (names.has(base)) {
+                throw Object.assign(new Error('Duplicate input basename. Rename colliding files before browser transfer.'),
+                  { code: 'DUPLICATE_BASENAME' });
+              }
+              names.add(base);
             }
-            names.add(base);
-          }
-          if (isCompanion) {
-            const stem = base.replace(companionPattern, '');
-            const dir = dirname(path).normalize('NFC');
-            const prevDir = stemDirs.get(stem);
-            if (prevDir !== undefined && prevDir !== dir) {
-              throw Object.assign(new Error('Duplicate input basename. Rename colliding files before browser transfer.'),
-                { code: 'DUPLICATE_BASENAME' });
+            if (isCompanion) {
+              const stem = base.replace(companionPattern, '');
+              const dir = dirname(path).normalize('NFC');
+              const prevDir = stemDirs.get(stem);
+              if (prevDir !== undefined && prevDir !== dir) {
+                throw Object.assign(new Error('Duplicate input basename. Rename colliding files before browser transfer.'),
+                  { code: 'DUPLICATE_BASENAME' });
+              }
+              stemDirs.set(stem, dir);
             }
-            stemDirs.set(stem, dir);
           }
         }
         inputs[role] = await describeInputFiles(source ?? [], field.record, page.bounded);

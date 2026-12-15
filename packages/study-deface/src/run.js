@@ -120,9 +120,12 @@ function verifyDefacing(input, image, method) {
   const frames = total(output) / frameVoxels;
   const minChanged = Math.min(50, Math.ceil(frameVoxels * 0.0005));
   const sameScaling = source.sclSlope === output.sclSlope && source.sclInter === output.sclInter;
+  const isFloatType = source.datatype === 16 || source.datatype === 64;
   const isPhysicallyZero = (raw, scaled, slope, inter, maxEps) => {
-    const cancelEps = inter !== 0 ? 2e-6 * (Math.abs(raw * slope) + Math.abs(inter)) : 0;
-    const eps = Math.max(1e-4, Math.min(maxEps, cancelEps));
+    if (inter === 0) return raw === 0;
+    const cancelEps = 2e-6 * (Math.abs(raw * slope) + Math.abs(inter));
+    const quantEps = isFloatType ? 0 : 0.5 * Math.abs(slope);
+    const eps = Math.min(maxEps, Math.max(1e-4, cancelEps + quantEps));
     return Math.abs(scaled) <= eps;
   };
   let dest = output.voxOffset;
@@ -172,11 +175,12 @@ function verifyDefacing(input, image, method) {
     const affineEps = Math.max(1e-3, maxAbs * 0.005);
     const span = maxA > minA ? maxA - minA : 0;
     const binOf = val => (span > 0 ? Math.min(1023, Math.max(0, Math.floor(((val - minA) / span) * 1024))) : 0);
-    const isFloatType = source.datatype === 16 || source.datatype === 64;
     const zeroedHist = new Uint32Array(1024);
     const retainedHist = new Uint32Array(1024);
     let zeroedBuf = new Float64Array(Math.min(4096, Math.max(16, frameVoxels)));
     let hasNonIntegerFloat = false;
+    let erasedRaw = null;
+    let nonConstantErased = false;
     const maxZeroEps = Math.max(1e-4, maxAbs * 0.005);
     const maxDiffEps = Math.max(1e-4, maxAbs * 1e-4);
     const significantFloor = Math.max(1e-4, maxAbs * 0.01);
@@ -266,6 +270,9 @@ function verifyDefacing(input, image, method) {
                 const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, maxZeroEps);
                 const droppedToZero = (rawB === 0 && sameScaling) || (physZeroB && Math.abs(b) <= Math.abs(a) * 0.01);
                 if (!srcZero && droppedToZero && Math.abs(a) >= significantFloor) {
+                  const normRawB = rawB === 0 ? 0 : rawB;
+                  if (erasedRaw === null) erasedRaw = normRawB;
+                  else if (erasedRaw !== normRawB) nonConstantErased = true;
                   zeroed++;
                   state = 1;
                   recordZeroed(a);
@@ -291,7 +298,7 @@ function verifyDefacing(input, image, method) {
       }
     }
     if (retained === 0) throw new SeriesError('defacing-failed');
-    if (rawChanged < minChanged || changed < minChanged || zeroed * 2 < changed || unchangedNonZero * 2 < retained
+    if (nonConstantErased || rawChanged < minChanged || changed < minChanged || zeroed * 2 < changed || unchangedNonZero * 2 < retained
         || (hasAffine && Math.abs(alpha) > 1e-6 && affineOutliers < minChanged)) {
       throw new SeriesError('defacing-unchanged');
     }
@@ -353,7 +360,7 @@ function verifyDefacing(input, image, method) {
               }
               if (found < 0 || matched[found]) continue;
               const rawB = after[reader](scanDest, output.littleEndian);
-              const b = rawB * source.sclSlope + source.sclInter;
+              const b = rawB * output.sclSlope + output.sclInter;
               if (!Number.isFinite(b)) continue;
               const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
               const outZero = physZeroB || (rawB === 0 && sameScaling);
@@ -387,7 +394,8 @@ function verifyDefacing(input, image, method) {
       if (uniqueLen > 0 && retained > 0) {
         // Scale-invariant rank-order interleaving check: verify that retained intensities lie
         // directly inside the gaps between sorted zeroed intensities, rejecting arbitrary
-        // single- or multi-band intensity LUTs regardless of bin width.
+        // single- or multi-band intensity LUTs regardless of bin width. Repeated intensity
+        // plateaus only receive full credit from exact retained matches, never from a gap.
         const exactHit = new Uint8Array(uniqueLen);
         const gapHit = new Uint8Array(uniqueLen + 1);
         let scanDest = frameStartDest;
@@ -400,7 +408,7 @@ function verifyDefacing(input, image, method) {
               const a = rawA * source.sclSlope + source.sclInter;
               if (!Number.isFinite(a)) continue;
               const rawB = after[reader](scanDest, output.littleEndian);
-              const b = rawB * source.sclSlope + source.sclInter;
+              const b = rawB * output.sclSlope + output.sclInter;
               if (!Number.isFinite(b)) continue;
               const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
               const outZero = physZeroB || (rawB === 0 && sameScaling);
@@ -424,11 +432,17 @@ function verifyDefacing(input, image, method) {
           }
         }
         let interleavedZeroed = 0;
+        let interleavedUnique = 0;
         for (let i = 0; i < uniqueLen; i++) {
-          if (exactHit[i] || (i > 0 && gapHit[i]) || (i + 1 < uniqueLen && gapHit[i + 1])) {
+          if (exactHit[i]) {
             interleavedZeroed += uniqueCounts[i];
+            interleavedUnique++;
+          } else if ((i > 0 && gapHit[i]) || (i + 1 < uniqueLen && gapHit[i + 1])) {
+            interleavedZeroed += 1;
+            interleavedUnique++;
           }
         }
+        if (interleavedUnique * 2 < uniqueLen) throw new SeriesError('defacing-unchanged');
         overlapZeroed = Math.min(binOverlapZeroed, interleavedZeroed);
       } else {
         overlapZeroed = binOverlapZeroed;

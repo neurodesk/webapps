@@ -1432,31 +1432,58 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
     );
   }
 
-  // Round 11 B3 + Round 12 B2 + Round 13 B2: per-component padding normalization blocks partial unpadding across plan, scrub, redactor and archive.
+  // Round 11 B3 + Round 12 B2 + Round 13 B2 + Round 14 B2: symmetric per-component normalization
+  // across separators and numeric padding (including pure numeric 1 <-> 01 and 2 <-> 02), preserving EP2D.
   for (const [srcPid, badTargets] of [
     ['UR000123', ['UR123', 'UR0123', 'UR00123', 'Trial0123']],
-    ['P0002', ['P002', 'P02', 'P2', 'P00002']],
-    ['SITE01P0002', ['SITE01P2', 'SITE01P02', 'SITE1P0002', 'SITE1P2']],
+    ['P0002', ['P002', 'P02', 'P2', 'P00002', 'P-02']],
+    ['SITE01P0002', ['SITE01P2', 'SITE01P02', 'SITE1P0002', 'SITE1P2', 'SITE-01-P02']],
+    ['SITE01/P0002', ['SITE01P02', 'SITE-01-P02']],
     ['A001-B002', ['A01B2', 'A1B02', 'A1B2']],
+    ['A001.B002', ['A01B2', 'A1B2']],
+    ['P1', ['P01', 'P-01']],
+    ['2', ['02', '002']],
   ]) {
     const padLedger = createLedger([['PatientID', srcPid]]);
     for (const target of badTargets) {
       assert.equal(padLedger.contains(target), true, `${srcPid} ledger should match ${target}`);
       assert.equal(padLedger.redactor()(`sub-${target}`), target.startsWith('Trial') ? 'sub-Trial[REDACTED]' : 'sub-[REDACTED]', `${srcPid} redactor for ${target}`);
+      const isFilename = target.includes('-');
+      const row = isFilename
+        ? { source_id: srcPid, participant: 'R123', filename: target, include: 'yes', deface: 'default' }
+        : { source_id: srcPid, participant: target, include: 'yes', deface: 'default' };
       const p = buildPlan({
         series: [{ id: 's0', patientId: srcPid, studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
-      }, { rows: [{ source_id: srcPid, participant: target, include: 'yes', deface: 'default' }] });
+      }, { rows: [row] });
       assert.ok(p.items[0].errors.length > 0, `${srcPid} -> ${target} should block`);
-      assert.throws(
-        () => scrubSidecar({ Modality: 'MR', PatientID: srcPid }, defaultPolicy('clinical_research'), { researchId: target, item: { patientId: srcPid } }),
-        /unsafe or original research ID/i,
-      );
+      if (!isFilename) {
+        assert.throws(
+          () => scrubSidecar({ Modality: 'MR', PatientID: srcPid }, defaultPolicy('clinical_research'), { researchId: target, item: { patientId: srcPid } }),
+          /unsafe or original research ID/i,
+        );
+      }
     }
   }
-  // Ensure short alphanumeric IDs like P2 do not false-positive inside unrelated sequence tokens like EP2D.
-  const shortAlphaLedger = createLedger([['PatientID', 'P2']]);
-  assert.equal(shortAlphaLedger.contains('EP2D'), false);
-  assert.equal(shortAlphaLedger.contains('sub-P002'), true);
+  // Ensure P0002/P2 do not false-positive on EP2D, auto-numbering avoids 1 -> 01, and S001 does not collide with report id s1.
+  for (const pid of ['P2', 'P0002']) {
+    const l = createLedger([['PatientID', pid]]);
+    assert.equal(l.contains('EP2D'), false);
+    assert.equal(l.contains('sub-P002'), true);
+  }
+  for (const [pid, expected] of [['1', '02'], ['2', '01'], ['01', '02'], ['001', '02'], ['0001', '02']]) {
+    const autoPlan = buildPlan({
+      series: [{ id: 's1', patientId: pid, studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+    });
+    assert.deepEqual(autoPlan.errors, []);
+    assert.equal(autoPlan.items[0].participant, expected, `auto numbering for PatientID ${pid}`);
+  }
+  for (const pid of ['S001', 'S002']) {
+    const sPlan = buildPlan({
+      series: [{ id: 's1', patientId: pid, studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+    });
+    const sRes = await runStudy({ plan: sPlan, convert: async () => ({ nifti: image(), json: { Modality: 'MR' } }), deface });
+    assert.equal(sRes.report.completed, 1, `report id s1 should not collide with PatientID ${pid}`);
+  }
   for (const field of [{ ConversionSoftwareVersion: '1.2-rc0123' }, { EchoTime: 0.0123 }]) {
     const r = await runStudy({
       plan: buildPlan({
@@ -1581,4 +1608,53 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
   });
   assert.equal(f32SpatialRes.report.completed, 1);
   assert.equal(f32SpatialRes.report.series[0].defaced, true);
+
+  // Round 14 B1a: reversible attenuation (voxels[i] /= 2**22) fails, while legitimate rescaling (slope 0.5, raw*2, 4096 zeroed) succeeds.
+  const f32AttenOut = f32ContIn.slice();
+  const f32RescaleOut = f32ContIn.slice();
+  const faOut = new DataView(f32AttenOut.buffer);
+  const frOut = new DataView(f32RescaleOut.buffer);
+  frOut.setFloat32(112, 0.5, true);
+  for (let i = 0; i < n64; i++) {
+    const val = fcIn.getFloat32(352 + i * 4, true);
+    if (i < 4096) {
+      faOut.setFloat32(352 + i * 4, val / (2 ** 22), true);
+      frOut.setFloat32(352 + i * 4, 0, true);
+    } else {
+      frOut.setFloat32(352 + i * 4, val * 2, true);
+    }
+  }
+  const f32AttenRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: f32ContIn, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: f32AttenOut }),
+  });
+  assert.equal(f32AttenRes.report.completed, 0);
+  assert.equal(f32AttenRes.report.series[0].reasonCode, 'defacing-unchanged');
+
+  const f32RescaleRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: f32ContIn, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: f32RescaleOut }),
+  });
+  assert.equal(f32RescaleRes.report.completed, 1);
+  assert.equal(f32RescaleRes.report.series[0].defaced, true);
+
+  // Round 14 B1b: two-band plateau LUT (x === 50 || x >= 100) fails rank-order interleaving.
+  const f32PlatIn = f32Wide.slice();
+  const f32PlatOut = f32Wide.slice();
+  const fpIn = new DataView(f32PlatIn.buffer);
+  const fpOut = new DataView(f32PlatOut.buffer);
+  for (let i = 0; i < n64; i++) {
+    const val = i < 4096 ? 50 : i < 8192 ? 100 + (i - 4096) / 128 : 50.01 + (i % 4998) / 100;
+    fpIn.setFloat32(352 + i * 4, val, true);
+    fpOut.setFloat32(352 + i * 4, val === 50 || val >= 100 ? 0 : val, true);
+  }
+  const f32PlatRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: f32PlatIn, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: f32PlatOut }),
+  });
+  assert.equal(f32PlatRes.report.completed, 0);
+  assert.equal(f32PlatRes.report.series[0].reasonCode, 'defacing-unchanged');
 });
