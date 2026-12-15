@@ -207,15 +207,24 @@ function filterLine(c: IIR, data: Float64Array, out: Float64Array, scratch: Floa
 }
 
 /** SmoothingRecursiveGaussianImageFilter with σ in voxels per axis (axis order 2, 0, 1; float32 between passes). */
-export function smoothRecursiveGaussian(img: ItkImage, sigmaVox: number): ItkImage {
+export function smoothRecursiveGaussian(img: ItkImage, sigmaVox: number, dest?: Float32Array): ItkImage {
   const [n0, n1, n2] = img.size;
+  if (n0 < 4 || n1 < 4 || n2 < 4) throw new Error("recursive Gaussian needs at least 4 voxels per axis");
+  const out = dest ?? new Float32Array(img.data.length);
+  if (out.length !== img.data.length) throw new Error("recursive Gaussian destination length mismatch");
+  if (
+    out.buffer === img.data.buffer
+    && out.byteOffset !== img.data.byteOffset
+    && out.byteOffset < img.data.byteOffset + img.data.byteLength
+    && img.data.byteOffset < out.byteOffset + out.byteLength
+  ) {
+    throw new Error("recursive Gaussian destination overlaps input buffer");
+  }
   let cur = img.data;
   for (const axis of [2, 0, 1]) {
     const n = img.size[axis];
-    if (n < 4) throw new Error("recursive Gaussian needs at least 4 voxels per axis");
     const coef = recursiveGaussianCoefficients(sigmaVox);
     const stride = axis === 0 ? n1 * n2 : axis === 1 ? n2 : 1;
-    const out = new Float32Array(cur.length);
     const line = new Float64Array(n), res = new Float64Array(n), scr = new Float64Array(n);
     const lines = cur.length / n;
     for (let l = 0; l < lines; l++) {
@@ -226,8 +235,7 @@ export function smoothRecursiveGaussian(img: ItkImage, sigmaVox: number): ItkIma
     }
     cur = out;
   }
-  void n0;
-  return { ...img, data: cur };
+  return { ...img, data: out };
 }
 
 /**

@@ -18,100 +18,240 @@ export function ballOffsets(r: number): [number, number, number][] {
 /** BinaryErodeImageFilter (erode value 1, BoundaryToForeground = true). */
 export function erodeBall(mask: Uint8Array, dims: Dims3, r: number): Uint8Array {
   const [D, H, W] = dims;
-  const offs = ballOffsets(r);
+  const HW = H * W;
+  const offs = ballOffsets(r).filter(([a, b, c]) => a !== 0 || b !== 0 || c !== 0);
+  const nOff = offs.length;
+  const oa = new Int32Array(nOff);
+  const ob = new Int32Array(nOff);
+  const oc = new Int32Array(nOff);
+  const lin = new Int32Array(nOff);
+  for (let o = 0; o < nOff; o++) {
+    const [a, b, c] = offs[o];
+    oa[o] = a;
+    ob[o] = b;
+    oc[o] = c;
+    lin[o] = a * HW + b * W + c;
+  }
   const out = new Uint8Array(mask.length);
-  for (let i = 0; i < D; i++)
-    for (let j = 0; j < H; j++)
+  const iMax = D - r, jMax = H - r, kMax = W - r;
+  for (let i = 0; i < D; i++) {
+    const inI = i >= r && i < iMax;
+    for (let j = 0; j < H; j++) {
+      const inIJ = inI && j >= r && j < jMax;
+      const row = (i * H + j) * W;
       for (let k = 0; k < W; k++) {
-        const p = (i * H + j) * W + k;
+        const p = row + k;
         if (!mask[p]) continue;
         let keep = 1;
-        for (const [a, b, c] of offs) {
-          const ii = i + a, jj = j + b, kk = k + c;
-          if (ii < 0 || ii >= D || jj < 0 || jj >= H || kk < 0 || kk >= W) continue; // outside = foreground
-          if (!mask[(ii * H + jj) * W + kk]) {
-            keep = 0;
-            break;
+        if (inIJ && k >= r && k < kMax) {
+          for (let o = 0; o < nOff; o++) {
+            if (!mask[p + lin[o]]) {
+              keep = 0;
+              break;
+            }
+          }
+        } else {
+          for (let o = 0; o < nOff; o++) {
+            const ii = i + oa[o], jj = j + ob[o], kk = k + oc[o];
+            if (ii < 0 || ii >= D || jj < 0 || jj >= H || kk < 0 || kk >= W) continue; // outside = foreground
+            if (!mask[p + lin[o]]) {
+              keep = 0;
+              break;
+            }
           }
         }
         out[p] = keep;
       }
+    }
+  }
   return out;
 }
 
 /** BinaryDilateImageFilter (dilate value 1, outside = background). */
 export function dilateBall(mask: Uint8Array, dims: Dims3, r: number): Uint8Array {
   const [D, H, W] = dims;
+  const HW = H * W;
   const offs = ballOffsets(r);
+  const nOff = offs.length;
+  const oa = new Int32Array(nOff);
+  const ob = new Int32Array(nOff);
+  const oc = new Int32Array(nOff);
+  const lin = new Int32Array(nOff);
+  for (let o = 0; o < nOff; o++) {
+    const [a, b, c] = offs[o];
+    oa[o] = a;
+    ob[o] = b;
+    oc[o] = c;
+    lin[o] = a * HW + b * W + c;
+  }
   const out = new Uint8Array(mask.length);
-  for (let i = 0; i < D; i++)
-    for (let j = 0; j < H; j++)
+  const iMax = D - r, jMax = H - r, kMax = W - r;
+  for (let i = 0; i < D; i++) {
+    const inI = i >= r && i < iMax;
+    for (let j = 0; j < H; j++) {
+      const inIJ = inI && j >= r && j < jMax;
+      const row = (i * H + j) * W;
       for (let k = 0; k < W; k++) {
-        const p = (i * H + j) * W + k;
+        const p = row + k;
         if (!mask[p]) continue;
-        for (const [a, b, c] of offs) {
-          const ii = i + a, jj = j + b, kk = k + c;
-          if (ii < 0 || ii >= D || jj < 0 || jj >= H || kk < 0 || kk >= W) continue;
-          out[(ii * H + jj) * W + kk] = 1;
-        }
-      }
-  return out;
-}
-
-/** 6-connected component sizes; returns labels (0 = background) and sizes[label]. */
-function components6(mask: Uint8Array, dims: Dims3): { labels: Int32Array; sizes: number[] } {
-  const [D, H, W] = dims;
-  const labels = new Int32Array(mask.length);
-  const sizes = [0];
-  const stack = new Int32Array(mask.length);
-  // ITK raster order: i (fastest), then j, then k
-  for (let k = 0; k < W; k++)
-    for (let j = 0; j < H; j++)
-      for (let i = 0; i < D; i++) {
-        const p = (i * H + j) * W + k;
-        if (!mask[p] || labels[p]) continue;
-        const l = sizes.length;
-        sizes.push(0);
-        let top = 0;
-        stack[top++] = p;
-        labels[p] = l;
-        while (top) {
-          const q = stack[--top];
-          sizes[l]++;
-          const qi = Math.floor(q / (H * W)), qj = Math.floor(q / W) % H, qk = q % W;
-          const nb = [qi > 0 ? q - H * W : -1, qi < D - 1 ? q + H * W : -1, qj > 0 ? q - W : -1, qj < H - 1 ? q + W : -1, qk > 0 ? q - 1 : -1, qk < W - 1 ? q + 1 : -1];
-          for (const n of nb) {
-            if (n >= 0 && mask[n] && !labels[n]) {
-              labels[n] = l;
-              stack[top++] = n;
-            }
+        if (inIJ && k >= r && k < kMax) {
+          for (let o = 0; o < nOff; o++) out[p + lin[o]] = 1;
+        } else {
+          for (let o = 0; o < nOff; o++) {
+            const ii = i + oa[o], jj = j + ob[o], kk = k + oc[o];
+            if (ii < 0 || ii >= D || jj < 0 || jj >= H || kk < 0 || kk >= W) continue;
+            out[p + lin[o]] = 1;
           }
         }
       }
-  return { labels, sizes };
+    }
+  }
+  return out;
+}
+
+/**
+ * 6-connected component labeling via two-pass union-find (no N-element DFS stack).
+ * Labels voxels whose binary state matches `target` (0 or 1); `root` maps every
+ * provisional label to its canonical root, and `sizes[root]` holds the voxel count.
+ */
+function components6(
+  mask: Uint8Array,
+  dims: Dims3,
+  target: 0 | 1,
+): { labels: Int32Array; root: Int32Array; sizes: Int32Array } {
+  const [D, H, W] = dims;
+  const HW = H * W;
+  const N = mask.length;
+  const labels = new Int32Array(N);
+  let parent = new Int32Array(Math.min(Math.max(65536, W * 4), N + 1));
+  let nextLabel = 1;
+
+  const find = (x: number): number => {
+    let r = x;
+    while (parent[r] !== r) r = parent[r];
+    while (x !== r) {
+      const next = parent[x];
+      parent[x] = r;
+      x = next;
+    }
+    return r;
+  };
+
+  for (let i = 0; i < D; i++) {
+    const hasI = i > 0;
+    for (let j = 0; j < H; j++) {
+      const hasJ = j > 0;
+      const row = (i * H + j) * W;
+      let prevK = 0;
+      for (let k = 0; k < W; k++) {
+        const p = row + k;
+        if ((mask[p] ? 1 : 0) !== target) {
+          prevK = 0;
+          continue;
+        }
+        const lI = hasI ? labels[p - HW] : 0;
+        const lJ = hasJ ? labels[p - W] : 0;
+        const lK = prevK;
+        if (lI === 0 && lJ === 0 && lK === 0) {
+          if (nextLabel >= parent.length) {
+            const grown = new Int32Array(Math.min(N + 1, parent.length * 2));
+            grown.set(parent);
+            parent = grown;
+          }
+          const l = nextLabel++;
+          parent[l] = l;
+          labels[p] = l;
+          prevK = l;
+        } else if (lK !== 0 && (lI === 0 || lI === lK) && (lJ === 0 || lJ === lK)) {
+          labels[p] = lK;
+        } else {
+          let r = 0;
+          let rI = 0, rJ = 0, rK = 0;
+          if (lI !== 0) {
+            rI = find(lI);
+            r = rI;
+          }
+          if (lJ !== 0) {
+            rJ = find(lJ);
+            if (r === 0 || rJ < r) r = rJ;
+          }
+          if (lK !== 0) {
+            rK = find(lK);
+            if (r === 0 || rK < r) r = rK;
+          }
+          if (rI !== 0 && rI !== r) parent[rI] = r;
+          if (rJ !== 0 && rJ !== r) parent[rJ] = r;
+          if (rK !== 0 && rK !== r) parent[rK] = r;
+          labels[p] = r;
+          prevK = r;
+        }
+      }
+    }
+  }
+
+  // Because every union attaches the larger root to the smaller root (parent[l] <= l),
+  // one forward pass flattens every provisional label directly to its canonical root.
+  const root = parent.subarray(0, nextLabel);
+  for (let l = 1; l < nextLabel; l++) root[l] = root[root[l]];
+  const sizes = new Int32Array(nextLabel);
+  for (let p = 0; p < N; p++) {
+    const l = labels[p];
+    if (l !== 0) sizes[root[l]]++;
+  }
+  return { labels, root, sizes };
 }
 
 /** iMath GetLargestComponent (min size 50): keep every 6-component of maximal size. */
 export function getLargestComponent(mask: Uint8Array, dims: Dims3, minSize = 50): Uint8Array {
-  const { labels, sizes } = components6(mask, dims);
+  const { labels, root, sizes } = components6(mask, dims, 1);
   let max = 0;
-  for (let l = 1; l < sizes.length; l++) if (sizes[l] >= minSize) max = Math.max(max, sizes[l]);
+  for (let l = 1; l < sizes.length; l++) if (sizes[l] >= minSize && sizes[l] > max) max = sizes[l];
   const out = new Uint8Array(mask.length);
   for (let p = 0; p < out.length; p++) {
-    const s = labels[p] && sizes[labels[p]] >= minSize ? sizes[labels[p]] : 0;
-    out[p] = s >= max ? 1 : 0; // ANTs: all zero sizes ≥ 0 when nothing survives → everything becomes 1
+    const l = labels[p];
+    const s = l !== 0 ? sizes[root[l]] : 0;
+    const kept = s >= minSize ? s : 0;
+    out[p] = kept >= max ? 1 : 0; // ANTs: all zero sizes ≥ 0 when nothing survives → everything becomes 1
   }
   return out;
 }
 
 /** iMath FillHoles (hole parameter 2): fill all background 6-components except the largest. */
 export function fillHoles(mask: Uint8Array, dims: Dims3): Uint8Array {
-  const bg = mask.map((v) => (v ? 0 : 1));
-  const { labels, sizes } = components6(bg, dims);
+  const { labels, root, sizes } = components6(mask, dims, 0);
+  let maxSize = 0;
   let largest = 0;
-  for (let l = 1; l < sizes.length; l++) if (sizes[l] > (largest ? sizes[largest] : -1)) largest = l;
+  let tieCount = 0;
+  for (let l = 1; l < sizes.length; l++) {
+    const s = sizes[l];
+    if (s > maxSize) {
+      maxSize = s;
+      largest = l;
+      tieCount = 1;
+    } else if (s > 0 && s === maxSize) {
+      tieCount++;
+    }
+  }
+  if (tieCount > 1) {
+    // Preserve ITK raster order (i fastest, then j, then k) on exact size ties.
+    const [D, H, W] = dims;
+    outer: for (let k = 0; k < W; k++) {
+      for (let j = 0; j < H; j++) {
+        for (let i = 0; i < D; i++) {
+          const l = labels[(i * H + j) * W + k];
+          if (l !== 0 && sizes[root[l]] === maxSize) {
+            largest = root[l];
+            break outer;
+          }
+        }
+      }
+    }
+  }
   const out = new Uint8Array(mask.length);
-  for (let p = 0; p < out.length; p++) out[p] = mask[p] || (labels[p] && labels[p] !== largest) ? 1 : 0;
+  for (let p = 0; p < out.length; p++) {
+    const l = labels[p];
+    out[p] = mask[p] || (l !== 0 && root[l] !== largest) ? 1 : 0;
+  }
   return out;
 }
 

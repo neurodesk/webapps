@@ -86,6 +86,8 @@ export interface PipelineInputs {
   skipDeform?: boolean;
   progress?: (p: PipelineProgress) => void;
   signal?: AbortSignal;
+  /** Allow `runPipeline` to clear `input` and `template` references on this object right after decoding. */
+  releaseInputs?: boolean;
   /** Test-only injection points (never set by the application). */
   testHooks?: { segment?: (t1Mni: Float32Array, dims: Dims3) => Uint8Array; deformShape?: Dims3; initsurf?: Partial<typeof INITSURF_PARAMS> };
 }
@@ -123,12 +125,23 @@ export async function runPipeline(p: PipelineInputs): Promise<PipelineResult> {
   // ---------------------------------------------------------------- 1. preprocessing
   const pre = await time("preproc", async () => {
     const moving = await readVolume(p.input);
+    if (p.releaseInputs) p.input = new Uint8Array(0);
     const fixedVol = await readVolume(p.template);
+    if (p.releaseInputs) p.template = new Uint8Array(0);
     report("preproc", 0.05, "brain mask");
-    const mask = getMask(moving.data, moving.dims);
+    let mask: Uint8Array | null = getMask(moving.data, moving.dims);
     report("preproc", 0.1, "bias-field correction (N4)");
-    const n4 = n4BiasFieldCorrection(moving.data, moving.dims, moving.itk.spacing, mask, undefined, (level, it) => report("preproc", 0.1 + 0.3 * ((level * 50 + it) / 200), `N4 level ${level + 1}/4`));
-    const movingItk: ItkImage = { ...moving.itk, data: n4.corrected };
+    n4BiasFieldCorrection(
+      moving.data,
+      moving.dims,
+      moving.itk.spacing,
+      mask,
+      undefined,
+      (level, it) => report("preproc", 0.1 + 0.3 * ((level * 50 + it) / 200), `N4 level ${level + 1}/4`),
+      { inPlace: true, computeBias: false },
+    );
+    mask = null;
+    const movingItk: ItkImage = { ...moving.itk, data: moving.data };
     const fixed = toItk(fixedVol);
     report("preproc", 0.4, "affine registration to MNI152");
     const reg = registerAffine(fixed, movingItk, undefined, (q) => report("preproc", 0.4 + 0.12 * q.level + Math.min(0.1, q.iteration / 2000), `registration level ${q.level + 1}/4, iteration ${q.iteration + 1}`));
