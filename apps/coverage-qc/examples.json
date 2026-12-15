@@ -1,30 +1,31 @@
 [
   {
-    "id": "synthetic-panel-bam",
-    "label": "Synthetic exon panel (BAM + BAI + 3 BED targets)",
-    "description": "Synthetic coordinate-sorted BAM+BAI with 3 exon targets at exact 30x, 15x, and 25x depth plus PCR duplicates and unmapped reads; synthetic fixture, not real sequencing data.",
-    "expectedResult": "Reports mean target depth 23.2x, 63.6% breadth >= 20x across 3 BED targets, and exports coverage CSV, PNG, and JSON.",
+    "id": "pasilla-chr4",
+    "label": "Fly RNA-seq · Chromosome 4",
+    "description": "Untreated Drosophila RNA-seq from Brooks et al., pasillaBamSubset 0.52.0 by Hervé Pagès (LGPL). The BED interval limits coverage to dm3 chromosome 4.",
+    "expectedResult": "204,355 alignments and 11.3375× mean depth across 1,351,857 bases, with 12.19% at 20× or more.",
+    "license": "LGPL-2.1-or-later",
     "files": [
       {
         "role": "dataset",
-        "name": "synthetic-panel.bam",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-panel.bam",
-        "sha256": "4064f80ee8d0a8fdee6ac203fb5e0c4221a3bd4986e65974af7827d15bff4458",
-        "bytes": 3008
+        "name": "untreated1_chr4.bam",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/pasilla/untreated1_chr4.bam",
+        "sha256": "1ce9010d96ecccf284e1f617ccb93f429252be49a6210d5608dab389cd717c17",
+        "bytes": 11445713
       },
       {
         "role": "dataset",
-        "name": "synthetic-panel.bam.bai",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-panel.bam.bai",
-        "sha256": "5e21f6c3d13ee6ae066c64d0fdb43aed8507931b40bf0337724920ab74a82f96",
-        "bytes": 272
+        "name": "untreated1_chr4.bam.bai",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/pasilla/untreated1_chr4.bam.bai",
+        "sha256": "545e8441c58e8ca53f0c4022e9536bc4cbadd07f77dbfd406ca8a517c194a248",
+        "bytes": 4256
       },
       {
         "role": "mask",
-        "name": "synthetic-targets.bed",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-targets.bed",
-        "sha256": "994d9ef16b1e51fbba496eaca3c2c044b68af1ebdc976193c396f7ab85a2994d",
-        "bytes": 97
+        "name": "dm3-chr4.bed",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/pasilla/dm3-chr4.bed",
+        "sha256": "5d8d71b57ea9097c8ca8822ae0f793451de23933cacc832732191ecdb0d973e8",
+        "bytes": 20
       }
     ]
   }

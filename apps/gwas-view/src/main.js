@@ -155,7 +155,7 @@ function renderActiveView() {
   }
 
   const partialTag = result.truncated ? " (partial)" : "";
-  $("viewerPrimary").textContent = `${result.validRows.toLocaleString()} SNPs${partialTag} · ${result.genomeWideCount} genome-wide hits`;
+  $("viewerPrimary").textContent = `${result.validRows.toLocaleString()} SNPs${partialTag} · ${result.genomeWideCount} genome-wide hit${result.genomeWideCount === 1 ? "" : "s"}`;
   $("viewerSecondary").textContent = `λGC = ${result.lambdaGc.toFixed(3)} · Lead: ${result.topHits[0]?.snp ?? "none"}`;
 }
 
@@ -258,7 +258,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     $("outputSection").open = true;
 
     const partialMsg = result.truncated ? ` · partial: first ${result.totalRows.toLocaleString()} rows` : "";
-    const doneMsg = `GWAS ready · ${result.validRows.toLocaleString()} SNPs${partialMsg} · ${result.genomeWideCount} hits · λGC ${result.lambdaGc.toFixed(3)}`;
+    const doneMsg = `GWAS ready · ${result.validRows.toLocaleString()} SNPs${partialMsg} · ${result.genomeWideCount} hit${result.genomeWideCount === 1 ? "" : "s"} · λGC ${result.lambdaGc.toFixed(3)}`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
@@ -313,15 +313,16 @@ $("datasetInput").addEventListener("nd-replace", () => {
 
 const exampleControl = createExampleSelector({
   examples,
+  footerStatus: true,
   onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    signal?.throwIfAborted();
-    if (!files.length) throw new Error("Example returned no files");
-    setFile(files[0]);
-    status(`Ready · ${files[0].name}`, false, "technical");
-  },
+  onLoad: runner.exampleLoader({
+    progress,
+    runButton: $("runButton"),
+    hasInput: () => currentFile,
+    applyFiles(files) {
+      setFile(files[0]);
+    },
+  }),
 });
 $("exampleControl").append(exampleControl);
 

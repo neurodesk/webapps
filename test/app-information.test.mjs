@@ -497,6 +497,27 @@ const REQUIRED_METHODS = {
     '10.1111/j.2517-6161.1995.tb02031.x',
     '10.1371/journal.pone.0099625',
   ],
+  'pet-kinetics': [
+    '10.1006/nimg.1996.0066',
+    '10.1006/nimg.1997.0303',
+    '10.1097/01.WCB.0000033967.83623.34',
+    '10.1097/00004647-199609000-00008',
+    '10.1038/jcbfm.1985.87',
+    '10.1016/j.jneumeth.2016.03.001',
+    '10.1016/j.neuroimage.2015.04.025',
+    '10.18112/openneuro.ds001421.v1.4.1',
+  ],
+  'dce-mri': [
+    '10.1002/(sici)1522-2586(199909)10:3<223::aid-jmri2>3.0.co;2-s',
+    '10.1002/mrm.21066',
+    '10.1038/jcbfm.1983.1',
+    '10.1002/(sici)1522-2586(199909)10:3<254::aid-jmri5>3.0.co;2-9',
+    '10.1016/0022-2364(86)90433-6',
+    '10.1016/j.jneumeth.2016.03.001',
+    '10.7937/K9TCIA.2017.MURS5CL',
+    '10.1109/tmi.2014.2303821',
+    '10.1007/s10278-013-9622-7',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {
@@ -766,4 +787,22 @@ test('the shell names the hosting catalogue in its Privacy text and More Apps li
   assert.ok(sciget.document.querySelector('.nd-app-bar a[title="More MSK web apps"]'));
   const cite = (sciget.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="cite"]').click(), sciget.document.querySelector('.nd-app-dialog[data-dialog="cite"]').textContent);
   assert.match(cite, /Neurodesk \(\d{4}\)\. /, 'the citation keeps its factual Neurodesk attribution');
+});
+
+test('PET Kinetics cites SRTM, Gunn BFM, SRTM2, Logan, Patlak, dcm2niix, and Cimbi', () => {
+  const app = information.apps['pet-kinetics'];
+  assert.ok(app, 'pet-kinetics entry exists');
+  const dois = new Set(app.citations.map((c) => c.doi));
+  for (const doi of [
+    '10.1006/nimg.1996.0066',
+    '10.1006/nimg.1997.0303',
+    '10.1097/01.WCB.0000033967.83623.34',
+    '10.1097/00004647-199609000-00008',
+    '10.1038/jcbfm.1985.87',
+    '10.1016/j.jneumeth.2016.03.001',
+    '10.1016/j.neuroimage.2015.04.025',
+    '10.18112/openneuro.ds001421.v1.4.1',
+  ]) {
+    assert.ok(dois.has(doi), `missing citation DOI ${doi}`);
+  }
 });

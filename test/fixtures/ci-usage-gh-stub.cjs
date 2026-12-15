@@ -4,6 +4,7 @@
 // words in GH_STUB_MODE:
 //   over          three whole-catalogue runs of one pull request: over budget
 //   fail-jobs     job listings answer as a secondary rate limit does
+//   fallback-502  per_page=100 job listings for run 1 steadily answer HTTP 502
 //   hang-jobs     job listings never answer
 //   retry         the first job listing of run 4 answers HTTP 502 once
 //   empty-pr      the pull request search answers [{}]
@@ -51,16 +52,18 @@ if (args[0] === 'api' && args[1] === 'graphql') {
   print({ count: 45, plans: [{ name: 'app-plan', steps: [{ name: 'Whole catalogue selected', conclusion: 'success' }] }] });
 } else if (/\/runs\/\d+\/jobs\?/.test(path)) {
   const id = Number(/\/runs\/(\d+)\//.exec(path)[1]);
+  const perPage = Number(/[?&]per_page=(\d+)/.exec(path)?.[1] ?? 30);
   if (modes.has('fail-jobs')) fail('gh: You have exceeded a secondary rate limit (HTTP 403)');
   if (modes.has('hang-jobs')) hang();
   else {
+    if (modes.has('fallback-502') && id === 1 && perPage === 100) fail('gh: Server Error (HTTP 502)');
     const marker = join(process.env.GH_STUB_STATE, `retried-${id}`);
     if (modes.has('retry') && id === 4 && !existsSync(marker)) {
       writeFileSync(marker, '');
       fail('gh: Server Error (HTTP 502)');
     }
-    // Run 1 lists 45 jobs, two pages of 30; every other run one job.
-    listing(id === 1 ? 45 : 1, 30, job);
+    // Run 1 lists 105 jobs (two pages of 100, or four pages of 30 on fallback); every other run one job.
+    listing(id === 1 ? 105 : 1, perPage, job);
   }
 } else if (path.includes('/workflows/deploy-pages.yml/runs?')) {
   if (modes.has('break-summary') || modes.has('fifo-summary')) breakSummary();

@@ -101,6 +101,15 @@ canonical source commit and declared licence for each app are recorded in
 - `apps/instanseg`: Apache-2.0 (`packages/instanseg/LICENSE`), browser interface for `@neurodesk/instanseg`
 - `packages/blastct`: Apache-2.0 (`packages/blastct/LICENSE`, `packages/blastct/NOTICE`), browser geometry resampling, normalization, and DeepMedic tiling pipeline for `biomedia-mira/blast-ct` v2.1.0 (v2 multi-centre model, checkpoint 1, Apache-2.0; `models/blastct.manifest.json`)
 - `apps/blastct`: Apache-2.0 (`packages/blastct/LICENSE`), browser interface for `@neurodesk/blastct`
+- `apps/brainqcnet` and `packages/brainqcnet`: Apache-2.0 (`packages/brainqcnet/LICENSE`,
+  `packages/brainqcnet/NOTICE`); the ResNet152 ProtoPNet ONNX weights
+  (`brainqcnet-resnet152-19112020.onnx`) fetched at runtime and bundled in offline
+  releases are an ONNX converted copy (no retraining) of `garciaml/BrainQCNet`
+  (`10push0.8167.pth`, Garcia, Dosenbach & Kelly 2024) redistributed under
+  **CC BY-NC-SA 4.0** (non-commercial use, attribution, ShareAlike; trained on
+  ABIDE I; license terms accompany the weights on Hugging Face and in
+  `models/brainqcnet.manifest.json`). The MR-ART example scans (OpenNeuro
+  `ds004173`) are CC0.
 - `packages/brkraw`: GPL-3.0-only (`packages/brkraw/LICENSE`, `packages/brkraw/NOTICE`), JavaScript port of Bruker ParaVision JCAMP-DX, `2dseq`, and affine conversion from `BrkRaw/brkraw` v0.5.7 (`5664cef2`, GPL-3.0-only)
 - `apps/brkraw`: GPL-3.0-only (`packages/brkraw/LICENSE`), browser interface for `@neurodesk/brkraw`
 - `packages/petpvc`: Apache-2.0 (`packages/petpvc/LICENSE`, `packages/petpvc/NOTICE`), JavaScript port of `UCL/PETPVC` v1.2.12 (`8a62640d`, Apache-2.0) and ITK v5.4.8 `GaussianOperator` / `DiscreteGaussianImageFilter` (Apache-2.0)

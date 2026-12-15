@@ -450,14 +450,28 @@ export function sampleMaskTrilinear(mask, dims, x, y, z) {
   return c0 * (1 - fz) + c1 * fz;
 }
 
-const CROSS_SECTION_RAYS = 16;
-const RAY_COS = new Float64Array(CROSS_SECTION_RAYS);
-const RAY_SIN = new Float64Array(CROSS_SECTION_RAYS);
-for (let k = 0; k < CROSS_SECTION_RAYS; k += 1) {
-  const ang = (2 * Math.PI * k) / CROSS_SECTION_RAYS;
-  RAY_COS[k] = Math.cos(ang);
-  RAY_SIN[k] = Math.sin(ang);
-}
+// Preserve the browser's original [cos(angle), sin(angle)] pairs for angle =
+// 2 * Math.PI * k / 16 (Node 22.23.5 x64). A one-bit difference in sin(9π/8)
+// on ARM64 can flip a bisection decision and change the exported diameter map.
+const RAY_DIRECTIONS = [
+  [1, 0],
+  [0.9238795325112867, 0.3826834323650898],
+  [0.7071067811865476, 0.7071067811865475],
+  [0.38268343236508984, 0.9238795325112867],
+  [6.123233995736766e-17, 1],
+  [-0.3826834323650897, 0.9238795325112867],
+  [-0.7071067811865475, 0.7071067811865476],
+  [-0.9238795325112867, 0.3826834323650899],
+  [-1, 1.2246467991473532e-16],
+  [-0.9238795325112868, -0.38268343236508967],
+  [-0.7071067811865477, -0.7071067811865475],
+  [-0.38268343236509034, -0.9238795325112865],
+  [-1.8369701987210297e-16, -1],
+  [0.38268343236509, -0.9238795325112866],
+  [0.7071067811865474, -0.7071067811865477],
+  [0.9238795325112865, -0.3826834323650904],
+];
+const CROSS_SECTION_RAYS = RAY_DIRECTIONS.length;
 
 export const ISO_THRESHOLD = 0.5 - 1e-12;
 
@@ -760,8 +774,7 @@ export function crossSectionDiameter(
       let sumU = 0;
       let sumV = 0;
       for (let k = 0; k < half; k += 1) {
-        const ca = RAY_COS[k];
-        const sa = RAY_SIN[k];
+        const [ca, sa] = RAY_DIRECTIONS[k];
         const dx = ca * ux + sa * vx;
         const dy = ca * uy + sa * vy;
         const dz = ca * uz + sa * vz;
@@ -797,8 +810,7 @@ export function crossSectionDiameter(
   const radii = new Float64Array(CROSS_SECTION_RAYS);
   let fovHitCount = 0;
   for (let k = 0; k < CROSS_SECTION_RAYS; k += 1) {
-    const ca = RAY_COS[k];
-    const sa = RAY_SIN[k];
+    const [ca, sa] = RAY_DIRECTIONS[k];
     const dx = ca * ux + sa * vx;
     const dy = ca * uy + sa * vy;
     const dz = ca * uz + sa * vz;

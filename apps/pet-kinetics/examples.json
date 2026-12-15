@@ -1,0 +1,45 @@
+[
+  {
+    "id": "hrrt-sb207145-srtm",
+    "label": "Dynamic [11C]SB207145 PET · cerebellar cortex reference",
+    "description": "OpenNeuro ds001421 (Cimbi), subject 01 baseline. 38-frame (0–120 min) decay-corrected HRRT dynamic PET downsampled to 4 mm with FreeSurfer parcellation (label 6 = cerebellar grey matter, label 3 = striatum, label 1 = cerebral cortex), CC0.",
+    "expectedResult": "SRTM recovers BP_ND = 0 in cerebellar cortex (label 6), 2.632 ± 0.005 in striatum (label 3), and 0.582 ± 0.005 in cerebral cortex (label 1). Choice of model and reference region is tracer dependent.",
+    "files": [
+      {
+        "role": "pet",
+        "name": "ds001421_sub01_hrrt_dyn_pet.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1923b6099429ac1567c22959b3dcdb425722fa0c/pet-kinetics/examples/ds001421_sub01_hrrt_dyn_pet.nii.gz",
+        "sha256": "a7827a4877d326eee85da5dea27ac4bb518dc68a4464959d51bd7c1814b488a0",
+        "bytes": 4807102
+      },
+      {
+        "role": "labels",
+        "name": "ds001421_sub01_hrrt_dyn_parc.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1923b6099429ac1567c22959b3dcdb425722fa0c/pet-kinetics/examples/ds001421_sub01_hrrt_dyn_parc.nii.gz",
+        "sha256": "74d4937eefc5a38cf0a9425b70b6d05872aff76d86e89a0292e32e07666bb421",
+        "bytes": 11225
+      },
+      {
+        "role": "timing",
+        "name": "ds001421_sub01_frames.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1923b6099429ac1567c22959b3dcdb425722fa0c/pet-kinetics/examples/ds001421_sub01_frames.csv",
+        "sha256": "b30ef3e18d3dd111cda3106f586309f5b17318b8d48bc77a452598082c0a2efa",
+        "bytes": 335
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "model": "SRTM",
+        "reference": 6,
+        "weighting": "duration-decay",
+        "halfLifeMin": 20.38,
+        "tStarMin": 30,
+        "k2primeMode": "auto",
+        "k2prime": 0.06,
+        "theta3Min": 0.002,
+        "theta3Max": 1,
+        "minR2": 0.5
+      }
+    }
+  }
+]

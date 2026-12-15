@@ -614,6 +614,9 @@ test('Secondary Capture evidence across DICOM file meta, duplicate SOP tags, JSO
     { '00080060': { vr: 'CS', Value: ['CT'] }, '0008103E': { vr: 'LO', Value: ['LOCALIZER'] } },
     { DICOM: { '00080060': { vr: 'CS', Value: ['CT'] }, '0008103E': { vr: 'LO', Value: ['SCREENSHOT'] } } },
     { DICOM: { SeriesDescription: ['SCREENSHOT'] } },
+    { SOPClassUID: ct },
+    { Modality: 'MR', SOPClassUID: ct },
+    { MediaStorageSOPClassUID: ct },
   ]) {
     const structuredStudy = await indexStudy(filesToEntries([
       new File([nii32], 'T1w.nii'),
@@ -624,4 +627,44 @@ test('Secondary Capture evidence across DICOM file meta, duplicate SOP tags, JSO
     const structSeries = structuredStudy.series.find(s => s.files[0].name === 'T1w.nii');
     assert.equal(structSeries.defaultInclude, false, JSON.stringify(sidecar));
   }
+
+  // Round 18 #1: nested primary identity fields (DICOM.PatientID / DICOM.00100020) are held with errors
+  // so distinct patients in the same folder are never merged, while legitimate OtherPatientIDsSequence passes.
+  for (const wrapper of [
+    id => ({ DICOM: { PatientID: id } }),
+    id => ({ DICOM: { '00100020': { vr: 'LO', Value: [id] } } }),
+  ]) {
+    const pair = (stem, fields) => [
+      new File([nii32], `${stem}.nii`),
+      new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'MPRAGE', ...fields })], `${stem}.json`),
+    ].map(f => Object.assign(f, { _webkitRelativePath: `study/${f.name}` }));
+    const nestedIdStudy = await indexStudy(filesToEntries([
+      ...pair('scan0_T1w', wrapper('UR76543')),
+      ...pair('scan1_T1w', wrapper('UR76544')),
+    ]));
+    assert.ok(nestedIdStudy.series.every(s => !s.defaultInclude && s.errors.length > 0));
+  }
+  const altSeqStudy = await indexStudy(filesToEntries([
+    new File([nii32], 'T1w.nii'),
+    new File([JSON.stringify({
+      Modality: 'MR', SeriesDescription: 'MPRAGE', PatientID: 'UR76543',
+      OtherPatientIDsSequence: [{ PatientID: 'ALT9999' }],
+    })], 'T1w.json'),
+  ]));
+  assert.equal(altSeqStudy.series[0].errors.length, 0);
+  assert.equal(altSeqStudy.series[0].defaultInclude, true);
+});
+
+test('an existing BIDS dataset can be processed again: numbered labels stay out of the ledger, names do not', async () => {
+  const files = ['sub-01/ses-02/anat', 'sub-DoeJane/anat'].map((folder, i) =>
+    Object.assign(new File([String(i)], '1-001.dcm'), { _webkitRelativePath: 'ds/' + folder + '/1-001.dcm' }));
+  const result = await indexStudy(filesToEntries(files), { groupBy: 'folder', parseDicomHeader(buffer) {
+    const map = header('', '');
+    map.set(0x0020000e, { str: '1.2.' + new Uint8Array(buffer)[0] });
+    return { map, complete: true };
+  } });
+  assert.deepEqual(result.ledgerSeeds.filter(seed => seed.key === 'Path').map(seed => seed.value), ['ds', 'DoeJane']);
+  const ledger = createLedger(result);
+  assert.equal(ledger.contains('sub-01/ses-02/anat/sub-01_ses-02_T1w.nii.gz'), false);
+  assert.ok(ledger.contains('sub-02/anat/sub-02_acq-doejane_T1w.nii.gz'));
 });

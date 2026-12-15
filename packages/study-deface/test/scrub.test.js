@@ -437,3 +437,28 @@ test('indexed NIfTI sidecar CoilString can be retained via keepExtra unless it c
   const blocked = scrubSidecar(study.series[0].sidecar, policy, { ledger });
   assert.equal(blocked.sidecar.CoilString, undefined);
 });
+
+test('private header text naming a sidecar field blocks neither the field nor a clean value', () => {
+  const ledger = createLedger([['Private', 'EchoTime'], ['Private', 'BandwidthPerPixelPhaseEncode'],
+    ['Private', 'Manufacturer'], ['Private', 'Smith']]);
+  const sidecar = { EchoTime: 0.003, BandwidthPerPixelPhaseEncode: 30.5, Manufacturer: 'Siemens' };
+  assert.deepEqual(scanResidual(sidecar, ledger), []);
+  assert.equal(scanResidual({ ...sidecar, Manufacturer: 'Smith' }, ledger).length, 1);
+  assert.equal(scanResidual({ ...sidecar, Smith: 1 }, ledger).length, 1);
+  assert.equal(scanResidual({ nested: { EchoTime: 1 } }, ledger).length, 1);
+});
+
+test('custom can keep institution fields, which still may not repeat another identifier', () => {
+  const policy = defaultPolicy({ preset: 'selective', actions: { institution: false } });
+  const ledger = createLedger([['PatientName', source.PatientName], ['PatientID', source.PatientID]]);
+  const { sidecar } = scrubSidecar(source, policy, { ...context, ledger });
+  assert.equal(sidecar.InstitutionName, 'Facility X');
+  assert.equal(sidecar.StationName, 'West');
+  assert.deepEqual(scanResidual(sidecar, ledger, { policy }), []);
+  assert.ok(scanResidual(sidecar, ledger, { policy: defaultPolicy('strict') }).length);
+  ledger.add('ReferringPhysicianName', 'West');
+  assert.equal(scanResidual(sidecar, ledger, { policy }).length, 1);
+  const named = { ...source, InstitutionName: 'Alice Clinic' };
+  const kept = scrubSidecar(named, policy, { ...context, ledger: createLedger([['PatientName', source.PatientName]]) });
+  assert.equal(kept.sidecar.InstitutionName, undefined);
+});

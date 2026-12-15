@@ -657,6 +657,54 @@ apps:
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
 
+  study-deface:
+    packages:
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion of each series }
+      - { name: niimath (WebAssembly), url: https://github.com/rordenlab/niimath, role: affine registration and face voxel removal }
+      - { name: MindGrab (brainchop), url: https://github.com/neuroneural/brainchop, role: optional deep-learning brain extraction on the GPU or CPU }
+      - { name: BIDS, url: https://bids-specification.readthedocs.io/en/v1.11.2/, role: output folder and file naming }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: NIfTI compression and ZIP export }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: quality-control image viewer }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Defacing
+        title: niimath
+        reference: "Rorden C, Webster M, Drake C, et al. niimath and fslmaths: replication as a method to enhance testing and improve tool quality. Aperture Neuro. 2024;4."
+        doi: 10.52294/001c.94384
+        code: https://github.com/rordenlab/niimath
+      - group: Template
+        title: MNI152 average template
+        reference: "Mazziotta J, Toga A, Evans A, et al. A probabilistic atlas and reference system for the human brain: International Consortium for Brain Mapping (ICBM). Philosophical Transactions of the Royal Society B. 2001;356(1412):1293–1322."
+        doi: 10.1098/rstb.2001.0915
+      - group: Brain extraction
+        title: MindGrab
+        reference: "Fani A, Doan M, Le I, et al. MindGrab for BrainChop: fast and accurate skull stripping for command line and browser. arXiv. 2025."
+        url: https://arxiv.org/abs/2506.11860
+      - group: Brain extraction
+        title: Brainchop
+        reference: "Masoud M, Hu F, Plis S. Brainchop: in-browser MRI volumetric segmentation and rendering. Journal of Open Source Software. 2023;8(83):5098."
+        doi: 10.21105/joss.05098
+      - group: Dataset organization
+        title: Brain Imaging Data Structure
+        reference: "Gorgolewski KJ, Auer T, Calhoun VD, et al. The brain imaging data structure, a format for organizing and describing outputs of neuroimaging experiments. Scientific Data. 2016;3:160044."
+        doi: 10.1038/sdata.2016.44
+      - group: Example data
+        title: Vestibular-Schwannoma-SEG
+        reference: "Shapey J, Kujawa A, Dorent R, et al. Segmentation of vestibular schwannoma from MRI, an open annotated dataset and baseline algorithm. Scientific Data. 2021;8:286."
+        doi: 10.1038/s41597-021-01064-w
+      - group: Example data
+        title: Vestibular-Schwannoma-SEG (The Cancer Imaging Archive, CC BY 4.0)
+        reference: "Shapey J, Kujawa A, Dorent R, et al. Segmentation of Vestibular Schwannoma from Magnetic Resonance Imaging: An Open Annotated Dataset and Baseline Algorithm (Version 2) [Data set]. The Cancer Imaging Archive. 2021."
+        doi: 10.7937/TCIA.9YTJ-5Q73
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
   easy-mp2rage:
     about:
       - Computes quantitative T1 maps in milliseconds from Siemens MP2RAGE, corrected for transmit-field inhomogeneity with SA2RAGE or a separately acquired B1 map. It also produces relative B1 maps and denoises UNI images using robust combination.
@@ -2297,7 +2345,7 @@ apps:
 
   brainqcnet:
     packages:
-      - { name: BrainQCNet, url: https://github.com/garciaml/BrainQCNet_CPU, role: slice classifier (ResNet152 ProtoPNet checkpoint 19112020) and the BIDS app's preprocessing and summaries, ported in packages/brainqcnet }
+      - { name: BrainQCNet, url: https://github.com/garciaml/BrainQCNet_CPU, role: "slice classifier (ResNet152 ProtoPNet checkpoint 19112020, ONNX converted copy under CC BY-NC-SA 4.0, non-commercial use) and the BIDS app's preprocessing and summaries (Apache-2.0), ported in packages/brainqcnet" }
       - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: inference on WebGPU or the CPU }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
@@ -4889,7 +4937,7 @@ apps:
   cell-atlas:
     packages:
       - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "MatrixMarket CSR sparse indexing, log1p-CP10K normalization, and per-cluster Welch marker ranking" }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell UMAP scatter and marker gene dotplot rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell embedding and marker gene dotplot rendering" }
       - { name: fflate, url: https://github.com/101arrowz/fflate, role: "gzip and BGZF decompression for 10x MatrixMarket bundles" }
     citations:
       - group: Single-cell transcriptomics workflows
@@ -6238,50 +6286,88 @@ apps:
         reference: "Box GEP, Muller ME. A note on the generation of random normal deviates. Annals of Mathematical Statistics. 1958."
         doi: "10.1214/aoms/1177706645"
 
-  study-deface:
+  pet-kinetics:
     packages:
-      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion of each series }
-      - { name: niimath (WebAssembly), url: https://github.com/rordenlab/niimath, role: affine registration and face voxel removal }
-      - { name: MindGrab (brainchop), url: https://github.com/neuroneural/brainchop, role: optional deep-learning brain extraction on the GPU or CPU }
-      - { name: BIDS, url: https://bids-specification.readthedocs.io/en/v1.11.2/, role: output folder and file naming }
-      - { name: fflate, url: https://github.com/101arrowz/fflate, role: NIfTI compression and ZIP export }
-      - { name: NiiVue, url: https://github.com/niivue/niivue, role: quality-control image viewer }
+      - { name: "@neurodesk/pet-kinetics", url: https://github.com/neurodesk/webapps/tree/main/packages/pet-kinetics, role: reference-tissue PET kinetic modelling }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
     citations:
+      - group: Methods
+        title: Simplified Reference Tissue Model (SRTM)
+        reference: "Lammertsma AA, Hume SP. Simplified reference tissue model for PET receptor studies. NeuroImage. 1996;4(3 Pt 1):153–158."
+        doi: 10.1006/nimg.1996.0066
+      - group: Methods
+        title: SRTM basis function parametric imaging
+        reference: "Gunn RN, Lammertsma AA, Hume SP, Cunningham VJ. Parametric imaging of ligand-receptor binding in PET using a simplified reference region model. NeuroImage. 1997;6(4):279–287."
+        doi: 10.1006/nimg.1997.0303
+      - group: Methods
+        title: SRTM2 (fixed reference efflux)
+        reference: "Wu Y, Carson RE. Noise reduction in the simplified reference tissue model for neuroreceptor functional imaging. Journal of Cerebral Blood Flow & Metabolism. 2002;22(12):1440–1452."
+        doi: 10.1097/01.WCB.0000033967.83623.34
+      - group: Methods
+        title: Logan reference graphical analysis
+        reference: "Logan J, Fowler JS, Volkow ND, Wang GJ, Ding YS, Alexoff DL. Distribution volume ratios without blood sampling from graphical analysis of PET data. Journal of Cerebral Blood Flow & Metabolism. 1996;16(5):834–840."
+        doi: 10.1097/00004647-199609000-00008
+      - group: Methods
+        title: Patlak reference graphical analysis
+        reference: "Patlak CS, Blasberg RG. Graphical evaluation of blood-to-brain transfer constants from multiple-time uptake data: generalizations. Journal of Cerebral Blood Flow & Metabolism. 1985;5(4):584–590."
+        doi: 10.1038/jcbfm.1985.87
       - group: DICOM conversion
         title: dcm2niix
         reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
         doi: 10.1016/j.jneumeth.2016.03.001
         code: https://github.com/rordenlab/dcm2niix
-      - group: Defacing
-        title: niimath
-        reference: "Rorden C, Webster M, Drake C, et al. niimath and fslmaths: replication as a method to enhance testing and improve tool quality. Aperture Neuro. 2024;4."
-        doi: 10.52294/001c.94384
-        code: https://github.com/rordenlab/niimath
-      - group: Template
-        title: MNI152 average template
-        reference: "Mazziotta J, Toga A, Evans A, et al. A probabilistic atlas and reference system for the human brain: International Consortium for Brain Mapping (ICBM). Philosophical Transactions of the Royal Society B. 2001;356(1412):1293–1322."
-        doi: 10.1098/rstb.2001.0915
-      - group: Brain extraction
-        title: MindGrab
-        reference: "Fani A, Doan M, Le I, et al. MindGrab for BrainChop: fast and accurate skull stripping for command line and browser. arXiv. 2025."
-        url: https://arxiv.org/abs/2506.11860
-      - group: Brain extraction
-        title: Brainchop
-        reference: "Masoud M, Hu F, Plis S. Brainchop: in-browser MRI volumetric segmentation and rendering. Journal of Open Source Software. 2023;8(83):5098."
-        doi: 10.21105/joss.05098
-      - group: Dataset organization
-        title: Brain Imaging Data Structure
-        reference: "Gorgolewski KJ, Auer T, Calhoun VD, et al. The brain imaging data structure, a format for organizing and describing outputs of neuroimaging experiments. Scientific Data. 2016;3:160044."
-        doi: 10.1038/sdata.2016.44
       - group: Example data
-        title: Vestibular-Schwannoma-SEG
-        reference: "Shapey J, Kujawa A, Dorent R, et al. Segmentation of vestibular schwannoma from MRI, an open annotated dataset and baseline algorithm. Scientific Data. 2021;8:286."
-        doi: 10.1038/s41597-021-01064-w
+        title: Cimbi [11C]SB207145 PET database
+        reference: "Knudsen GM, Jensen PS, Erritzoe D, et al. The Center for Integrated Molecular Brain Imaging (Cimbi) database. NeuroImage. 2016;124(Pt B):1213–1219."
+        doi: 10.1016/j.neuroimage.2015.04.025
       - group: Example data
-        title: Vestibular-Schwannoma-SEG (The Cancer Imaging Archive, CC BY 4.0)
-        reference: "Shapey J, Kujawa A, Dorent R, et al. Segmentation of Vestibular Schwannoma from Magnetic Resonance Imaging: An Open Annotated Dataset and Baseline Algorithm (Version 2) [Data set]. The Cancer Imaging Archive. 2021."
-        doi: 10.7937/TCIA.9YTJ-5Q73
-      - group: Visualization
-        title: NiiVue
-        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
-        url: https://github.com/niivue/niivue
+        title: OpenNeuro ds001421 (v1.4.1, CC0)
+        reference: "Knudsen GM, Jensen PS, Erritzoe D, et al. Cimbi [11C]SB207145 brain PET dataset (OpenNeuro ds001421, version 1.4.1, CC0)."
+        doi: 10.18112/openneuro.ds001421.v1.4.1
+
+  dce-mri:
+    packages:
+      - { name: "@neurodesk/dce-mri", url: https://github.com/neurodesk/webapps/tree/main/packages/dce-mri, role: DCE-MRI signal conversion and pharmacokinetic modelling }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: Methods
+        title: Tofts and Extended Tofts DCE-MRI consensus model
+        reference: "Tofts PS, Brix G, Buckley DL, et al. Estimating kinetic parameters from dynamic contrast-enhanced T1-weighted MRI of a diffusable tracer: standardized quantities and symbols. Journal of Magnetic Resonance Imaging. 1999;10(3):223–232."
+        doi: 10.1002/(sici)1522-2586(199909)10:3<223::aid-jmri2>3.0.co;2-s
+      - group: Methods
+        title: Parker population-averaged arterial input function
+        reference: "Parker GJM, Roberts C, Macdonald A, et al. Experimentally-derived functional form for a population-averaged high-temporal-resolution arterial input function for dynamic contrast-enhanced MRI. Magnetic Resonance in Medicine. 2006;56(5):993–1000."
+        doi: 10.1002/mrm.21066
+      - group: Methods
+        title: Patlak graphical transfer constant analysis
+        reference: "Patlak CS, Blasberg RG, Fenstermacher JD. Graphical evaluation of blood-to-brain transfer constants from multiple-time uptake data. Journal of Cerebral Blood Flow & Metabolism. 1983;3(1):1–7."
+        doi: 10.1038/jcbfm.1983.1
+      - group: Methods
+        title: Model-free initial area under the contrast curve (iAUC)
+        reference: "Evelhoch JL. Key factors in the acquisition of contrast kinetic data for oncology. Journal of Magnetic Resonance Imaging. 1999;10(3):254–259."
+        doi: 10.1002/(sici)1522-2586(199909)10:3<254::aid-jmri5>3.0.co;2-9
+      - group: Methods
+        title: Spoiled gradient-echo (FLASH/SPGR) signal equation
+        reference: "Haase A, Frahm J, Matthaei D, Hanicke W, Merboldt KD. FLASH imaging: rapid NMR imaging using low flip-angle pulses. Journal of Magnetic Resonance. 1986;67(2):258–266."
+        doi: 10.1016/0022-2364(86)90433-6
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Example data
+        title: SPIE-AAPM PROSTATEx Challenge Data (TCIA, CC BY 3.0)
+        reference: "Litjens G, Debats O, Barentsz J, Karssemeijer N, Huisman H. SPIE-AAPM PROSTATEx Challenge Data (Version 2). The Cancer Imaging Archive. 2017."
+        doi: 10.7937/K9TCIA.2017.MURS5CL
+      - group: Example data
+        title: PROSTATEx clinical publication
+        reference: "Litjens G, Debats O, Barentsz J, Karssemeijer N, Huisman H. Computer-aided detection of prostate cancer in MRI. IEEE Transactions on Medical Imaging. 2014;33(5):1083–1092."
+        doi: 10.1109/tmi.2014.2303821
+      - group: Example data
+        title: The Cancer Imaging Archive (TCIA)
+        reference: "Clark K, Vendt B, Smith K, et al. The Cancer Imaging Archive (TCIA): maintaining and operating a public information repository. Journal of Digital Imaging. 2013;26(6):1045–1057."
+        doi: 10.1007/s10278-013-9622-7

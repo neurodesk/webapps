@@ -71,6 +71,13 @@ The [preparation script](../../scripts/examples/table-studies.py) verifies each
 source digest before extracting any values. Compare the output hashes with
 the app manifests.
 
+### Networks, signals, reliability and meta-analysis
+
+The [public study notes](public-studies.md) describe the karate club network,
+the MHEALTH walking interval, two PSG-IPA sleep scorers and the 13 BCG trials.
+Each menu item selects its source columns and analysis settings. The automated
+checks compare the exported tables and summaries with the reference values.
+
 ### Other teaching examples
 
 The original small teaching tables come from [the example generator](../../scripts/examples/datascience.py)

@@ -32,5 +32,6 @@ def analyze():
             require(denom > 0, "The ratings have no variation.")
             estimate = (ms_subject-error)/denom
             note = "ICC(2,1) for absolute agreement between the two selected raters."
-    return result(["method", "estimate", "subjects", "ratings"], [[method, estimate, n, k]],
-                  {"Method": method, "Estimate": estimate, "Subjects": n}, note)
+    unit = "Rated items" if method == "Cohen kappa" else "Subjects"
+    return result(["method", "estimate", unit.lower().replace(" ", "_"), "ratings"], [[method, estimate, n, k]],
+                  {"Method": method, "Estimate": estimate, unit: n}, note)

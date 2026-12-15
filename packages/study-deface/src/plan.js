@@ -61,6 +61,7 @@ function collectRules(rows, items, warnings) {
       if (!seriesMatches(row, item.series)) continue;
       const match = identityMatch(row, item.series);
       if (match === 'mismatch') item.errors.push(mappingError([row], 'Identity mismatch: UR number conflicts with patient name or DOB.'));
+      else if (match === 'unconfirmed') item.errors.push(mappingError([row], 'UR number differs by leading zeros. Add the patient name or DOB, or write the UR number exactly.'));
       else if (match) candidates.push({ item, match });
     }
     const exact = candidates.filter(c => c.match === 'exact');

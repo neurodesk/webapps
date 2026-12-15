@@ -118,7 +118,8 @@ function verifyDefacing(input, image, method) {
   const [dx, dy, dz] = cropOrigin(source, output);
   const frameVoxels = output.nx * output.ny * output.nz;
   const frames = total(output) / frameVoxels;
-  const minChanged = Math.min(50, Math.ceil(frameVoxels * 0.0005));
+  // A removed face is thousands of voxels; a handful of changed ones is a failed run.
+  const minChanged = Math.ceil(frameVoxels * 0.0005);
   const sameScaling = source.sclSlope === output.sclSlope && source.sclInter === output.sclInter;
   const isFloatType = source.datatype === 16 || source.datatype === 64;
   const isPhysicallyZero = (raw, scaled, slope, inter, maxEps) => {

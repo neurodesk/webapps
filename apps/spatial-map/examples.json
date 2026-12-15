@@ -1,23 +1,24 @@
 [
   {
-    "id": "synthetic-cortex-spatial",
-    "label": "Synthetic cortical tissue section (144 spots × 6 genes, 3 domains)",
-    "description": "Synthetic 12x12 hexagonal tissue section across 3 cortical/white-matter domains with spatially structured markers (MBP, MOBP, SLC17A7, GFAP) and uniform control (GAD1).",
-    "expectedResult": "Renders 144 tissue spots at 1:1 aspect ratio, computes strong positive Moran's I (>0.75) for patterned markers, and exports domain CSV, spatial genes CSV, PNG, and JSON.",
+    "id": "visium-coronal",
+    "label": "Mouse brain · 2,702 Visium spots",
+    "description": "Five genes normalised to 10,000 counts per spot and log1p transformed. No tissue domains supplied. Adapted from 10x Genomics, Mouse Brain Section (Coronal), Space Ranger 1.1.0 (CC BY 4.0).",
+    "expectedResult": "Mbp has Moran’s I near 0.86905 with six neighbours across all 2,702 in-tissue spots.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "synthetic-tissue-spots.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-spots.tsv",
-        "sha256": "8536920d952064fc53ea281a36798c82c1b9a839e9dfe2cf08e093f7e161a4bf",
-        "bytes": 4895
+        "name": "coronal-spots.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/coronal-spots.tsv",
+        "sha256": "8ddc409233c3444fea20d979a361f203c590bfa89509631b91b2ff70ab9d5872",
+        "bytes": 78367
       },
       {
         "role": "mask",
-        "name": "synthetic-tissue-expr.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-tissue-expr.tsv",
-        "sha256": "ea6608b11617b616f817bde91bd378fc4a936e001415bb042fe0315cdeb67558",
-        "bytes": 6522
+        "name": "coronal-expr.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/coronal-expr.tsv",
+        "sha256": "583208adb0f05556d8958720b9b893e39f2ca76b29fc9d225ad4aae0cd900447",
+        "bytes": 275044
       }
     ]
   }

@@ -275,6 +275,7 @@ export function defineExampleSelector(view = globalThis.window) {
 
     #status(state, text, error = false, extra = {}, inline = true) {
       this.dataset.exampleState = state;
+      if (this.hasAttribute('footer-status')) inline = false;
       this.#message.hidden = !inline;
       this.#message.textContent = inline ? text : '';
       this.#onStatus?.(text, error);
@@ -288,7 +289,7 @@ export function defineExampleSelector(view = globalThis.window) {
     #refresh() {
       if (!this.#select) return;
       this.#select.disabled = this.disabled || this.#active !== null;
-      this.#cancelButton.hidden = this.#active === null;
+      this.#cancelButton.hidden = this.#active === null || this.hasAttribute('footer-status');
       this.setAttribute('aria-busy', String(this.#active !== null));
     }
 
@@ -408,9 +409,10 @@ export function defineExampleSelector(view = globalThis.window) {
   }, view);
 }
 
-export function createExampleSelector({ examples, onLoad, onStatus = () => {}, scope, fileActions = true }, doc = globalThis.document) {
+export function createExampleSelector({ examples, onLoad, onStatus = () => {}, scope, fileActions = true, footerStatus = false }, doc = globalThis.document) {
   defineExampleSelector(doc.defaultView);
   const element = doc.createElement('nd-example-selector');
+  element.toggleAttribute('footer-status', footerStatus);
   element.examples = examples;
   element.onLoad = onLoad;
   element.onStatus = onStatus;

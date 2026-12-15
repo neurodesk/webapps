@@ -47,7 +47,8 @@ test('clinical cross-verification, normalization and private naming key', () => 
   const plan = buildPlan(study, mapping, { ledger });
   assert.deepEqual(plan.errors, []);
   assert.equal(plan.items[0].path, 'sub-R009/anat/sub-R009_T1w.nii.gz');
-  assert.equal(plan.warnings.length, 1);
+  assert.equal(plan.warnings.length, 2);
+  assert.match(plan.warnings.join(' '), /DOB day and month order is ambiguous/);
   for (const variant of ['19800605', '19800506', '1980-06-05', '06/05/1980', '05-06-1980', 'Smith', 'UR7509']) {
     assert.ok(ledger.contains(variant), variant);
   }
@@ -126,7 +127,22 @@ test('spreadsheet UR normalization is unique, cross-checked and never an empty m
     assert.match(buildPlan({ series: [{ ...s, ...bad }] }, mapping).errors.join(' '), /mismatch/);
   }
   assert.equal(buildPlan({ series: [{ ...s, patientId: '000' }] }, readMapping('ur,sub\n0,A')).valid, false);
-  assert.equal(buildPlan({ series: [s] }, readMapping('ur,sub\n104822,A')).valid, true);
+  const bare = buildPlan({ series: [s] }, readMapping('ur,sub\n104822,A'));
+  assert.equal(bare.valid, false);
+  assert.match(bare.errors.join(' '), /CSV row 2: UR number differs by leading zeros/);
+  assert.equal(buildPlan({ series: [s] }, readMapping('ur,sub\n' + s.patientId + ',A')).valid, true);
+});
+
+test('a day above 12 settles the DOB order for the column, and mixed orders are refused', () => {
+  const dayFirst = readMapping(header + 'Joan Smith,06/05/1980,UR7509,R009\nA B,25/12/1970,UR1,R010');
+  assert.deepEqual(dayFirst.rows.map(row => row.source_dob), ['1980-05-06', '1970-12-25']);
+  assert.deepEqual(dayFirst.warnings, []);
+  assert.deepEqual(buildPlan(study, dayFirst, { unmapped: 'skip' }).errors, []);
+  const monthFirst = readMapping(header + 'Joan Smith,06/05/1980,UR7509,R009\nA B,12/25/1970,UR1,R010');
+  assert.equal(monthFirst.rows[0].source_dob, '1980-06-05');
+  assert.match(buildPlan(study, monthFirst, { unmapped: 'skip' }).errors.join(' '), /Identity mismatch/);
+  assert.throws(() => readMapping(header + 'A,25/12/1970,UR1,R1\nB,12/25/1970,UR2,R2'), /mixes day\/month and month\/day/);
+  assert.deepEqual(readMapping(header + 'A,05/05/1980,UR1,R1\nB,1980-06-07,UR2,R2').warnings, []);
 });
 
 test('CSV suffix infers datatype, row choices respect CSV and acquisition names keep only safe sequence tokens', () => {
@@ -142,6 +158,9 @@ test('CSV suffix infers datatype, row choices respect CSV and acquisition names 
   }
   const hidden = buildPlan({ series: [{ ...first, description: 'Smith MRI headaches' }] }, null, { descriptionNames: true });
   assert.equal(hidden.items[0].acq, '');
+  // A NIfTI without a sidecar is described by its file name, which no ledger entry covers.
+  const named = buildPlan({ series: [{ ...first, description: 'JohnDoe_T1' }] }, null, { descriptionNames: true });
+  assert.equal(named.items[0].acq, 'T1');
 });
 
 test('short numeric IDs and short name tokens do not block standard suffixes or automatic numbering', () => {
@@ -262,9 +281,16 @@ test('auto-numbering avoids source folder collisions, CSV suffix updates datatyp
   assert.equal(overridePlan.errors.length, 0);
   assert.equal(overridePlan.items[0].path, 'sub-AA/dwi/sub-AA_dwi.nii.gz');
 
-  const normMap = readMapping(parseDelimited('source_id,participant\n12345,R01\n'));
-  const normPlan = buildPlan({
+  const bareNormMap = readMapping(parseDelimited('source_id,participant\n12345,R01\n'));
+  const bareNormPlan = buildPlan({
     series: [{ id: 's1', patientId: '00012345', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }],
+  }, bareNormMap);
+  assert.equal(bareNormPlan.valid, false);
+  assert.ok(bareNormPlan.errors.some(e => /UR number differs by leading zeros/.test(e)));
+
+  const normMap = readMapping(parseDelimited('source_id,dob,participant\n12345,1980-05-06,R01\n'));
+  const normPlan = buildPlan({
+    series: [{ id: 's1', patientId: '00012345', patientBirthDate: '1980-05-06', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }],
   }, normMap);
   assert.equal(normPlan.items[0].normalizedMatch, true);
   assert.ok(normPlan.warnings.some(w => /normalization/i.test(w)));

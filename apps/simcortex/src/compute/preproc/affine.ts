@@ -413,10 +413,18 @@ export function registerAffine(fixedIn: ItkImage, movingIn: ItkImage, o: AffineO
   let T: AffineTransform = { matrix: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), center: cf, translation: [...init] as Vec3 };
   const rng = new Normal(o.seed);
   const levels: AffineResult["levels"] = [];
+  let lastSmoothLevel = -1;
+  for (let l = 0; l < o.shrinkFactors.length; l++) if (o.smoothingSigmas[l] > 0) lastSmoothLevel = l;
+  let fixedSmoothBuf = lastSmoothLevel >= 0 ? new Float32Array(fixedIn.data.length) : undefined;
+  let movingSmoothBuf = lastSmoothLevel >= 0 ? new Float32Array(movingIn.data.length) : undefined;
   for (let level = 0; level < o.shrinkFactors.length; level++) {
+    if (level > lastSmoothLevel) {
+      fixedSmoothBuf = undefined;
+      movingSmoothBuf = undefined;
+    }
     const sigma = o.smoothingSigmas[level];
-    const fixed = sigma > 0 ? smoothRecursiveGaussian(fixedIn, sigma) : fixedIn;
-    const moving = sigma > 0 ? smoothRecursiveGaussian(movingIn, sigma) : movingIn;
+    const fixed = sigma > 0 ? smoothRecursiveGaussian(fixedIn, sigma, fixedSmoothBuf) : fixedIn;
+    const moving = sigma > 0 ? smoothRecursiveGaussian(movingIn, sigma, movingSmoothBuf) : movingIn;
     const virt = shrinkGeometry(fixedIn, o.shrinkFactors[level]);
     const samples = sampleVirtual(fixed, virt, o.samplingRate, rng);
     const metric = new Mattes(fixed, moving, samples, o.bins);

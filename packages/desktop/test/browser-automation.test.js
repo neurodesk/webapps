@@ -213,8 +213,8 @@ test('disposing a completed renderer watcher leaves intentional destruction succ
   assert.equal(renderer.signal.aborted, false);
 });
 
-test('file transfer rejects duplicate basenames before flattening directories', async t => {
-  for (const mode of ['count', 'bids']) {
+test('count-only and companion-paired file transfers reject duplicate basenames before flattening directories', async t => {
+  for (const mode of ['volume', 'count', 'bids']) {
     const { root, run, request, adopted, appContract } = await fixture(t, { countInput: mode === 'count' });
     appContract.operations.register.inputs.moving.maximum = 2;
     if (mode === 'bids') appContract.operations.register.inputs.moving.type = 'neuro:bids';
@@ -222,6 +222,10 @@ test('file transfer rejects duplicate basenames before flattening directories', 
     const copy = join(root, 'private', 'moving.nii');
     await writeFile(copy, await readFile(request.inputs.moving[0]));
     request.inputs.moving.push(copy);
+    if (mode === 'volume') {
+      await run();
+      continue;
+    }
     await assert.rejects(run(), error => {
       assert.match(error.message, /Duplicate input basename/);
       assert.doesNotMatch(error.message, /private|moving.nii/);

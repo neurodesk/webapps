@@ -129,7 +129,6 @@ let pendingImage = null;
 let mappingSeq = 0;
 let mappingLoads = 0;
 let viewSeq = 0;
-let loggedWarnings = "";
 let runNumbers = new Map();
 let replacingImage = false;
 let replacingMapping = false;
@@ -336,6 +335,15 @@ function clearOutcome() {
  * run's archive, reports and naming key stay in the Output section until the next run or Clear study:
  * a rerun under the Clinical preset makes new pseudonyms, so the key could not be made again.
  */
+// A plan is rebuilt on every setting change: show each of its warnings once.
+const warned = new Set();
+function warn(warning) {
+  const text = safe(warning);
+  if (warned.has(text)) return;
+  warned.add(text);
+  log.log(text, "warning");
+}
+
 function replan() {
   viewSeq++;
   const becameStale = Boolean(outcome) && !stale;
@@ -357,17 +365,12 @@ function replan() {
       planFailure = safe(error.message);
     }
   }
+  for (const warning of plan?.warnings ?? []) warn(warning);
   if (mapping) {
     const count = mapping.rows.length;
     const unused = plan ? unusedRows(plan, mapping) : [];
     $("mappingInfo").textContent = `${count} naming row${count === 1 ? "" : "s"}${unused.length ? ` · ${unused.length} without a match` : ""}`;
   }
-  const warnings = (plan?.warnings ?? []).map(safe);
-  const warningSig = warnings.join("\n");
-  if (warningSig && warningSig !== loggedWarnings) {
-    for (const warning of warnings) log.log(warning, "warning");
-  }
-  loggedWarnings = warningSig;
   // The checkbox that allows an undefaced export sits in a collapsed section: show it when it is needed.
   if (plan && !$("allowUndefaced").checked && undefacedCount(plan, $("method").value)) $("advancedSettings").open = true;
   render();
@@ -390,8 +393,8 @@ function setStage(item, stage) {
 function setView(id) {
   view = id;
   if (IMAGE_VIEWS.includes(id)) imageView = id;
-  const showTable = Boolean(study) && id === "study";
-  $("studyReport").hidden = !showTable;
+  const showTable = id === "study";
+  $("studyReport").hidden = !study || !showTable;
   $("gl1").hidden = showTable;
   toolbar.contrast?.setAvailable(!showTable && Boolean(outcome));
   if (showTable) {
@@ -428,9 +431,9 @@ function finish(controller) {
 
 function dropStudy({ keepOutcome = false } = {}) {
   viewSeq++;
-  loggedWarnings = "";
   sourceFiles = [];
   study = null;
+  warned.clear();
   ledger = null;
   plan = null;
   planFailure = "";
@@ -441,7 +444,7 @@ function dropStudy({ keepOutcome = false } = {}) {
   $("dropZone").classList.remove("has-files");
   $("emptyState").textContent = EMPTY_TEXT;
   $("studyReport").hidden = true;
-  $("gl1").hidden = false;
+  $("gl1").hidden = view === "study";
   toolbar.contrast?.setAvailable(false);
 }
 
@@ -481,7 +484,7 @@ function loadStudy(filesPromise, signal, { keepOutcome = false } = {}) {
       const skipped = new Map();
       for (const { reason } of next.skipped ?? []) skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
       for (const [reason, count] of skipped) log.log(`Skipped ${count} file${count === 1 ? "" : "s"}: ${skipLabel(reason)}`, "info");
-      for (const warning of next.warnings ?? []) log.log(warning, "warning");
+      for (const warning of next.warnings ?? []) warn(warning);
       progress.end(`Study read · ${counts}`);
       status(`Study read · ${counts}`);
       $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
@@ -501,6 +504,7 @@ function clearMapping() {
   mappingSeq++;
   pendingMapping = null;
   mapping = null;
+  warned.clear();
   $("mappingInfo").hidden = true;
   $("mappingInfo").textContent = "";
   $("mappingZone").classList.remove("has-files");
@@ -516,7 +520,7 @@ function commitMapping(next, file) {
   $("clearMappingButton").hidden = false;
   $("unmatched").value = "stop";
   replan();
-  for (const warning of next.warnings ?? []) log.log(safe(warning), "warning");
+  for (const warning of next.warnings ?? []) warn(warning);
   const unused = plan ? unusedRows(plan, mapping) : [];
   if (unused.length) log.log(`Naming CSV rows without a matching series: ${unused.join(", ")}`, "warning");
   status(`Naming CSV read · ${next.rows.length} row${next.rows.length === 1 ? "" : "s"}`);
@@ -979,6 +983,7 @@ window.addEventListener("pagehide", () => {
   tools.dispose();
   dropStudy();
   mapping = null;
+  warned.clear();
 });
 
 applyPreset($("preset").value);

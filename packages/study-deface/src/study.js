@@ -16,16 +16,21 @@ export function filesToEntries(files) {
   }));
 }
 
-const isSecondaryCaptureSop = uid => /^1\.2\.840\.10008\.5\.1\.4\.1\.1\.(?:7(?:\.[1-4])?|11(?:\.\d+)?|88(?:\.\d+)?|104(?:\.\d+)?)$/.test(String(uid ?? '').trim());
+// Only MR Image Storage (standard, Enhanced MR, Legacy Converted Enhanced MR) can default-include as structural MR.
+const isMrImageSop = uid => /^1\.2\.840\.10008\.5\.1\.4\.1\.1\.4(?:\.[14])?$/.test(String(uid ?? '').trim());
+const isNonMrSop = uid => {
+  const trimmed = String(uid ?? '').trim();
+  return Boolean(trimmed) && !isMrImageSop(trimmed);
+};
 const isSopClassKey = key => {
   const keyword = resolveDicomTag(key)?.keyword;
   return keyword === 'SOPClassUID' || keyword === 'MediaStorageSOPClassUID';
 };
-function containsSecondaryCaptureSop(node) {
-  if (typeof node === 'string') return isSecondaryCaptureSop(node);
+function containsNonMrSop(node) {
+  if (typeof node === 'string') return isNonMrSop(node);
   if (!node || typeof node !== 'object') return false;
-  if (Array.isArray(node)) return node.some(containsSecondaryCaptureSop);
-  return Object.values(node).some(containsSecondaryCaptureSop);
+  if (Array.isArray(node)) return node.some(containsNonMrSop);
+  return Object.values(node).some(containsNonMrSop);
 }
 function collectSopUidValues(node, out) {
   if (typeof node === 'string') {
@@ -54,7 +59,7 @@ export function collectSopClasses(value, out = new Set()) {
 }
 export function hasSecondaryCaptureSop(value) {
   for (const uid of collectSopClasses(value)) {
-    if (isSecondaryCaptureSop(uid)) return true;
+    if (isNonMrSop(uid)) return true;
   }
   return false;
 }
@@ -67,16 +72,16 @@ export function classifyStudySeries(series) {
   const { label, confidence } = classifySeries({ ...series, sliceCount, physics, seriesDescription: description });
   const isBurnedIn = /^YES$/i.test(String(series.burnedInAnnotation ?? series.BurnedInAnnotation ?? '').trim()) || series.isBurnedIn === true;
   const sidecarSops = collectSopClasses(series.sidecar);
-  const isSecondarySop = series.isSecondaryCapture === true
+  const isNonMrOrInvalidSop = series.isSecondaryCapture === true
     || series.conflictingSopClass === true
     || series.unsupportedClassification === true
     || sidecarSops.size > 1
-    || [...sidecarSops].some(isSecondaryCaptureSop)
-    || containsSecondaryCaptureSop(series.sopClassUid)
-    || containsSecondaryCaptureSop(series.SOPClassUID)
-    || containsSecondaryCaptureSop(series.MediaStorageSOPClassUID);
+    || [...sidecarSops].some(isNonMrSop)
+    || containsNonMrSop(series.sopClassUid)
+    || containsNonMrSop(series.SOPClassUID)
+    || containsNonMrSop(series.MediaStorageSOPClassUID);
   const modality = typeof series.modality === 'string' ? series.modality.trim() : (series.modality == null ? 'MR' : '');
-  const isDerivedOrScout = isBurnedIn || isSecondarySop || modality.toUpperCase() !== 'MR'
+  const isDerivedOrScout = isBurnedIn || isNonMrOrInvalidSop || modality.toUpperCase() !== 'MR'
     || ['localizer', 'color'].includes(label) || series.samplesPerPixel > 1
     || /\b(derived|adc|trace\w*|fa|screen\s*(?:save|shot|cap(?:ture)?)|snapshot|secondary|scout|locali[sz]er|survey)\b/i.test(description);
   const phase = /\b(phase|p|real|imaginary|imag|r|i)\b/i.test([series.complexImageComponent, series.imageType].join(' '))
@@ -112,9 +117,9 @@ function extract(fields) {
   const sopClasses = collectSopClasses(fields);
   const isSecondaryCapture = Boolean(
     fields._isSecondaryCapture
-    || [...sopClasses].some(isSecondaryCaptureSop),
+    || [...sopClasses].some(isNonMrSop),
   );
-  const sopClassUid = [...sopClasses].find(isSecondaryCaptureSop) ?? [...sopClasses][0] ?? '';
+  const sopClassUid = [...sopClasses].find(isNonMrSop) ?? [...sopClasses][0] ?? '';
   const conflictingSopClass = Boolean(fields._conflictingSopClass || sopClasses.size > 1);
   return {
     patientId: str(fields.PatientID),
@@ -193,11 +198,11 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
       if (spec && (spec.keyword === 'SOPClassUID' || spec.keyword === 'MediaStorageSOPClassUID')) {
         const uid = text.trim();
         if (seenSopClass && uid) seenSopClass.add(uid);
-        if (isSecondaryCaptureSop(uid)) fields._isSecondaryCapture = true;
+        if (isNonMrSop(uid)) fields._isSecondaryCapture = true;
       }
       const keepExisting = spec && (
         (spec.keyword === 'BurnedInAnnotation' && /^YES$/i.test(fields.BurnedInAnnotation ?? ''))
-        || ((spec.keyword === 'SOPClassUID' || spec.keyword === 'MediaStorageSOPClassUID') && isSecondaryCaptureSop(fields[spec.keyword]))
+        || ((spec.keyword === 'SOPClassUID' || spec.keyword === 'MediaStorageSOPClassUID') && isNonMrSop(fields[spec.keyword]))
       );
       if (spec && !keepExisting) {
         fields[spec.keyword] = text.trim();
@@ -247,12 +252,12 @@ async function readDicom(entry, parse, seed, warnings, signal) {
     const metaFields = meta ? harvest(meta, seed, warnings) : null;
     const fields = harvest(map, seed, warnings);
     if (metaFields?.MediaStorageSOPClassUID) {
-      if (!fields.MediaStorageSOPClassUID || isSecondaryCaptureSop(metaFields.MediaStorageSOPClassUID)) {
+      if (!fields.MediaStorageSOPClassUID || isNonMrSop(metaFields.MediaStorageSOPClassUID)) {
         fields.MediaStorageSOPClassUID = metaFields.MediaStorageSOPClassUID;
       }
     }
-    if (metaFields?._isSecondaryCapture || containsSecondaryCaptureSop(metaFields?.MediaStorageSOPClassUID)
-        || containsSecondaryCaptureSop(metaFields?.SOPClassUID)) {
+    if (metaFields?._isSecondaryCapture || containsNonMrSop(metaFields?.MediaStorageSOPClassUID)
+        || containsNonMrSop(metaFields?.SOPClassUID)) {
       fields._isSecondaryCapture = true;
     }
     if (metaFields?._conflictingSopClass
@@ -358,6 +363,20 @@ const structuredIdentityKeys = new Set([
   'StudyInstanceUID', 'SeriesInstanceUID', 'SOPInstanceUID', 'FrameOfReferenceUID',
   'StudyID', 'AccessionNumber',
 ]);
+const alternateIdContainerKeys = new Set(['OtherPatientIDsSequence', 'OtherPatientIDs']);
+function hasUnsupportedIdentityField(node, nested = false, inAlternateSeq = false) {
+  if (!node || typeof node !== 'object') return false;
+  if (Array.isArray(node)) return node.some(item => hasUnsupportedIdentityField(item, true, inAlternateSeq));
+  for (const [key, val] of Object.entries(node)) {
+    const resolved = resolveDicomTag(key)?.keyword ?? key;
+    const nextAlt = inAlternateSeq || alternateIdContainerKeys.has(resolved);
+    if (!nextAlt && structuredIdentityKeys.has(resolved)) {
+      if (nested || key !== resolved || (val !== null && typeof val === 'object')) return true;
+    }
+    if (val && typeof val === 'object' && hasUnsupportedIdentityField(val, true, nextAlt)) return true;
+  }
+  return false;
+}
 const classificationKeys = new Set([
   'Modality', 'SeriesDescription', 'ProtocolName', 'ImageType',
   'ComplexImageComponent', 'MRAcquisitionType', 'SamplesPerPixel',
@@ -414,7 +433,7 @@ function harvestParsedSidecar(info, seed) {
     if (hasBurnedInAnnotation(info.value)) burnedIn = true;
     collectSopClasses(info.value, sopClasses);
   }
-  if ([...sopClasses].some(isSecondaryCaptureSop)) secondaryCapture = true;
+  if ([...sopClasses].some(isNonMrSop)) secondaryCapture = true;
   return { burnedIn, secondaryCapture, sopClasses };
 }
 
@@ -460,12 +479,7 @@ async function readNifti(entry, lookup, seed) {
     companionErrors.push('Invalid sidecar JSON.');
   }
   const json = parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson) ? parsedJson : {};
-  const hasUnsupportedIdentity = Object.entries(json).some(([key, val]) => {
-    const resolved = resolveDicomTag(key)?.keyword ?? key;
-    if (!structuredIdentityKeys.has(resolved)) return false;
-    return (val !== null && typeof val === 'object') || key !== resolved;
-  });
-  if (hasUnsupportedIdentity) {
+  if (hasUnsupportedIdentityField(json)) {
     companionErrors.push('Unsupported structured identity field in sidecar JSON.');
   }
   const unsupportedClassification = hasUnsupportedClassification(json);
@@ -476,7 +490,7 @@ async function readNifti(entry, lookup, seed) {
   if (extracted.sopClassUid) seenSopClasses.add(extracted.sopClassUid);
   return {
     ...extracted,
-    sopClassUid: [...seenSopClasses].find(isSecondaryCaptureSop) ?? [...seenSopClasses][0] ?? extracted.sopClassUid,
+    sopClassUid: [...seenSopClasses].find(isNonMrSop) ?? [...seenSopClasses][0] ?? extracted.sopClassUid,
     burnedInAnnotation: ambiguousBurnedIn ? 'YES' : extracted.burnedInAnnotation,
     isSecondaryCapture: ambiguousSecondaryCapture || extracted.isSecondaryCapture,
     conflictingSopClass: seenSopClasses.size > 1 || extracted.conflictingSopClass,
@@ -559,7 +573,10 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
         : await readDicom(entry, parseDicomHeader, seed, warnings, signal);
       if (!record) return { reason: 'unsupported' };
       for (const folder of parts.slice(0, -1)) {
-        if (!genericFolders.has(folder.toLowerCase())) seed('Path', folder);
+        // A BIDS folder carries its label; a short number is a counter, as in this package's own output.
+        const label = /^(?:sub|ses)-(.+)$/i.exec(folder)?.[1] ?? folder;
+        if (label !== folder && /^\d{1,4}$/.test(label)) continue;
+        if (!genericFolders.has(label.toLowerCase())) seed('Path', label);
       }
       const fileStem = name.replace(/(?:\.nii(?:\.gz)?|\.(?:dcm|ima))$/i, '');
       for (const token of fileStem.split(/[^A-Za-z0-9]+/)) {
@@ -644,7 +661,7 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
     if (existing && !s.isMosaic) s.sliceCount += record.sliceCount;
     s.incompleteHeader ||= record.incompleteHeader;
     if (/^YES$/i.test(String(record.burnedInAnnotation ?? '').trim())) s.burnedInAnnotation = 'YES';
-    if (record.isSecondaryCapture || isSecondaryCaptureSop(record.sopClassUid)) {
+    if (record.isSecondaryCapture || isNonMrSop(record.sopClassUid)) {
       s.isSecondaryCapture = true;
     }
     if (record.conflictingSopClass) {
@@ -653,7 +670,7 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
     if (record.sopClassUid) {
       if (!s.sopClassUid) s.sopClassUid = record.sopClassUid;
       else if (s.sopClassUid !== record.sopClassUid) s.conflictingSopClass = true;
-      if (isSecondaryCaptureSop(record.sopClassUid)) s.sopClassUid = record.sopClassUid;
+      if (isNonMrSop(record.sopClassUid)) s.sopClassUid = record.sopClassUid;
     }
     for (const [k, v] of Object.entries(record.dicomDates ?? {})) s.dicomDates[k] ||= v;
     if (existing && classifyStudySeries({ ...record, sliceCount: Math.max(4, s.sliceCount) }).isDerivedOrScout) {

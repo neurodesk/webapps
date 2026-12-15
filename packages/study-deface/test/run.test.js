@@ -1516,7 +1516,7 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
     const outV = new DataView(lutOut.buffer);
     const target = Math.fround(10000 + frac);
     for (let i = 0; i < n64; i++) {
-      const val = Math.fround(i < 100 ? 10000 + frac : 1 + (i % 70000) + frac);
+      const val = Math.fround(i < 200 ? 10000 + frac : 1 + (i % 70000) + frac);
       inV.setFloat32(352 + i * 4, val, true);
       outV.setFloat32(352 + i * 4, val === target ? 0 : val, true);
     }
@@ -1776,11 +1776,14 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
     );
   }
 
-  // Round 17 B3: date-only AcquisitionDateTime, UID date components and session-date filenames succeed under clinical_research.
+  // Round 17 B3 + Round 18 #3: compact/ISO date-only AcquisitionDateTime, UID date components
+  // (including MediaStorageSOPInstanceUID and ReferencedSOPInstanceUID) and session-date filenames succeed under clinical_research.
   for (const [stem, fields] of [
     ['T1w', { AcquisitionDateTime: '20240601' }],
+    ['T1w', { AcquisitionDateTime: '2024-06-01' }],
     ['T1w', { StudyDate: '20240601', AcquisitionDateTime: '20240601' }],
     ['T1w', { StudyDate: '20240601', StudyInstanceUID: '1.2.840.20240601.2.133' }],
+    ['T1w', { StudyDate: '20240601', MediaStorageSOPInstanceUID: '1.2.840.20240601.2.1', ReferencedSOPInstanceUID: '1.2.840.20240601.2.2' }],
     ['sub-XY_ses-20240601_T1w', { StudyDate: '20240601' }],
   ]) {
     const dtStudy = await indexStudy(filesToEntries([

@@ -1,17 +1,25 @@
 [
   {
-    "id": "synthetic-measurements",
-    "label": "Synthetic · Group measurements",
-    "description": "96 independent observations with correlated features and a binary outcome. Synthetic demonstration only. This example cannot establish accuracy.",
-    "expectedResult": "Inspect absolute agreement between the first two ratings.",
+    "id": "psg-ipa-stages",
+    "label": "PSG-IPA · Sleep stage agreement",
+    "description": "Two manual scorers rated one recording in 30-second epochs. Unknown stages were excluded. Adapted from Alvarez-Estevez, PhysioNet, doi.org/10.13026/esx0-nw71 (CC BY 4.0).",
+    "expectedResult": "Unweighted Cohen’s κ is about 0.79047 across 898 matched epochs.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "measurements.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
-        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
-        "bytes": 2980
+        "name": "sleep-stages.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/sleep-stages.tsv",
+        "sha256": "55831f28e486e006600cfde9d6e9a43bd446b9ead53d7736116c4cfd9524c6bf",
+        "bytes": 4972
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "method": "Cohen kappa",
+        "first": "scorer_1",
+        "second": "scorer_2"
+      }
+    }
   }
 ]
