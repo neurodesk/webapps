@@ -15,12 +15,13 @@ async function execGh(args, { signal } = {}) {
 
 // GitHub answers large job listings with an occasional 502; retry those.
 // Each attempt is one call of `send`.
+const RETRYABLE = /HTTP 5\d\d|timed out|ECONNRESET/;
 async function retried(send, args, attempts = 4) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await send(args);
     } catch (error) {
-      if (attempt >= attempts || !/HTTP 5\d\d|timed out|ECONNRESET/.test(error.stderr ?? '')) throw error;
+      if (attempt >= attempts || !RETRYABLE.test(error.stderr ?? '')) throw error;
       await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
     }
   }
@@ -93,9 +94,10 @@ export function jobOutcomes(runId) {
   return paginated(jobsPath(runId), '.jobs[] | {name, conclusion, steps: (if .name == "app-plan" then .steps else null end)} | @json');
 }
 
-// The jobs of a run's latest attempt. Pages of 100 jobs fail with a steady
+// The jobs of a run's latest attempt. Pages of 100 jobs can fail with a steady
 // HTTP 502 for some full-catalog runs; pages of 30 do not.
-const jobsPath = (runId) => `repos/${REPOSITORY}/actions/runs/${runId}/jobs?per_page=30&filter=latest`;
+const jobsPath = (runId, perPage = 30, filter = 'latest') => `repos/${REPOSITORY}/actions/runs/${runId}/jobs?per_page=${perPage}&filter=${filter}`;
+const MEASURE_JOB_FIELDS = '{name, status, conclusion, run_attempt, started_at, completed_at, runner_name, steps: (if .name == "app-plan" then .steps else null end)}';
 export function listJobs(runId) {
   return paginated(jobsPath(runId), '.jobs[] | @json');
 }
@@ -178,11 +180,11 @@ export function limitedReads({ cap, deadline, timeLimitMinutes }) {
   }
 
   // Every item of a listing, `map` applied, one page per request.
-  async function pages(path, key, map) {
+  async function pages(path, key, map, sendPage = request) {
     const size = Number(new URLSearchParams(path.split('?')[1]).get('per_page'));
     const items = [];
     for (let page = 1; ; page += 1) {
-      const { total, items: more } = JSON.parse(await request(['api', `${path}&page=${page}`, '--jq', `{total: .total_count, items: [.${key}[] | ${map}]} | @json`]));
+      const { total, items: more } = JSON.parse(await sendPage(['api', `${path}&page=${page}`, '--jq', `{total: .total_count, items: [.${key}[] | ${map}]} | @json`]));
       if (!Number.isSafeInteger(total) || !Array.isArray(more)) throw new Error(`the API answered ${path} without a listing`);
       items.push(...more);
       // The API lists at most 1,000 results of one query.
@@ -204,7 +206,19 @@ export function limitedReads({ cap, deadline, timeLimitMinutes }) {
       const query = new URLSearchParams({ per_page: '100', branch, created: `${stamp(since)}..${stamp(new Date(until).getTime() - 1000)}` });
       return pages(`repos/${REPOSITORY}/actions/runs?${query}`, 'workflow_runs', RUN_FIELDS);
     },
-    listJobs: (runId) => pages(jobsPath(runId).replace('filter=latest', 'filter=all'), 'jobs', '{name, status, conclusion, run_attempt, started_at, completed_at, runner_name, steps: (if .name == "app-plan" then .steps else null end)}'),
+    // Try pages of 100 jobs first to stay under the daily request cap on large
+    // whole-catalogue runs; fall back to pages of 30 on a gateway/transport error.
+    async listJobs(runId) {
+      try {
+        return await pages(jobsPath(runId, 100, 'all'), 'jobs', MEASURE_JOB_FIELDS, send);
+      } catch (error) {
+        if (stop || !RETRYABLE.test(error.stderr ?? '')) {
+          stop ??= (error.stderr || error.message || String(error)).trim().split('\n')[0];
+          throw error;
+        }
+        return pages(jobsPath(runId, 30, 'all'), 'jobs', MEASURE_JOB_FIELDS);
+      }
+    },
     // Pull requests merged into main in [since, until), as { number,
     // repository, branch, createdAt, mergedAt, mergeCommit }.
     async mergedPullRequests({ since, until }) {

@@ -135,11 +135,12 @@ async function measures() {
 
   if (!unavailable.runs) await collect('jobs', () => readJobs(runs));
   if (!unavailable.lateRuns) await collect('lateRuns', () => readJobs(lateRuns));
-  if (!unavailable.pullRequests) await collect('pullRequests', () => readJobs(earlierRuns));
   // A standalone refresh can succeed after skipping a superseded deployment.
-  // Read its deployment status even when it started after the reporting day.
+  // Read its deployment status even when it started after the reporting day,
+  // before historical pull request runs that can exhaust the remaining cap.
   if (!unavailable.deploys) await collect('deploys', () => readJobs(deploys.filter((run) =>
     run.event !== 'push' && run.head_branch === 'main' && run.conclusion === 'success' && Date.parse(run.created_at) >= until.getTime())));
+  if (!unavailable.pullRequests) await collect('pullRequests', () => readJobs(earlierRuns));
 
   const measured = `\n${measuresMarkdown(summarizeMeasures({ runs, earlierRuns, lateRuns, jobs, pullRequests, deploys, now: nowIso, unavailable }))}\nAbout ${budgetRequests} API requests for the budgets and ${reads.requests()} for the measures (cap ${cap}).\n`;
   const delivered = shown(measured);
