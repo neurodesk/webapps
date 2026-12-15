@@ -444,6 +444,11 @@ test('Lausanne TOF VesselBoost upstream fixture runs deterministically and produ
   assert.ok(net.medianDiameterMm > 0.45 && net.medianDiameterMm < 2.0);
   assert.ok(net.fovEndpointCount > 0, 'Crop fixture must detect FOV-truncated vessel endpoints');
 
+  // A one-bit difference in sin(9π/8) changed the bisection interval for
+  // segment 86 on ARM64. Pin one affected voxel in the original image grid.
+  const [nx, ny] = inp.dimensions;
+  assert.equal(result.diameterMap[38 + nx * (187 + ny * 31)], 2.3890857696533203);
+
   // Verify all expected serialized artifacts exist and are nonempty.
   assert.ok(artifacts.summary.bytes.byteLength > 200);
   assert.ok(artifacts.graph.bytes.byteLength > 1000);
