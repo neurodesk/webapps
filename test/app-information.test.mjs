@@ -506,6 +506,17 @@ const REQUIRED_METHODS = {
     '10.1016/j.neuroimage.2015.04.025',
     '10.18112/openneuro.ds001421.v1.4.1',
   ],
+  'dce-mri': [
+    '10.1002/(sici)1522-2586(199909)10:3<223::aid-jmri2>3.0.co;2-s',
+    '10.1002/mrm.21066',
+    '10.1038/jcbfm.1983.1',
+    '10.1002/(sici)1522-2586(199909)10:3<254::aid-jmri5>3.0.co;2-9',
+    '10.1016/0022-2364(86)90433-6',
+    '10.1016/j.jneumeth.2016.03.001',
+    '10.7937/K9TCIA.2017.MURS5CL',
+    '10.1109/tmi.2014.2303821',
+    '10.1007/s10278-013-9622-7',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

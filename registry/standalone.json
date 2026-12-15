@@ -4599,6 +4599,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "dce-mri": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

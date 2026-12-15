@@ -5731,3 +5731,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: dce-mri
+    path: dce-mri
+    catalog: neuro
+    also_in: [preclinical, msk]
+    title: DCE-MRI
+    description: Dynamic contrast-enhanced MRI kinetics (Tofts, Patlak, iAUC)
+    categories: [functional-imaging]
+    keywords: [dce, mri, perfusion, tofts, patlak, iauc, ktrans, parker, aif, pharmacokinetic]
+    anatomy: [any]
+    modalities: [mri]
+    inputs: [dicom, nifti, table]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
