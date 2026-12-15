@@ -14,8 +14,7 @@
   },
   "dependencies": {
     "@neurodesk/dental-core": "workspace:*",
-    "@neurodesk/webapp-components": "workspace:*",
-    "fast-png": "8.0.0"
+    "@neurodesk/webapp-components": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "^1.44.0",
