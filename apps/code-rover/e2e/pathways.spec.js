@@ -106,7 +106,7 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   await page.reload();
   await page.locator('[data-view="tutor"]').click();
   await page.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
-  await expect(page.locator('#step0')).toHaveValue('gallery');
+  await expect(page.locator('#step0')).toHaveValue('lecture');
   await expect(page.locator('#classTarget')).toHaveValue('12');
   const merged = await edit('pulse');
   expect(merged.plans[3].steps[0]).toBe('race');

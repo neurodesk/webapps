@@ -1,3 +1,8 @@
+import { Classroom } from '../live/worker.js';
+import { remoteFrame } from '../live/remote.js';
+import { retention } from '../src/recap.js';
+import { evidence } from '../src/teaching-lab.js';
+import { diagnostic } from '../src/voyage-data.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRoom, newSeat } from '../live/engine.js';
@@ -221,4 +226,102 @@ test('Arena seals and semester progress survive v9 migration, rollback edits and
   assert.deepEqual(b.data['arena-2'], { code: 'unsaved', sealed: false, notes: 'my plan' });
   assert.throws(() => exportProgress({ 'district-2': { lecture: [start, 2, 0, 4, 0] } }));
   assert.throws(() => exportProgress({ 'district-2': { pin: 123456 } }));
+});
+
+function workerRoom(t, kind, quiet = false) {
+  const sockets = Array.from({ length: 5 }, (_, id) => {
+    let auth = { id, messages: 0, since: Date.now(), fresh: true, dashboard: id === 0 };
+    const frames = [];
+    return {
+      frames,
+      readyState: 1,
+      deserializeAttachment: () => ({ ...auth }),
+      serializeAttachment: (a) => (auth = a),
+      send: (raw) => frames.push(JSON.parse(raw)),
+    };
+  });
+  const c = new Classroom({
+    getWebSockets: () => sockets,
+    storage: { sql: { exec: () => ({ toArray: () => [] }) } },
+  });
+  c.room = newRoom('host', Date.now());
+  c.room.quiet = quiet;
+  t.after(() => clearTimeout(c.pending));
+  for (let id = 1; id < sockets.length; id++) c.add('key' + id, newSeat(id));
+  const send = (i, msg) =>
+    c.webSocketMessage(
+      sockets[i],
+      JSON.stringify({
+        type: 'contribute',
+        round: 0,
+        phase: 'lobby',
+        stage: c.room.campaign?.stage || 0,
+        step: c.room.segment?.id || 0,
+        ...msg,
+      }),
+    );
+  const latest = (i) => sockets[i].frames.at(-1);
+  send(0, { type: 'campaign', kind, week: 6, earlier: 0, goal: 4, prior: Array(14).fill(0) });
+  assert.equal(latest(1).campaign.kind, kind);
+  return { c, send, frames: sockets.map((s) => s.frames), latest };
+}
+test('Every lecture variant reports initial and follow-up evidence and never manufactures a delayed result', (t) => {
+  for (let v = 0; v < 3; v++) {
+    const { c, send, latest } = workerRoom(t, 'lecture');
+    c.room.campaign.version = v;
+    const key = diagnostic(6, v).key;
+    for (let i = 1; i <= 4; i++) send(i, { pick: i === 1 ? key : (key + 1) % 3 });
+    assert.equal(remoteFrame(c.room, true).label, 'Next stage');
+    send(0, { type: 'sealCampaign' });
+    assert.equal(remoteFrame(c.room, true).label, 'Next stage');
+    send(0, { type: 'sealCampaign' });
+    assert.equal(remoteFrame(c.room, true).label, 'Close and reveal');
+    for (let i = 1; i <= 4; i++) send(i, { pick: diagnostic(6, (v + 1) % 3).key });
+    send(0, { type: 'sealCampaign' });
+    const { insights } = latest(0).term;
+    assert.deepEqual(
+      insights.map((x) => x.level),
+      [0, 1],
+    );
+    assert.deepEqual(evidence({ lessons: [], insights }), []);
+    const week = retention({ records: { current: { insights } } })[5];
+    assert.deepEqual(week.stages, [
+      { votes: 4, correct: 1 },
+      { votes: 4, correct: 4 },
+      { votes: 0, correct: 0 },
+    ]);
+    assert.equal(week.early, 0);
+  }
+});
+test('A worker sends backup clues to all three teammates even when the public room has not changed', (t) => {
+  const { c, send, frames, latest } = workerRoom(t, 'labEscape');
+  c.room.campaign.begun -= assistance + 1;
+  const other = frames[4].length;
+  send(1, { move: 'assist', lock: 0 });
+  c.broadcast();
+  for (let i = 1; i <= 3; i++) assert(latest(i).me.cadet.clues.every(Boolean));
+  assert.equal(frames[4].length, other);
+  assert(!JSON.stringify(latest(0)).includes('"clues"'));
+  const delivered = frames[2].length;
+  c.broadcast();
+  assert.equal(frames[2].length, delivered);
+});
+test('The worker delivers private battle changes when one pair forms and another dissolves in the same batch', (t) => {
+  for (const quiet of [true, false]) {
+    const { c, send, latest } = workerRoom(t, 'battle', quiet);
+    for (const id of [1, 3]) send(id, { move: 'invite' });
+    const pin = latest(3).me.cadet.pin;
+    send(2, { move: 'join', pin: latest(1).me.cadet.pin });
+    c.broadcast();
+    assert(latest(1).me.cadet.ready);
+    assert.equal(latest(0).campaign.pairs, 1);
+    send(2, { move: 'withdraw', match: latest(2).me.cadet.match });
+    send(4, { move: 'join', pin });
+    c.broadcast();
+    assert.equal(latest(0).campaign.pairs, 1);
+    assert(!latest(1).me.cadet.ready);
+    assert(latest(3).me.cadet.ready);
+    assert(!('pin' in latest(3).me.cadet));
+    assert(!('matches' in latest(0).campaign));
+  }
 });

@@ -230,7 +230,7 @@ try {
     await students[j].fill('#escapeGuess', String(carry));
     await click(students[j], 'sendCampaign');
   }
-  await see(host, 'campaignStage', '1 teams out');
+  await see(host, 'campaignStage', '1 team out');
   await close();
   await start('battle');
   await click(a, 'inviteBattle');

@@ -277,3 +277,22 @@ test('large disaster seeds survive saving, reload and strict portable backups', 
   assert.deepEqual(restored.data['week-1'], { solved: true });
   assert.deepEqual(restored.data['mars-storm-7'], { code: 'def save(): pass' });
 });
+
+test('An explicit clear of a populated rollback record sticks. First use of an empty version does not erase work', t => {
+  const v9 = 'engg1001:rover:v9';
+  const { stored } = storageFixture(t, {});
+  const newer = journal({}, {});
+  newer.data['arena-1'] = { code: 'unsent paper' };
+  newer.save();
+  stored.set(v9, '{}');
+  assert.equal(journal({}, {}).data['arena-1'].code, 'unsent paper');
+  stored.set(v9, JSON.stringify({ 'week-3': { solved: true } }));
+  assert.equal(journal({}, {}).data['week-3'].solved, true);
+  stored.set(v9, '{}');
+  assert.deepEqual(journal({}, {}).data, {});
+  assert.equal(stored.get(v10), '{}');
+  const again = journal({}, {});
+  again.data['week-6'] = { code: 'after clear' };
+  again.save();
+  assert.deepEqual(journal({}, {}).data, { 'week-6': { code: 'after clear' } });
+});

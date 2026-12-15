@@ -1,3 +1,4 @@
+import { campusPeers } from './campus.js';
 import {remoteFrame,remotePress} from './remote.js';
 import {tutorFeed,tutorAction,consult} from './tutors.js';
 import {campaignAction, campaignReport, campaignTerm, ownCampaign} from './campaign.js';
@@ -78,6 +79,7 @@ export class Classroom {
     this.seats = new Map();
     this.keys = new Map();
     this.joins = new Map();
+    this.changedPeers = new Set();
     if (this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='rover'").toArray().length) {
       for (const { key, value } of this.sql.exec('SELECT key, value FROM rover')) {
         const data = JSON.parse(value);
@@ -293,11 +295,12 @@ export class Classroom {
         data.me.pace = paceOf(auth, round);
         Object.assign(data.me,myEvent(this.room,seat,online),myVoyage(this.room,seat),ownCampaign(this.room,seat),{confused:auth.lost===epoch(this.room)});
         send(ws, data);
-      } else if (totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall) {
+      } else if (totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall || this.changedPeers.has(id)) {
         const seat=this.seats.get(id);
         send(ws, { ...patch, me: { ...report.standing(id), ...myEvent(this.room,seat,online), ...(lesson.voyage?myVoyage(this.room,seat):{}),...(lesson.campaign?ownCampaign(this.room,seat):{}) } });
       }
     }
+    this.changedPeers.clear();
     this.lastWall = wall;
     this.lastTurn = turn;
     this.lastTotals = totals;
@@ -433,6 +436,8 @@ export class Classroom {
     if (seat === undefined) return;
     if(['react','campaign','contribute','sealCampaign','moderateTool','publishDemo','curate','radio'].includes(msg.type)) {
       const close=msg.type==='sealCampaign' && !seat;
+      const contribution=seat && msg.type==='contribute';
+      const priorPeers=contribution && msg.move==='withdraw' ? campusPeers(this.room,seat) : null;
       const online=close||msg.type==='campaign'?new Set(this.ctx.getWebSockets().filter(s=>s.readyState===1).map(s=>s.deserializeAttachment()?.id).filter(id=>id>0)):null;
       if(!campaignAction(this.room,seat,msg,close?[...this.seats.values()]:[],online,()=>crypto.getRandomValues(new Uint32Array(1))[0],now)){
         return send(ws,{error:'Activity changed, invalid submission or already recorded. Check the latest instructions.',
@@ -440,6 +445,10 @@ export class Classroom {
       }
       this.save('room',this.room);
       if(seat){
+        // Totals can remain unchanged across several private actions in a batch.
+        if(contribution) for(const id of priorPeers ?? campusPeers(this.room,seat)){
+          if(id!==seat.id)this.changedPeers.add(id);
+        }
         this.save(seat.key,seat);
         send(ws,{patch:true,round:msg.round,phase:msg.phase,now,me:ownCampaign(this.room,seat)});
         this.queue();

@@ -171,7 +171,8 @@ export function sandbox(panel, ctx) {
     stop();
     scene?.stop();
     const row = (player.data['sim-' + (id + 1)] ??= {});
-    const t = experiment(id, 6, 5);
+    const defaults = id === 1 ? [3, 8] : [6, 5];
+    const t = experiment(id, ...defaults);
     const view = box(),
       out = codeBlock(''),
       msg = status('modelStatus');
@@ -198,7 +199,7 @@ export function sandbox(panel, ctx) {
       input.type = 'range';
       input.min = 1;
       input.max = 10;
-      input.value = i ? 5 : 6;
+      input.value = defaults[i];
       input.id = i ? 'designLevel' : 'demandLevel';
       const el = node('label', '', 'nd-field');
       const update = () => (value.textContent = label + ' · ' + input.value);

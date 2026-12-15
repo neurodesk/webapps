@@ -207,16 +207,29 @@ export function journal(remember, label) {
   }
   try {
     last = localStorage.getItem(key);
-    const prior = localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
+    const v9 = localStorage.getItem(capstone);
+    const prior = v9 ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
     const raw = prior === 'off' ? prior : last ?? prior ?? localStorage.getItem(autopilot) ?? localStorage.getItem(launchpad) ?? localStorage.getItem(voyage) ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
     Object.assign(data, load(raw));
     if (remember.checked) {
       try {
         const saved = localStorage.getItem(sourceStamp);
+        // A v9 clear saves exactly {}. Only honour a transition from a known
+        // non-empty v9 record. A first visit to an older build also writes {}.
+        if (last !== null && v9 === '{}' && saved) {
+          const priorFields = JSON.parse(saved);
+          if (priorFields && Object.hasOwn(priorFields, 'v9Populated') && priorFields.v9Populated === true) {
+            for (const id of Object.keys(data)) delete data[id];
+          }
+        }
         const delta = previousEdits(load(prior ?? (last === null ? raw : null)), data, saved);
         if (last !== null && prior !== null) merge(data, delta.edits, structuredClone(data), true);
-        if (prior !== null || last === null || !saved) stamp = delta.stamp;
+        if (prior !== null || last === null || !saved) {
+          const tracked = JSON.parse(delta.stamp);
+          if (v9 !== null && Object.keys(tracked).length) tracked.v9Populated = true;
+          stamp = JSON.stringify(tracked);
+        }
       } catch { /* An unreadable rollback copy cannot invalidate the current journal. */ }
     } else if (prior === 'off' && last !== null && last !== 'off') {
       // An explicit opt-out in the previous release also applies after returning.

@@ -26,6 +26,18 @@ const lookup = (e, s) => {
     match = e.matches[c?.table];
   return match?.ids.includes(s.id) && c.match === match.id ? match : null;
 };
+// Identify only the peers whose private view can change. For a withdrawal
+// the Worker takes this snapshot before the match is discarded.
+export function campusPeers(room, seat) {
+  const e = room.campaign;
+  if (e?.closed || e?.id !== room.segment?.id) return [];
+  if (e?.kind === 'battle') return lookup(e, seat)?.ids || [];
+  if (e?.kind === 'labEscape') {
+    const first = 3 * (labTeam(seat.id) - 1) + 1;
+    return [first, first + 1, first + 2];
+  }
+  return [];
+}
 function battle(e, s, m, random) {
   const c = current(e, s);
   const match = lookup(e, s);
@@ -93,7 +105,8 @@ export function playCampus(room, s, m, random, now) {
     if (e.kind === 'lecture' && e.stage !== 1 && e.entries >= 3 && (room.insights?.length || 0) < 42) {
       (room.insights ??= []).push({
         week: e.week,
-        level: lectureVersion(e.version, e.stage),
+        // Variant selects the code. The reporting level describes when the class voted.
+        level: e.stage === 2 ? 1 : 0,
         votes: e.entries,
         correct: e.votes[polling(e).key],
         day: Math.floor((now + 36000000) / 86400000),

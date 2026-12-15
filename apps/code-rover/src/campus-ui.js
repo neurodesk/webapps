@@ -7,7 +7,8 @@ import { isSnippet } from './campus.js';
 
 export function summaryLine(e) {
   if (e.kind === 'battle') return e.pairs + ' pairs · ' + e.finished + ' finished';
-  if (e.kind === 'labEscape') return e.entries + ' locks · ' + e.escaped + ' teams out';
+  if (e.kind === 'labEscape')
+    return e.entries + ' locks · ' + e.escaped + (e.escaped === 1 ? ' team out' : ' teams out');
   return e.entries + ' submitted · ' + (e.stage === 2 ? 'Second vote' : 'First vote');
 }
 function clockText(ms) {
@@ -31,7 +32,7 @@ export function campusBoard(e) {
     if (q.why) panel.append(note(q.why));
     if (e.stage === 1) panel.append(codeBlock(traceCard(e.week, 5 + e.version).code));
   } else if (e.kind === 'labEscape') {
-    panel.append(note('Three locks · compare your private clues and take turns entering the code.'));
+    panel.append(note('Take turns entering the three codes. Each solver earns a district contribution.'));
     if (!e.closed) {
       const timer = node('strong', clockText(e.deadline - Date.now()));
       timer.dataset.escapeClock = '';
