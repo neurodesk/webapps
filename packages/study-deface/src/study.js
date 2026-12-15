@@ -4,6 +4,7 @@ import { classifySeries } from '@neurodesk/mri2vid/series.js';
 import { parseDicomHeader as parseHeader } from '@neurodesk/mri2vid/readers/dicom.js';
 import { isGzipped, readNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
 import { DICOM_TAGS, decodeDicomText, normalizeDicomDate, vrOf } from './dicom-tags.js';
+import { parseSidecarJson } from './sidecar-json.js';
 
 export function filesToEntries(files) {
   return Array.from(files, file => ({
@@ -222,12 +223,16 @@ async function seedNiftiText(file, voxOffset, seed) {
 }
 
 const isBurnedInValue = value => value === true || /^(?:YES|TRUE)$/i.test(String(value ?? '').trim());
+const isBurnedInKey = key => {
+  const norm = String(key).replace(/[^a-z0-9]/gi, '').toLowerCase();
+  return norm === 'burnedinannotation' || norm === '00280301';
+};
 
 export function hasBurnedInAnnotation(value) {
   if (!value || typeof value !== 'object') return false;
   if (Array.isArray(value)) return value.some(hasBurnedInAnnotation);
   for (const [key, child] of Object.entries(value)) {
-    if (key === 'BurnedInAnnotation' || key === '00280301') {
+    if (isBurnedInKey(key)) {
       if (isBurnedInValue(child)) return true;
       if (Array.isArray(child) && child.some(isBurnedInValue)) return true;
       if (child && typeof child === 'object' && Array.isArray(child.Value) && child.Value.some(isBurnedInValue)) return true;
@@ -235,6 +240,20 @@ export function hasBurnedInAnnotation(value) {
     if (child && typeof child === 'object' && hasBurnedInAnnotation(child)) return true;
   }
   return false;
+}
+
+function harvestParsedSidecar(info, seed) {
+  let burnedIn = false;
+  for (const { key, value, nested } of info.entries) {
+    const wrapped = nested ? { _: { [key]: value } } : { [key]: value };
+    harvestJson(wrapped, seed, false, null);
+    if (hasBurnedInAnnotation(wrapped)) burnedIn = true;
+  }
+  if (info.value && typeof info.value === 'object' && !info.entries.length) {
+    harvestJson(info.value, seed);
+    if (hasBurnedInAnnotation(info.value)) burnedIn = true;
+  }
+  return burnedIn;
 }
 
 async function readNifti(entry, lookup, seed) {
@@ -253,26 +272,24 @@ async function readNifti(entry, lookup, seed) {
       companionErrors.push('Ambiguous companion file casing.');
       if (extension === 'json') {
         try {
-          const ambiguousJson = JSON.parse(await (await companion.file()).text());
-          harvestJson(ambiguousJson, seed);
-          if (hasBurnedInAnnotation(ambiguousJson)) ambiguousBurnedIn = true;
+          const ambiguousInfo = parseSidecarJson(await (await companion.file()).text());
+          if (harvestParsedSidecar(ambiguousInfo, seed)) ambiguousBurnedIn = true;
         } catch {
           // Hold even if the ambiguous sidecar cannot be parsed.
         }
       }
     }
   }
-  const parsedJson = companions.json ? JSON.parse(await (await companions.json.file()).text()) : {};
+  const parsedInfo = companions.json
+    ? parseSidecarJson(await (await companions.json.file()).text())
+    : { value: {}, hasDuplicates: false, entries: [] };
+  const parsedJson = parsedInfo.value;
+  if (harvestParsedSidecar(parsedInfo, seed)) ambiguousBurnedIn = true;
+  if (parsedInfo.hasDuplicates) companionErrors.push('Duplicate sidecar JSON key.');
   if (!parsedJson || typeof parsedJson !== 'object' || Array.isArray(parsedJson)) {
     companionErrors.push('Invalid sidecar JSON.');
-    if (parsedJson && typeof parsedJson === 'object') {
-      harvestJson(parsedJson, seed);
-      if (hasBurnedInAnnotation(parsedJson)) ambiguousBurnedIn = true;
-    }
   }
   const json = parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson) ? parsedJson : {};
-  harvestJson(json, seed);
-  if (hasBurnedInAnnotation(json)) ambiguousBurnedIn = true;
   const file = await entry.file();
   const { dims, voxOffset } = await readNiftiHeader(file);
   await seedNiftiText(file, voxOffset, seed);

@@ -60,17 +60,18 @@ export const isDangerousKey = key => dangerousCanonical.test(canonical(key)) || 
 export const ALLOWED_EXTRA_FIELDS = Object.freeze(new Set([
   'CoilString', 'CoilCombinationMethod', 'ReceiveCoilActiveElements', 'MatrixCoilMode',
   'PulseSequenceType', 'TxRefAmp', 'PercentSampling', 'PhaseEncodingSteps', 'PhaseEncodingLines',
-  'PhaseEncodingAxis', 'RefLinesPE', 'PartialFourierDirection', 'ParallelAcquisitionTechnique',
+  'PhaseEncodingAxis', 'RefLinesPE', 'ParallelAcquisitionTechnique',
   'AcquisitionNumber', 'ConsistencyInfo', 'SpoilingState', 'SpoilingRFPhaseIncrement',
   'SpoilingGradientMoment', 'SpoilingGradientDuration', 'MTState', 'MTOffsetFrequency',
-  'MTPulseBandwidth', 'ImageOrientationText', 'PhaseOversampling', 'SliceOversampling',
-  'PercentPhaseFieldOfView', 'PixelRepresentation', 'PhotometricInterpretation',
-  'BitsAllocated', 'BitsStored', 'HighBit', 'NumberOfPhaseEncodingSteps', 'EchoNumbers',
-  'InversionRecovery', 'Interpolation2D', 'RawImage', 'GridSpacing',
+  'MTPulseBandwidth', 'PhaseOversampling', 'SliceOversampling',
+  'PixelRepresentation', 'HighBit', 'NumberOfPhaseEncodingSteps', 'EchoNumbers',
+  'InversionRecovery', 'Interpolation2D', 'GridSpacing',
 ]));
-// Technical hardware arrays produced by dcm2niix that are dropped in output and do not hold identifiers.
+// Technical hardware/DICOM fields produced by dcm2niix that are dropped in output and do not hold identifiers.
 export const NON_IDENTIFIER_TECHNICAL_FIELDS = Object.freeze(new Set([
-  ...ALLOWED_EXTRA_FIELDS, 'ShimSetting', 'TablePosition',
+  ...ALLOWED_EXTRA_FIELDS, 'ShimSetting', 'TablePosition', 'PartialFourierDirection',
+  'ImageOrientationText', 'PercentPhaseFieldOfView', 'PhotometricInterpretation',
+  'BitsAllocated', 'BitsStored', 'RawImage',
 ]));
 
 export function defaultPolicy(input = 'strict') {
@@ -84,8 +85,11 @@ export function defaultPolicy(input = 'strict') {
   const scrubExtra = [...(config.scrubExtra ?? [])];
   const keepExtra = [...(config.keepExtra ?? [])];
   for (const key of keepExtra) {
-    if (!safeKey.test(key) || protectedKeys.has(canonical(key)) || isDangerousKey(key) || !ALLOWED_EXTRA_FIELDS.has(key)) {
-      throw new Error('Cannot keep an unapproved or protected field.');
+    if (!safeKey.test(key) || protectedKeys.has(canonical(key)) || isDangerousKey(key)) {
+      throw new Error('Cannot keep a protected field or raw identifier.');
+    }
+    if (!ALLOWED_EXTRA_FIELDS.has(key)) {
+      throw new Error('Cannot keep an unapproved field in Always keep.');
     }
   }
   return { preset, actions, scrubExtra, keepExtra };
@@ -306,6 +310,8 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
           if (raw == null || raw === '') return false;
           const text = String(raw).trim();
           if (!text || (approvedId && text === approvedId && id === approvedId)) return false;
+          if (/^0+\d+$/.test(text) && /^\d+$/.test(id)
+              && (id.replace(/^0+/, '') || '0') === (text.replace(/^0+/, '') || '0')) return true;
           return text.length >= 4
             ? id.toLowerCase().includes(text.toLowerCase())
             : id.toLowerCase() === text.toLowerCase();

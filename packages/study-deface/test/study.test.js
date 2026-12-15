@@ -297,11 +297,13 @@ test('NIfTI sidecar whitespace burned-in flags, unknown long numbers, invalid Im
   assert.equal(arrayWrapped.series[0].isBurnedIn, true);
   assert.ok(arrayWrapped.series[0].errors.some(e => /Invalid sidecar/.test(e)));
 
-  // Boolean true, DICOM-JSON Value objects, and raw tag 00280301 burned-in declarations are all held.
+  // Boolean true, DICOM-JSON Value objects, case-insensitive keys, and tag 00280301 burned-in declarations are all held.
   for (const variant of [
     { Modality: 'MR', BurnedInAnnotation: true },
     { Modality: 'MR', BurnedInAnnotation: { vr: 'CS', Value: ['YES'] } },
     { Modality: 'MR', '00280301': { vr: 'CS', Value: ['YES'] } },
+    { Modality: 'MR', burnedInAnnotation: 'YES' },
+    { Modality: 'MR', '(0028,0301)': 'YES' },
   ]) {
     const held = await indexStudy(filesToEntries([
       new File([image()], 'T1w.nii'),

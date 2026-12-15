@@ -101,12 +101,37 @@ export function templateCsv() {
 }
 
 export function studyCsv(study, plan) {
-  return toCsv(CANONICAL_COLUMNS, study.series.map((s, index) => {
+  const rawRows = study.series.map((s, index) => {
     const item = plan?.items?.find(x => x.series === s || (s.id && x.seriesId === s.id)) ?? plan?.items?.[index] ?? {};
-    return [
-      s.patientId, s.patientName, s.patientBirthDate, s.sourceFolder, s.studyUid, s.studyDate,
-      s.seriesUid, s.seriesNumber, s.description, item.participant, item.session, item.suffix ?? s.suffix,
-      item.acq, item.run, item.include ?? s.defaultInclude, item.deface ?? s.defaultDeface, item.filename,
-    ];
-  }));
+    return {
+      selectorKey: JSON.stringify([
+        s.patientId ?? '', s.patientName ?? '', s.patientBirthDate ?? '', s.sourceFolder ?? '',
+        s.studyUid ?? '', s.studyDate ?? '', s.seriesUid ?? '', s.seriesNumber ?? '', s.description ?? '',
+      ]),
+      row: [
+        s.patientId, s.patientName, s.patientBirthDate, s.sourceFolder, s.studyUid, s.studyDate,
+        s.seriesUid, s.seriesNumber, s.description, item.participant, item.session, item.suffix ?? s.suffix,
+        item.acq, item.run, item.include ?? s.defaultInclude, item.deface ?? s.defaultDeface, item.filename,
+      ],
+    };
+  });
+  const counts = new Map();
+  for (const entry of rawRows) counts.set(entry.selectorKey, (counts.get(entry.selectorKey) ?? 0) + 1);
+  const seen = new Set();
+  const rows = [];
+  for (const { selectorKey, row } of rawRows) {
+    if (counts.get(selectorKey) > 1) {
+      // Multiple series share identical CSV selectors (e.g. multi-session BIDS without UIDs).
+      // Emit one rule without a fixed run number so reimporting assigns runs without conflict.
+      const collapsed = [...row];
+      collapsed[13] = '';
+      const dedupKey = selectorKey + '\0' + JSON.stringify(collapsed.slice(9));
+      if (seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+      rows.push(collapsed);
+    } else {
+      rows.push(row);
+    }
+  }
+  return toCsv(CANONICAL_COLUMNS, rows);
 }

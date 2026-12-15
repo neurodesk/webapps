@@ -193,6 +193,12 @@ function checkTargets(item, forbidden, layout, checkLedger, autoRuns, exactAllow
   if (!item.participant || !item.include) return;
   if (!item.filename && !item.suffix) throw new Error('Select a suffix or filename.');
   const { participant, session, acq, run, suffix, filename } = item;
+  const rawPid = item.series?.patientId == null ? '' : String(item.series.patientId).trim();
+  if (rawPid && /^0+\d+$/.test(rawPid) && /^\d+$/.test(participant)
+      && !(exactAllowed && fold(participant) === fold(rawPid))
+      && (participant.replace(/^0+/, '') || '0') === (rawPid.replace(/^0+/, '') || '0')) {
+    throw new Error('Source identifier in output target.');
+  }
   for (const target of [participant, session, acq, filename].filter(Boolean)) {
     if (matchesForbidden(target, forbidden, { exactAllowed }) || checkLedger?.contains(target)) throw new Error('Source identifier in output target.');
   }

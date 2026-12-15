@@ -24,9 +24,14 @@ const softwareVersionPattern = /^v?\d+(?:\.\d+){1,3}(?:-(?:rc|alpha|beta|dev)\.?
 const fold = value => String(value).normalize('NFC').toLowerCase();
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function numericBoundaryPattern(value) {
-  if (value.length < 4) return `(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`;
-  const core = value.replace(/^0+/, '');
-  return `(?<![0-9])0*${core.length >= 4 ? core : value}(?![0-9])`;
+  const core = value.replace(/^0+/, '') || '0';
+  if (core.length >= 4) return `(?<![0-9])0*${core}(?![0-9])`;
+  if (core.length === 3) return `(?<![\\p{L}\\p{N}])0*${core}(?![\\p{L}\\p{N}])`;
+  if (value.length >= 3 && /^0+\d+$/.test(value)) {
+    const minPadded = core.padStart(3, '0');
+    return `(?<![\\p{L}\\p{N}])0*${minPadded}(?![\\p{L}\\p{N}])`;
+  }
+  return `(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`;
 }
 
 export function idVariants(raw) {
@@ -35,8 +40,14 @@ export function idVariants(raw) {
     const trimmed = part.trim();
     if (!trimmed) continue;
     out.add(trimmed);
-    const noZeros = trimmed.replace(/^0+/, '');
-    if (noZeros && noZeros !== trimmed && noZeros.length >= 4) out.add(noZeros);
+    if (/^0+\d+$/.test(trimmed)) {
+      const noZeros = trimmed.replace(/^0+/, '') || '0';
+      if (noZeros.length >= 3) out.add(noZeros);
+      else if (trimmed.length >= 3) out.add(noZeros.padStart(3, '0'));
+    } else {
+      const noZeros = trimmed.replace(/^0+/, '');
+      if (noZeros && noZeros !== trimmed && noZeros.length >= 4) out.add(noZeros);
+    }
     for (const digits of trimmed.matchAll(/\d{4,}/g)) {
       out.add(digits[0]);
       const core = digits[0].replace(/^0+/, '');
@@ -154,9 +165,10 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
       // An explicitly approved keepExtra key is exempted only when no other key recorded the value.
       if (allowedKeepExtra && [...keys].every(key => key === allowedKeepExtra)) continue;
       if (!phone && /^\d+$/.test(value)) {
-        if ((allowed?.technicalVersion || allowed?.physicsValue) && value.length < 4) continue;
-        if (allowed?.physicsValue && allowed.isSmallFraction && value.length <= 4) continue;
-        const target = allowed?.isPath && value.length < 4
+        const core = value.replace(/^0+/, '') || '0';
+        if ((allowed?.technicalVersion || allowed?.physicsValue) && core.length < 4) continue;
+        if (allowed?.physicsValue && allowed.isSmallFraction && core.length <= 4 && value.length <= 4) continue;
+        const target = allowed?.isPath && core.length < 4
           ? haystack.replace(/_(?:run|echo)-[1-9]\d?(?=[_./]|$)/g, '')
           : haystack;
         if (!new RegExp(numericBoundaryPattern(value), 'u').test(target)) continue;

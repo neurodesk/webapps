@@ -1046,3 +1046,132 @@ test('four-digit numeric identifiers in direct NIfTI sidecars block versions and
     await assert.rejects(runStudy({ plan: descPlan, deface: deface32 }), /residual identifier/i);
   }
 });
+
+test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON keys and zero-padded numeric targets are blocked', async () => {
+  const { indexStudy, filesToEntries, scrubSidecar, defaultPolicy } = await import('../src/index.js');
+  // B1: 32^3 float32 volume with 18,000 voxels at 1/512 and foreground 1000..1499 shifted by -1/512.
+  const count = 32 * 32 * 32;
+  const f32 = new Uint8Array(352 + count * 4);
+  const f32View = new DataView(f32.buffer);
+  f32View.setInt32(0, 348, true);
+  for (const [i, n] of [3, 32, 32, 32].entries()) f32View.setInt16(40 + 2 * i, n, true);
+  f32View.setInt16(70, 16, true);
+  f32View.setInt16(72, 32, true);
+  f32View.setFloat32(108, 352, true);
+  f32View.setFloat32(112, 1, true);
+  f32View.setFloat32(116, 0, true);
+  f32.set([110, 43, 49, 0], 344);
+  const shift = 1 / 512;
+  const shifted = f32.slice();
+  const shiftedView = new DataView(shifted.buffer);
+  const rescaledShifted = f32.slice();
+  const rsView = new DataView(rescaledShifted.buffer);
+  rsView.setFloat32(112, 2, true);
+  for (let i = 0; i < count; i++) {
+    const val = i < 18000 ? shift : 1000 + (i % 500);
+    f32View.setFloat32(352 + i * 4, val, true);
+    shiftedView.setFloat32(352 + i * 4, val - shift, true);
+    rsView.setFloat32(352 + i * 4, (val - shift) / 2, true);
+  }
+  for (const cand of [shifted, rescaledShifted]) {
+    const res = await runStudy({
+      plan: planOf(1),
+      convert: async () => ({ nifti: f32, json: { Modality: 'MR' } }),
+      deface: async () => ({ bytes: cand }),
+    });
+    assert.equal(res.report.completed, 0);
+    assert.equal(res.report.series[0].reasonCode, 'defacing-unchanged');
+  }
+
+  // B2: Large numeric PatientIDs (> Number.MAX_SAFE_INTEGER) preserve exact digits and never merge.
+  const vol8 = new Uint8Array(352 + count);
+  const v8 = new DataView(vol8.buffer);
+  v8.setInt32(0, 348, true);
+  for (const [i, n] of [3, 32, 32, 32].entries()) v8.setInt16(40 + 2 * i, n, true);
+  v8.setInt16(70, 2, true);
+  v8.setInt16(72, 8, true);
+  v8.setFloat32(108, 352, true);
+  vol8.set([110, 43, 49, 0], 344);
+  vol8.fill(25, 352);
+  const deface32 = ({ input }) => {
+    const out = input.slice();
+    out.fill(0, 352, 352 + 100);
+    return out;
+  };
+  const bigDirect = await indexStudy(filesToEntries([
+    new File([vol8], 'a.nii'),
+    new File(['{"Modality":"MR","SeriesDescription":"T1w","PatientID":123456789012345678,"ConversionSoftwareVersion":"1.2.123456789012345678"}'], 'a.json'),
+    new File([vol8], 'b.nii'),
+    new File(['{"Modality":"MR","SeriesDescription":"T1w","PatientID":123456789012345679}'], 'b.json'),
+  ]));
+  assert.equal(bigDirect.participants.length, 2);
+  assert.deepEqual(bigDirect.series.map(s => s.patientId), ['123456789012345678', '123456789012345679']);
+  const bigVerPlan = buildPlan(bigDirect);
+  const bigVerRes = await runStudy({ plan: bigVerPlan, deface: deface32 });
+  assert.equal(bigVerRes.report.series[0].reasonCode, 'residual-identifier');
+  await assert.rejects(
+    runStudy({
+      plan: buildPlan(bigDirect, null, { datasetName: 'Trial-123456789012345678' }),
+      deface: deface32,
+    }),
+    /residual identifier/i,
+  );
+  // Converted sidecar string also preserves large numeric PatientID lexemes.
+  const bigConvRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({
+      nifti: image(),
+      json: '{"Modality":"MR","PatientID":123456789012345678,"ConversionSoftwareVersion":"1.2.123456789012345678"}',
+    }),
+    deface,
+  });
+  assert.equal(bigConvRes.report.completed, 0);
+  assert.equal(bigConvRes.report.series[0].reasonCode, 'residual-identifier');
+
+  // B3: Duplicate JSON keys fail closed and harvest earlier BurnedInAnnotation and PatientName declarations.
+  const dupJson = '{"SeriesDescription":"T1w","BurnedInAnnotation":"YES","BurnedInAnnotation":"NO","PatientName":"CanarySmith","PatientName":"OtherName"}';
+  const dupDirect = await indexStudy(filesToEntries([
+    new File([vol8], 'dup.nii'),
+    new File([dupJson], 'dup.json'),
+    new File([vol8], 'clean.nii'),
+    new File(['{"Modality":"MR","SeriesDescription":"T1w","PatientID":"CLEAN99"}'], 'clean.json'),
+  ]));
+  const dupSeries = dupDirect.series.find(s => s.files[0].name === 'dup.nii');
+  assert.equal(dupSeries.isBurnedIn, true);
+  assert.equal(dupSeries.defaultInclude, false);
+  assert.ok(dupSeries.errors.some(e => /Duplicate sidecar/.test(e)));
+  assert.ok(createLedger(dupDirect.ledgerSeeds).contains('CanarySmith'));
+  await assert.rejects(
+    runStudy({ plan: buildPlan(dupDirect, null, { datasetName: 'Trial-CanarySmith' }), deface: deface32 }),
+    /residual identifier/i,
+  );
+  await assert.rejects(
+    runStudy({
+      plan: buildPlan({
+        series: [
+          { id: 's0', patientId: 'P0001', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true },
+          { id: 's1', patientId: 'P0002', studyUid: '1.2.840.2001', seriesUid: '1.2.840.3001', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true },
+        ],
+      }, null, { datasetName: 'Trial-CanarySmith' }),
+      convert: async item => item.id === 's0'
+        ? { nifti: image(), json: '{"Modality":"MR"}' }
+        : { nifti: image(), json: dupJson },
+      deface,
+    }),
+    /residual identifier/i,
+  );
+
+  // B4: Symmetric zero-padding normalization for PatientID "000123" -> "0123".
+  const padLedger = createLedger([['PatientID', '000123']]);
+  assert.equal(padLedger.contains('0123'), true);
+  assert.equal(padLedger.contains('sub-0123'), true);
+  assert.equal(padLedger.redactor()('sub-0123'), 'sub-[REDACTED]');
+  const padPlan = buildPlan({
+    series: [{ id: 's0', patientId: '000123', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+  }, { rows: [{ source_id: '000123', participant: '0123', include: 'yes', deface: 'default' }] });
+  assert.ok(padPlan.items[0].errors.length > 0);
+  assert.throws(
+    () => scrubSidecar({ Modality: 'MR', PatientID: '000123' }, defaultPolicy('clinical_research'), { researchId: '0123', item: { patientId: '000123' } }),
+    /unsafe or original research ID/i,
+  );
+});

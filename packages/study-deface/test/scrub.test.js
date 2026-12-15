@@ -324,7 +324,7 @@ test('date-only AcquisitionDateTime passes residual scan when AcquisitionDate is
   await assert.rejects(seriesOutputs(item, volume, { policy, ledger }), ResidualIdentifierError);
 });
 
-test('protected identifier aliases are rejected in keepExtra, prose ImageType is dropped, and redactor catches short embedded names', () => {
+test('protected identifier aliases are rejected in keepExtra, prose ImageType is dropped, and redactor catches short embedded names', async () => {
   for (const key of [
     'MedicalRecordNumber', 'ChartNumber', 'AccountNumber', 'RadiologistCode', 'WardCode',
     'PID', 'NHSNumber', 'NationalID', 'HealthCardNumber', 'MedRecNo',
@@ -337,6 +337,12 @@ test('protected identifier aliases are rejected in keepExtra, prose ImageType is
   }
   assert.deepEqual(defaultPolicy({ preset: 'selective', keepExtra: ['MatrixCoilMode', 'GridSpacing'] }).keepExtra,
     ['MatrixCoilMode', 'GridSpacing']);
+  assert.throws(() => defaultPolicy({ preset: 'selective', keepExtra: ['PatientName'] }),
+    /^Error: Cannot keep a protected field or raw identifier\.$/);
+  const { ALLOWED_EXTRA_FIELDS } = await import('../src/scrub.js');
+  for (const field of ALLOWED_EXTRA_FIELDS) {
+    assert.deepEqual(defaultPolicy({ preset: 'selective', keepExtra: [field] }).keepExtra, [field], field);
+  }
   const strict = defaultPolicy('strict');
   const { sidecar } = scrubSidecar({
     Modality: 'MR',

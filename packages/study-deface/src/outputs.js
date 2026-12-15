@@ -2,6 +2,7 @@ import { decodeNiftiBuffer, parseNiftiHeader } from '@neurodesk/webapp-component
 import { compressNiftiGzip, sanitizeGradients, scrubNifti, scrubSidecar } from './scrub.js';
 import { ResidualIdentifierError, scanResidual } from './ledger.js';
 import { sanitizePath } from './plan.js';
+import { parseSidecarJson } from './sidecar-json.js';
 
 export { ResidualIdentifierError };
 
@@ -28,7 +29,15 @@ export async function seriesOutputs(item, volume, options = {}) {
   const compressed = await compressNiftiGzip(image);
   signal?.throwIfAborted();
   const json = volume.json ?? volume.sidecar ?? {};
-  const scrubbed = scrubSidecar(typeof json === 'string' ? JSON.parse(json) : json, policy, {
+  let parsedJson = json;
+  if (typeof json === 'string') {
+    const info = parseSidecarJson(json);
+    if (info.hasDuplicates || !info.value || typeof info.value !== 'object' || Array.isArray(info.value)) {
+      throw new Error('Invalid sidecar JSON.');
+    }
+    parsedJson = info.value;
+  }
+  const scrubbed = scrubSidecar(parsedJson, policy, {
     researchId: item.participant, allowPatientIdAsCode: options.allowPatientIdAsCode, item, dicomDates: item.series?.dicomDates, ledger, uidMapper,
   });
   // A date-only timestamp can duplicate the acquisition date. Keep the date in

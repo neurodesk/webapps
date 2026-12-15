@@ -7,6 +7,7 @@ import { datasetFiles, ResidualIdentifierError, seriesOutputs } from './outputs.
 import { detectCollisions } from './plan.js';
 import { createUidMapper, defaultPolicy, harvestSidecar } from './scrub.js';
 import { createZipSink } from './sinks.js';
+import { parseSidecarJson } from './sidecar-json.js';
 import { hasBurnedInAnnotation } from './study.js';
 
 function sha256Hex(bytes) {
@@ -127,6 +128,18 @@ function verifyDefacing(input, image, method) {
   };
   let dest = output.voxOffset;
   for (let frame = 0; frame < frames; frame++) {
+    let maxAbs = 0;
+    for (let z = 0; z < output.nz; z++) {
+      for (let y = 0; y < output.ny; y++) {
+        const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
+        let src = source.voxOffset + index * stride;
+        for (let x = 0; x < output.nx; x++, src += stride) {
+          const a = before[reader](src, source.littleEndian) * source.sclSlope + source.sclInter;
+          if (Number.isFinite(a) && Math.abs(a) > maxAbs) maxAbs = Math.abs(a);
+        }
+      }
+    }
+    const significantFloor = Math.max(srcZeroEpsBase, maxAbs * 0.01);
     let changed = 0;
     let rawChanged = 0;
     let zeroed = 0;
@@ -150,12 +163,17 @@ function verifyDefacing(input, image, method) {
           }
           const a = rawA * source.sclSlope + source.sclInter;
           if (!Number.isFinite(a) || !finiteB) continue;
-          const diffEps = Math.max(1e-4, 2e-6 * (
-            Math.abs(a) + Math.abs(b)
-            + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)
-            + Math.abs(rawB * output.sclSlope) + Math.abs(output.sclInter)
-          ));
-          if (Math.abs(a - b) <= diffEps) {
+          if (!sameScaling) {
+            const diffEps = Math.max(1e-4, 2e-6 * (
+              Math.abs(a) + Math.abs(b)
+              + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)
+              + Math.abs(rawB * output.sclSlope) + Math.abs(output.sclInter)
+            ));
+            if (Math.abs(a - b) <= diffEps) {
+              if (!outZero) unchangedNonZero++;
+              continue;
+            }
+          } else if (a === b) {
             if (!outZero) unchangedNonZero++;
             continue;
           }
@@ -163,7 +181,7 @@ function verifyDefacing(input, image, method) {
           if (rawA === rawB) continue;
           rawChanged++;
           const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, srcZeroEpsBase);
-          if (!srcZero && outZero) zeroed++;
+          if (!srcZero && outZero && Math.abs(a) >= significantFloor) zeroed++;
         }
       }
     }
@@ -220,11 +238,27 @@ async function processSeries(item, options) {
       const rawJson = volume.json ?? volume.sidecar;
       if (rawJson === undefined || rawJson === null) continue;
       let parsed;
+      let hasDuplicates = false;
+      let rawEntries = null;
       try {
-        parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+        if (typeof rawJson === 'string') {
+          const info = parseSidecarJson(rawJson);
+          parsed = info.value;
+          hasDuplicates = info.hasDuplicates;
+          rawEntries = info.entries;
+        } else {
+          parsed = rawJson;
+        }
       } catch {
         sidecarFailure ??= new SeriesError('invalid-sidecar');
         continue;
+      }
+      if (rawEntries) {
+        for (const { key, value, nested } of rawEntries) {
+          const wrapped = nested ? { _: { [key]: value } } : { [key]: value };
+          harvestSidecar(wrapped, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode });
+          if (hasBurnedInAnnotation(wrapped)) sidecarFailure = new SeriesError('unsafe-source');
+        }
       }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         if (parsed && typeof parsed === 'object') {
@@ -234,8 +268,11 @@ async function processSeries(item, options) {
         sidecarFailure ??= new SeriesError('invalid-sidecar');
         continue;
       }
-      harvestSidecar(parsed, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode });
-      if (hasBurnedInAnnotation(parsed)) sidecarFailure = new SeriesError('unsafe-source');
+      if (!rawEntries) {
+        harvestSidecar(parsed, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode });
+        if (hasBurnedInAnnotation(parsed)) sidecarFailure = new SeriesError('unsafe-source');
+      }
+      if (hasDuplicates) sidecarFailure ??= new SeriesError('invalid-sidecar');
     }
     if (sidecarFailure) throw sidecarFailure;
     const files = [];

@@ -360,4 +360,34 @@ test('indexed StudyID variants, array OtherPatientIDs, unmatched CSV source_id u
     const genericPlan = buildPlan(genericIndexed, null, { overrides: { s1: { include: true, deface: 'default' } } });
     assert.deepEqual(genericPlan.errors, [], `generic path ${rel} should not block planning`);
   }
+
+  // Multi-session BIDS without UIDs and identical SeriesDescription round-trips cleanly through studyCsv.
+  const entryOf = (path, content) => ({
+    path, name: path.split('/').at(-1), size: content.byteLength ?? content.length,
+    file: async () => new File([content], path.split('/').at(-1)),
+  });
+  const count = 32 * 32 * 32;
+  const vol = new Uint8Array(352 + count);
+  const v = new DataView(vol.buffer);
+  v.setInt32(0, 348, true);
+  for (const [i, n] of [3, 32, 32, 32].entries()) v.setInt16(40 + 2 * i, n, true);
+  v.setInt16(70, 2, true);
+  v.setInt16(72, 8, true);
+  v.setFloat32(108, 352, true);
+  vol.set([110, 43, 49, 0], 344);
+  vol.fill(25, 352);
+  const sesStudy = await indexStudy([
+    entryOf('sub-01/ses-01/anat/sub-01_ses-01_T1w.nii', vol),
+    entryOf('sub-01/ses-01/anat/sub-01_ses-01_T1w.json', JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w' })),
+    entryOf('sub-01/ses-02/anat/sub-01_ses-02_T1w.nii', vol),
+    entryOf('sub-01/ses-02/anat/sub-01_ses-02_T1w.json', JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w' })),
+  ]);
+  const sesPlan = buildPlan(sesStudy);
+  assert.deepEqual(sesPlan.errors, []);
+  const exportedCsv = studyCsv(sesStudy, sesPlan);
+  const reimported = readMapping(parseDelimited(exportedCsv));
+  const roundTripped = buildPlan(sesStudy, reimported);
+  assert.deepEqual(roundTripped.errors, []);
+  assert.equal(roundTripped.items.every(item => item.errors.length === 0), true);
+  assert.equal(new Set(roundTripped.items.map(item => item.path)).size, 2);
 });
