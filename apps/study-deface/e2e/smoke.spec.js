@@ -23,8 +23,8 @@ const namingCsv = (rows) => ({
   buffer: Buffer.from(["source_name,series_number,participant,suffix,run,include", ...rows].join("\n") + "\n"),
 });
 
-// Keep the full conversion test on the live URLs. Reuse the same verified slices for
-// repeated runs so an unrelated download cannot mask the failure or cancellation under test.
+// Fetch the 120 pinned slices in bounded batches and verify each before serving it
+// at its original URL. Page routes can still hold or fail a request to test recovery.
 async function routeStudyExample(page) {
   const directory = join(process.env.RUNNER_TEMP || tmpdir(), "neurodesk-study-deface-examples");
   const assets = Object.fromEntries(example.files.map(file => [file.url, file]));
@@ -193,6 +193,7 @@ test("a dropped ZIP archive is refused with the way forward", async ({ page }) =
 
 test(`example ${example.id} is converted, defaced, scrubbed and downloaded as one archive`, async ({ page }) => {
   test.setTimeout(RUN_TIMEOUT + 180000);
+  await routeStudyExample(page);
   await page.goto("/");
   await loadExample(page);
   const row = page.locator("#studyRows tr");
