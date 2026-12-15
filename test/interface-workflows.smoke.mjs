@@ -932,35 +932,45 @@ try {
     await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
     await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
     await expect(page.locator('#runButton')).toBeDisabled();
+    const slide = Buffer.from(writeTiffStack({ width: 24, height: 20, data: Uint8Array.from({ length: 480 }, (_, i) => i % 200) }));
     await page.locator('#mriInput').setInputFiles(nifti('interface-t1.nii'));
-    await expect(page.locator('#mriInfo')).toHaveText('interface-t1.nii · 16 × 16 × 16');
+    await expect(page.locator('#mriInfo')).toContainText('interface-t1.nii');
+    await page.locator('#histologyInput').setInputFiles({ name: 'interface-section.tif', mimeType: 'image/tiff', buffer: slide });
+    await expect(page.locator('#histologyInfo')).toContainText('interface-section.tif');
+    await page.locator('#brainMaskInput').setInputFiles(nifti('interface-brain-mask.nii', 1));
+    await expect(page.locator('#brainMaskInfo')).toContainText('interface-brain-mask.nii');
+    await page.locator('#tissueMaskInput').setInputFiles({ name: 'interface-tissue-mask.tif', mimeType: 'image/tiff', buffer: slide });
+    await expect(page.locator('#tissueMaskInfo')).toContainText('interface-tissue-mask.tif');
+    // Mounting and pixel size are never defaulted: the export waits for all of them.
     await expect(page.locator('#runButton')).toBeDisabled();
-    const section = writeTiffStack({ width: 24, height: 20, data: Uint8Array.from({ length: 480 }, (_, i) => i % 200) });
-    await page.locator('#sectionInput').setInputFiles({ name: 'interface-section.tif', mimeType: 'image/tiff', buffer: Buffer.from(section) });
-    await expect(page.locator('#sectionInfo')).toHaveText('interface-section.tif · 24 × 20');
+    await page.locator('#orientation').selectOption('coronal');
+    await page.locator('#rotation').fill('90');
+    await page.locator('#flip').selectOption('x');
+    await expect(page.locator('#mirroredValue')).toHaveText('Yes');
+    await page.locator('#pixelSize').fill('8');
     await expect(page.locator('#runButton')).toBeEnabled();
-    await page.locator('#sliceIndex').fill('9');
     // Values chosen in Advanced settings must survive closing that section and its parent.
     const advanced = page.locator('#advancedSettings > summary');
-    await expect(page.locator('#contrast')).toBeHidden();
+    await expect(page.locator('#profile')).toBeHidden();
     await advanced.tap();
-    await page.locator('#contrast').selectOption('haematoxylin');
-    await page.locator('#searchTilt').fill('2');
+    await page.locator('#profile').selectOption('he-cblock');
     await advanced.tap();
-    await expect(page.locator('#contrast')).toBeHidden();
+    await expect(page.locator('#profile')).toBeHidden();
     const task = page.locator('#taskSection > summary');
     await task.tap();
-    await expect(page.locator('#sliceIndex')).toBeHidden();
+    await expect(page.locator('#cleanslide')).toBeHidden();
     await task.tap();
     await advanced.tap();
-    await expect(page.locator('#contrast')).toHaveValue('haematoxylin');
-    await expect(page.locator('#searchTilt')).toHaveValue('2');
-    await expect(page.locator('#sliceIndex')).toHaveValue('9');
-    // A greyscale section cannot be colour-deconvolved: the run reports it and keeps the inputs.
+    await expect(page.locator('#profile')).toHaveValue('he-cblock');
+    await expect(page.locator('#rotation')).toHaveValue('90');
     await page.locator('#runButton').tap();
-    await expect(page.locator('#statusText')).toContainText('Colour deconvolution needs an RGB image', { timeout: 60000 });
+    await expect(page.locator('#statusText')).toHaveText('Command ready · mirrored: yes');
+    await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
+    await expect(page.locator('#resultList')).toContainText('histo2mri register command');
+    // A changed mounting withdraws the exported command.
+    await page.locator('#flip').selectOption('xy');
+    await expect(page.locator('#mirroredValue')).toHaveText('No');
     await expect(page.locator('#resultList .nd-volume-toggle')).toHaveCount(0);
-    await expect(page.locator('#runButton')).toBeEnabled();
   });
   await check('microscope-qc', async page => {
     await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
@@ -1680,50 +1690,6 @@ try {
     await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
     await expect(page.locator('#resultList')).toContainText('Corrected PET (IY)');
     await expect(page.locator('#resultList')).toContainText('Regional uptake (CSV)');
-  });
-  await check('histo-mri-mapper', async page => {
-    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
-    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
-    await expect(page.locator('#runButton')).toBeDisabled();
-    const slide = Buffer.from(writeTiffStack({ width: 24, height: 20, data: Uint8Array.from({ length: 480 }, (_, i) => i % 200) }));
-    await page.locator('#mriInput').setInputFiles(nifti('interface-t1.nii'));
-    await expect(page.locator('#mriInfo')).toContainText('interface-t1.nii');
-    await page.locator('#histologyInput').setInputFiles({ name: 'interface-section.tif', mimeType: 'image/tiff', buffer: slide });
-    await expect(page.locator('#histologyInfo')).toContainText('interface-section.tif');
-    await page.locator('#brainMaskInput').setInputFiles(nifti('interface-brain-mask.nii', 1));
-    await expect(page.locator('#brainMaskInfo')).toContainText('interface-brain-mask.nii');
-    await page.locator('#tissueMaskInput').setInputFiles({ name: 'interface-tissue-mask.tif', mimeType: 'image/tiff', buffer: slide });
-    await expect(page.locator('#tissueMaskInfo')).toContainText('interface-tissue-mask.tif');
-    // Mounting and pixel size are never defaulted: the export waits for all of them.
-    await expect(page.locator('#runButton')).toBeDisabled();
-    await page.locator('#orientation').selectOption('coronal');
-    await page.locator('#rotation').fill('90');
-    await page.locator('#flip').selectOption('x');
-    await expect(page.locator('#mirroredValue')).toHaveText('Yes');
-    await page.locator('#pixelSize').fill('8');
-    await expect(page.locator('#runButton')).toBeEnabled();
-    // Values chosen in Advanced settings must survive closing that section and its parent.
-    const advanced = page.locator('#advancedSettings > summary');
-    await expect(page.locator('#profile')).toBeHidden();
-    await advanced.tap();
-    await page.locator('#profile').selectOption('he-cblock');
-    await advanced.tap();
-    await expect(page.locator('#profile')).toBeHidden();
-    const task = page.locator('#taskSection > summary');
-    await task.tap();
-    await expect(page.locator('#cleanslide')).toBeHidden();
-    await task.tap();
-    await advanced.tap();
-    await expect(page.locator('#profile')).toHaveValue('he-cblock');
-    await expect(page.locator('#rotation')).toHaveValue('90');
-    await page.locator('#runButton').tap();
-    await expect(page.locator('#statusText')).toHaveText('Command ready · mirrored: yes');
-    await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
-    await expect(page.locator('#resultList')).toContainText('histo2mri register command');
-    // A changed mounting withdraws the exported command.
-    await page.locator('#flip').selectOption('xy');
-    await expect(page.locator('#mirroredValue')).toHaveText('No');
-    await expect(page.locator('#resultList .nd-volume-toggle')).toHaveCount(0);
   });
   await check('aria-report', async (page) => {
     await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });

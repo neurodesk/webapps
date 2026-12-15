@@ -2,12 +2,12 @@
   "schemaVersion": 2,
   "app": "histo2mri",
   "title": "Histology to MRI",
-  "description": "Register 2D histology sections to an MRI volume: the section plane from an approximate slice, Greedy NMI rigid, affine and deformable registration in that plane, and an optional search of the plane's offset and tilt.",
-  "defaultOperation": "register",
+  "description": "Set up one histology section for histo2mri curved-surface registration: check the section mounting against the MRI slice, check the pixel size, and export the histo2mri register command. The registration itself runs outside the browser.",
+  "defaultOperation": "export-command",
   "operations": {
-    "register": {
-      "title": "Register sections",
-      "description": "Register one or more histology sections to the MRI near the given slice and return each section warped onto its plane, Greedy-compatible transforms and the sections drawn into the MRI grid.",
+    "export-command": {
+      "title": "Export command",
+      "description": "Validate the inputs, pixel size and mounting and return the histo2mri register command. Nothing is registered in the browser.",
       "mode": "batch",
       "inputs": {
         "mri": {
@@ -16,135 +16,115 @@
           "formats": [
             "nifti"
           ],
-          "description": "One 3D MRI volume (NIfTI)",
+          "description": "The 3D MRI (NIfTI)",
           "minimum": 1,
           "maximum": 1
         },
-        "sections": {
+        "section": {
           "source": "files",
-          "type": "neuro:volume",
+          "type": "neuro:microscopy-image",
           "formats": [
             "tiff",
             "ome-tiff",
             "png",
             "jpeg"
           ],
-          "description": "One or more 2D histology sections (RGB or greyscale TIFF, PNG or JPEG), in file-name order",
+          "description": "The histology section: cleaned greyscale, or the raw slide with cleanslide",
           "minimum": 1,
-          "maximum": 16
+          "maximum": 1
+        },
+        "brainMask": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Brain mask on the MRI grid (NIfTI)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "tissueMask": {
+          "source": "files",
+          "type": "neuro:microscopy-image",
+          "formats": [
+            "tiff",
+            "png"
+          ],
+          "description": "Tissue mask on the histology grid; required unless cleanslide is on",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "parameters": {
-        "axis": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 2,
-          "default": 2,
-          "description": "MRI voxel axis the sections are cut across (0 = i, 1 = j, 2 = k)"
-        },
-        "index": {
-          "type": "number",
-          "minimum": 0,
-          "description": "Approximate MRI slice index of the first section"
-        },
-        "step": {
-          "type": "number",
-          "default": 1,
-          "description": "Slices between consecutive sections"
-        },
-        "tiltA": {
-          "type": "number",
-          "minimum": -30,
-          "maximum": 30,
-          "default": 0,
-          "description": "Starting tilt about the plane's first in-plane axis, in degrees"
-        },
-        "tiltB": {
-          "type": "number",
-          "minimum": -30,
-          "maximum": 30,
-          "default": 0,
-          "description": "Starting tilt about the plane's second in-plane axis, in degrees"
-        },
-        "contrast": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "haematoxylin",
-            "eosin",
-            "dab"
-          ],
-          "default": "auto",
-          "description": "Section contrast: brightness with the background made dark, or a colour-deconvolution stain channel"
-        },
         "orientation": {
           "type": "string",
           "enum": [
-            "auto",
-            "0",
-            "1",
-            "2",
-            "3",
-            "4",
-            "5",
-            "6",
-            "7"
+            "axial",
+            "coronal",
+            "sagittal"
           ],
-          "default": "auto",
-          "description": "Section orientation: automatic, or k for a rotation of (k mod 4) × 90° after a flip when k ≥ 4"
+          "required": true,
+          "description": "Cutting plane of the section"
         },
-        "pixelSize": {
+        "rotation": {
           "type": "number",
-          "minimum": 0,
-          "description": "Section pixel size in micrometres; estimated from the tissue area when absent"
+          "required": true,
+          "description": "In-plane rotation in degrees, counter-clockwise, applied before the flip"
         },
-        "refinePlane": {
-          "type": "boolean",
-          "default": true,
-          "description": "Search the plane's offset and tilt for the best NMI"
+        "flip": {
+          "type": "string",
+          "enum": [
+            "",
+            "x",
+            "y",
+            "xy"
+          ],
+          "required": true,
+          "description": "Mirror after the rotation: empty for none, x left-right, y top-bottom, xy a 180° turn"
         },
-        "deformable": {
+        "pixelSizeUm": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0.001,
+            "description": "Pixel size in micrometres"
+          },
+          "minimum": 1,
+          "maximum": 2,
+          "required": true,
+          "description": "Histology pixel size in micrometres: one value, or X and Y"
+        },
+        "cleanslide": {
           "type": "boolean",
-          "default": true,
-          "description": "Finish with a deformable (stationary velocity) registration"
+          "default": false,
+          "description": "Clean the raw slide with cleanslide first (makes the tissue mask; square pixels only)"
+        },
+        "backgroundThreshold": {
+          "type": "string",
+          "default": "240",
+          "description": "cleanslide background threshold: a grey level 0-255, or auto"
+        },
+        "profile": {
+          "type": "string",
+          "enum": [
+            "default",
+            "he-cblock"
+          ],
+          "default": "default",
+          "description": "histo2mri parameter profile; he-cblock only for H&E cerebellum blocks"
+        },
+        "ransacSampleSize": {
+          "type": "integer",
+          "minimum": 3,
+          "default": 5,
+          "description": "Matches per RANSAC TPS hypothesis; 3 for small or sparse sections that yield few matches"
         }
       },
       "artifacts": {
-        "warped": {
-          "type": "neuro:volume",
-          "mediaType": "application/gzip",
-          "minimum": 1
-        },
-        "plane": {
-          "type": "neuro:volume",
-          "mediaType": "application/gzip",
-          "minimum": 1
-        },
-        "section": {
-          "type": "neuro:volume",
-          "mediaType": "application/gzip",
-          "minimum": 1
-        },
-        "affine": {
-          "type": "neuro:transform",
-          "mediaType": "text/plain",
-          "minimum": 1
-        },
-        "warp": {
-          "type": "neuro:displacement-field",
-          "mediaType": "application/gzip",
-          "minimum": 0
-        },
-        "registration": {
+        "command": {
           "type": "neuro:report",
-          "mediaType": "application/json",
-          "minimum": 1
-        },
-        "volume": {
-          "type": "neuro:volume",
-          "mediaType": "application/gzip",
-          "space": "input",
-          "minimum": 0,
+          "mediaType": "text/x-shellscript",
+          "minimum": 1,
           "maximum": 1
         }
       },

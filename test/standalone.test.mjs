@@ -318,10 +318,10 @@ test('compute server setup does not fabricate an unpublished backend download', 
   dom.window.close();
 });
 
-test('histo-mri-mapper Standalone shows Docker compute server (optional GPU) and histo2mri container', async () => {
+test('histo2mri Standalone shows Docker compute server (optional GPU) and histo2mri container', async () => {
   const catalog = await loadStandalone(await loadAppsRegistry());
-  const dom = new JSDOM('<html><body></body></html>', { url: 'https://preview.example/histo-mri-mapper/' });
-  const dialog = openStandalone({ title: 'Histology to MRI Mapper', app: catalog.apps['histo-mri-mapper'] }, dom.window.document);
+  const dom = new JSDOM('<html><body></body></html>', { url: 'https://preview.example/histo2mri/' });
+  const dialog = openStandalone({ title: 'Histology to MRI', app: catalog.apps['histo2mri'] }, dom.window.document);
   const headings = [...dialog.root.querySelectorAll('section > h3')].map(node => node.textContent);
   assert.deepEqual(headings, ['Compute server · Linux with Docker (optional NVIDIA GPU)', 'Neurodesk containers']);
   const compute = dialog.root.querySelector('#standalone-compute').parentElement;

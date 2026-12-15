@@ -354,7 +354,7 @@ only.
 ```
 
 Validation rules, applied identically by both servers (the Node rules are
-`apps/histo-mri-mapper/src/remote-spec.js`):
+`apps/histo2mri/src/remote-spec.js`):
 
 - Only `tool`, `command` and `options`. `tool` is `histo2mri`; `command` is
   `register`. The file parts have fixed names; the spec does not reference them.
@@ -466,11 +466,11 @@ placeholders exercise downloads only. The simulator omits the cleanslide
 TIFFs and JSON sidecar.
 
 The grid is a real version-5 `.npz` (a ZIP of `.npy` members, stored, with
-CRC-32) that `apps/histo-mri-mapper/src/result.js` reads and that matches the
+CRC-32) that `apps/histo2mri/src/result.js` reads and that matches the
 uploaded MRI:
 
 - `mri_size`, `mri_spacing`, `mri_permute` and `mri_view_flip` are
-  `mriViewGeometry` (`apps/histo-mri-mapper/src/section-geometry.js`) of the
+  `mriViewGeometry` (`apps/histo2mri/src/section-geometry.js`) of the
   MRI's affine for `orientation`. The affine is the sform when `sform_code` > 0,
   else the qform when `qform_code` > 0, else `diag(pixdim)`.
 - The canvas is `Wc = 48` by `Hc = clamp(round(48 × H / W), 8, 96)` pixels for

@@ -2962,36 +2962,39 @@ apps:
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
   histo2mri:
+    builders: Histology to MRI was built by Sutatip Pittayapong (Carinthia University of Applied Sciences and Medical University of Vienna), an author of histo2mri and cleanslide.
+    execution: Registration runs in your browser by default. Choosing Compute server sends the selected MRI, masks and slide only to the Neurodesk compute server you connect to, never through Neurodesk, which runs the pinned histo2mri container and keeps the job's files until deletion or expiry.
     packages:
-      - { name: histo2mri pipeline, url: https://github.com/neurodesk/webapps/tree/main/apps/histo2mri/src/core, role: "section plane sampling, orientation and plane search, colour deconvolution, Greedy-compatible outputs" }
-      - { name: greedy-rs (Rust → WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/exes/greedy, role: "NMI rigid, affine and stationary-velocity deformable registration (single-threaded build)" }
-      - { name: geotiff.js, url: https://github.com/geotiffjs/geotiff.js, role: "TIFF and OME-TIFF reading (@neurodesk/webapp-components/file-io/tiff)" }
-      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+      - { name: histo2mri 0.1.1, url: https://github.com/spittayapong/histo2mri, role: "curved-surface histology-to-MRI registration (PyTorch), the method Run in browser reproduces and the command line the exported command runs in the histo2mri Neurodesk container; its section-mounting geometry (histo2mri.io) and inverse mapping (histo2mri.inverse) are ported to the browser and tested against it" }
+      - { name: "@neurodesk/histo2mri (Rust → WebAssembly)", url: https://github.com/neurodesk/webapps/tree/main/exes/histo2mri, role: "histo2mri 0.1.1 ported to Rust and compiled to WebAssembly: preprocessing, matching, initial surface, curved-sheet refinement and the version 5 transform grid, run in Web Workers for Run in browser and checked against histo2mri for numerical parity" }
+      - { name: cleanslide 0.2.0, url: https://github.com/spittayapong/cleanslide, role: "artifact removal and tissue masking of the raw slide: run in the browser engine at a working resolution of at most 20 µm before Run in browser registers it, or by histo2mri --cleanslide in the container" }
+      - { name: geotiff.js, url: https://github.com/geotiffjs/geotiff.js, role: "TIFF and OME-TIFF reading for the slide preview and the full-resolution slide tiles (@neurodesk/webapp-components/file-io/tiff)" }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: "3D MRI viewer with the registered histology overlay; its NVSlide tile model drives the full-resolution MRI-on-histology viewer" }
     citations:
       - group: Registration
-        title: Greedy
-        reference: "Greedy was created by Paul Yushkevich at the Penn Image Computing and Science Lab and is maintained by contributors to the Greedy C++ project [Computer software]."
-        url: https://sites.google.com/view/greedyreg/about
-      - group: Registration
-        title: Fast deformable registration with Greedy
-        reference: "Yushkevich PA, Pluta J, Wang H, Wisse LEM, Das S, Wolk D. Fast automatic segmentation of hippocampal subfields and medial temporal lobe subregions in 3 Tesla and 7 Tesla T2-weighted MRI. Alzheimer's & Dementia. 2016;12(7S):P126–P127."
-        doi: 10.1016/j.jalz.2016.06.205
-      - group: Registration
-        title: Normalized mutual information
-        reference: "Studholme C, Hill DLG, Hawkes DJ. An overlap invariant entropy measure of 3D medical image alignment. Pattern Recognition. 1999;32(1):71–86."
-        doi: 10.1016/S0031-3203(98)00091-0
-      - group: Section contrast
-        title: Colour deconvolution
-        reference: "Ruifrok AC, Johnston DA. Quantification of histochemical staining by color deconvolution. Analytical and Quantitative Cytology and Histology. 2001;23(4):291–299."
-        url: https://pubmed.ncbi.nlm.nih.gov/11531144/
-      - group: Section contrast
-        title: Otsu threshold (tissue masks)
-        reference: "Otsu N. A threshold selection method from gray-level histograms. IEEE Transactions on Systems, Man, and Cybernetics. 1979;9(1):62–66."
-        doi: 10.1109/TSMC.1979.4310076
-      - group: Example data
-        title: AHEAD brain 152017 (CC BY 4.0)
-        reference: "Alkemade A, Bazin P-L, Balesar R, et al. A unified 3D map of microscopic architecture and MRI of the human brain. Science Advances. 2022;8(17):eabj7892. Data: Ahead Brain 152017, original stains and 3D reconstructions, University of Amsterdam figshare, CC BY 4.0."
-        doi: 10.1126/sciadv.abj7892
+        title: histo2mri
+        reference: "Pittayapong S, Bachratá B, Erber I, Endmayr V, Menard C, Bogner W, Höftberger R, Hametner S, Grabner G. Single-Section Histology-MRI Brain Registration: An Automated 2D-to-3D Approach Without Auxiliary Data [Computer software]. Version 0.1.1. 2026."
+        url: https://github.com/spittayapong/histo2mri
+      - group: Section cleaning
+        title: cleanslide
+        reference: "Pittayapong S. cleanslide: artifact removal and tissue masking for histology sections [Computer software]. Version 0.2.0. 2026."
+        url: https://github.com/spittayapong/cleanslide
+      - group: Example data (when used)
+        title: NextBrain histological atlas
+        reference: "Casamitjana A, Mancini M, Robinson E, Peter L, Annunziata R, Althonayan J, Crampsie S, Blackburn E, Billot B, Atzeni A, Puonti O, Balbastre Y, Schmidt P, Hughes J, Augustinack JC, Edlow BL, Zöllei L, Thomas DL, Kliemann D, Bocchetta M, Strand C, Holton JL, Jaunmuktane Z, Iglesias JE. A probabilistic histological atlas of the human brain for MRI segmentation. Nature. 2025;648:678–685."
+        doi: 10.1038/s41586-025-09708-2
+      - group: Example data (when used)
+        title: NextBrain raw dataset (UCL Research Data Repository, CC0)
+        reference: "Iglesias Gonzalez E, Casamitjana A, Atzeni A, Billot B, Thomas D, Blackburn E, Hughes J, Althonayan J, Peter L, Mancini M, Robinson N, Schmidt P, Crampsie S. Registered histology, MRI, and manual annotations of over 300 brain regions in 5 human hemispheres (data from ERC Starting Grant 677697 BUNGEE-TOOLS). University College London. 2023."
+        doi: 10.5522/04/24243835.v1
+      - group: Example data (when used)
+        title: SynthSeg (example brain masks)
+        reference: "Billot B, Greve DN, Puonti O, Thielscher A, Van Leemput K, Fischl B, Dalca AV, Iglesias JE; Alzheimer's Disease Neuroimaging Initiative. SynthSeg: Segmentation of brain MRI scans of any contrast and resolution without retraining. Medical Image Analysis. 2023;86:102789."
+        doi: 10.1016/j.media.2023.102789
+      - group: Example data (when used)
+        title: histo2mri example data (derived NextBrain subset, CC0 1.0)
+        reference: "Pittayapong S. histo2mri example data: two NextBrain sections (H&E NB_EX9-19; LFB NB_P57-16) with pseudo-T1 MRI and SynthSeg brain masks in BIDS format. Hugging Face dataset, CC0 1.0 (derived copy, not an official NextBrain release)."
+        url: https://huggingface.co/datasets/spittayapong/histo2mri-example-data
       - group: Visualization
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
@@ -6238,41 +6241,3 @@ apps:
         reference: "Box GEP, Muller ME. A note on the generation of random normal deviates. Annals of Mathematical Statistics. 1958."
         doi: "10.1214/aoms/1177706645"
 
-  histo-mri-mapper:
-    builders: Histology to MRI Mapper was built by Sutatip Pittayapong (Carinthia University of Applied Sciences and Medical University of Vienna), an author of histo2mri and cleanslide.
-    execution: Registration runs in your browser by default. Choosing Compute server sends the selected MRI, masks and slide only to the Neurodesk compute server you connect to, never through Neurodesk, which runs the pinned histo2mri container and keeps the job's files until deletion or expiry.
-    packages:
-      - { name: histo2mri 0.1.1, url: https://github.com/spittayapong/histo2mri, role: "curved-surface histology-to-MRI registration (PyTorch), the method Run in browser reproduces and the command line the exported command runs in the histo2mri Neurodesk container; its section-mounting geometry (histo2mri.io) and inverse mapping (histo2mri.inverse) are ported to the browser and tested against it" }
-      - { name: "@neurodesk/histo-mri-mapper (Rust → WebAssembly)", url: https://github.com/neurodesk/webapps/tree/main/exes/histo-mri-mapper, role: "histo2mri 0.1.1 ported to Rust and compiled to WebAssembly: preprocessing, matching, initial surface, curved-sheet refinement and the version 5 transform grid, run in Web Workers for Run in browser and checked against histo2mri for numerical parity" }
-      - { name: cleanslide 0.2.0, url: https://github.com/spittayapong/cleanslide, role: "artifact removal and tissue masking of the raw slide: run in the browser engine at a working resolution of at most 20 µm before Run in browser registers it, or by histo2mri --cleanslide in the container" }
-      - { name: geotiff.js, url: https://github.com/geotiffjs/geotiff.js, role: "TIFF and OME-TIFF reading for the slide preview and the full-resolution slide tiles (@neurodesk/webapp-components/file-io/tiff)" }
-      - { name: NiiVue, url: https://github.com/niivue/niivue, role: "3D MRI viewer with the registered histology overlay; its NVSlide tile model drives the full-resolution MRI-on-histology viewer" }
-    citations:
-      - group: Registration
-        title: histo2mri
-        reference: "Pittayapong S, Bachratá B, Erber I, Endmayr V, Menard C, Bogner W, Höftberger R, Hametner S, Grabner G. Single-Section Histology-MRI Brain Registration: An Automated 2D-to-3D Approach Without Auxiliary Data [Computer software]. Version 0.1.1. 2026."
-        url: https://github.com/spittayapong/histo2mri
-      - group: Section cleaning
-        title: cleanslide
-        reference: "Pittayapong S. cleanslide: artifact removal and tissue masking for histology sections [Computer software]. Version 0.2.0. 2026."
-        url: https://github.com/spittayapong/cleanslide
-      - group: Example data (when used)
-        title: NextBrain histological atlas
-        reference: "Casamitjana A, Mancini M, Robinson E, Peter L, Annunziata R, Althonayan J, Crampsie S, Blackburn E, Billot B, Atzeni A, Puonti O, Balbastre Y, Schmidt P, Hughes J, Augustinack JC, Edlow BL, Zöllei L, Thomas DL, Kliemann D, Bocchetta M, Strand C, Holton JL, Jaunmuktane Z, Iglesias JE. A probabilistic histological atlas of the human brain for MRI segmentation. Nature. 2025;648:678–685."
-        doi: 10.1038/s41586-025-09708-2
-      - group: Example data (when used)
-        title: NextBrain raw dataset (UCL Research Data Repository, CC0)
-        reference: "Iglesias Gonzalez E, Casamitjana A, Atzeni A, Billot B, Thomas D, Blackburn E, Hughes J, Althonayan J, Peter L, Mancini M, Robinson N, Schmidt P, Crampsie S. Registered histology, MRI, and manual annotations of over 300 brain regions in 5 human hemispheres (data from ERC Starting Grant 677697 BUNGEE-TOOLS). University College London. 2023."
-        doi: 10.5522/04/24243835.v1
-      - group: Example data (when used)
-        title: SynthSeg (example brain masks)
-        reference: "Billot B, Greve DN, Puonti O, Thielscher A, Van Leemput K, Fischl B, Dalca AV, Iglesias JE; Alzheimer's Disease Neuroimaging Initiative. SynthSeg: Segmentation of brain MRI scans of any contrast and resolution without retraining. Medical Image Analysis. 2023;86:102789."
-        doi: 10.1016/j.media.2023.102789
-      - group: Example data (when used)
-        title: histo2mri example data (derived NextBrain subset, CC0 1.0)
-        reference: "Pittayapong S. histo2mri example data: two NextBrain sections (H&E NB_EX9-19; LFB NB_P57-16) with pseudo-T1 MRI and SynthSeg brain masks in BIDS format. Hugging Face dataset, CC0 1.0 (derived copy, not an official NextBrain release)."
-        url: https://huggingface.co/datasets/spittayapong/histo2mri-example-data
-      - group: Visualization
-        title: NiiVue
-        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
-        url: https://github.com/niivue/niivue

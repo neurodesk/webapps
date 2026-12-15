@@ -2192,30 +2192,8 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
-  apps/histo-mri-mapper:
-    dependencies:
-      '@neurodesk/histo-mri-mapper':
-        specifier: workspace:*
-        version: link:../../packages/histo-mri-mapper
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../../packages/components
-      '@niivue/niivue':
-        specifier: 1.0.0-rc.186
-        version: 1.0.0-rc.186(@webgpu/types@0.1.71)
-    devDependencies:
-      '@playwright/test':
-        specifier: 1.64.0
-        version: 1.64.0
-      vite:
-        specifier: ^5.0.0
-        version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
-
   apps/histo2mri:
     dependencies:
-      '@neurodesk/greedy':
-        specifier: workspace:*
-        version: link:../../packages/greedy
       '@neurodesk/histo2mri':
         specifier: workspace:*
         version: link:../../packages/histo2mri
@@ -2223,8 +2201,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/components
       '@niivue/niivue':
-        specifier: 1.0.0-rc.26
-        version: 1.0.0-rc.26
+        specifier: 1.0.0-rc.186
+        version: 1.0.0-rc.186(@webgpu/types@0.1.71)
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -5139,22 +5117,7 @@ importers:
         specifier: 1.29.0
         version: 1.29.0
 
-  packages/histo-mri-mapper: {}
-
-  packages/histo2mri:
-    dependencies:
-      '@neurodesk/greedy':
-        specifier: workspace:*
-        version: link:../greedy
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
-      jpeg-js:
-        specifier: 0.4.4
-        version: 0.4.4
-      pngjs:
-        specifier: 7.0.0
-        version: 7.0.0
+  packages/histo2mri: {}
 
   packages/hmc:
     dependencies:

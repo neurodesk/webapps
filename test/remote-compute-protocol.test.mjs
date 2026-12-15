@@ -8,8 +8,8 @@ import { startReferenceServer } from '../test-utils/compute-reference-server.mjs
 import { syntheticNifti, readVolume } from '../test-utils/nifti-fixture.mjs';
 import { createComputeClient, ComputeError } from '../packages/components/src/compute/index.js';
 import { QC_PNG, niftiLinearAffine } from '../test-utils/histo2mri-simulator.mjs';
-import { listZip, readNpz } from '../apps/histo-mri-mapper/src/npz.js';
-import { matchMri, readTransformGrid } from '../apps/histo-mri-mapper/src/result.js';
+import { listZip, readNpz } from '../apps/histo2mri/src/npz.js';
+import { matchMri, readTransformGrid } from '../apps/histo2mri/src/result.js';
 import { crc32 } from 'node:zlib';
 
 const external = process.env.COMPUTE_SERVER_URL;

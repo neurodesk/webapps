@@ -156,7 +156,6 @@ test('microscopy catalogue groups apps by task without repeating its domain', as
     'lightsheet-atlas': 'registration',
     'omezarr-convert': 'conversion',
     histo2mri: 'registration',
-    'histo-mri-mapper': 'registration',
     'microscope-qc': 'quality-control',
     niimath: 'preprocessing',
     mri2vid: 'visualization',

@@ -11,100 +11,231 @@
         <summary class="nd-section-title">Input</summary>
         <div class="nd-section-content">
           <div id="exampleControl"></div>
-          <label class="nd-file" id="dropZone">
-            <input id="mriInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose an MRI volume and histology sections" />
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop an MRI (NIfTI) and histology sections</span>
-          </label>
-          <p id="mriInfo" class="nd-file-info" hidden></p>
-          <div id="sectionField"></div>
-          <p id="sectionInfo" class="nd-file-info" hidden></p>
+          <div class="nd-field" id="mriGroup">
+            <label>MRI volume <small>NIfTI</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the MRI volume">i<span class="nd-info-tooltip">The T1-weighted MRI whose geometry header places the brain; histo2mri reorients it to LPS.</span></span>
+            </label>
+            <div id="mriField"></div>
+            <p id="mriInfo" class="nd-file-info" aria-live="polite" hidden></p>
+            <button id="clearMri" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove MRI</button>
+          </div>
+          <div class="nd-field" id="brainMaskGroup">
+            <label class="nd-file" id="brainMaskDrop">
+              <input id="brainMaskInput" type="file" data-neurodesk-input="mask" aria-label="Choose the brain mask (NIfTI)" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Brain mask (NIfTI)</span>
+            </label>
+            <p id="brainMaskInfo" class="nd-file-info" aria-live="polite" hidden></p>
+            <button id="clearBrainMask" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove brain mask</button>
+          </div>
+          <div class="nd-field" id="histologyGroup">
+            <label>Histology section <small>TIFF, PNG or JPEG</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the histology section">i<span class="nd-info-tooltip">The section histo2mri registers: the cleaned greyscale TIFF, or the raw slide when cleanslide is on. It is shown Gaussian-smoothed and downsampled; histo2mri and cleanslide get the original file.</span></span>
+            </label>
+            <div id="histologyField"></div>
+            <p id="histologyInfo" class="nd-file-info" aria-live="polite" hidden></p>
+            <button id="clearHistology" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove histology</button>
+          </div>
+          <div class="nd-field" id="tissueMaskGroup">
+            <label class="nd-file" id="tissueMaskDrop">
+              <input id="tissueMaskInput" type="file" data-neurodesk-input="mask" aria-label="Choose the tissue mask (optional, TIFF or PNG)" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Tissue mask (optional, TIFF or PNG)</span>
+            </label>
+            <p id="tissueMaskInfo" class="nd-file-info" aria-live="polite" hidden></p>
+            <button id="clearTissueMask" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove tissue mask</button>
+            <p id="cleanslideHint" class="nd-hint" aria-live="polite" hidden>cleanslide will make the tissue mask if none is loaded.</p>
+          </div>
+          <button id="clearAll" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear all</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="mountingSection" open>
+        <summary class="nd-section-title">Section mounting</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="orientation">Cutting plane</label>
+            <select id="orientation">
+              <option value="" selected>Not set</option>
+              <option value="axial">Axial</option>
+              <option value="coronal">Coronal</option>
+              <option value="sagittal">Sagittal</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="rotation">Rotation <small>° counter-clockwise</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the rotation">i<span class="nd-info-tooltip">The in-plane angle that turns the slide to the MRI slice, as you see both here. It is applied before the flip. histo2mri cannot recover a wrong angle.</span></span>
+            </label>
+            <div class="nd-row">
+              <input id="rotation" type="number" step="any" placeholder="Not set" />
+              <button id="rotateCcw" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" aria-label="Rotate 90 degrees counter-clockwise">+90°</button>
+              <button id="rotateCw" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" aria-label="Rotate 90 degrees clockwise">−90°</button>
+            </div>
+          </div>
+          <div class="nd-field">
+            <label for="flip">Flip <small>after rotation</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the flip">i<span class="nd-info-tooltip">A section mounted face down is mirrored. A wrong flip still registers plausibly, onto the wrong side, so set it from the preview. Both axes is a 180° turn, not a mirror.</span></span>
+            </label>
+            <select id="flip">
+              <option value="unset" selected>Not set</option>
+              <option value="none">None</option>
+              <option value="x">Left–Right (x)</option>
+              <option value="y">Top–Bottom (y)</option>
+              <option value="xy">Both (xy) · 180°, not a mirror</option>
+            </select>
+            <p id="mirrored" class="nd-hint" aria-live="polite">Mirrored: <strong id="mirroredValue">Not set</strong></p>
+          </div>
+          <div class="nd-field">
+            <label for="pixelSize">Pixel size <small>µm</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the pixel size">i<span class="nd-info-tooltip">The slide's pixel size as histo2mri receives it: one value, or X and Y. A wrong value silently rescales every cleanslide filter and the registration scale search.</span></span>
+            </label>
+            <input id="pixelSize" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 4 or 4 5" />
+            <p id="pixelSource" class="nd-hint" hidden></p>
+            <p id="pixelHint" class="nd-hint" hidden></p>
+            <button id="applyPixelHint" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Use the suggested size</button>
+          </div>
         </div>
       </details>
 
       <details class="nd-sidebar-section" id="taskSection" open>
-        <summary class="nd-section-title">Section plane</summary>
+        <summary class="nd-section-title">histo2mri run</summary>
         <div class="nd-section-content">
-          <div class="nd-row">
-            <div class="nd-field">
-              <label for="axis">Slice axis</label>
-              <select id="axis">
-                <option value="0">i</option>
-                <option value="1">j</option>
-                <option value="2" selected>k</option>
-              </select>
-            </div>
-            <div class="nd-field">
-              <label for="sliceIndex">Slice
-                <span class="nd-info-icon" tabindex="0" aria-label="About the slice">i<span class="nd-info-tooltip">The MRI slice nearest the first section, by voxel index along the slice axis. The registration searches a few slices either side.</span></span>
-              </label>
-              <input id="sliceIndex" type="number" min="0" step="1" value="0" />
-            </div>
+          <label class="nd-check"><input id="cleanslide" type="checkbox" /> Clean the raw slide first (--cleanslide)</label>
+          <div class="nd-field" id="thresholdField" hidden>
+            <label for="threshold">Background threshold
+              <span class="nd-info-icon" tabindex="0" aria-label="About the background threshold">i<span class="nd-info-tooltip">Grey level (0–255) above which a pixel is bare slide, or auto to estimate it per section. cleanslide's default is 240.</span></span>
+            </label>
+            <input id="threshold" type="text" value="240" autocomplete="off" />
           </div>
-          <div class="nd-field" id="stepField" hidden>
-            <label for="sliceStep">Slices between sections</label>
-            <input id="sliceStep" type="number" step="0.5" value="1" />
-            <p class="nd-hint">Sections are taken in file-name order.</p>
+          <div class="nd-field" id="cleanViewField" hidden>
+            <label for="cleanView">Cleaning preview
+              <span class="nd-info-icon" tabindex="0" aria-label="About the cleaning preview">i<span class="nd-info-tooltip">The raw slide, or an approximation of cleanslide's mask, crop, masked colour and inverted grey, computed here on the downsampled preview at this threshold and pixel size. cleanslide still receives the original file.</span></span>
+            </label>
+            <select id="cleanView">
+              <option value="raw" selected>Raw slide</option>
+              <option value="rgb">Cleaned RGB (black background)</option>
+              <option value="grey">Cleaned inverted grey (T1-like)</option>
+            </select>
           </div>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
               <div class="nd-field">
-                <label for="contrast">Section contrast
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the section contrast">i<span class="nd-info-tooltip">Brightness works for any stain and inverts brightfield slides so the background is dark. The stain channels use colour deconvolution (Ruifrok and Johnston 2001).</span></span>
-                </label>
-                <select id="contrast">
-                  <option value="auto" selected>Brightness</option>
-                  <option value="haematoxylin">Haematoxylin</option>
-                  <option value="eosin">Eosin</option>
-                  <option value="dab">DAB</option>
+                <label for="profile">Profile</label>
+                <select id="profile">
+                  <option value="default" selected>default</option>
+                  <option value="he-cblock">he-cblock · H&amp;E cerebellum blocks</option>
                 </select>
               </div>
               <div class="nd-field">
-                <label for="orientation">Section orientation</label>
-                <select id="orientation">
-                  <option value="auto" selected>Automatic</option>
-                  <option value="0">As scanned</option>
-                  <option value="1">Rotated 90°</option>
-                  <option value="2">Rotated 180°</option>
-                  <option value="3">Rotated 270°</option>
-                  <option value="4">Flipped</option>
-                  <option value="5">Flipped, rotated 90°</option>
-                  <option value="6">Flipped, rotated 180°</option>
-                  <option value="7">Flipped, rotated 270°</option>
-                </select>
-              </div>
-              <div class="nd-field">
-                <label for="pixelSize">Section pixel size <small>µm</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About the pixel size">i<span class="nd-info-tooltip">An OME-TIFF fills in its recorded pixel size; TIFF resolution tags are ignored, as they are often a nominal 72 or 300 dpi. Leave empty to estimate it from the tissue area, which also absorbs shrinkage. The affine registration refines the scale either way.</span></span>
+                <label for="ransacSampleSize">RANSAC sample size
+                  <span class="nd-info-icon" tabindex="0" aria-label="About the RANSAC sample size">i<span class="nd-info-tooltip">Matches per RANSAC TPS hypothesis, a whole number of at least 3. histo2mri's default is 5; small or sparse sections that yield few matches need 3.</span></span>
                 </label>
-                <input id="pixelSize" type="number" min="0" step="any" placeholder="Estimate" />
+                <input id="ransacSampleSize" type="number" min="3" step="1" value="5" inputmode="numeric" />
               </div>
-              <div class="nd-row">
-                <div class="nd-field">
-                  <label for="tiltA">Tilt 1 <small>°</small></label>
-                  <input id="tiltA" type="number" min="-30" max="30" step="0.5" value="0" />
-                </div>
-                <div class="nd-field">
-                  <label for="tiltB">Tilt 2 <small>°</small></label>
-                  <input id="tiltB" type="number" min="-30" max="30" step="0.5" value="0" />
-                </div>
-              </div>
-              <label class="nd-check"><input id="refinePlane" type="checkbox" checked /> Refine the plane</label>
-              <div class="nd-row">
-                <div class="nd-field">
-                  <label for="searchOffset">Offset ± <small>slices</small></label>
-                  <input id="searchOffset" type="number" min="0" max="10" step="0.5" value="2" />
-                </div>
-                <div class="nd-field">
-                  <label for="searchTilt">Tilt ± <small>°</small></label>
-                  <input id="searchTilt" type="number" min="0" max="10" step="1" value="4" />
-                </div>
-              </div>
-              <label class="nd-check"><input id="deformable" type="checkbox" checked /> Deformable registration</label>
             </div>
           </details>
-          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Register sections</button>
+          <p id="exportMessage" class="nd-message warning" hidden></p>
+          <p id="browserRunMessage" class="nd-hint" aria-live="polite" hidden></p>
+          <button id="browserRunButton" class="nd-btn nd-btn-primary" type="button" disabled>Run in browser</button>
+          <button id="runButton" class="nd-btn nd-btn-secondary" type="button" disabled>Export CLI</button>
+          <details class="nd-sidebar-section" id="computeSection">
+            <summary class="nd-section-title">Compute server</summary>
+            <div class="nd-section-content">
+              <div id="computeControl"></div>
+              <p id="remoteRunMessage" class="nd-hint" aria-live="polite" hidden></p>
+              <button id="remoteRunButton" class="nd-btn nd-btn-secondary" type="button" disabled>Run on compute server</button>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="resultSection">
+        <summary class="nd-section-title">Registration result</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label>Transform grid <small>_transform_grid.npz</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the transform grid">i<span class="nd-info-tooltip">histo2mri's result (version 5). It is read here, never uploaded, to show the section on its registered sheet and in the run's MRI.</span></span>
+            </label>
+            <div id="resultField"></div>
+            <p id="resultInfo" class="nd-file-info" aria-live="polite" hidden></p>
+            <button id="clearResult" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove result</button>
+          </div>
+          <p id="resultMessage" class="nd-message warning" aria-live="polite" hidden></p>
+          <div id="resultControls" hidden>
+            <div class="nd-field">
+              <label for="panelView">2D panels</label>
+              <select id="panelView">
+                <option value="sheet" selected>Histology on MRI</option>
+                <option value="mri-on-histo">MRI on histology</option>
+                <option value="mounting">Mounting set-up</option>
+              </select>
+            </div>
+            <div id="mohControls" hidden>
+              <p id="mohHint" class="nd-hint" aria-live="polite" hidden></p>
+              <div class="nd-field">
+                <label for="mohMode">Overlay
+                  <span class="nd-info-icon" tabindex="0" aria-label="About the MRI on histology view">i<span class="nd-info-tooltip">The run's MRI pulled back onto the full-resolution slide through the transform grid, as histo2mri's inverse mapping does (cubic MRI samples, black off the registered sheet). Drag to pan, scroll to zoom, double-click to fit, click to move the crosshair.</span></span>
+                </label>
+                <select id="mohMode">
+                  <option value="checkerboard" selected>Checkerboard</option>
+                  <option value="blend">Blend</option>
+                  <option value="mri">MRI only</option>
+                  <option value="histology">Histology only</option>
+                </select>
+              </div>
+              <div class="nd-field" id="mohOpacityField" hidden>
+                <label for="mohOpacity">MRI weight <small id="mohOpacityValue">50%</small></label>
+                <input id="mohOpacity" type="range" min="0" max="1" step="0.05" value="0.5" />
+              </div>
+              <div class="nd-field" id="mohCheckerField">
+                <label for="mohChecker">Checkerboard tile <small id="mohCheckerValue">512 px</small></label>
+                <input id="mohChecker" type="range" min="2" max="14" step="1" value="9" />
+              </div>
+              <div class="nd-field">
+                <label for="mohWindowMin">MRI contrast min <small id="mohWindowMinValue"></small></label>
+                <input id="mohWindowMin" type="range" min="0" max="1" step="any" value="0" />
+              </div>
+              <div class="nd-field">
+                <label for="mohWindowMax">MRI contrast max <small id="mohWindowMaxValue"></small></label>
+                <input id="mohWindowMax" type="range" min="0" max="1" step="any" value="1" />
+              </div>
+              <div class="nd-row">
+                <button id="mohReset" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Reset zoom</button>
+              </div>
+            </div>
+            <div class="nd-field" id="sheetModeField">
+              <label for="sheetMode">Sheet view</label>
+              <select id="sheetMode">
+                <option value="checkerboard" selected>Checkerboard</option>
+                <option value="blend">Blend</option>
+                <option value="mri">MRI</option>
+              </select>
+            </div>
+            <div class="nd-field" id="checkerTileField">
+              <label for="checkerTile">Checkerboard tile size <small id="checkerTileValue">24 px</small></label>
+              <input id="checkerTile" type="range" min="4" max="96" step="4" value="24" />
+            </div>
+            <div class="nd-field" id="sheetWeightField">
+              <label for="sheetWeight">Histology weight <small id="sheetWeightValue">50%</small></label>
+              <input id="sheetWeight" type="range" min="0" max="1" step="0.05" value="0.5" />
+            </div>
+            <div class="nd-field">
+              <label for="mriOpacity">MRI opacity <small id="mriOpacityValue">100%</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About the MRI opacity">i<span class="nd-info-tooltip">Fades the MRI in the 3D panel so the histology sheet inside it shows. The 2D panels are unchanged.</span></span>
+              </label>
+              <input id="mriOpacity" type="range" min="0" max="1" step="0.05" value="1" />
+            </div>
+            <div class="nd-field">
+              <label for="overlayColour">Colour</label>
+              <select id="overlayColour">
+                <option value="grey" selected>Greyscale</option>
+                <option value="grey-inverted">Inverted greyscale</option>
+                <option value="stain" disabled>Stain colour</option>
+              </select>
+              <p id="colourHint" class="nd-hint" hidden></p>
+            </div>
+          </div>
         </div>
       </details>
 
@@ -112,6 +243,7 @@
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
           <div id="resultList"></div>
+          <button id="downloadAllButton" class="nd-btn nd-btn-secondary" type="button" hidden>Download all outputs (.zip)</button>
         </div>
       </details>
 
@@ -121,8 +253,30 @@
 
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <div id="panelGrid" class="nd-viewer-panel-grid">
+          <section id="mriPanel" class="nd-viewer-panel" aria-label="MRI cutting plane">
+            <span id="mriPanelTitle" class="nd-viewer-panel-title">MRI slice</span>
+            <canvas id="mriSlice" class="nd-raster-slice" aria-label="MRI slice in the cutting plane"></canvas>
+          </section>
+          <section id="histologyPanel" class="nd-viewer-panel" aria-label="Histology as mounted">
+            <span id="histologyPanelTitle" class="nd-viewer-panel-title">Histology as mounted</span>
+            <canvas id="histologyPreview" class="nd-raster-slice" aria-label="Histology after rotation and flip"></canvas>
+          </section>
+          <section id="mohPanel" class="nd-viewer-panel" aria-label="MRI on histology" hidden>
+            <span id="mohPanelTitle" class="nd-viewer-panel-title">MRI on histology</span>
+            <canvas id="mohCanvas" tabindex="0" aria-label="MRI on the full-resolution histology slide; drag to pan, scroll to zoom, click to place the crosshair"></canvas>
+            <canvas id="mohOverlay" aria-hidden="true"></canvas>
+          </section>
+          <section class="nd-viewer-panel" aria-label="MRI volume">
+            <span class="nd-viewer-panel-title">MRI volume</span>
+            <canvas id="gl1" aria-label="MRI volume viewer"></canvas>
+          </section>
+        </div>
         <p id="emptyState" class="nd-viewer-empty">Drop an MRI and a histology section anywhere, or choose an example.</p>
+      </div>
+      <div class="nd-slice-controls">
+        <label for="sliceIndex">Slice <input id="sliceIndex" type="range" min="0" max="0" step="1" value="0" disabled /></label>
+        <span id="sliceLabel" class="nd-hint">Set the cutting plane to browse MRI slices</span>
       </div>
       <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
     </main>
@@ -131,15 +285,120 @@
       <span class="nd-status-label">Status</span>
       <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
       <span id="elapsed" class="nd-status-elapsed"></span>
-      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
-      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+      <progress id="progress" max="1" value="0" aria-label="Loading progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel loading" aria-label="Cancel loading" hidden>×</button>
     </footer>
 
     <template id="aboutContent">
-      <p>Registers 2D histology sections to an MRI volume. You give the approximate slice; the app samples the MRI on that plane, finds the section's orientation, registers it rigidly, then affinely, with normalized mutual information in Greedy, optionally searches a few slices and degrees of tilt for the plane that fits best, and finishes with a deformable Greedy registration. Results are the section warped onto the MRI plane, the sections drawn into the MRI grid as a colour overlay, and Greedy-compatible affine and warp files in world coordinates.</p>
-      <p>Greedy is three-dimensional, so each section is registered as a thin slab whose out-of-plane terms are removed. On a synthetic test (an MRI slice deformed by a known affine and smooth warp and re-coloured as H&amp;E) the mean landmark error falls from 7.5 mm (12.5 MRI voxels of 0.6 mm) at the start to 0.21 mm (0.35 voxels). On the AHEAD example, at six manual landmarks, it falls from 6.8 mm (11.3 voxels) to 1.8 mm (3.0 voxels); there the plane search and the warp did not reduce it (the affine alone gives 1.7 mm, 2.9 voxels). Large tears, missing pieces and strong non-linear distortion of a section are not modelled.</p>
+      <p>
+        <strong>Histology to MRI</strong> aligns a single histology section
+        with a 3D MRI of the same brain. You don’t need serial sections or
+        photographs of the tissue block taken during cutting.
+      </p>
+
+      <p>
+        During cutting, staining and mounting, tissue can bend, shrink and stretch.
+        As a result, the anatomy you see on the slide rarely matches a perfectly
+        flat slice through the MRI.
+      </p>
+
+      <p>
+        The app automatically finds corresponding points in the histology section
+        and the MRI volume. It uses these points to build a
+        <strong>common curved surface</strong> that estimates where the section
+        lies within the brain. It then gradually adjusts the surface to improve
+        the alignment of anatomical structures in both images.
+      </p>
+
+      <p>
+        This surface acts as a bridge between the two images, allowing you to
+        explore the same anatomy in both directions.
+        <strong>Histology on MRI</strong> shows where the section fits within
+        the 3D brain. <strong>MRI on histology</strong> brings the corresponding
+        MRI image onto your full-resolution slide, so you can compare anatomical
+        structures directly as you zoom in.
+      </p>
+
+      <h3>Getting started</h3>
+
+      <ol>
+        <li>
+          <strong>Load your images.</strong> Provide a 3D MRI, a brain mask and
+          a histology section. You can use a pre-cleaned section with a tissue
+          mask or let the built-in <strong>cleanslide</strong> tool clean a raw
+          slide automatically.
+        </li>
+        <li>
+          <strong>Check the section settings.</strong> Confirm the cutting plane,
+          rotation, flip and pixel size. Calibrated OME-TIFF and ImageJ files
+          fill in the pixel size automatically. An incorrect flip can produce
+          a convincing alignment on the wrong side of the brain.
+        </li>
+        <li>
+          <strong>Register and inspect.</strong> Use the overlay and checkerboard
+          views to check the alignment. The linked crosshairs help you locate
+          the same anatomical point in both images.
+        </li>
+      </ol>
+
+      <h3>What you can download</h3>
+
+      <ul>
+        <li>
+          <strong>Histology in MRI space (NIfTI)</strong> — Open with your MRI
+          in ITK-SNAP, FSLeyes, 3D Slicer or NiiVue to inspect the 3D overlay.
+        </li>
+        <li>
+          <strong>Histology &amp; MRI on registered sheet (two TIFFs)</strong> —
+          Two separate, pixel-matched 2D images on the curved surface at MRI
+          resolution.
+        </li>
+        <li>
+          <strong>MRI on histology, full resolution (TIFF)</strong> — Open
+          alongside your slide in QuPath or ImageJ/Fiji. Anatomical detail
+          stays at MRI resolution.
+        </li>
+        <li>
+          <strong>Transform grid (<code>_transform_grid.npz</code>) &amp; run log</strong>
+          — Reopen the mapping without registering again and review the run
+          summary.
+        </li>
+      </ul>
+
+      <p>
+        <strong>Run on compute server</strong> also provides QC images and,
+        when enabled, cleanslide outputs. <strong>Export CLI</strong> saves
+        a runnable shell script.
+      </p>
+
+      <h3>Running larger jobs</h3>
+
+      <p>
+        Choose <strong>Run in browser</strong> for standard single-section
+        registrations. To fit within browser memory, raw slides are cleaned
+        at a resolution of up to 20 µm per pixel. The mapping to the original
+        full-resolution slide is preserved.
+      </p>
+
+      <p>
+        For very high-resolution MRIs, full-resolution slide cleaning or
+        batches of sections, choose <strong>Run on compute server</strong>
+        or <strong>Export CLI</strong> to run the registration in the
+        container.
+      </p>
+
+      <p>
+        Very small sections or sections containing little tissue can be
+        difficult to align. Always inspect the result before using it for
+        further analysis.
+      </p>
     </template>
-    <template id="privacyContent"><p>Images are processed locally in this browser and are never uploaded.</p></template>
+    <template id="privacyContent">
+      <p>Images are read locally in this browser. Run in browser, the default, registers them on this computer and uploads nothing.</p>
+      <p>Run on compute server uploads the MRI, the brain mask, the slide and, without <code>--cleanslide</code>, the tissue mask, with the settings you entered, only to the neurodesk-compute server whose address you enter under Compute server. They go straight from this browser to that server and never pass through Neurodesk or other third parties. histo2mri runs there in the pinned container, and the server deletes the job's files after its retention period or when the job is deleted; cancelling stops processing. The compute server records no analytics. The shared hosted page may collect page-view analytics.</p>
+      <p>Only connect to a server that you or your IT department set up. The server address is remembered in this browser. A paired credential stays in this tab's session storage so you can reconnect after a reload; Disconnect clears it and asks the server to revoke it.</p>
+      <p>The exported command, the transform grid and the run logs contain your file names and the values you entered.</p>
+    </template>
 
     <script type="module" src="/src/main.js"></script>
   </body>

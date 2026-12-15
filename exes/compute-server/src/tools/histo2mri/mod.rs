@@ -1,7 +1,7 @@
 //! The `histo2mri` tool: one histology section registered to its MRI by
 //! `histo2mri register`, as specified in
 //! `docs/architecture/remote-compute-protocol.md`. Mirrors
-//! `apps/histo-mri-mapper/src/remote-spec.js`.
+//! `apps/histo2mri/src/remote-spec.js`.
 
 pub mod grid;
 
@@ -13,7 +13,7 @@ use super::{
 };
 
 /// Published Neurodesk image. Keep the digest in sync with `registry/neurocontainers.json`,
-/// `docs/architecture/remote-compute-protocol.md` and `apps/histo-mri-mapper/src/remote-spec.js`.
+/// `docs/architecture/remote-compute-protocol.md` and `apps/histo2mri/src/remote-spec.js`.
 pub const IMAGE: &str =
     "vnmd/histo2mri_0.1.0@sha256:3d76d239ee0d25f07ccaf8b4928d0abc82220ee1b53b2f696099055912918664";
 /// histo2mri release inside [`IMAGE`].

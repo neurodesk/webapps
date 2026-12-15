@@ -3,7 +3,7 @@
 // members with CRC-32). Specified in docs/architecture/remote-compute-protocol.md, "The simulated
 // histo2mri tool"; exes/compute-server/src/tools/histo2mri/grid.rs writes the same grid.
 import { crc32 } from 'node:zlib';
-import { mriViewGeometry } from '../apps/histo-mri-mapper/src/section-geometry.js';
+import { mriViewGeometry } from '../apps/histo2mri/src/section-geometry.js';
 import { decompressIfNeeded } from './nifti-fixture.mjs';
 
 export const CANVAS_WIDTH = 48;

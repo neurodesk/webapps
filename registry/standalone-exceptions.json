@@ -135,5 +135,5 @@
   "anomaly-detection": "Anomaly Detection runs through the browser table workspace and its automation contract",
   "network-explorer": "Network Explorer runs through the browser table workspace and its automation contract",
   "synthetic-data": "Synthetic Data Generator runs through the browser table workspace and its automation contract",
-  "histo-mri-mapper": "the browser engine is @neurodesk/histo-mri-mapper, histo2mri v0.1.1 ported to Rust and compiled to WebAssembly (exes/histo-mri-mapper), which registers a section in Web Workers; the app also writes the histo2mri register command for one section, and the standalone tool is the histo2mri Neurodesk container (neurocontainers recipe histo2mri), whose histo2mri and cleanslide command lines are the reference the engine is checked against; no separate CLI of the browser engine is packaged"
+  "histo2mri": "the browser engine is @neurodesk/histo2mri, histo2mri v0.1.1 ported to Rust and compiled to WebAssembly (exes/histo2mri), which registers a section in Web Workers; the app also writes the histo2mri register command for one section, and the standalone tool is the histo2mri Neurodesk container (neurocontainers recipe histo2mri), whose histo2mri and cleanslide command lines are the reference the engine is checked against; no separate CLI of the browser engine is packaged"
 }

@@ -1,46 +1,30 @@
 name: histo2mri-native
 
+# The Rust engine behind packages/histo2mri (exes/histo2mri). The workspace must pass
+# rustfmt, clippy (native and wasm32) and its tests, the committed WebAssembly module
+# packages/histo2mri/wasm/histo2mri.wasm must equal a rebuild from source with the
+# pinned rustc, and the package tests run on the committed module.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - '.github/workflows/histo2mri-native.yml'
+      - 'exes/histo2mri/**'
       - 'packages/histo2mri/**'
-      - 'apps/histo2mri/examples.json'
-      - 'apps/histo2mri/package.json'
-      - 'packages/greedy/package.json'
-      - 'packages/greedy/src/index.js'
-      - 'packages/greedy/src/single.js'
-      - 'packages/greedy/wasm-single/**'
   push:
     branches: [main]
     paths:
       - '.github/workflows/histo2mri-native.yml'
-      - '.github/workflows/node-cli-portable.yml'
-      - 'exes/node-cli/**'
+      - 'exes/histo2mri/**'
       - 'packages/histo2mri/**'
-      - 'apps/histo2mri/examples.json'
-      - 'apps/histo2mri/package.json'
-      - 'packages/greedy/package.json'
-      - 'packages/greedy/src/index.js'
-      - 'packages/greedy/src/single.js'
-      - 'packages/greedy/wasm-single/**'
-  # A pull request that changes only paths in the gate's shared_paths starts native.yml instead,
-  # which calls this workflow when the change reaches it; its nightly run is this workflow's sweep.
-  workflow_call:
   workflow_dispatch:
-    inputs:
-      sign_release:
-        description: Sign and notarize the macOS installer, then attach every verified package to the existing Histo2MRI release
-        type: boolean
-        default: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: histo2mri-native-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-permissions:
-  contents: read
 
 jobs:
   # Release bookkeeping (changelogs, version bumps) runs this workflow neither
@@ -54,33 +38,61 @@ jobs:
       pull-requests: read
     with:
       workflow: histo2mri-native
-      shared_paths: |
-        packages/components/package.json
-        packages/components/src/file-io/**
 
-  portable:
+  rust:
     needs: gate
     if: needs.gate.outputs.run == 'true'
-    uses: ./.github/workflows/node-cli-portable.yml
-    permissions:
-      contents: write
-      id-token: write
-    with:
-      package: packages/histo2mri
-      allowed_app_paths: |
-        apps/histo2mri/examples.json
-        apps/histo2mri/package.json
-      targets: >-
-        [{"os": "ubuntu-22.04", "platform": "linux-x64"},
-         {"os": "windows-latest", "platform": "windows-x64"},
-         {"os": "macos-15", "platform": "macos-arm64"}]
-      publish_release: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_release }}
-      sign_release: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_release }}
-    secrets:
-      APPLEID: ${{ secrets.APPLEID }}
-      APPLEIDPASS: ${{ secrets.APPLEIDPASS }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      CSC_LINK: ${{ secrets.CSC_LINK }}
-      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-      CSC_INSTALLER_LINK: ${{ secrets.CSC_INSTALLER_LINK }}
-      CSC_INSTALLER_KEY_PASSWORD: ${{ secrets.CSC_INSTALLER_KEY_PASSWORD }}
+    name: rustfmt, clippy and Rust tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: '1.100.1'
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - name: rustfmt
+        working-directory: exes/histo2mri
+        run: cargo fmt --all --check
+      - name: Clippy (native)
+        working-directory: exes/histo2mri
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Clippy (wasm32)
+        working-directory: exes/histo2mri
+        run: cargo clippy --locked -p histo2mri-wasm --target wasm32-unknown-unknown -- -D warnings
+      - name: Rust tests
+        working-directory: exes/histo2mri
+        run: cargo test --locked --workspace --release
+
+  wasm-check:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    name: committed WASM equals a rebuild from source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+      - name: Rebuild and compare
+        env:
+          RUSTUP_TOOLCHAIN: '1.100.1'
+          HISTO2MRI_WASM_REBUILD: ${{ runner.temp }}/histo2mri-wasm-rebuild
+        run: node packages/histo2mri/scripts/build-wasm.mjs --check
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: histo2mri-wasm-rebuild
+          path: ${{ runner.temp }}/histo2mri-wasm-rebuild
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Package tests on the committed module
+        run: node --test packages/histo2mri/test/*.test.js

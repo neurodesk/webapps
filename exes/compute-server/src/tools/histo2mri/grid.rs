@@ -119,7 +119,7 @@ pub fn linear_affine(header: &[u8]) -> Option<[[f64; 3]; 3]> {
     ])
 }
 
-/// `mriViewGeometry` of `apps/histo-mri-mapper/src/section-geometry.js`:
+/// `mriViewGeometry` of `apps/histo2mri/src/section-geometry.js`:
 /// how `histo2mri.io.load_mri` lays the volume out.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewGeometry {

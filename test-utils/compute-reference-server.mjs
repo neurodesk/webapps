@@ -16,7 +16,7 @@ import { checkReferences, isMrc, launchLines, missingOutputs, syntheticLog, writ
 import { isNifti1, readVolume, writeFloat32Volume } from './nifti-fixture.mjs';
 import { validateSctSpec, sctArgv, SCT_IMAGE, SCT_VERSION, SCT_COMMANDS } from '../apps/spinalcordtoolbox/web/js/app/analysis-spec.js';
 import { validateNesvorSpec, nesvorArgv } from '../apps/nesvor/src/spec.js';
-import { HISTO2MRI_COMMANDS, HISTO2MRI_IMAGE, HISTO2MRI_STEPS, HISTO2MRI_VERSION, OUTPUT_PREFIX, histo2mriArgv, histo2mriOutputs, parseHisto2mriLogLine, validateHisto2mriSpec } from '../apps/histo-mri-mapper/src/remote-spec.js';
+import { HISTO2MRI_COMMANDS, HISTO2MRI_IMAGE, HISTO2MRI_STEPS, HISTO2MRI_VERSION, OUTPUT_PREFIX, histo2mriArgv, histo2mriOutputs, parseHisto2mriLogLine, validateHisto2mriSpec } from '../apps/histo2mri/src/remote-spec.js';
 import { QC_PNG, syntheticTransformGrid } from './histo2mri-simulator.mjs';
 
 export const REFERENCE_VERSION = '0.1.20260921';
