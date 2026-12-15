@@ -1227,4 +1227,65 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
   assert.deepEqual(sciDirect.series.map(s => s.patientId), ['123456789012345678', '123456789012345679']);
   const sciVer = await runStudy({ plan: buildPlan(sciDirect), deface: deface32 });
   assert.equal(sciVer.report.series[0].reasonCode, 'residual-identifier');
+
+  // Round 9 B1: large intercept (-3999250) cannot inflate diffEps to hide a global -16 shift.
+  const interOut = f32.slice();
+  const iOutView = new DataView(interOut.buffer);
+  iOutView.setFloat32(112, 1, true);
+  iOutView.setFloat32(116, -3999250, true);
+  for (let i = 0; i < count; i++) {
+    const val = i < 18000 ? 16 : 1000 + (i % 500);
+    iOutView.setFloat32(352 + i * 4, val - 16 + 3999250, true);
+  }
+  const interRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: slopeSrc, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: interOut }),
+  });
+  assert.equal(interRes.report.completed, 0);
+  assert.equal(interRes.report.series[0].reasonCode, 'defacing-unchanged');
+
+  // Round 9 B3: structured FrameOfReferenceUID / StudyID fail closed instead of sharing pseudonyms.
+  for (const field of [
+    { FrameOfReferenceUID: { vr: 'UI', Value: ['1.2.3.1'] } },
+    { StudyID: { vr: 'SH', Value: ['S001'] } },
+  ]) {
+    assert.throws(
+      () => scrubSidecar({ Modality: 'MR', ...field }, defaultPolicy('clinical_research'), { researchId: 'R01' }),
+      /Unsupported structured identifier/i,
+    );
+  }
+
+  // Round 9 B4: structured DICOM-JSON PatientName preserves component-level expansion for CanarySmith.
+  const pnStudy = await indexStudy(filesToEntries([
+    new File([vol8], 'held.nii'),
+    new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', PatientName: { vr: 'PN', Value: [{ Alphabetic: 'CanarySmith^Alice' }] } })], 'held.json'),
+    new File([vol8], 'clean.nii'),
+    new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', PatientID: 'CLEAN42' })], 'clean.json'),
+  ]));
+  assert.ok(createLedger(pnStudy.ledgerSeeds).contains('CanarySmith'));
+  await assert.rejects(
+    runStudy({ plan: buildPlan(pnStudy, null, { datasetName: 'Trial-CanarySmith' }), deface: deface32 }),
+    /residual identifier/i,
+  );
+
+  // Round 9 Additional 3: PatientID 000123 blocks 1.2.0123 and PatientID 0123 blocks EchoTime 0.0123.
+  const shortPadVer = await runStudy({
+    plan: buildPlan({
+      series: [{ id: 's0', patientId: '000123', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+    }),
+    convert: async () => ({ nifti: image(), json: { Modality: 'MR', ConversionSoftwareVersion: '1.2.0123' } }),
+    deface,
+  });
+  assert.equal(shortPadVer.report.completed, 0);
+  assert.equal(shortPadVer.report.series[0].reasonCode, 'residual-identifier');
+  const padEcho = await runStudy({
+    plan: buildPlan({
+      series: [{ id: 's0', patientId: '0123', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+    }),
+    convert: async () => ({ nifti: image(), json: { Modality: 'MR', EchoTime: 0.0123 } }),
+    deface,
+  });
+  assert.equal(padEcho.report.completed, 0);
+  assert.equal(padEcho.report.series[0].reasonCode, 'residual-identifier');
 });

@@ -139,6 +139,7 @@ function verifyDefacing(input, image, method) {
       }
     }
     const maxZeroEps = Math.max(1e-4, maxAbs * 0.005);
+    const maxDiffEps = Math.max(1e-4, maxAbs * 1e-4);
     const significantFloor = Math.max(1e-4, maxAbs * 0.01);
     let changed = 0;
     let rawChanged = 0;
@@ -164,11 +165,11 @@ function verifyDefacing(input, image, method) {
           const a = rawA * source.sclSlope + source.sclInter;
           if (!Number.isFinite(a) || !finiteB) continue;
           if (!sameScaling) {
-            const diffEps = Math.max(1e-4, 2e-6 * (
+            const rawDiffEps = 2e-6 * (
               Math.abs(a) + Math.abs(b)
               + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)
-              + Math.abs(rawB * output.sclSlope) + Math.abs(output.sclInter)
-            ));
+            );
+            const diffEps = Math.max(1e-4, Math.min(maxDiffEps, rawDiffEps));
             if (Math.abs(a - b) <= diffEps) {
               if (!outZero) unchangedNonZero++;
               continue;

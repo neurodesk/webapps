@@ -100,11 +100,37 @@ export function templateCsv() {
   ]);
 }
 
+function selectorMatchesSeries(row, target) {
+  const foldStr = v => String(v ?? '').normalize('NFC').toLowerCase();
+  if (row.sourceFolder && row.sourceFolder !== (target.sourceFolder ?? '')) return false;
+  if (row.patientId) {
+    const a = String(row.patientId);
+    const b = String(target.patientId ?? '');
+    if (a !== b) {
+      const na = a.replace(/^0+/, '');
+      if (!na || na !== b.replace(/^0+/, '')) return false;
+    }
+  }
+  if (row.patientName && target.patientName && foldStr(row.patientName) !== foldStr(target.patientName)) {
+    const norm = v => foldStr(v).split(/[\s^,]+/).filter(Boolean).sort().join(' ');
+    if (norm(row.patientName) !== norm(target.patientName)) return false;
+  }
+  if (row.patientBirthDate && target.patientBirthDate && row.patientBirthDate !== target.patientBirthDate) return false;
+  if (row.studyUid && row.studyUid !== (target.studyUid ?? '')) return false;
+  if (row.studyDate && row.studyDate !== (target.studyDate ?? '')) return false;
+  if (row.seriesUid && row.seriesUid !== (target.seriesUid ?? '')) return false;
+  if (row.seriesNumber !== undefined && row.seriesNumber !== null && row.seriesNumber !== ''
+      && String(row.seriesNumber) !== String(target.seriesNumber ?? '')) return false;
+  if (row.description && foldStr(row.description) !== foldStr(target.description ?? '')) return false;
+  return true;
+}
+
 export function studyCsv(study, plan) {
   const rawRows = study.series.map((s, index) => {
     const item = plan?.items?.find(x => x.series === s || (s.id && x.seriesId === s.id)) ?? plan?.items?.[index] ?? {};
     const sourcePath = s.sourcePath ?? s.files?.[0]?.path ?? '';
     return {
+      series: s,
       sourcePath,
       selectorKey: JSON.stringify([
         s.patientId ?? '', s.patientName ?? '', s.patientBirthDate ?? '', s.sourceFolder ?? '',
@@ -117,12 +143,11 @@ export function studyCsv(study, plan) {
       ],
     };
   });
-  const counts = new Map();
-  for (const entry of rawRows) counts.set(entry.selectorKey, (counts.get(entry.selectorKey) ?? 0) + 1);
   const seen = new Set();
   const rows = [];
-  for (const { sourcePath, selectorKey, row } of rawRows) {
-    if (counts.get(selectorKey) > 1) {
+  for (const [index, { series, sourcePath, selectorKey, row }] of rawRows.entries()) {
+    const overlapsOther = study.series.some((other, otherIndex) => otherIndex !== index && selectorMatchesSeries(series, other));
+    if (overlapsOther) {
       if (sourcePath) {
         const specific = [...row];
         specific[4] = sourcePath;

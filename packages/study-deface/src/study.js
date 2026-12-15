@@ -3,7 +3,7 @@ import { isSequenceToken } from './metadata.js';
 import { classifySeries } from '@neurodesk/mri2vid/series.js';
 import { parseDicomHeader as parseHeader } from '@neurodesk/mri2vid/readers/dicom.js';
 import { isGzipped, readNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
-import { DICOM_TAGS, decodeDicomText, normalizeDicomDate, vrOf } from './dicom-tags.js';
+import { DICOM_TAGS, decodeDicomText, normalizeDicomDate, resolveDicomTag, vrOf } from './dicom-tags.js';
 import { parseSidecarJson } from './sidecar-json.js';
 
 export function filesToEntries(files) {
@@ -92,11 +92,22 @@ function extract(fields) {
   };
 }
 
+const duplicateIdentityTags = new Set(['PatientID', 'PatientName', 'PatientBirthDate', 'PatientSex', 'IssuerOfPatientID']);
+function normIdentityTag(keyword, value) {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return '';
+  if (keyword === 'PatientName') return trimmed.replace(/\^+$/g, '').trim().toLowerCase();
+  if (keyword === 'PatientSex') return trimmed.toUpperCase();
+  if (keyword === 'PatientBirthDate') return normalizeDicomDate(trimmed) ?? trimmed;
+  return trimmed;
+}
+
 function harvest(map, seed, warnings, inherited = '', nested = false) {
   const fields = {};
   const charset = decodeDicomText(map.get(0x00080005)).text || inherited;
   for (const [tag, rawElement] of map) {
     const occurrences = rawElement.duplicates ? [...rawElement.duplicates, rawElement] : [rawElement];
+    const seenIdentity = !nested ? new Set() : null;
     for (const element of occurrences) {
       if (element.items) {
         for (const item of element.items) {
@@ -110,6 +121,10 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
       const isBinary = !spec || /^(?:OB|OW|OF|OD|OL|OV|UN)$/i.test(spec?.vr || element.vr || '');
       const { text, rawLatin1, unsupportedCharset } = decodeDicomText(element, charset, { binary: isBinary });
       if (unsupportedCharset) warnings.add('Unsupported DICOM character set. Review identifiers manually.');
+      if (spec && seenIdentity && duplicateIdentityTags.has(spec.keyword)) {
+        const norm = normIdentityTag(spec.keyword, text);
+        if (norm) seenIdentity.add(norm);
+      }
       if (spec && !(spec.keyword === 'BurnedInAnnotation' && /^YES$/i.test(fields.BurnedInAnnotation ?? ''))) {
         fields[spec.keyword] = text.trim();
       }
@@ -123,6 +138,7 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
         }
       }
     }
+    if (seenIdentity && seenIdentity.size > 1) fields._duplicateIdentityConflict = true;
   }
   return fields;
 }
@@ -156,11 +172,21 @@ async function readDicom(entry, parse, seed, warnings, signal) {
     if (meta) harvest(meta, seed, warnings);
     const fields = harvest(map, seed, warnings);
     if (!fields.SeriesInstanceUID && !fields.SOPInstanceUID && !fields.Modality) return null;
-    return { ...extract(fields), kind: 'dicom', incompleteHeader: !complete };
+    const extracted = extract(fields);
+    if (fields._duplicateIdentityConflict) {
+      return {
+        ...extracted,
+        patientId: '', patientName: '', patientBirthDate: '', issuerOfPatientId: '',
+        errors: ['Conflicting duplicate DICOM identity tag.'],
+        kind: 'dicom', incompleteHeader: !complete,
+      };
+    }
+    return { ...extracted, kind: 'dicom', incompleteHeader: !complete };
   }
 }
 
 const tagByName = new Map([...DICOM_TAGS.values()].map(spec => [spec.keyword, spec]));
+const isWrapperMetaKey = (key, value) => key === 'vr' && typeof value === 'string' && /^[A-Z]{2}$/.test(value);
 function harvestJson(json, seed, nested = false, parentKey = null) {
   const entries = Array.isArray(json)
     ? json.map(value => [parentKey ?? 'Identifier', value])
@@ -174,14 +200,22 @@ function harvestJson(json, seed, nested = false, parentKey = null) {
       }
       continue;
     }
+    const spec = resolveDicomTag(key);
+    const resolvedKey = spec?.keyword ?? key;
     if (value && typeof value === 'object') {
-      harvestJson(value, seed, !Array.isArray(value) || nested, Array.isArray(value) ? key : null);
-    } else if (tagByName.get(key)?.category !== 'technical') {
+      const nextParent = spec && spec.category !== 'technical' ? resolvedKey
+        : isDangerousKey(resolvedKey) ? resolvedKey
+          : parentKey;
+      harvestJson(value, seed, !Array.isArray(value) || nested, nextParent);
+    } else if (spec?.category !== 'technical') {
+      if (parentKey && isWrapperMetaKey(key, value)) continue;
+      const effectiveKey = spec ? resolvedKey : (parentKey ?? resolvedKey);
+      const effectiveSpec = tagByName.get(effectiveKey);
       const finiteNum = typeof value === 'number' && Number.isFinite(value);
-      const idNumeric = finiteNum && (isDangerousKey(key)
-        || (!NON_IDENTIFIER_TECHNICAL_FIELDS.has(key) && String(Math.trunc(Math.abs(value))).length >= 4));
-      if (tagByName.has(key) || typeof value === 'string' || idNumeric) {
-        const seedKey = nested && key === 'PatientID' ? 'OtherPatientIDs' : key;
+      const idNumeric = finiteNum && (isDangerousKey(effectiveKey)
+        || (!NON_IDENTIFIER_TECHNICAL_FIELDS.has(effectiveKey) && String(Math.trunc(Math.abs(value))).length >= 4));
+      if (effectiveSpec || typeof value === 'string' || idNumeric) {
+        const seedKey = nested && effectiveKey === 'PatientID' ? 'OtherPatientIDs' : effectiveKey;
         seed(seedKey, value);
       }
     }
@@ -226,28 +260,25 @@ async function seedNiftiText(file, voxOffset, seed) {
 }
 
 const isBurnedInValue = value => value === true || /^(?:YES|TRUE)$/i.test(String(value ?? '').trim());
-const isBurnedInKey = key => {
-  const norm = String(key).replace(/[^a-z0-9]/gi, '').toLowerCase();
-  return norm === 'burnedinannotation' || norm === '00280301' || norm === 'x00280301';
-};
-const structuredIdentityKeys = [
+const isBurnedInKey = key => resolveDicomTag(key)?.keyword === 'BurnedInAnnotation';
+const structuredIdentityKeys = new Set([
   'PatientID', 'IssuerOfPatientID', 'PatientName', 'PatientBirthDate',
-  'StudyInstanceUID', 'SeriesInstanceUID', 'SOPInstanceUID', 'AccessionNumber',
-];
+  'StudyInstanceUID', 'SeriesInstanceUID', 'SOPInstanceUID', 'FrameOfReferenceUID',
+  'StudyID', 'AccessionNumber',
+]);
+
+function containsBurnedInTruth(node) {
+  if (isBurnedInValue(node)) return true;
+  if (!node || typeof node !== 'object') return false;
+  if (Array.isArray(node)) return node.some(containsBurnedInTruth);
+  return Object.values(node).some(containsBurnedInTruth);
+}
 
 export function hasBurnedInAnnotation(value) {
   if (!value || typeof value !== 'object') return false;
   if (Array.isArray(value)) return value.some(hasBurnedInAnnotation);
   for (const [key, child] of Object.entries(value)) {
-    if (isBurnedInKey(key)) {
-      if (isBurnedInValue(child)) return true;
-      if (Array.isArray(child) && child.some(isBurnedInValue)) return true;
-      if (child && typeof child === 'object') {
-        const wrapped = child.Value ?? child.value;
-        if (Array.isArray(wrapped) && wrapped.some(isBurnedInValue)) return true;
-        if (isBurnedInValue(wrapped)) return true;
-      }
-    }
+    if (isBurnedInKey(key) && containsBurnedInTruth(child)) return true;
     if (child && typeof child === 'object' && hasBurnedInAnnotation(child)) return true;
   }
   return false;
@@ -301,7 +332,12 @@ async function readNifti(entry, lookup, seed) {
     companionErrors.push('Invalid sidecar JSON.');
   }
   const json = parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson) ? parsedJson : {};
-  if (structuredIdentityKeys.some(key => json[key] !== null && typeof json[key] === 'object')) {
+  const hasUnsupportedIdentity = Object.entries(json).some(([key, val]) => {
+    const resolved = resolveDicomTag(key)?.keyword ?? key;
+    if (!structuredIdentityKeys.has(resolved)) return false;
+    return (val !== null && typeof val === 'object') || key !== resolved;
+  });
+  if (hasUnsupportedIdentity) {
     companionErrors.push('Unsupported structured identity field in sidecar JSON.');
   }
   const file = await entry.file();

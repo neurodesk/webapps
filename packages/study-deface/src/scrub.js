@@ -2,7 +2,7 @@ import { gzip } from 'fflate';
 import { parseNiftiHeader, clearNiftiText } from '@neurodesk/webapp-components/file-io/nifti';
 import { parseBval } from '@neurodesk/webapp-components/file-io/gradients';
 import { createSha256 } from '@neurodesk/webapp-components/file-io/hash';
-import { DICOM_TAGS, normalizeDicomDate } from './dicom-tags.js';
+import { DICOM_TAGS, normalizeDicomDate, resolveDicomTag } from './dicom-tags.js';
 import { isPhysicsValue, isSequenceToken, isValidOrientation, isValidPixelSpacing, isValidSliceTiming, isValidVolumeTiming } from './metadata.js';
 import { createLedger, ResidualIdentifierError, scanResidual } from './ledger.js';
 
@@ -100,6 +100,9 @@ export function createUidMapper(salt = globalThis.crypto.getRandomValues(new Uin
   const secret = typeof salt === 'string' ? encoder.encode(salt) : new Uint8Array(salt);
   if (!secret.length) throw new Error('Empty UID salt.');
   function digest(domain, value) {
+    if (typeof value !== 'string' && typeof value !== 'number') {
+      throw new Error('Unsupported structured identifier value.');
+    }
     const hash = createSha256();
     hash.update(secret);
     hash.update(encoder.encode('\0' + domain + '\0' + value));
@@ -219,13 +222,20 @@ export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false
         continue;
       }
       if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key)) continue;
+      const spec = resolveDicomTag(key);
+      const resolvedKey = spec?.keyword ?? key;
       if (value && typeof value === 'object') {
-        collect(value, true, Array.isArray(value) ? key : null);
+        const nextParent = spec && spec.category !== 'technical' ? resolvedKey
+          : isDangerousKey(resolvedKey) ? resolvedKey
+            : parentKey;
+        collect(value, true, nextParent);
       } else if (value != null) {
+        if (parentKey && key === 'vr' && typeof value === 'string' && /^[A-Z]{2}$/.test(value)) continue;
         const text = String(value).trim();
         if (!text) continue;
-        if (key === 'StudyID' && /^\d{1,3}$/.test(text)) continue;
-        const effectiveKey = nested && key === 'PatientID' ? 'OtherPatientIDs' : key;
+        const baseKey = spec ? resolvedKey : (parentKey ?? resolvedKey);
+        if (baseKey === 'StudyID' && /^\d{1,3}$/.test(text)) continue;
+        const effectiveKey = nested && baseKey === 'PatientID' ? 'OtherPatientIDs' : baseKey;
         const category = categoryOf.get(effectiveKey);
         const finiteNum = typeof value === 'number' && Number.isFinite(value);
         const fourDigitNum = finiteNum && String(Math.trunc(Math.abs(value))).length >= 4;

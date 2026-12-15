@@ -141,6 +141,22 @@ export function vrOf(tag) {
   return DICOM_TAGS.get(tag)?.vr;
 }
 
+const tagByKeyword = new Map();
+const tagByHex = new Map();
+for (const [tag, spec] of DICOM_TAGS) {
+  tagByKeyword.set(spec.keyword.toLowerCase(), spec);
+  tagByHex.set(tag.toString(16).padStart(8, '0'), spec);
+}
+
+export function resolveDicomTag(key) {
+  if (typeof key !== 'string' || !key) return null;
+  const norm = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  const byName = tagByKeyword.get(norm);
+  if (byName) return byName;
+  const hexMatch = /^x?([0-9a-f]{8})$/.exec(norm);
+  return hexMatch ? tagByHex.get(hexMatch[1]) ?? null : null;
+}
+
 const encodings = {
   '': 'ascii', '6': 'ascii', '192': 'utf-8', '100': 'windows-1252',
   '101': 'iso-8859-2', '109': 'iso-8859-3', '110': 'iso-8859-4',

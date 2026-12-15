@@ -165,12 +165,14 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
       // An explicitly approved keepExtra key is exempted only when no other key recorded the value.
       if (allowedKeepExtra && [...keys].every(key => key === allowedKeepExtra)) continue;
       if (!phone && /^\d+$/.test(value)) {
-        if ((allowed?.technicalVersion || allowed?.physicsValue) && value.length < 4) continue;
-        if (allowed?.physicsValue && allowed.isSmallFraction && value.length <= 4) continue;
         const target = allowed?.isPath && value.length < 4
           ? haystack.replace(/_(?:run|echo)-[1-9]\d?(?=[_./]|$)/g, '')
           : haystack;
-        if (!new RegExp(numericBoundaryPattern(value), 'u').test(target)) continue;
+        const found = [...target.matchAll(new RegExp(numericBoundaryPattern(value), 'gu'))];
+        if (!found.length) continue;
+        const maxLen = Math.max(...found.map(m => m[0].length));
+        if ((allowed?.technicalVersion || allowed?.physicsValue) && maxLen < 4) continue;
+        if (allowed?.physicsValue && allowed.isSmallFraction && maxLen <= 4 && value.length <= 4 && !/^0/.test(value)) continue;
       } else if (!phone && value.length < 4 && haystack !== value
           && !new RegExp(`(?<![\\p{L}\\p{N}])${escape(value)}(?![\\p{L}\\p{N}])`, 'u').test(haystack)) continue;
       hits.push(value);

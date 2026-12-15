@@ -404,6 +404,28 @@ test('indexed StudyID variants, array OtherPatientIDs, unmatched CSV source_id u
   assert.equal(overriddenRoundTrip.items[1].include, false);
   assert.equal(overriddenRoundTrip.items[1].deface, 'mindgrab');
 
+  // Overlapping non-identical selectors (T1w vs t1w, or missing vs populated SeriesNumber) also round-trip cleanly.
+  for (const [j1, j2] of [
+    [{ Modality: 'MR', SeriesDescription: 'T1w' }, { Modality: 'MR', SeriesDescription: 't1w' }],
+    [{ Modality: 'MR', SeriesDescription: 'T1w' }, { Modality: 'MR', SeriesDescription: 'T1w', SeriesNumber: 2 }],
+  ]) {
+    const overlapStudy = await indexStudy([
+      entryOf('sub-01/ses-01/anat/sub-01_ses-01_T1w.nii', vol),
+      entryOf('sub-01/ses-01/anat/sub-01_ses-01_T1w.json', JSON.stringify(j1)),
+      entryOf('sub-01/ses-02/anat/sub-01_ses-02_T1w.nii', vol),
+      entryOf('sub-01/ses-02/anat/sub-01_ses-02_T1w.json', JSON.stringify(j2)),
+    ]);
+    const ovPlan = buildPlan(overlapStudy, null, {
+      overrides: { [overlapStudy.series[1].id]: { include: false, deface: 'mindgrab' } },
+    });
+    const ovRoundTrip = buildPlan(overlapStudy, readMapping(parseDelimited(studyCsv(overlapStudy, ovPlan))));
+    assert.deepEqual(ovRoundTrip.errors, [], JSON.stringify([j1, j2]));
+    assert.equal(ovRoundTrip.items.every(item => item.errors.length === 0), true, JSON.stringify([j1, j2]));
+    assert.equal(ovRoundTrip.items[0].include, true);
+    assert.equal(ovRoundTrip.items[1].include, false);
+    assert.equal(ovRoundTrip.items[1].deface, 'mindgrab');
+  }
+
   // Auto-numbering skips 01 for zero-padded PatientIDs 001 and 000001 without rejecting its own choice.
   for (const pid of ['001', '000001']) {
     const paddedAuto = buildPlan({
