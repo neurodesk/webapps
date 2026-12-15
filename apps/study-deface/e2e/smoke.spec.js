@@ -2,7 +2,10 @@
 // header-served output with its workers, WebAssembly and pinned assets.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gunzipSync, unzipSync } from "fflate";
+import { exampleCachePath, fillExampleCache } from "../../../scripts/lib/example-asset-cache.mjs";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
 import { PATIENTS, canaries, clinicalCsv, installFakeDirectoryPicker, phantomSeries } from "./phantom.mjs";
 
@@ -19,6 +22,19 @@ const namingCsv = (rows) => ({
   mimeType: "text/csv",
   buffer: Buffer.from(["source_name,series_number,participant,suffix,run,include", ...rows].join("\n") + "\n"),
 });
+
+// Keep the full conversion test on the live URLs. Reuse the same verified slices for
+// repeated runs so an unrelated download cannot mask the failure or cancellation under test.
+async function routeStudyExample(page) {
+  const directory = join(process.env.RUNNER_TEMP || tmpdir(), "neurodesk-study-deface-examples");
+  const assets = Object.fromEntries(example.files.map(file => [file.url, file]));
+  await fillExampleCache(example.files, { directory, assets });
+  await page.context().route(url => Object.hasOwn(assets, url.href), route => route.fulfill({
+    path: exampleCachePath(directory, route.request().url()),
+    contentType: "application/dicom",
+    headers: { "access-control-allow-origin": "*" },
+  }));
+}
 
 async function loadExample(page) {
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
@@ -241,6 +257,7 @@ test(`example ${example.id} is converted, defaced, scrubbed and downloaded as on
 
 test("cancelling a run saves nothing and the run can start again", async ({ page }) => {
   test.setTimeout(300000);
+  await routeStudyExample(page);
   await page.goto("/");
   await loadExample(page);
   await page.locator("#runButton").click();
@@ -257,10 +274,11 @@ test("cancelling a run saves nothing and the run can start again", async ({ page
 
 test("a failed example download can retry the same example", async ({ page }) => {
   test.setTimeout(260000);
+  await routeStudyExample(page);
   let attempts = 0;
   await page.route(example.files[0].url, route => {
     attempts++;
-    return attempts === 1 ? route.fulfill({ status: 503, body: "" }) : route.continue();
+    return attempts === 1 ? route.fulfill({ status: 503, body: "" }) : route.fallback();
   });
   await page.goto("/");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
@@ -277,11 +295,12 @@ test("a failed example download can retry the same example", async ({ page }) =>
 
 test("cancelling an example download leaves no study and permits a retry", async ({ page }) => {
   test.setTimeout(150000);
+  await routeStudyExample(page);
   let release;
   const held = new Promise(resolve => { release = resolve; });
   await page.route(example.files[0].url, async route => {
     await held;
-    await route.continue().catch(() => {});
+    await route.fallback().catch(() => {});
   });
   await page.goto("/");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
@@ -299,6 +318,7 @@ test("cancelling an example download leaves no study and permits a retry", async
 
 test("the automation operation returns the archive and records no identifier", { tag: "@slow" }, async ({ page }) => {
   test.setTimeout(RUN_TIMEOUT + 180000);
+  await routeStudyExample(page);
   await page.goto("/");
   await page.evaluate(async (files) => {
     const transfer = new DataTransfer();
