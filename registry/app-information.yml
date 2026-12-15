@@ -6527,3 +6527,60 @@ apps:
         title: qMRLab quantitative MRI framework
         reference: "Karakuzu A, Boudreau M, Duval T, Boshkovski T, Leppert IR, Cabana JF, Gagnon I, Beliveau P, Pike GB, Cohen-Adad J, Stikov N. qMRLab: Quantitative MRI analysis, under one umbrella. Journal of Open Source Software. 2020;5(53):2343."
         doi: 10.21105/joss.02343
+
+  eeg-explorer:
+    about:
+      - "EEG Explorer inspects EDF/EDF+ and 24-bit BioSemi BDF/BDF+ electroencephalography recordings directly in this browser inside a Web Worker. It performs unified zero-phase Butterworth bandpass and IIR notch filtering (odd-padded forward-backward sosfiltfilt in Float64), pre-CAR channel quality control (sustained flatline runs, rail clipping, raw pre-filter line-noise density ratio, and robust log-RMS outlier detection), spatial re-referencing (common average excluding bad/non-EEG channels, as recorded, linked mastoids, or Cz), Welch power spectral density and canonical band power (delta 1–4, theta 4–8, alpha 8–13, beta 13–30, gamma 30–45 Hz), interior-peak Individual Alpha Frequency and Center of Gravity, STFT spectrograms, and Perrin spherical spline 10-10 scalp topomaps. Patient and recording EDF/BDF header identifiers are never written into summaries or exported provenance files. Outputs are for research and educational use and are not clinically validated."
+    packages:
+      - { name: "@neurodesk/eeg-explorer", url: "https://github.com/neurodesk/webapps/tree/main/packages/eeg-explorer", role: "browser EDF/BDF reader, zero-phase Butterworth+notch sosfiltfilt, pre-CAR QC, Welch PSD, STFT, and Perrin spherical spline topomap engine" }
+      - { name: "@neurodesk/webapp-components/fft", url: "https://github.com/neurodesk/webapps/tree/main/packages/components/src/fft", role: "arbitrary-length radix-2 and Bluestein FFT" }
+      - { name: Canvas 2D, url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "interactive multi-channel EEG traces, PSD, STFT spectrogram, and scalp topomap rendering" }
+    citations:
+      - group: Data formats & electrode coordinates
+        title: European Data Format (EDF)
+        reference: "Kemp B, Värri A, Rosa AC, Nielsen KD, Gade J. A simple format for exchange of digitized polygraphic recordings. Electroencephalography and Clinical Neurophysiology. 1992;82(5):391–393."
+        doi: 10.1016/0013-4694(92)90009-7
+      - group: Data formats & electrode coordinates
+        title: European Data Format Plus (EDF+)
+        reference: "Kemp B, Olivan J. European data format 'plus' (EDF+), an EDF alike standard format for the exchange of physiological data. Clinical Neurophysiology. 2003;114(9):1755–1761."
+        doi: 10.1016/S1388-2457(03)00123-8
+      - group: Data formats & electrode coordinates
+        title: 10-10 / 10-5 scalp electrode coordinate system
+        reference: "Oostenveld R, Praamstra P. The five percent electrode system for high-resolution EEG and ERP measurements. Clinical Neurophysiology. 2001;112(4):713–719."
+        doi: 10.1016/S1388-2457(00)00527-7
+      - group: Spectral analysis & scalp topomaps
+        title: Welch overlapped-segment power spectral estimation
+        reference: "Welch PD. The use of fast Fourier transform for the estimation of power spectra: A method based on time averaging over short, modified periodograms. IEEE Transactions on Audio and Electroacoustics. 1967;15(2):70–73."
+        doi: 10.1109/TAU.1967.1161901
+      - group: Spectral analysis & scalp topomaps
+        title: Spherical splines for scalp potential and current density mapping
+        reference: "Perrin F, Pernier J, Bertrand O, Echallier JF. Spherical splines for scalp potential and current density mapping. Electroencephalography and Clinical Neurophysiology. 1989;72(2):184–187."
+        doi: 10.1016/0013-4694(89)90180-6
+      - group: Spectral analysis & scalp topomaps
+        title: EEG alpha oscillations and Individual Alpha Frequency
+        reference: "Klimesch W. EEG alpha and theta oscillations reflect cognitive and memory performance: a review and analysis. Brain Research Reviews. 1999;29(2–3):169–195."
+        doi: 10.1016/S0165-0173(98)00056-3
+      - group: Example datasets
+        title: SRM 64-channel resting-state EEG dataset (OpenNeuro ds003775, CC0)
+        reference: "Hatlestad-Hall C, Rygvold TW, Andersson S. SRM Resting-state EEG [Data set]. OpenNeuro. 2022."
+        doi: 10.18112/openneuro.ds003775.v1.2.1
+      - group: Example datasets
+        title: SRM resting-state EEG dataset paper
+        reference: "Hatlestad-Hall C, Rygvold TW, Andersson S. BIDS-structured resting-state electroencephalography (EEG) data extracted from an experimental paradigm. Data in Brief. 2022;45:108647."
+        doi: 10.1016/j.dib.2022.108647
+      - group: Example datasets
+        title: UC San Diego resting-state EEG dataset (OpenNeuro ds002778, CC0)
+        reference: "Rockhill AP, Jackson N, George J, Aron A, Swann NC. UC San Diego Resting State EEG Data from Patients with Parkinson's Disease [Data set]. OpenNeuro. 2020."
+        doi: 10.18112/openneuro.ds002778.v1.0.5
+      - group: Example datasets
+        title: UC San Diego resting-state EEG waveform study
+        reference: "Jackson N, Cole SR, Voytek B, Swann NC. Characteristics of waveform shape in Parkinson's disease detected with scalp electroencephalography. eNeuro. 2019;6(3):ENEURO.0151-19.2019."
+        doi: 10.1523/ENEURO.0151-19.2019
+      - group: Example datasets
+        title: UC San Diego resting-state EEG synchrony study
+        reference: "Swann NC, de Hemptinne C, Aron AR, Ostrem JL, Knight RT, Starr PA. Elevated synchrony in Parkinson disease detected with electroencephalography. Annals of Neurology. 2015;78(5):742–750."
+        doi: 10.1002/ana.24507
+      - group: Example datasets
+        title: UC San Diego resting-state EEG beta coherence study
+        reference: "George JS, Strunk J, Mak-McCully R, Houser M, Poizner H, Aron AR. Dopaminergic therapy in Parkinson's disease decreases cortical beta band coherence in the resting state and increases cortical beta band power during executive control. NeuroImage: Clinical. 2013;3:261–270."
+        doi: 10.1016/j.nicl.2013.07.013
