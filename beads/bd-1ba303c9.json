@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "bd-1ba303c9",
-  "revision": 2,
+  "revision": 3,
   "stateRevision": 2,
   "title": "Remove unused fast-png dependency from cbct-ios-fuse",
   "summary": "Knip flags fast-png; a full-app search finds its only occurrence is the package.json declaration (complete search). Safe to drop after a lockfile refresh.",
@@ -45,10 +45,15 @@
       "at": "2026-12-15T11:20:17.648Z",
       "actor": "antigravity",
       "note": "Claimed until 2026-12-16T11:20:17.648Z"
+    },
+    {
+      "at": "2026-12-15T11:31:59.015Z",
+      "actor": "antigravity",
+      "note": "Opened draft PR #1124 removing unused direct fast-png dependency"
     }
   ],
   "createdAt": "2026-12-15T04:01:18.607Z",
-  "updatedAt": "2026-12-15T11:20:17.648Z",
+  "updatedAt": "2026-12-15T11:31:59.015Z",
   "stateUpdatedAt": "2026-12-15T11:20:17.648Z",
   "lastSeenAt": "2026-12-15T04:01:18.607Z",
   "closedAt": null,
