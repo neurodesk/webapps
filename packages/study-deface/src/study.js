@@ -45,9 +45,7 @@ function containsNonMrSop(node) {
 }
 function collectSopUidValues(node, out) {
   if (typeof node === 'string') {
-    const norm = normalizeSopUid(node);
-    if (norm) out.add(norm);
-    else if (node.includes('\u0000')) out.add('<invalid-sop-uid>');
+    out.add(normalizeSopUid(node) || '<invalid-sop-uid>');
     return;
   }
   if (typeof node === 'number' || typeof node === 'boolean') {
@@ -197,7 +195,12 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
     const seenIdentity = !nested ? new Set() : null;
     const seenSopClass = !nested ? new Set() : null;
     for (const element of occurrences) {
+      const spec = DICOM_TAGS.get(tag);
       if (element.items) {
+        if (spec && (spec.keyword === 'SOPClassUID' || spec.keyword === 'MediaStorageSOPClassUID')) {
+          if (seenSopClass) seenSopClass.add('<invalid-sop-uid>');
+          fields._isSecondaryCapture = true;
+        }
         for (const item of element.items) {
           const nestedFields = harvest(item, seed, warnings, charset, true);
           if (/^YES$/i.test(String(nestedFields.BurnedInAnnotation ?? '').trim())) fields.BurnedInAnnotation = 'YES';
@@ -205,7 +208,6 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
         }
         continue;
       }
-      const spec = DICOM_TAGS.get(tag);
       if (!spec && element.numbers) continue;
       const isBinary = !spec || /^(?:OB|OW|OF|OD|OL|OV|UN)$/i.test(spec?.vr || element.vr || '');
       const { text, rawLatin1, unsupportedCharset } = decodeDicomText(element, charset, { binary: isBinary });
@@ -216,13 +218,13 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
       }
       if (spec && (spec.keyword === 'SOPClassUID' || spec.keyword === 'MediaStorageSOPClassUID')) {
         const uid = normalizeSopUid(text);
-        const rawNonEmpty = Boolean(uid) || text.includes('\u0000');
-        if (seenSopClass && rawNonEmpty) seenSopClass.add(uid || '<invalid-sop-uid>');
-        if (isNonMrSop(uid) || (rawNonEmpty && !uid)) fields._isSecondaryCapture = true;
+        if (seenSopClass) seenSopClass.add(uid || '<invalid-sop-uid>');
+        if (!uid || isNonMrSop(uid)) fields._isSecondaryCapture = true;
       }
       const keepExisting = spec && (
         (spec.keyword === 'BurnedInAnnotation' && /^YES$/i.test(fields.BurnedInAnnotation ?? ''))
-        || ((spec.keyword === 'SOPClassUID' || spec.keyword === 'MediaStorageSOPClassUID') && isNonMrSop(fields[spec.keyword]))
+        || ((spec.keyword === 'SOPClassUID' || spec.keyword === 'MediaStorageSOPClassUID')
+          && Object.hasOwn(fields, spec.keyword) && (!normalizeSopUid(fields[spec.keyword]) || isNonMrSop(fields[spec.keyword])))
       );
       if (spec && !keepExisting) {
         fields[spec.keyword] = text.trim();

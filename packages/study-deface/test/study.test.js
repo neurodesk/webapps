@@ -602,6 +602,46 @@ test('Secondary Capture evidence across DICOM file meta, duplicate SOP tags, JSO
     assert.equal(study.series[0].conflictingSopClass, true, `firstMissing=${firstMissing}`);
     assert.equal(study.series[0].defaultInclude, false, `firstMissing=${firstMissing}`);
   }
+  // Round 20: NUL-only / empty binary DICOM SOP Class UIDs (in dataset, file meta, or duplicate tags)
+  // are distinct from absent tags and must hold the series by default.
+  for (const [label, metaSop, datasetSops] of [
+    ['mr meta + nul dataset', mr, ['\0\0']],
+    ['nul meta + mr dataset', '\0\0', [mr]],
+    ['nul duplicate + mr dataset', mr, ['\0\0', mr]],
+    ['mr meta + empty dataset', mr, ['']],
+  ]) {
+    const files = Array.from({ length: 32 }, (_, i) => new File([
+      Buffer.alloc(128), 'DICM',
+      explicitEl(0x00020002, 'UI', metaSop),
+      explicitEl(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+      ...datasetSops.map(uid => explicitEl(0x00080016, 'UI', uid)),
+      explicitEl(0x00080018, 'UI', `1.2.3.9.${i}`),
+      explicitEl(0x00080060, 'CS', 'MR'),
+      explicitEl(0x0008103e, 'LO', 'MPRAGE'),
+      explicitEl(0x00100020, 'LO', 'CODE4567'),
+      explicitEl(0x0020000d, 'UI', '1.2.3'),
+      explicitEl(0x0020000e, 'UI', '1.2.3.9'),
+      Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+    ], `n${i}.dcm`));
+    const study = await indexStudy(filesToEntries(files));
+    assert.equal(study.series[0].sliceCount, 32, label);
+    assert.equal(study.series[0].isSecondaryCapture, true, label);
+    assert.equal(study.series[0].defaultInclude, false, label);
+  }
+  const absentSopFiles = Array.from({ length: 32 }, (_, i) => new File([
+    Buffer.alloc(128), 'DICM',
+    explicitEl(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+    explicitEl(0x00080018, 'UI', `1.2.3.10.${i}`),
+    explicitEl(0x00080060, 'CS', 'MR'),
+    explicitEl(0x0008103e, 'LO', 'MPRAGE'),
+    explicitEl(0x00100020, 'LO', 'CODE4567'),
+    explicitEl(0x0020000d, 'UI', '1.2.3'),
+    explicitEl(0x0020000e, 'UI', '1.2.3.10'),
+    Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+  ], `a${i}.dcm`));
+  const absentSopStudy = await indexStudy(filesToEntries(absentSopFiles));
+  assert.equal(absentSopStudy.series[0].isSecondaryCapture, false);
+  assert.equal(absentSopStudy.series[0].defaultInclude, true);
 
   // Round 15 + Round 16 B2: structured classification fields (Modality, SeriesDescription, etc.)
   // and raw DICOM-JSON classification aliases hold only the affected series individually without aborting indexing.

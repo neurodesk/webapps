@@ -1775,8 +1775,11 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
       `dwi-first ${key}=${id} bval=${bval}`,
     );
   }
+});
 
-  // Round 17 B3 + Round 18 #3 + Round 19 #3: compact/ISO date-only AcquisitionDateTime, UID date/year components
+test('clinical dates allow incidental UID date and year components while blocking real identifier collisions, and TECHNICAL_FIELDS is consolidated', async () => {
+  const { defaultPolicy, indexStudy, filesToEntries } = await import('../src/index.js');
+  // Compact/ISO date-only AcquisitionDateTime, UID date/year components
   // (including MediaStorageSOPInstanceUID and ReferencedSOPInstanceUID) and session-date filenames succeed under clinical_research,
   // while independent PatientID/AccessionNumber year collisions still block.
   for (const [stem, fields] of [
