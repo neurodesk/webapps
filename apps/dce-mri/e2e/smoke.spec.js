@@ -1,0 +1,78 @@
+// Real browser smoke test for DCE-MRI.
+import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+
+const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
+
+test("app boots", async ({ page }) => {
+  await page.goto("./");
+  await expect(page.locator("#viewer")).toBeVisible();
+});
+
+test("shared app bar owns information actions and theme", async ({ page }) => {
+  await page.goto("./");
+  const bar = page.locator(".nd-app-bar:visible");
+  await expect(bar).toHaveCount(1);
+  await expect(page.locator("#controls > #aboutBtn")).toBeHidden();
+  await bar.getByRole("button", { name: "About", exact: true }).click();
+  await expect(page.locator("#infoDialog")).toBeVisible();
+  await expect(
+    page.locator("#infoDialog").getByRole("heading", { name: `About ${automation.title}`, exact: true })
+  ).toBeVisible();
+  await page.locator("#infoDialog").getByRole("button", { name: "Close" }).click();
+  await bar.locator("[data-neurodesk-theme-toggle]").click();
+  await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
+});
+
+test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
+  await page.goto("./");
+  const isolated = await page.evaluate(() => self.crossOriginIsolated === true);
+  expect(isolated).toBe(true);
+});
+
+analysisBrowserTests(test, automation.app, examples[0]);
+
+test("switches models, hides irrelevant settings, and runs with optional mask cleared", async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto("./");
+  const picker = page.locator("select[data-neurodesk-example]");
+  await picker.selectOption(examples[0].id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
+    timeout: 120000,
+  });
+
+  // Relative mode rejects compartmental models cleanly (prevents mislabelled uncalibrated Ktrans/vp)
+  await page.locator("#model").selectOption("Patlak");
+  await page.locator("#advancedSettings summary").click();
+  await expect(page.locator("#iaucWindowS")).toBeHidden();
+  await expect(page.locator("#patlakStartS")).toBeVisible();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("valid only for model-free iAUC", { timeout: 30000 });
+  await expect(page.locator('#resultList [data-stage="ktrans"]')).toHaveCount(0);
+
+  // Switch to SPGR with illustrative 3 ms RF spacing and verify Patlak & ExtendedTofts produce calibrated maps
+  await page.locator("#signalMode").selectOption("spgr");
+  await page.locator("#trMs").fill("3");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 120000 });
+  await expect(page.locator('#resultList [data-stage="ktrans"]')).toHaveCount(1);
+  await expect(page.locator('#resultList [data-stage="vp"]')).toHaveCount(1);
+  await expect(page.locator('#resultList [data-stage="iauc"]')).toHaveCount(0);
+
+  // Switch to ExtendedTofts: produces ktrans, ve, vp, kep
+  await page.locator("#model").selectOption("ExtendedTofts");
+  await expect(page.locator("#report")).toBeHidden();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 120000 });
+  await expect(page.locator('#resultList [data-stage="ktrans"]')).toHaveCount(1);
+  await expect(page.locator('#resultList [data-stage="ve"]')).toHaveCount(1);
+  await expect(page.locator('#resultList [data-stage="vp"]')).toHaveCount(1);
+  await expect(page.locator('#resultList [data-stage="kep"]')).toHaveCount(1);
+
+  // Clear optional mask resets example bundle cleanly (prevents mixing example settings with personal files)
+  await page.locator("#maskClear").click();
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await expect(page.locator("#emptyState")).toContainText("Choose Dynamic 4D DCE-MRI");
+});

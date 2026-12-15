@@ -103,6 +103,14 @@ const checks = {
     near(cortex.bp_nd, 0.582271);
     near(cortex.r1, 0.920517);
   },
+  "dce-mri": (rows) => {
+    assert.equal(rows.length, 1);
+    near(rows[0].valid_voxels, 140856);
+    near(rows[0].iauc_mean, 0.100643);
+    near(rows[0].iauc_sd, 0.320644);
+    near(rows[0].peak_mean, 0.399551);
+    near(rows[0].ttp_mean_s, 51.365, 0.01);
+  },
   "msk-measures": (rows) => {
     assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
     near(rows[0].volume_ml, 127.099419);
@@ -205,6 +213,13 @@ const imageReferences = {
     r1: [[0, 0], [20412, 1.136772], [37608, 0.966563]],
     fit_r2: [[0, 0], [20412, 0.899329], [37608, 0.800233]],
     valid: [[0, 0], [20412, 1], [37608, 1]],
+  },
+  "dce-mri": {
+    dims: [96, 104, 16],
+    iauc: [[2060, 0], [68746, 0.299177], [75794, 0.931202]],
+    peak_conc: [[2060, 0], [68746, 0.500000], [75794, 1.370370]],
+    ttp_s: [[2060, 0], [68746, 16.995001], [75794, 20.379999]],
+    valid: [[2060, 0], [68746, 1], [75794, 1]],
   },
 };
 

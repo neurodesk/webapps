@@ -1,0 +1,279 @@
+{
+  "schemaVersion": 2,
+  "app": "dce-mri",
+  "title": "DCE-MRI",
+  "description": "Dynamic contrast-enhanced MRI kinetics (Tofts, Patlak, iAUC)",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Fit DCE kinetics",
+      "description": "Fit Extended Tofts, Standard Tofts, Patlak, or model-free iAUC kinetic models to a 4D dynamic contrast-enhanced MRI series with frame timing and optional mask and T10 map.",
+      "mode": "batch",
+      "inputs": {
+        "dce": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Dynamic 4D DCE-MRI",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "timing": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Frame timing CSV/TSV",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional mask or atlas",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "t10-map": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional native T10 map (ms)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "model": {
+          "type": "string",
+          "enum": [
+            "ExtendedTofts",
+            "Tofts",
+            "Patlak",
+            "iAUC"
+          ],
+          "default": "ExtendedTofts",
+          "description": "Kinetic model"
+        },
+        "signalMode": {
+          "type": "string",
+          "enum": [
+            "spgr",
+            "relative",
+            "concentration"
+          ],
+          "default": "spgr",
+          "description": "Signal conversion mode"
+        },
+        "bolusArrivalS": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 3600,
+          "description": "Bolus arrival time (s)"
+        },
+        "skipFrames": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 50,
+          "description": "Initial frames skipped before baseline (spgr, relative)"
+        },
+        "baselineFrames": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Pre-contrast baseline frame count (spgr, relative)"
+        },
+        "baselineFloor": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 1000000000,
+          "description": "Minimum baseline signal floor (spgr, relative)"
+        },
+        "trMs": {
+          "type": "number",
+          "default": 4,
+          "minimum": 0.5,
+          "maximum": 500,
+          "description": "RF excitation spacing TR in ms (spgr only; not Siemens tfl partition period)"
+        },
+        "flipAngleDeg": {
+          "type": "number",
+          "default": 14,
+          "minimum": 1,
+          "maximum": 89,
+          "description": "Flip angle in degrees (spgr only)"
+        },
+        "t10Ms": {
+          "type": "number",
+          "default": 1500,
+          "minimum": 50,
+          "maximum": 10000,
+          "description": "Assumed scalar native T10 in ms when no T10 map is supplied (spgr only)"
+        },
+        "relaxivity": {
+          "type": "number",
+          "default": 3.7,
+          "minimum": 0.1,
+          "maximum": 50,
+          "description": "Contrast agent r1 relaxivity in 1/(mM s) (spgr only)"
+        },
+        "aifSource": {
+          "type": "string",
+          "enum": [
+            "parker",
+            "csv"
+          ],
+          "default": "parker",
+          "description": "Plasma AIF source (ExtendedTofts, Tofts, Patlak)"
+        },
+        "hct": {
+          "type": "number",
+          "default": 0.42,
+          "minimum": 0,
+          "maximum": 0.84,
+          "description": "Arterial hematocrit for Parker blood-to-plasma scaling"
+        },
+        "doseScale": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0.05,
+          "maximum": 10,
+          "description": "Contrast dose scale relative to 0.1 mmol/kg (Parker AIF)"
+        },
+        "kepMin": {
+          "type": "number",
+          "default": 0.02,
+          "minimum": 0.001,
+          "maximum": 5,
+          "description": "Minimum efflux rate kep in 1/min (ExtendedTofts, Tofts)"
+        },
+        "kepMax": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0.05,
+          "maximum": 20,
+          "description": "Maximum efflux rate kep in 1/min (ExtendedTofts, Tofts)"
+        },
+        "patlakStartS": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 3600,
+          "description": "Patlak regression start time in s"
+        },
+        "patlakEndS": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 3600,
+          "description": "Patlak regression end time in s (0 = scan end)"
+        },
+        "iaucWindowS": {
+          "type": "number",
+          "default": 60,
+          "minimum": 5,
+          "maximum": 600,
+          "description": "iAUC integration window after bolus arrival in s"
+        },
+        "minR2": {
+          "type": "number",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 0.9999,
+          "description": "Minimum voxel fit R2 (ExtendedTofts, Tofts, Patlak)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "curves": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "ktrans": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ve": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "vp": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "kep": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "iauc": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "peak_conc": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ttp_s": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fit_r2": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "valid": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
