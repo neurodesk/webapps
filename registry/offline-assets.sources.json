@@ -13832,6 +13832,29 @@
         "sha256": "ba23b057d2a1af8a734a136b9d71abf8f50f61c9419450398bda7d4a7db7b3d1",
         "bytes": 2191
       }
+    ],
+    "dixon-fat": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/knee_megre6_mag.nii.gz",
+        "kind": "example",
+        "license": "CC-BY-4.0",
+        "sha256": "ba7f1b6110162e0e311f6cb3bda460e4385f6941a54b921a8c2d6e482dc424a4",
+        "bytes": 1422410
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/knee_megre6_phase.nii.gz",
+        "kind": "example",
+        "license": "CC-BY-4.0",
+        "sha256": "51d22d87ef81332cad44be039ba2485af3292cc4f137f3f971ef0b7770e5c161",
+        "bytes": 2201001
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/README.md",
+        "kind": "attribution",
+        "license": "CC-BY-4.0",
+        "sha256": "41d8d769f2c003b5bbc06e90230b54a4ddfa4bd061b7474da5172f2a5f4f3901",
+        "bytes": 2430
+      }
     ]
   },
   "exclusions": [],

@@ -99,6 +99,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `pet-suvr` | PET SUVR | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `pet-kinetics` | PET Kinetics | Run the public dynamic PET example and verify the regional kinetics CSV and parametric NIfTI maps in the desktop suite. |
 | `dce-mri` | DCE-MRI | Run the public 4D DCE-MRI example and verify the regional kinetics CSV and parametric NIfTI maps in the desktop suite. |
+| `dixon-fat` | Dixon Fat | Run the public 3T human knee 6-echo GRE example and verify the regional fat quantification CSV and parametric NIfTI maps in the desktop suite. |
 | `t2-mapping` | T2 Mapping | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `asl-perfusion` | ASL Perfusion | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `colocalisation` | Colocalisation | Run the public research example and verify the measurements CSV in the desktop suite. |

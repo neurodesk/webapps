@@ -517,6 +517,18 @@ const REQUIRED_METHODS = {
     '10.1109/tmi.2014.2303821',
     '10.1007/s10278-013-9622-7',
   ],
+  'dixon-fat': [
+    '10.1148/radiology.153.1.6089263',
+    '10.1002/mrm.20624',
+    '10.1002/mrm.21301',
+    '10.1016/j.mri.2007.08.012',
+    '10.1002/mrm.21737',
+    '10.1002/mrm.22455',
+    '10.1002/nbm.1622',
+    '10.1002/mrm.24369',
+    '10.1002/mrm.29813',
+    '10.5281/zenodo.7789414',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

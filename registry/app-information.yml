@@ -6323,3 +6323,51 @@ apps:
         title: The Cancer Imaging Archive (TCIA)
         reference: "Clark K, Vendt B, Smith K, et al. The Cancer Imaging Archive (TCIA): maintaining and operating a public information repository. Journal of Digital Imaging. 2013;26(6):1045–1057."
         doi: 10.1007/s10278-013-9622-7
+
+  dixon-fat:
+    packages:
+      - { name: "@neurodesk/dixon-fat", url: https://github.com/neurodesk/webapps/tree/main/packages/dixon-fat, role: multipeak complex/magnitude Dixon and R2* separation engine }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local NIfTI processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: shared file reader }
+    citations:
+      - group: Methods
+        title: Two-point Dixon chemical shift imaging
+        reference: "Dixon WT. Simple proton spectroscopic imaging. Radiology. 1984;153(1):189–194."
+        doi: 10.1148/radiology.153.1.6089263
+      - group: Methods
+        title: Iterative water-fat decomposition (IDEAL)
+        reference: "Reeder SB, Pineda AR, Wen Z, et al. Iterative decomposition of water and fat with echo asymmetry and least-squares estimation (IDEAL): Application with fast spin-echo imaging. Magnetic Resonance in Medicine. 2005;54(3):636–644."
+        doi: 10.1002/mrm.20624
+      - group: Methods
+        title: Noise-bias correction in fat quantification
+        reference: "Liu CY, McKenzie CA, Yu H, Brittain JH, Reeder SB. Fat quantification with IDEAL gradient echo imaging: Correction of bias from T1 and noise. Magnetic Resonance in Medicine. 2007;58(2):354–364."
+        doi: 10.1002/mrm.21301
+      - group: Methods
+        title: Magnitude multi-echo relaxation and fat quantification
+        reference: "Bydder M, Yokoo T, Hamilton G, et al. Relaxation effects in the quantification of fat using gradient echo imaging. Magnetic Resonance Imaging. 2008;26(3):347–359."
+        doi: 10.1016/j.mri.2007.08.012
+      - group: Methods
+        title: Multiecho water-fat separation with R2* and multifrequency fat modeling
+        reference: "Yu H, Shimakawa A, McKenzie CA, Brodsky E, Brittain JH, Reeder SB. Multiecho water-fat separation and simultaneous R2* estimation with multifrequency fat spectrum modeling. Magnetic Resonance in Medicine. 2008;60(5):1122–1134."
+        doi: 10.1002/mrm.21737
+      - group: Methods
+        title: Comparison of chemical-shift water-fat signal models
+        reference: "Hernando D, Liang ZP, Kellman P. Chemical shift-based water/fat separation: A comparison of signal models. Magnetic Resonance in Medicine. 2010;64(3):811–822."
+        doi: 10.1002/mrm.22455
+      - group: Methods
+        title: In vivo liver fat 1H MR spectrum characterization
+        reference: "Hamilton G, Yokoo T, Bydder M, et al. In vivo characterization of the liver fat 1H MR spectrum. NMR in Biomedicine. 2011;24(7):784–790."
+        doi: 10.1002/nbm.1622
+      - group: Methods
+        title: ISMRM Fat-Water Toolbox 6-peak spectrum convention
+        reference: "Hu HH, Börnert P, Hernando D, et al. ISMRM workshop on fat-water separation: Insights, applications and progress in MRI. Magnetic Resonance in Medicine. 2012;68(2):378–388."
+        doi: 10.1002/mrm.24369
+      - group: Example data
+        title: SPARCQ 3T human knee multi-echo GRE dataset (CC BY 4.0)
+        reference: "Rossi GMC, Mackowiak ALC, Açikgöz BC, Pierzchala K, Kober T, Hilbert T, Bastiaansen JAM. SPARCQ: A new approach for fat fraction mapping using asymmetries in the phase-cycled balanced SSFP signal profile. Magnetic Resonance in Medicine. 2023;90(6):2348–2366."
+        doi: 10.1002/mrm.29813
+      - group: Example data
+        title: Zenodo archive for Rossi et al. (2023)
+        reference: "Rossi GMC, Mackowiak ALC, Açikgöz BC, Pierzchala K, Kober T, Hilbert T, Bastiaansen JAM. SPARCQ: A new approach for fat fraction mapping using asymmetries in the phase-cycled bSSFP signal profile [Data set]. Zenodo. 2023."
+        doi: 10.5281/zenodo.7789414

@@ -111,6 +111,15 @@ const checks = {
     near(rows[0].peak_mean, 0.399551);
     near(rows[0].ttp_mean_s, 51.365, 0.01);
   },
+  "dixon-fat": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "whole_mask");
+    near(rows[0].valid_voxels, 78858, 10);
+    near(rows[0].ff_median_pct, 91.0, 0.2);
+    near(rows[0].r2star_median_s_1 ?? rows[0]["r2star_median_s-1"], 58.75, 0.5);
+    near(rows[0].off_resonance_median_hz, 13.47, 0.5);
+    near(rows[0].explained_energy_median, 0.9949, 0.005);
+  },
   "msk-measures": (rows) => {
     assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
     near(rows[0].volume_ml, 127.099419);
@@ -220,6 +229,13 @@ const imageReferences = {
     peak_conc: [[2060, 0], [68746, 0.500000], [75794, 1.370370]],
     ttp_s: [[2060, 0], [68746, 16.995001], [75794, 20.379999]],
     valid: [[2060, 0], [68746, 1], [75794, 1]],
+  },
+  "dixon-fat": {
+    dims: [84, 80, 32],
+    fat_fraction: [[0, 0], [100002, 7.689936], [101518, 97.819283]],
+    r2star: [[0, 0], [100002, 212.118149], [101518, 52.076725]],
+    off_resonance_hz: [[0, 0], [100002, 31.422335], [101518, 53.091648]],
+    valid_mask: [[0, 0], [100002, 1], [101518, 1]],
   },
 };
 

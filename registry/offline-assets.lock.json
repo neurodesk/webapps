@@ -9177,6 +9177,27 @@
       "contentType": "text/plain; charset=utf-8",
       "kind": "attribution",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/knee_megre6_mag.nii.gz": {
+      "sha256": "ba7f1b6110162e0e311f6cb3bda460e4385f6941a54b921a8c2d6e482dc424a4",
+      "bytes": 1422410,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/knee_megre6_phase.nii.gz": {
+      "sha256": "51d22d87ef81332cad44be039ba2485af3292cc4f137f3f971ef0b7770e5c161",
+      "bytes": 2201001,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/README.md": {
+      "sha256": "41d8d769f2c003b5bbc06e90230b54a4ddfa4bd061b7474da5172f2a5f4f3901",
+      "bytes": 2430,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
     }
   },
   "apps": {
@@ -11761,6 +11782,11 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d5da8fbf4d10661211efa4316a045213cfdf6dd/dce-mri/examples/prostatex0000_timing.csv",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d5da8fbf4d10661211efa4316a045213cfdf6dd/dce-mri/examples/prostatex0000_mask.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d5da8fbf4d10661211efa4316a045213cfdf6dd/dce-mri/examples/README.md"
+    ],
+    "dixon-fat": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/knee_megre6_mag.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/knee_megre6_phase.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/README.md"
     ]
   }
 }

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dixon Fat — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label id="imageLabel" for="imageInput">4D Multi-echo magnitude (NIfTI)</label>
+            <div id="imageSlot"></div>
+            <p class="nd-file-info" id="imageFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="phaseInput">4D Multi-echo phase (NIfTI)</label>
+            <div id="phaseSlot"></div>
+            <p class="nd-file-info" id="phaseFiles" hidden></p>
+            <button id="phaseClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear phase</button>
+          </div>
+          <div class="nd-field">
+            <label for="fatInput">3D Fat image (NIfTI)</label>
+            <div id="fatSlot"></div>
+            <p class="nd-file-info" id="fatFiles" hidden></p>
+            <button id="fatClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear fat</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional ROI label mask (NIfTI)</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="mode">Separation mode</label>
+            <select id="mode">
+              <option value="multi-echo-complex" selected>Multi-echo complex (mag + phase)</option>
+              <option value="multi-echo-mag">Multi-echo magnitude only</option>
+              <option value="dixon-pair">Dixon water / fat pair</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="echoTimesMs">Echo times (ms)</label>
+            <input id="echoTimesMs" type="text" placeholder="1.34, 3.32, 5.30, 7.28, 9.26, 11.24" value="" />
+          </div>
+          <div class="nd-field">
+            <label for="imagingFrequencyMHz">Imaging frequency (MHz)</label>
+            <input id="imagingFrequencyMHz" type="number" min="10" max="600" step="any" value="123.251" />
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="fatSpectrum">Fat spectrum</label>
+                <select id="fatSpectrum">
+                  <option value="ismrm-6peak" selected>ISMRM 6-peak multipeak</option>
+                  <option value="single-peak">Single peak (-3.40 ppm)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="phaseSign">Phase sign convention</label>
+                <select id="phaseSign">
+                  <option value="auto" selected>Auto-detect (multipeak)</option>
+                  <option value="+1">+1 (Siemens / ISMRM)</option>
+                  <option value="-1">-1 (Conjugated)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="phaseUnits">Phase units</label>
+                <select id="phaseUnits">
+                  <option value="auto" selected>Auto-detect</option>
+                  <option value="radians">Radians [-π, π]</option>
+                  <option value="siemens-signed">Siemens signed [-4096, 4096]</option>
+                  <option value="siemens-unsigned">Siemens unsigned [0, 4095]</option>
+                  <option value="milliradians">Milliradians [-3142, 3142]</option>
+                  <option value="degrees">Degrees [-180, 180]</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="complexEstimator">Complex estimator</label>
+                <select id="complexEstimator">
+                  <option value="signed-unbiased" selected>Signed phase-constrained (-10..110%)</option>
+                  <option value="non-negative">Physical non-negative (0..100%)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="fatDominance">Magnitude dominance range</label>
+                <select id="fatDominance">
+                  <option value="water-dominant" selected>Water-dominant (0–50%)</option>
+                  <option value="full-range">Full range (0–100%, 6+ echoes recommended)</option>
+                  <option value="fat-dominant">Fat-dominant (50–100%)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="maxOffResonanceHz">Max off-resonance (Hz)</label>
+                <input id="maxOffResonanceHz" type="number" min="50" max="2000" step="any" value="300" />
+              </div>
+              <div class="nd-field">
+                <label for="maxR2Star">Max R2* (1/s)</label>
+                <input id="maxR2Star" type="number" min="20" max="2000" step="any" value="300" />
+              </div>
+              <div class="nd-field">
+                <label for="spatialSmoothness">Spatial smoothness (λ)</label>
+                <input id="spatialSmoothness" type="number" min="0" max="10" step="any" value="0.005" />
+              </div>
+              <div class="nd-field">
+                <label for="maskThresholdPct">Auto mask threshold (%)</label>
+                <input id="maskThresholdPct" type="number" min="0" max="95" step="any" value="5" />
+              </div>
+              <div class="nd-field">
+                <label for="minExplainedEnergy">Min explained energy</label>
+                <input id="minExplainedEnergy" type="number" min="0" max="0.9999" step="any" value="0.9" />
+              </div>
+              <div class="nd-field">
+                <label for="minSnr">Min residual SNR</label>
+                <input id="minSnr" type="number" min="0" max="1000" step="any" value="5" />
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Map fat fraction</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent"><p>Map voxelwise fat fraction, water, fat, R2*, and off-resonance (Hz) from pre-stacked 4D monopolar multi-echo GRE NIfTI volumes (complex magnitude + phase or magnitude-only, ≥4 echoes) or pre-reconstructed 3D Dixon water/fat pairs (which must share a common signal scale after header scaling). Complex mode uses exact closed-form shared-phase variable projection (Golub–Pereyra) with the 6-peak human liver fat spectrum (Hamilton et al. 2011; ISMRM toolbox convention, Hu et al. 2012), coarse-to-fine red-black ICM off-resonance regularization (Besag 1986; reduces but does not eliminate regional swaps), and bounded Gauss-Newton refinement. Proton-density fat fraction (PDFF) requires low-flip-angle proton-density-weighted spoiled GRE (e.g. 3–5°); higher flip angles and vendor water/fat pairs yield T1-weighted signal fat fraction (%). Magnitude-only mode is subject to 50% swap ambiguity and Rician noise floor at low SNR. When phase sign is −1 (conjugated), input phase is negated before fitting so positive off-resonance always follows S(t) ∝ exp(+i 2π ψ t). Research use only.</p></template>
+    <template id="privacyContent"><p>Files stay in this browser. Examples download public research data.</p></template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

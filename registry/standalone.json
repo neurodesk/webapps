@@ -4606,6 +4606,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "dixon-fat": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }
