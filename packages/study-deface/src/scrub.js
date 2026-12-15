@@ -51,7 +51,7 @@ const choices = {
 const canonical = key => key.replace(/[^a-z0-9]/gi, '').toLowerCase();
 const protectedKeys = new Set([...DCM2NIIX_ANONYMIZE_DROPPED_FLOOR, ...categoryOf.keys()].map(canonical));
 const safeKey = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-const dangerous = /mrn|ur|referrer|referring|surgeon|clinician|doctor|ward|clinic|hospital|history|diagnosis|note|phone|tel|email|dob|ssn|medicare|patient|birth|physician|operator|address|telephone|name|identifier|accession|uid|date|time|comment|description|serial|station|institution|(?:^|_)id$|^constructor$|^prototype$/i;
+const dangerous = /mrn|ur|medical|record|chart|account|social|insurance|license|passport|contact|guardian|family|employer|street|city|postal|zip_?code|subject|participant|person|radiologist|technologist|nurse|staff|private|file|path|folder|dir|referrer|referring|surgeon|clinician|doctor|ward|clinic|hospital|history|diagnosis|note|phone|tel|email|dob|ssn|medicare|patient|birth|physician|operator|address|telephone|name|identifier|accession|uid|date|time|comment|description|serial|station|institution|(?:^|_)id$|^constructor$|^prototype$/i;
 
 export function defaultPolicy(input = 'strict') {
   const config = typeof input === 'string' ? { preset: input } : input;
@@ -90,6 +90,8 @@ export function createUidMapper(salt = globalThis.crypto.getRandomValues(new Uin
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._+()/:-]{0,63}$/.test(value);
+const csToken = value => typeof value === 'string' && /^[A-Za-z0-9_+-]{1,32}$/.test(value);
+const csList = value => typeof value === 'string' && /^[A-Za-z0-9_+-]{1,16}(?:\\[A-Za-z0-9_+-]{1,16}){0,7}$/.test(value);
 const enumOf = (...values) => value => values.includes(value);
 const vector = size => value => Array.isArray(value) && (size ? value.length === size : value.length <= 65536)
   && value.length > 0 && value.every(finite);
@@ -109,9 +111,9 @@ export const TECHNICAL_FIELDS = Object.freeze({
   SliceEncodingDirection: enumOf('i', 'i-', 'j', 'j-', 'k', 'k-'),
   InPlanePhaseEncodingDirectionDICOM: enumOf('ROW', 'COL'),
   Manufacturer: token, ManufacturersModelName: token, ManufacturerModelName: token,
-  ScanningSequence: token, SequenceVariant: token, ScanOptions: token,
+  ScanningSequence: csList, SequenceVariant: csList, ScanOptions: csList,
   ConversionSoftware: token, ConversionSoftwareVersion: token,
-  ImageType: value => Array.isArray(value) && value.length <= 32 && value.every(token),
+  ImageType: value => Array.isArray(value) && value.length <= 32 && value.every(csToken),
   ImageOrientationPatientDICOM: vector(6), PixelSpacing: vector(2), SliceTiming: vector(), VolumeTiming: vector(),
   NonlinearGradientCorrection: value => typeof value === 'boolean',
 });
@@ -121,6 +123,40 @@ const uidFields = {
   StudyInstanceUID: 'studyUid', SeriesInstanceUID: 'seriesUid', FrameOfReferenceUID: 'frameOfReferenceUid',
   SOPInstanceUID: 'sopUid', StudyID: 'studyId',
 };
+
+export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false, identifiers = null } = {}) {
+  function collect(object, nested = false) {
+    if (!object || typeof object !== 'object') return;
+    for (const [key, value] of Object.entries(object)) {
+      if (!nested && key === 'BidsGuess') continue;
+      if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key) && TECHNICAL_FIELDS[key](value)) continue;
+      if (!nested && key === 'ImageType' && Array.isArray(value)) {
+        for (const entry of value) {
+          if (!TECHNICAL_FIELDS.ImageType([entry])) ledger?.add('ImageType', entry);
+        }
+        continue;
+      }
+      if (value && typeof value === 'object') collect(value, true);
+      else if (value != null) {
+        const text = String(value).trim();
+        if (!text) continue;
+        if (key === 'StudyID' && /^\d{1,3}$/.test(text)) continue;
+        if (!nested && key === 'PatientID' && allowPatientIdAsCode) continue;
+        const effectiveKey = nested && key === 'PatientID' ? 'OtherPatientIDs' : key;
+        const category = categoryOf.get(effectiveKey);
+        const longNumeric = typeof value === 'number' && Number.isFinite(value) && String(Math.trunc(Math.abs(value))).length >= 5;
+        if (DIRECT_IDENTIFIERS.has(effectiveKey) || ['patientId', 'accession', 'uids'].includes(category)
+            || (!category && dangerous.test(effectiveKey) && (typeof value === 'string' || longNumeric))) {
+          identifiers?.add(effectiveKey, value);
+          ledger?.add(effectiveKey, value);
+        } else if (['dates', 'times', 'institution', 'freeText'].includes(category)) {
+          ledger?.add(effectiveKey, value);
+        }
+      }
+    }
+  }
+  collect(json, false);
+}
 
 export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) {
   const { actions, scrubExtra, keepExtra } = defaultPolicy(policy);
@@ -133,22 +169,7 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
   const allowPatientIdAsCode = context.allowPatientIdAsCode === true;
   const identifiers = createLedger([], { allowPatientIdAsCode });
   const ledger = context.ledger ?? createLedger([], { allowPatientIdAsCode });
-  function collect(object) {
-    for (const [key, value] of Object.entries(object)) {
-      if (value && typeof value === 'object') collect(value);
-      else if (value != null) {
-        if (key === 'StudyID' || (key === 'PatientID' && allowPatientIdAsCode)) continue;
-        const category = categoryOf.get(key);
-        if (DIRECT_IDENTIFIERS.has(key) || ['patientId', 'accession', 'uids'].includes(category)) {
-          identifiers.add(key, value);
-          ledger.add(key, value);
-        } else if (['dates', 'times', 'institution', 'freeText'].includes(category)) {
-          ledger.add(key, value);
-        }
-      }
-    }
-  }
-  collect(json);
+  harvestSidecar(json, ledger, { allowPatientIdAsCode, identifiers });
   if (item.patientId) identifiers.add('PatientID', item.patientId);
   if (item.patientName) identifiers.add('PatientName', item.patientName);
   if (item.patientBirthDate) identifiers.add('PatientBirthDate', item.patientBirthDate);
@@ -162,7 +183,7 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
       if (key === 'ImageType' && value.some(v => ledger.contains(v))) continue;
       sidecar[key] = Array.isArray(value) ? [...value] : value;
     } else if (keepExtra.includes(key) && !Object.hasOwn(TECHNICAL_FIELDS, key)
-      && !identifiers.contains(value) && !ledger.contains(value)
+      && !identifiers.contains(value) && !ledger.contains(value, { keepExtraKey: key })
       && (finite(value) || typeof value === 'boolean' || (typeof value === 'string' && /^[A-Za-z0-9._-]{1,40}$/.test(value)))) {
       exempt(key, value);
     } else if (!actions.institution && categories.institution.includes(key) && token(value) && !identifiers.contains(value)) {

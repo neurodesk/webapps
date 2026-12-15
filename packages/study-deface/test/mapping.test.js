@@ -197,3 +197,75 @@ test('excluded conflicting series are held with warnings without blocking clean 
   assert.equal(plan.items[1].include, true);
   assert.match(plan.warnings.join(' '), /1 conflicting or unsafe series held and left out/);
 });
+
+test('source ID variants, StudyID, multivalued OtherPatientIDs and accession filenames are blocked at plan time', () => {
+  const cases = [
+    { series: { id: 's1', patientId: '00104822', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }, code: '104822' },
+    { series: { id: 's1', patientId: 'UR7731904', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }, code: '7731904' },
+    { series: { id: 's1', patientId: 'UR100', studyId: 'PAT3377', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }, code: 'PAT3377' },
+    {
+      series: { id: 's1', patientId: 'UR100', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' },
+      seeds: [{ key: 'OtherPatientIDs', value: 'ALT1111\\ALT2222' }],
+      code: 'ALT1111',
+    },
+  ];
+  for (const { series, seeds = [], code } of cases) {
+    const map = readMapping(parseDelimited(`source_id,participant\n${series.patientId},${code}\n`));
+    const plan = buildPlan({ series: [series], ledgerSeeds: seeds }, map);
+    assert.ok(plan.errors.some(e => /Source identifier in output target/.test(e)), `expected ${code} to be blocked`);
+  }
+  const accStudy = { series: [{ id: 's1', patientId: 'UR500', accessionNumber: 'ACC4567', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }] };
+  const accMap = readMapping(parseDelimited('source_id,participant,filename\nUR500,R01,ACC4567\n'));
+  const accPlan = buildPlan(accStudy, accMap);
+  assert.ok(accPlan.errors.some(e => /Source identifier in output target/.test(e)));
+  const nestedStudy = {
+    series: [{ id: 's1', patientId: 'RES01', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }],
+    ledgerSeeds: [{ key: 'PatientID', value: 'RES01' }, { key: 'OtherPatientIDs', value: 'OLD9999' }],
+  };
+  const nestedMap = readMapping(parseDelimited('source_id,participant\nRES01,OLD9999\n'));
+  const nestedPlan = buildPlan(nestedStudy, nestedMap, { allowPatientIdAsCode: true });
+  assert.ok(nestedPlan.errors.some(e => /Source identifier in output target/.test(e)));
+});
+
+test('auto-numbering avoids source folder collisions, CSV suffix updates datatype, and excluded unmapped series do not block stop mode', () => {
+  const folderStudy = {
+    series: [{ id: 's1', sourceFolder: 'sub-01', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }],
+    ledgerSeeds: [{ key: 'Path', value: 'sub-01' }],
+  };
+  const folderPlan = buildPlan(folderStudy, null);
+  assert.equal(folderPlan.errors.length, 0);
+  assert.equal(folderPlan.items[0].participant, '02');
+
+  const codeFolderStudy = {
+    series: [{ id: 's1', patientId: 'STUDY01', sourceFolder: 'STUDY01', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }],
+    ledgerSeeds: [{ key: 'PatientID', value: 'STUDY01' }, { key: 'Path', value: 'STUDY01' }],
+  };
+  const codeFolderMap = readMapping(parseDelimited('source_id,participant\nSTUDY01,STUDY01\n'));
+  const codeFolderPlan = buildPlan(codeFolderStudy, codeFolderMap, { allowPatientIdAsCode: true });
+  assert.equal(codeFolderPlan.errors.length, 0);
+
+  const shortStudy = {
+    series: [{ id: 's1', patientId: '1', suffix: 'FLAIR', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }],
+    ledgerSeeds: [{ key: 'PatientID', value: '1' }, { key: 'StudyDescription', value: 'FLAIR' }],
+  };
+  const shortPlan = buildPlan(shortStudy, null);
+  assert.equal(shortPlan.errors.length, 0);
+  assert.equal(shortPlan.items[0].path, 'sub-01/anat/sub-01_FLAIR.nii.gz');
+
+  const overrideMap = readMapping(parseDelimited('source_id,participant,suffix\nUR1,AA,dwi\n'));
+  const overridePlan = buildPlan({
+    series: [
+      { id: 's1', patientId: 'UR1', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' },
+      { id: 's2', patientId: 'UR2', suffix: 'dwi', datatype: 'dwi', defaultInclude: false, defaultDeface: 'none' },
+    ],
+  }, overrideMap, { unmapped: 'stop' });
+  assert.equal(overridePlan.errors.length, 0);
+  assert.equal(overridePlan.items[0].path, 'sub-AA/dwi/sub-AA_dwi.nii.gz');
+
+  const normMap = readMapping(parseDelimited('source_id,participant\n12345,R01\n'));
+  const normPlan = buildPlan({
+    series: [{ id: 's1', patientId: '00012345', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }],
+  }, normMap);
+  assert.equal(normPlan.items[0].normalizedMatch, true);
+  assert.ok(normPlan.warnings.some(w => /normalization/i.test(w)));
+});

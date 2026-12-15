@@ -33,9 +33,11 @@ export function createZipSink() {
     entry.push(bytes, true);
     if (failure) throw failure;
     // Each synchronous ZIP32 write emits a local header, payload and data descriptor.
-    // Keep only offsets so QC can slice one payload without copying the entire archive.
+    // Keep only offsets and chunk bounds so QC and pre-close verification can slice one payload
+    // without copying the entire archive.
     entries.set(path.toLowerCase(), {
       path, start: offset + chunks[first].length, end: length - chunks.at(-1).length,
+      firstChunk: first + 1, lastChunk: chunks.length - 1,
       compressed: entry instanceof ZipDeflate,
     });
   }
@@ -53,8 +55,10 @@ export function createZipSink() {
     kind: 'zip', write, close, finalize: close,
     async read(path) {
       const entry = entries.get(path.toLowerCase());
-      if (!blob || entry?.path !== path) throw new Error('Missing ZIP entry.');
-      const bytes = new Uint8Array(await blob.slice(entry.start, entry.end).arrayBuffer());
+      if ((!blob && ended) || entry?.path !== path) throw new Error('Missing ZIP entry.');
+      const bytes = blob
+        ? new Uint8Array(await blob.slice(entry.start, entry.end).arrayBuffer())
+        : new Uint8Array(await new Blob(chunks.slice(entry.firstChunk, entry.lastChunk)).arrayBuffer());
       return entry.compressed ? inflateSync(bytes) : bytes;
     },
     async abort() {
@@ -67,19 +71,43 @@ export function createZipSink() {
   };
 }
 
+const allocatedByParent = new WeakMap();
+
+function randomSuffix() {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(4));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function newDirectory(parent, now) {
   const stamp = now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
   const base = 'study-deface-' + stamp;
-  for (let n = 0; ; n++) {
-    const name = n ? base + '-' + n : base;
+  let claimed = allocatedByParent.get(parent);
+  if (!claimed) {
+    claimed = new Set();
+    allocatedByParent.set(parent, claimed);
+  }
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const name = base + '-' + randomSuffix();
+    if (claimed.has(name)) continue;
+    claimed.add(name);
     try {
       await parent.getDirectoryHandle(name);
+      continue;
     } catch (error) {
       if (error.name === 'TypeMismatchError') continue;
-      if (error.name !== 'NotFoundError') throw error;
-      return parent.getDirectoryHandle(name, { create: true });
+      if (error.name !== 'NotFoundError') {
+        claimed.delete(name);
+        throw error;
+      }
+      try {
+        return await parent.getDirectoryHandle(name, { create: true });
+      } catch (createError) {
+        claimed.delete(name);
+        throw createError;
+      }
     }
   }
+  throw new Error('Could not create a unique output folder.');
 }
 
 export async function createFolderSink(parent, { now = new Date(), signal } = {}) {
@@ -87,6 +115,7 @@ export async function createFolderSink(parent, { now = new Date(), signal } = {}
   const root = await newDirectory(parent, now);
   const directories = new Set([root]);
   const names = new Set();
+  const created = new Set();
   let active;
   let cleanup;
   let ended = false;
@@ -106,6 +135,7 @@ export async function createFolderSink(parent, { now = new Date(), signal } = {}
     const key = path.toLowerCase();
     if (names.has(key) && !/^deidentification_report\.(json|tsv)$/.test(path)) throw new Error('Duplicate folder path.');
     const handle = await locate(path, true);
+    created.add(key);
     active = await handle.createWritable();
     try {
       await active.write(toBytes(data));
@@ -134,6 +164,7 @@ export async function createFolderSink(parent, { now = new Date(), signal } = {}
       if (ended) return cleanup;
       ended = true;
       await active?.abort?.().catch(() => {});
+      let uncertain = false;
       for (const dir of directories) {
         if (!dir.entries) continue;
         try {
@@ -141,19 +172,33 @@ export async function createFolderSink(parent, { now = new Date(), signal } = {}
             if (handle.kind === 'file' && name.endsWith('.crswap')) await dir.removeEntry(name);
           }
         } catch {
-          // A failed swap cleanup must not prevent recursive removal.
+          // A failed swap cleanup must not prevent recursive removal, but counts may be uncertain.
+          uncertain = true;
         }
       }
       let cleaned = false;
       try {
-        if (parent.removeEntry) {
+        let owned = true;
+        if (parent.getDirectoryHandle) {
+          try {
+            const current = await parent.getDirectoryHandle(root.name);
+            owned = current === root || (typeof root.isSameEntry === 'function' && await root.isSameEntry(current));
+          } catch (error) {
+            if (error.name === 'NotFoundError') {
+              owned = false;
+              cleaned = true;
+            }
+          }
+        }
+        if (owned && parent.removeEntry) {
           await parent.removeEntry(root.name, { recursive: true });
           cleaned = true;
         }
       } catch (error) {
         cleaned = error.name === 'NotFoundError';
       }
-      cleanup = { cleaned, folderName: root.name, savedCount: names.size };
+      if (cleaned) allocatedByParent.get(parent)?.delete(root.name);
+      cleanup = { cleaned, folderName: root.name, savedCount: created.size, ...(uncertain && !cleaned ? { uncertain: true } : {}) };
       return cleanup;
     },
   };

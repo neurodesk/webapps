@@ -182,7 +182,7 @@ export function requestSchema(contract, operation) {
       }))).prefault({}),
       parameters: operationParametersSchema(selected.parameters),
       selections: z.strictObject(Object.fromEntries(Object.entries(selected.inputs)
-        .filter(([, field]) => field.formats?.includes('dicom'))
+        .filter(([, field]) => field.formats?.includes('dicom') && field.record !== 'count')
         .map(([role]) => [role, z.string().regex(/^[a-f0-9]{64}$/).optional()]))).prefault({}),
       engine: z.enum(selected.engines).default(selected.engines[0]),
       timeoutMs: z.number().int().min(1).max(86400000).default(1800000),

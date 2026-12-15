@@ -557,7 +557,7 @@ test("a series that cannot be defaced is not saved, and the page says why withou
   await expect(row).toContainText(/Not saved: defacing (failed|removed too little of the image)/);
   await expect(row.getByRole("button", { name: "View series 1" })).toBeDisabled();
   await expect(page.locator("#studySummary")).toContainText("1 not saved");
-  expect(await logText(page)).toMatch(/Series 1 \(sub-01\/anat\/sub-01_T1w\.nii\.gz\) was not saved: defacing (failed|removed too little of the image)\./);
+  expect(await logText(page)).toMatch(/Series 1 was not saved: defacing (failed|removed too little of the image)\./);
   await page.locator("#rowFilter").selectOption("failed");
   await expect(row).toHaveCount(1);
   await expectCleanChrome(page, words, "failed run");
@@ -598,10 +598,10 @@ test("the folder destination writes nested files, and a stopped run says what be
   await page.locator("#actionFreeText").selectOption("clean");
   await page.locator("#runButton").click();
   await expect(page.locator("#keyButton")).toBeVisible({ timeout: RUN_TIMEOUT });
-  await expect(page.locator("#statusText")).toHaveText(/^Study saved · 1 series in study-deface-\d{8}-\d{6}$/);
+  await expect(page.locator("#statusText")).toHaveText(/^Study saved · 1 series in study-deface-\d{8}-\d{6}-[0-9a-f]{8}$/);
   const saved = await folderState();
   const [root] = saved.files[0].split("/");
-  expect(root).toMatch(/^study-deface-\d{8}-\d{6}$/);
+  expect(root).toMatch(/^study-deface-\d{8}-\d{6}-[0-9a-f]{8}$/);
   expect(saved.files).toEqual([
     "dataset_description.json",
     "deidentification_report.json",
@@ -646,12 +646,12 @@ test("the folder destination writes nested files, and a stopped run says what be
   await expect(page.locator("#keyButton")).toBeHidden();
   await expect(page.locator("#runButton")).toBeEnabled();
 
-  // When the folder cannot be removed, the page names the new folder and counts what is in it.
+  // When the folder cannot be removed, the page names the new folder and counts every created file in it.
   await page.evaluate(() => { window.__folder.failRemove = true; });
   await hold();
   await cancelHeldRun();
-  await expect(page.locator("#statusText")).toHaveText(/^Cancelled — 2 files remain in study-deface-\d{8}-\d{6}(-\d+)?\.$/);
-  expect(await logText(page)).toMatch(/Cancelled — 2 files remain in study-deface-/);
+  await expect(page.locator("#statusText")).toHaveText(/^Cancelled — 3 files remain in study-deface-\d{8}-\d{6}-[0-9a-f]{8}\.$/);
+  expect(await logText(page)).toMatch(/Cancelled — 3 files remain in study-deface-/);
   const left = await folderState();
   expect(left.files.length).toBe(saved.files.length + 2);
   await expectCleanChrome(page, words, "folder runs");
@@ -765,4 +765,38 @@ test("dropping a study and naming CSV together loads both, and replacing a wrong
   await expect(page.locator("#mappingInfo")).toHaveText("2 naming rows · 1 without a match");
   await page.locator("#clearButton").click();
   await expect(page.locator("#mappingInfo")).toHaveText("2 naming rows");
+
+  // Reversed-order combined drop (CSV first, study second) and normalization warnings surface to the user.
+  await page.locator("#clearMappingButton").click();
+  const normalizedCsv = {
+    name: "normalized.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("patient name,DOB,UR number,research ID\nZenobia Quillfeather,1963-09-17,UR7731904,RES101\n"),
+  };
+  await page.evaluate(({ dicoms, csv }) => {
+    const toFile = ({ name, mimeType, bytes }) => new File([new Uint8Array(bytes)], name, { type: mimeType });
+    const imgTransfer = new DataTransfer();
+    for (const d of dicoms) imgTransfer.items.add(toFile(d));
+    const mapTransfer = new DataTransfer();
+    mapTransfer.items.add(toFile(csv));
+    const imageInput = document.getElementById("imageInput");
+    const mappingInput = document.getElementById("mappingInput");
+    mappingInput.dispatchEvent(new CustomEvent("nd-replace", { bubbles: true }));
+    mappingInput.files = mapTransfer.files;
+    mappingInput.dispatchEvent(new Event("change", { bubbles: true }));
+    imageInput.dispatchEvent(new CustomEvent("nd-replace", { bubbles: true }));
+    imageInput.files = imgTransfer.files;
+    imageInput.dispatchEvent(new Event("change", { bubbles: true }));
+  }, {
+    dicoms: dicoms.map(f => ({ name: f.name, mimeType: f.mimeType, bytes: [...f.buffer] })),
+    csv: { name: normalizedCsv.name, mimeType: normalizedCsv.mimeType, bytes: [...normalizedCsv.buffer] },
+  });
+  await expect(page.locator("#fileInfo")).toHaveText("1 participant · 1 series · 64 files");
+  await expect(page.locator("#mappingInfo")).toHaveText("1 naming row");
+  await expect(page.locator("#planWarnings")).toBeVisible();
+  await expect(page.locator("#planWarnings")).toContainText(/normalization/i);
+  await expect(page.locator("#studyRows tr")).toContainText("Ready · verify normalized match");
+  await page.locator("#scrubSettings > summary").click();
+  await expect(page.locator("#scrubNiftiHeader")).toBeChecked();
+  await expect(page.locator("#scrubNiftiHeader")).toBeDisabled();
 });

@@ -97,7 +97,7 @@ test('prefix growth, 8 MiB cutoff, four-read concurrency and cancellation', asyn
   assert.deepEqual(sizes, [128, 256, 512, 1024, 2048, 4096, 8192].map(n => n * 1024));
   assert.equal(result.participants.length, 8);
   assert.equal(result.series[0].incompleteHeader, true);
-  assert.equal(result.series[1].incompleteHeader, false);
+  assert.equal(result.series[1].incompleteHeader, true);
   await assert.rejects(indexStudy(entries, { signal: AbortSignal.abort() }), { name: 'AbortError' });
 });
 
@@ -248,4 +248,33 @@ test('standard DICOM technical tags stay out of the private ledger and lowercase
   }
   assert.equal(res.series[0].isBurnedIn, true);
   assert.equal(res.series[0].defaultInclude, false);
+});
+
+test('NIfTI sidecar whitespace burned-in flags, unknown long numbers, invalid ImageType and nested PatientID are harvested safely', async () => {
+  const sidecar = {
+    Modality: 'MR',
+    BurnedInAnnotation: 'YES ',
+    PatientID: 'UR7731904',
+    StudyID: 'PAT3377',
+    MedicalRecordNumber: 7127899,
+    ImageType: ['ORIGINAL', 'PRIMARY', 'Smith Ann'],
+    OtherPatientIDsSequence: [{ PatientID: 'NESTED9988' }],
+  };
+  const study = await indexStudy(filesToEntries([
+    new File([image()], 'scan.nii'),
+    new File([JSON.stringify(sidecar)], 'scan.json'),
+  ]));
+  assert.equal(study.series[0].isBurnedIn, true);
+  assert.equal(study.series[0].defaultInclude, false);
+  const ledger = createLedger(study.ledgerSeeds);
+  assert.ok(ledger.contains('7127899'));
+  assert.ok(ledger.contains('PAT3377'));
+  assert.ok(ledger.contains('Smith Ann'));
+  assert.ok(!ledger.contains('ORIGINAL'));
+  assert.ok(!ledger.contains('PRIMARY'));
+  // Nested PatientID is recorded as OtherPatientIDs, so primary PatientID waiver never drops it.
+  const waived = ledger.withoutPatientId(new Set(['UR7731904']));
+  assert.ok(!waived.contains('UR7731904'));
+  assert.ok(waived.contains('NESTED9988'));
+  assert.equal(classifyStudySeries({ modality: 'MR', description: 'T1w_phase', imageType: 'ORIGINAL\\PRIMARY\\P\\ND', sliceCount: 160, rows: 256, cols: 256 }).isNonMagnitude, true);
 });

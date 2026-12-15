@@ -323,3 +323,42 @@ test('date-only AcquisitionDateTime passes residual scan when AcquisitionDate is
   ledger.add('PatientBirthDate', '20240620');
   await assert.rejects(seriesOutputs(item, volume, { policy, ledger }), ResidualIdentifierError);
 });
+
+test('protected identifier aliases are rejected in keepExtra, prose ImageType is dropped, and redactor catches short embedded names', () => {
+  for (const key of ['MedicalRecordNumber', 'ChartNumber', 'AccountNumber', 'RadiologistCode', 'WardCode']) {
+    assert.throws(() => defaultPolicy({ preset: 'selective', keepExtra: [key] }), /Cannot keep/);
+  }
+  const strict = defaultPolicy('strict');
+  const { sidecar } = scrubSidecar({
+    Modality: 'MR',
+    BidsGuess: ['anat', '_T1w'],
+    SequenceVariant: 'SP\\MP',
+    ImageType: ['ORIGINAL', 'PRIMARY', 'Smith Ann'],
+    ScanningSequence: 'Smith Ann',
+  }, strict);
+  assert.equal(sidecar.ImageType, undefined);
+  assert.equal(sidecar.ScanningSequence, undefined);
+  assert.equal(sidecar.SequenceVariant, 'SP\\MP');
+  assert.equal(sidecar.BidsGuess, undefined);
+  const ledger = createLedger([['PatientName', 'Smith^John'], ['Path', 'sub01']]);
+  const redact = ledger.redactor();
+  assert.equal(redact('patientSmith99'), 'patient[REDACTED]99');
+  assert.equal(redact('xsub01y'), 'xsub01y');
+});
+
+test('indexed NIfTI sidecar VendorCode can be retained via keepExtra unless it collides with another identifier', async () => {
+  const { indexStudy, filesToEntries } = await import('../src/index.js');
+  const study = await indexStudy(filesToEntries([
+    new File([image()], 'scan.nii'),
+    new File([JSON.stringify({ Modality: 'MR', PatientName: 'Jane Doe', VendorCode: 'A-1.2_3' })], 'scan.json'),
+  ]));
+  const ledger = createLedger(study.ledgerSeeds);
+  const policy = defaultPolicy({ preset: 'selective', keepExtra: ['VendorCode'] });
+  const result = scrubSidecar(study.series[0].sidecar, policy, { ledger });
+  assert.equal(result.sidecar.VendorCode, 'A-1.2_3');
+  assert.deepEqual(scanResidual(result.sidecar, ledger, { policy }), []);
+  // If another identifier holds the same token, keepExtra must drop it.
+  ledger.add('PatientID', 'A-1.2_3');
+  const blocked = scrubSidecar(study.series[0].sidecar, policy, { ledger });
+  assert.equal(blocked.sidecar.VendorCode, undefined);
+});

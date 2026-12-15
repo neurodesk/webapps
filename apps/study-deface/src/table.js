@@ -48,15 +48,34 @@ export function createStudyTable({ body, onInclude, onDeface, onView }) {
     deface.value = item.deface;
     deface.addEventListener("change", () => onDeface(item.id, deface.value));
 
-    const view = element("button", {
-      type: "button",
-      className: "nd-btn nd-btn-secondary nd-btn-sm",
-      textContent: "View",
-      disabled: busy || !item.viewable,
-      "aria-label": `View ${label}`,
-      dataset: { control: "view" },
-    });
-    view.addEventListener("click", () => onView(item.id));
+    const images = item.images?.length ? item.images : item.outputs.filter(path => path.endsWith(".nii.gz"));
+    let viewCell;
+    if (images.length > 1) {
+      const buttons = images.map((path, index) => {
+        const button = element("button", {
+          type: "button",
+          className: "nd-btn nd-btn-secondary nd-btn-sm",
+          textContent: `View ${index + 1}`,
+          disabled: busy || !item.viewable,
+          "aria-label": `View ${label} image ${index + 1}`,
+          dataset: { control: `view-${index}` },
+        });
+        button.addEventListener("click", () => onView(item.id, path));
+        return button;
+      });
+      viewCell = [element("div", { className: "nd-row" }, buttons)];
+    } else {
+      const view = element("button", {
+        type: "button",
+        className: "nd-btn nd-btn-secondary nd-btn-sm",
+        textContent: "View",
+        disabled: busy || !item.viewable,
+        "aria-label": `View ${label}`,
+        dataset: { control: "view" },
+      });
+      view.addEventListener("click", () => onView(item.id, images[0]));
+      viewCell = [view];
+    }
 
     const original = hideOriginals
       ? [`Participant ${item.original.source}`]
@@ -64,7 +83,7 @@ export function createStudyTable({ body, onInclude, onDeface, onView }) {
     const series = hideOriginals
       ? [String(item.original.seriesNumber || item.number)]
       : [[item.original.seriesNumber, item.original.description].filter(Boolean).join(" · ") || String(item.number)];
-    const paths = item.outputs.length ? item.outputs.filter(path => path.endsWith(".nii.gz")) : [item.path || "—"];
+    const paths = images.length ? images : [item.path || "—"];
 
     const cells = [
       [include],
@@ -75,7 +94,7 @@ export function createStudyTable({ body, onInclude, onDeface, onView }) {
       [deface],
       [item.scrubbed],
       [item.status],
-      [view],
+      viewCell,
     ];
     const tr = element("tr", { dataset: { row: item.id } }, cells.map(content => element("td", {}, content)));
     if (["attention", "failed", "review"].includes(item.flag)) tr.dataset.flag = item.flag;

@@ -4,7 +4,7 @@ import { assertReportClean, buildReport, REPORT_TSV_HEADER } from './audit.js';
 import { createLedger, scanResidual } from './ledger.js';
 import { datasetFiles, ResidualIdentifierError, seriesOutputs } from './outputs.js';
 import { detectCollisions } from './plan.js';
-import { createUidMapper, defaultPolicy } from './scrub.js';
+import { createUidMapper, defaultPolicy, harvestSidecar } from './scrub.js';
 import { createZipSink } from './sinks.js';
 
 // Some worker RPCs never settle after termination. Reject the pending wait so
@@ -104,28 +104,32 @@ function verifyDefacing(input, image, method) {
     throw new SeriesError('defacing-geometry');
   }
   const [dx, dy, dz] = cropOrigin(source, output);
-  const totalVoxels = total(output);
-  let changed = 0;
-  let zeroed = 0;
+  const frameVoxels = output.nx * output.ny * output.nz;
+  const frames = total(output) / frameVoxels;
+  const minChanged = Math.min(50, Math.ceil(frameVoxels * 0.0005));
   let dest = output.voxOffset;
-  for (let frame = 0; frame < totalVoxels / (output.nx * output.ny * output.nz); frame++) {
+  for (let frame = 0; frame < frames; frame++) {
+    let changed = 0;
+    let zeroed = 0;
     for (let z = 0; z < output.nz; z++) {
       for (let y = 0; y < output.ny; y++) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
         let src = source.voxOffset + index * stride;
         for (let x = 0; x < output.nx; x++, src += stride, dest += stride) {
+          const rawA = before[reader](src, source.littleEndian);
           const rawB = after[reader](dest, output.littleEndian);
-          const a = before[reader](src, source.littleEndian) * source.sclSlope + source.sclInter;
+          if (rawA === rawB) continue;
+          const a = rawA * source.sclSlope + source.sclInter;
           const b = rawB * output.sclSlope + output.sclInter;
           if (a === b || !Number.isFinite(a) || !Number.isFinite(b)) continue;
           changed++;
-          if (b === 0 || rawB === 0) zeroed++;
+          if (rawA !== 0 && (b === 0 || rawB === 0)) zeroed++;
         }
       }
     }
-  }
-  if (changed < Math.min(50, Math.ceil(totalVoxels * 0.0005)) || zeroed * 2 < changed) {
-    throw new SeriesError('defacing-unchanged');
+    if (changed < minChanged || zeroed * 2 < changed) {
+      throw new SeriesError('defacing-unchanged');
+    }
   }
 }
 
@@ -168,7 +172,15 @@ async function processSeries(item, options) {
       : await interruptible(driver.convert(item, { signal, onProgress: options.onProgress }), signal);
     const volumes = Array.isArray(converted) ? converted : converted?.volumes ?? [converted];
     if (!volumes.length) throw new Error('No images produced.');
+    // Harvest every converted sidecar in the series before scrubbing or approving any volume.
+    for (const volume of volumes) {
+      const rawJson = volume.json ?? volume.sidecar;
+      if (!rawJson) continue;
+      const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+      harvestSidecar(parsed, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode });
+    }
     const files = [];
+    const keptDatesByPath = new Map();
     const defacedFlags = [];
     const audit = { removedFields: [], keptExemptFields: [], keptFreeTextTokens: [] };
     for (const original of volumes) {
@@ -179,10 +191,14 @@ async function processSeries(item, options) {
       const result = await interruptible(seriesOutputs(item, final, options), signal);
       defacedFlags.push(final.defaced);
       files.push(...result.files);
+      const scanDates = result.sidecar.AcquisitionDateTime
+        ? { ...result.keptDates, AcquisitionDateTime: result.sidecar.AcquisitionDateTime }
+        : result.keptDates;
+      for (const file of result.files) keptDatesByPath.set(file.path, scanDates);
       for (const key of Object.keys(audit)) audit[key].push(...result[key]);
     }
     const defaced = volumes.length > 0 && defacedFlags.every(Boolean);
-    return { files, ...audit, defaced };
+    return { files, keptDatesByPath, ...audit, defaced };
   } catch (error) {
     if (error instanceof SeriesError || error instanceof ResidualIdentifierError || error?.name === 'AbortError') throw error;
     throw new SeriesError(stage === 'invalid-sidecar' && error.code === 'UNSUPPORTED_SUFFIX' ? 'unsupported-suffix' : stage);
@@ -206,7 +222,9 @@ async function exportStudy(options, sink) {
   const { plan, signal, onProgress } = options;
   if (!plan || plan.errors?.length || plan.items.some(item => item.include && item.errors?.length)) throw new Error('Resolve blocking plan errors before export.');
   const allowPatientIdAsCode = (options.allowPatientIdAsCode ?? plan.allowPatientIdAsCode) === true;
-  const ledger = allowPatientIdAsCode ? options.ledger?.withoutPatientId() ?? createLedger([], { allowPatientIdAsCode })
+  const primaryPatientIds = new Set(plan.items.map(item => item.series?.patientId).filter(Boolean));
+  const ledger = allowPatientIdAsCode
+    ? options.ledger?.withoutPatientId(primaryPatientIds) ?? createLedger([], { allowPatientIdAsCode })
     : options.ledger ?? createLedger();
   for (const seed of plan.ledgerSeeds ?? []) ledger.add(seed);
   if (!allowPatientIdAsCode) {
@@ -217,12 +235,17 @@ async function exportStudy(options, sink) {
   const results = [];
   const completed = [];
   const written = new Set();
+  const writtenRecords = [];
   const items = plan.items.filter(item => item.include);
-  async function write(files) {
+  async function write(files, keptDatesByPath = null) {
+    const ledgerSize = ledger.size;
     for (const file of files) {
       signal?.throwIfAborted();
       await sink.write(file.path, file.bytes);
       written.add(file.path.toLowerCase());
+      if (keptDatesByPath) {
+        writtenRecords.push({ path: file.path, keptDates: keptDatesByPath.get(file.path) ?? {}, ledgerSize });
+      }
     }
   }
   signal?.throwIfAborted();
@@ -253,7 +276,7 @@ async function exportStudy(options, sink) {
       row.removedFields = processed.removedFields;
       row.keptExemptFields = processed.keptExemptFields;
       row.keptFreeTextTokens = processed.keptFreeTextTokens;
-      await write(processed.files);
+      await write(processed.files, processed.keptDatesByPath);
       completed.push(item);
     }
     const [result] = buildReport([row], policy, context).series;
@@ -261,6 +284,19 @@ async function exportStudy(options, sink) {
     options.onResult?.(result, item);
     if (sink.kind === 'folder' && item.participant !== items[index + 1]?.participant && index + 1 < items.length) {
       await write(reportFiles(buildReport(results, policy, { ...context, status: 'incomplete' }), ledger));
+    }
+  }
+  // If later series added identifiers to the ledger after earlier files were written, re-check those files
+  // against the final ledger before committing so no published output can hold a newly discovered identifier.
+  const finalLedgerSize = ledger.size;
+  if (typeof sink.read === 'function' && writtenRecords.some(rec => rec.ledgerSize < finalLedgerSize)) {
+    for (const rec of writtenRecords) {
+      if (rec.ledgerSize >= finalLedgerSize) continue;
+      signal?.throwIfAborted();
+      const bytes = await sink.read(rec.path);
+      if (scanResidual({ path: rec.path, bytes }, ledger, { policy, keptDates: rec.keptDates }).length) {
+        throw new ResidualIdentifierError();
+      }
     }
   }
   const report = buildReport(results, policy, { ...context, status: 'complete' });

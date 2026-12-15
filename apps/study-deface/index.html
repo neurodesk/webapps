@@ -126,7 +126,9 @@
               </div>
               <label class="nd-check"><input id="scrubInstitution" type="checkbox" checked /> Remove institution, station and serial</label>
               <label class="nd-check"><input id="scrubDemographics" type="checkbox" checked /> Remove sex, age and weight</label>
-              <label class="nd-check"><input id="scrubNiftiHeader" type="checkbox" checked /> Clear NIfTI header text and extensions</label>
+              <label class="nd-check"><input id="scrubNiftiHeader" type="checkbox" checked disabled /> Clear NIfTI header text and extensions
+                <span class="nd-info-icon" tabindex="0" aria-label="About clearing NIfTI header text and extensions">i<span class="nd-info-tooltip">NIfTI header text fields and extensions can carry unparsed identifiers and are always removed before export.</span></span>
+              </label>
               <label class="nd-check"><input id="scrubFilenames" type="checkbox" checked disabled /> Scrub file names and timestamps</label>
               <div class="nd-field">
                 <label for="scrubExtra">Also remove
@@ -234,6 +236,7 @@
           </div>
           <p id="studySummary" class="nd-report-notes"></p>
           <p id="planMessage" class="nd-message error" role="alert" hidden></p>
+          <p id="planWarnings" class="nd-message warning" role="status" hidden></p>
           <div class="nd-table-scroll nd-report-form">
             <table id="studyTable" class="nd-data-table nd-wrap-words">
               <caption>Series in this study and the files they will be saved as</caption>
@@ -276,7 +279,7 @@
     </template>
     <template id="privacyContent">
       <p>Study Deface reads, converts, defaces and scrubs your files on this computer. No image, file name or identifier is uploaded. The MNI template, face mask and MindGrab model are downloaded from pinned addresses and cached.</p>
-      <p>Original identifiers are held in memory only while the page is open, to match your naming CSV and to check that none remains in the output. They are not written to the output, the report, the technical log or browser storage. The naming key, which links original identifiers to new names, is saved only when you ask for it and is never part of the output.</p>
+      <p>Original identifiers are held in memory only while the page is open, to match your naming CSV and to check that none remains in the output. They are not written to the output, the report, the technical log or persistent browser storage. When you open a series from DICOM View via "Open in another webapp", the browser's IndexedDB handoff store temporarily holds the files until Study Deface reads and removes them. The naming key, which links original identifiers to new names, is saved only when you ask for it and is never part of the output.</p>
       <p>Choosing a folder gives this page permission to write a new subfolder there until you close it. The app cannot promise complete de-identification: inspect the output before sharing it.</p>
     </template>
 

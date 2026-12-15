@@ -152,7 +152,9 @@ export function seriesDefaults(series, { method, defaceAnatOnly = true, skipDeri
   let include = Boolean(series.defaultInclude) && !unsafe;
   if (!unsafe && series.suffix) {
     if (!skipDerived && series.isDerivedOrScout) include = true;
-    const magnitude = !/magnitude/i.test(series.holdReason ?? "");
+    const magnitude = series.isNonMagnitude === undefined
+      ? !/magnitude/i.test(series.holdReason ?? "")
+      : !series.isNonMagnitude;
     if (includeNonAnat && !series.isDerivedOrScout && !series.isAnatomical3D && magnitude) include = true;
   }
   return { defaultInclude: include, defaultDeface: method !== "none" && (showsHead(series) || !defaceAnatOnly) ? "default" : "none" };
@@ -286,8 +288,12 @@ export function planRows(plan, { results = new Map(), live = new Map(), method =
     } else if (series.holdReason) {
       status = `Review: ${series.holdReason}`;
       flag = "attention";
+    } else if (item.normalizedMatch) {
+      status = "Ready · verify normalized match";
+      flag = "attention";
     }
     const resolved = item.deface === "default" ? method : item.deface;
+    const images = (result?.outputs ?? []).filter(output => output.endsWith(".nii.gz"));
     return {
       id: item.id,
       number: index + 1,
@@ -303,6 +309,7 @@ export function planRows(plan, { results = new Map(), live = new Map(), method =
       type: distinct([item.datatype, item.suffix]).join(" · ") || "unknown",
       path: item.include ? item.path ?? item.outputPath ?? "" : "",
       outputs: result?.outputs ?? [],
+      images,
       deface: item.deface,
       defaceLocked: unsafe || csv("deface"),
       undefaced: Boolean(item.include) && resolved === "none",
@@ -310,8 +317,8 @@ export function planRows(plan, { results = new Map(), live = new Map(), method =
       review,
       status,
       flag,
-      viewable: result?.status === "completed",
-      comparable: series.volumes === 1 && resolved !== "none" && keepsInputGrid(resolved),
+      viewable: result?.status === "completed" && images.length > 0,
+      comparable: (!result || images.length === 1) && series.volumes === 1 && resolved !== "none" && keepsInputGrid(resolved),
     };
   });
 }

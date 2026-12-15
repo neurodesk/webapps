@@ -21,6 +21,7 @@ import {
   clearFieldError,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { decodeNiftiBuffer, parseNiftiHeader } from "@neurodesk/webapp-components/file-io/nifti";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { parseDicomHeader } from "@neurodesk/mri2vid/readers/dicom.js";
 import {
@@ -124,6 +125,11 @@ let folder = null;
 let busy = null;
 let studyLoad = null;
 let pendingMapping = null;
+let pendingImage = null;
+let mappingSeq = 0;
+let viewSeq = 0;
+let loggedWarnings = "";
+let runNumbers = new Map();
 let replacingImage = false;
 let replacingMapping = false;
 let qcOriginalAbort = null;
@@ -149,6 +155,7 @@ function folderNote(sink) {
   const cleanup = sink?.kind === "folder" ? sink.cleanup : null;
   if (!cleanup) return "";
   if (cleanup.cleaned) return "partial output folder removed.";
+  if (cleanup.uncertain) return `partial files may remain in ${cleanup.folderName}.`;
   const count = cleanup.savedCount;
   if (!count) return `the empty folder ${cleanup.folderName} remains.`;
   return `${count} file${count === 1 ? "" : "s"} remain${count === 1 ? "s" : ""} in ${cleanup.folderName}.`;
@@ -171,7 +178,7 @@ const table = createStudyTable({
   body: $("studyRows"),
   onInclude: (id, include) => choose(id, { include }),
   onDeface: (id, deface) => choose(id, { deface }),
-  onView: (id) => void viewSeries(id).catch(fail),
+  onView: (id, path) => void viewSeries(id, path).catch(fail),
 });
 
 const results = createResultList({
@@ -284,6 +291,9 @@ function render() {
   const reasons = blockers();
   $("planMessage").hidden = !reasons.length;
   $("planMessage").textContent = reasons.length ? `Resolve before the run: ${reasons.join(" ")}` : "";
+  const warnings = (plan?.warnings ?? []).map(safe);
+  $("planWarnings").hidden = !warnings.length;
+  $("planWarnings").textContent = warnings.join(" ");
   updateControls(reasons);
 }
 
@@ -305,6 +315,7 @@ function updateControls(reasons = blockers()) {
 }
 
 function clearOutcome() {
+  viewSeq++;
   qcOriginalAbort?.abort(cancelled());
   qcOriginalAbort = null;
   outcome = null;
@@ -324,6 +335,7 @@ function clearOutcome() {
  * a rerun under the Clinical preset makes new pseudonyms, so the key could not be made again.
  */
 function replan() {
+  viewSeq++;
   const becameStale = Boolean(outcome) && !stale;
   if (outcome) stale = true;
   plan = null;
@@ -348,6 +360,12 @@ function replan() {
     const unused = plan ? unusedRows(plan, mapping) : [];
     $("mappingInfo").textContent = `${count} naming row${count === 1 ? "" : "s"}${unused.length ? ` · ${unused.length} without a match` : ""}`;
   }
+  const warnings = (plan?.warnings ?? []).map(safe);
+  const warningSig = warnings.join("\n");
+  if (warningSig && warningSig !== loggedWarnings) {
+    for (const warning of warnings) log.log(warning, "warning");
+  }
+  loggedWarnings = warningSig;
   // The checkbox that allows an undefaced export sits in a collapsed section: show it when it is needed.
   if (plan && !$("allowUndefaced").checked && undefacedCount(plan, $("method").value)) $("advancedSettings").open = true;
   render();
@@ -362,7 +380,8 @@ function choose(id, choice) {
 
 function setStage(item, stage) {
   live.set(item.id, `${stage}…`);
-  progress.setText(`${item.path ?? "Series"} · ${stage.toLowerCase()}`);
+  const number = runNumbers.get(item.id);
+  progress.setText(`${number ? `Series ${number}` : "Series"} · ${stage.toLowerCase()}`);
   render();
 }
 
@@ -374,6 +393,7 @@ function setView(id) {
   $("gl1").hidden = showTable;
   toolbar.contrast?.setAvailable(!showTable && Boolean(outcome));
   if (showTable) {
+    viewSeq++;
     qcOriginalAbort?.abort(cancelled());
     qcOriginalAbort = null;
     qc.leave();
@@ -405,6 +425,8 @@ function finish(controller) {
 }
 
 function dropStudy({ keepOutcome = false } = {}) {
+  viewSeq++;
+  loggedWarnings = "";
   sourceFiles = [];
   study = null;
   ledger = null;
@@ -469,6 +491,8 @@ function loadStudy(filesPromise, signal, { keepOutcome = false } = {}) {
 }
 
 function clearMapping() {
+  mappingSeq++;
+  pendingMapping = null;
   mapping = null;
   $("mappingInfo").hidden = true;
   $("mappingInfo").textContent = "";
@@ -477,15 +501,7 @@ function clearMapping() {
   $("unmatched").value = "auto";
 }
 
-async function loadMapping(file) {
-  if (busy) throw new Error("Wait for the current task to finish, or cancel it, then retry.");
-  let next;
-  try {
-    next = readMapping(parseDelimited(new Uint8Array(await file.arrayBuffer())));
-  } catch (error) {
-    throw new Error(`Naming CSV: ${error.message}`, { cause: error });
-  }
-  if (!next.rows.length) throw new Error("Naming CSV: no rows below the header.");
+function commitMapping(next, file) {
   mapping = next;
   $("mappingInfo").hidden = false;
   $("mappingInfo").textContent = `${next.rows.length} naming row${next.rows.length === 1 ? "" : "s"}`;
@@ -500,6 +516,35 @@ async function loadMapping(file) {
   $("mappingInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [file] } }));
 }
 
+async function loadMapping(file) {
+  if (busy) throw new Error("Wait for the current task to finish, or cancel it, then retry.");
+  const seq = ++mappingSeq;
+  let next;
+  try {
+    next = readMapping(parseDelimited(new Uint8Array(await file.arrayBuffer())));
+  } catch (error) {
+    if (seq !== mappingSeq) return;
+    throw new Error(`Naming CSV: ${error.message}`, { cause: error });
+  }
+  if (seq !== mappingSeq) return;
+  if (!next.rows.length) throw new Error("Naming CSV: no rows below the header.");
+  // If a study drop started while this CSV was being read, apply it once indexing finishes.
+  if (studyLoad) {
+    const token = { seq };
+    pendingMapping = token;
+    studyLoad.then(() => {
+      if (pendingMapping !== token || seq !== mappingSeq || busy) return;
+      pendingMapping = null;
+      commitMapping(next, file);
+    }, () => {
+      if (pendingMapping === token) pendingMapping = null;
+    });
+    return;
+  }
+  if (busy) return;
+  commitMapping(next, file);
+}
+
 async function run({ signal, destination = $("destination").value, report = () => {} } = {}) {
   if (!plan) throw new Error("Load a study before the run.");
   const reasons = blockers();
@@ -511,7 +556,10 @@ async function run({ signal, destination = $("destination").value, report = () =
   const included = runPlan.items.filter((item) => item.include);
   if (!included.length) throw new Error("No series is included.");
   if (destination === "folder" && !folder) throw new Error("Choose an output folder before the run.");
-  const numbers = new Map(runPlan.items.map((item, index) => [item.id, index + 1]));
+  mappingSeq++;
+  pendingMapping = null;
+  pendingImage = null;
+  runNumbers = new Map(runPlan.items.map((item, index) => [item.id, index + 1]));
   const controller = begin(signal, "Starting…");
   // Starting a run is the user's word that the previous output can go.
   clearOutcome();
@@ -544,24 +592,29 @@ async function run({ signal, destination = $("destination").value, report = () =
       onResult: (row, item) => {
         partial.set(row.id, row);
         if (row.status !== "completed") {
-          // The new path and the row number name the series; the reason is one of a closed list.
-          log.log(`Series ${numbers.get(row.id)} (${item?.path ?? "no output path"}) was not saved: ${failureReason(row)}.`, "warning");
+          // Never write an unverified output path to the log; the row number and closed reason code explain it.
+          log.log(`Series ${runNumbers.get(row.id)} was not saved: ${failureReason(row)}.`, "warning");
         } else if (row.reviewRequired) {
           const kept = row.keptFreeTextTokens?.length ? ` Kept sequence words: ${row.keptFreeTextTokens.join(", ")}.` : "";
-          log.log(`Series ${numbers.get(row.id)} (${item?.path ?? "saved"}) needs review before sharing.${kept}${row.defaced ? "" : " It was saved without defacing."}`, "warning");
+          log.log(`Series ${runNumbers.get(row.id)} (${item?.path ?? "saved"}) needs review before sharing.${kept}${row.defaced ? "" : " It was saved without defacing."}`, "warning");
         }
         render();
       },
     });
-    controller.signal.throwIfAborted();
+    // The sink has closed and the export is committed; disable cancellation before reading previews.
+    progress.setCancellable(false);
     const output = result.output;
     const archive = result.archiveFile
       ?? (output instanceof Blob ? new File([output], ARCHIVE_NAME, { type: "application/zip" }) : null);
     const reports = [];
     if (!archive) {
       for (const name of REPORT_FILES) {
-        const type = name.endsWith(".json") ? "application/json" : "text/tab-separated-values";
-        reports.push(new File([await sink.read(name)], name, { type }));
+        try {
+          const type = name.endsWith(".json") ? "application/json" : "text/tab-separated-values";
+          reports.push(new File([await sink.read(name)], name, { type }));
+        } catch {
+          log.log(`Saved ${name} in ${sink.name ?? "the output folder"}, but could not preview it.`, "warning");
+        }
       }
     }
     outcome = {
@@ -589,7 +642,7 @@ async function run({ signal, destination = $("destination").value, report = () =
     progress.end(text, { success: completed > 0 });
     status(text, !completed);
     if (failed) log.log("A series that is not saved is left out of the output. The Status column and the lines above give each reason.", "warning");
-    return { archive, report: result.report, method, preset: policy.preset };
+    return { archive, report: result.report, method, preset: policy.preset, warningCount: runPlan.warnings?.length ?? 0 };
   } catch (error) {
     live.clear();
     partial.clear();
@@ -605,23 +658,39 @@ async function run({ signal, destination = $("destination").value, report = () =
   }
 }
 
-async function viewSeries(id) {
+async function sameImageGrid(aBytes, bFile) {
+  try {
+    const [aRaw, bRaw] = await Promise.all([
+      decodeNiftiBuffer(aBytes),
+      decodeNiftiBuffer(await bFile.arrayBuffer()),
+    ]);
+    const a = parseNiftiHeader(new DataView(aRaw.buffer, aRaw.byteOffset, aRaw.byteLength));
+    const b = parseNiftiHeader(new DataView(bRaw.buffer, bRaw.byteOffset, bRaw.byteLength));
+    return a.dims[0] === b.dims[0] && a.nx === b.nx && a.ny === b.ny && a.nz === b.nz;
+  } catch {
+    return false;
+  }
+}
+
+async function viewSeries(id, targetPath = "") {
   if (stale) return;
+  const seq = ++viewSeq;
   qcOriginalAbort?.abort(cancelled());
   qcOriginalAbort = null;
   const current = outcome;
   const row = current?.results.get(id);
   const item = current?.plan.items.find((candidate) => candidate.id === id);
-  const path = row?.outputs?.find((output) => output.endsWith(".nii.gz"));
+  const images = row?.outputs?.filter((output) => output.endsWith(".nii.gz")) ?? [];
+  const path = targetPath && images.includes(targetPath) ? targetPath : images[0];
   if (!path || !item) return;
   const bytes = await current.sink.read(path);
-  if (outcome !== current) return;
+  if (seq !== viewSeq || stale || outcome !== current) return;
   if (!IMAGE_VIEWS.includes(view)) {
     toolbar.setActive(imageView);
     setView(imageView);
   }
   const token = await qc.show(new File([bytes], path.split("/").at(-1)));
-  if (outcome !== current || !qc.isCurrent(token)) return;
+  if (seq !== viewSeq || stale || outcome !== current || !qc.isCurrent(token)) return;
   $("location").textContent = path;
   log.log(`Showing ${path}`, "info");
   const shown = planRows(current.plan, { results: current.results }).find((candidate) => candidate.id === id);
@@ -630,8 +699,11 @@ async function viewSeries(id) {
   const originalAbort = new AbortController();
   qcOriginalAbort = originalAbort;
   try {
-    const original = await tools.original(item, originalAbort.signal);
-    if (outcome === current && qc.isCurrent(token) && IMAGE_VIEWS.includes(view)) qc.setOriginal(original);
+    const original = await tools.original(item, originalAbort.signal, path);
+    if (!original || seq !== viewSeq || stale || outcome !== current || !qc.isCurrent(token) || !IMAGE_VIEWS.includes(view)) return;
+    if (await sameImageGrid(bytes, original) && seq === viewSeq && !stale && outcome === current && qc.isCurrent(token) && IMAGE_VIEWS.includes(view)) {
+      qc.setOriginal(original);
+    }
   } catch (error) {
     if (error?.name !== "AbortError") throw error;
   } finally {
@@ -641,7 +713,9 @@ async function viewSeries(id) {
 
 // 8. Events.
 $("cancelButton").onclick = () => {
+  mappingSeq++;
   pendingMapping = null;
+  pendingImage = null;
   exampleControl.cancel();
   busy?.abort(cancelled());
 };
@@ -656,17 +730,31 @@ $("imageInput").addEventListener("change", (event) => {
   replacingImage = false;
   const files = Array.from(event.target.files);
   event.target.value = "";
-  if (!files.length) {
-    if (replacing && !busy) {
-      pendingMapping = null;
-      dropStudy();
-      replan();
-      progress.reset("Drag and drop files");
+  const apply = () => {
+    if (!files.length) {
+      if (replacing && !busy) {
+        pendingMapping = null;
+        dropStudy();
+        replan();
+        progress.reset("Drag and drop files");
+      }
+      return;
     }
+    exampleControl.cancel();
+    void loadStudy(Promise.resolve(files)).catch(fail);
+  };
+  if (studyLoad) {
+    const token = { files, replacing };
+    pendingImage = token;
+    if (replacing) busy?.abort(cancelled());
+    studyLoad.finally(() => {
+      if (pendingImage !== token || busy) return;
+      pendingImage = null;
+      apply();
+    });
     return;
   }
-  exampleControl.cancel();
-  void loadStudy(Promise.resolve(files)).catch(fail);
+  apply();
 });
 $("mappingInput").addEventListener("change", (event) => {
   const replacing = replacingMapping;
@@ -696,7 +784,9 @@ $("mappingInput").addEventListener("change", (event) => {
   void apply();
 });
 $("clearButton").addEventListener("click", () => {
+  mappingSeq++;
   pendingMapping = null;
+  pendingImage = null;
   exampleControl.cancel();
   automation.reset();
   dropStudy();
@@ -841,6 +931,7 @@ const automation = registerAppAutomation({
           layout: $("layout").value,
           seriesSaved: result.report.completed,
           seriesNotSaved: result.report.failed + (result.report.blocked ?? 0),
+          warningCount: result.warningCount,
         },
       };
     },
@@ -848,7 +939,10 @@ const automation = registerAppAutomation({
 });
 
 window.addEventListener("pagehide", () => {
+  mappingSeq++;
+  viewSeq++;
   pendingMapping = null;
+  pendingImage = null;
   qcOriginalAbort?.abort(cancelled());
   qcOriginalAbort = null;
   exampleControl.destroy();

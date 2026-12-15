@@ -152,12 +152,16 @@ export function createBrowserTools({ assetBase, onStage = () => {}, report = () 
   return {
     convert: reporting(convert, "Conversion"),
     deface: reporting(defaceImage, "Defacing"),
-    /** The first converted image of a series as a file, for the side-by-side check. */
-    async original(item, signal) {
+    /** The converted image matching the viewed output suffix, for the side-by-side check. */
+    async original(item, signal, targetPath = "") {
       const series = item.series;
       if (series.kind === "nifti") return series.files[0].file();
-      const [volume] = await convert(item, { signal });
-      return new File([volume.nifti], "original.nii");
+      const volumes = await convert(item, { signal });
+      const echo = /_echo-([1-9]\d*)(?:_|\.)/.exec(targetPath)?.[1];
+      const phase = /_part-phase(?:_|\.)/.test(targetPath);
+      const expected = `${echo ? `_e${echo}` : ""}${phase ? "_ph" : ""}`;
+      const match = volumes.find(volume => volume.suffix === expected) ?? (volumes.length === 1 ? volumes[0] : null);
+      return match ? new File([match.nifti], "original.nii") : null;
     },
     dispose: () => niimath.dispose(),
   };

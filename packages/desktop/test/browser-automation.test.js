@@ -271,3 +271,45 @@ test('count-only requests keep paths out of validation errors, snapshots and run
     assert.deepEqual(JSON.parse(saved).request.inputs.moving, start.request.inputs.moving);
   }
 });
+
+test('service.validate redacts count-only paths, rejects selections on count-only DICOM roles and blocks cross-directory companion collisions', async t => {
+  const { root, appContract, request, run } = await fixture(t, { countInput: true });
+  const dirA = join(root, 'participant-A');
+  const dirB = join(root, 'participant-B');
+  await mkdir(dirA);
+  await mkdir(dirB);
+  const scanA = join(dirA, 'moving.nii');
+  const sidecarB = join(dirB, 'moving.json');
+  const bytes = await readFile(request.inputs.moving[0]);
+  await writeFile(scanA, bytes);
+  await writeFile(sidecarB, '{"PatientID":"B"}');
+
+  // Public validate() must not expose private file paths for count-only inputs.
+  const service = createAutomationService({
+    contracts: [{ contract: appContract, sha256: 'a'.repeat(64) }],
+    outputRoot: join(root, 'runs-validate'),
+    async execute() { throw new Error('not executed'); },
+  });
+  const validated = await service.validate(appContract.app, { inputs: { ...request.inputs, moving: [scanA] } });
+  assert.deepEqual(validated.inputs.moving, { count: 1, bytes: bytes.length });
+  assert.doesNotMatch(JSON.stringify(validated), /participant-A|moving\.nii/);
+  await service.close();
+
+  // Count-only DICOM-capable roles reject checksum selections at schema validation.
+  const dicomDef = structuredClone(appContract);
+  dicomDef.operations.register.inputs.moving.formats = ['dicom', 'nifti'];
+  const dicomContract = parseContract(dicomDef);
+  await assert.rejects(validateRequest(dicomContract, {
+    inputs: { ...request.inputs, moving: [scanA] },
+    selections: { moving: 'a'.repeat(64) },
+  }));
+
+  // Flattening participant-A/moving.nii + participant-B/moving.json must be rejected.
+  appContract.operations.register.inputs.moving.maximum = 2;
+  request.inputs.moving = [scanA, sidecarB];
+  await assert.rejects(run(), error => {
+    assert.equal(error.code, 'DUPLICATE_BASENAME');
+    assert.doesNotMatch(error.message, /participant-A|participant-B|moving/);
+    return true;
+  });
+});

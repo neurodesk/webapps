@@ -54,7 +54,7 @@ export function createAutomationService({ contracts, outputRoot, execute, native
       })),
     ];
   };
-  const validate = async (app, value) => {
+  const validateInternal = async (app, value) => {
     const request = await validateRequest(lookup(app).contract, value);
     if (request.engine === 'native') {
       if (!nativeBinary || app !== 'synthseg') throw new Error('Native SynthSeg is unavailable. Set NEURODESK_SYNTHSEG_BIN to its installed executable.');
@@ -65,6 +65,31 @@ export function createAutomationService({ contracts, outputRoot, execute, native
       if (request.retainViewer) throw new Error('The native engine does not provide a viewer');
     }
     return request;
+  };
+  const projectRequest = async (operation, request) => {
+    const inputs = { ...request.inputs };
+    const privateInputs = {};
+    for (const [role, field] of Object.entries(operation.inputs)) {
+      if (field.record !== 'count') continue;
+      const source = inputs[role];
+      try {
+        privateInputs[role] = field.source === 'files'
+          ? await describeInputFiles(source ?? [], 'count', promise => promise)
+          : { count: source ? 1 : 0 };
+      } catch {
+        throw new Error(`${role}: cannot measure private input files.`);
+      }
+    }
+    const hasPrivateInputs = Object.keys(privateInputs).length > 0;
+    const recordedRequest = { ...request, inputs: { ...inputs, ...privateInputs } };
+    return { recordedRequest, privateInputs, hasPrivateInputs };
+  };
+  const validate = async (app, value) => {
+    const request = await validateInternal(app, value);
+    const { contract } = lookup(app);
+    const operation = operationFor(contract, request.operation);
+    const { recordedRequest } = await projectRequest(operation, request);
+    return recordedRequest;
   };
   // Writes one at a time, so a later source approval cannot be overwritten by an earlier, slower save.
   const persist = run => run.saving = (run.saving ?? Promise.resolve()).catch(() => {})
@@ -91,24 +116,10 @@ export function createAutomationService({ contracts, outputRoot, execute, native
     },
     validate,
     async start(app, value) {
-      const request = await validate(app, value);
+      const request = await validateInternal(app, value);
       const { contract, sha256 } = lookup(app);
       const operation = operationFor(contract, request.operation);
-      const inputs = { ...request.inputs };
-      const privateInputs = {};
-      for (const [role, field] of Object.entries(operation.inputs)) {
-        if (field.record !== 'count') continue;
-        const source = inputs[role];
-        try {
-          privateInputs[role] = field.source === 'files'
-            ? await describeInputFiles(source ?? [], 'count', promise => promise)
-            : { count: source ? 1 : 0 };
-        } catch {
-          throw new Error(`${role}: cannot measure private input files.`);
-        }
-      }
-      const hasPrivateInputs = Object.keys(privateInputs).length > 0;
-      const recordedRequest = { ...request, inputs: { ...inputs, ...privateInputs } };
+      const { recordedRequest, privateInputs, hasPrivateInputs } = await projectRequest(operation, request);
       if (active && active.snapshot.state !== 'running') await active.done.catch(() => {});
       if (closed) throw new Error('Automation service is closed');
       if (active) throw new Error(`Another scientific run is active: ${active.snapshot.id}`);

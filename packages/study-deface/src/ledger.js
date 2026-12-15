@@ -16,8 +16,26 @@ const freeTextKeys = new Set(['StudyDescription', 'SeriesDescription', 'Protocol
   'StudyComments', 'PerformedProcedureStepDescription']);
 const dateKeys = new Set(['StudyDate', 'SeriesDate', 'AcquisitionDate']);
 const institutionKeys = new Set(['InstitutionName', 'StationName', 'InstitutionalDepartmentName', 'DeviceSerialNumber']);
+const idKeys = new Set(['PatientID', 'OtherPatientIDs', 'source_id', 'AccessionNumber']);
 const fold = value => String(value).normalize('NFC').toLowerCase();
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export function idVariants(raw) {
+  const out = new Set();
+  for (const part of String(raw ?? '').split('\\')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    out.add(trimmed);
+    const noZeros = trimmed.replace(/^0+/, '');
+    if (noZeros && noZeros !== trimmed && noZeros.length >= 4) out.add(noZeros);
+    for (const digits of trimmed.matchAll(/\d{4,}/g)) {
+      out.add(digits[0]);
+      const core = digits[0].replace(/^0+/, '');
+      if (core.length >= 4) out.add(core);
+    }
+  }
+  return [...out];
+}
 
 // Never put matched strings, input paths or vendor-supplied field names in findings.
 export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) {
@@ -25,9 +43,10 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
   const phones = new Map();
   function insert(key, raw) {
     const value = fold(raw).trim();
-    if (!value || key === 'StudyID' || (key === 'PatientID' && allowPatientIdAsCode === true)
+    if (!value || (key === 'StudyID' && /^\d{1,3}$/.test(value))
+        || (key === 'PatientID' && allowPatientIdAsCode === true)
         || ['PatientSex', 'PatientAge', 'PatientWeight', 'PatientSize'].includes(key)) return;
-    if (['SeriesDescription', 'ProtocolName'].includes(key)) {
+    if (['StudyDescription', 'SeriesDescription', 'ProtocolName'].includes(key)) {
       const tokens = value.split(/[^A-Za-z0-9.]+/).filter(Boolean);
       if (tokens.length && tokens.every(isSequenceToken)) return;
     }
@@ -47,6 +66,9 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
     }
     if (value === null || value === '') return;
     insert(key, value);
+    if (idKeys.has(key)) {
+      for (const variant of idVariants(value)) insert(key, variant);
+    }
     if (/^(?:PatientName|OtherPatientNames|PatientBirthName|PatientMotherBirthName|source_name|name)$|physician|operator/i.test(key)) {
       const tokens = String(value).split(/[\s^,=\\]+/).filter(Boolean);
       for (const token of tokens) if (token.length >= 3) insert(key, token);
@@ -79,6 +101,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
     const normalized = fold(text);
     const allowedDate = typeof allowed === 'string' ? fold(allowed) : allowed?.date ? fold(allowed.date) : null;
     const allowedInstitution = allowed?.institution ? fold(allowed.institution) : null;
+    const allowedKeepExtra = allowed?.keepExtraKey ?? null;
     const hits = [];
     for (const [value, keys] of records) {
       const phone = phones.get(value);
@@ -92,8 +115,13 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
           && [...keys].some(key => dateKeys.has(key))) continue;
       // Keeping institution fields never waives a coincident patient, staff or address identifier.
       if (allowedInstitution && [...keys].every(key => institutionKeys.has(key))) continue;
+      // An explicitly approved keepExtra key is exempted only when no other key recorded the value.
+      if (allowedKeepExtra && [...keys].every(key => key === allowedKeepExtra)) continue;
       if (!phone && /^\d+$/.test(value)) {
-        if (!new RegExp(`(?<![0-9])${value}(?![0-9])`).test(normalized)) continue;
+        const boundary = value.length < 4
+          ? new RegExp(`(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`, 'u')
+          : new RegExp(`(?<![0-9])${value}(?![0-9])`);
+        if (!boundary.test(normalized)) continue;
       } else if (!phone && value.length < 4 && normalized !== value
           && !new RegExp(`(?<![\\p{L}\\p{N}])${escape(value)}(?![\\p{L}\\p{N}])`, 'u').test(normalized)) continue;
       hits.push(value);
@@ -104,14 +132,23 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
   return {
     add,
     get size() { return records.size; },
-    withoutPatientId() {
-      const copy = createLedger([], { allowPatientIdAsCode: true });
+    withoutPatientId(allowedCodes = null) {
+      const scoped = allowedCodes
+        ? new Set([...allowedCodes].flatMap(id => idVariants(id).map(v => fold(v).trim())))
+        : null;
+      const copy = createLedger([], { allowPatientIdAsCode: !scoped });
       for (const [value, keys] of records) {
-        for (const key of keys) copy.add(key, value);
+        const isApprovedCode = keys.has('PatientID') && (!scoped || scoped.has(value));
+        const onlyCodeOrPath = isApprovedCode && [...keys].every(k => k === 'PatientID' || k === 'Path');
+        for (const key of keys) {
+          if (key === 'PatientID' && isApprovedCode) continue;
+          if (key === 'Path' && onlyCodeOrPath) continue;
+          copy.add(key, value);
+        }
       }
       return copy;
     },
-    contains: (text, allowedDate) => matches(text, allowedDate).length > 0,
+    contains: (text, allowed) => matches(text, allowed).length > 0,
     redactor() {
       return text => {
         let result = String(text).normalize('NFC');
@@ -122,9 +159,11 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
           hits.push(hits.shift());
         }
         for (const hit of hits) {
+          const keys = records.get(hit);
+          const onlyPath = keys && [...keys].every(key => key === 'Path');
           const pattern = /^\d+$/.test(hit)
-            ? `(?<![0-9])${hit}(?![0-9])`
-            : hit.length < 6
+            ? (hit.length < 4 ? `(?<![\\p{L}\\p{N}])${hit}(?![\\p{L}\\p{N}])` : `(?<![0-9])${hit}(?![0-9])`)
+            : (hit.length < 4 || (onlyPath && hit.length < 6))
               ? `(?<![\\p{L}\\p{N}])${escape(hit)}(?![\\p{L}\\p{N}])`
               : escape(hit);
           result = result.replace(phones.get(hit) ?? new RegExp(pattern, 'giu'), '[REDACTED]');
@@ -198,6 +237,10 @@ export function scanResidual(input, ledger, options = {}) {
       }
       if (!report && depth === 0 && actions.institution === false && institutionKeys.has(key) && typeof child === 'string') {
         check(child, 'content', { institution: child });
+        continue;
+      }
+      if (!report && depth === 0 && options.policy?.keepExtra?.includes(key)) {
+        check(child, 'content', { keepExtraKey: key });
         continue;
       }
       const dateField = dateKeys.has(key) || (key === 'AcquisitionDateTime' && actions.times === 'date_only');

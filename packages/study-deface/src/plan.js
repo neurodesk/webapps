@@ -1,4 +1,5 @@
 import { METHODS } from '@neurodesk/deface';
+import { createLedger, idVariants } from './ledger.js';
 import { normalizeDob } from './mapping.js';
 import { isSequenceToken } from './metadata.js';
 
@@ -119,6 +120,7 @@ function collectRules(rows, items, warnings) {
       if (match === 'normalized') {
         warnings.add('A patient name or UR number matched after normalization. Verify the mapping.');
         normalizedSources.add(item.source);
+        item.normalizedMatch = true;
       }
       item.rules.push(row);
     }
@@ -170,7 +172,7 @@ function matchesForbidden(target, forbidden, { standardSuffix = false } = {}) {
     : text.includes(token)));
 }
 
-function checkTargets(item, forbidden, layout) {
+function checkTargets(item, forbidden, layout, checkLedger) {
   for (const [key, prefix] of [['participant', 'sub-'], ['session', 'ses-']]) {
     if (!item[key]) continue;
     if (item[key].includes('-') && !item[key].startsWith(prefix)) throw new Error('Invalid ' + key + ' prefix.');
@@ -188,16 +190,19 @@ function checkTargets(item, forbidden, layout) {
   if (!item.filename && !item.suffix) throw new Error('Select a suffix or filename.');
   const { participant, session, acq, run, suffix, filename } = item;
   for (const target of [participant, session, acq, run, filename].filter(Boolean)) {
-    if (matchesForbidden(target, forbidden)) throw new Error('Source identifier in output target.');
+    if (matchesForbidden(target, forbidden) || checkLedger?.contains(target)) throw new Error('Source identifier in output target.');
   }
-  if (suffix && matchesForbidden(suffix, forbidden, { standardSuffix: Object.hasOwn(datatypes, suffix) })) {
+  const standardSuffix = Object.hasOwn(datatypes, suffix);
+  if (suffix && (matchesForbidden(suffix, forbidden, { standardSuffix }) || (!standardSuffix && checkLedger?.contains(suffix)))) {
     throw new Error('Source identifier in output target.');
   }
   const subject = 'sub-' + participant;
   const visit = session && 'ses-' + session;
   const stem = filename || [subject, visit, acq && 'acq-' + acq, run && 'run-' + run, suffix].filter(Boolean).join('_');
   const directory = layout === 'flat' ? [] : [subject, visit, item.datatype].filter(Boolean);
-  item.basePath = sanitizePath([...directory, stem].join('/'));
+  const candidate = sanitizePath([...directory, stem].join('/'));
+  if (checkLedger?.contains(candidate)) throw new Error('Source identifier in output target.');
+  item.basePath = candidate;
   item.paths = ['.nii.gz', '.json', '.bval', '.bvec'].map(ext => item.basePath + ext);
   item.path = item.outputPath = item.paths[0];
 }
@@ -209,20 +214,36 @@ export function buildPlan(study, mappingResult, options = {}) {
   const warnings = new Set([...(study.warnings ?? []), ...(mappingResult?.warnings ?? [])]);
   const rows = mappingResult?.rows ?? mappingResult?.rules ?? [];
   const forbidden = new Set();
-  const seeds = (study.ledgerSeeds ?? []).filter(seed => !allowPatientIdAsCode || seed.key !== 'PatientID');
-  function identity(id, name, dob) {
-    if (id && !allowPatientIdAsCode) {
-      seeds.push({ key: 'PatientID', value: id });
-      forbidden.add(compact(id));
+  const rawSeeds = [...(study.ledgerSeeds ?? [])];
+  const extraSeeds = [];
+  function identity(id, name, dob, extra = {}) {
+    if (id) {
+      rawSeeds.push({ key: 'PatientID', value: id });
+      if (!allowPatientIdAsCode) {
+        extraSeeds.push({ key: 'PatientID', value: id });
+        for (const variant of idVariants(id)) forbidden.add(compact(variant));
+      }
     }
     if (name) {
-      seeds.push({ key: 'PatientName', value: name });
+      rawSeeds.push({ key: 'PatientName', value: name });
+      extraSeeds.push({ key: 'PatientName', value: name });
       forbidden.add(compact(name));
       for (const token of name.split(/[\s^,]+/)) if (token.length >= 3) forbidden.add(compact(token));
     }
     for (const value of normalizeDob(dob).displayVariants) {
-      seeds.push({ key: 'PatientBirthDate', value });
+      rawSeeds.push({ key: 'PatientBirthDate', value });
+      extraSeeds.push({ key: 'PatientBirthDate', value });
       forbidden.add(compact(value));
+    }
+    if (extra.accessionNumber) {
+      rawSeeds.push({ key: 'AccessionNumber', value: extra.accessionNumber });
+      extraSeeds.push({ key: 'AccessionNumber', value: extra.accessionNumber });
+      for (const variant of idVariants(extra.accessionNumber)) forbidden.add(compact(variant));
+    }
+    if (extra.studyId && !/^\d{1,3}$/.test(String(extra.studyId).trim())) {
+      rawSeeds.push({ key: 'StudyID', value: extra.studyId });
+      extraSeeds.push({ key: 'StudyID', value: extra.studyId });
+      forbidden.add(compact(extra.studyId));
     }
   }
   for (const row of rows) identity(row.source_id, row.source_name, row.source_dob);
@@ -230,7 +251,7 @@ export function buildPlan(study, mappingResult, options = {}) {
     const p = study.participants?.find(p => (p.id && p.id === series.participantId) || p.series?.includes(series));
     const s = { ...series };
     for (const key of ['patientId', 'patientName', 'patientBirthDate']) s[key] ||= p?.[key];
-    identity(s.patientId, s.patientName, s.patientBirthDate);
+    identity(s.patientId, s.patientName, s.patientBirthDate, s);
     const id = series.id ?? 's' + (index + 1);
     const choice = options.overrides?.[id];
     return {
@@ -241,13 +262,23 @@ export function buildPlan(study, mappingResult, options = {}) {
       datatype: s.datatype ?? 'anat', participant: '', session: '', acq: '', run: '', filename: '', paths: [],
     };
   });
+  const primaryPatientIds = new Set(items.map(item => item.series.patientId).filter(Boolean));
+  const primaryFolded = new Set([...primaryPatientIds].flatMap(id => idVariants(id).map(v => fold(v).trim())));
+  const seeds = allowPatientIdAsCode
+    ? [...(study.ledgerSeeds ?? []).filter(seed =>
+        !((seed.key === 'PatientID' || seed.key === 'Path') && primaryFolded.has(fold(seed.value).trim()))),
+      ...extraSeeds]
+    : [...(study.ledgerSeeds ?? []), ...extraSeeds];
   for (const seed of seeds) ledger?.add(seed);
+  const checkLedger = ledger
+    ? (allowPatientIdAsCode ? ledger.withoutPatientId(primaryPatientIds) : ledger)
+    : (allowPatientIdAsCode ? createLedger(rawSeeds).withoutPatientId(primaryPatientIds) : createLedger(rawSeeds));
   forbidden.delete('');
   const prohibited = [...forbidden];
   collectRules(rows, items, warnings);
   function validate(item) {
     try {
-      checkTargets(item, prohibited, layout);
+      checkTargets(item, prohibited, layout, checkLedger);
     } catch (error) {
       item.errors.push(mappingError(item.rules, error.message));
     }
@@ -259,10 +290,15 @@ export function buildPlan(study, mappingResult, options = {}) {
   for (const item of items) {
     if (!item.participant) {
       if (unmapped === 'skip') item.include = false;
-      else if (unmapped === 'stop') item.errors.push('Unmapped participant — map it in the CSV or change "Participants without a CSV row".');
-      else {
+      else if (unmapped === 'stop') {
+        if (item.include) item.errors.push('Unmapped participant — map it in the CSV or change "Participants without a CSV row".');
+      } else {
         if (!assigned.has(item.source)) {
-          while (used.has(String(next).padStart(2, '0')) || forbidden.has(String(next).padStart(2, '0'))) next++;
+          while (true) {
+            const code = String(next).padStart(2, '0');
+            if (!used.has(code) && !forbidden.has(code) && !checkLedger.contains(code) && !checkLedger.contains('sub-' + code)) break;
+            next++;
+          }
           assigned.set(item.source, String(next++).padStart(2, '0'));
         }
         item.participant = assigned.get(item.source);
@@ -271,15 +307,15 @@ export function buildPlan(study, mappingResult, options = {}) {
     if (mappingResult?.format === 'clinical' && /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$/.test(item.participant)) {
       item.participant = item.participant.replace(/^sub-/, '').replaceAll('-', '');
     }
-    if (!item.series.suffix && item.suffix) {
+    if (item.suffix && item.suffix !== item.series.suffix) {
       item.datatype = Object.hasOwn(datatypes, item.suffix) ? datatypes[item.suffix] : 'other';
     }
     if (options.descriptionNames && !item.acq && item.series.description) {
       const tokens = item.series.description.split(/[^A-Za-z0-9.]+/)
         .filter(isSequenceToken)
-        .filter(token => !ledger?.contains(token));
+        .filter(token => !checkLedger.contains(token));
       const acq = tokens.join('').replace(/[^A-Za-z0-9]/g, '');
-      if (acq && !matchesForbidden(acq, prohibited) && !ledger?.contains(acq)) item.acq = acq;
+      if (acq && !matchesForbidden(acq, prohibited) && !checkLedger.contains(acq)) item.acq = acq;
     }
     validate(item);
     if (item.include && item.deface === 'none' && options.allowUndefaced !== true

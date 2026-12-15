@@ -72,8 +72,9 @@ test('folder sink creates fresh directories, permits QC reads and removes .crswa
   const options = { now: new Date('2026-12-15T12:00:00Z') };
   const first = await createFolderSink(parent, options);
   const next = await createFolderSink(parent, options);
-  assert.equal(first.name, 'study-deface-20261215-120000');
-  assert.equal(next.name, first.name + '-1');
+  assert.match(first.name, /^study-deface-20261215-120000-[0-9a-f]{8}$/);
+  assert.match(next.name, /^study-deface-20261215-120000-[0-9a-f]{8}$/);
+  assert.notEqual(first.name, next.name);
   await first.write('sub-01/data.json', '{}');
   assert.equal(decode(await first.read('sub-01/data.json')), '{}');
   const subdir = await first.root.getDirectoryHandle('sub-01');
@@ -454,4 +455,130 @@ test('keeping institution fields and rescaled zeroed voxels succeed end to end',
   assert.equal(sidecar.InstitutionName, 'General Hospital');
   assert.equal(sidecar.StationName, 'MR01');
   assert.equal(sidecar.DeviceSerialNumber, 'SN9911');
+});
+
+test('scaling-only changes on background zeros and 4D single-frame edits fail defacing verification', async () => {
+  const makeVolume = (dims) => {
+    const voxels = dims.reduce((a, b) => a * b, 1);
+    const bytes = new Uint8Array(368 + voxels * 2);
+    bytes.set(image().subarray(0, 368));
+    const view = new DataView(bytes.buffer);
+    view.setInt16(40, dims.length, true);
+    dims.forEach((n, i) => view.setInt16(42 + 2 * i, n, true));
+    view.setInt16(70, 4, true);
+    view.setInt16(72, 16, true);
+    view.setFloat32(112, 1, true);
+    view.setFloat32(116, 0, true);
+    return bytes;
+  };
+  // 32^3 volume with 17,000 zero background voxels and non-zero foreground.
+  const vol3d = makeVolume([32, 32, 32]);
+  const v3 = new DataView(vol3d.buffer);
+  for (let i = 17000; i < 32 * 32 * 32; i++) v3.setInt16(368 + i * 2, 100, true);
+  const scaleOnly = ({ input }) => {
+    const out = input.slice();
+    const view = new DataView(out.buffer);
+    view.setFloat32(112, 2, true);
+    view.setFloat32(116, 5, true);
+    return out;
+  };
+  const res3d = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: vol3d, json: { Modality: 'MR' } }),
+    deface: scaleOnly,
+  });
+  assert.equal(res3d.report.completed, 0);
+  assert.equal(res3d.report.series[0].reasonCode, 'defacing-unchanged');
+
+  // 4D volume where frame 1 is defaced and frame 2 is untouched.
+  const vol4d = makeVolume([16, 16, 16, 2]);
+  const v4 = new DataView(vol4d.buffer);
+  for (let i = 0; i < 16 * 16 * 16 * 2; i++) v4.setInt16(368 + i * 2, 50, true);
+  const firstFrameOnly = ({ input }) => {
+    const out = input.slice();
+    const view = new DataView(out.buffer);
+    for (let i = 0; i < 200; i++) view.setInt16(368 + i * 2, 0, true);
+    return out;
+  };
+  const res4d = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: vol4d, json: { Modality: 'MR' } }),
+    deface: firstFrameOnly,
+  });
+  assert.equal(res4d.report.completed, 0);
+  assert.equal(res4d.report.series[0].reasonCode, 'defacing-unchanged');
+});
+
+test('late-discovered identifiers in later echoes or later series block previously approved files on ZIP and folder sinks', async () => {
+  // Multi-echo: echo 2 reveals OldName that appeared in echo 1's Manufacturer.
+  const multiEcho = await runStudy({
+    plan: planOf(1),
+    convert: async () => [
+      { suffix: '_e1', nifti: image(), json: { Modality: 'MR', Manufacturer: 'OldName' } },
+      { suffix: '_e2', nifti: image(), json: { Modality: 'MR', PatientName: 'OldName' } },
+    ],
+    deface,
+  });
+  assert.equal(multiEcho.report.completed, 0);
+  assert.equal(multiEcho.report.blocked, 1);
+  assert.equal(multiEcho.report.series[0].reasonCode, 'residual-identifier');
+
+  // Cross-series: series 1 writes Manufacturer: LateName, series 2 reveals PatientName: LateName.
+  const crossSeriesConvert = async item => ({
+    nifti: image(),
+    json: item.id === 's0'
+      ? { Modality: 'MR', Manufacturer: 'LateName' }
+      : { Modality: 'MR', PatientName: 'LateName' },
+  });
+  await assert.rejects(runStudy({ plan: planOf(2), convert: crossSeriesConvert, deface }), /residual identifier/i);
+  const parent = new Directory('parent');
+  const folderSink = await createFolderSink(parent);
+  await assert.rejects(runStudy({ plan: planOf(2), sink: folderSink, convert: crossSeriesConvert, deface }), /residual identifier/i);
+  assert.equal(folderSink.cleanup.cleaned, true);
+  assert.equal(parent.children.size, 0);
+});
+
+test('concurrent folder sinks allocate distinct directories, check ownership on abort and count created files on failed writes', async () => {
+  const parent = new Directory('parent');
+  const now = new Date('2026-12-15T12:00:00Z');
+  const [a, b] = await Promise.all([createFolderSink(parent, { now }), createFolderSink(parent, { now })]);
+  assert.notEqual(a.name, b.name);
+  await b.write('sub-01/data.json', '{}');
+  await a.abort();
+  assert.equal(parent.children.has(a.name), false);
+  assert.equal(parent.children.has(b.name), true);
+  assert.equal(decode(await b.read('sub-01/data.json')), '{}');
+
+  // A replaced directory handle is never removed by an earlier sink's abort.
+  const sinkOwned = await createFolderSink(parent, { now });
+  const intruder = new Directory(sinkOwned.name);
+  parent.children.set(sinkOwned.name, intruder);
+  await sinkOwned.abort();
+  assert.equal(sinkOwned.cleanup.cleaned, false);
+  assert.equal(parent.children.get(sinkOwned.name), intruder);
+
+  // A write that fails after file creation counts the created file and reports uncertain swap cleanup.
+  const parentFail = new Directory('parentFail');
+  parentFail.removeEntry = async () => { throw new Error('denied'); };
+  const sinkFail = await createFolderSink(parentFail, { now });
+  const origGetFile = sinkFail.root.getFileHandle.bind(sinkFail.root);
+  sinkFail.root.getFileHandle = async (name, opts) => {
+    const handle = await origGetFile(name, opts);
+    return {
+      ...handle,
+      createWritable: async () => ({
+        write: async () => { throw new Error('disk full'); },
+        close: async () => {},
+        abort: async () => {},
+      }),
+    };
+  };
+  sinkFail.root.entries = () => ({
+    [Symbol.asyncIterator]: () => ({
+      async next() { throw new Error('cannot list'); },
+    }),
+  });
+  await assert.rejects(sinkFail.write('bad.json', '{}'), /disk full/);
+  const cleanup = await sinkFail.abort();
+  assert.deepEqual(cleanup, { cleaned: false, folderName: sinkFail.name, savedCount: 1, uncertain: true });
 });

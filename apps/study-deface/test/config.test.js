@@ -144,7 +144,10 @@ test("the presets are the pipeline package's, and the page opens on strict", () 
   const strict = policyToControls(PRESET_ACTIONS.strict);
   for (const [id, value] of Object.entries(strict)) {
     if (typeof value === "boolean") {
-      assert.match(html, new RegExp(`<input id="${id}" type="checkbox" checked />`), `${id} starts checked`);
+      const pattern = id === "scrubNiftiHeader"
+        ? new RegExp(`<input id="${id}" type="checkbox" checked disabled />`)
+        : new RegExp(`<input id="${id}" type="checkbox" checked />`);
+      assert.match(html, pattern, `${id} starts checked`);
     } else {
       assert.equal(options(id).find(option => option.selected).value, value, `${id} starts on the strict action`);
     }
@@ -333,4 +336,30 @@ test("the summary counts the plan, then the saved study", () => {
 
 test("only the robustfov methods change the image grid", () => {
   assert.deepEqual(Object.keys(METHOD_LABELS).filter(method => !keepsInputGrid(method)), ["allineate_robustfov", "allineate_hel_robustfov", "mindgrab_robust", "mindgrab_robust8"]);
+});
+
+test("non-magnitude flag, normalized match warnings and multi-output comparison eligibility behave accurately", () => {
+  const phase = { suffix: "T1w", datatype: "anat", isAnatomical3D: false, isDerivedOrScout: false, isNonMagnitude: true, defaultInclude: false, sliceCount: 60, volumes: 1, holdReason: "custom reason without word" };
+  assert.equal(seriesDefaults(phase, { method: "allineate", includeNonAnat: true }).defaultInclude, false);
+
+  const normalizedPlan = {
+    items: [{ ...plan.items[0], normalizedMatch: true }],
+  };
+  const normRow = planRows(normalizedPlan, { method: "allineate" })[0];
+  assert.equal(normRow.status, "Ready · verify normalized match");
+  assert.equal(normRow.flag, "attention");
+
+  const multiOut = new Map([["s1", {
+    id: "s1",
+    status: "completed",
+    outputs: ["sub-01/anat/sub-01_echo-1_T1w.nii.gz", "sub-01/anat/sub-01_echo-2_T1w.nii.gz", "sub-01/anat/sub-01_echo-1_T1w.json"],
+    removedCount: 10,
+    defaced: true,
+    reviewRequired: false,
+    keptFreeTextTokens: [],
+  }]]);
+  const multiRow = planRows(plan, { results: multiOut, method: "allineate" })[0];
+  assert.deepEqual(multiRow.images, ["sub-01/anat/sub-01_echo-1_T1w.nii.gz", "sub-01/anat/sub-01_echo-2_T1w.nii.gz"]);
+  assert.equal(multiRow.viewable, true);
+  assert.equal(multiRow.comparable, false);
 });

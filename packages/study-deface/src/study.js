@@ -20,7 +20,7 @@ export function classifyStudySeries(series) {
   const physics = series.physics ?? series;
   const sliceCount = series.sliceCount ?? series.slices ?? series.files?.length ?? 0;
   const { label, confidence } = classifySeries({ ...series, sliceCount, physics, seriesDescription: description });
-  const isBurnedIn = /^YES$/i.test(series.burnedInAnnotation ?? series.BurnedInAnnotation) || series.isBurnedIn === true;
+  const isBurnedIn = /^YES$/i.test(String(series.burnedInAnnotation ?? series.BurnedInAnnotation ?? '').trim()) || series.isBurnedIn === true;
   const isDerivedOrScout = isBurnedIn || (series.modality ?? 'MR').toUpperCase() !== 'MR'
     || ['localizer', 'color'].includes(label) || series.samplesPerPixel > 1
     || /\b(derived|adc|trace\w*|fa|screen\s*save|secondary|scout|locali[sz]er|survey)\b/i.test(description);
@@ -38,7 +38,7 @@ export function classifyStudySeries(series) {
     : dwi || epi ? 'Diffusion or time series' : !suffix || confidence < 0.7 ? 'Unknown contrast'
     : !isAnatomical3D ? 'Short stack or 2D acquisition' : '';
   return {
-    datatype, suffix, isAnatomical3D, isDerivedOrScout, isBurnedIn, holdReason,
+    datatype, suffix, isAnatomical3D, isDerivedOrScout, isBurnedIn, isNonMagnitude: phase, holdReason,
     defaultInclude: !holdReason, defaultDeface: isAnatomical3D ? 'default' : 'none',
   };
 }
@@ -89,12 +89,12 @@ function extract(fields) {
   };
 }
 
-function harvest(map, seed, warnings, inherited = '') {
+function harvest(map, seed, warnings, inherited = '', nested = false) {
   const fields = {};
   const charset = decodeDicomText(map.get(0x00080005)).text || inherited;
   for (const [tag, element] of map) {
     if (element.items) {
-      for (const item of element.items) harvest(item, seed, warnings, charset);
+      for (const item of element.items) harvest(item, seed, warnings, charset, true);
       continue;
     }
     const spec = DICOM_TAGS.get(tag);
@@ -104,8 +104,10 @@ function harvest(map, seed, warnings, inherited = '') {
     if (unsupportedCharset) warnings.add('Unsupported DICOM character set. Review identifiers manually.');
     if (spec) fields[spec.keyword] = text.trim();
     if (spec?.category === 'technical') continue;
+    // Nested PatientID (e.g. inside OtherPatientIDsSequence) is an alternate ID, never the primary code.
+    const seedKey = spec ? (nested && spec.keyword === 'PatientID' ? 'OtherPatientIDs' : spec.keyword) : 'Private';
     for (const value of new Set([text, rawLatin1])) {
-      if (spec) seed(spec.keyword, value);
+      if (spec) seed(seedKey, value);
       else for (const run of value.matchAll(/[^\p{C}]{5,}/gu)) {
         if (run[0].trim().length >= 5) seed('Private', run[0]);
       }
@@ -143,18 +145,28 @@ async function readDicom(entry, parse, seed, warnings, signal) {
     if (meta) harvest(meta, seed, warnings);
     const fields = harvest(map, seed, warnings);
     if (!fields.SeriesInstanceUID && !fields.SOPInstanceUID && !fields.Modality) return null;
-    const beyond = size >= limit && [...map.keys()].some(tag => tag >>> 16 > 0x0040);
-    return { ...extract(fields), kind: 'dicom', incompleteHeader: !complete && !beyond };
+    return { ...extract(fields), kind: 'dicom', incompleteHeader: !complete };
   }
 }
 
 const tagByName = new Map([...DICOM_TAGS.values()].map(spec => [spec.keyword, spec]));
-function harvestJson(json, seed) {
+function harvestJson(json, seed, nested = false) {
   for (const [key, value] of Object.entries(json)) {
-    if (Object.hasOwn(TECHNICAL_FIELDS, key) && TECHNICAL_FIELDS[key](value)) continue;
-    if (value && typeof value === 'object') harvestJson(value, seed);
-    else if (tagByName.get(key)?.category !== 'technical' && (tagByName.has(key) || typeof value === 'string')) {
-      seed(key, value);
+    if (!nested && key === 'BidsGuess') continue;
+    if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key) && TECHNICAL_FIELDS[key](value)) continue;
+    if (!nested && key === 'ImageType' && Array.isArray(value)) {
+      for (const entry of value) {
+        if (!TECHNICAL_FIELDS.ImageType([entry])) seed('ImageType', entry);
+      }
+      continue;
+    }
+    if (value && typeof value === 'object') harvestJson(value, seed, true);
+    else if (tagByName.get(key)?.category !== 'technical') {
+      const longNumeric = typeof value === 'number' && Number.isFinite(value) && String(Math.trunc(Math.abs(value))).length >= 5;
+      if (tagByName.has(key) || typeof value === 'string' || longNumeric) {
+        const seedKey = nested && key === 'PatientID' ? 'OtherPatientIDs' : key;
+        seed(seedKey, value);
+      }
     }
   }
 }
@@ -265,7 +277,7 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
   const seeds = new Map();
   function seed(key, raw) {
     const value = String(raw ?? '').trim();
-    if (tagByName.get(key)?.category === 'demographics' || key === 'StudyID'
+    if (tagByName.get(key)?.category === 'demographics' || (key === 'StudyID' && /^\d{1,3}$/.test(value))
         || (key === 'Path' && /^\d{1,5}$/.test(value))) return;
     if (value) seeds.set(key + '\0' + value, { key, value });
   }
@@ -353,7 +365,7 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
     if (record.sopUid) seen.set(record.sopUid, entry);
     if (existing && !s.isMosaic) s.sliceCount += record.sliceCount;
     s.incompleteHeader ||= record.incompleteHeader;
-    if (/^YES$/i.test(record.burnedInAnnotation)) s.burnedInAnnotation = 'YES';
+    if (/^YES$/i.test(String(record.burnedInAnnotation ?? '').trim())) s.burnedInAnnotation = 'YES';
     for (const [k, v] of Object.entries(record.dicomDates ?? {})) s.dicomDates[k] ||= v;
     if (existing && classifyStudySeries({ ...record, sliceCount: Math.max(4, s.sliceCount) }).isDerivedOrScout) {
       s.imageType = 'DERIVED';
