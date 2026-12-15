@@ -23,6 +23,11 @@ const nonIdVariantKeys = new Set([
 const softwareVersionPattern = /^v?\d+(?:\.\d+){1,3}(?:-(?:rc|alpha|beta|dev)\.?\d{1,4})?$/i;
 const fold = value => String(value).normalize('NFC').toLowerCase();
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function numericBoundaryPattern(value) {
+  if (value.length < 4) return `(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`;
+  const core = value.replace(/^0+/, '');
+  return `(?<![0-9])0*${core.length >= 4 ? core : value}(?![0-9])`;
+}
 
 export function idVariants(raw) {
   const out = new Set();
@@ -154,11 +159,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
         const target = allowed?.isPath && value.length < 4
           ? haystack.replace(/_(?:run|echo)-[1-9]\d?(?=[_./]|$)/g, '')
           : haystack;
-        const core = value.replace(/^0+/, '');
-        const boundary = value.length < 4
-          ? new RegExp(`(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`, 'u')
-          : new RegExp(`(?<![0-9])0*${core.length >= 4 ? core : value}(?![0-9])`);
-        if (!boundary.test(target)) continue;
+        if (!new RegExp(numericBoundaryPattern(value), 'u').test(target)) continue;
       } else if (!phone && value.length < 4 && haystack !== value
           && !new RegExp(`(?<![\\p{L}\\p{N}])${escape(value)}(?![\\p{L}\\p{N}])`, 'u').test(haystack)) continue;
       hits.push(value);
@@ -196,7 +197,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
           const keys = records.get(hit);
           const onlyPath = keys && [...keys].every(key => key === 'Path');
           const pattern = /^\d+$/.test(hit)
-            ? (hit.length < 4 ? `(?<![\\p{L}\\p{N}])${hit}(?![\\p{L}\\p{N}])` : `(?<![0-9])${hit}(?![0-9])`)
+            ? numericBoundaryPattern(hit)
             : (hit.length < 4 || (onlyPath && hit.length < 6))
               ? `(?<![\\p{L}\\p{N}])${escape(hit)}(?![\\p{L}\\p{N}])`
               : escape(hit);

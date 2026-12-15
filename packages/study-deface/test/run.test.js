@@ -965,3 +965,84 @@ test('converted unapproved PatientIDs, zero-padded numeric variants, physics IDs
     /did not match written bytes/i,
   );
 });
+
+test('header-only scl_inter shifts and global rescaled shifts fail defacing verification', async () => {
+  const count = 32 * 32 * 32;
+  const src = new Uint8Array(352 + count * 2);
+  const srcView = new DataView(src.buffer);
+  srcView.setInt32(0, 348, true);
+  for (const [i, n] of [3, 32, 32, 32].entries()) srcView.setInt16(40 + 2 * i, n, true);
+  srcView.setInt16(70, 4, true);
+  srcView.setInt16(72, 16, true);
+  srcView.setFloat32(108, 352, true);
+  srcView.setFloat32(112, 1, true);
+  srcView.setFloat32(116, 0, true);
+  src.set([110, 43, 49, 0], 344);
+  for (let i = 0; i < count; i++) {
+    srcView.setInt16(352 + i * 2, i < 18000 ? 1000 : 1000 + (i % 500), true);
+  }
+  // Header-only scl_inter change: byte-identical voxel payload.
+  const headerOnly = src.slice();
+  new DataView(headerOnly.buffer).setFloat32(116, -1000, true);
+  const r1 = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: src, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: headerOnly }),
+  });
+  assert.equal(r1.report.completed, 0);
+  assert.equal(r1.report.series[0].reasonCode, 'defacing-unchanged');
+
+  // Global intensity shift via doubled raw values + slope 0.5 + inter -1000 (zero preserved brain voxels).
+  const globalShift = src.slice();
+  const gsView = new DataView(globalShift.buffer);
+  gsView.setFloat32(112, 0.5, true);
+  gsView.setFloat32(116, -1000, true);
+  for (let i = 0; i < count; i++) {
+    gsView.setInt16(352 + i * 2, srcView.getInt16(352 + i * 2, true) * 2, true);
+  }
+  const r2 = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: src, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: globalShift }),
+  });
+  assert.equal(r2.report.completed, 0);
+  assert.equal(r2.report.series[0].reasonCode, 'defacing-unchanged');
+});
+
+test('four-digit numeric identifiers in direct NIfTI sidecars block versions and dataset names', async () => {
+  const { indexStudy, filesToEntries } = await import('../src/index.js');
+  const count = 32 * 32 * 32;
+  const vol = new Uint8Array(352 + count);
+  const view = new DataView(vol.buffer);
+  view.setInt32(0, 348, true);
+  for (const [i, n] of [3, 32, 32, 32].entries()) view.setInt16(40 + 2 * i, n, true);
+  view.setInt16(70, 2, true);
+  view.setInt16(72, 8, true);
+  view.setFloat32(108, 352, true);
+  vol.set([110, 43, 49, 0], 344);
+  vol.fill(25, 352);
+  const deface32 = ({ input }) => {
+    const out = input.slice();
+    out.fill(0, 352, 352 + 100);
+    return out;
+  };
+  for (const field of [{ MedicalRecordNumber: 5678 }, { LocalID: 5678 }]) {
+    const study = await indexStudy(filesToEntries([
+      new File([vol], 'T1w.nii'),
+      new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', ...field, ConversionSoftwareVersion: '1.2.5678' })], 'T1w.json'),
+    ]));
+    const plan = buildPlan(study);
+    assert.equal(plan.items[0].include, true);
+    const verRes = await runStudy({ plan, deface: deface32 });
+    assert.equal(verRes.report.completed, 0, JSON.stringify(field));
+    assert.equal(verRes.report.series[0].reasonCode, 'residual-identifier');
+
+    const descStudy = await indexStudy(filesToEntries([
+      new File([vol], 'T1w.nii'),
+      new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', ...field })], 'T1w.json'),
+    ]));
+    const descPlan = buildPlan(descStudy, null, { datasetName: 'Trial-5678' });
+    assert.equal(descPlan.items[0].include, true);
+    await assert.rejects(runStudy({ plan: descPlan, deface: deface32 }), /residual identifier/i);
+  }
+});

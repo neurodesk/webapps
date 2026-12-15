@@ -350,4 +350,26 @@ test('single-subject BIDS folders group across modalities and sessions without s
   ]);
   assert.equal(singleSubjectFolders.participants.length, 1);
   assert.equal(singleSubjectFolders.series[0].sourceFolder, 'PatientA');
+
+  // Independent BIDS subjects under different site/dataset ancestors never merge.
+  const multiSiteSharedRoot = await indexStudy([
+    entryOf('Study/SiteA/sub-01/anat/sub-01_T1w.nii'),
+    entryOf('Study/SiteB/sub-01/anat/sub-01_T1w.nii'),
+  ]);
+  assert.equal(multiSiteSharedRoot.participants.length, 2);
+  assert.deepEqual(multiSiteSharedRoot.series.map(s => s.sourceFolder), ['SiteA/sub-01', 'SiteB/sub-01']);
+
+  const multiSiteDistinctRoots = await indexStudy([
+    entryOf('SiteA/sub-01/anat/sub-01_T1w.nii'),
+    entryOf('SiteB/sub-01/anat/sub-01_T1w.nii'),
+  ]);
+  assert.equal(multiSiteDistinctRoots.participants.length, 2);
+  assert.deepEqual(multiSiteDistinctRoots.series.map(s => s.sourceFolder), ['SiteA/sub-01', 'SiteB/sub-01']);
+
+  const sameSiteMultiSession = await indexStudy([
+    entryOf('Study/SiteA/sub-01/ses-01/anat/sub-01_ses-01_T1w.nii'),
+    entryOf('Study/SiteA/sub-01/ses-02/dwi/sub-01_ses-02_dwi.nii'),
+  ]);
+  assert.equal(sameSiteMultiSession.participants.length, 1);
+  assert.equal(sameSiteMultiSession.series[0].sourceFolder, 'SiteA/sub-01');
 });

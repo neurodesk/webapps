@@ -1,4 +1,4 @@
-import { TECHNICAL_FIELDS } from './scrub.js';
+import { isDangerousKey, NON_IDENTIFIER_TECHNICAL_FIELDS, TECHNICAL_FIELDS } from './scrub.js';
 import { isSequenceToken } from './metadata.js';
 import { classifySeries } from '@neurodesk/mri2vid/series.js';
 import { parseDicomHeader as parseHeader } from '@neurodesk/mri2vid/readers/dicom.js';
@@ -173,8 +173,10 @@ function harvestJson(json, seed, nested = false, parentKey = null) {
     if (value && typeof value === 'object') {
       harvestJson(value, seed, !Array.isArray(value) || nested, Array.isArray(value) ? key : null);
     } else if (tagByName.get(key)?.category !== 'technical') {
-      const longNumeric = typeof value === 'number' && Number.isFinite(value) && String(Math.trunc(Math.abs(value))).length >= 5;
-      if (tagByName.has(key) || typeof value === 'string' || longNumeric) {
+      const finiteNum = typeof value === 'number' && Number.isFinite(value);
+      const idNumeric = finiteNum && (isDangerousKey(key)
+        || (!NON_IDENTIFIER_TECHNICAL_FIELDS.has(key) && String(Math.trunc(Math.abs(value))).length >= 4));
+      if (tagByName.has(key) || typeof value === 'string' || idNumeric) {
         const seedKey = nested && key === 'PatientID' ? 'OtherPatientIDs' : key;
         seed(seedKey, value);
       }
@@ -363,7 +365,11 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
         if (genericFolders.has(token.toLowerCase()) || genericFilenameToken.test(token) || isSequenceToken(token)) continue;
         seed('Path', token);
       }
-      const bidsSubject = parts.slice(0, -1).find(part => /^sub-[A-Za-z0-9]+$/i.test(part));
+      const dirs = parts.slice(0, -1);
+      const subIndex = dirs.findIndex(part => /^sub-[A-Za-z0-9]+$/i.test(part));
+      const bidsSubject = subIndex >= 0
+        ? dirs.slice(roots.size === 1 && subIndex > 0 ? 1 : 0, subIndex + 1).join('/')
+        : null;
       const useSubFolder = roots.size === 1 && parts.length > 2
         && !genericFolders.has(parts[1].toLowerCase()) && !/^ses-[A-Za-z0-9]+$/i.test(parts[1]);
       record.sourceFolder = bidsSubject ?? (useSubFolder ? parts[1] : parts.length > 1 ? parts[0] : '');

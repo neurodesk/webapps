@@ -11,6 +11,7 @@ import { runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { deface, METHODS, TEMPLATE_NAMES } from "@neurodesk/deface";
 import { createNiimathCommand, mindgrab } from "@neurodesk/deface/browser";
 import { TEMPLATE_ASSETS } from "@neurodesk/deface/templates";
+import { collectConvertedVolumes } from "./converter-outputs.js";
 
 const CONVERT_TIMEOUT_MS = 10 * 60 * 1000;
 // `-ba n` keeps every identifier in the sidecar so the ledger can learn it; the package scrubs
@@ -35,34 +36,6 @@ async function sourceFiles(series) {
   const files = await Promise.all(series.files.map(entry => entry.file()));
   // A neutral name per slice: dcm2niix names and logs by input path, and a path can name a patient.
   return files.map((file, index) => new File([file], `i${String(index).padStart(6, "0")}.dcm`));
-}
-
-async function readSidecar(file) {
-  if (!file) return {};
-  const text = await file.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error("Sidecar JSON could not be parsed.");
-  }
-}
-
-function groupOutputs(outputs) {
-  const byName = new Map(outputs.map(file => [file.name, file]));
-  const volumes = [];
-  for (const file of outputs) {
-    const match = /^series(.*?)\.nii(?:\.gz)?$/.exec(file.name);
-    if (!match) continue;
-    const stem = `series${match[1]}`;
-    volumes.push({
-      suffix: match[1],
-      image: file,
-      json: byName.get(`${stem}.json`),
-      bval: byName.get(`${stem}.bval`),
-      bvec: byName.get(`${stem}.bvec`),
-    });
-  }
-  return volumes;
 }
 
 /**
@@ -95,19 +68,7 @@ export function createBrowserTools({ assetBase, onStage = () => {}, report = () 
       args: CONVERT_ARGS,
       timeoutMs: CONVERT_TIMEOUT_MS,
     });
-    const volumes = [];
-    for (const volume of groupOutputs(outputs)) {
-      signal?.throwIfAborted();
-      volumes.push({
-        suffix: volume.suffix,
-        nifti: new Uint8Array(await volume.image.arrayBuffer()),
-        json: await readSidecar(volume.json),
-        ...(volume.bval && { bval: await volume.bval.text() }),
-        ...(volume.bvec && { bvec: await volume.bvec.text() }),
-      });
-    }
-    if (!volumes.length) throw new Error("dcm2niix produced no image for this series.");
-    return volumes;
+    return collectConvertedVolumes(outputs, signal);
   }
 
   /** One image through the Deface pipeline. Cancelling ends the niimath worker and MindGrab's. */

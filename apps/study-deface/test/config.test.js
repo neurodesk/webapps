@@ -363,3 +363,48 @@ test("non-magnitude flag, normalized match warnings and multi-output comparison 
   assert.equal(multiRow.viewable, true);
   assert.equal(multiRow.comparable, false);
 });
+
+test("browser converter passes raw sidecar text so malformed echo-1 JSON still harvests echo-2 identifiers", async () => {
+  const { collectConvertedVolumes } = await import("../src/converter-outputs.js");
+  const { buildPlan, runStudy } = await import("@neurodesk/study-deface");
+  const nifti = new Uint8Array(400);
+  const view = new DataView(nifti.buffer);
+  view.setInt32(0, 348, true);
+  for (const [i, n] of [3, 2, 2, 2].entries()) view.setInt16(40 + 2 * i, n, true);
+  view.setInt16(70, 2, true);
+  view.setInt16(72, 8, true);
+  view.setFloat32(108, 368, true);
+  nifti.set([110, 43, 49, 0], 344);
+  nifti.fill(25, 368, 376);
+  const deface = ({ input }) => {
+    const out = input.slice();
+    out[368] = 0;
+    return out;
+  };
+  const multiPlan = buildPlan({
+    series: [
+      { id: "s0", patientId: "P0001", studyUid: "1.2.840.2000", seriesUid: "1.2.840.3000", defaultInclude: true, defaultDeface: "default", suffix: "T1w", datatype: "anat", isAnatomical3D: true },
+      { id: "s1", patientId: "P0002", studyUid: "1.2.840.2001", seriesUid: "1.2.840.3001", defaultInclude: true, defaultDeface: "default", suffix: "T1w", datatype: "anat", isAnatomical3D: true },
+    ],
+  }, {
+    rows: [
+      { source_id: "P0001", participant: "JaneDoe", include: "yes", deface: "default" },
+      { source_id: "P0002", participant: "P02", include: "yes", deface: "default" },
+    ],
+  });
+  await assert.rejects(
+    runStudy({
+      plan: multiPlan,
+      convert: async item => item.id === "s0"
+        ? { nifti, json: { Modality: "MR" } }
+        : collectConvertedVolumes([
+          new File([nifti], "series_e1.nii"),
+          new File(["{malformed"], "series_e1.json"),
+          new File([nifti], "series_e2.nii"),
+          new File([JSON.stringify({ Modality: "MR", PatientName: "JaneDoe" })], "series_e2.json"),
+        ]),
+      deface,
+    }),
+    /residual identifier/i,
+  );
+});

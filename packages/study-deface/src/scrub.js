@@ -51,10 +51,27 @@ const choices = {
 const canonical = key => key.replace(/[^a-z0-9]/gi, '').toLowerCase();
 const protectedKeys = new Set([...DCM2NIIX_ANONYMIZE_DROPPED_FLOOR, ...categoryOf.keys()].map(canonical));
 const safeKey = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-const dangerousCanonical = /mrn|empi|mpi|urn|uhid|phn|nhs|ssn|medrec|medicare|medicaid|healthcard|nationalid|patient|person|subject|participant|member|donor|birth|dob|yob|age|sex|gender|ethnic|race|address|street|city|postal|zip|phone|tel|fax|mobile|email|physician|doctor|clinician|surgeon|radiologist|technologist|nurse|staff|operator|referrer|referring|performing|attending|ward|clinic|hospital|facility|institution|station|serial|medical|record|chart|account|social|insurance|license|passport|tax|citizen|driver|student|employee|contact|guardian|family|mother|father|spouse|employer|history|diagnosis|indication|note|memo|comment|description|narrative|private|file|path|folder|dir|name|initial|alias|pseudo|identifier|accession|uid|uuid|guid|date|time|stamp|^(?:ur|pid|hin|sin|nin|phi|pii|id)(?:$|num|number|no|code|val|value|str|string|tag|key)|(?:ur|pid|hin|sin|nin|phi|pii|id)(?:num|number|no|code|val|value|str|string|tag|key)$|^constructor$|^prototype$/i;
-const dangerousRaw = /(?:^|_)(?:id|pid|ur|hin|sin|nin|phi|pii)(?:$|_|num|number|no|code|val|value|str|string|tag|key)/i;
+const dangerousCanonical = /mrn|empi|mpi|urn|uhid|phn|nhs|ssn|medrec|medicare|medicaid|healthcard|nationalid|patient|person|subject|participant|member|donor|birth|dob|yob|age|sex|gender|ethnic|race|address|street|city|postal|zip|phone|tel|fax|mobile|email|physician|doctor|clinician|surgeon|radiologist|technologist|nurse|staff|operator|referrer|referring|performing|attending|ward|clinic|hospital|facility|institution|station|serial|medical|record|chart|account|social|insurance|license|passport|tax|citizen|driver|student|employee|contact|guardian|family|mother|father|spouse|employer|history|diagnosis|indication|note|memo|comment|description|narrative|private|file|path|folder|dir|name|initial|alias|pseudo|identifier|accession|uid|uuid|guid|date|time|stamp|001000[0-9a-f]{2}|(?:vendor|client|local|external|internal|alt|other|site|study|case|visit|exam|order|lab|hosp)id$|^(?:ur|pid|hin|sin|nin|phi|pii|id)(?:$|num|number|no|code|val|value|str|string|tag|key)|(?:ur|pid|hin|sin|nin|phi|pii|id)(?:num|number|no|code|val|value|str|string|tag|key)$|^constructor$|^prototype$/i;
+const dangerousRaw = /(?:^|_)(?:id|pid|ur|hin|sin|nin|phi|pii)(?:$|_|num|number|no|code|val|value|str|string|tag|key)|(?:^|_)i_d(?:$|_)/i;
 const dangerousCamel = /(?<=[a-z])(?:ID|Id|UR|Ur|PID|Pid|HIN|Hin|SIN|Sin|NIN|Nin|PHI|Phi|PII|Pii)(?:$|_|[A-Z0-9]|num|number|no|code|val|value|str|string|tag|key)/;
-const isDangerousKey = key => dangerousCanonical.test(canonical(key)) || dangerousRaw.test(key) || dangerousCamel.test(key);
+export const isDangerousKey = key => dangerousCanonical.test(canonical(key)) || dangerousRaw.test(key) || dangerousCamel.test(key);
+
+// Closed vocabulary of non-identifying MRI/BIDS technical fields permitted in selective keepExtra.
+export const ALLOWED_EXTRA_FIELDS = Object.freeze(new Set([
+  'CoilString', 'CoilCombinationMethod', 'ReceiveCoilActiveElements', 'MatrixCoilMode',
+  'PulseSequenceType', 'TxRefAmp', 'PercentSampling', 'PhaseEncodingSteps', 'PhaseEncodingLines',
+  'PhaseEncodingAxis', 'RefLinesPE', 'PartialFourierDirection', 'ParallelAcquisitionTechnique',
+  'AcquisitionNumber', 'ConsistencyInfo', 'SpoilingState', 'SpoilingRFPhaseIncrement',
+  'SpoilingGradientMoment', 'SpoilingGradientDuration', 'MTState', 'MTOffsetFrequency',
+  'MTPulseBandwidth', 'ImageOrientationText', 'PhaseOversampling', 'SliceOversampling',
+  'PercentPhaseFieldOfView', 'PixelRepresentation', 'PhotometricInterpretation',
+  'BitsAllocated', 'BitsStored', 'HighBit', 'NumberOfPhaseEncodingSteps', 'EchoNumbers',
+  'InversionRecovery', 'Interpolation2D', 'RawImage', 'GridSpacing',
+]));
+// Technical hardware arrays produced by dcm2niix that are dropped in output and do not hold identifiers.
+export const NON_IDENTIFIER_TECHNICAL_FIELDS = Object.freeze(new Set([
+  ...ALLOWED_EXTRA_FIELDS, 'ShimSetting', 'TablePosition',
+]));
 
 export function defaultPolicy(input = 'strict') {
   const config = typeof input === 'string' ? { preset: input } : input;
@@ -67,8 +84,8 @@ export function defaultPolicy(input = 'strict') {
   const scrubExtra = [...(config.scrubExtra ?? [])];
   const keepExtra = [...(config.keepExtra ?? [])];
   for (const key of keepExtra) {
-    if (!safeKey.test(key) || protectedKeys.has(canonical(key)) || isDangerousKey(key)) {
-      throw new Error('Cannot keep a protected field or raw identifier.');
+    if (!safeKey.test(key) || protectedKeys.has(canonical(key)) || isDangerousKey(key) || !ALLOWED_EXTRA_FIELDS.has(key)) {
+      throw new Error('Cannot keep an unapproved or protected field.');
     }
   }
   return { preset, actions, scrubExtra, keepExtra };
@@ -206,12 +223,17 @@ export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false
         if (key === 'StudyID' && /^\d{1,3}$/.test(text)) continue;
         const effectiveKey = nested && key === 'PatientID' ? 'OtherPatientIDs' : key;
         const category = categoryOf.get(effectiveKey);
-        const longNumeric = typeof value === 'number' && Number.isFinite(value) && String(Math.trunc(Math.abs(value))).length >= 5;
+        const finiteNum = typeof value === 'number' && Number.isFinite(value);
+        const fourDigitNum = finiteNum && String(Math.trunc(Math.abs(value))).length >= 4;
         if (DIRECT_IDENTIFIERS.has(effectiveKey) || ['patientId', 'accession', 'uids'].includes(category)
-            || (!category && isDangerousKey(effectiveKey) && (typeof value === 'string' || longNumeric))) {
+            || (!category && isDangerousKey(effectiveKey) && (typeof value === 'string' || finiteNum))
+            || (!category && !NON_IDENTIFIER_TECHNICAL_FIELDS.has(effectiveKey) && fourDigitNum)) {
           identifiers?.add(effectiveKey, value);
           ledger?.add(effectiveKey, value);
         } else if (['dates', 'times', 'institution', 'freeText'].includes(category)) {
+          ledger?.add(effectiveKey, value);
+        } else if (!category && !NON_IDENTIFIER_TECHNICAL_FIELDS.has(effectiveKey)
+            && typeof value === 'string' && text.length >= 4 && !isSequenceToken(text)) {
           ledger?.add(effectiveKey, value);
         }
       }

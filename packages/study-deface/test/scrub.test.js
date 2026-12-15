@@ -91,10 +91,10 @@ test('selective overrides clean text and retain only explicitly approved extras'
     ['PatientTelephoneNumbers', source.PatientTelephoneNumbers]]);
   const policy = defaultPolicy({ preset: 'selective',
     actions: { freeText: 'clean', accession: 'replace_consistent', dates: 'year_only' },
-    scrubExtra: ['RepetitionTime'], keepExtra: ['VendorNumber'] });
-  const { sidecar } = scrubSidecar({ ...source, VendorNumber: 3 }, policy, { ...context, ledger });
+    scrubExtra: ['RepetitionTime'], keepExtra: ['TxRefAmp'] });
+  const { sidecar } = scrubSidecar({ ...source, TxRefAmp: 245 }, policy, { ...context, ledger });
   assert.equal(sidecar.StudyDate, '2024');
-  assert.equal(sidecar.VendorNumber, 3);
+  assert.equal(sidecar.TxRefAmp, 245);
   assert.equal(sidecar.RepetitionTime, undefined);
   assert.equal(sidecar.VendorPrivate, undefined);
   assert.match(sidecar.AccessionNumber, /^ACC-[\da-f]{12}$/);
@@ -259,16 +259,16 @@ test('clean mode reconstructs only verified MRI tokens and never emits clinical 
   assert.deepEqual(scrubSidecar({ ProtocolName: comment }, policy).keptFreeTextTokens, []);
 });
 
-test('extra fields must have safe names and bounded code, boolean or finite numeric values', () => {
+test('extra fields must have approved technical names and bounded code, boolean or finite numeric values', () => {
   const denied = 'mrn urn ur referrer referring surgeon clinician doctor ward clinic hospital clinical history diagnosis note comment phone tel email address dob birth ssn medicare accession uid name operator physician institution station serial';
   for (const key of denied.split(' ')) assert.throws(() => defaultPolicy({ keepExtra: ['Vendor_' + key] }), /protected/);
-  const policy = defaultPolicy({ keepExtra: ['VendorCode'] });
+  const policy = defaultPolicy({ keepExtra: ['CoilString'] });
   for (const value of ['hello world', 'a'.repeat(41), 'private', Infinity, [], 'a/b']) {
     const ledger = createLedger(['private']);
-    assert.deepEqual(scrubSidecar({ VendorCode: value }, policy, { ledger }).sidecar, {});
+    assert.deepEqual(scrubSidecar({ CoilString: value }, policy, { ledger }).sidecar, {});
   }
   for (const value of ['A-1.2_3', 70, true]) {
-    assert.equal(scrubSidecar({ VendorCode: value }, policy).sidecar.VendorCode, value);
+    assert.equal(scrubSidecar({ CoilString: value }, policy).sidecar.CoilString, value);
   }
 });
 
@@ -331,11 +331,12 @@ test('protected identifier aliases are rejected in keepExtra, prose ImageType is
     'MrnNumber', 'mrnNumber', 'mrnNo', 'NhsNumber', 'nhsnumber', 'urNumber', 'pidNumber',
     'IDNumber', 'ID_No', 'IDCode', 'LocalIDNumber', 'EMPI', 'M_R_N',
     'I_D_Number', 'U_R', 'P_I_D', 'LocalIdValue', 'LocalUrNumber', 'H_I_N', 'P_H_I', 'ClientPID', 'VendorID',
+    'VENDORID', 'vendorid', 'CLIENTID', 'LOCALPID', 'Local_I_D', 'DicomTag00100020', 'VendorCode', 'ArbitraryField',
   ]) {
     assert.throws(() => defaultPolicy({ preset: 'selective', keepExtra: [key] }), /Cannot keep/, `expected ${key} rejected`);
   }
-  assert.deepEqual(defaultPolicy({ preset: 'selective', keepExtra: ['ShimSetting', 'GridSpacing'] }).keepExtra,
-    ['ShimSetting', 'GridSpacing']);
+  assert.deepEqual(defaultPolicy({ preset: 'selective', keepExtra: ['MatrixCoilMode', 'GridSpacing'] }).keepExtra,
+    ['MatrixCoilMode', 'GridSpacing']);
   const strict = defaultPolicy('strict');
   const { sidecar } = scrubSidecar({
     Modality: 'MR',
@@ -406,25 +407,27 @@ test('protected identifier aliases are rejected in keepExtra, prose ImageType is
   assert.equal(valid.ConversionSoftware, 'dcm2niix');
   assert.equal(valid.ConversionSoftwareVersion, 'v1.0.20240202');
   assert.deepEqual(valid.ImageType, ['ORIGINAL', 'PRIMARY', 'M', 'ND', 'NORM']);
-  const ledger = createLedger([['PatientName', 'Smith^John'], ['Path', 'sub01']]);
+  const ledger = createLedger([['PatientName', 'Smith^John'], ['Path', 'sub01'], ['PatientID', '123456']]);
   const redact = ledger.redactor();
   assert.equal(redact('patientSmith99'), 'patient[REDACTED]99');
   assert.equal(redact('xsub01y'), 'xsub01y');
+  assert.equal(ledger.contains('Project-00123456'), true);
+  assert.equal(redact('Project-00123456'), 'Project-[REDACTED]');
 });
 
-test('indexed NIfTI sidecar VendorCode can be retained via keepExtra unless it collides with another identifier', async () => {
+test('indexed NIfTI sidecar CoilString can be retained via keepExtra unless it collides with another identifier', async () => {
   const { indexStudy, filesToEntries } = await import('../src/index.js');
   const study = await indexStudy(filesToEntries([
     new File([image()], 'scan.nii'),
-    new File([JSON.stringify({ Modality: 'MR', PatientName: 'Jane Doe', VendorCode: 'A-1.2_3' })], 'scan.json'),
+    new File([JSON.stringify({ Modality: 'MR', PatientName: 'Jane Doe', CoilString: 'A-1.2_3' })], 'scan.json'),
   ]));
   const ledger = createLedger(study.ledgerSeeds);
-  const policy = defaultPolicy({ preset: 'selective', keepExtra: ['VendorCode'] });
+  const policy = defaultPolicy({ preset: 'selective', keepExtra: ['CoilString'] });
   const result = scrubSidecar(study.series[0].sidecar, policy, { ledger });
-  assert.equal(result.sidecar.VendorCode, 'A-1.2_3');
+  assert.equal(result.sidecar.CoilString, 'A-1.2_3');
   assert.deepEqual(scanResidual(result.sidecar, ledger, { policy }), []);
   // If another identifier holds the same token, keepExtra must drop it.
   ledger.add('PatientID', 'A-1.2_3');
   const blocked = scrubSidecar(study.series[0].sidecar, policy, { ledger });
-  assert.equal(blocked.sidecar.VendorCode, undefined);
+  assert.equal(blocked.sidecar.CoilString, undefined);
 });

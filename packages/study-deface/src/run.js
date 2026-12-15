@@ -128,8 +128,10 @@ function verifyDefacing(input, image, method) {
   let dest = output.voxOffset;
   for (let frame = 0; frame < frames; frame++) {
     let changed = 0;
+    let rawChanged = 0;
     let zeroed = 0;
     let retained = 0;
+    let unchangedNonZero = 0;
     for (let z = 0; z < output.nz; z++) {
       for (let y = 0; y < output.ny; y++) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
@@ -140,24 +142,33 @@ function verifyDefacing(input, image, method) {
           const b = rawB * output.sclSlope + output.sclInter;
           const outZero = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, outZeroEpsBase)
             || (rawB === 0 && sameScaling);
-          if (Number.isFinite(b) && !outZero) retained++;
-          if (rawA === rawB && sameScaling) continue;
+          const finiteB = Number.isFinite(b);
+          if (finiteB && !outZero) retained++;
+          if (rawA === rawB && sameScaling) {
+            if (finiteB && !outZero) unchangedNonZero++;
+            continue;
+          }
           const a = rawA * source.sclSlope + source.sclInter;
-          if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+          if (!Number.isFinite(a) || !finiteB) continue;
           const diffEps = Math.max(1e-4, 2e-6 * (
             Math.abs(a) + Math.abs(b)
             + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)
             + Math.abs(rawB * output.sclSlope) + Math.abs(output.sclInter)
           ));
-          if (Math.abs(a - b) <= diffEps) continue;
+          if (Math.abs(a - b) <= diffEps) {
+            if (!outZero) unchangedNonZero++;
+            continue;
+          }
           changed++;
+          if (rawA === rawB) continue;
+          rawChanged++;
           const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, srcZeroEpsBase);
           if (!srcZero && outZero) zeroed++;
         }
       }
     }
     if (retained === 0) throw new SeriesError('defacing-failed');
-    if (changed < minChanged || zeroed * 2 < changed) {
+    if (rawChanged < minChanged || changed < minChanged || zeroed * 2 < changed || unchangedNonZero * 2 < retained) {
       throw new SeriesError('defacing-unchanged');
     }
   }
