@@ -187,16 +187,19 @@ async function readDicom(entry, parse, seed, warnings, signal) {
 
 const tagByName = new Map([...DICOM_TAGS.values()].map(spec => [spec.keyword, spec]));
 const isWrapperMetaKey = (key, value) => key === 'vr' && typeof value === 'string' && /^[A-Z]{2}$/.test(value);
+const isValidBidsGuess = value => Array.isArray(value) && value.length <= 8
+  && value.every(entry => typeof entry === 'string' && /^[_A-Za-z0-9-]{1,64}$/.test(entry));
 function harvestJson(json, seed, nested = false, parentKey = null) {
   const entries = Array.isArray(json)
     ? json.map(value => [parentKey ?? 'Identifier', value])
     : Object.entries(json);
   for (const [key, value] of entries) {
-    if (!nested && key === 'BidsGuess') continue;
+    if (!nested && key === 'BidsGuess' && isValidBidsGuess(value)) continue;
     if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key) && TECHNICAL_FIELDS[key](value)) continue;
     if (!nested && key === 'ImageType' && Array.isArray(value)) {
       for (const entry of value) {
-        if (!TECHNICAL_FIELDS.ImageType([entry])) seed('ImageType', entry);
+        if (entry && typeof entry === 'object') harvestJson(entry, seed, true, 'ImageType');
+        else if (!TECHNICAL_FIELDS.ImageType([entry])) seed('ImageType', entry);
       }
       continue;
     }

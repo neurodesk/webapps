@@ -172,8 +172,12 @@ function verifyDefacing(input, image, method) {
     const affineEps = Math.max(1e-3, maxAbs * 0.005);
     const span = maxA > minA ? maxA - minA : 0;
     const binOf = val => (span > 0 ? Math.min(1023, Math.max(0, Math.floor(((val - minA) / span) * 1024))) : 0);
+    const isFloatType = source.datatype === 16 || source.datatype === 64;
     const zeroedHist = new Uint32Array(1024);
     const retainedHist = new Uint32Array(1024);
+    const zeroedCounts = new Map();
+    const retainedValues = new Set();
+    let exactOverflow = false;
     const maxZeroEps = Math.max(1e-4, maxAbs * 0.005);
     const maxDiffEps = Math.max(1e-4, maxAbs * 1e-4);
     const significantFloor = Math.max(1e-4, maxAbs * 0.01);
@@ -183,6 +187,21 @@ function verifyDefacing(input, image, method) {
     let retained = 0;
     let unchangedNonZero = 0;
     let affineOutliers = 0;
+    const recordRetained = val => {
+      retainedHist[binOf(val)]++;
+      const key = val === 0 ? 0 : val;
+      if (retainedValues.has(key)) return;
+      if (retainedValues.size < 65536) retainedValues.add(key);
+      else exactOverflow = true;
+    };
+    const recordZeroed = val => {
+      zeroedHist[binOf(val)]++;
+      const key = val === 0 ? 0 : val;
+      const prev = zeroedCounts.get(key);
+      if (prev !== undefined) zeroedCounts.set(key, prev + 1);
+      else if (zeroedCounts.size < 65536) zeroedCounts.set(key, 1);
+      else exactOverflow = true;
+    };
     for (let z = 0; z < output.nz; z++) {
       for (let y = 0; y < output.ny; y++) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
@@ -201,7 +220,7 @@ function verifyDefacing(input, image, method) {
           if (rawA === rawB && sameScaling) {
             if (finiteB && !outZero) {
               unchangedNonZero++;
-              if (finiteA) retainedHist[binOf(a)]++;
+              if (finiteA) recordRetained(a);
             }
             continue;
           }
@@ -215,14 +234,14 @@ function verifyDefacing(input, image, method) {
             if (Math.abs(a - b) <= diffEps) {
               if (!outZero) {
                 unchangedNonZero++;
-                retainedHist[binOf(a)]++;
+                recordRetained(a);
               }
               continue;
             }
           } else if (a === b) {
             if (!outZero) {
               unchangedNonZero++;
-              retainedHist[binOf(a)]++;
+              recordRetained(a);
             }
             continue;
           }
@@ -233,15 +252,22 @@ function verifyDefacing(input, image, method) {
           const droppedToZero = (rawB === 0 && sameScaling) || (physZeroB && Math.abs(b) <= Math.abs(a) * 0.01);
           if (!srcZero && droppedToZero && Math.abs(a) >= significantFloor) {
             zeroed++;
-            zeroedHist[binOf(a)]++;
+            recordZeroed(a);
           }
         }
       }
     }
-    let overlapZeroed = 0;
-    for (let i = 0; i < 1024; i++) {
-      if (zeroedHist[i] > 0 && retainedHist[i] > 0) overlapZeroed += zeroedHist[i];
+    let exactOverlapZeroed = 0;
+    for (const [val, cnt] of zeroedCounts) {
+      if (retainedValues.has(val)) exactOverlapZeroed += cnt;
     }
+    let binOverlapZeroed = 0;
+    for (let i = 0; i < 1024; i++) {
+      if (zeroedHist[i] > 0 && retainedHist[i] > 0) binOverlapZeroed += zeroedHist[i];
+    }
+    // Require exact input-intensity overlap on all integer and discrete-valued volumes so
+    // neighboring intensities sharing a histogram bin cannot spoof spatial selectivity.
+    const overlapZeroed = (!isFloatType || !exactOverflow) ? exactOverlapZeroed : binOverlapZeroed;
     if (retained === 0) throw new SeriesError('defacing-failed');
     if (rawChanged < minChanged || changed < minChanged || zeroed * 2 < changed || unchangedNonZero * 2 < retained
         || (hasAffine && Math.abs(alpha) > 1e-6 && affineOutliers < minChanged)

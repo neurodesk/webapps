@@ -206,6 +206,9 @@ const uidFields = {
   SOPInstanceUID: 'sopUid', StudyID: 'studyId',
 };
 
+const isValidBidsGuess = value => Array.isArray(value) && value.length <= 8
+  && value.every(entry => typeof entry === 'string' && /^[_A-Za-z0-9-]{1,64}$/.test(entry));
+
 export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false, identifiers = null } = {}) {
   function collect(object, nested = false, parentKey = null) {
     if (!object || typeof object !== 'object') return;
@@ -213,15 +216,25 @@ export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false
       ? object.map(value => [parentKey ?? 'Identifier', value])
       : Object.entries(object);
     for (const [key, value] of entries) {
-      if (!nested && key === 'BidsGuess') continue;
+      if (!nested && key === 'BidsGuess' && isValidBidsGuess(value)) continue;
       if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key) && TECHNICAL_FIELDS[key](value)) continue;
       if (!nested && key === 'ImageType' && Array.isArray(value)) {
         for (const entry of value) {
-          if (!TECHNICAL_FIELDS.ImageType([entry])) ledger?.add('ImageType', entry);
+          if (entry && typeof entry === 'object') collect(entry, true, null);
+          else if (!TECHNICAL_FIELDS.ImageType([entry])) ledger?.add('ImageType', entry);
         }
         continue;
       }
-      if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key)) continue;
+      if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key)) {
+        if (Array.isArray(value)) {
+          for (const entry of value) {
+            if (entry && typeof entry === 'object') collect(entry, true, null);
+          }
+        } else if (value && typeof value === 'object') {
+          collect(value, true, null);
+        }
+        continue;
+      }
       const spec = resolveDicomTag(key);
       const resolvedKey = spec?.keyword ?? key;
       if (value && typeof value === 'object') {

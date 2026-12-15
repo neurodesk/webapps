@@ -1370,4 +1370,88 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
     assert.equal(r.report.completed, 0, JSON.stringify(field));
     assert.equal(r.report.series[0].reasonCode, 'residual-identifier', JSON.stringify(field));
   }
+
+  // Round 11 B1: 64^3 int16 volume across 4095 levels with pointwise a===512 ? 0 : a fails exact-intensity overlap.
+  const n64 = 64 * 64 * 64;
+  const wideSrc = new Uint8Array(352 + n64 * 2);
+  const wSrcView = new DataView(wideSrc.buffer);
+  wSrcView.setInt32(0, 348, true);
+  for (const [i, n] of [3, 64, 64, 64].entries()) wSrcView.setInt16(40 + 2 * i, n, true);
+  wSrcView.setInt16(70, 4, true);
+  wSrcView.setInt16(72, 16, true);
+  wSrcView.setFloat32(108, 352, true);
+  wSrcView.setFloat32(112, 1, true);
+  wSrcView.setFloat32(116, 0, true);
+  wideSrc.set([110, 43, 49, 0], 344);
+  const wideLut = wideSrc.slice();
+  const wLutView = new DataView(wideLut.buffer);
+  for (let i = 0; i < n64; i++) {
+    const val = 1 + (i % 4095);
+    wSrcView.setInt16(352 + i * 2, val, true);
+    wLutView.setInt16(352 + i * 2, val === 512 ? 0 : val, true);
+  }
+  const wideRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: wideSrc, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: wideLut }),
+  });
+  assert.equal(wideRes.report.completed, 0);
+  assert.equal(wideRes.report.series[0].reasonCode, 'defacing-unchanged');
+
+  // Round 11 B2: nested identifiers inside BidsGuess, Manufacturer, and ImageType are harvested on both direct and converted paths.
+  for (const nestedPayload of [
+    '{"BidsGuess":[{"PatientName":"CanarySmith^Alice","PatientName":"Other^Bob"}]}',
+    '{"Manufacturer":{"PatientName":"CanarySmith^Alice"}}',
+    '{"ImageType":[{"PatientName":"CanarySmith^Alice"}]}',
+  ]) {
+    const nestedStudy = await indexStudy(filesToEntries([
+      new File([vol8], 'nest.nii'),
+      new File([nestedPayload], 'nest.json'),
+      new File([vol8], 'clean.nii'),
+      new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', PatientID: 'OK222' })], 'clean.json'),
+    ]));
+    assert.ok(createLedger(nestedStudy.ledgerSeeds).contains('CanarySmith'), nestedPayload);
+    await assert.rejects(
+      runStudy({ plan: buildPlan(nestedStudy, null, { datasetName: 'Trial-CanarySmith' }), deface: deface32 }),
+      /residual identifier/i,
+    );
+    await assert.rejects(
+      runStudy({
+        plan: buildPlan({
+          series: [
+            { id: 's0', patientId: 'P0001', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true },
+            { id: 's1', patientId: 'P0002', studyUid: '1.2.840.2001', seriesUid: '1.2.840.3001', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true },
+          ],
+        }, null, { datasetName: 'Trial-CanarySmith' }),
+        convert: async item => item.id === 's0'
+          ? { nifti: image(), json: '{"Modality":"MR"}' }
+          : { nifti: image(), json: nestedPayload },
+        deface,
+      }),
+      /residual identifier/i,
+    );
+  }
+
+  // Round 11 B3: alphanumeric identifiers with padded numeric fragments (UR000123) block UR0123, Trial0123, 1.2-rc0123 and EchoTime 0.0123.
+  const alphaPadLedger = createLedger([['PatientID', 'UR000123']]);
+  assert.equal(alphaPadLedger.contains('UR0123'), true);
+  assert.equal(alphaPadLedger.contains('Trial0123'), true);
+  assert.equal(alphaPadLedger.redactor()('Trial0123'), 'Trial[REDACTED]');
+  for (const target of ['UR0123', 'Trial0123']) {
+    const p = buildPlan({
+      series: [{ id: 's0', patientId: 'UR000123', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+    }, { rows: [{ source_id: 'UR000123', participant: target, include: 'yes', deface: 'default' }] });
+    assert.ok(p.items[0].errors.length > 0, `UR000123 -> ${target} should block`);
+  }
+  for (const field of [{ ConversionSoftwareVersion: '1.2-rc0123' }, { EchoTime: 0.0123 }]) {
+    const r = await runStudy({
+      plan: buildPlan({
+        series: [{ id: 's0', patientId: 'UR000123', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+      }),
+      convert: async () => ({ nifti: image(), json: { Modality: 'MR', ...field } }),
+      deface,
+    });
+    assert.equal(r.report.completed, 0, JSON.stringify(field));
+    assert.equal(r.report.series[0].reasonCode, 'residual-identifier', JSON.stringify(field));
+  }
 });

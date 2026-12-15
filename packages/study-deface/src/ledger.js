@@ -34,6 +34,15 @@ function numericBoundaryPattern(value) {
   return `(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`;
 }
 
+function addNumericVariants(out, digits) {
+  out.add(digits);
+  if (!/^0+\d+$/.test(digits)) return;
+  const noZeros = digits.replace(/^0+/, '') || '0';
+  if (digits.length >= 4 && noZeros.length < 4) out.add(noZeros.padStart(4, '0'));
+  if (noZeros.length >= 3) out.add(noZeros);
+  else if (digits.length >= 3) out.add(noZeros.padStart(3, '0'));
+}
+
 export function idVariants(raw) {
   const out = new Set();
   for (const part of String(raw ?? '').split('\\')) {
@@ -41,18 +50,13 @@ export function idVariants(raw) {
     if (!trimmed) continue;
     out.add(trimmed);
     if (/^0+\d+$/.test(trimmed)) {
-      const noZeros = trimmed.replace(/^0+/, '') || '0';
-      if (trimmed.length >= 4 && noZeros.length < 4) out.add(noZeros.padStart(4, '0'));
-      if (noZeros.length >= 3) out.add(noZeros);
-      else if (trimmed.length >= 3) out.add(noZeros.padStart(3, '0'));
+      addNumericVariants(out, trimmed);
     } else {
       const noZeros = trimmed.replace(/^0+/, '');
       if (noZeros && noZeros !== trimmed && noZeros.length >= 4) out.add(noZeros);
     }
     for (const digits of trimmed.matchAll(/\d{4,}/g)) {
-      out.add(digits[0]);
-      const core = digits[0].replace(/^0+/, '');
-      if (core.length >= 4) out.add(core);
+      addNumericVariants(out, digits[0]);
     }
   }
   return [...out];
