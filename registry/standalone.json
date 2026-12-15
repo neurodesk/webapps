@@ -4627,6 +4627,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "t1-mapping": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

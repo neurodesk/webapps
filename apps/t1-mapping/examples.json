@@ -1,0 +1,67 @@
+[
+  {
+    "id": "ukrin-renal-molli",
+    "label": "3T human kidney MOLLI (UKRIN-MAPS, Zenodo 5846750)",
+    "description": "Philips Ingenia 3T human renal coronal MOLLI (144 × 144 × 3 × 8, 1.5 × 1.5 × 5.5 mm, 8 inversion times 118–4118 ms) from A. J. Daniel & C. Buchanan, Zenodo 5846750 (CC BY 4.0).",
+    "expectedResult": "Produces 37,670 valid voxels (minR2 = 0.9) with median Look-Locker corrected T1 = 1241.6 ms, apparent T1* = 1101.4 ms, R1 = 0.805 s⁻¹, B/A = 2.105, and signal R² = 0.965.",
+    "files": [
+      {
+        "role": "image",
+        "name": "renal_molli_3t.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/renal_molli_3t.nii.gz",
+        "sha256": "18d6271244a84129a03187374541fbb6786558a9f8faa54e63be5dee158f421e",
+        "bytes": 600071
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "mode": "molli",
+        "inversionTimesMs": "118, 201, 1118, 1205, 2118, 2201, 3118, 4118",
+        "irDataType": "magnitude",
+        "t1MinMs": 50,
+        "t1MaxMs": 6000,
+        "t1StarMinMs": 50,
+        "t1StarMaxMs": 6000,
+        "maskThresholdPct": 10,
+        "minR2": 0.9
+      }
+    }
+  },
+  {
+    "id": "qmri-bids-vfa-brain",
+    "label": "3T human brain VFA SPGR + B1+ (qMRI-BIDS ds-mpm, OSF k4bs5)",
+    "description": "Siemens Prisma_fit 3T 3D FLASH SPGR hemisphere slab (200 × 210 × 3 × 2, 0.8 mm isotropic, TR = 25 ms, TE = 2.3 ms, flip angles 6° and 21°) with paired TB1EPI transmit B1+ map (BIDS percentage units) from qMRI-BIDS ds-mpm, OSF k4bs5 (CC BY 4.0).",
+    "expectedResult": "Produces 93,690 valid voxels with B1+-corrected two-angle SPGR T1 (median 1213.5 ms, IQR 638.5 ms; foreground B1+ median 95.1%), R1 (0.824 s⁻¹), and M0 maps.",
+    "files": [
+      {
+        "role": "image",
+        "name": "brain_vfa_spgr.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/brain_vfa_spgr.nii.gz",
+        "sha256": "ff9654b6e97c6690b10c48350873f8d244d2a079b5376c1ffc6874846de7b5da",
+        "bytes": 329181
+      },
+      {
+        "role": "b1map",
+        "name": "brain_vfa_b1_pct.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f669d2da44f869214a17408565b78955f4381621/t1-mapping/examples/brain_vfa_b1_pct.nii.gz",
+        "sha256": "8d59f8f9da6e65d07e19338952e08367917fa27e6420fb68b42cfeb91565b7ab",
+        "bytes": 415844
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "mode": "vfa",
+        "vfaEstimator": "nlls",
+        "trMs": 25,
+        "flipAnglesDeg": "6, 21",
+        "b1Units": "percent",
+        "t1MinMs": 50,
+        "t1MaxMs": 6000,
+        "maskThresholdPct": 10,
+        "minR2": 0
+      }
+    }
+  }
+]

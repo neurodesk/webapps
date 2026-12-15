@@ -5836,3 +5836,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: t1-mapping
+    path: t1-mapping
+    catalog: neuro
+    also_in: [msk, preclinical]
+    title: T1 Mapping
+    description: Fit T1 and R1 maps from VFA, IR, and MOLLI MRI.
+    categories: [quantitative-mri]
+    keywords: [T1 mapping, R1, relaxometry, VFA, DESPOT1, inversion recovery, MOLLI, Look-Locker, B1, MRI]
+    anatomy: [any]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
