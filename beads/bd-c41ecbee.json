@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "bd-c41ecbee",
+  "revision": 1,
+  "stateRevision": 1,
+  "title": "Remove unused fast-png dependency from ceph-3d",
+  "summary": "Knip flags fast-png; a full-app search finds its only occurrence is the package.json declaration (complete search). Safe to drop after a lockfile refresh.",
+  "kind": "maintenance",
+  "status": "open",
+  "priority": 3,
+  "scope": {
+    "type": "app",
+    "targets": [
+      "ceph-3d"
+    ]
+  },
+  "dedupeKey": "knip:apps/ceph-3d/package.json:fast-png",
+  "deps": {
+    "blockedBy": [],
+    "parent": null,
+    "discoveredFrom": null
+  },
+  "links": {
+    "evidence": [
+      "apps/ceph-3d/package.json",
+      "quality-artifacts/unused-code/knip.json"
+    ]
+  },
+  "lease": null,
+  "releasedLeases": [],
+  "leaseFloorAt": null,
+  "journal": [
+    {
+      "at": "2026-12-15T04:01:18.610Z",
+      "actor": "gh-aw/unused-code-triage",
+      "note": "Verified by search_app_files: 1 match, package.json only."
+    }
+  ],
+  "createdAt": "2026-12-15T04:01:18.610Z",
+  "updatedAt": "2026-12-15T04:01:18.610Z",
+  "stateUpdatedAt": "2026-12-15T04:01:18.610Z",
+  "lastSeenAt": "2026-12-15T04:01:18.610Z",
+  "closedAt": null,
+  "reopenedAt": null,
+  "closeReason": null
+}

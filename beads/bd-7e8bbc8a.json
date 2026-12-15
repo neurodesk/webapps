@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "bd-7e8bbc8a",
+  "revision": 1,
+  "stateRevision": 1,
+  "title": "Remove unused fast-png dependency from ios-superimpose",
+  "summary": "Knip flags fast-png; a full-app search finds its only occurrence is the package.json declaration (complete search). Safe to drop after a lockfile refresh.",
+  "kind": "maintenance",
+  "status": "open",
+  "priority": 3,
+  "scope": {
+    "type": "app",
+    "targets": [
+      "ios-superimpose"
+    ]
+  },
+  "dedupeKey": "knip:apps/ios-superimpose/package.json:fast-png",
+  "deps": {
+    "blockedBy": [],
+    "parent": null,
+    "discoveredFrom": null
+  },
+  "links": {
+    "evidence": [
+      "apps/ios-superimpose/package.json",
+      "quality-artifacts/unused-code/knip.json"
+    ]
+  },
+  "lease": null,
+  "releasedLeases": [],
+  "leaseFloorAt": null,
+  "journal": [
+    {
+      "at": "2026-12-15T04:01:18.611Z",
+      "actor": "gh-aw/unused-code-triage",
+      "note": "Verified by search_app_files: 1 match, package.json only."
+    }
+  ],
+  "createdAt": "2026-12-15T04:01:18.611Z",
+  "updatedAt": "2026-12-15T04:01:18.611Z",
+  "stateUpdatedAt": "2026-12-15T04:01:18.611Z",
+  "lastSeenAt": "2026-12-15T04:01:18.611Z",
+  "closedAt": null,
+  "reopenedAt": null,
+  "closeReason": null
+}
