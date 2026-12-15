@@ -1750,4 +1750,46 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
     assert.equal(compactRes.report.completed, 0, `${field}=20240601 clinical export should block`);
     assert.equal(compactRes.report.series[0].reasonCode, 'residual-identifier', `${field}=20240601`);
   }
+
+  // Round 17 B1: raw gradient lexeme scanning is order-independent (dwi-first vs id-first).
+  for (const [key, id, bval] of [
+    ['AccessionNumber', '0123', '0 0123 1000'],
+    ['PatientID', '0123', '0 0123 1000'],
+    ['PatientID', 'P0001', '0 0001 1000'],
+  ]) {
+    const first = { id: 's1', patientId: 'UR9988', defaultInclude: true, defaultDeface: 'none', suffix: 'dwi', datatype: 'dwi' };
+    const second = { id: 's2', patientId: 'UR9977', defaultInclude: true, defaultDeface: 'none', suffix: 'T1w', datatype: 'anat' };
+    const dwiFirstPlan = buildPlan({ series: [first, second] }, {
+      rows: [{ source_id: 'UR9988', participant: 'RXA' }, { source_id: 'UR9977', participant: 'RXB' }],
+    }, { allowUndefaced: true });
+    await assert.rejects(
+      runStudy({
+        plan: dwiFirstPlan,
+        allowUndefaced: true,
+        policy: defaultPolicy('strict'),
+        convert: async item => item.id === 's1'
+          ? { nifti: dwi3, json: { Modality: 'MR' }, bval, bvec: '0 1 0\n0 0 1\n0 0 0\n' }
+          : { nifti: image(), json: { Modality: 'MR', [key]: id } },
+      }),
+      /residual identifier/i,
+      `dwi-first ${key}=${id} bval=${bval}`,
+    );
+  }
+
+  // Round 17 B3: date-only AcquisitionDateTime, UID date components and session-date filenames succeed under clinical_research.
+  for (const [stem, fields] of [
+    ['T1w', { AcquisitionDateTime: '20240601' }],
+    ['T1w', { StudyDate: '20240601', AcquisitionDateTime: '20240601' }],
+    ['T1w', { StudyDate: '20240601', StudyInstanceUID: '1.2.840.20240601.2.133' }],
+    ['sub-XY_ses-20240601_T1w', { StudyDate: '20240601' }],
+  ]) {
+    const dtStudy = await indexStudy(filesToEntries([
+      new File([image()], `${stem}.nii`),
+      new File([JSON.stringify({ Modality: 'MR', ...fields })], `${stem}.json`),
+    ]));
+    const dtLedger = createLedger(dtStudy.ledgerSeeds);
+    const dtPlan = buildPlan(dtStudy, null, { ledger: dtLedger, overrides: { s1: { include: true, deface: 'default' } } });
+    const dtRes = await runStudy({ plan: dtPlan, ledger: dtLedger, policy: defaultPolicy('clinical_research'), deface });
+    assert.equal(dtRes.report.completed, 1, `${stem} ${JSON.stringify(fields)} should succeed`);
+  }
 });

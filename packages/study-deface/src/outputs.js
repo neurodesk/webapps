@@ -65,7 +65,7 @@ export async function seriesOutputs(item, volume, options = {}) {
     const matches = scanResidual(file, ledger, { policy, keptDates: scanDates, uncompressed: image });
     if (matches.length) throw new ResidualIdentifierError();
   }
-  return { files, ...scrubbed };
+  return { files, rawGradientFiles, ...scrubbed };
 }
 
 export function datasetFiles(items, { layout = 'bids', datasetName, ledger } = {}) {

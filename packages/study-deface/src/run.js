@@ -539,6 +539,7 @@ async function processSeries(item, options) {
     if (sidecarFailure) throw sidecarFailure;
     const files = [];
     const keptDatesByPath = new Map();
+    const rawGradientsByPath = new Map();
     const defacedFlags = [];
     const audit = { removedFields: [], keptExemptFields: [], keptFreeTextTokens: [] };
     for (const original of volumes) {
@@ -549,6 +550,7 @@ async function processSeries(item, options) {
       const result = await interruptible(seriesOutputs(item, final, options), signal);
       defacedFlags.push(final.defaced);
       files.push(...result.files);
+      for (const raw of result.rawGradientFiles ?? []) rawGradientsByPath.set(raw.path, raw.text);
       const scanDates = result.sidecar.AcquisitionDateTime
         ? { ...result.keptDates, AcquisitionDateTime: result.sidecar.AcquisitionDateTime }
         : result.keptDates;
@@ -556,7 +558,7 @@ async function processSeries(item, options) {
       for (const key of Object.keys(audit)) audit[key].push(...result[key]);
     }
     const defaced = volumes.length > 0 && defacedFlags.every(Boolean);
-    return { files, keptDatesByPath, ...audit, defaced };
+    return { files, keptDatesByPath, rawGradientsByPath, ...audit, defaced };
   } catch (error) {
     if (error instanceof SeriesError || error instanceof ResidualIdentifierError || error?.name === 'AbortError') throw error;
     throw new SeriesError(stage === 'invalid-sidecar' && error.code === 'UNSUPPORTED_SUFFIX' ? 'unsupported-suffix' : stage);
@@ -593,7 +595,7 @@ async function exportStudy(options, sink) {
   const written = new Set();
   const writtenRecords = [];
   const items = plan.items.filter(item => item.include);
-  async function write(files, keptDatesByPath = null) {
+  async function write(files, keptDatesByPath = null, rawGradientsByPath = null) {
     const ledgerRevision = ledger.revision;
     for (const file of files) {
       signal?.throwIfAborted();
@@ -608,6 +610,7 @@ async function exportStudy(options, sink) {
         writtenRecords.push({
           path: file.path,
           keptDates: keptDatesByPath.get(file.path) ?? {},
+          rawText: rawGradientsByPath?.get(file.path) ?? null,
           ledgerRevision,
           byteLength,
           sha256,
@@ -643,7 +646,7 @@ async function exportStudy(options, sink) {
       row.removedFields = processed.removedFields;
       row.keptExemptFields = processed.keptExemptFields;
       row.keptFreeTextTokens = processed.keptFreeTextTokens;
-      await write(processed.files, processed.keptDatesByPath);
+      await write(processed.files, processed.keptDatesByPath, processed.rawGradientsByPath);
       completed.push(item);
     }
     const [result] = buildReport([row], policy, context).series;
@@ -671,6 +674,9 @@ async function exportStudy(options, sink) {
       const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       if (view.byteLength !== rec.byteLength || sha256Hex(view) !== rec.sha256) {
         throw new Error('Output sink readback did not match written bytes during final verification.');
+      }
+      if (rec.rawText != null && scanResidual({ path: rec.path, text: rec.rawText }, ledger, { policy, keptDates: rec.keptDates }).length) {
+        throw new ResidualIdentifierError();
       }
       if (scanResidual({ path: rec.path, bytes: view }, ledger, { policy, keptDates: rec.keptDates }).length) {
         throw new ResidualIdentifierError();

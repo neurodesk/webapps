@@ -612,6 +612,8 @@ test('Secondary Capture evidence across DICOM file meta, duplicate SOP tags, JSO
     { Modality: 'MR', SeriesDescription: ['SCOUT'] },
     { Modality: 'MR', SeriesDescription: { vr: 'LO', Value: ['SCREENSHOT'] } },
     { '00080060': { vr: 'CS', Value: ['CT'] }, '0008103E': { vr: 'LO', Value: ['LOCALIZER'] } },
+    { DICOM: { '00080060': { vr: 'CS', Value: ['CT'] }, '0008103E': { vr: 'LO', Value: ['SCREENSHOT'] } } },
+    { DICOM: { SeriesDescription: ['SCREENSHOT'] } },
   ]) {
     const structuredStudy = await indexStudy(filesToEntries([
       new File([nii32], 'T1w.nii'),

@@ -364,6 +364,23 @@ const classificationKeys = new Set([
   'NumberOfTemporalPositions', 'NumberOfImagesInMosaic', 'NumberOfFrames',
   'BurnedInAnnotation', 'SOPClassUID', 'MediaStorageSOPClassUID',
 ]);
+function hasUnsupportedClassification(node, nested = false) {
+  if (!node || typeof node !== 'object') return false;
+  if (Array.isArray(node)) return node.some(item => hasUnsupportedClassification(item, true));
+  for (const [key, val] of Object.entries(node)) {
+    const resolved = resolveDicomTag(key)?.keyword ?? key;
+    if (classificationKeys.has(resolved)) {
+      if (nested || key !== resolved) return true;
+      if (resolved === 'ImageType') {
+        if (val != null && !(typeof val === 'string' || (Array.isArray(val) && val.every(v => typeof v === 'string')))) return true;
+      } else if (val !== null && typeof val === 'object') {
+        return true;
+      }
+    }
+    if (val && typeof val === 'object' && hasUnsupportedClassification(val, true)) return true;
+  }
+  return false;
+}
 
 function containsBurnedInTruth(node) {
   if (isBurnedInValue(node)) return true;
@@ -451,15 +468,7 @@ async function readNifti(entry, lookup, seed) {
   if (hasUnsupportedIdentity) {
     companionErrors.push('Unsupported structured identity field in sidecar JSON.');
   }
-  const unsupportedClassification = Object.entries(json).some(([key, val]) => {
-    const resolved = resolveDicomTag(key)?.keyword ?? key;
-    if (!classificationKeys.has(resolved)) return false;
-    if (key !== resolved) return true;
-    if (resolved === 'ImageType') {
-      return val != null && !(typeof val === 'string' || (Array.isArray(val) && val.every(v => typeof v === 'string')));
-    }
-    return val !== null && typeof val === 'object';
-  });
+  const unsupportedClassification = hasUnsupportedClassification(json);
   const file = await entry.file();
   const { dims, voxOffset } = await readNiftiHeader(file);
   await seedNiftiText(file, voxOffset, seed);

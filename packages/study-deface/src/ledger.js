@@ -15,6 +15,10 @@ export class ResidualIdentifierError extends Error {
 const freeTextKeys = new Set(['StudyDescription', 'SeriesDescription', 'ProtocolName', 'ImageComments',
   'StudyComments', 'PerformedProcedureStepDescription']);
 const dateKeys = new Set(['StudyDate', 'SeriesDate', 'AcquisitionDate']);
+const incidentalDateKeys = new Set([
+  ...dateKeys, 'ContentDate', 'AcquisitionDateTime', 'Path',
+  'StudyInstanceUID', 'SeriesInstanceUID', 'SOPInstanceUID', 'FrameOfReferenceUID',
+]);
 const institutionKeys = new Set(['InstitutionName', 'StationName', 'InstitutionalDepartmentName', 'DeviceSerialNumber']);
 const nonIdVariantKeys = new Set([
   ...freeTextKeys, ...dateKeys, 'ContentDate', 'InstitutionName', 'StationName', 'InstitutionalDepartmentName',
@@ -187,11 +191,12 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
       : null;
     const hits = [];
     // When an approved ISO date (YYYY-MM-DD) is scanned, also reject if its compact YYYYMMDD
-    // form was recorded under any non-date identifier key (e.g. PatientID or AccessionNumber).
+    // form was recorded under an independent non-date identifier key (e.g. PatientID, AccessionNumber, DOB),
+    // while allowing approved dates and incidental date fragments (ContentDate, AcquisitionDateTime, UIDs, Path).
     if (allowedDate && /^\d{4}-\d{2}-\d{2}$/.test(allowedDate) && normalized === allowedDate) {
       const compactDate = allowedDate.replaceAll('-', '');
       const compactKeys = records.get(compactDate);
-      if (compactKeys && [...compactKeys].some(key => !dateKeys.has(key) && key !== 'ContentDate')) {
+      if (compactKeys && [...compactKeys].some(key => !incidentalDateKeys.has(key))) {
         hits.push(compactDate);
       }
     }
