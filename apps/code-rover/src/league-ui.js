@@ -152,7 +152,15 @@ export function leagueBoard(e) {
     if (e.kind === 'outbreak') root.append(map(e));
     const q = jobFor(e);
     root.append(
-      note('One accepted fix earns your club 100 points per shift.'),
+      note(
+        'Aim for ' +
+          e.clubTarget +
+          ' different solvers per club this shift. Points scale up to ' +
+          (e.kind === 'outbreak'
+            ? '80. Every contributing club earns 20 more if the class contains all bugs.'
+            : '100.') +
+          ' The target is one quarter of the class at launch, rounded up.',
+      ),
       node('strong', q.goal),
       codeBlock(q.prefix),
     );
@@ -176,7 +184,16 @@ export function recordLeague(player, e, c) {
   }
   if (c.first) saveCheck(player, e.week, 0, c.first === 2);
   if (c.second) saveCheck(player, e.week, 1, c.second === 2);
-  if (c.later) saveCheck(player, e.week, 2, c.later === 2);
+  if (e.kind === 'later') {
+    const record = (player.data['trail-' + e.week] ??= {});
+    // Someone who saw a follow-up early or watched a reveal without an
+    // attempt can still practise, but cannot volunteer a matched comparison.
+    if (!record.previewed && !record.recall?.[4] && (!dueForLater(record.recall) || (e.closed && !c.later))) {
+      record.previewed = true;
+      player.save();
+    }
+    if (c.later) saveCheck(player, e.week, 2, c.later === 2);
+  }
 }
 export function playLeague({ e, me, entry, area, output, run, stop, submit, contribute, player }) {
   if (e.kind === 'clinic' || (e.stage === 1 && e.kind === 'blackout')) {
@@ -203,7 +220,7 @@ export function playLeague({ e, me, entry, area, output, run, stop, submit, cont
     );
     const r = record?.recall;
     if (e.kind === 'later') {
-      if (dueForLater(r)) {
+      if (dueForLater(r) && !record.previewed) {
         const label = node('label');
         label.append(
           consent,

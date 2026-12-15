@@ -141,6 +141,23 @@ export function recorder() {
     latest,
     frames = [],
     seen = new Set();
+  let serial = 0;
+  function retain() {
+    if (!frames.length) return;
+    const archive = { lecture: 1, frames };
+    const id = ++serial;
+    const row = box(
+      node('strong', 'Lecture ' + id + ' · ' + frames.length + ' frames kept in this tab'),
+      note('Download before reloading. Discard before leaving a shared computer.'),
+      group(
+        action('recoverTape' + id, 'Download finished lecture', () => saveFile(archive, 'lecture')),
+        action('discardTape' + id, 'Discard finished lecture', () => {
+          if (confirm('Discard these recorded frames?')) row.remove();
+        }),
+      ),
+    );
+    $('lounge').prepend(row);
+  }
   const count = status('tapeStatus'),
     text = node('textarea', '', 'rover-notes');
   text.id = 'tapeNote';
@@ -161,7 +178,7 @@ export function recorder() {
   const panel = disclose(
     'Record a lecture · private',
     note(
-      'Captures published Code along revisions, built-in polls after reveal, visual explanation text, slide checkpoints and your added notes. No audio, roster, vote counts, student work or custom rounds. Download before ending the room or reloading.',
+      'Captures published Code along revisions, built-in polls after reveal, visual explanation text, slide checkpoints and your added notes. No audio, roster, vote counts, student work or custom rounds. Download before reloading. Finished recordings remain in this tab’s lobby.',
     ),
     group(toggle, save),
     count,
@@ -219,6 +236,7 @@ export function recorder() {
   return {
     update,
     clear() {
+      retain();
       reset();
       latest = null;
       panel.hidden = true;

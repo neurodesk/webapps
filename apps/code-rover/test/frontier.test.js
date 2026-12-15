@@ -18,9 +18,11 @@ import { captured, readLecture, readBank } from '../src/lesson-bank.js';
 import { readiness, expeditionAction, voyageReport } from '../live/expedition.js';
 import { consult } from '../live/tutors.js';
 import { coachSteps } from '../src/lenses.js';
-import { exportProgress, importProgress } from '../src/journal.js';
+import { traceCard, versions, today } from '../src/study-bank.js';
+import { recordLeague } from '../src/league-ui.js';
+import { exportProgress, importProgress, merge, withRecall } from '../src/journal.js';
 
-function setup(kind, week = 8, season) {
+function setup(kind, week = 8, season, attendance = 4) {
   const r = newRoom('key', 0),
     seats = [1, 2, 3, 4].map(newSeat);
   const send = (s, payload) =>
@@ -29,7 +31,7 @@ function setup(kind, week = 8, season) {
       s,
       { step: r.segment?.id || 0, stage: r.campaign?.stage, round: 0, phase: 'lobby', ...payload },
       seats,
-      new Set(),
+      new Set(Array.from({ length: attendance }, (_, i) => i + 1)),
       () => 1928,
     );
   const launch = (k) => send(null, { type: 'campaign', kind: k, week, earlier: 0, season });
@@ -94,7 +96,7 @@ test('unfixed bugs spread, accepted fixes clear them, championship bests survive
   assert.equal(r.campaign.mask, 0);
   const table = r.league;
   assert(validTable(table));
-  assert.deepEqual(table[7], [200, 200, 200, 200]);
+  assert.deepEqual(table[7], [180, 180, 180, 180]);
   assert.deepEqual(combineTables(table, table, blankSeason()), table);
   const final = setup('finale', 14, table);
   for (let k = 0; k < 3; k++) {
@@ -102,7 +104,7 @@ test('unfixed bugs spread, accepted fixes clear them, championship bests survive
     assert(final.play(final.seats[0], { club: 1, values: t.target }));
     final.close();
   }
-  assert.equal(rankings(final.report().public.season)[0].points, 500);
+  assert.equal(rankings(final.report().public.season)[0].points, 480);
   assert.deepEqual(final.r.league[7], [0, 0, 0, 0]);
 });
 test('blackout protects answers, original work and private matched results through every transition', () => {
@@ -263,4 +265,45 @@ test('local coach draws on actual traceback or failed check and stays quiet on s
   const people = [20, 10, 40].map((firstRun, i) => ({ id: i + 1, firstRun }));
   assert(!readiness(people.slice(1)).execution);
   assert.deepEqual(readiness(people).execution, { n: 3, median: 20, p90: 40 });
+});
+test('large club events reward distinct contributors and joint containment', () => {
+  for (const kind of ['outbreak', 'finale']) {
+    for (const n of [10, 800]) {
+      const { r, play, close } = setup(kind, 4, undefined, n);
+      for (let i = 1; i <= 10; i++)
+        assert(play(newSeat(i), { club: i <= 7 ? 0 : i - 7, values: jobFor(r.campaign).target }));
+      close();
+      const [leader, other] = r.campaign.shifts[0];
+      assert(leader > other);
+      assert(other < 100);
+      if (n === 800) assert(leader < 10);
+      if (kind === 'outbreak' && n === 10) assert.equal(leader, 100);
+    }
+  }
+});
+test('reserved recall prompts, eligibility after an early reveal, and complete records through merges', () => {
+  for (let w = 1; w <= 14; w++) {
+    const seen = new Set(Array.from({ length: versions }, (_, i) => traceCard(w, i + 1).code));
+    for (const part of [0, 1, 2]) {
+      const { code } = lectureProblem(w, part);
+      assert(!seen.has(code), 'week ' + w + ' prompt ' + part);
+      seen.add(code);
+    }
+  }
+  const now = today();
+  const player = { data: { 'trail-1': { recall: [now - 5, 1, 2, 0, 0] } }, save() {} };
+  recordLeague(player, { week: 1, kind: 'later', closed: true }, { later: 2 });
+  assert.equal(player.data['trail-1'].previewed, true);
+  assert.equal(player.data['trail-1'].recall[4], 0);
+  const completed = [100, 1, 2, 107, 2],
+    partial = [110, 2, 0, 0, 0];
+  const work = { 'trail-1': { recall: completed, code: 'my old scout' } };
+  const copy = { 'trail-1': { recall: partial, code: 'my new scout' } };
+  merge(work, copy);
+  assert.deepEqual(work['trail-1'].recall, completed);
+  const chosen = withRecall(copy, work);
+  assert.deepEqual(chosen['trail-1'], { recall: completed, code: 'my new scout' });
+  assert.deepEqual(copy['trail-1'].recall, partial);
+  merge(work, { 'trail-1': { recall: [110, 1, 1, 117, 1] } });
+  assert.equal(work['trail-1'].recall[0], 110);
 });

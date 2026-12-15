@@ -80,7 +80,7 @@ export function spread(mask) {
 }
 export function lectureProblem(week, part) {
   const item = sampleAt(week, part);
-  const paper = writing(week, part === 2 ? 17 : part === 1 ? 10 : 3);
+  const paper = writing(week, item.version);
   return {
     code: item.code,
     answer: item.answer,
@@ -94,6 +94,7 @@ export function activityView(e) {
   const base = {};
   if (competition(e.kind)) {
     Object.assign(base, { seed: e.seed, bases: e.bases, mask: e.mask, shifts: e.shifts, season: e.season });
+    if (e.kind !== 'industry') base.clubTarget = e.clubTarget || 1;
     if (e.kind === 'outbreak') base.repairsPerSector = e.repairsPerSector || 1;
     if (e.closed) base.points = e.points;
   } else if (e.kind === 'clinic')

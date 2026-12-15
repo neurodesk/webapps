@@ -65,7 +65,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
     if(isLeague(kind))startLeague(room,e,m,online?.size);
     if(fleet(kind))initFleet(e);
     if(kind==='detective'&&index(m.focus,8))e.focus=m.focus;
-    if(kind==='demo')Object.assign(e,{code:'# Week '+week+'\n'+traceCard(week,3).code,version:0});
+    if(kind==='demo')Object.assign(e,{code:'# Week '+week+'\n'+traceCard(week,4).code,version:0});
     if (kind === 'diagnose') e.correct = [0, 0, 0];
     return 'room';
   }

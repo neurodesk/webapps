@@ -9,7 +9,7 @@ const rescue = 'engg1001:rover:v7';
 const key = 'engg1001:rover:v8';
 const sourceStamp = key + ':previous';
 const flags = ['exam', 'explored', 'paired', 'boss', 'evacuated'];
-const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition','decoded','practised','retried'];
+const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition','previewed','decoded','practised','retried'];
 const format = 'engg1001-progress-8';
 
 function check(ok) {
@@ -100,6 +100,9 @@ export function importProgress(text) {
 
 // Preserve unsaved local edits and once-only awards. Merge fields from
 // different weeks even if another tab hasn't received its storage event yet.
+function completion(r){
+  return !r?0:r[4]?3:r[2]?2:1;
+}
 export function merge(progress, incoming, baseline = {}) {
   for (const [key, value] of Object.entries(incoming)) {
     if (typeof value === 'object' && !Array.isArray(value)) {
@@ -109,7 +112,7 @@ export function merge(progress, incoming, baseline = {}) {
         else if(k==='cache') row[k]=(row[k]||0)|v;
         else if(k==='recall') {
           const old=row[k];
-          if(!old || v[0]>old[0] || (v[0]===old[0] && (v[3]>old[3] || (!old[2] && v[2])))) row[k]=[...v];
+          if(completion(v)>completion(old) || (completion(v)===completion(old) && (v[0]>old[0] || (v[0]===old[0]&&v[3]>old[3]))))row[k]=[...v];
         }
         else if(k==='transfer'){
           const old=row[k]||[0,0,0,0];
@@ -150,6 +153,13 @@ function localWork(raw) {
   return data;
 }
 
+export function withRecall(backup,current){
+  const next=structuredClone(backup);
+  for(const [id,v] of Object.entries(current)){
+    if(id.startsWith('trail-')&&(v.recall||v.previewed))merge(next,{[id]:{...(v.recall?{recall:v.recall}:{}),...(v.previewed?{previewed:true}:{})}});
+  }
+  return next;
+}
 export function journal(remember, label) {
   const data = {};
   let last, baseline = {}, unreadable = false, stamp;

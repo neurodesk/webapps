@@ -3,6 +3,7 @@ export function studentShare(send) {
   let key,
     tag,
     reply,
+    blocked = false,
     misses = [],
     attempt;
   const panel = node('div', '', 'rover-stack');
@@ -35,6 +36,12 @@ export function studentShare(send) {
       body.append(note('Run your solution here first to select a failed check.'), hide, reply);
       return;
     }
+    if (blocked)
+      body.append(
+        note(
+          'Python stopped before checking your work. Select the check you were trying to reach. The error message stays on your device.',
+        ),
+      );
     const input = node('textarea', '', 'rover-notes');
     input.id = 'consultText';
     input.setAttribute('aria-label', 'My redacted code excerpt');
@@ -81,7 +88,8 @@ export function studentShare(send) {
   return {
     update,
     clear,
-    report(round, runs, checks) {
+    report(round, runs, checks, interrupted) {
+      blocked = interrupted;
       attempt = round + '/' + runs;
       misses = checks.flatMap((ok, i) => (ok ? [] : [i]));
       key = undefined;

@@ -16,6 +16,9 @@ export function startLeague(room, e, m, attendance = 1) {
     e.bases = Array.from({ length: 4 }, origin);
     e.mask = e.kind === 'outbreak' ? 273 : 0;
     if (e.mask) e.repairsPerSector = Math.max(1, Math.ceil(attendance / 12));
+    // The target is fixed at launch. Extra attempts and reconnects cannot
+    // lower a club's score or change how much the last shift is worth.
+    if (e.kind !== 'industry') e.clubTarget = Math.max(1, Math.ceil(attendance / 4));
     e.shifts = [];
     e.points = [0, 0, 0, 0];
     e.season = combineTables(m.season, room.league);
@@ -36,7 +39,11 @@ function settle(room, e) {
       const next = sum.map((x) => Math.floor(x / n));
       points = Math.min(100, 3 * (next[2] - e.bases[i][2]));
       e.bases[i] = next;
-    } else if (n) points = 100;
+    } else if (n) {
+      const outbreak = e.kind === 'outbreak';
+      const participation = Math.min(1, n / (e.clubTarget || 1));
+      points = Math.ceil((outbreak ? 80 : 100) * participation) + (outbreak && !e.mask ? 20 : 0);
+    }
     scores.push(points);
     e.points[i] += points;
   }

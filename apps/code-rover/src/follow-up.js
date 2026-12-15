@@ -3,7 +3,8 @@ import { status, action, box, codeBlock, node, note, group, field } from './stud
 import { readinessRows } from './recall.js';
 import { transferState } from './pathways.js';
 
-export const sampleAt = (w, stage) => traceCard(w, [3, 10, 17][stage]);
+// Keep these three prompts outside the 1–20 practice and replay sets.
+export const sampleAt = (w, stage) => traceCard(w, [29, 34, 39][stage]);
 export const scoreText = (value) => ['Pending', 'Missed', 'Correct'][value];
 export function saveCheck(player, w, index, hit, day = today()) {
   const d = (player.data['trail-' + w] ??= {});
@@ -121,12 +122,18 @@ export function follow(panel, { player, week: w, open }) {
       action('toChapter', 'Read this chapter', () => open('book', w)),
     );
     panel.replaceChildren(progress);
+    if (d.previewed)
+      panel.append(
+        note(
+          'You’ve seen the class follow-up. You can practise here, but this topic is excluded from matched class results.',
+        ),
+      );
     if (r[4] || (r[2] && !dueForLater(r))) {
       panel.append(
         note(
           r[4]
             ? 'All three attempts recorded on this device. Try applying it on paper.'
-            : 'The unseen check opens on ' + new Date((r[0] + 7) * 86400000).toISOString().slice(0, 10) + '.',
+            : 'The follow-up opens on ' + new Date((r[0] + 7) * 86400000).toISOString().slice(0, 10) + '.',
         ),
         actions,
       );

@@ -51,13 +51,13 @@ test('Visual models respond to input, seven-day recall uses local dates and repl
     await expect(p.locator('#lensCaption')).toContainText(q.answer);
   }
   await p.selectOption('#todayMode', 'follow');
-  for (const v of [3, 10]) {
+  for (const v of [29, 34]) {
     await p.fill('#followPrint', traceCard(1, v).answer);
     await p.click('#followCommit');
     await expect(p.locator('#followResult')).toContainText('Correct');
     await p.click('#followNext');
   }
-  await expect(p.locator('#launchPanel')).toContainText('unseen check opens');
+  await expect(p.locator('#launchPanel')).toContainText('follow-up opens');
   await p.evaluate((d) => {
     const k = 'engg1001:rover:v8',
       data = JSON.parse(localStorage.getItem(k));

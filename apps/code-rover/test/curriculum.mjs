@@ -45,6 +45,7 @@ for(let week=1;week<=14;week++){
   for(let stage=0;stage<3;stage++){
     const q=lectureProblem(week,stage);
     assert.equal(run(q.code)[0],q.answer);
+    run(q.guide);
     for(const kind of ['outbreak','finale']){
       const task=jobFor({kind,week,stage,seed:9876});
       assert(task.accepts(samples(task.prefix+task.solution)));

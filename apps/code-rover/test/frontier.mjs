@@ -103,9 +103,11 @@ try {
   assert(!JSON.stringify(frames.get(host)).includes('PRIVATE_WRITTEN'));
   for (const p of students) assert(!JSON.stringify(frames.get(p)).includes('"trend"'));
   await start('later');
+  await expect(a.locator('#matchLater')).toHaveCount(0);
   await respond(lectureProblem(1, 2).answer);
   await close();
   await expect(host.locator('#campaignDesk')).not.toContainText('matched follow-ups');
+  assert(await a.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v8'))['trail-1'].previewed));
   for (const kind of ['industry', 'outbreak', 'finale']) {
     await start(kind);
     for (let stage = 0; stage < 3; stage++) {
@@ -163,16 +165,33 @@ try {
   for (const p of [host, ...students]) assert(!JSON.stringify(frames.get(p)).includes('TUTOR_ONLY'));
   await click(a, 'withdrawConsult');
   await expect(tutor.locator('[data-consult]')).toHaveCount(0);
+  await click(a, 'playRound');
+  await a.locator('#editor .cm-content').click();
+  await a.keyboard.press('ControlOrMeta+a');
+  await a.keyboard.insertText('print(NAME_ERROR_LOCAL)');
+  await click(a, 'quickRun');
+  await expect(a.locator('#output')).toContainText('NameError', { timeout: 18000 });
+  await a.locator('[data-view="live"]').click();
+  const privateHelp = a.locator('summary').filter({ hasText: 'Private help' });
+  await expect(privateHelp.locator('..')).toContainText('Python stopped before checking', { timeout: 18000 });
+  await privateHelp.click();
+  assert(!JSON.stringify(frames.get(tutor)).includes('NAME_ERROR_LOCAL'));
+  await a.fill('#consultText', 'print(NAME_ERROR_REDACTED)');
   await a.check('#consultConsent');
   await click(a, 'sendConsult');
-  await expect(tutor.locator('[data-consult]')).toHaveCount(1);
+  await expect(tutor.locator('[data-consult]')).toContainText('NAME_ERROR_REDACTED');
+  for (const p of [host, ...students]) assert(!JSON.stringify(frames.get(p)).includes('NAME_ERROR_REDACTED'));
   await click(tutor, 'assist1');
   await expect(tutor.locator('[data-consult]')).toHaveCount(0, { timeout: 18000 });
+  await click(host, 'leaveRoom');
+  await click(host, 'endClass');
+  await a.locator('#lounge:visible').waitFor();
   const tape = host.waitForEvent('download');
-  await click(host, 'tapeDownload');
+  await click(host, 'recoverTape1');
   const raw = await readFile(await (await tape).path(), 'utf8'),
     recording = readLecture(raw);
-  for (const hidden of ['PRIVATE_WRITTEN', 'TUTOR_ONLY', JSON.parse(key).key]) assert(!raw.includes(hidden));
+  for (const hidden of ['PRIVATE_WRITTEN', 'TUTOR_ONLY', 'NAME_ERROR_REDACTED', JSON.parse(key).key])
+    assert(!raw.includes(hidden));
   assert(recording.some((f) => f.code === 'print(19 + 4)'));
   for (const kind of ['poll', 'code', 'note', 'checkpoint']) assert(recording.some((f) => f.kind === kind));
   assert.deepEqual(errors, []);

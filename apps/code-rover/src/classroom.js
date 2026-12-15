@@ -727,7 +727,10 @@ export function classroom({ player,openPractice,view, select, current, notebook,
       const issue = tools.optIn() && (error || checks.includes(false)) ? classify(error) : undefined;
       const result={type:'run', round:ticket.round, phase:'code', week:ticket.week, hunt:ticket.hunt,
         custom:ticket.custom,mask,issue,executed:!error,attempt:runNumber+1};
-      share.report(ticket.round,runNumber+1,checks);
+      // A syntax error, exception or timeout stops the check runner. Let
+      // students select the check they were trying to reach in that case.
+      const interrupted = !!error && !checks.length;
+      share.report(ticket.round,runNumber+1,interrupted ? taskFor(state).checks.map(()=>false) : checks,interrupted);
       if ((!connected || state.hold) ? client.deferRun(result) : send(result)) runNumber++;
     },
 
