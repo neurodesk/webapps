@@ -9308,6 +9308,27 @@
       "contentType": "text/plain; charset=utf-8",
       "kind": "attribution",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1923b6099429ac1567c22959b3dcdb425722fa0c/pet-kinetics/examples/ds001421_sub01_frames.csv": {
+      "sha256": "b30ef3e18d3dd111cda3106f586309f5b17318b8d48bc77a452598082c0a2efa",
+      "bytes": 335,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1923b6099429ac1567c22959b3dcdb425722fa0c/pet-kinetics/examples/ds001421_sub01_hrrt_dyn_parc.nii.gz": {
+      "sha256": "74d4937eefc5a38cf0a9425b70b6d05872aff76d86e89a0292e32e07666bb421",
+      "bytes": 11225,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1923b6099429ac1567c22959b3dcdb425722fa0c/pet-kinetics/examples/ds001421_sub01_hrrt_dyn_pet.nii.gz": {
+      "sha256": "a7827a4877d326eee85da5dea27ac4bb518dc68a4464959d51bd7c1814b488a0",
+      "bytes": 4807102,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -11929,6 +11950,11 @@
     "synthetic-data": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv"
+    ],
+    "pet-kinetics": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1923b6099429ac1567c22959b3dcdb425722fa0c/pet-kinetics/examples/ds001421_sub01_hrrt_dyn_pet.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1923b6099429ac1567c22959b3dcdb425722fa0c/pet-kinetics/examples/ds001421_sub01_hrrt_dyn_parc.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1923b6099429ac1567c22959b3dcdb425722fa0c/pet-kinetics/examples/ds001421_sub01_frames.csv"
     ]
   }
 }

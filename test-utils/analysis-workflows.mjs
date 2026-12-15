@@ -89,6 +89,20 @@ const checks = {
     near(rows.find((r) => r.label === "3").mean_suvr, 4.288015);
     near(rows.find((r) => r.label === "3").sd_suvr, 1.589393);
   },
+  "pet-kinetics": (rows) => {
+    assert.equal(rows.length, 7);
+    const ref = rows.find((r) => r.label === "6");
+    near(ref.bp_nd, 0, 1e-6);
+    near(ref.r1, 1, 1e-6);
+    assert.equal(ref.status, "reference");
+    const striatum = rows.find((r) => r.label === "3");
+    near(striatum.bp_nd, 2.631528);
+    near(striatum.r1, 0.946467);
+    near(striatum.r2, 0.989644);
+    const cortex = rows.find((r) => r.label === "1");
+    near(cortex.bp_nd, 0.582271);
+    near(cortex.r1, 0.920517);
+  },
   "msk-measures": (rows) => {
     assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
     near(rows[0].volume_ml, 127.099419);
@@ -184,6 +198,13 @@ const imageReferences = {
   "pet-suvr": {
     dims: [78, 94, 85],
     suvr: [[92150, 13.725037], [244720, 1.381179], [474721, 0.427622]],
+  },
+  "pet-kinetics": {
+    dims: [39, 47, 43],
+    bp_nd: [[0, 0], [20412, 0.533288], [37608, 3.037230]],
+    r1: [[0, 0], [20412, 1.136772], [37608, 0.966563]],
+    fit_r2: [[0, 0], [20412, 0.899329], [37608, 0.800233]],
+    valid: [[0, 0], [20412, 1], [37608, 1]],
   },
 };
 

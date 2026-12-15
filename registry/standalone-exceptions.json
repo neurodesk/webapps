@@ -134,5 +134,6 @@
   "feature-selection": "Feature Selection runs through the browser table workspace and its automation contract",
   "anomaly-detection": "Anomaly Detection runs through the browser table workspace and its automation contract",
   "network-explorer": "Network Explorer runs through the browser table workspace and its automation contract",
-  "synthetic-data": "Synthetic Data Generator runs through the browser table workspace and its automation contract"
+  "synthetic-data": "Synthetic Data Generator runs through the browser table workspace and its automation contract",
+  "pet-kinetics": "PET Kinetics runs through the browser analysis workspace and its automation contract"
 }

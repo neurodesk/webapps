@@ -97,6 +97,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `rodent-atlas` | Rodent Atlas | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `msk-measures` | MSK Measures | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `pet-suvr` | PET SUVR | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `pet-kinetics` | PET Kinetics | Run the public dynamic PET example and verify the regional kinetics CSV and parametric NIfTI maps in the desktop suite. |
 | `t2-mapping` | T2 Mapping | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `asl-perfusion` | ASL Perfusion | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `colocalisation` | Colocalisation | Run the public research example and verify the measurements CSV in the desktop suite. |

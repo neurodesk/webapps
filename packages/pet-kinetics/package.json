@@ -1,0 +1,15 @@
+{
+  "name": "@neurodesk/pet-kinetics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Dynamic 4D PET reference-tissue pharmacokinetic modeling (SRTM, SRTM2, LoganRef, PatlakRef).",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/*.js test/*.test.js"
+  }
+}
