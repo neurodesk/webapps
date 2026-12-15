@@ -2,11 +2,11 @@
   "name": "sdc",
   "version": "0.6.20261212",
   "private": true,
-  "license": "GPL-3.0-or-later",
+  "license": "GPL-3.0-or-later AND FSL",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/copy-runtime.mjs && vite",
-    "build": "node scripts/copy-runtime.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app sdc",
+    "dev": "pnpm --filter @neurodesk/topup build:wasm && node scripts/copy-runtime.mjs && vite",
+    "build": "pnpm --filter @neurodesk/topup build:wasm && node scripts/copy-runtime.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app sdc",
     "preview": "vite preview",
     "test": "node --test test/*.test.js",
     "test:e2e": "playwright test",
@@ -18,6 +18,7 @@
     "@neurodesk/hmc-registration": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/sdc": "workspace:*",
+    "@neurodesk/topup": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niivue": "1.0.0-rc.14"
   },

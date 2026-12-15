@@ -30,7 +30,7 @@ const ALLOWED_SPDX_IDS = new Set([
 ]);
 
 // Custom non-SPDX identifiers allowed in registry/apps.yml (their npm package.json must use SEE LICENSE IN LICENSE).
-const ALLOWED_CUSTOM_REGISTRY_LICENSES = new Set(['JHU-Non-Profit-Research']);
+const ALLOWED_CUSTOM_REGISTRY_LICENSES = new Set(['JHU-Non-Profit-Research', 'FSL']);
 
 // Intentional app-vs-package license splits. Every entry asserts exact declarations on both
 // sides so stale exceptions and undocumented splits fail immediately.
@@ -64,7 +64,7 @@ const DOCUMENTED_APP_PACKAGE_SPLITS = Object.freeze({
     pkg: 'SEE LICENSE IN LICENSE',
   },
   sdc: {
-    app: 'GPL-3.0-or-later',
+    app: 'GPL-3.0-or-later AND FSL',
     pkg: 'GPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause',
   },
   spinalcordtoolbox: {
@@ -192,6 +192,9 @@ function textMatchesLicenseId(normalizedText, id) {
     case 'Artistic-2.0':
       return /Artistic License 2\.0/i.test(normalizedText)
         && /Standard Version/i.test(normalizedText);
+    case 'FSL':
+      return /FMRIB Software Library/i.test(normalizedText)
+        && /solely for\s+non-commercial use/i.test(normalizedText);
     case 'JHU-Non-Profit-Research':
       return /JHU Non-Profit Research Software License Agreement/i.test(normalizedText)
         && /Johns Hopkins University/i.test(normalizedText)

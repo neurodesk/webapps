@@ -1314,7 +1314,7 @@ apps:
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local
-    license: GPL-3.0-or-later
+    license: GPL-3.0-or-later AND FSL
     maintainers: [neurodesk]
     support_status: experimental
     shell: imaging-workspace

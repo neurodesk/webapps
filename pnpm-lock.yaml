@@ -3677,6 +3677,9 @@ importers:
       '@neurodesk/sdc':
         specifier: workspace:*
         version: link:../../packages/sdc
+      '@neurodesk/topup':
+        specifier: workspace:*
+        version: link:../../packages/topup
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -5791,6 +5794,8 @@ importers:
       '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
+
+  packages/topup: {}
 
   packages/totalsegmentator:
     dependencies:

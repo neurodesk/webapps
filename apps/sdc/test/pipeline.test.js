@@ -29,6 +29,8 @@ test("both images need finite positive and equal readout times", () => {
   }
   second.sidecar.TotalReadoutTime = 0.08;
   assert.throws(() => selectPair([first, second]), /same TotalReadoutTime/);
+  // topup models each series' own readout time.
+  assert.equal(selectPair([first, second], { equalReadout: false }).length, 2);
   second.sidecar.TotalReadoutTime = 0.04;
   first.sidecar.TotalReadoutTime = undefined;
   assert.throws(() => selectPair([first, second]), /sub-01_dir-AP_dwi.nii.gz.*finite positive TotalReadoutTime/);

@@ -7,7 +7,7 @@ The app that follows from it is [#473](https://github.com/neurodesk/webapps/issu
 
 A dataset can have b0 images with opposite phase-encoding (PE) directions, for example AP and PA.
 A reverse-PE method calculates the susceptibility field from such a pair.
-FSL `topup` is the usual tool, but its licence does not permit a port.
+FSL `topup` is the usual tool. Its licence does not permit a GPL port, but it does permit a port under the FSL licence itself (see the [December 2026 update](#update-december-2026-topup-under-the-fsl-licence)).
 This document finds a method that we can port into the `sdc` app.
 
 Synb0-DisCo is not an alternative to this method.
@@ -45,7 +45,7 @@ ANTs restricted SyN and 3dQwarp fail the gate on every subject.
 
 | Candidate | Source, version | Licence (file) | Conclusion | Status here |
 | --- | --- | --- | --- | --- |
-| FSL `topup` | FSL 6.0.7.23 | FSL licence | no port; reference tool only | run (reference) |
+| FSL `topup` | FSL 6.0.7.23 | FSL licence | reference tool; since December 2026 also ported under the FSL licence (`exes/topup`, `packages/topup`) | run (reference) |
 | ANTs SyN, restricted to the PE axis | ANTs 2.6.5 (native), commit `52bc0ab` 2.6.2 (WebAssembly) | Apache-2.0 (`COPYING.txt`) | port | run |
 | PyHySCO | [EmoryMLIP/PyHySCO](https://github.com/EmoryMLIP/PyHySCO) `bff6655`, PyPI 0.0.4 | GPL-3.0 (`LICENSE`) | port into a GPL-3.0 package | run |
 | AFNI `3dQwarp -plusminus` | AFNI 26.3.04, [afni/afni](https://github.com/afni/afni) `1dc9b75` | public domain (`LICENSE.txt`), CC-BY-4.0 for MCW parts since 12 May 2026 (`doc/README/README.copyright`) | port possible, large | run |
@@ -67,7 +67,7 @@ The SyN-SDC code stays Apache-2.0.
 
 | Candidate | Field model | Jacobian modulation | Images per PE direction | Field output | Code a port needs |
 | --- | --- | --- | --- | --- | --- |
-| `topup` | B-spline (cubic), movement model | yes | many | Hz (`--fout`), B-spline coefficients | not portable |
+| `topup` | B-spline (cubic), movement model | yes | many | Hz (`--fout`), B-spline coefficients | C++ (topup, basisfield, miscmaths), about 6.5k lines; ported to Rust under the FSL licence |
 | ANTs SyN, restricted | SyN velocity field, Gaussian regularized | no | one (mean) | displacement field (mm) | reuses the `run(argv)` module of #444 and #462 |
 | PyHySCO | 1D field per PE column, staggered grid, hyperelastic regularizer, Gauss-Newton with preconditioned CG | yes | one (mean) | displacement (mm) | Python/PyTorch, about 2.5k lines (`src/EPI_MRI`, `src/optimization`) |
 | `3dQwarp -plusminus` | composed local patch warps (cubic/quintic Hermite) | no | one (mean) | half-warps to the midpoint (mm) | C with OpenMP: `3dQwarp.c` 4,152 lines, `mri_nwarp.c` 13,001, `thd_incorrelate.c` 2,069, plus AFNI's `mrilib` and a NEWUOA optimizer |
@@ -396,3 +396,30 @@ These published pins do not complete issue #471's original-environment evidence,
 
 The runs used `epic` (32 cores, 123 GB, RTX 5080), with every method limited to 8 threads.
 The prepared inputs, every method's field and the metrics are on Hugging Face ("Pinned results").
+
+## Update, December 2026: topup under the FSL licence
+
+The FSL licence (`$FSLDIR/LICENCE.FSL`) allows anyone to modify and redistribute FSL without asking
+Oxford, under three conditions:
+- there is no financial return;
+- the FSL licence goes with every copy, so use stays non-commercial;
+- all original and amended source is included.
+
+This rules out a GPL port, but not a port that stays under the FSL licence. `exes/topup` (topup-rs)
+is a Rust translation of topup 2203.5 (FSL 6.0.7.20), and `packages/topup` is its WebAssembly
+build. Both are under the FSL licence. The `sdc` app offers topup as a separate method:
+- users agree to the licence before the first run;
+- the app ships the port's source next to the WebAssembly;
+- the registry declares the app `GPL-3.0-or-later AND FSL`.
+
+PyHySCO stays the default method, under the GPL.
+
+Validation against FSL topup used 100 ADNI reverse-PE b0 pairs from an SDC audit, with the same
+`b02b0.cnf` settings:
+- **Field:** median demeaned absolute difference 0.0037 Hz (maximum 0.063 Hz).
+- **T1w alignment:** median BBR cost difference 3e-6.
+- **Speed and memory:** 10 s and 0.19 GB at 8 threads; FSL takes 54 s and 0.29 GB.
+- **Determinism:** outputs are byte-identical at every thread count, and the WebAssembly build
+  matches the native build byte for byte.
+
+See `exes/topup/README.md`.

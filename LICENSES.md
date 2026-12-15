@@ -5,7 +5,7 @@ unmarked Neurodesk-authored files in this repository are released under the
 MIT License (`LICENSE`). Individual applications, packages, executables, and
 vendored third-party components that declare their own `LICENSE` or `NOTICE`
 files remain under their respective licenses (most are open-source; exceptions
-such as `openads` carry non-commercial academic/non-profit research terms). The
+such as `openads` and the FSL-licensed `topup` port carry non-commercial terms). The
 canonical source commit and declared licence for each app are recorded in
 `registry/apps.yml`.
 
@@ -141,7 +141,8 @@ canonical source commit and declared licence for each app are recorded in
   (`apps/dwicorrect/LICENSE`, `apps/dwicorrect/NOTICE`): combines `@neurodesk/shoreline`
   (Apache-2.0, QSIPrep and DIPY BSD-3-Clause) and the GPL-3.0-or-later PyHySCO port
   in `@neurodesk/sdc` (`packages/sdc/LICENSE`) for the susceptibility field
-- `apps/sdc` and `packages/sdc`: `apps/sdc` is GPL-3.0-or-later and `packages/sdc` is
+- `apps/sdc` and `packages/sdc`: `apps/sdc` is GPL-3.0-or-later AND FSL (its topup method bundles
+  `@neurodesk/topup`, below) and `packages/sdc` is
   GPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause (`packages/sdc/LICENSE`,
   `packages/sdc/NOTICE`): the PyHySCO port (GPL-3.0-or-later), the sdcflows SyN-SDC port and field fit
   (Apache-2.0, BSD-3-Clause) and the sdc command line. Its archives bundle the SyN-SDC prior with its
@@ -165,6 +166,12 @@ canonical source commit and declared licence for each app are recorded in
 - `apps/browserqc`: BSD-2-Clause (`apps/browserqc/LICENSE`)
 - `apps/surfannotate`: MIT (`apps/surfannotate/LICENSE`); bundled third-party
   notices in `apps/surfannotate/THIRD-PARTY.md`
+- `packages/topup` and `exes/topup`: the FSL licence (`packages/topup/LICENSE`, `packages/topup/NOTICE`,
+  `exes/topup/LICENCE.FSL`, `exes/topup/NOTICE`), solely for non-commercial use. topup-rs is a Rust
+  port of FSL topup (FSL 6.0.7.20, © University of Oxford, by Jesper Andersson). The licence requires
+  the source to accompany every copy: `apps/sdc` stages it as `topup-wasm/topup-rs-source.tar.gz`
+  next to the WebAssembly, with `topup-wasm/LICENCE.FSL.txt`, and asks users to agree to the licence
+  before the first run.
 - `apps/openads`, `packages/openads`: JHU Non-Profit Research Software License Agreement (`apps/openads/LICENSE`, `packages/openads/LICENSE`, `© The Johns Hopkins University`); derived from OpenADS (ADSWeb) and StrokeView by Andreia V. Faria, Chin-Fu Liu, and the Faria Lab (Johns Hopkins University School of Medicine). Non-commercial academic and non-profit research use only; attribution and third-party notices are in `apps/openads/NOTICE` and `packages/openads/NOTICE`.
 - `apps/dwi2trx`: BSD-2-Clause AND BSD-3-Clause (`packages/dwi2trx/LICENSE`,
   `apps/dwi2trx/NOTICE`, and vendored `@dipy/gpu-streamlines` under BSD-3-Clause
@@ -244,7 +251,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/petpvc` | `Apache-2.0` | `packages/petpvc/LICENSE`, `packages/petpvc/NOTICE` |
 | `apps/phantomkit` | `Apache-2.0 AND BSD-3-Clause AND MPL-2.0` | `apps/phantomkit/LICENSE`, `apps/phantomkit/NOTICE` |
 | `apps/samsrf` | `BSD-3-Clause` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |
-| `apps/sdc` | `GPL-3.0-or-later` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE` |
+| `apps/sdc` | `GPL-3.0-or-later AND FSL` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE`, `packages/topup/LICENSE`, `packages/topup/NOTICE` |
 | `apps/simcortex` | `Apache-2.0` | `apps/simcortex/LICENSE` |
 | `apps/spinalcordtoolbox` | `MIT AND LGPL-3.0-only` | `apps/spinalcordtoolbox/LICENSE`, `apps/spinalcordtoolbox/NOTICE` |
 | `apps/spot-detection` | `BSD-3-Clause` | `apps/spot-detection/LICENSE`, `apps/spot-detection/NOTICE` |
@@ -317,6 +324,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/synthsr` | `Apache-2.0` | `packages/synthsr/LICENSE`, `packages/synthsr/NOTICE` |
 | `packages/synthstrip` | `Apache-2.0` | `packages/synthstrip/LICENSE`, `packages/synthstrip/NOTICE` |
 | `packages/topofit` | `GPL-3.0-only` | `packages/topofit/LICENSE`, `packages/topofit/NOTICE` |
+| `packages/topup` | `SEE LICENSE IN LICENSE` | `packages/topup/LICENSE`, `packages/topup/NOTICE` |
 | `packages/totalsegmentator` | `Apache-2.0` | `packages/totalsegmentator/LICENSE`, `packages/totalsegmentator/NOTICE` |
 | `packages/tumour-report` | `Apache-2.0` | `packages/tumour-report/LICENSE`, `packages/tumour-report/NOTICE` |
 | `packages/white-matter-lesions` | `Apache-2.0` | `packages/white-matter-lesions/LICENSE`, `packages/white-matter-lesions/NOTICE` |
