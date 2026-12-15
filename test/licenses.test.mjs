@@ -809,6 +809,99 @@ test('resolveAppLicenseFiles fails closed on missing non-MIT license, missing re
     /external runtime dependency 'mystery-transitive' resolved no LICENSE\/NOTICE file/,
   );
 
+  // Same-version byte conflict across two workspace copies must fail closed even when one copy
+  // matches a different primary version's bytes.
+  const sameVerRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-same-ver-'));
+  t.after(() => rm(sameVerRoot, { recursive: true, force: true }));
+  await mkdir(join(sameVerRoot, 'apps', 'same-ver', 'node_modules', 'shared-dep'), { recursive: true });
+  await mkdir(join(sameVerRoot, 'packages', 'ws-a', 'node_modules', 'shared-dep'), { recursive: true });
+  await mkdir(join(sameVerRoot, 'packages', 'ws-b', 'node_modules', 'shared-dep'), { recursive: true });
+  await writeFile(join(sameVerRoot, 'apps', 'same-ver', 'LICENSE'), 'MIT License\n');
+  await writeFile(
+    join(sameVerRoot, 'apps', 'same-ver', 'package.json'),
+    JSON.stringify({
+      name: 'same-ver',
+      license: 'MIT',
+      dependencies: { 'shared-dep': '1.0.0', '@neurodesk/ws-a': 'workspace:*', '@neurodesk/ws-b': 'workspace:*' },
+    }),
+  );
+  await writeFile(join(sameVerRoot, 'apps', 'same-ver', 'node_modules', 'shared-dep', 'package.json'), '{"name":"shared-dep","version":"1.0.0"}\n');
+  await writeFile(join(sameVerRoot, 'apps', 'same-ver', 'node_modules', 'shared-dep', 'LICENSE'), 'License Text A\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-a', 'package.json'), '{"name":"@neurodesk/ws-a","license":"MIT","dependencies":{"shared-dep":"2.0.0"}}\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-a', 'node_modules', 'shared-dep', 'package.json'), '{"name":"shared-dep","version":"2.0.0"}\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-a', 'node_modules', 'shared-dep', 'LICENSE'), 'License Text B\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-b', 'package.json'), '{"name":"@neurodesk/ws-b","license":"MIT","dependencies":{"shared-dep":"2.0.0"}}\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-b', 'node_modules', 'shared-dep', 'package.json'), '{"name":"shared-dep","version":"2.0.0"}\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-b', 'node_modules', 'shared-dep', 'LICENSE'), 'License Text A\n');
+  await assert.rejects(
+    resolveAppLicenseFiles({ repoRoot: sameVerRoot, app: { id: 'same-ver', license: 'MIT' } }),
+    /conflicting license\/notice files for shared-dep@2\.0\.0/,
+  );
+
+  // Identical generated inline fallback and file license plus an extra NOTICE must merge cleanly in
+  // both occurrence orders (generated-first and file-first).
+  const fallbackOrderRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-fallback-order-'));
+  t.after(() => rm(fallbackOrderRoot, { recursive: true, force: true }));
+  await mkdir(join(fallbackOrderRoot, 'apps', 'gen-first', 'node_modules', '@niivue', 'niivue'), { recursive: true });
+  await mkdir(join(fallbackOrderRoot, 'apps', 'file-first', 'node_modules', '@niivue', 'niivue'), { recursive: true });
+  await mkdir(join(fallbackOrderRoot, 'packages', 'ws-file', 'node_modules', '@niivue', 'niivue'), { recursive: true });
+  await mkdir(join(fallbackOrderRoot, 'packages', 'ws-gen', 'node_modules', '@niivue', 'niivue'), { recursive: true });
+  await writeFile(join(fallbackOrderRoot, 'apps', 'gen-first', 'LICENSE'), 'MIT License\n');
+  await writeFile(join(fallbackOrderRoot, 'apps', 'file-first', 'LICENSE'), 'MIT License\n');
+  await writeFile(
+    join(fallbackOrderRoot, 'apps', 'gen-first', 'package.json'),
+    JSON.stringify({ name: 'gen-first', license: 'MIT', dependencies: { '@niivue/niivue': '0.62.1', '@neurodesk/ws-file': 'workspace:*' } }),
+  );
+  await writeFile(
+    join(fallbackOrderRoot, 'apps', 'file-first', 'package.json'),
+    JSON.stringify({ name: 'file-first', license: 'MIT', dependencies: { '@niivue/niivue': '1.0.0', '@neurodesk/ws-gen': 'workspace:*' } }),
+  );
+  await writeFile(join(fallbackOrderRoot, 'packages', 'ws-file', 'package.json'), '{"name":"@neurodesk/ws-file","license":"MIT","dependencies":{"@niivue/niivue":"1.0.0"}}\n');
+  await writeFile(join(fallbackOrderRoot, 'packages', 'ws-gen', 'package.json'), '{"name":"@neurodesk/ws-gen","license":"MIT","dependencies":{"@niivue/niivue":"0.62.1"}}\n');
+  await writeFile(join(fallbackOrderRoot, 'apps', 'gen-first', 'node_modules', '@niivue', 'niivue', 'package.json'), '{"name":"@niivue/niivue","version":"0.62.1"}\n');
+  await writeFile(join(fallbackOrderRoot, 'packages', 'ws-gen', 'node_modules', '@niivue', 'niivue', 'package.json'), '{"name":"@niivue/niivue","version":"0.62.1"}\n');
+  const niivueFallback = (await resolveAppLicenseFiles({ repoRoot, app: findApp(await loadAppsRegistry(), 'niimath') }))
+    .find((entry) => entry.dest === 'licenses/niivue-niivue/LICENSE').content;
+  for (const dir of [
+    join(fallbackOrderRoot, 'packages', 'ws-file', 'node_modules', '@niivue', 'niivue'),
+    join(fallbackOrderRoot, 'apps', 'file-first', 'node_modules', '@niivue', 'niivue'),
+  ]) {
+    await writeFile(join(dir, 'package.json'), '{"name":"@niivue/niivue","version":"1.0.0"}\n');
+    await writeFile(join(dir, 'LICENSE'), niivueFallback);
+    await writeFile(join(dir, 'NOTICE'), 'Extra notice\n');
+  }
+  const genFirstFiles = await resolveAppLicenseFiles({ repoRoot: fallbackOrderRoot, app: { id: 'gen-first', license: 'MIT' } });
+  const fileFirstFiles = await resolveAppLicenseFiles({ repoRoot: fallbackOrderRoot, app: { id: 'file-first', license: 'MIT' } });
+  for (const files of [genFirstFiles, fileFirstFiles]) {
+    const dests = files.map((entry) => entry.dest);
+    assert.ok(dests.includes('licenses/niivue-niivue/LICENSE'));
+    assert.ok(dests.includes('licenses/niivue-niivue/NOTICE'));
+  }
+
+  // Conflicting @niivue/meica versions must fail closed.
+  const meicaConflictRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-meica-conflict-'));
+  t.after(() => rm(meicaConflictRoot, { recursive: true, force: true }));
+  await mkdir(join(meicaConflictRoot, 'apps', 'meica-conflict', 'node_modules', '@niivue', 'meica'), { recursive: true });
+  await mkdir(join(meicaConflictRoot, 'packages', 'ws-meica', 'node_modules', '@niivue', 'meica'), { recursive: true });
+  await writeFile(join(meicaConflictRoot, 'apps', 'meica-conflict', 'LICENSE'), 'LGPL\n');
+  await writeFile(
+    join(meicaConflictRoot, 'apps', 'meica-conflict', 'package.json'),
+    JSON.stringify({ name: 'meica-conflict', license: 'LGPL-2.1-only', dependencies: { '@niivue/meica': '0.1.20261018', '@neurodesk/ws-meica': 'workspace:*' } }),
+  );
+  await writeFile(join(meicaConflictRoot, 'packages', 'ws-meica', 'package.json'), '{"name":"@neurodesk/ws-meica","license":"LGPL-2.1-only","dependencies":{"@niivue/meica":"0.1.20261021"}}\n');
+  for (const [dir, ver] of [
+    [join(meicaConflictRoot, 'apps', 'meica-conflict', 'node_modules', '@niivue', 'meica'), '0.1.20261018'],
+    [join(meicaConflictRoot, 'packages', 'ws-meica', 'node_modules', '@niivue', 'meica'), '0.1.20261021'],
+  ]) {
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ name: '@niivue/meica', version: ver }));
+    await writeFile(join(dir, 'LICENSE'), 'LGPL\n');
+    await writeFile(join(dir, 'NOTICE'), 'Notice\n');
+  }
+  await assert.rejects(
+    resolveAppLicenseFiles({ repoRoot: meicaConflictRoot, app: { id: 'meica-conflict', license: 'LGPL-2.1-only' } }),
+    /conflicting @niivue\/meica versions/,
+  );
+
   // Conflicting LICENSE-EXTRA files with differing bytes between apps/ and packages/ must throw.
   await mkdir(join(fakeRoot, 'apps', 'conflict'), { recursive: true });
   await mkdir(join(fakeRoot, 'packages', 'conflict'), { recursive: true });

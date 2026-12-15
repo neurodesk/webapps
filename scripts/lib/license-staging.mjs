@@ -186,7 +186,8 @@ const NPM_INLINE_FALLBACK_LICENSES = Object.freeze({
     ],
   ],
   // FreeBrowse (https://github.com/pwighton/freebrowse/blob/eae80a127fdd99974c80952e890bf18aa6e9d5dd/LICENSE):
-  // vendored library tarball omits the root BSD 2-Clause LICENSE file.
+  // vendored library tarball omits the root BSD 2-Clause LICENSE file (frontend/package.json says MIT,
+  // while the repository's root LICENSE at the pinned commit is BSD 2-Clause; we stage the root text).
   freebrowse: [
     [
       'LICENSE',
@@ -423,19 +424,27 @@ export async function resolveAppLicenseFiles({ repoRoot, app }) {
       staged.set(dest, { source });
       return;
     }
-    if (existing.source && (existing.source === source || await sameBytes(existing.source, source))) return;
+    if (existing.source === source) return;
+    const [existingBytes, candidateBytes] = await Promise.all([
+      readStagedBytes(existing),
+      readFile(source),
+    ]);
+    if (Buffer.compare(existingBytes, candidateBytes) === 0) return;
     throw new Error(
       `${app.id}: conflicting license/notice files map to '${dest}': ${existing.source ?? '<generated>'} vs ${source}`,
     );
   };
 
-  const addGenerated = (dest, content) => {
+  const addGenerated = async (dest, content) => {
     const existing = staged.get(dest);
-    if (existing) {
-      if (existing.content === content) return;
-      throw new Error(`${app.id}: generated file '${dest}' collides with staged entry`);
+    if (!existing) {
+      staged.set(dest, { content });
+      return;
     }
-    staged.set(dest, { content });
+    if (existing.content === content) return;
+    const existingBytes = await readStagedBytes(existing);
+    if (Buffer.compare(existingBytes, Buffer.from(content, 'utf8')) === 0) return;
+    throw new Error(`${app.id}: generated file '${dest}' collides with staged entry`);
   };
 
   // 1. App-level files (`apps/<id>/`, plus `apps/<id>/web/LICENSE` for static-web layouts).
@@ -548,9 +557,9 @@ export async function resolveAppLicenseFiles({ repoRoot, app }) {
       return (left.depDir ?? '').localeCompare(right.depDir ?? '');
     });
 
-    const primaryVersion = occurrences[0]?.version ?? null;
-    for (let index = 0; index < occurrences.length; index++) {
-      const { depDir, version } = occurrences[index];
+    const byVersion = new Map();
+    for (const occ of occurrences) {
+      const { depDir, version } = occ;
       const entries = [];
       const seenNames = new Set();
       if (depDir) {
@@ -593,6 +602,43 @@ export async function resolveAppLicenseFiles({ repoRoot, app }) {
         );
       }
 
+      // Validate copies of the same version against each other before cross-version deduplication.
+      const versionKey = version ?? '';
+      let group = byVersion.get(versionKey);
+      if (!group) {
+        group = { version, isDirect: occ.isDirect, entriesByName: new Map() };
+        byVersion.set(versionKey, group);
+      } else if (occ.isDirect) {
+        group.isDirect = true;
+      }
+      for (const entry of entries) {
+        const existing = group.entriesByName.get(entry.name);
+        if (!existing) {
+          group.entriesByName.set(entry.name, entry);
+          continue;
+        }
+        const [existingBytes, candidateBytes] = await Promise.all([
+          readStagedBytes(existing),
+          readStagedBytes(entry),
+        ]);
+        if (Buffer.compare(existingBytes, candidateBytes) !== 0) {
+          throw new Error(
+            `${app.id}: conflicting license/notice files for ${depName}${version ? `@${version}` : ''} '${entry.name}': ${existing.source ?? '<generated>'} vs ${entry.source ?? '<generated>'}`,
+          );
+        }
+      }
+    }
+
+    const versionGroups = [...byVersion.values()].sort((left, right) => {
+      if (left.isDirect !== right.isDirect) return left.isDirect ? -1 : 1;
+      return (left.version ?? '').localeCompare(right.version ?? '');
+    });
+    const primaryVersion = versionGroups[0]?.version ?? null;
+
+    for (let index = 0; index < versionGroups.length; index++) {
+      const { version, entriesByName } = versionGroups[index];
+      const entries = [...entriesByName.values()].sort((left, right) => left.name.localeCompare(right.name));
+
       let targetSubdir = subdir;
       if (index > 0) {
         let allIdenticalToPrimary = true;
@@ -623,7 +669,7 @@ export async function resolveAppLicenseFiles({ repoRoot, app }) {
         if (entry.source) {
           await addFile(dest, entry.source);
         } else {
-          addGenerated(dest, entry.content);
+          await addGenerated(dest, entry.content);
         }
       }
     }
@@ -665,7 +711,7 @@ export async function resolveAppLicenseFiles({ repoRoot, app }) {
 
   // 8. Concrete commit-pinned corresponding-source pointer for copyleft apps.
   if (hasCopyleftLicense(app.license)) {
-    addGenerated(
+    await addGenerated(
       'CORRESPONDING-SOURCE.txt',
       buildCorrespondingSourceText({
         app,
