@@ -9378,6 +9378,20 @@
       "contentType": "text/plain; charset=utf-8",
       "kind": "attribution",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a56002f3f742c1fbd2ab3de912b6b68c6fd495e1/microct-bone/examples/bmlpl_001_trabecular_17um.nii.gz": {
+      "sha256": "95802d5363d083306b0101cc5bb27146c6c0498d58c56e496ad48734f90a8f61",
+      "bytes": 36726,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a56002f3f742c1fbd2ab3de912b6b68c6fd495e1/microct-bone/examples/README.md": {
+      "sha256": "2334f52f5bf12afb4f5c68ae5dce69ed7ab355c90a26df3927f7b4625951d6c0",
+      "bytes": 1660,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
     }
   },
   "apps": {
@@ -12015,6 +12029,10 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/knee_megre6_mag.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/knee_megre6_phase.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/README.md"
+    ],
+    "microct-bone": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a56002f3f742c1fbd2ab3de912b6b68c6fd495e1/microct-bone/examples/bmlpl_001_trabecular_17um.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a56002f3f742c1fbd2ab3de912b6b68c6fd495e1/microct-bone/examples/README.md"
     ]
   }
 }

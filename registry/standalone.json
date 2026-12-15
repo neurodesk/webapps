@@ -4613,6 +4613,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "microct-bone": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

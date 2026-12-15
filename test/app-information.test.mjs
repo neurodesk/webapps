@@ -529,6 +529,17 @@ const REQUIRED_METHODS = {
     '10.1002/mrm.29813',
     '10.5281/zenodo.7789414',
   ],
+  'microct-bone': [
+    '10.1002/jbmr.141',
+    '10.1046/j.1365-2818.1997.1340694.x',
+    '10.1359/jbmr.1999.14.7.1167',
+    '10.1016/8756-3282(93)90245-6',
+    '10.1016/j.bone.2010.08.023',
+    '10.1109/TSMC.1979.4310076',
+    '10.1145/37401.37422',
+    '10.4086/toc.2012.v008a019',
+    '10.5281/zenodo.11061947',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

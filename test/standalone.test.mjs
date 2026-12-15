@@ -180,7 +180,7 @@ test('each hosted offline workflow runs once, in its home catalogue suite, and e
   const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
   const runs = registry.site.catalogs.flatMap(catalog => catalogWorkflowApps(registry, catalog));
   assert.deepEqual([...runs].sort(), ciWorkflowApps(registry).sort());
-  assert.deepEqual(catalogWorkflowApps(registry, registry.site.catalogs.find(catalog => catalog.id === 'preclinical')), ['brainchomp', 'brkraw', 'rodent-atlas'], 'preclinical runs its home app workflows');
+  assert.deepEqual(catalogWorkflowApps(registry, registry.site.catalogs.find(catalog => catalog.id === 'preclinical')), ['brainchomp', 'brkraw', 'rodent-atlas', 'microct-bone'], 'preclinical runs its home app workflows');
   for (const catalog of registry.site.catalogs) {
     const hasModels = catalogApps(registry, catalog).some(app => sources.apps[app.id]?.some(source => source.kind === 'model'));
     const tested = modelWorkflowApps(registry, catalog, sources);

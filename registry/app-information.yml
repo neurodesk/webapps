@@ -6371,3 +6371,47 @@ apps:
         title: Zenodo archive for Rossi et al. (2023)
         reference: "Rossi GMC, Mackowiak ALC, Açikgöz BC, Pierzchala K, Kober T, Hilbert T, Bastiaansen JAM. SPARCQ: A new approach for fat fraction mapping using asymmetries in the phase-cycled bSSFP signal profile [Data set]. Zenodo. 2023."
         doi: 10.5281/zenodo.7789414
+
+  microct-bone:
+    packages:
+      - { name: "@neurodesk/microct-bone", url: https://github.com/neurodesk/webapps/tree/main/packages/microct-bone, role: 3D trabecular and cortical bone morphometry engine }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local NIfTI processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: shared file reader }
+    citations:
+      - group: Methods
+        title: Micro-CT bone microstructure assessment guidelines
+        reference: "Bouxsein ML, Boyd SK, Christiansen BA, Guldberg RE, Jepsen KJ, Müller R. Guidelines for assessment of bone microstructure in rodents using micro-computed tomography. Journal of Bone and Mineral Research. 2010;25(7):1468–1486."
+        doi: 10.1002/jbmr.141
+      - group: Methods
+        title: Model-independent 3D local thickness (Tb.Th, Tb.Sp, Ct.Th)
+        reference: "Hildebrand T, Rüegsegger P. A new method for the model-independent assessment of thickness in three-dimensional images. Journal of Microscopy. 1997;185(1):67–75."
+        doi: 10.1046/j.1365-2818.1997.1340694.x
+      - group: Methods
+        title: Direct 3D morphometry of human cancellous bone
+        reference: "Hildebrand T, Laib A, Müller R, Dequeker J, Rüegsegger P. Direct three-dimensional morphometric analysis of human cancellous bone: microstructural data from spine, femur, iliac crest, and calcaneus. Journal of Bone and Mineral Research. 1999;14(7):1167–1174."
+        doi: 10.1359/jbmr.1999.14.7.1167
+      - group: Methods
+        title: Edge-corrected 3D Euler connectivity (Conn.D)
+        reference: "Odgaard A, Gundersen HJG. Quantification of connectivity in cancellous bone, with special emphasis on 3-D reconstructions. Bone. 1993;14(2):173–182."
+        doi: 10.1016/8756-3282(93)90245-6
+      - group: Methods
+        title: BoneJ open-source bone image analysis conventions
+        reference: "Doube M, Kłosowski MM, Arganda-Carreras I, Cordelières FP, Dougherty RP, Jackson JS, Schmid B, Hutchinson JR, Shefelbine SJ. BoneJ: Free and extensible bone image analysis in ImageJ. Bone. 2010;47(6):1076–1079."
+        doi: 10.1016/j.bone.2010.08.023
+      - group: Methods
+        title: Otsu global intensity thresholding
+        reference: "Otsu N. A threshold selection method from gray-level histograms. IEEE Transactions on Systems, Man, and Cybernetics. 1979;9(1):62–66."
+        doi: 10.1109/TSMC.1979.4310076
+      - group: Methods
+        title: Marching Cubes surface area (BS)
+        reference: "Lorensen WE, Cline HE. Marching cubes: A high resolution 3D surface construction algorithm. ACM SIGGRAPH Computer Graphics. 1987;21(4):163–169."
+        doi: 10.1145/37401.37422
+      - group: Methods
+        title: Exact separable Euclidean distance transform
+        reference: "Felzenszwalb PF, Huttenlocher DP. Distance transforms of sampled functions. Theory of Computing. 2012;8(1):415–428."
+        doi: 10.4086/toc.2012.v008a019
+      - group: Example data
+        title: Xradia 17 µm human trabecular bone benchmark dataset (CC BY 4.0)
+        reference: "Kuczynski M. MicroCT Trabecular Bone Samples for Trabecular Thickness and Separation Measures [Data set]. Zenodo. 2024."
+        doi: 10.5281/zenodo.11061947
