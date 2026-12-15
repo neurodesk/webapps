@@ -19,11 +19,77 @@ const information = await loadAppInformation(registry);
 // Methods each app implements, by DOI or URL. Add a line when an app gains a
 // method; the entry must then be cited in registry/app-information.yml.
 const REQUIRED_METHODS = {
+  'table-join': ['10.1145/362384.362685'],
+  'table-stack': ['10.1145/362384.362685', '10.18637/jss.v059.i10'],
+  'data-wrangler': ['10.18637/jss.v059.i10'],
+  'pivot-tables': ['10.18637/jss.v040.i01', '10.18637/jss.v059.i10'],
+  'missing-data': ['10.1136/bmj.b2393'],
+  'format-converter': ['10.1145/3299869.3320212', '10.18637/jss.v059.i10'],
+  'scatter-explorer': ['10.1186/cc2401'],
+  'distribution-plots': ['10.12688/wellcomeopenres.15191.1', '10.1080/00031305.1978.10479236', '10.1080/00031305.1998.10480559'],
+  'heatmap-studio': ['10.1080/01621459.1963.10500845', '10.1038/s41592-019-0686-2'],
+  'chart-studio': ['10.1080/10618600.2010.528273'],
+  'group-comparison': ['10.1093/biomet/34.1-2.28', '10.2307/3001968', '10.1214/aoms/1177730491', '10.1093/biomet/6.1.1', '10.1038/s41592-019-0686-2'],
+  'anova': ['10.1186/cc2836', '10.5395/rde.2015.40.1.91', '10.25080/Majora-92bf1922-011'],
+  'contingency-tables': ['10.1186/cc2428', '10.1038/s41592-019-0686-2'],
+  'multiple-regression': ['10.1186/cc2401', '10.1080/00401706.1977.10489493', '10.25080/Majora-92bf1922-011'],
+  'logistic-regression': ['10.1186/cc3045', '10.25080/Majora-92bf1922-011'],
+  'mixed-effects': ['10.2307/2529876', '10.25080/Majora-92bf1922-011'],
+  'survival-analysis': ['10.1080/01621459.1958.10501452', '10.1111/j.2517-6161.1972.tb00899.x', '10.25080/Majora-92bf1922-011'],
+  'power-calculator': ['10.1037/0033-2909.112.1.155', '10.1038/s41592-019-0686-2'],
+  'meta-analysis': ['10.1016/0197-2456(86)90046-2', '10.1038/s41592-019-0686-2'],
+  'bootstrap-explorer': ['10.1214/aos/1176344552', '10.2202/1544-6115.1585', '10.1038/s41592-019-0686-2'],
+  'decision-trees': ['10.1201/9781315139470', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'random-forest': ['10.1023/A:1010933404324', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'gradient-boosting': ['10.1214/aos/1013203451', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'support-vector-machines': ['10.1007/BF00994018', '10.1023/B:STCO.0000035301.49549.88', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'nearest-neighbours': ['10.1109/TIT.1967.1053964', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'umap-explorer': ['10.21105/joss.00861'],
+  'tsne-explorer': ['www.jmlr.org/papers/v9/vandermaaten08a.html', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'hierarchical-clustering': ['10.1080/01621459.1963.10500845', '10.1038/s41592-019-0686-2'],
+  'dbscan': ['10.1145/3068335', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'model-benchmark': ['10.1111/j.2517-6161.1974.tb00994.x', '10.1201/9781315139470', '10.1023/A:1010933404324', '10.1109/TIT.1967.1053964', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'roc-explorer': ['10.1016/j.patrec.2005.10.010', '10.1371/journal.pone.0118432', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'agreement-analysis': ['10.1016/S0140-6736(86)90837-8'],
+  'reliability-analysis': ['10.1037/0033-2909.86.2.420', '10.1177/001316446002000104', '10.1007/BF02310555', '10.1038/s41592-019-0686-2'],
+  'time-series': ['www.wessa.net/download/stl.pdf', '10.25080/Majora-92bf1922-011'],
+  'forecast-studio': ['10.18637/jss.v027.i03', '10.25080/Majora-92bf1922-011'],
+  'signal-explorer': ['10.1090/S0025-5718-1965-0178586-1', '10.1038/s41592-019-0686-2'],
+  'feature-selection': ['10.1109/TPAMI.2005.159', '10.1103/PhysRevE.69.066138', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'anomaly-detection': ['10.1109/ICDM.2008.17', '10.1080/00401706.1999.10485670', 'jmlr.org/papers/v12/pedregosa11a.html'],
+  'network-explorer': ['10.1016/0378-8733(78)90021-7'],
+  'synthetic-data': ['10.1214/aoms/1177706645'],
+  'mask-compare': ['10.1186/s12880-015-0068-x'],
+  'roi-statistics': ['10.1016/j.jneumeth.2016.03.001', '10.1093/scan/nsm006'],
+  'transform-studio': ['10.1016/j.jneumeth.2016.03.001', '10.1038/s41598-021-87564-6'],
+  'cohort-explorer': ['10.1080/00031305.1978.10479236'],
+  'connectome-studio': ['10.1016/j.jneumeth.2016.03.001', '10.1002/mrm.1910340409'],
+  'radiomics': ['10.1016/j.jneumeth.2016.03.001', '10.1148/radiol.2020191145'],
+  'cell-tracker': ['10.1016/B978-0-12-391857-4.00009-4'],
+  'colocalisation': ['10.1152/ajpcell.00462.2010'],
+  'asl-perfusion': ['10.1016/j.jneumeth.2016.03.001', '10.1002/mrm.25197'],
+  't2-mapping': ['10.1016/j.jneumeth.2016.03.001', '10.1186/1532-429X-15-69'],
+  'pet-suvr': ['10.1016/j.jneumeth.2016.03.001', '10.1007/s00259-022-05784-y'],
+  'msk-measures': ['10.1016/j.jneumeth.2016.03.001', '10.1002/jmri.24726'],
+  'rodent-atlas': ['10.1016/j.jneumeth.2016.03.001', '10.1016/j.media.2007.06.004', '10.1038/s41598-021-87564-6'],
+  'tooth-segmentation': ['10.1016/j.jneumeth.2016.03.001', '10.1109/34.87344'],
+  'photo-followup': ['10.1111/iwj.12472'],
+  'ortho-progress': ['10.1016/0002-9416(83)90322-6'],
+  'k-means': ['10.1109/TIT.1982.1056489', '10.1186/1471-2164-7-142'],
+  'pca-explorer': ['10.1098/rsta.2015.0202', '10.1186/1471-2164-7-142'],
+  'linear-regression': ['10.1186/cc2401'],
+  'correlation-matrix': ['10.1098/rsta.1896.0007', '10.1093/ije/dyq191'],
+  'outlier-check': ['10.1080/00031305.1978.10479236', '10.1080/00031305.1996.10473566'],
+  'histogram': ['10.1080/01621459.1926.10502161', '10.1080/00031305.1996.10473566'],
+  'group-summary': ['10.18637/jss.v040.i01', '10.1080/00031305.1996.10473566'],
+  'feature-scaling': ['10.1186/1471-2164-7-142'],
+  'table-cleaner': ['10.1145/2882903.2912574'],
+  'table-profile': ['10.1007/s00778-015-0389-y', '10.1080/00031305.1996.10473566'],
   hmc: ['10.58530/2025/3252', '10.1016/j.neuroimage.2015.07.067', '10.1016/j.neuroimage.2010.09.025', 'arxiv.org/abs/2506.11860', '10.21105/joss.05098', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   dcm2niix: ['10.1016/j.jneumeth.2016.03.001', '10.1038/sdata.2016.44', '10.1038/s41597-021-01064-w', '10.7937/TCIA.9YTJ-5Q73'],
   'brain-extraction': ['10.1002/hbm.10062', 'arxiv.org/abs/2506.11860', '10.1016/j.neuroimage.2022.119474', 'github.com/niivue/niivue'],
   dwi2trx: ['10.1016/S0006-3495(94)80775-1', 'github.com/dipy/GPUStreamlines', 'PMC5381389', 'brainder.org/2025/05/05/15656/'],
-  sdc: ['arxiv.org/abs/2403.10706', '10.1088/0031-9155/57/18/5715', '10.5281/zenodo.3758524', '10.3389/fninf.2017.00017', '10.1371/journal.pone.0152472', '10.1016/j.media.2007.06.004', '10.1109/TMI.2010.2046908', '10.1002/jmri.22003', 'arxiv.org/abs/2506.11860', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
+  sdc: ['arxiv.org/abs/2403.10706', '10.1088/0031-9155/57/18/5715', '10.5281/zenodo.3758524', '10.3389/fninf.2017.00017', '10.1371/journal.pone.0152472', '10.1016/j.media.2007.06.004', '10.1016/j.jalz.2016.06.205', 'sites.google.com/view/greedyreg/cite', '10.1109/TMI.2010.2046908', '10.1002/jmri.22003', 'arxiv.org/abs/2506.11860', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   dwicorrect: ['10.1016/j.neuroimage.2015.10.019', '10.1016/j.neuroimage.2016.06.058', '10.1016/j.neuroimage.2017.02.085', '10.1016/j.neuroimage.2015.07.067', '10.1016/j.media.2013.02.010', '10.1038/s41592-021-01185-5', 'arxiv.org/abs/2403.10706', '10.1088/0031-9155/57/18/5715', 'arxiv.org/abs/2506.11860', '10.21105/joss.05098', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   dwidenoise: ['arxiv.org/abs/2011.01355', '10.3389/fninf.2014.00008', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   stardist: ['10.1007/978-3-030-00934-2_30', '10.1109/WACV45572.2020.9093435', '10.1038/s41592-018-0216-7', '10.1038/s41592-019-0612-7', '10.7717/peerj.453', 'onnxruntime.ai', 'github.com/niivue/niivue'],
@@ -64,7 +130,7 @@ const REQUIRED_METHODS = {
   simcortex: ['arxiv.org/abs/2610.07378', '10.1109/TMI.2010.2046908', '10.1016/j.neuroimage.2010.09.025', '10.1098/rstb.2001.0915', '10.1145/37401.37422', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   topofit: ['arxiv.org/abs/2505.14017', 'proceedings.mlr.press/v172/hoopes22a.html', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue', '10.1016/j.neuroimage.2012.11.065', '10.52294/001c.94384', '10.1093/cercor/bhu277', '10.1167/18.13.23', '10.1016/j.neuroimage.2006.01.021'],
   surfannotate: ['10.1016/j.neuroimage.2012.01.021', 'github.com/niivue/niivue'],
-  samsrf: ['10.1016/j.neuroimage.2007.09.034', 'github.com/samsrf/samsrf', '10.1016/j.neuroimage.2012.10.037', '10.1002/hbm.26446', 'github.com/niivue/niivue'],
+  samsrf: ['10.1016/j.neuroimage.2007.09.034', 'github.com/samsrf/samsrf', '10.1152/jn.00105.2013', '10.1073/pnas.2108713118', 'damtp.cam.ac.uk/user/na/NA_papers/NA2009_06.pdf', '10.1137/0710036', '10.1090/qam/10666', '10.1137/0111030', '10.1016/j.neuroimage.2012.10.037', '10.1002/hbm.26446', 'github.com/niivue/niivue'],
   zarro: ['10.1038/s41592-021-01326-w', 'zarr.dev', 'dandiarchive.org', '10.1038/s41586-025-09708-2', '10.18112/openneuro.ds007677.v1.0.0', '10.5522/04/24243835.v1'],
   synthseg: ['10.1016/j.media.2023.102789', '10.52294/001c.94384', 'brain-development.org/ixi-dataset', '10.1016/j.neuroimage.2020.117200', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   synthsr: ['10.1016/j.neuroimage.2021.118206', 'github.com/neurolabusc/py_synthsr'],
@@ -168,6 +234,269 @@ const REQUIRED_METHODS = {
     '10.1016/j.jneumeth.2016.03.001',
     'github.com/niivue/niivue',
   ],
+  tractstudio: [
+    '10.1016/j.neuroimage.2019.116137',
+    '10.3389/fnins.2012.00175',
+    'github.com/tee-ar-ex/trx-python',
+    '10.5281/zenodo.19656193',
+    '10.1016/j.jneumeth.2016.03.001',
+    'github.com/niivue/niivue',
+  ],
+  'ceph-tracer': [
+    '10.1016/0002-9416(53)90082-7',
+    '10.1016/0002-9416(48)90015-3',
+    '10.1016/s0002-9416(84)90352-x',
+    '10.1016/0002-9416(75)90065-2',
+    '10.1016/0096-6347(46)90001-4',
+    'search.worldcat.org/title/599155',
+    '10.1038/s41597-025-05542-3',
+  ],
+  'mandible-indices': [
+    '10.1016/0030-4220(91)90314-3',
+    '10.1111/j.1600-0722.1994.tb01156.x',
+    '10.1038/sj/dmfr/4600435',
+    '10.1111/j.1365-2842.1988.tb00182.x',
+    '10.1007/s00198-005-2029-7',
+  ],
+  'bone-level': [
+    '10.1902/jop.1959.30.1.7',
+    '10.1002/jper.18-0006',
+  ],
+  'canal-curvature': [
+    '10.1016/0030-4220(71)90230-1',
+    '10.1016/s0099-2399(97)80250-6',
+    'search.worldcat.org/title/8114084',
+  ],
+  'bitewing-overlap': [
+    '10.1111/j.1600-0528.1981.tb01032.x',
+  ],
+  'dental-film-ruler': [
+    '10.1016/0030-4220(79)90038-0',
+  ],
+  'cbct-panorama': [
+    '10.1016/j.joms.2008.06.021',
+    '10.1016/b978-0-323-09633-1.00011-0',
+    '10.5281/zenodo.10597292',
+  ],
+  'canal-tracer': [
+    '10.1902/jop.2006.060197',
+    '10.1016/j.joms.2008.06.021',
+    '10.1007/bf01386390',
+  ],
+  'implant-planner': [
+    '10.1016/j.oooo.2012.03.005',
+    '10.1097/id.0b013e31824885b5',
+    '10.1902/jop.2006.060197',
+    '10.1902/annals.2000.5.1.119',
+    '10.5281/zenodo.10597292',
+  ],
+  'dental-airway': [
+    '10.1016/j.ijom.2011.06.017',
+    '10.1016/j.ajodo.2012.07.015',
+    '10.1259/dmfr.23.3.7835518',
+    '10.1186/1471-2342-11-8',
+    '10.1016/s0278-2391(98)90761-3',
+  ],
+  'tmj-space': [
+    '10.1016/j.ajodo.2007.05.021',
+    '10.1111/j.1532-849x.2011.00730.x',
+    '10.1016/0030-4220(86)90270-7',
+  ],
+  'third-molar': [
+    '10.1016/0266-4356(90)90005-6',
+    '10.1016/j.tripleo.2006.06.060',
+    '10.1016/0030-4220(93)90035-3',
+  ],
+  'cbct-ceph': [
+    '10.1259/dmfr/98032356',
+    '10.1118/1.595715',
+  ],
+  'pa-ceph': [
+    'pubmed.ncbi.nlm.nih.gov/3477576',
+    '10.2478/aoj-1978-0002',
+    'pubmed.ncbi.nlm.nih.gov/6942666',
+  ],
+  'ceph-superimpose': [
+    '10.1093/ejo/5.1.1',
+    '10.1016/0002-9416(82)90489-4',
+  ],
+  'cvm-staging': [
+    '10.1053/j.sodo.2005.04.005',
+    '10.1067/mod.2002.126896',
+    '10.1038/s41597-025-05542-3',
+  ],
+  'soft-profile': [
+    '10.1016/0002-9416(83)90144-6',
+    '10.1016/s0002-9416(68)90278-9',
+    '10.1016/0002-9416(60)90145-7',
+    '10.1016/0002-9416(66)90250-8',
+    '10.1038/s41597-025-05542-3',
+  ],
+  'dental-age': [
+    'pubmed.ncbi.nlm.nih.gov/4714564',
+    '10.1520/jfs15064j',
+    '10.1007/s00414-005-0047-9',
+    '10.1520/jfs13418j',
+    '10.5281/zenodo.10597292',
+  ],
+  'arch-analysis': [
+    '10.1016/0002-9416(75)90086-x',
+    '10.1016/0002-9416(72)90268-0',
+  ],
+  'occlusion-map': [
+    '10.1111/jerd.13312',
+    '10.1201/b14581',
+  ],
+  'ios-superimpose': [
+    '10.1016/j.dental.2019.01.012',
+    '10.1364/josaa.4.000629',
+    '10.1109/34.121791',
+  ],
+  'prep-checker': [
+    '10.1067/mpr.2001.114685',
+  ],
+  'ceph-3d': [
+    '10.1007/3-540-29011-7',
+  ],
+  'cbct-ios-fuse': [
+    '10.1111/clr.12925',
+    '10.1364/josaa.4.000629',
+    '10.1109/34.121791',
+  ],
+  'periapical-cbct': [
+    '10.1016/j.joen.2008.08.013',
+  ],
+  'root-resorption': [
+    '10.1093/ejo/5.3.173',
+    '10.1016/0002-9416(82)90317-7',
+  ],
+  'smile-design': [
+    '10.1016/s0011-8532(22)00473-6',
+    '10.1067/mod.2001.114301',
+  ],
+  'cbct-qa': [
+    '10.1120/jacmp.v12i4.3478',
+    '10.1118/1.598165',
+  ],
+  'fastq-qc': [
+    'https://www.bioinformatics.babraham.ac.uk/projects/fastqc/',
+    '10.1093/bioinformatics/bty560',
+    '10.1093/bioinformatics/bty149',
+    'https://www.ncbi.nlm.nih.gov/bioproject/PRJNA607948',
+  ],
+  'vcf-inspect': [
+    '10.1093/gigascience/giab008',
+    '10.1093/nar/gkad1049',
+  ],
+  'sanger-trace': [
+    '10.1002/dvdy.24183',
+    '10.1016/0022-2836(82)90398-9',
+    '10.1093/bioinformatics/btp163',
+  ],
+  'plasmid-map': [
+    '10.1093/nar/gkac975',
+    '10.1016/0378-1119(85)90120-9',
+  ],
+  volcano: [
+    '10.1186/gb-2003-4-4-210',
+    '10.1186/s13059-014-0550-8',
+    '10.1371/journal.pone.0099625',
+  ],
+  'gwas-view': [
+    '10.21105/joss.00731',
+    '10.1111/j.0006-341x.1999.00997.x',
+  ],
+  'ceph-ai': [
+    '10.1038/s41597-025-05542-3',
+    '10.1109/TPAMI.2020.2983686',
+    '10.1016/0002-9416(53)90082-7',
+    '10.1016/0002-9416(48)90015-3',
+    '10.1016/0096-6347(46)90001-4',
+    '10.1016/0002-9416(75)90065-2',
+    '10.1016/s0002-9416(84)90352-x',
+    '10.1016/s0002-9416(68)90278-9',
+  ],
+  'dental-segmentator': [
+    '10.1016/j.jdent.2024.105130',
+    '10.1038/s41592-020-01008-z',
+  ],
+  'genome-tracks': [
+    '10.1038/nbt.1754',
+    '10.1093/bioinformatics/btq351',
+    '10.1093/bioinformatics/btq671',
+    '10.1093/nar/gkad1049',
+  ],
+  'expression-map': [
+    '10.1073/pnas.95.25.14863',
+    '10.1098/rsta.2015.0202',
+    '10.1371/journal.pone.0099625',
+  ],
+  'tree-view': [
+    '10.1093/nar/gkab301',
+    '10.1093/nar/gkad1049',
+  ],
+  'interval-tools': [
+    '10.1093/bioinformatics/btq033',
+    '10.1371/journal.pcbi.1002529',
+    '10.1093/nar/gkad1049',
+  ],
+  'primer-check': [
+    '10.1073/pnas.95.4.1460',
+    '10.1021/bi702363u',
+    '10.1146/annurev.biophys.32.110601.141800',
+    '10.1016/0378-1119(85)90120-9',
+  ],
+  'seq-align': [
+    '10.1093/bioinformatics/btp033',
+    '10.1002/prot.10146',
+    '10.1093/bioinformatics/btp163',
+  ],
+  'coverage-qc': [
+    '10.1093/bioinformatics/btp352',
+    '10.1093/bioinformatics/btx699',
+  ],
+  'cell-atlas': [
+    '10.1186/s13059-017-1382-0',
+  ],
+  'variant-effects': [
+    '10.1186/s13059-016-0974-4',
+    '10.4161/fly.19695',
+    '10.1093/nar/gkad1049',
+  ],
+  'block-map': [
+    '10.1093/bioinformatics/bty191',
+  ],
+  'spatial-map': [
+    '10.1093/biomet/37.1-2.17',
+    '10.1038/s41592-021-01358-2',
+  ],
+  'lst-ai': [
+    '10.1016/j.nicl.2024.103611',
+    'sites.google.com/view/greedyreg/about',
+    '10.1016/j.neuroimage.2022.119474',
+    '10.1016/j.media.2023.102789',
+    '10.1038/s41597-025-05250-y',
+    '10.1016/j.jneumeth.2016.03.001',
+    'github.com/niivue/niivue',
+  ],
+  'read-mapper': [
+    '10.1093/bioinformatics/bty191',
+    '10.1093/bioinformatics/btp352',
+    '10.1038/s41586-020-2008-3',
+    'https://www.ncbi.nlm.nih.gov/bioproject/PRJNA607948',
+  ],
+  'plasmid-verify': [
+    '10.1093/bioinformatics/bty191',
+    '10.1016/0022-2836(82)90398-9',
+    '10.1093/bioinformatics/btr330',
+  ],
+  'expression-de': [
+    '10.2202/1544-6115.1027',
+    '10.1186/gb-2014-15-2-r29',
+    '10.1186/gb-2010-11-10-r106',
+    '10.1111/j.2517-6161.1995.tb02031.x',
+    '10.1371/journal.pone.0099625',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {
@@ -175,7 +504,14 @@ test('every registered app has app information with packages and cited methods',
     const info = information.apps[app.id];
     assert.ok(info, `${app.id} has an app-information entry`);
     assert.ok(info.packages.length >= 1, `${app.id} lists what runs under the hood`);
-    assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|canvas 2d|fast-png/i.test(item.name)), `${app.id} names its runtime`);
+    if (app.catalog === 'dental') {
+      for (const pkg of info.packages) {
+        for (const [key, val] of Object.entries(pkg)) {
+          assert.notEqual(val, null, `${app.id} package entry has stray null key "${key}" (quote flow-mapping values with commas)`);
+        }
+      }
+    }
+    assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|canvas 2d|neurodesk analysis workspace|fast-png|^csv-parse$/i.test(item.name)), `${app.id} names its runtime`);
     const cited = info.citations.map((item) => `${item.doi ?? ''} ${item.url ?? ''} ${item.code ?? ''} ${item.title}`).join('\n');
     for (const method of REQUIRED_METHODS[app.id] ?? []) {
       assert.ok(cited.includes(method), `${app.id} must cite ${method}`);
@@ -293,6 +629,7 @@ test('every Privacy dialog, the app\'s own included, ends with what a browser AI
   fallback.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
   const shared = fallback.document.querySelector('.nd-app-dialog[data-dialog="privacy"] [data-neurodesk-app-info="privacy"]');
   assert.equal(shared?.textContent.includes(information.shared.agents), true);
+  assert.match(shared.textContent, /five recent app IDs in this browser/);
   const window = await mountShell('qsmbly', `
     <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
     <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>App text</p></div></div></div>`);
@@ -304,6 +641,7 @@ test('every Privacy dialog, the app\'s own included, ends with what a browser AI
   }
   const blocks = overlay.querySelectorAll('.modal-body [data-neurodesk-app-info="privacy"]');
   assert.equal(blocks.length, 1, 'appended once inside the app\'s own dialog');
+  assert.match(blocks[0].textContent, /Clear history/);
   assert.match(blocks[0].textContent, /Nothing reaches the agent until it calls a tool/);
   assert.match(blocks[0].textContent, /file names and checksums, measurements, the viewer's state/);
   assert.match(blocks[0].textContent, /cannot take a picture of the viewer/);
@@ -412,13 +750,18 @@ test('the shell names the hosting catalogue in its Privacy text and More Apps li
 
   const sciget = await mountAppShell({
     appId: 'syncro',
-    information: appInformationPayload(information, 'syncro'),
+    information: {
+      ...appInformationPayload(information, 'syncro'),
+      resultTargets: [{ path: 'niimath', title: 'NiiMath', formats: ['nifti'] }],
+    },
     brandName: 'SciGet',
     moreAppsLabel: 'More MSK web apps',
   });
   sciget.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
   const privacy = sciget.document.querySelector('.nd-app-dialog[data-dialog="privacy"]').textContent;
   assert.match(privacy, /The SciGet hosting layer records page views only/);
+  assert.match(privacy, /Only the file you choose passes to the other app on this site/);
+  assert.match(privacy, /unclaimed transfer expires after two minutes/);
   assert.doesNotMatch(privacy, /Neurodesk hosting/);
   assert.ok(sciget.document.querySelector('.nd-app-bar a[title="More MSK web apps"]'));
   const cite = (sciget.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="cite"]').click(), sciget.document.querySelector('.nd-app-dialog[data-dialog="cite"]').textContent);

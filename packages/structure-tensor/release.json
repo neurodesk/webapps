@@ -4,6 +4,7 @@
   "displayName": "Structure Tensor",
   "app": "structure-tensor",
   "bundleModels": false,
+  "usesModels": false,
   "run": "input.tif results",
   "readme": {
     "run": "Compute 2D or 3D structure-tensor orientation, coherency and energy maps",

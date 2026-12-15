@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bone Level — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input radiograph</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose dental radiograph" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop a radiograph (PNG, JPEG, or DICOM)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Alveolar bone level</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="notation">Notation</label>
+              <select id="notation">
+                <option value="fdi" selected>FDI</option>
+                <option value="universal">Universal</option>
+                <option value="palmer">Palmer</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="toothFdi">Tooth</label>
+              <select id="toothFdi"></select>
+            </div>
+          </div>
+
+          <div class="nd-field">
+            <label for="activeLandmark">Active landmark
+              <span class="nd-info-icon" tabindex="0" aria-label="About landmark placement">i<span class="nd-info-tooltip">Select a landmark and click on the radiograph to place it, or drag any existing marker directly on the canvas. Use arrow keys to nudge the active marker.</span></span>
+            </label>
+            <select id="activeLandmark"></select>
+          </div>
+
+          <div class="nd-row">
+            <button id="resetLandmarksBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset markers</button>
+            <button id="clearDefectsBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear defects</button>
+          </div>
+
+          <div class="nd-field">
+            <label for="pixelsPerMm">Scale <small>px/mm</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About spatial scale">i<span class="nd-info-tooltip">Spatial calibration in pixels per millimetre. Set 0 to keep distances in pixels without fabricating millimetres; DICOM pixel spacing is read automatically when present.</span></span>
+            </label>
+            <input id="pixelsPerMm" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="physiologicAllowanceMm">Physiologic allowance <small>mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About physiologic allowance">i<span class="nd-info-tooltip">Optional normal CEJ-to-alveolar-crest allowance subtracted from the CEJ-to-crest numerator only (not from root length; a standard convention choice). Set 0 mm for raw Schei ratio, or 1.5–2.0 mm when calibrated.</span></span>
+                </label>
+                <input id="physiologicAllowanceMm" type="number" min="0" max="4" step="0.1" value="0" inputmode="decimal" />
+              </div>
+
+              <div class="nd-field">
+                <label for="patientAgeYears">Patient age <small>years (0 = omit)</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About patient age ratio">i<span class="nd-info-tooltip">Optional patient age in years used to compute the 2018 World Workshop %RBL/age reference ratio (&lt;0.25, 0.25–1.0, &gt;1.0). Leave at 0 to omit.</span></span>
+                </label>
+                <input id="patientAgeYears" type="number" min="0" max="120" step="1" value="0" inputmode="numeric" />
+              </div>
+
+              <label class="nd-check">
+                <input id="invertDisplay" type="checkbox" />
+                Invert radiograph display
+              </label>
+
+              <button id="resetViewBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Reset zoom &amp; pan</button>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Measure bone level</button>
+          <p class="nd-hint">Research and educational tool only; not a medical device or clinical diagnosis.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="bone-level-canvas" tabindex="0" aria-label="Dental radiograph bone level viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a radiograph anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Bone level measurement report" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary"></span>
+        <span id="landmarkSummary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Bone Level quantifies mesial and distal interproximal alveolar bone loss on periapical and panoramic dental radiographs locally in a Web Worker. For each site, the alveolar crest is orthogonally projected onto the root axis vector from the cementoenamel junction (CEJ) to the root apex to compute Schei's root-length projection ratio (Schei et al. 1959) and, when spatially calibrated, CEJ-to-alveolar-crest distance in millimetres.</p>
+      <p><strong>Methods &amp; calibration.</strong> Canonical ISO 3950 FDI tooth numbers are stored internally with selectable FDI, Universal, and Palmer display layers. Optional physiologic CEJ-to-crest allowance (e.g. 1.5–2.0 mm) subtracts normal bone-crest offset from the CEJ-to-crest numerator only (leaving the full CEJ-to-apex root length as denominator — a standard convention choice) and applies only when spatial calibration is provided; uncalibrated radiographs never fabricate millimetre values. Optional mesial and distal angular bony defect base landmarks compute the intrabony defect angle (CEJ–defect base–crest) and projected defect depth. Radiographic bone-loss stage bands (&lt;15%, 15–33%, &gt;33%) and optional %RBL/age ratios (&lt;0.25, 0.25–1.0, &gt;1.0) follow published 2018 World Workshop reference categories (Tonetti et al. 2018) framed strictly as reference categories. The bundled example is a deterministic synthetic periapical molar phantom with known ground truth (25.0% mesial, 40.0% distal) and is not a clinical patient radiograph.</p>
+      <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Dental radiographs are decoded and measured locally in your browser inside a Web Worker and are never uploaded. Only the optional synthetic periapical phantom image is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

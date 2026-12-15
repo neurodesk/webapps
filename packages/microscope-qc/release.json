@@ -4,6 +4,7 @@
   "displayName": "Microscope QC",
   "app": "microscope-qc",
   "bundleModels": false,
+  "usesModels": false,
   "run": "beads.ome.tif results",
   "readme": {
     "run": "Measure bead PSF FWHM or field illumination uniformity (MetroloJ_QC)",

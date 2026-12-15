@@ -142,8 +142,9 @@ a u32 count, that many u32 pixel indices and that many f64 values.
 | --- | --- |
 | `prfProfile(source, params, xy) → Float64Array` | A pRF profile. `source` is a profile function name (`'prf_gaussian_rf'`, called with the parameters as scalars) or an anonymous function source (called as `f(params, xy)`). `xy` is interleaved coordinates (`n * 2`), or a number for the `xy x xy` screen grid, returned column-major. |
 | `predictTimecourse(rfp, apertures) → Float64Array` | `prf_predict_timecourse`: the percent overlap of the profile with each frame. |
+| `predictResponse(source, params, xy, apertures, divisiveNormalisation = false) → Float64Array \| null` | Evaluates `source(params, xy)` and returns the unconvolved predicted time course; with `divisiveNormalisation: true`, combines the two columns `[E, N]` as `(E - Delta * N) / (N + NormConst)` where the last two entries of `params` are `(Delta, NormConst)` (`null` on guard failure). |
 | `pearson(x, y) → number` | Pearson correlation; `NaN` for a constant input or one containing `NaN`. |
-| `errfun({ prfFunction, apertures, xy, hrf, params, observed, downsampling = 1, cssNonlinearity = false }) → number` | `prf_errfun`: `1 - r^2` between the convolved prediction and `observed`. `prfFunction` is a source string or a parsed model's `prfFunction`. `hrf` is a kernel, or `{ fit: tr }` to build it from the last five parameters. |
+| `errfun({ prfFunction, apertures, xy, hrf, params, observed, downsampling = 1, cssNonlinearity = false, divisiveNormalisation = false }) → number` | `prf_errfun`: `1 - r^2` between the convolved prediction and `observed`. `prfFunction` is a source string or a parsed model's `prfFunction`. `hrf` is a kernel, or `{ fit: tr }` to build it from the last five parameters. |
 
 ### HRF
 
@@ -239,6 +240,7 @@ MATLAB execution.
 | `job.analysed` | Those vertices, in label order. |
 | `job.values` | `Srf.Values` of the per-vertex rows (before the noise ceiling and `nR^2`). |
 | `job.modelName`, `job.outSuffix` | SamSrf's output name is `${hemisphere}_${modelName}${outSuffix}` (`_CrsFit`, `_Css`, `_Rcp`). |
+| `job.fineFit` | Machine-readable fine-fit provenance object for forward `prf` jobs (`{ algorithm, ... }`), or `null` for `rc`/`cf`. |
 | `job.run(start, end, onProgress?) → Uint8Array` | Analyses positions `[start, end)` of `analysed` and returns a self-describing partial result to `postMessage`; `onProgress(done, count)`. |
 | `job.merge(partials) → { maps, raw, analysed, imaginary }` | Merges partials that cover `[0, vertexCount)` exactly once into `Srf.Data` over every vertex (`maps`), with the `Noise Ceiling` row and, for `prf`, `samsrf_normr2` applied; `raw` is `Srf.Raw_Data` (`rc`) or `null`; `analysed` the sorted analysed vertices (`null` for all); `imaginary` the imaginary parts of `maps.data` in its layout where MATLAB's `Srf.Data` is complex (`Css_Convention: "samsrf"` with a negative response), else `null`. Exports keep real parts only. |
 | `mergePartials(job, partials)` | `job.merge(partials)`. |
@@ -252,10 +254,45 @@ What each analysis implements, and the SamSrf options the job refuses with
   `ndgrid(Param2, Param1, ...)` order and `Polar_Search_Space`), the HRF
   convolution with `Downsample_Predictions`, the coarse fit (`corr` with
   `Only_Positive_Coarse_Fits`, `Coarse_Fit_Percentile`, `Coarse_Fit_Only` with
-  its betas), the fine fit with `fminsearch` (`Nelder_Mead_Tolerance`) or
-  `samsrf_hookejeeves` (`Hooke_Jeeves_Steps`, scaled by `Scaling_Factor`),
+  its betas), the fine fit with `fminsearch` (`Nelder_Mead_Tolerance`),
+  `samsrf_hookejeeves` (`Hooke_Jeeves_Steps`, scaled by `Scaling_Factor`;
+  extended beyond stock MATLAB to support `Compressive_Nonlinearity` and
+  `Hrf = Inf`, accepting base-length `N` steps with automatic `Exponent` (`0.1`)
+  and HRF (`[0.5, 1.0, 0.25, 0.25, 0.5]`) expansion or full-length `N + E`
+  steps — keeping MATLAB's `(15, 3)` iterations/shrinks budget when `E = 0` on
+  verified inputs and arithmetic references, expanding to `(8 * (N + E), 6)`
+  with pre-folded `Only_Positive: -1` seeds when `E > 0`, and rejecting
+  negative step sizes), or opt-in bounded optimizers via `Fine_Fit_Optimizer`:
+  `"bobyqa"` (BOBYQA-style derivative-free bounded quadratic approximation,
+  after Powell 2009) and `"bounded-lm"` (variable-projection box-constrained
+  Levenberg-Marquardt; neither supports active `Css_Convention: "samsrf"`
+  complex CSS, and a model JSON saved with `Fine_Fit_Optimizer` falls back to
+  Nelder-Mead if opened in stock MATLAB SamSrf). Both bounded optimizers enforce
+  explicit feasible box bounds (`[-2s, 2s]` for scaled parameters where
+  `s = Scaling_Factor`, `[min(1e-6 * s, s), 2s]` for positive scaled
+  parameters, `[1e-6, +∞)` for unscaled positive parameters and CSS `Exponent`,
+  and `[3, 9], [10, 18], [0.5, 3], [0.5, 3], [1e-6, 10]` for fitted HRF
+  parameters); because SamSrf's bad-fit filter rejects only `|value| > 2s`,
+  fits pinned on `±2s` pass the filter rather than being zeroed or replaced.
+  `job.fineFit` records the resolved optimizer, budget/options, and bounds in
+  analysis provenance.
   `Hrf = Inf` (the five HRF parameters appended, seeded with SPM's canonical),
-  `Compressive_Nonlinearity`, `Fine_Fit_Threshold`, the bad-fit filter with
+  `Compressive_Nonlinearity`, `Divisive_Normalisation` (web/CLI extension
+  beyond SamSrf 10.4 implementing Aqil, Knapen & Dumoulin 2021, PNAS
+  `10.1073/pnas.2108713118`: a 2-column `Prf_Function` such as
+  `prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(4),ApWidth)` with the last two base
+  parameters `(Delta, NormConst)` unscaled, `Only_Positive` = 0 or 1 on `Delta`,
+  and `Only_Positive` = 1 on `NormConst`, combined before HRF convolution as
+  `(E - Delta * N) / (N + NormConst)`, algebraically identical to
+  `(a * E + b) / (c * N + d) - b / d` up to overall GLM `Beta` for `Delta >= 0`
+  (`b >= 0`) with `Delta = b * c / (a * d)` and `NormConst = d / c` in % pRF
+  overlap; the preset defaults `Only_Positive` = 0 on `Delta`, extending Aqil
+  et al.'s `b >= 0` constraint to allow unconstrained/facilitatory `Delta < 0`
+  so compression-dominated vertices near `Delta = 0` are not discarded by
+  SamSrf's post-fit bad-fit filter. Cannot be combined with
+  `Compressive_Nonlinearity` or `Aperture_Mean_Response`, and works with all
+  four fine-fit optimizers, `Seed_Fine_Fit`, `Hrf = Inf`, `Coarse_Fit_Only`,
+  and `Data_Precision: "single"`), `Fine_Fit_Threshold`, the bad-fit filter with
   `Only_Positive` 1 and -1, `Replace_Bad_Fits`, `Aperture_Mean_Response`,
   `Noise_Ceiling_Threshold`, `Seed_Fine_Fit` (as maps), vertex-wise HRF maps
   (`RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat`, with legacy `R/U` alias), the

@@ -9,7 +9,7 @@ build=${1:?Pass an absolute build directory outside the repository}
 case "$build" in /*) ;; *) echo 'Build directory must be absolute' >&2; exit 1;; esac
 mkdir -p "$build"
 commit=52bc0ab588102682587303d31c720de94e6ef6c1
-toolchain=itkwasm/emscripten@sha256:d6c35290a9f1c5cfeb8168c18bbf64d78394cd111b6a19c6091921e98a3aaa1d
+toolchain=$(bash "$root/scripts/itkwasm-emscripten-threaded/ensure.sh")
 if [ ! -f "$build/ants-$commit/Examples/antsRegistration.cxx" ]; then
   if [ ! -f "$build/ants.tar.gz" ]; then
     curl --fail --location "https://codeload.github.com/ANTsX/ANTs/tar.gz/$commit" -o "$build/ants.tar.gz"

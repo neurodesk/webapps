@@ -2,7 +2,7 @@
   {
     "id": "ds005134-slab",
     "label": "Multi-shell diffusion MRI slab",
-    "description": "OpenNeuro ds005134 sub-01 (CC0): 10 axial slices, 2 mm, 137 volumes (13 b0, b = 500 \u00d712, 1000 \u00d748, 2000 \u00d764), with its bval, bvec and sidecar.",
+    "description": "OpenNeuro ds005134 sub-01 (CC0): 10 axial slices, 2 mm, 137 volumes (13 b0, b = 500 ×12, 1000 ×48, 2000 ×64), with its bval, bvec and sidecar.",
     "expectedResult": "Float32 motion-corrected DWI, rotated gradients, motion parameters and transforms.",
     "files": [
       {

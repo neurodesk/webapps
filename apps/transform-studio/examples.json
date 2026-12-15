@@ -1,0 +1,43 @@
+[
+  {
+    "id": "m0-centres",
+    "label": "Brain perfusion · align M0 scans",
+    "description": "OpenNeuro ds000240, subject 01, CC0. First and tenth calibration frames with a translation estimated from their intensity centroids.",
+    "expectedResult": "Linear interpolation produces a 64 × 57 × 16 grid and one transformed landmark. Check alignment visually.",
+    "files": [
+      {
+        "role": "moving",
+        "name": "m0-10.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0-10.nii.gz",
+        "sha256": "ac4e0b357a0f4c1ef1b490c68d967fb95432966d2859e23a7d161323982ad9c2",
+        "bytes": 144686
+      },
+      {
+        "role": "fixed",
+        "name": "m0-01.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0-01.nii.gz",
+        "sha256": "ec77f178663e2a4f2f8d5ceb3351b8c2483e4191e954d5f620acc65a005eff5c",
+        "bytes": 144585
+      },
+      {
+        "role": "affine",
+        "name": "m0-to-first.txt",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0-to-first.txt",
+        "sha256": "bc74cec48d482edafd2b7b23e2a926a5ec1f88945e2896d52e7479aa19faa269",
+        "bytes": 71
+      },
+      {
+        "role": "points",
+        "name": "m0-centroid.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/m0-centroid.csv",
+        "sha256": "6fc20de78b5869df652da98123d688d9882126b67bcd85d983eb72a1f009d3db",
+        "bytes": 63
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "interpolation": "linear"
+      }
+    }
+  }
+]

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "synthetic-pcr-template",
+    "label": "Synthetic 900 bp PCR template (420 bp amplicon)",
+    "description": "Synthetic 900 bp FASTA template carrying exact binding sites for the default 20-nt forward and reverse primers with a known 420 bp amplicon; synthetic fixture.",
+    "expectedResult": "Computes SantaLucia/Owczarzy Tm, flags no 3'-extensible heterodimer, predicts 1 exact 420 bp amplicon (0 mismatches), and exports amplicon FASTA, QC CSV, and PNG.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-pcr-template.fasta",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-pcr-template.fasta",
+        "sha256": "af3847452b85c41016829b9ab55e123719b16e61eb9ae66bdbc4d9af3d064f41",
+        "bytes": 966
+      }
+    ]
+  },
+  {
+    "id": "real-puc19-m13-primers",
+    "label": "Real pUC19 vector with M13-F / M13-R primers (103 bp MCS amplicon)",
+    "description": "Authentic pUC19 GenBank vector (M77789.2, 2,686 bp; NCBI GenBank open public repository) paired with classic universal sequencing primers M13-F (GTAAAACGACGGCCAGT) and M13-R (CAGGAAACAGCTATGAC).",
+    "expectedResult": "Computes nearest-neighbor Tm (M13-F ~57.3°C, M13-R ~51.6°C), predicts a single 103 bp in-silico PCR amplicon spanning the pUC19 MCS (1-based 204–306), and exports amplicon FASTA, PNG, and JSON summary.",
+    "automation": {
+      "parameters": {
+        "forwardPrimer": "GTAAAACGACGGCCAGT",
+        "reversePrimer": "CAGGAAACAGCTATGAC"
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "puc19-M77789.gb",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/puc19-M77789.gb",
+        "sha256": "14b0b5ba06c7e24e0e2c2205c63f58155c17ea74e3ec5806243aba87e8394c22",
+        "bytes": 5801
+      }
+    ]
+  }
+]

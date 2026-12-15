@@ -32,7 +32,10 @@
     "./error-budget": "./src/error-budget.js",
     "./uncertainty-constants": "./src/uncertainty-constants.js",
     "./mrsi": "./src/mrsi.js",
-    "./mrsi-outputs": "./src/mrsi-outputs.js"
+    "./mrsi-outputs": "./src/mrsi-outputs.js",
+    "./mrsi-analysis": "./src/mrsi-analysis.js",
+    "./mrsi-ingest": "./src/mrsi-ingest.js",
+    "./spectrum-export": "./src/spectrum-export.js"
   },
   "files": [
     "bin",

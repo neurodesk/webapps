@@ -1,0 +1,5 @@
+/* Pointer and touch interaction over the multi-panel CBCT canvas. */
+.panorama-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}

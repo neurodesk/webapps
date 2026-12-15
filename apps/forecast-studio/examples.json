@@ -1,0 +1,25 @@
+[
+  {
+    "id": "bike-forecast",
+    "label": "Bike rentals · thousands per day",
+    "description": "Daily counts in thousands through 17 December 2012. The following 14 days are reserved to check the forecast. Adapted from Fanaee-T, UCI Bike Sharing, doi.org/10.24432/C5W894 (CC BY 4.0).",
+    "expectedResult": "First forecast about 4.91 thousand rentals. Mean absolute error about 2,543 rentals per day, compared with 2,522 for repeating the last week.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "rentals-training.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/rentals-training.csv",
+        "sha256": "13b1b8f7f82651fa3d72bae6998be0212b624d8a7f47da69ded1f3c5a1a7941a",
+        "bytes": 12135
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "column": "rentals_thousands",
+        "horizon": 14,
+        "method": "Holt"
+      }
+    }
+  }
+]

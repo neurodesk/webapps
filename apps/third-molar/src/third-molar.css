@@ -1,0 +1,5 @@
+/* Pointer and touch interaction over the 3-panel CBCT MPR canvas. */
+.mpr-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}

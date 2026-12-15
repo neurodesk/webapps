@@ -51,6 +51,15 @@ test('package tests and documents are exempt, not expected', () => {
   const { expected, exempt } = expectedApps({ apps, changedPaths: ['packages/core/test/a.test.js', 'packages/core/README.md', 'apps/alpha/AGENTS.md', 'apps/beta/CLAUDE.md', 'apps/gamma/AGENT.md'], workspace });
   assert.equal(expected.size, 0);
   assert.deepEqual(exempt.map((entry) => entry.path), ['packages/core/test/a.test.js', 'packages/core/README.md', 'apps/alpha/AGENTS.md', 'apps/beta/CLAUDE.md', 'apps/gamma/AGENT.md']);
+  const sharedManifests = new Map([
+    ...manifests,
+    ['apps/alpha', { name: 'alpha', dependencies: { '@neurodesk/genomics-core': 'workspace:*' } }],
+    ['packages/genomics-core', { name: '@neurodesk/genomics-core' }],
+  ]);
+  const sharedWorkspace = { before: workspaceClosures(sharedManifests), after: workspaceClosures(sharedManifests) };
+  const shared = expectedApps({ apps, changedPaths: ['packages/genomics-core/src/fastq.js'], workspace: sharedWorkspace });
+  assert.equal(shared.expected.size, 0);
+  assert.deepEqual(shared.exempt, [{ app: 'alpha', path: 'packages/genomics-core/src/fastq.js' }]);
 });
 
 test('own files and model manifests select their app', () => {
@@ -94,6 +103,20 @@ test('registry entries and offline asset locks select only the apps they changed
   assert.deepEqual([...expected.keys()].sort(), ['alpha', 'beta']);
 });
 
+test('the shadow independently expects shared source readers, including deleted pins', () => {
+  const path = 'registry/offline-assets.sources.json';
+  const shared = { url: 'a', sha256: 'digest' };
+  const initial = { apps: { alpha: [shared], beta: [shared], gamma: [{ url: 'b' }] }, exclusions: [] };
+  const expected = (change) => {
+    const offlineSources = { before: JSON.stringify(initial), after: JSON.stringify({ ...initial, ...change }) };
+    return [...expectedApps({ apps, changedPaths: [path], workspace, offlineSources }).expected.keys()];
+  };
+  assert.deepEqual(expected({ apps: { ...initial.apps, beta: [] } }), ['beta']);
+  assert.deepEqual(expected({ apps: { ...initial.apps, beta: [{ ...shared, sha256: 'other' }] } }), ['alpha', 'beta']);
+  assert.deepEqual(expected({ apps: { ...initial.apps, gamma: [] } }), ['gamma']);
+  assert.deepEqual(expected({ exclusions: ['new'] }), ['alpha', 'beta', 'gamma']);
+});
+
 test('an app information change expects only the apps whose entries changed', () => {
   const information = {
     before: stringify({ shared: { builder: 'x' }, apps: { alpha: { packages: ['a'] }, beta: { packages: ['b'] } } }),
@@ -117,9 +140,10 @@ test('misses are oracle apps the planner left out; job counts follow shards and 
   // When the planner collapses file-group shards (e.g. shared-code edit), planned browser count follows the emitted matrix.
   const collapsed = compareSelection({
     catalog: { apps },
-    plan: { selected: [apps[1]], browserApps: { include: [{ app: 'beta', shard: '' }] }, reasons: { fallback: null } },
+    plan: { selected: [apps[1]], apps: { include: [] }, browserApps: { include: [{ app: 'beta', shard: '' }] }, reasons: { fallback: null } },
     oracle,
   });
+  assert.equal(collapsed.jobs.planned.app, 0);
   assert.equal(collapsed.jobs.planned.browser, 1);
   assert.equal(collapsed.jobs.full.browser, 3);
 });

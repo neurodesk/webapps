@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 2,
+  "app": "pet-suvr",
+  "title": "PET SUVR",
+  "description": "Normalise PET uptake to a labelled reference region.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Calculate SUVR",
+      "description": "Divide static PET uptake by the mean of a user-selected reference region. Supply a matched integer atlas. The appropriate reference region and acquisition window depend on your tracer and study.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Static PET uptake",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "labels": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Aligned atlas",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "reference": {
+          "type": "integer",
+          "description": "Reference label",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "suvr": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "fastq-qc-v",
+  "displayName": "FASTQ QC",
+  "app": "fastq-qc",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "reads.fastq.gz results",
+  "readme": {
+    "run": "Compute per-base Phred quality, GC, length, duplication, and adapter QC from FASTQ or .fastq.gz reads",
+    "notes": [
+      "Input is a plain .fastq/.fq or gzip/BGZF .fastq.gz/.fq.gz file.",
+      "Pass --max-reads N or --phred auto|33|64. Add --help for every option.",
+      "Writes a JSON QC summary report and per-base quality/composition TSV table.",
+      "",
+      "No network connection is required and no external model files are downloaded.",
+      "For research use only. Shares the streaming parser in @neurodesk/genomics-core with the FASTQ QC web app."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "fastq-qc"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "fastq-qc.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "fastq-qc"
+    }
+  }
+}

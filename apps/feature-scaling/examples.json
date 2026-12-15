@@ -1,0 +1,33 @@
+[
+  {
+    "id": "palmer-penguins",
+    "label": "Palmer Penguins · 344 observations",
+    "description": "Palmer Station LTER, 2007–2009. Three penguin species from the Palmer Archipelago. Original missing values retained (Gorman et al., palmerpenguins, CC0).",
+    "expectedResult": "First bill length z-score −0.8832 ± 0.0001. Missing values stay blank.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "penguins.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241
+      }
+    ]
+  },
+  {
+    "id": "orthodont-growth",
+    "label": "Orthodontic growth · 27 subjects",
+    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
+    "expectedResult": "Inspect 108 observations of age and distance in 27 participants.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "orthodont.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ]
+  }
+]

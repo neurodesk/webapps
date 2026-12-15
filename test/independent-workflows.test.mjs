@@ -155,16 +155,29 @@ async function packagesWithReleaseSpec() {
 test('the desktop workflow builds, tests and publishes one suite per catalogue from one build', async () => {
   const flow = await workflow('standalone');
   const registry = await loadAppsRegistry();
+  const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
+  const { suiteHasModels } = await import('../scripts/desktop/suite.mjs');
   const outputs = Object.fromEntries(execFileSync(process.execPath, ['scripts/desktop/suite.mjs'], { cwd: repoRoot, encoding: 'utf8' })
     .trim().split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
-  assert.deepEqual(JSON.parse(outputs.suites), registry.site.catalogs.map(catalog => ({ catalog: catalog.id, release: catalog.desktop.release })));
+  const expectedSuites = registry.site.catalogs.map(catalog => ({
+    catalog: catalog.id,
+    release: catalog.desktop.release,
+    has_models: suiteHasModels(registry, catalog, sources),
+  }));
+  assert.deepEqual(JSON.parse(outputs.suites), expectedSuites);
+  assert.deepEqual(JSON.parse(outputs.model_suites), expectedSuites.filter(suite => suite.has_models));
   assert.equal(outputs.primary, 'neuro');
   assert.equal(flow.jobs.bundle.outputs.suites, '${{ steps.suites.outputs.suites }}');
-  for (const name of ['assemble', 'desktop', 'models-offline', 'publish']) {
+  assert.equal(flow.jobs.bundle.outputs.model_suites, '${{ steps.suites.outputs.model_suites }}');
+  for (const name of ['assemble', 'desktop', 'publish']) {
     assert.equal(flow.jobs[name].strategy.matrix.suite, '${{ fromJSON(needs.bundle.outputs.suites) }}', name);
   }
+  assert.equal(flow.jobs['models-offline'].strategy.matrix.suite, '${{ fromJSON(needs.bundle.outputs.model_suites) }}');
   const run = (job, pattern) => flow.jobs[job].steps.find(step => pattern.test(step.run || ''));
   assert.ok(run('assemble', /assemble\.mjs --catalog "\$CATALOG"/));
+  assert.equal(run('assemble', /models-pack\.mjs/).if, 'matrix.suite.has_models');
+  const modelsUpload = flow.jobs.assemble.steps.find(step => step.with?.name === 'desktop-${{ matrix.suite.catalog }}-models-pack');
+  assert.equal(modelsUpload.if, 'matrix.suite.has_models');
   assert.ok(run('publish', /publish\.mjs release-artifacts --catalog "\$CATALOG"/));
   assert.equal(run('desktop', /ci-apps\.mjs --catalog "\$CATALOG"\)/).env.CATALOG, '${{ matrix.suite.catalog }}');
   assert.equal(run('models-offline', /ci-apps\.mjs --catalog "\$CATALOG" --models/).env.CATALOG, '${{ matrix.suite.catalog }}');
@@ -205,16 +218,30 @@ test('desktop builds run on the daily schedule or by hand, and publish only on s
 });
 
 test('web releases and deployments do not wait for the desktop suite', async () => {
-  for (const name of ['release', 'deploy-pages']) {
+  for (const name of ['release', 'deploy-pages', 'publish-sites']) {
     const flow = await workflow(name);
     assert.doesNotMatch(JSON.stringify(flow), /scripts\/desktop\/|standalone\.yml/);
   }
 });
 
-test('a site deploy finishes instead of being cancelled by the next push', async () => {
-  const flow = await workflow('deploy-pages');
-  assert.equal(flow.concurrency.group, 'neurodesk-webapps-pages');
-  assert.equal(flow.concurrency['cancel-in-progress'], false);
+test('refresh builds leave the deployment lock free and cannot displace a waiting push', async () => {
+  const prepare = await workflow('deploy-pages');
+  assert.equal(prepare.concurrency, undefined);
+  assert.equal(prepare.jobs.build.concurrency, undefined);
+  assert.equal(prepare.jobs.release.needs, 'build');
+  assert.equal(prepare.jobs.release.if, "needs.build.outputs.current == 'true'");
+  assert.equal(prepare.jobs.release.uses, './.github/workflows/publish-sites.yml');
+  const publish = await workflow('publish-sites');
+  assert.deepEqual(Object.keys(publish.on), ['workflow_call']);
+  assert.deepEqual(publish.concurrency, {
+    group: 'neurodesk-webapps-pages',
+    queue: 'max',
+    'cancel-in-progress': false,
+  });
+  assert.equal(publish.jobs['deploy-workers'].needs, 'check-main');
+  assert.equal(publish.jobs['deploy-workers'].if, "needs.check-main.outputs.current == 'true'");
+  assert.equal(publish.jobs.deploy.needs, 'deploy-workers');
+  assert.equal(publish.jobs['verify-workers'].needs, 'deploy-workers');
 });
 
 test('Standalone link checks run nightly and on main, never as a pull request gate', async () => {
@@ -790,8 +817,8 @@ test('SynthSeg verifies native parity before its isolated signing job', async ()
   assert.equal(flow.jobs.release.if, "github.event_name == 'workflow_dispatch' && inputs.sign_release");
   assert.equal(flow.jobs.release.needs, 'verify');
   assert.ok(!JSON.stringify(flow.jobs.verify).includes('secrets.'));
-  assert.equal(flow.jobs.verify.env.SYNTHSEG_REAL_DEVICES, 'cpu');
-  assert.equal(flow.jobs.release.env.SYNTHSEG_REAL_DEVICES, 'cpu');
+  assert.equal(flow.jobs.verify.env.SYNTHSEG_REAL_DEVICES, 'cpu,metal');
+  assert.equal(flow.jobs.release.env.SYNTHSEG_REAL_DEVICES, 'cpu,metal');
   const verifySteps = flow.jobs.verify.steps;
   assert.ok(verifySteps.some(step => /make -C exes\/synthseg fmt lint test(?:\n|$)/.test(step.run || '')));
   assert.ok(verifySteps.some(step => step.run === 'make -C exes/synthseg test-real'));

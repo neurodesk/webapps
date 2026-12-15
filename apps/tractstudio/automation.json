@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 2,
+  "app": "tractstudio",
+  "title": "TractStudio",
+  "description": "Interactive visualization, non-destructive refinement, geometric quality control, and quantitative tractometry for diffusion MRI tractograms.",
+  "defaultOperation": "refine",
+  "operations": {
+    "refine": {
+      "title": "Refine and export tractogram",
+      "description": "Load a tractogram (.tck, .trk, or .trx) with optional MRI volume, apply optional geometric QC flagging, and export the refined tractogram plus reproducible JSON editing history.",
+      "mode": "batch",
+      "inputs": {
+        "tractogram": {
+          "source": "files",
+          "type": "neuro:tractogram",
+          "formats": [
+            "tck",
+            "trk",
+            "trx"
+          ],
+          "description": "Diffusion MRI tractogram (.tck, .trk, or .trx).",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Optional anatomical or scalar MRI volume (.nii, .nii.gz, or DICOM).",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "minLengthMm": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Reject streamlines shorter than this length in mm (0 disables)."
+        },
+        "maxLengthMm": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Reject streamlines longer than this length in mm (0 disables)."
+        },
+        "maxTurningAngleDeg": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 180,
+          "description": "Reject streamlines exceeding this local turning angle in degrees (0 disables)."
+        },
+        "removeLoops": {
+          "type": "boolean",
+          "default": false,
+          "description": "Reject detected closed-loop streamlines."
+        },
+        "exportFormat": {
+          "type": "string",
+          "enum": [
+            "tck",
+            "trk",
+            "trx"
+          ],
+          "default": "tck",
+          "description": "Output tractogram format."
+        }
+      },
+      "artifacts": {
+        "tractogram": {
+          "type": "neuro:tractogram",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "history": {
+          "type": "neuro:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

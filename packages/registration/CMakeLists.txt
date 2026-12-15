@@ -31,8 +31,8 @@ if(EMSCRIPTEN)
   set_target_properties(syncro-registration PROPERTIES SUFFIX ".mjs")
   target_link_options(syncro-registration PRIVATE
     "-sMODULARIZE=1" "-sEXPORT_ES6=1" "-sEXPORT_NAME=createRegistration"
-    "-sPTHREAD_POOL_SIZE=0" "-sERROR_ON_UNDEFINED_SYMBOLS=1"
+    "-sPTHREAD_POOL_SIZE=Module['pthreadPoolSize']||0" "-sERROR_ON_UNDEFINED_SYMBOLS=1"
     "-sALLOW_MEMORY_GROWTH=1" "-sMAXIMUM_MEMORY=4294967296" "-sINITIAL_MEMORY=268435456"
     "-sENVIRONMENT=web,worker,node" "-sFORCE_FILESYSTEM=1"
-    "-sEXPORTED_RUNTIME_METHODS=['FS','callMain','stackSave','stackRestore']" "-sINVOKE_RUN=0" "-sEXIT_RUNTIME=0")
+    "-sEXPORTED_RUNTIME_METHODS=['FS','ENV','PThread','callMain','stackSave','stackRestore']" "-sINVOKE_RUN=0" "-sEXIT_RUNTIME=0")
 endif()

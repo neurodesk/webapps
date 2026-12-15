@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "app": "plasmid-verify",
+  "title": "Plasmid Verify",
+  "description": "Verify circular or linear plasmid constructs against Sanger (.ab1) or FASTQ/FASTA reads locally and export consensus FASTA, discrepancy VCF, variants CSV, circular map PNG, and JSON summary.",
+  "defaultOperation": "verify",
+  "operations": {
+    "verify": {
+      "title": "Verify plasmid against reads",
+      "description": "Align Sanger or sequencing reads onto a circular/linear GenBank or FASTA plasmid reference, call SNPs, indels, and coverage dropouts, and export consensus FASTA, VCF, CSV, PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:sequence",
+          "formats": ["fastq", "fq", "fasta", "fa", "fna", "ab1", "gz"],
+          "description": "One or more FASTQ, FASTA, or Sanger AB1 read files.",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "mask": {
+          "source": "files",
+          "type": "file:sequence",
+          "formats": ["gb", "gbk", "gbff", "fasta", "fa", "fna", "gz"],
+          "description": "Reference plasmid GenBank or FASTA file.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "minDepth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 3,
+          "description": "Minimum pileup depth required to call a consensus base."
+        },
+        "minAltFraction": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1,
+          "default": 0.25,
+          "description": "Minimum alternate allele fraction to report a SNP or indel discrepancy."
+        },
+        "circular": {
+          "type": "boolean",
+          "default": true,
+          "description": "Wrap alignments across the circular plasmid origin."
+        }
+      },
+      "artifacts": {
+        "consensusFasta": {
+          "type": "file:sequence",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "variantsVcf": {
+          "type": "file:vcf",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "variantsCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

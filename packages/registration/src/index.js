@@ -21,12 +21,40 @@ export async function inflateNifti(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-export async function createRegistration({createModule,wasmBinary,onLog=()=>{}}) {
-  const module=await createModule({noInitialRun:true,wasmBinary,print:onLog,printErr:onLog});
+const MAX_THREADS = 128;
+
+function checkThreads(threads) {
+  if (!Number.isSafeInteger(threads) || threads < 1 || threads > MAX_THREADS) {
+    throw new RangeError(`Registration threads must be an integer from 1 to ${MAX_THREADS}.`);
+  }
+  return threads;
+}
+
+export async function createRegistration({createModule,wasmBinary,onLog=()=>{},threads=1}) {
+  const threadCount = checkThreads(threads);
+  const module=await createModule({
+    noInitialRun:true,
+    wasmBinary,
+    pthreadPoolSize: threadCount > 1 ? threadCount : 0,
+    preRun: [(mod) => {
+      if (mod.ENV) mod.ENV.ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS = String(threadCount);
+    }],
+    print:onLog,
+    printErr:onLog,
+  });
   if (typeof module.stackSave !== 'function' || typeof module.stackRestore !== 'function') {
     throw new Error('The registration kernel does not export stackSave and stackRestore.');
   }
+  let terminated = false;
+  function terminateThreads() {
+    try {
+      module.PThread?.terminateAllThreads?.();
+    } catch {
+      // Ignore teardown errors after an abort.
+    }
+  }
   function call(args) {
+    if (terminated) throw new Error('The registration kernel has been terminated; create a new instance.');
     const stack = module.stackSave();
     let code;
     let trapped = false;
@@ -36,6 +64,10 @@ export async function createRegistration({createModule,wasmBinary,onLog=()=>{}})
     } catch (error) {
       trapped = true;
       failure = error;
+      if (threadCount > 1) {
+        terminated = true;
+        terminateThreads();
+      }
     }
     try {
       module.stackRestore(stack);
@@ -137,6 +169,11 @@ export async function createRegistration({createModule,wasmBinary,onLog=()=>{}})
       if(!jobs.has(registration.dir))return;
       for(const name of module.FS.readdir(registration.dir))if(!['.','..'].includes(name))module.FS.unlink(registration.dir+'/'+name);
       module.FS.rmdir(registration.dir);jobs.delete(registration.dir);
+    },
+    terminate() {
+      if (terminated) return;
+      terminated = true;
+      terminateThreads();
     },
     memoryBytes:()=>module.HEAPU8?.byteLength ?? null,
     // The raw kernel for argv drivers (@neurodesk/pipeline-drivers antsDrivers): its antsRegistration argv or

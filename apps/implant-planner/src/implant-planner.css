@@ -1,0 +1,5 @@
+/* Pointer and touch interaction over the CBCT implant planning canvas. */
+.implant-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}

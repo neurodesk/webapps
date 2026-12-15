@@ -1,5 +1,7 @@
 # @neurodesk/synthseg
 
+## 0.11.20261213
+
 ## 0.11.20261124
 
 ### Patch Changes

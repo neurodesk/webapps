@@ -1,0 +1,47 @@
+[
+  {
+    "id": "synthetic-wear-pair",
+    "label": "Synthetic T1/T2 arch pair (6° pose shift + 0.80 mm wear)",
+    "description": "Synthetic serial T1 and T2 lower dental arch STL pair with a known rigid 3D pose shift (yaw 6°, pitch −4°, roll 3°, translation [+3.5, −2.0, +1.5] mm) and a localized 0.80 mm occlusal wear pit on tooth 36. Synthetic demonstration data only — not a patient scan.",
+    "expectedResult": "Loads T1 and T2 STL arches, recovers the rigid pose via trimmed 3D ICP (trimmed RMS < 0.08 mm), isolates the ~0.80 mm wear depression, and exports deviation heatmap PNG, aligned T2 STL, colored PLY, JSON report, and CSV metrics.",
+    "files": [
+      {
+        "role": "baseline",
+        "name": "synthetic-arch-t1.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/09da1d61102cb7f7ec8af17e4a4c37b7a53047ad/dental/wave-4/synthetic-arch-t1.stl",
+        "sha256": "02d68535b1daf6630bb3aae4b210c30839a246a191b9cc8c6784886f11d95fc5",
+        "bytes": 80484
+      },
+      {
+        "role": "followup",
+        "name": "synthetic-arch-t2.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/09da1d61102cb7f7ec8af17e4a4c37b7a53047ad/dental/wave-4/synthetic-arch-t2.stl",
+        "sha256": "fa469ee39d6f678ef0672ed84ec804054466704e1d29bacf103ecaecc0a0e635",
+        "bytes": 80484
+      }
+    ]
+  },
+  {
+    "id": "serial-growth",
+    "label": "Serial lower casts · 1992 and 1994",
+    "description": "Scanned plaster casts from Abdi and Nouri, Serial 3D Dental Models, CC BY 4.0. Two visits from the same growing participant, two years apart.",
+    "expectedResult": "Check alignment and download deviations. Growth, eruption and cast bases confound any estimate of tooth wear.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "baseline",
+        "name": "lower-1992.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/lower-1992.stl",
+        "bytes": 7500034,
+        "sha256": "67147a4401b20b9f41aef5058031b855342ff85d4cb2e51dc44288f7563c6448"
+      },
+      {
+        "role": "followup",
+        "name": "lower-1994.stl",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/lower-1994.stl",
+        "bytes": 7500084,
+        "sha256": "d539c47c46997002b48645093004cab27e515186884a397ae126658680d14f1f"
+      }
+    ]
+  }
+]

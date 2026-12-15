@@ -7,7 +7,7 @@
   "operations": {
     "prf": {
       "title": "Fit pRF model",
-      "description": "Forward-model pRF fit: coarse grid search, then Nelder-Mead or Hooke-Jeeves fine fit.",
+      "description": "Forward-model pRF fit: coarse grid search, then Nelder-Mead, Hooke-Jeeves, BOBYQA, or Bounded Levenberg-Marquardt fine fit.",
       "mode": "batch",
       "inputs": {
         "runs": {
@@ -109,6 +109,7 @@
             "oriented",
             "radial",
             "sumnorm",
+            "divnorm",
             "tuning-circular",
             "tuning-horizontal",
             "tuning-vertical"
@@ -184,7 +185,7 @@
     },
     "prf-volume": {
       "title": "Fit volumetric pRF model",
-      "description": "Forward-model pRF fit on 4D NIfTI volumetric time series: coarse grid search, then Nelder-Mead or Hooke-Jeeves fine fit.",
+      "description": "Forward-model pRF fit on 4D NIfTI volumetric time series: coarse grid search, then Nelder-Mead, Hooke-Jeeves, BOBYQA, or Bounded Levenberg-Marquardt fine fit.",
       "mode": "batch",
       "inputs": {
         "runs": {
@@ -271,6 +272,7 @@
             "oriented",
             "radial",
             "sumnorm",
+            "divnorm",
             "tuning-circular",
             "tuning-horizontal",
             "tuning-vertical"

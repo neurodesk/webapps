@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ceph AI — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input Data</summary>
+        <div class="nd-section-content">
+          <div id="exampleSlot"></div>
+          <label class="nd-file" id="radiographField">
+            <input id="radiographInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose lateral cephalogram radiograph" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Lateral Cephalogram (PNG / JPEG / DICOM)</span>
+          </label>
+          <p id="fileInfo" class="nd-help">No radiograph loaded.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Landmark Detection</summary>
+        <div class="nd-section-content">
+          <button id="runBtn" type="button" class="nd-btn nd-btn-primary" disabled>Detect 29 Landmarks</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="settingsSection">
+        <summary class="nd-section-title">Settings &amp; Calibration</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="pixelSpacingMm">Pixel Spacing (mm/px)
+              <span class="nd-info-icon" tabindex="0" aria-label="Calibration help">i<span class="nd-info-tooltip">Optional pixel spacing in mm/px for linear metrics (Wits, McNamara, E-line). Angular metrics are exact without calibration.</span></span>
+            </label>
+            <input id="pixelSpacingMm" type="number" min="0.01" max="2" step="0.005" placeholder="Uncalibrated (angles only)" />
+          </div>
+          <div class="nd-field">
+            <label for="confidenceThreshold">Confidence Warning Threshold
+              <span class="nd-info-icon" tabindex="0" aria-label="Confidence help">i<span class="nd-info-tooltip">Landmarks with heatmap peak activation below this threshold are highlighted for manual visual verification.</span></span>
+            </label>
+            <input id="confidenceThreshold" type="number" min="0.05" max="0.9" step="0.05" value="0.25" />
+          </div>
+          <label class="nd-checkbox">
+            <input id="flipHorizontal" type="checkbox" />
+            <span>Left-facing cephalogram (flip before inference)</span>
+          </label>
+          <div class="nd-field">
+            <label for="backend">Execution Backend</label>
+            <select id="backend">
+              <option value="auto" selected>Auto (WebGPU / WASM)</option>
+              <option value="webgpu">WebGPU</option>
+              <option value="wasm">WebAssembly (CPU)</option>
+            </select>
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" width="760" height="520" aria-label="Lateral cephalogram AI tracing and landmark refinement canvas"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a lateral cephalogram (PNG, JPEG, or DICOM), or select the Aariz clinical example.</p>
+        <section id="reportView" class="nd-viewer-report" aria-label="Cephalometric analysis report" hidden></section>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Ceph AI runs the CEPHA29 HRNet-W32 deep learning model locally in your browser via ONNX Runtime Web (WebGPU or WebAssembly) to detect all 29 Aariz cephalometric landmarks automatically and compute Steiner, Tweed, Downs, McNamara, Jacobson Wits, and Ricketts E-line measurements. Drag any detected marker on the radiograph to refine coordinates interactively.</p>
+      <p>Research and educational use only — not a cleared clinical diagnostic device.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>All radiographs, ONNX Runtime Web inference, landmark refinements, and PNG/JSON/CSV exports run strictly locally inside your browser. Model weights are fetched once from pinned Hugging Face URLs with SHA-256 verification and cached locally; no patient images are uploaded.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

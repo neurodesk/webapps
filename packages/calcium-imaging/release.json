@@ -4,6 +4,7 @@
   "displayName": "Calcium imaging",
   "app": "calcium-imaging",
   "bundleModels": false,
+  "usesModels": false,
   "run": "movie.tif results",
   "readme": {
     "run": "Motion-correct a two-photon calcium movie and extract ROIs, dF/F traces and spikes",

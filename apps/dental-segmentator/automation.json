@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 2,
+  "app": "dental-segmentator",
+  "title": "DentalSegmentator",
+  "description": "Automatic 3D dental CT/CBCT multi-class segmentation of Upper Skull/Maxilla, Mandible, Upper Teeth, Lower Teeth, and Mandibular Canal using nnU-Net v2 in the browser.",
+  "defaultOperation": "segment",
+  "operations": {
+    "segment": {
+      "title": "Segment 5 dental structures in 3D CBCT",
+      "description": "Run local ONNX Runtime Web nnU-Net v2 3D sliding-window segmentation on a dental CT/CBCT volume and export a 5-class NIfTI mask, volumetric report, and optional 3D STL.",
+      "mode": "batch",
+      "inputs": {
+        "cbct": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": ["nifti", "dicom"],
+          "description": "3D dental CT or CBCT volume (.nii, .nii.gz, or DICOM series).",
+          "minimum": 1,
+          "maximum": 2000
+        }
+      },
+      "parameters": {
+        "stepSize": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 1.0,
+          "default": 0.75,
+          "description": "Sliding-window stride as a fraction of patch size (0.5 = highest accuracy standard overlap; 0.75 = faster balanced preview; 1.0 = minimal overlap)."
+        },
+        "exportStlClass": {
+          "type": "string",
+          "enum": ["none", "teeth", "mandible", "upper-skull", "upper-teeth", "lower-teeth", "mandibular-canal"],
+          "default": "teeth",
+          "description": "Optional structure to export as a binary 3D STL surface mesh."
+        },
+        "backend": {
+          "type": "string",
+          "enum": ["auto", "webgpu", "wasm"],
+          "default": "auto",
+          "description": "ONNX Runtime Web execution backend."
+        }
+      },
+      "artifacts": {
+        "mask": { "type": "neuro:volume", "mediaType": "application/gzip", "minimum": 1, "maximum": 1 },
+        "snapshot": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 },
+        "surface": { "type": "neuro:surface", "mediaType": "model/stl", "minimum": 0, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "read-mapper-v",
+  "displayName": "Read Mapper",
+  "app": "read-mapper",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "reads.fq ref.fa results",
+  "readme": {
+    "run": "Map FASTQ/FASTA/AB1 reads to a small FASTA or GenBank reference and export BAM, BAI, and SAM",
+    "notes": [
+      "Pass one or more read files (.fastq, .fastq.gz, .fasta, .ab1), a reference (.fasta, .gb), and an output directory.",
+      "Pass --k N (7..15, default 11), --min-mapq N (0..60), or --circular. Add --help for every option.",
+      "Writes coordinate-sorted BAM, BAI index, SAM alignments, and a provenance JSON summary.",
+      "",
+      "No network connection is required and no external model files are downloaded.",
+      "For research use only. Intended for small amplicon, viral, mitochondrial, and plasmid references."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "read-mapper"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "read-mapper.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "read-mapper"
+    }
+  }
+}

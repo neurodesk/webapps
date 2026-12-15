@@ -1,0 +1,24 @@
+[
+  {
+    "id": "wisconsin-scores",
+    "label": "Wisconsin · 569 held-out scores",
+    "description": "Each score is a probability from a logistic model trained and scaled on the other four folds. Outcome 1 is malignant and 0 is benign. Adapted from Wolberg et al., UCI, doi.org/10.24432/C5DW2B (CC BY 4.0).",
+    "expectedResult": "ROC area about 0.979 on the out-of-fold scores. This is an internal evaluation.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "wisconsin-scores.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin-scores.csv",
+        "sha256": "1832ad2b936fc9547984041bac3cdc28ad61329d126549d4bf91c26e305a6024",
+        "bytes": 8549
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "target": "outcome",
+        "score": "score"
+      }
+    }
+  }
+]

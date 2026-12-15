@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { Line2 } from "three/addons/lines/Line2.js";
+import { LineGeometry } from "three/addons/lines/LineGeometry.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { lumenRadius } from "./chase.js";
 import { TRACKS } from "./race.js";
 
@@ -89,7 +92,11 @@ export class OverviewMap {
     this.window = window;
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.05, 4000);
     this.zoom = "brain";
-    this.background = new THREE.Color(0x08161f);
+    this.background = new THREE.Color(0x1b102d);
+    this.surface = new THREE.WebGLRenderTarget();
+    this.cached = false;
+    this.overlay = new THREE.Scene();
+    this.overlay.background = this.surface.texture;
     this.forward = new THREE.Vector3(0, 0, 1);
     this.centre = new THREE.Vector3();
     this.eye = new THREE.Vector3();
@@ -98,7 +105,7 @@ export class OverviewMap {
     this.minSpan = 18;
     this.markers = new THREE.Group();
     this.markers.name = "map-markers";
-    this.markers.visible = false;
+    this.overlay.add(this.markers);
     const marker = (geometry, color) =>
       new THREE.Mesh(
         geometry,
@@ -109,15 +116,14 @@ export class OverviewMap {
     this.player = marker(cone, 0x75f6ef);
     this.destination = marker(new THREE.SphereGeometry(0.55, 14, 10), 0xffd166);
     this.origin = marker(new THREE.SphereGeometry(0.32, 10, 8), 0xd6eff0);
-    this.route = new THREE.Line(
-      new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: 0xf4c768, depthTest: false }),
+    this.route = new Line2(
+      new LineGeometry(),
+      new LineMaterial({ color: 0xffd445, linewidth: 2, depthTest: false }),
     );
     for (const item of [this.route, this.origin, this.destination, this.player]) {
       item.renderOrder = 10;
       this.markers.add(item);
     }
-    scene.add(this.markers);
   }
   configure({ bounds, start, target, path, minSpan }) {
     this.bounds.copy(bounds);
@@ -127,18 +133,34 @@ export class OverviewMap {
     this.origin.position.copy(start);
     this.destination.position.copy(target);
     this.route.geometry.dispose();
-    this.route.geometry = new THREE.BufferGeometry().setFromPoints(
+    this.route.geometry = new LineGeometry().setFromPoints(
       path.length > 1 ? path : [start, target],
     );
     this.route.visible = path.length > 1;
     this.centre.copy(start).lerp(target, 0.5);
     this.forward.set(0, 0, 1);
     this.settled = false;
+    this.cached = false;
   }
   toggle() {
     this.zoom = this.zoom === "route" ? "brain" : "route";
     this.settled = false;
+    this.cached = false;
     return this.zoom;
+  }
+  explore(camera) {
+    const size = this.bounds.radius * 0.052;
+    this.route.material.linewidth = 5;
+    this.destination.scale.setScalar(size);
+    this.origin.scale.setScalar(size);
+    this.player.visible = false;
+    this.overlay.background = null;
+    this.renderer.autoClear = false;
+    this.renderer.render(this.overlay, camera);
+    this.renderer.autoClear = true;
+    this.overlay.background = this.surface.texture;
+    this.player.visible = true;
+    this.route.material.linewidth = 2;
   }
   // Frame the view for this frame. Route framing eases so the map does not
   // jump when the heading swings through a turn.
@@ -199,18 +221,28 @@ export class OverviewMap {
     const y = host.bottom - rect.bottom;
     this.camera.aspect = rect.width / rect.height;
     this.camera.updateProjectionMatrix();
-    const clearColor = renderer.getClearColor(new THREE.Color());
     const size = renderer.getSize(new THREE.Vector2());
+    // In whole-brain mode only the markers move. Cache the 750k-triangle
+    // surface at the inset's pixel resolution, then composite live markers.
+    const scale = this.zoom === "brain" ? 2 : renderer.getPixelRatio();
+    const width = Math.round(rect.width * scale);
+    const height = Math.round(rect.height * scale);
+    if (!this.cached || this.surface.width !== width || this.surface.height !== height) {
+      const clearColor = renderer.getClearColor(new THREE.Color());
+      this.surface.setSize(width, height);
+      renderer.setRenderTarget(this.surface);
+      renderer.setClearColor(this.background);
+      pass(true);
+      renderer.render(this.scene, this.camera);
+      pass(false);
+      renderer.setClearColor(clearColor);
+      renderer.setRenderTarget(null);
+      this.cached = this.zoom === "brain";
+    }
     renderer.setScissorTest(true);
     renderer.setScissor(x, y, rect.width, rect.height);
     renderer.setViewport(x, y, rect.width, rect.height);
-    renderer.setClearColor(this.background);
-    pass(true);
-    this.markers.visible = true;
-    renderer.render(this.scene, this.camera);
-    this.markers.visible = false;
-    pass(false);
-    renderer.setClearColor(clearColor);
+    renderer.render(this.overlay, this.camera);
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, size.x, size.y);
   }

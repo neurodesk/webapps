@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Connectome Studio — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="boldInput">Preprocessed 4D BOLD</label>
+            <div id="boldSlot"></div>
+            <p class="nd-file-info" id="boldFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="labelsInput">Aligned atlas</label>
+            <div id="labelsSlot"></div>
+            <p class="nd-file-info" id="labelsFiles" hidden></p>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="seed">Seed label</label>
+            <input id="seed" type="number" min="1" max="65535" step="1" value="1" />
+          </div>
+          <div class="nd-field">
+            <label for="detrend">Linear trend</label>
+            <select id="detrend">
+              <option value="remove">Remove</option>
+              <option value="keep">Keep</option>
+            </select>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute correlations</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent"><p>Load one preprocessed NIfTI run and a label map in its exact grid. Use confound-cleaned time series. Correlations are descriptive, with no nuisance regression or significance testing. Constant signals have undefined correlation. Research use only.</p></template>
+    <template id="privacyContent"><p>Files stay in this browser. Examples download public research data.</p></template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

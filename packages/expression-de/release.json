@@ -1,0 +1,38 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "expression-de-v",
+  "displayName": "Expression DE",
+  "app": "expression-de",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "counts.tsv design.tsv out",
+  "readme": {
+    "run": "Run median-of-ratios normalization and empirical Bayes moderated t-test differential expression",
+    "notes": [
+      "Input is a raw gene count matrix (.tsv/.csv) and a sample design table (.tsv/.csv).",
+      "Pass --norm median-of-ratios|cpm, --fdr N, --lfc N, --min-count N, --group-col COL, --control GRP, or --treated GRP. Add --help for every option.",
+      "Writes a differential expression CSV table (baseMean, log2FoldChange, stat, pvalue, padj) and a provenance JSON summary.",
+      "",
+      "No network connection is required and no external model files are downloaded.",
+      "For research use only. Implements Smyth (2004) empirical Bayes moderation and Benjamini-Hochberg FDR."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "expression-de"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "expression-de.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "expression-de"
+    }
+  }
+}

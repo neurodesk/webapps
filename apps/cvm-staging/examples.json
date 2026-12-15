@@ -1,0 +1,42 @@
+[
+  {
+    "id": "synthetic-cvm-ceph",
+    "label": "Synthetic cervical spine lateral cephalogram (CS3, 20 mm bar)",
+    "description": "Synthetic lateral cervical spine cephalogram phantom (512×512 px, 5.0 px/mm) with a 20 mm calibration bar and known C2–C4 reference landmarks representing Baccetti CS3 (C2 & C3 concave, C4 flat). Synthetic data only — not a patient radiograph and does not reproduce clinical anatomical overlap or radiographic scatter.",
+    "expectedResult": "Loads the synthetic lateral cervical spine cephalogram with pre-placed C2–C4 reference landmarks and 5.0 px/mm scale, classifies Baccetti CS3 with transparent morphometric rule trace and Mito (2002) female-formula CVBA, and exports annotated PNG, report JSON, and morphometrics CSV.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-cvm-ceph.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-cvm-ceph.png",
+        "sha256": "daf1597be6c88dc9cd0da5a3bbccbf00b9c7331b67a7e35513b227d0e26003b5",
+        "bytes": 236341
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "patientSex": "female",
+        "clinicianStage": "auto",
+        "pixelsPerMm": 5
+      }
+    }
+  },
+  {
+    "id": "aariz-clinical-cvm-cs5",
+    "label": "Clinical lateral cephalogram CVM-CS5 (Aariz, 10 px/mm, CC-BY)",
+    "description": "De-identified clinical lateral cephalogram annotated as cervical vertebral maturation stage CS5 in the Aariz Benchmark Dataset (Khalid et al., Scientific Data 2025, DOI 10.1038/s41597-025-05542-3, 10 px/mm, CC-BY). Drag C2–C4 landmarks onto vertebral borders before staging.",
+    "expectedResult": "Loads the real clinical lateral cephalogram calibrated at 10.0 px/mm with patient sex unspecified so clinicians can trace C2–C4 vertebral borders for Baccetti CVM staging and Mito CVBA.",
+    "files": [
+      {
+        "role": "image",
+        "name": "aariz-clinical-lateral-ceph.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png",
+        "sha256": "2ce27295f8c8d2d5f3b322a2704cfb22d20602586e3e6e194cdbf86d48735cff",
+        "bytes": 2108730
+      }
+    ],
+    "automation": {
+      "unavailable": "Interactive clinical radiograph — requires clinician C2–C4 vertebral landmark tracing (or explicit landmarksJson) rather than generic proportional template coordinates."
+    }
+  }
+]

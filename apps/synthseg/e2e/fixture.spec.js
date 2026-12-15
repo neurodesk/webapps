@@ -9,6 +9,7 @@ import { expect, test } from '@playwright/test';
 import { readNifti } from '../../../packages/components/src/file-io/NiftiUtils.js';
 import { planGpuGraph } from '../../../packages/runtime-support/src/gpu-unet/session.js';
 import { hardwareGpu } from '../../../test-utils/hardware-gpu.mjs';
+import { gridOf, sameGrid } from '../src/logic.js';
 import { compareTissues } from '../../../packages/synthseg/validation/compare.mjs';
 
 const graph = JSON.parse(readFileSync(new URL('../../../packages/synthseg/src/gpu-model.json', import.meta.url), 'utf8'));
@@ -201,6 +202,10 @@ async function checkCase(page, { input, reference, mode, limit, pinned }) {
   const producedBytes = readFileSync(await download.path());
   const goldenBytes = readFileSync(reference);
   const produced = await readNifti(producedBytes, Float64Array);
+  const sourceGrid = gridOf(await readNifti(readFileSync(input)));
+  const transfer = page.locator('[data-transfer-target="roi-statistics"]');
+  if (sameGrid(sourceGrid, gridOf(produced))) await expect(transfer).toBeEnabled();
+  else await expect(transfer).toHaveCount(0);
   const golden = await readNifti(goldenBytes, Float64Array);
   const report = JSON.parse(readFileSync(await reportDownload.path(), 'utf8'));
   const volumesDownload = await Promise.all([page.waitForEvent('download'), page.locator('#volumesBtn').click()]).then(([value]) => value);
@@ -307,6 +312,7 @@ async function checkCase(page, { input, reference, mode, limit, pinned }) {
 test('records the WebGPU adapter and planned buffer limits', async ({ page }) => {
   await page.goto('./');
   await adapterEvidence(page);
+  console.log(`SYNTHSEG_ADAPTER_PROBE ${JSON.stringify({ adapter: evidence.adapter, bufferProbe: evidence.bufferProbe })}`);
   expect(evidence.bufferProbe[1].fitsValidatedLimit).toBe(false);
 });
 
@@ -340,6 +346,7 @@ if (!probeOnly) {
     const labelBytes = readFileSync(await (await pending).path());
     const image = await readNifti(labelBytes);
     const { report } = JSON.parse(await page.locator('#neurodesk-run').textContent());
+    await expect(page.locator('[data-transfer-target="roi-statistics"]')).toHaveCount(0);
     expect(report.provenance.voxelSizeMm).toBe(1.3);
     expect(report.provenance.preparation).toMatchObject({ voxelSizeMm: 1.3 });
     expect(report.artifacts.labels.space).toBe('subject-1.3mm');

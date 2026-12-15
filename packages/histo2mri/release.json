@@ -4,6 +4,7 @@
   "displayName": "Histo2MRI",
   "app": "histo2mri",
   "bundleModels": false,
+  "usesModels": false,
   "run": "mri.nii.gz section.tif out --slice 50",
   "readme": {
     "run": "Register 2D histology sections (TIFF, PNG, JPEG) to a 3D NIfTI MRI volume",

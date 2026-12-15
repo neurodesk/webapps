@@ -24,7 +24,7 @@ async function loadWithMask(page, files, grid = {}) {
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 60000 });
   await page.locator("#advancedSettings").evaluate((section) => { section.open = true; });
   await page.locator("#maskInput").setInputFiles(tissueMask(grid));
-  await expect(page.locator("#maskInfo")).toContainText("voxels");
+  await expect(page.locator("#maskInfo")).toContainText("voxels", { timeout: 30000 });
 }
 
 async function readDownload(event) {
@@ -79,12 +79,17 @@ test("a biased DWI is flattened, every volume by the same field", async ({ page 
 
 test("cancelling stops the worker and permits another run", async ({ page }) => {
   test.setTimeout(120000);
+  await page.setViewportSize({ width: 320, height: 568 });
   const series = biasedSeries({ nx: 160, ny: 160, nz: 120, frames: 1, bvals: [0] });
   await page.goto("/");
   // A 3 M-voxel image takes some seconds to read and show.
   await loadWithMask(page, series.files, { nx: 160, ny: 160, nz: 120 });
   await page.locator("#runButton").click();
   await expect(page.locator("#cancelButton")).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(page.locator("#cancelButton")).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.locator("#cancelButton")).toBeInViewport({ ratio: 1 });
   await page.locator("#cancelButton").click();
   await expect(page.locator("#statusText")).toHaveText("Cancelled");
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -375,13 +380,14 @@ test("viewer contrast controls adjust Min/Max, W/L, middle-bar Level pan, Auto a
   const resetBtn = row.getByRole("button", { name: "Reset", exact: true });
   const wlBtn = row.getByRole("button", { name: "W/L", exact: true });
 
-  // On desktop, contrast is inline (trigger hidden) and stays hidden until a scalar volume loads
-  await expect(toolbar).toHaveAttribute("data-contrast", "inline");
+  // The empty workspace defers image tools until a scalar volume loads.
+  await expect(toolbar).toBeHidden();
   await expect(trigger).toBeHidden();
   await expect(row).toBeHidden();
 
   await page.locator("#imageInput").setInputFiles(biasedSeries().files);
   await expect(row).toBeVisible({ timeout: 30000 });
+  await expect(toolbar).toHaveAttribute("data-contrast", "inline");
   const barBox = await toolbar.boundingBox();
   expect(barBox && barBox.height <= 46).toBe(true);
   await expect(resetBtn).toBeDisabled();
@@ -458,4 +464,44 @@ test("viewer contrast controls adjust Min/Max, W/L, middle-bar Level pan, Auto a
   await page.keyboard.press("Escape");
   await expect(row).toBeHidden();
   await expect(trigger).toBeFocused();
+});
+
+test("3D correction supports linked comparisons and a grouped download", async ({ page }) => {
+  test.setTimeout(120000);
+  const series = biasedSeries({ frames: 1, bvals: [0] });
+  await page.goto("/");
+  await expect(page.locator(".nd-input-guidance")).toContainText("NIfTI");
+  await expect(page.locator("nd-viewer-toolbar")).toBeHidden();
+  await loadWithMask(page, [series.files[0]]);
+  await expect(page.locator("nd-viewer-toolbar")).toBeVisible();
+  await page.locator("#runButton").click();
+  const result = page.locator('[data-stage="image"] .nd-view-btn');
+  await expect(result).toHaveAttribute("aria-pressed", "true", { timeout: 60000 });
+  const comparison = page.getByRole("combobox", { name: "Compare with input" });
+  await comparison.selectOption("split");
+  await expect(comparison).toBeEnabled({ timeout: 30000 });
+  const original = page.locator(".nd-comparison-original");
+  await expect(original).toBeVisible();
+  const width = async locator => Math.round((await locator.boundingBox()).width);
+  const half = await width(original);
+  expect(await width(page.locator("#gl1"))).toBe(half);
+  await comparison.selectOption("swipe");
+  const slider = page.getByRole("slider", { name: "Original image width" });
+  await slider.press("Home");
+  await expect(slider).toHaveAttribute("aria-valuetext", "0% original");
+  expect(await width(original)).toBeGreaterThan(half);
+  const input = page.locator('[data-stage="input"] .nd-view-btn');
+  await input.click();
+  await expect(input).toHaveAttribute("aria-pressed", "true");
+  await expect(original).toBeHidden();
+  await expect(comparison).toBeHidden();
+  await result.click();
+  await expect(comparison).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download results (ZIP)" }).click();
+  const zip = await downloading;
+  expect(zip.suggestedFilename()).toBe("n4-results.zip");
+  const bytes = readFileSync(await zip.path());
+  expect(bytes.subarray(0, 2).toString()).toBe("PK");
+  expect(bytes.includes(Buffer.from(series.files[0].name))).toBe(false);
 });

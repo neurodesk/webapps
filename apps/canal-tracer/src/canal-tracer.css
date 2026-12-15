@@ -1,0 +1,32 @@
+/* Touch-safe multiplanar CBCT canvas and compact slice slider bar. */
+.canal-canvas {
+  cursor: crosshair;
+  touch-action: none;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.canal-mpr-bar {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.canal-sliders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nd-space-sm);
+}
+
+.canal-slider-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nd-space-xs);
+  white-space: nowrap;
+}
+
+.canal-slider-item input[type="range"] {
+  width: 78px;
+  accent-color: var(--nd-color-primary);
+}

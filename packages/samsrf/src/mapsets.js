@@ -19,7 +19,7 @@ export const DEFAULT_HRF_SEEDS = Object.freeze([6, 16, 1, 1, 6]);
 
 const KNOWN_SUFFIXES = [
   'noise_ceiling', 'noise ceiling',
-  'suppression', 'eccentricity', 'exponent', 'baseline', 'surround',
+  'suppression', 'eccentricity', 'normconst', 'exponent', 'baseline', 'surround',
   'centre', 'amprat', 'sigma1', 'sigma2', 'sigma', 'rdisp', 'udisp',
   'theta', 'kappa', 'delta', 'rlat', 'ulat', 'fwhm', 'beta',
   'nr^2', 'nr²', 'nr2', 'r^2', 'r²', 'r2',
@@ -62,6 +62,7 @@ const SUFFIX_TO_ROW = Object.freeze({
   kappa: 'Kappa',
   mu: 'Mu',
   delta: 'Delta',
+  normconst: 'NormConst',
 });
 
 const EXCLUDED_AUTO_SEED_ROWS = new Set([
@@ -670,14 +671,21 @@ function isStandardDogPrfFunction(model, base) {
     && args[4] === `${pVar}(${deltaIdx})`;
 }
 
+function isMatlabFlagEnabled(value) {
+  if (Array.isArray(value) && value.length === 1) return isMatlabFlagEnabled(value[0]);
+  if (typeof value === 'boolean') return value;
+  return typeof value === 'number' && Number.isFinite(value) && value !== 0;
+}
+
 /**
  * Computes the default seed mapping from a source map set's row names to a target pRF model's
  * fine-fit parameters:
  * - exact case-insensitive matches for base params (excluding R^2, Beta, Baseline, Polar, Eccentricity, etc.),
- * - well-defined cross-model Gaussian->DoG/elliptical fallbacks:
+ * - well-defined cross-model Gaussian->DoG/DN/elliptical fallbacks:
  *   - Gaussian -> standard `prf_dog_rf` DoG (`Sigma` -> `Centre * sqrt(2)`, `Surround * 2`, and `Delta = 0.5` when both `Centre` and `Surround` fall back from `Sigma` and `Prf_Function` passes `Centre`, `Surround`, and `Delta` directly to `prf_dog_rf`, matching SamSrf's `FitDoG.m` zero-DC balanced DoG triple),
+ *   - Divisive normalisation (`Divisive_Normalisation: true`): `Centre = Sigma`, `Surround = Sigma * 2`, second-to-last parameter (`Delta`) = `0.25` when absent from source, and last parameter (`NormConst`) = `1000` (a high-`NormConst` heuristic starting point when the source already supplies the second-to-last parameter such as DoG `Delta`; DoG weights unnormalised Gaussians while DN normalises `E` and `N` independently by `mean(|G|)`, so copying DoG `Delta` is a heuristic seed rather than an exact DoG conversion) or `100` otherwise,
  *   - Gaussian -> elliptical (`Sigma` -> `Sigma1 * 1`, `Sigma2 * 1`),
- * - leaves genuinely new parameters (`Theta`, `Kappa`, `Mu`, or `Delta` outside standard Gaussian->DoG fallback) as `{ mode: 'unset' }` so the caller supplies them explicitly,
+ * - leaves genuinely new parameters (`Theta`, `Kappa`, `Mu`, or `Delta` outside standard Gaussian->DoG / DN fallback) as `{ mode: 'unset' }` so the caller supplies them explicitly,
  * - matches optional Exponent/HRF rows when present in the source, otherwise `{ mode: 'default' }`.
  */
 export function autoSeedMapping(model, sourceValues = []) {
@@ -691,22 +699,32 @@ export function autoSeedMapping(model, sourceValues = []) {
     return selectable.find((name) => name.toLowerCase() === lower) ?? null;
   };
   const sigmaSource = findSelectable('Sigma');
+  const isDn = isMatlabFlagEnabled(model?.Divisive_Normalisation) && base.length >= 3;
+  const dnDeltaIndex = isDn ? base.length - 2 : -1;
+  const dnNormConstIndex = isDn ? base.length - 1 : -1;
+  const sourceHasDnDelta = isDn && Boolean(findSelectable(base[dnDeltaIndex]));
   const dogSigmaFallback = Boolean(
-    sigmaSource
+    !isDn
+    && sigmaSource
     && isStandardDogPrfFunction(model, base)
     && !findSelectable('Centre')
     && !findSelectable('Surround'),
   );
   const mapping = {};
 
-  for (const param of base) {
+  for (let index = 0; index < base.length; index += 1) {
+    const param = base[index];
     const direct = findSelectable(param);
     if (direct) {
       mapping[param] = { mode: 'source', source: direct, scale: 1 };
       continue;
     }
     const lower = param.toLowerCase();
-    if (dogSigmaFallback && lower === 'centre') {
+    if (isDn && index === dnDeltaIndex) {
+      mapping[param] = { mode: 'constant', value: 0.25 };
+    } else if (isDn && index === dnNormConstIndex) {
+      mapping[param] = { mode: 'constant', value: sourceHasDnDelta ? 1000 : 100 };
+    } else if (dogSigmaFallback && lower === 'centre') {
       mapping[param] = { mode: 'source', source: sigmaSource, scale: Math.SQRT2 };
     } else if (dogSigmaFallback && lower === 'surround') {
       mapping[param] = { mode: 'source', source: sigmaSource, scale: 2 };

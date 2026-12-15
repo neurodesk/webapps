@@ -34,6 +34,50 @@ test('explicit roles fit a known tensor through the real CPU worker and download
   expect(fa.readFloatLE(fa.readFloatLE(108) + 256 * 4)).toBeCloseTo(Math.sqrt(1 / 2.75), 3);
 });
 
+async function receiveInTractStudio(page, send) {
+  // Resolve the shipped module before navigation. The standalone preview
+  // and the full catalogue mount the shell at different paths.
+  const receiver = await page.locator('script[data-neurodesk-app-shell]').evaluate(script => {
+    const components = new URL(script.dataset.componentsHref || 'shell-adapters/components/', script.src);
+    return new URL('handoff/index.js', components).href;
+  });
+  await page.context().route('**/tractstudio/', route =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Receive tracts</title>' }));
+  await send(receiver);
+  await page.waitForURL('**/tractstudio/#handoff=*');
+  return page.evaluate(async url => {
+    const { takeHandoff } = await import(url);
+    const { source, files } = await takeHandoff();
+    const payload = await Promise.all(files.map(async file => {
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      const sha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+      return { name: file.name, sha256 };
+    }));
+    return { app: source.app, payload, consumed: await takeHandoff() === null };
+  }, receiver);
+}
+
+// Exercise the same receiver and navigation without a GPU or reference acquisition.
+test('the standalone preview can claim results at the TractStudio path', async ({ page }) => {
+  await page.goto('/');
+  const received = await receiveInTractStudio(page, receiver => page.evaluate(async url => {
+    const { sendHandoff } = await import(url);
+    await sendHandoff({
+      source: { app: 'dwi2trx', title: 'dwi2trx' },
+      target: 'tractstudio',
+      files: [new File(['tracks'], 'scan.trx'), new File(['map'], 'scan_FA.nii.gz')],
+    });
+  }, receiver));
+  expect(received).toEqual({
+    app: 'dwi2trx',
+    payload: [
+      { name: 'scan.trx', sha256: createHash('sha256').update('tracks').digest('hex') },
+      { name: 'scan_FA.nii.gz', sha256: createHash('sha256').update('map').digest('hex') },
+    ],
+    consumed: true,
+  });
+});
+
 test('hardware tractography returns tensor maps and a hashed TRX for the reference DWI', async ({ page }) => {
   test.skip(!hardwareGpu || !process.env.DWI2TRX_FIXTURE_DIR, 'Requires hardware WebGPU with subgroups and DWI2TRX_FIXTURE_DIR.');
   test.setTimeout(600_000);
@@ -47,6 +91,8 @@ test('hardware tractography returns tensor maps and a hashed TRX for the referen
   const snapshot = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch('snapshot'));
   expect(snapshot.state, snapshot.error?.message).toBe('succeeded');
   expect(snapshot.report.measurements.streamlines).toBeGreaterThan(0);
+  await expect(page.locator('#openTractStudio')).toBeVisible();
+  await expect(page.locator('#openTractStudio')).toBeEnabled();
   expect(snapshot.report.provenance.tracking.parameters.maxPts).toBe('unbounded');
   expect(snapshot.report.provenance.tracking.maxLengthMm).toBe(250);
   const reportDownload = page.waitForEvent('download');
@@ -61,6 +107,17 @@ test('hardware tractography returns tensor maps and a hashed TRX for the referen
     const bytes = await readFile(await (await downloading).path());
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(artifact.sha256);
   }
+
+  const received = await receiveInTractStudio(page, () => page.locator('#openTractStudio').click());
+  const digestFor = role => Object.values(snapshot.report.artifacts).find(artifact => artifact.role === role).sha256;
+  expect(received).toEqual({
+    app: 'dwi2trx',
+    payload: [
+      { name: expect.stringMatching(/\.trx$/), sha256: digestFor('tracts') },
+      { name: expect.stringMatching(/_FA\.nii\.gz$/), sha256: digestFor('fa') },
+    ],
+    consumed: true,
+  });
 });
 
 test('a tensor fit failure started from the button reaches the status bar once, without a page error', async ({ page }) => {

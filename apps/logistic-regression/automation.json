@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 2,
+  "app": "logistic-regression",
+  "title": "Logistic Regression",
+  "description": "Estimate binary outcome probabilities and odds ratios.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Fit logistic model",
+      "description": "Fit a binary logit with an intercept. Review Wald intervals on the odds ratio scale and fitted probabilities for the positive class. Complete rows only.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "target": {
+          "type": "string",
+          "description": "Target."
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Numeric column name"
+          },
+          "minimum": 1,
+          "maximum": 32,
+          "description": "Numeric features."
+        },
+        "positive": {
+          "type": "string",
+          "default": "",
+          "description": "Positive class (auto for 0/1, no/yes or control/case)."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

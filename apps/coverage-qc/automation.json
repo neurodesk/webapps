@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "app": "coverage-qc",
+  "title": "Coverage QC",
+  "description": "Compute sequencing depth, breadth of coverage (1x-50x), MAPQ, and target-interval statistics directly from local BAM+BAI and optional BED files.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute BAM coverage QC",
+      "description": "Decode a local BAM alignment (+ optional BAI index and BED targets) and export per-region coverage CSV, depth/breadth PNG plot, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:bam",
+          "formats": ["bam", "bai"],
+          "description": "Coordinate-sorted BAM file and optional companion BAI index.",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "mask": {
+          "source": "files",
+          "type": "file:bed",
+          "formats": ["bed", "gff", "gff3", "gtf", "gz"],
+          "description": "Optional BED/GFF3 target regions file for on-target depth and breadth calculation.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "minMapq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60,
+          "default": 0,
+          "description": "Minimum Phred mapping quality for included reads."
+        },
+        "targetDepth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 20,
+          "description": "Reference depth threshold (x) drawn on profile and breadth curves."
+        },
+        "excludeDups": {
+          "type": "boolean",
+          "default": true,
+          "description": "Exclude PCR/optical duplicates (SAM flag 0x400)."
+        }
+      },
+      "artifacts": {
+        "coverageCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

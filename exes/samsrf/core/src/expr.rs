@@ -296,6 +296,59 @@ impl AnonymousFunction {
         let scope: Vec<(&str, &Value)> = self.params.iter().map(String::as_str).zip(args).collect();
         self.body.evaluate(&scope)
     }
+
+    /// Maximum 1-based index read from the first parameter (`P`) when every reference to `P`
+    /// is a literal integer index `P(k)` or literal range `P(a:b)`. Returns `None` if `P` is
+    /// read dynamically, referenced as a whole vector, or if the function has no parameters.
+    pub fn max_first_param_index(&self) -> Option<usize> {
+        let p_name = self.params.first()?.as_str();
+        max_param_index(&self.body, p_name)
+    }
+}
+
+fn literal_positive_int(expr: &Expr) -> Option<usize> {
+    match expr {
+        Expr::Number(value) if value.is_finite() && *value >= 1.0 && value.fract() == 0.0 => Some(*value as usize),
+        _ => None,
+    }
+}
+
+fn max_param_index(expr: &Expr, target: &str) -> Option<usize> {
+    match expr {
+        Expr::Number(_) | Expr::Pi => Some(0),
+        Expr::Variable(name) => {
+            if name == target {
+                None
+            } else {
+                Some(0)
+            }
+        }
+        Expr::Index { variable, from, to } => {
+            if variable == target {
+                let first = literal_positive_int(from)?;
+                match to {
+                    None => Some(first),
+                    Some(end) => Some(first.max(literal_positive_int(end)?)),
+                }
+            } else {
+                let a = max_param_index(from, target)?;
+                let b = match to {
+                    None => 0,
+                    Some(end) => max_param_index(end, target)?,
+                };
+                Some(a.max(b))
+            }
+        }
+        Expr::Call { args, .. } | Expr::VerticalConcat(args) => {
+            let mut max_idx = 0usize;
+            for arg in args {
+                max_idx = max_idx.max(max_param_index(arg, target)?);
+            }
+            Some(max_idx)
+        }
+        Expr::Negate(inner) => max_param_index(inner, target),
+        Expr::Binary { left, right, .. } => Some(max_param_index(left, target)?.max(max_param_index(right, target)?)),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -757,5 +810,21 @@ mod tests {
         assert_eq!(error, Error::Expression("unexpected `P` after the function body".into()));
         let error = AnonymousFunction::parse("@(P) P(1) $").unwrap_err();
         assert!(error.to_string().contains("unexpected character `$`"), "{error}");
+    }
+
+    #[test]
+    fn max_first_param_index_detects_static_and_dynamic_reads() {
+        let dn = AnonymousFunction::parse("@(P,ApWidth)prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(4),ApWidth)").unwrap();
+        assert_eq!(dn.max_first_param_index(), Some(4));
+        let range = AnonymousFunction::parse("@(P) P(2:5)").unwrap();
+        assert_eq!(range.max_first_param_index(), Some(5));
+        let uses_five = AnonymousFunction::parse("@(P,ApWidth)prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(4)+P(5),ApWidth)").unwrap();
+        assert_eq!(uses_five.max_first_param_index(), Some(5));
+        let dynamic = AnonymousFunction::parse("@(P) P(P(1))").unwrap();
+        assert_eq!(dynamic.max_first_param_index(), None);
+        let whole = AnonymousFunction::parse("@(P) P + 1").unwrap();
+        assert_eq!(whole.max_first_param_index(), None);
+        let const_only = AnonymousFunction::parse("@(P,ApWidth) ApWidth").unwrap();
+        assert_eq!(const_only.max_first_param_index(), Some(0));
     }
 }

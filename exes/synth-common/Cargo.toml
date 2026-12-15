@@ -1,0 +1,16 @@
+[package]
+name = "neurodesk-synth-common"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[features]
+cli = ["dep:serde_json"]
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+neurodesk-nifti = { path = "../nifti" }
+serde_json = { version = "1", optional = true }
+
+[workspace]

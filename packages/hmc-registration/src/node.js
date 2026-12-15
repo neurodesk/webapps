@@ -16,9 +16,9 @@ export async function readHmcRegistrationWasm(wasm = KERNEL.wasm) {
   return bytes;
 }
 
-export async function loadHmcRegistration({ module = KERNEL.module, wasm = KERNEL.wasm, onLog } = {}) {
+export async function loadHmcRegistration({ module = KERNEL.module, wasm = KERNEL.wasm, onLog, threads = 1 } = {}) {
   const wasmBinary = await readHmcRegistrationWasm(wasm);
   const { default: createModule } = await import(module);
   if (typeof createModule !== "function") throw new Error("Registration module did not load.");
-  return createHmcRegistration({ createModule, wasmBinary, onLog });
+  return createHmcRegistration({ createModule, wasmBinary, onLog, threads });
 }

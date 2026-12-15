@@ -6,14 +6,16 @@ mod post;
 mod volume;
 
 use neurodesk_native_publish::publish;
+use neurodesk_synth_common::cli::{
+    check_output_paths, default_output, default_threads, encode_nifti, probe_device,
+    self_check_devices, strip_nii, Timings,
+};
 use ort::session::{builder::GraphOptimizationLevel, Session};
 use ort::value::Tensor;
 use std::{
     fs,
-    io::Write,
     path::{Path, PathBuf},
     process::exit,
-    time::Instant,
 };
 
 const MODEL: &[u8] = include_bytes!(env!("SYNTHSEG_MODEL_PATH"));
@@ -69,14 +71,6 @@ const DEVICES: &[&str] = if cfg!(target_os = "macos") {
 } else {
     &["cpu"]
 };
-
-fn default_threads() -> usize {
-    std::env::var("SLURM_CPUS_PER_TASK")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .filter(|&n| n > 0)
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
-}
 
 fn parse_args() -> Result<Args, String> {
     let mut a = Args {
@@ -163,17 +157,14 @@ enum Net {
 }
 
 impl Net {
-    /// Softmax posteriors, channel-major (33 × voxels).
+    /// Softmax posteriors, channel-major (33 × voxels). Finiteness is checked on the fly during
+    /// `post::blur` so inference never pays for a separate single-threaded full-buffer scan.
     fn run(&mut self, input: &[f32], dims: &[usize; 3]) -> Result<Vec<f32>, String> {
-        let data = match self {
-            Net::Ort(session) => ort_run(session, input, dims)?,
+        match self {
+            Net::Ort(session) => ort_run(session, input, dims),
             #[cfg(target_os = "macos")]
-            Net::Metal(session) => session.run(input)?,
-        };
-        if data.iter().any(|v| !v.is_finite()) {
-            return Err("Inference produced non-finite output.".into());
+            Net::Metal(session) => session.run(input),
         }
-        Ok(data)
     }
 }
 
@@ -206,55 +197,13 @@ fn self_check() -> ! {
         MODEL.len(),
         ort_version()
     );
-    let exe = std::env::current_exe().expect("current executable");
-    let mut cpu_ok = false;
-    for device in DEVICES {
-        let out = std::process::Command::new(&exe)
-            .args(["--probe", device])
-            .output();
-        let status = match out {
-            Ok(o) if o.status.success() => "ok".to_string(),
-            Ok(o) => format!(
-                "FAILED {}",
-                String::from_utf8_lossy(&o.stderr)
-                    .trim()
-                    .lines()
-                    .last()
-                    .unwrap_or("aborted")
-            ),
-            Err(e) => format!("FAILED {e}"),
-        };
-        cpu_ok |= *device == "cpu" && status == "ok";
-        println!("{device}: {status}");
-    }
-    exit(if cpu_ok { 0 } else { 1 })
+    exit(self_check_devices(DEVICES))
 }
 
 fn probe(device: &str) -> ! {
-    if !DEVICES.contains(&device) {
-        eprintln!("unknown device {device}");
-        exit(2)
-    }
-    match create_session(1, device, [32, 32, 32]) {
-        Ok(_) => exit(0),
-        Err(e) => {
-            eprintln!("{e}");
-            exit(1)
-        }
-    }
-}
-
-fn strip_nii(p: &Path) -> Option<String> {
-    let s = p.to_str()?;
-    let lower = s.to_ascii_lowercase();
-    [".nii.gz", ".nii"]
-        .iter()
-        .find(|e| lower.ends_with(*e))
-        .map(|e| s[..s.len() - e.len()].to_string())
-}
-
-fn same_file(a: &Path, canonical: &Path) -> bool {
-    fs::canonicalize(a).ok().as_deref() == Some(canonical)
+    probe_device(device, DEVICES, |d| {
+        create_session(1, d, [32, 32, 32]).map(|_| ())
+    })
 }
 
 fn ort_run(session: &mut Session, input: &[f32], dims: &[usize; 3]) -> Result<Vec<f32>, String> {
@@ -280,10 +229,7 @@ fn run(a: &Args) -> Result<(), String> {
         .map_err(|e| format!("Cannot read {}: {e}", a.input.display()))?;
     let output = match &a.output {
         Some(o) => o.clone(),
-        None => PathBuf::from(
-            strip_nii(&input).unwrap_or_else(|| input.to_string_lossy().into_owned())
-                + "_synthseg.nii.gz",
-        ),
+        None => default_output(&input, "_synthseg.nii.gz"),
     };
     let stem = strip_nii(&output).ok_or("Output must end with .nii or .nii.gz.")?;
     let report = PathBuf::from(stem.clone() + ".json");
@@ -297,95 +243,73 @@ fn run(a: &Args) -> Result<(), String> {
     } else {
         Vec::new()
     };
-    for path in [Some(&output), Some(&report), a.vol.as_ref()]
+    check_output_paths(
+        [
+            Some(output.as_path()),
+            Some(report.as_path()),
+            a.vol.as_deref(),
+        ]
         .into_iter()
         .flatten()
-        .chain(&tissue_paths)
-    {
-        if same_file(path, &input) {
-            return Err("Output must not overwrite the input image.".into());
-        }
-        if path.exists() && !a.force {
-            return Err(format!(
-                "Output already exists: {}. Use --force to replace results.",
-                path.display()
-            ));
-        }
-    }
+        .chain(tissue_paths.iter().map(PathBuf::as_path)),
+        &input,
+        a.force,
+    )?;
     let progress = |m: &str| {
         if !a.quiet {
             eprintln!("{m}")
         }
     };
-    let started = Instant::now();
-    let mut timings = serde_json::Map::new();
-    let mut previous = Instant::now();
-    let mut mark = |name: &str| {
-        let now = Instant::now();
-        timings.insert(
-            name.into(),
-            now.duration_since(previous).as_secs_f64().into(),
-        );
-        previous = now;
-    };
+    let mut timings = Timings::new();
 
     progress(&format!("synthseg {VERSION}, model {MODEL_NAME}\nIf you use this tool in a publication, please cite: {CITATION}"));
     progress("Reading NIfTI…");
     let bytes = fs::read(&input).map_err(|e| e.to_string())?;
     let vol = nifti::read(&bytes)?;
-    mark("read");
+    timings.mark("read");
     progress("Resampling to 1 mm, aligning and rescaling…");
     let prep = volume::prepare(&vol, a.ct)?;
-    mark("preprocess");
+    timings.mark("preprocess");
     progress(&format!(
         "Prepared {} × {} × {} voxels",
         prep.padded[0], prep.padded[1], prep.padded[2]
     ));
     progress("Initializing inference…");
     let mut session = create_session(a.threads, &a.device, prep.padded)?;
-    mark("initialize");
+    timings.mark("initialize");
     progress("Segmenting…");
     let mut posteriors = session.run(&prep.input, &prep.padded)?;
-    post::blur(&mut posteriors, &prep.padded, a.threads);
+    post::blur(&mut posteriors, &prep.padded, a.threads)?;
     if !a.fast {
         progress("Segmenting flipped image…");
         let mut flipped = session.run(&volume::flip_x(&prep.input, &prep.padded), &prep.padded)?;
-        post::blur(&mut flipped, &prep.padded, a.threads);
+        post::blur(&mut flipped, &prep.padded, a.threads)?;
         post::average_flipped(&mut posteriors, &flipped, &prep.padded);
     }
-    mark("inference");
+    timings.mark("inference");
     drop(session);
-    mark("release");
+    timings.mark("release");
     progress("Postprocessing and saving labels…");
     let segmentation = post::segment(posteriors, &prep, a.fast, a.tissues);
     let out = volume::restore(&segmentation.labels, &prep);
-    let gzip = output
-        .to_string_lossy()
-        .to_ascii_lowercase()
-        .ends_with(".gz");
-    let encode = |image: Vec<u8>| -> Result<Vec<u8>, String> {
-        if !gzip {
-            return Ok(image);
-        }
-        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        enc.write_all(&image)
-            .and_then(|_| enc.finish())
-            .map_err(|e| e.to_string())
-    };
-    let image = encode(nifti::write(&out))?;
+    let image = encode_nifti(&output, nifti::write(&out))?;
     let mut tissue_images = Vec::new();
     for map in segmentation.tissues.iter().flatten() {
-        tissue_images.push(encode(nifti::write(&volume::restore(map, &prep)))?);
+        tissue_images.push(encode_nifti(
+            &output,
+            nifti::write(&volume::restore(map, &prep)),
+        )?);
     }
-    mark("postprocess");
+    timings.mark("postprocess");
 
+    let seconds = timings.elapsed_secs();
     let provenance = serde_json::json!({
         "package": "synthseg", "version": VERSION, "model": MODEL_NAME, "modelSha256": MODEL_SHA256, "citation": CITATION,
         "onnxRuntime": ort_version(), "executionProvider": a.device,
         "target": format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
         "threads": a.threads, "ct": a.ct, "fast": a.fast, "flip": !a.fast,
         "inputShape": vol.dims, "paddedShape": prep.padded, "outputShape": out.dims, "outputAffine": out.affine,
-        "seconds": started.elapsed().as_secs_f64(), "timings": timings, "input": input, "output": output,
+        "seconds": seconds, "timings": timings.into_map(), "input": input, "output": output,
         "tissues": a.tissues.then_some(&tissue_paths),
     });
     let mut files = vec![

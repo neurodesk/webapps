@@ -34,6 +34,8 @@ const DOCUMENT_REFERENCE = /\b((?:packages|exes)\/[\w.-]+\/(?:[\w.-]+\/)*[\w.-]+
 // A package's own tests change no app unless an app reads from them.
 const PACKAGE_TESTS = /(?:\.\.\/)+(packages\/[\w.-]+\/tests?)\//g;
 const BARE_IMPORT = /\bfrom\s+['"]((?:@[\w.-]+\/)?[\w.-]+)/g;
+// Match both a single path and join(root, 'registry', 'offline-assets.…').
+const OFFLINE_INVENTORY = /offline-assets\.(?:sources|lock)\.json/;
 const ROOT_FILE = String.raw`[\w./-]+\.(?:[cm]?[jt]s|json|ya?ml)`;
 const ROOT_PATH = new RegExp(String.raw`(?:\.\.\/)+((?:scripts|test-utils|registry|test)\/${ROOT_FILE})\b`, 'g');
 // Root files name each other relative to themselves or from the repository root.
@@ -68,6 +70,8 @@ export function siteJobNames(ci) {
   for (let added = true; added;) {
     added = false;
     for (const [name, job] of Object.entries(jobs)) {
+      // Publication consumes the site only on main, after the CI checks.
+      if (name === 'publish' && job.uses === './.github/workflows/deploy-pages.yml') continue;
       if (names.includes(name) || ![job?.needs ?? []].flat().some((need) => names.includes(need))) continue;
       names.push(name);
       added = true;
@@ -190,6 +194,7 @@ export async function loadConservativeWorkspaceGraph(root) {
   const pendingRootFiles = [];
   // App id -> the paths in other app directories its code names.
   const appReads = new Map();
+  const offlineReaders = new Set();
   for (const node of nodes) {
     const uses = new Set();
     const manifest = manifests.get(node);
@@ -206,6 +211,7 @@ export async function loadConservativeWorkspaceGraph(root) {
     for await (const file of textFiles(join(root, node))) {
       if ((await stat(file)).size > MAX_TEXT_BYTES) continue;
       const text = await readFile(file, 'utf8');
+      if (OFFLINE_INVENTORY.test(text)) offlineReaders.add(relative(root, file).split(sep).join('/'));
       for (const [, top, name] of text.matchAll(REFERENCE)) {
         if (nodeSet.has(`${top}/${name}`)) uses.add(`${top}/${name}`);
       }
@@ -261,6 +267,7 @@ export async function loadConservativeWorkspaceGraph(root) {
     const source = await readFile(join(root, file), 'utf8').catch(() => null);
     if (source === null) continue;
     const text = withoutLineComments(source, file);
+    if (OFFLINE_INVENTORY.test(text)) offlineReaders.add(file);
     for (const match of text.matchAll(SCRIPT_REFERENCE)) {
       const [, top, name, inner] = match;
       if (!nodeSet.has(`${top}/${name}`)) continue;
@@ -288,8 +295,9 @@ export async function loadConservativeWorkspaceGraph(root) {
       }
     }
   }
-  // `moduleUsers(path)`: the nodes that load one module of the shared component
-  // package, or null for a file the planner ties to the whole package.
+  // `moduleUsers(path)`: the nodes that load one module of a shared package
+  // (`packages/components`, `packages/runtime-support`), or null for a file
+  // the planner ties to the whole package.
   // `appReaders(path)`: the app ids whose code names `path`, or a directory
   // holding it, in another app's directory. `appsNaming(identifier)`: the app
   // ids whose code names `identifier`, read on first use.
@@ -302,6 +310,8 @@ export async function loadConservativeWorkspaceGraph(root) {
   ).expanded]));
   const naming = new Map();
   const graph = {
+    root,
+    offlineReaders,
     nodes: Object.freeze(nodes),
     edges,
     rootScriptsRun,
@@ -321,7 +331,12 @@ export async function loadConservativeWorkspaceGraph(root) {
 function appsNamingIdentifier(root, nodes, identifier) {
   const word = new RegExp(String.raw`\b${identifier}\b`);
   const names = (dir) => readdirSync(dir, { withFileTypes: true }).some((entry) => {
-    if (entry.isDirectory()) return !SKIPPED_DIRS.has(entry.name) && names(join(dir, entry.name));
+    if (entry.isDirectory()) {
+      // vendor-components.mjs copies every shared module, including functions
+      // the app never calls. Other vendor trees can contain checked-in code.
+      if (entry.name === 'webapp-components' && /^apps\/(?:[^/]+\/web|qsmbly)\/vendor$/.test(relative(root, dir).split(sep).join('/'))) return false;
+      return !SKIPPED_DIRS.has(entry.name) && names(join(dir, entry.name));
+    }
     return entry.isFile() && APP_CODE.test(entry.name) && word.test(readFileSync(join(dir, entry.name), 'utf8'));
   });
   return nodes.filter((node) => node.startsWith('apps/') && names(join(root, node))).map((node) => node.slice('apps/'.length));

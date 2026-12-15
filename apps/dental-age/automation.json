@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 2,
+  "app": "dental-age",
+  "title": "Dental Age",
+  "description": "Estimate pediatric and late-adolescent dental age on panoramic radiographs (OPG) using Demirjian (1973) eight-stage mineralization, Willems (2001) sex-specific direct age tables, Cameriere (2006) scale-invariant open-apex regression, and Mincer (1993) third-molar reference tables.",
+  "defaultOperation": "estimate",
+  "operations": {
+    "estimate": {
+      "title": "Estimate dental age",
+      "description": "Compute Willems (2001) direct dental age, Cameriere (2006) normalized open-apex dental age, optional Mincer (1993) third-molar reference with Gaussian P(age >= 18) approximation, and chronological residuals from one panoramic radiograph and seven left mandibular permanent teeth (FDI 31–37).",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm"
+          ],
+          "description": "One 2D panoramic radiograph (OPG) in PNG, JPEG, or uncompressed single-frame DICOM format.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "sex": {
+          "type": "string",
+          "enum": [
+            "male",
+            "female"
+          ],
+          "description": "Patient biological sex for Willems (2001), Cameriere (2006), and Mincer (1993) reference models. Defaults to the active UI selection when omitted."
+        },
+        "chronologicalAgeYears": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 30,
+          "description": "Optional known chronological age in years for computing Dental Age minus Chronological Age residuals."
+        },
+        "thirdMolarStage": {
+          "type": "string",
+          "enum": [
+            "none",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H"
+          ],
+          "description": "Optional Demirjian maturation stage (D–H) of a third molar for Mincer et al. (1993) Table 2 lookup, or none to omit."
+        },
+        "thirdMolarJaw": {
+          "type": "string",
+          "enum": [
+            "mandible",
+            "maxilla"
+          ],
+          "description": "Jaw arch (mandible or maxilla) for Mincer et al. (1993) Table 2 third-molar lookup."
+        },
+        "teethJson": {
+          "type": "string",
+          "default": "",
+          "description": "Optional JSON object overriding per-tooth measurements for FDI 31–37 with { stage, lengthPx, openApexPx, closed, crownTip, apexCenter, apexLeft, apexRight }."
+        }
+      },
+      "artifacts": {
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "teeth": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

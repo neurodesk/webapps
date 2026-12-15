@@ -47,6 +47,7 @@ import { createFailureReporter } from './dwi2trx/failures'
 import { trackingParametersReport } from './dwi2trx/provenance'
 import { DEFAULT_MAX_LENGTH_MM, dropLongStreamlines } from './dwi2trx/length'
 import { previewStride } from './dwi2trx/preview'
+import { sendHandoff } from '@neurodesk/webapp-components/handoff'
 import { TENSOR_MAPS, mapFileName } from '@neurodesk/dwi2trx'
 import { downloadBlob } from '@neurodesk/webapp-components/file-io/download'
 import { extractAffine } from '@neurodesk/webapp-components/file-io/nifti'
@@ -120,6 +121,8 @@ const genVecAlphaVal = $<HTMLSpanElement>('genVecAlphaVal')
 const genVecB0 = $<HTMLInputElement>('genVecB0')
 const filePicker = $<HTMLInputElement>('filePicker')
 const trackBtn = $<HTMLButtonElement>('trackBtn')
+const openTractStudio = $<HTMLButtonElement>('openTractStudio')
+let sendingTracks: AbortController | undefined
 const saveBtn = $<HTMLButtonElement>('saveBtn')
 const saveMapsBtn = $<HTMLButtonElement>('saveMapsBtn')
 const fiberColor = $<HTMLSelectElement>('fiberColor')
@@ -237,6 +240,8 @@ function render(): void {
   showVecBtn.disabled = !state.input
   saveMapsBtn.disabled = !state.maps
   saveBtn.disabled = !state.tracts
+  openTractStudio.hidden = !state.tracts || !state.maps || !state.input
+  if (openTractStudio.hidden) sendingTracks?.abort()
   for (const [section, enabled] of [[tensorSection, !!state.maps], [trackingSection, !!state.maps]] as const) {
     section.classList.toggle('nd-step-disabled', !enabled)
     const content = section.querySelector<HTMLElement>(':scope > .nd-section-content')
@@ -357,6 +362,33 @@ function isArrayBufferBacked(bytes: Uint8Array): bytes is Uint8Array<ArrayBuffer
 // dcm2niix names carry folder, protocol and acquisition time: keep them out of outputs.
 function outputBase(input: DwiInput): string {
   return input.source === 'dicom' ? 'dwi' : baseName(input.nifti.name) || 'dwi'
+}
+
+openTractStudio.addEventListener('click', () => {
+  transferTracts().catch((error: unknown) => {
+    setStatus(error instanceof Error ? error.message : String(error), true)
+  })
+})
+
+async function transferTracts(): Promise<void> {
+  if (!state.tracts || !state.maps || !state.input || sendingTracks) return
+  sendingTracks = new AbortController()
+  const { signal } = sendingTracks
+  openTractStudio.disabled = true
+  try {
+    const fa = new File([state.maps.fa], mapFileName(outputBase(state.input), 'FA'))
+    await sendHandoff({
+      source: { app: 'dwi2trx', title: 'dwi2trx' },
+      target: 'tractstudio',
+      files: [state.tracts, fa],
+      signal,
+    })
+  } catch (error) {
+    if (!signal.aborted) throw error
+  } finally {
+    sendingTracks = undefined
+    openTractStudio.disabled = false
+  }
 }
 
 saveBtn.addEventListener('click', () => {

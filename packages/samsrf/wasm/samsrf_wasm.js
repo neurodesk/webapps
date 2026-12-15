@@ -129,6 +129,13 @@ export class Job {
         }
     }
     /**
+     * @returns {any}
+     */
+    get fineFit() {
+        const ret = wasm.job_fineFit(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * @param {Array<any>} partials
      * @returns {any}
      */
@@ -459,9 +466,10 @@ export function detrend(x) {
  * @param {Float64Array | number[]} observed
  * @param {number} downsampling
  * @param {boolean} css_nonlinearity
+ * @param {boolean | null} [divisive_normalisation]
  * @returns {number}
  */
-export function errfun(source, apertures, xy, kernel, fit_tr, params, observed, downsampling, css_nonlinearity) {
+export function errfun(source, apertures, xy, kernel, fit_tr, params, observed, downsampling, css_nonlinearity, divisive_normalisation) {
     _assertClass(apertures, Apertures);
     const val6 = +(isLikeNone(fit_tr) ? 0 : fit_tr);
     const val7 = +downsampling;
@@ -486,7 +494,7 @@ export function errfun(source, apertures, xy, kernel, fit_tr, params, observed, 
         if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
         throw e;
     }
-    const ret = wasm.errfun(ptr0, len0, apertures.__wbg_ptr, ptr1, len1, ptr2, len2, !isLikeNone(fit_tr), val6, ptr3, len3, ptr4, len4, val7, val8);
+    const ret = wasm.errfun(ptr0, len0, apertures.__wbg_ptr, ptr1, len1, ptr2, len2, !isLikeNone(fit_tr), val6, ptr3, len3, ptr4, len4, val7, val8, isLikeNone(divisive_normalisation) ? 0xFFFFFF : divisive_normalisation ? 1 : 0);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -709,9 +717,10 @@ export function noiseCeiling(odd, even) {
  * cannot carry the core's tuple variants.
  * @param {string} kind
  * @param {string} json
+ * @param {boolean | null} [hrf_fit_override]
  * @returns {string}
  */
-export function parseModel(kind, json) {
+export function parseModel(kind, json, hrf_fit_override) {
     let deferred4_0;
     let deferred4_1;
     try {
@@ -726,7 +735,7 @@ export function parseModel(kind, json) {
             if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
             throw e;
         }
-        const ret = wasm.parseModel(ptr0, len0, ptr1, len1);
+        const ret = wasm.parseModel(ptr0, len0, ptr1, len1, isLikeNone(hrf_fit_override) ? 0xFFFFFF : hrf_fit_override ? 1 : 0);
         var ptr3 = ret[0];
         var len3 = ret[1];
         if (ret[3]) {
@@ -790,6 +799,47 @@ export function polarAndEccentricity(values, vertices, data, convention) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Evaluates `source(params, xy)` and returns the unconvolved predicted time course
+ * (applying divisive normalisation when `divisive_normalisation` is true, where the last
+ * two entries of `params` are `(Delta, NormConst)`). Returns `undefined` in JS if divisive
+ * normalisation hits a domain guard (`NormConst <= 0`, non-finite constants, or `N + NormConst <= 0`).
+ * @param {string} source
+ * @param {Float64Array | number[]} params
+ * @param {Float64Array | number[]} xy
+ * @param {Apertures} apertures
+ * @param {boolean} divisive_normalisation
+ * @returns {Float64Array | undefined}
+ */
+export function predictResponse(source, params, xy, apertures, divisive_normalisation) {
+    _assertClass(apertures, Apertures);
+    const val4 = +divisive_normalisation;
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+        ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayF64ToWasm0(params, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passArrayF64ToWasm0(xy, wasm.__wbindgen_malloc);
+        len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 8, 8); }
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.predictResponse(ptr0, len0, ptr1, len1, ptr2, len2, apertures.__wbg_ptr, val4);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    let v5;
+    if (ret[0] !== 0) {
+        v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    }
+    return v5;
 }
 
 /**
@@ -1207,6 +1257,10 @@ function __wbg_get_imports() {
             const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
             return ret;
         },
+        __wbg_parse_c3f72b5a24f83c01: function() { return handleError(function (arg0, arg1) {
+            const ret = JSON.parse(getStringFromWasm0(arg0, arg1));
+            return ret;
+        }, arguments); },
         __wbg_prototypesetcall_13162965d1fe7aa3: function(arg0, arg1, arg2) {
             Uint8Array.prototype.set.call(getArrayU8FromWasm0(arg0, arg1), arg2);
         },

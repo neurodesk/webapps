@@ -6,6 +6,10 @@ import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   createResultList,
+  createTrackingFrames,
+  createResultArchive,
+  showFieldError,
+  clearFieldError,
   createInfoDialog,
   createConsole,
   createViewerToolbar,
@@ -51,6 +55,7 @@ function viewerReady() {
 }
 
 const toolbar = createViewerToolbar({
+  deferUntilImage: true,
   views: [
     { id: "filled", label: "Filled", active: true },
     { id: "outlines", label: "Outlines" },
@@ -134,6 +139,7 @@ function currentSnapshot() {
 }
 
 function syncModeControls(image = input) {
+  $("modelSize").textContent = `${Math.ceil(currentModel().bytes / 1e6)} MB model download on first use`;
   const can3D = Boolean(image?.stack && image.stack.depth >= 2);
   $("do3D").disabled = Boolean(loading || running) || !can3D;
   if (!can3D && $("do3D").checked) $("do3D").checked = false;
@@ -166,6 +172,7 @@ function syncChannelControls(image = input, model = currentModel()) {
 }
 
 function applyModelDefaults(model) {
+  for (const field of $("controls").querySelectorAll('[aria-invalid="true"]')) clearFieldError(field);
   $("diameter").value = String(model.defaults.diameter);
   $("flowThresh").value = String(model.defaults.flowThresh);
   $("cellprobThresh").value = String(model.defaults.cellprobThresh);
@@ -258,9 +265,10 @@ function compositeRgbaNiftiFile(image, primaryData, nuclearData, name, spacing =
   return new File([out], name, { type: "application/octet-stream" });
 }
 
-function applyDisplay() {
-  if (viewer.volumes.length < 2) return Promise.resolve();
-  return viewer.setVolume(1, { opacity: display === "image" ? 0 : opacity, atlasOutline: display === "outlines" ? 1 : 0 });
+async function applyDisplay() {
+  if (viewer.volumes.length < 2) return;
+  await viewer.setVolume(1, { opacity: display === "image" ? 0 : opacity, atlasOutline: display === "outlines" ? 1 : 0 });
+  results.setActive(display !== "image" && opacity > 0 ? "labels" : null);
 }
 
 let shown = Promise.resolve();
@@ -294,6 +302,7 @@ function show(labels, snapshot = null) {
       await viewer.setColormapLabel(1, labelColormap(labels.count));
       await applyDisplay();
     }
+    if (!labels) results.setActive(null);
     $("emptyState").hidden = true;
   });
   return shown;
@@ -319,19 +328,33 @@ toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
 
 const results = createResultList({
   element: $("resultList"),
+  archive: createResultArchive("cellpose-results.zip", report),
   onView: (stage) => {
-    if (stage === "labels" && outputs.labels) void show(outputs.labels.view, outputs.labels.snapshot).catch((error) => status(error.message, true));
+    if (stage !== "labels" || !outputs.labels) return;
+    if (opacity === 0) {
+      const range = toolbar.querySelector('.nd-opacity-control input');
+      range.value = "0.5";
+      range.dispatchEvent(new Event("input"));
+    }
+    if (display === "image") {
+      display = "filled";
+      toolbar.setActive(display);
+    }
+    void show(outputs.labels.view, outputs.labels.snapshot).catch((error) => status(error.message, true));
   },
   onDownload: (_stage, result) => downloadFile(result.file),
 });
 
+const tracking = createTrackingFrames($("resultList"), { app: "cellpose", title: "Cellpose" }, status);
 function clearOutputs() {
+  tracking.show();
   outputs = {};
   results.render();
   $("outputSection").open = false;
 }
 
 function setBusy(busy) {
+  tracking.setBusy(busy);
   results.inert = busy;
   for (const id of ["imageInput", "channel", "nuclearChannel", "model", "diameter", "do3D", "anisotropy", "flowThresh", "cellprobThresh", "minSize", "resetSettings"]) {
     $(id).disabled = busy;
@@ -498,6 +521,7 @@ function formSettings() {
 }
 
 function showSettings(settings, model, targetInput = input) {
+  for (const field of $("controls").querySelectorAll('[aria-invalid="true"]')) clearFieldError(field);
   $("model").value = model.name;
   $("do3D").checked = settings.do3D;
   syncChannelControls(targetInput, model);
@@ -613,6 +637,8 @@ async function executeSegmentation(targetInput, model, settings, current) {
   current.throwIfAborted();
   outputs = nextOutputs;
   results.render(outputs);
+  tracking.show(labelsFile, targetInput.width, targetInput.height, prepared.depth);
+  results.setActive(display !== "image" && opacity > 0 ? "labels" : null);
   $("outputSection").open = true;
   const seconds = result.seconds.toFixed(1);
   log.log(`${result.count} ${noun} segmented`, "info", "analysis");
@@ -719,6 +745,8 @@ $("resetSettings").onclick = () => {
   }, model);
 };
 
+syncModeControls();
+
 const exampleControl = createExampleSelector({
   examples,
   onStatus: (message, error) => status(message, error, "technical"),
@@ -736,7 +764,9 @@ $("runButton").addEventListener("click", () => {
   try {
     settings = formSettings();
   } catch (error) {
-    $("advancedSettings").open = true;
+    const field = $("controls").querySelector('input[type="number"]:invalid');
+    if (field) showFieldError(field, error.message);
+    else $("advancedSettings").open = true;
     report(error);
     return;
   }

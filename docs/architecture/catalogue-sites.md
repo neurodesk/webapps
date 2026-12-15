@@ -10,10 +10,16 @@ has one home catalogue and can also be served by others.
 | `microscopyapps.sciget.org` | `microscopy` | Cloudflare Worker, assets only | StarDist, micro-sam, Calcium imaging, Spot detection, Histology to MRI, Microscope QC, Deconvolution, Denoise, NeuroMorph, OME-Zarr Converter, Stitching, Structure Tensor, Light-sheet atlas, ZARRo, Cryo-EM; copies of elastix, niimath and MRI2vid |
 | `preclinicalapps.sciget.org` | `preclinical` | Cloudflare Worker, assets only | Brainchomp; copies of dcm2niix, DICOM View, dicompare, MRI2vid, niimath, Degibbs, ANTs Denoise, dwidenoise, Denoise, elastix, QSMbly, ZARRo, Stitching, Structure Tensor, Calcium imaging, NeuroMorph |
 | `dermatologyapps.sciget.org` | `dermatology` | Cloudflare Worker, assets only | Dermoscope ABCD, Skin Chromophore, Wound Planimetry, DermCompare, DermViT |
+| `dentalapps.sciget.org` | `dental` | Cloudflare Worker, assets only | Ceph Tracer, Mandible Indices, Bone Level, Canal Curvature, Bitewing Contact Overlap, Dental Film Ruler, CBCT Panorama, Mandibular Canal Tracer, Implant Site Planner, Airway & Sinus Volumetry, TMJ Joint Space, Third Molar Risk, CBCT-to-Ceph, PA Ceph, Ceph Superimpose, CVM Staging, Soft Profile, Dental Age, Arch Analysis, Occlusion Map, IOS Superimpose, Prep Checker, Ceph 3D, CBCT-IOS Fuse, Periapical CBCT, Root Resorption, Smile Design, CBCT QA, Ceph AI, DentalSegmentator; copies of dcm2niix, DICOM View, elastix, MedSAM2, MRI2VID and niimath |
+| `genomicsapps.sciget.org` | `genomics` | Cloudflare Worker, assets only | FASTQ QC, VCF Inspector, Sanger Trace, Plasmid Map, Volcano & MA, GWAS View, Genome Tracks, Expression Map, Tree View, Interval Tools, Primer Check, Seq Align, Coverage QC, Cell Atlas, Variant Effects, Block Map, Spatial Map, Read Mapper, Plasmid Verify, Expression DE |
+| `datascienceapps.sciget.org` | `datascience` | Cloudflare Worker, assets only | Table Profile, Table Cleaner, Feature Scaling, Group Summary, Histogram, Outlier Check, Correlation Matrix, Linear Regression, PCA Explorer, K-Means |
 | `webapps.sciget.org` | hub | Cloudflare Worker, assets only | none: one card per catalogue |
 
 `neurodesk.org` DNS is on AWS Route 53, so the neuro catalogue stays on GitHub
 Pages. `sciget.org` DNS is on Cloudflare.
+
+The [Data Science guide](../../packages/datascience-core/README.md) describes the
+ten table workflows, their outputs and the conventions they share.
 
 ## Registry
 
@@ -46,6 +52,15 @@ Pages. `sciget.org` DNS is on Cloudflare.
   carries the brand, title and URL of the host that serves it, and appears in that
   host's landing page and DICOM View menu. Analytics counts every copy.
 - `former_paths:` on an app: paths it was served from before a rename.
+- An optional `result_inputs` list names the subset of `inputs` a neighbouring
+  result list can open as a single file through the primary input. For example,
+  NiiMath accepts `nifti` results and Table Cleaner accepts `csv` and `tsv`.
+  The `table` facet accepts either table extension. Leave out formats that need
+  companion files, a particular acquisition or a different input slot. The
+  separate `handoff` field controls what DICOM View sends. On Data Science,
+  the catalogue tests compare these destinations with the default operation
+  in each app's `automation.json`. Register CSV and TSV when the operation
+  requires one table and accepts those formats.
 
 Every catalogue host sends to one GA4 stream; the hub sends nothing. The
 stream's cross-domain and unwanted-referral lists match `sciget.org` and
@@ -81,6 +96,9 @@ A catalogue site holds:
   that audience (ZARRo opens on an OME-Zarr URL on `microscopy`). The all-app
   assembly in `dist/`, standalone builds and the dev server carry no attribute;
   a catalogue's desktop suite is projected the same way and keeps it.
+  Only multi-app builds include `resultTargets` in the app information.
+  Each page lists the other active destinations on its own site, in title
+  order. The desktop suite supports these same-tab transfers too.
   Each page's `rel=canonical` names the app's home URL, so a copy points search
   engines at its home; `og:url` stays the host's own URL, so a shared link opens
   where it was shared from;
@@ -220,15 +238,34 @@ Its model pack is tested with every app it serves that reads a model.
 
 ## Deployment
 
-`.github/workflows/deploy-pages.yml` builds once, then:
+On a push to `main`, `ci.yml` calls `deploy-pages.yml` after integration and
+the composite build pass. The called workflow checks the checkout SHA and
+unpacks the checksummed `dist/` artifact for that SHA from the same run.
+It generates fresh analytics and runs `node scripts/build-site.mjs --project-only`
+to project the sites. A scheduled or manual refresh builds from main itself.
 
-- uploads `dist-sites/neuro` to GitHub Pages;
-- deploys `dist-sites/msk`, `dist-sites/microscopy`, `dist-sites/preclinical`, `dist-sites/dermatology` and `dist-sites/hub` with
-  `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the
-  `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets;
-- runs the deployed checks (`pnpm test:deployed`,
-  `test/standalone-downloads.smoke.mjs`, `pnpm test:image-uploads`) once per host,
-  with `SITE_CATALOG=<catalogue>` limiting them to that host's apps.
+Publication requires the artifact audit, threaded runtime startup, catalogue
+integrity checks and shell smoke tests. GPU and full model suites run separately.
+Builds and checks can overlap across runs. If `main` still points to the
+checked commit, the build uploads its Pages and Worker artifacts within that
+run and calls [publish-sites.yml](../../.github/workflows/publish-sites.yml).
+
+Only publication takes the `neurodesk-webapps-pages` lock. A refresh can
+rebuild without blocking a push, and [queueing pending publications](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+keeps a later refresh from replacing a waiting push. Once the lock is held,
+the workflow reads `main` again. A stale commit skips all hosts. A failed
+lookup fails the job. If a push arrives during publication, it waits for the
+current release and its checks to finish.
+
+1. Deploy the Worker sites and hub with
+   `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the
+   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets. Check each
+   domain and the hub's catalogue links.
+2. Publish `dist-sites/neuro` to GitHub Pages once the Workers are live.
+   The neuro site's 404 page can then redirect to the new Worker sites.
+3. Run the deployed checks (`pnpm test:deployed`,
+   `test/standalone-downloads.smoke.mjs`, `pnpm test:image-uploads`) once per
+   catalogue. The Worker checks run in parallel with the Pages deployment.
 
 The Cloudflare API token needs Workers Scripts edit on the account, plus
 Workers Routes and DNS edit on the `sciget.org` zone. Wrangler needs these to
@@ -240,6 +277,9 @@ attach the custom domains.
    icon to `site/` (and to `sharedSiteAssets` in `scripts/build-site.mjs`) if it
    has a new brand.
 2. Set `catalog:` on its apps.
-3. Add its site to the `worker-sites` artifact, the `deploy-workers` and `verify-workers` matrices and the hub check in `deploy-pages.yml` (`test/catalog-site-projection.test.mjs` holds all four to the registry). The Pages deploy waits for `deploy-workers`, so the neuro 404 page never redirects to a host that is not live yet.
+3. Add its site to the `worker-sites` artifact in `deploy-pages.yml` and to the
+   `deploy-workers` and `verify-workers` matrices and the hub check in
+   `publish-sites.yml`. `test/catalog-site-projection.test.mjs` checks all four
+   against the registry.
 4. Build, then run `node --test test/catalog-sites.test.mjs` and
    `pnpm audit:artifacts`.

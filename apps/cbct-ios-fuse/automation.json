@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 2,
+  "app": "cbct-ios-fuse",
+  "title": "CBCT-IOS Fuse",
+  "description": "Rigid 3D registration of an optical intraoral surface scan (STL/PLY/OBJ) into dental CBCT RAS coordinates using paired tooth-cusp fiducials and trimmed point-to-plane ICP, with multi-planar CBCT contour QA.",
+  "defaultOperation": "fuse",
+  "operations": {
+    "fuse": {
+      "title": "Register IOS mesh onto CBCT volume",
+      "description": "Extract a CBCT enamel/bone isosurface, rigidly register the optical IOS surface scan via Horn closed-form fiducials and trimmed 3D ICP, and export the aligned STL mesh, QA contour PNG, JSON provenance, and CSV metrics.",
+      "mode": "batch",
+      "inputs": {
+        "cbct": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": ["nifti", "dicom"],
+          "description": "3D dental CBCT volume (.nii, .nii.gz, or DICOM series) in RAS mm.",
+          "minimum": 1,
+          "maximum": 2000
+        },
+        "ios": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": ["stl", "ply", "obj"],
+          "description": "Optical intraoral dental surface scan (.stl, .ply, or .obj) in mm.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "enum": ["fiducial-plus-icp", "fiducial-only", "icp-only"],
+          "default": "fiducial-plus-icp",
+          "description": "Rigid registration mode: paired fiducials plus trimmed ICP refinement, fiducials only, or automatic surface-only ICP."
+        },
+        "thresholdHu": {
+          "type": "number",
+          "minimum": 300,
+          "maximum": 2500,
+          "default": 1200,
+          "description": "CBCT enamel/bone isosurface threshold in Hounsfield Units (HU)."
+        },
+        "trimFraction": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 1.0,
+          "default": 0.85,
+          "description": "Fraction of closest IOS-to-CBCT correspondences retained during trimmed ICP."
+        },
+        "maxIterations": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 120,
+          "default": 60,
+          "description": "Maximum number of trimmed ICP iterations."
+        },
+        "cbctFiducialsJson": {
+          "type": "string",
+          "description": "Optional JSON object mapping fiducial IDs to [x, y, z] CBCT RAS mm coordinates."
+        },
+        "iosFiducialsJson": {
+          "type": "string",
+          "description": "Optional JSON object mapping fiducial IDs to [x, y, z] IOS mesh mm coordinates."
+        }
+      },
+      "artifacts": {
+        "mesh": { "type": "neuro:surface", "mediaType": "model/stl", "minimum": 1, "maximum": 1 },
+        "snapshot": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

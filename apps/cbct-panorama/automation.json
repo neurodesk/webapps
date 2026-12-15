@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 2,
+  "app": "cbct-panorama",
+  "title": "CBCT Panorama",
+  "description": "Curved panoramic MPR and perpendicular buccal-lingual cross-sectional reslicer for 3D dental CBCT NIfTI-1 volumes.",
+  "defaultOperation": "run",
+  "operations": {
+    "run": {
+      "title": "Reconstruct CBCT panorama and cross-sections",
+      "description": "Reconstruct a curved panoramic MPR (ray-sum, mean, or MIP slab) and perpendicular buccal-lingual cross-sections along a mandibular or maxillary arch spline from a 3D CBCT NIfTI-1 volume.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "One 3D CBCT volume as NIfTI-1 (.nii or .nii.gz) or a single DICOM series.",
+          "minimum": 1
+        }
+      },
+      "parameters": {
+        "slabThicknessMm": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Optional curved panoramic focal trough slab thickness in millimetres (1 to 20 mm; omits to keep current UI setting, default 8 mm)."
+        },
+        "slabMode": {
+          "type": "string",
+          "enum": [
+            "raysum",
+            "mean",
+            "mip"
+          ],
+          "description": "Optional slab projection mode across the panoramic focal trough (raysum, mean, or mip; omits to keep current UI setting, default raysum)."
+        },
+        "crossSectionSpacingMm": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Optional arc-length interval in millimetres between consecutive perpendicular buccal-lingual cross-sections (1 to 10 mm; omits to keep current UI setting, default 4 mm)."
+        },
+        "crossSectionWidthMm": {
+          "type": "number",
+          "minimum": 8,
+          "maximum": 60,
+          "description": "Optional buccal-lingual field of view of each perpendicular cross-section in millimetres (8 to 60 mm; omits to keep current UI setting, default 24 mm)."
+        },
+        "crossSectionHeightMm": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 80,
+          "description": "Optional superior-inferior field of view of each perpendicular cross-section in millimetres (10 to 80 mm; omits to keep current UI setting, default 28 mm)."
+        },
+        "archPointsJson": {
+          "type": "string",
+          "description": "Optional JSON array of [x, y, z] arch spline control points in patient-space millimetres (at least 2 points)."
+        }
+      },
+      "artifacts": {
+        "panorama_png": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "cross_sections_png": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "panorama_nifti": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "metrics_csv": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance_json": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

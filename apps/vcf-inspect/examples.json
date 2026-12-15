@@ -1,0 +1,38 @@
+[
+  {
+    "id": "synthetic-vcf-chr20-21",
+    "label": "Synthetic two-sample BGZF VCF (12 variants, Ts/Tv 2.00)",
+    "description": "Synthetic BGZF-compressed VCFv4.3 across chr20 and chr21 with 11 PASS variants (6 transitions, 3 transversions, 1 insertion, 1 deletion) and 1 LowQual record; synthetic fixture, not clinical data.",
+    "expectedResult": "Reports 11 PASS variants out of 12 total, Ts/Tv 2.00, 9 SNVs, 2 indels, and per-sample het/hom summaries with filtered VCF, TSV, and JSON exports.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-chr20-21.vcf.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-chr20-21.vcf.gz",
+        "sha256": "d1213c67dd3d25114d2b4ca48a3138be6eaab006b85ab021e472ebfe4f886399",
+        "bytes": 663
+      }
+    ]
+  },
+  {
+    "id": "real-tp53-grch38-ensembl",
+    "label": "Real human TP53 variants (Ensembl GRCh38, 195 SNVs)",
+    "description": "Stratified sample of 195 genuine GRCh38 TP53 dbSNP SNVs (at most 16 per raw Ensembl consequence class; unfiltered FILTER=.) annotated via live Ensembl REST VEP (EMBL-EBI Ensembl Open Access data terms).",
+    "expectedResult": "Parses 195 unfiltered chr17 SNVs (91 transitions, 104 transversions, Ts/Tv 0.875) with QUAL/chromosome summary and filtered VCF, TSV, and JSON export.",
+    "automation": {
+      "parameters": {
+        "passOnly": false,
+        "chrom": ""
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "tp53-ensembl-grch38-vep.vcf.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-ensembl-grch38-vep.vcf.gz",
+        "sha256": "0f12c1087880c1119ba0a6d4490382cb3c9f4f6f0243a23456a2be508cb77cf8",
+        "bytes": 17712
+      }
+    ]
+  }
+]

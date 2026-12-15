@@ -1,0 +1,17 @@
+[
+  {
+    "id": "aariz-clinical-ceph",
+    "label": "Aariz clinical lateral cephalogram (CC-BY-4.0, 0.1 mm/px)",
+    "description": "De-identified clinical lateral cephalogram (cks2ip8fq29zf0yufe0r67c79, 0.10 mm/px, CVM-S5) from the Aariz Cephalometric Dataset (Khalid et al., Scientific Data 2025, CC BY 4.0).",
+    "files": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/14d38c9623eaa3b0b89c3ef71885c346cc80af92/dental/clinical-examples/aariz-clinical-lateral-ceph.png",
+        "name": "aariz-clinical-lateral-ceph.png",
+        "role": "radiograph",
+        "bytes": 2108730,
+        "sha256": "2ce27295f8c8d2d5f3b322a2704cfb22d20602586e3e6e194cdbf86d48735cff"
+      }
+    ],
+    "expectedResult": "Detects all 29 Aariz cephalometric landmarks automatically with HRNet-W32 and computes calibrated Steiner, Tweed, Downs, McNamara, Wits, and Ricketts E-line analyses."
+  }
+]

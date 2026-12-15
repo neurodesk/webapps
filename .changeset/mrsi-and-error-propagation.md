@@ -1,6 +1,6 @@
 ---
 "@neurodesk/lcmodel": minor
-"@neurodesk/lcmodel-app": minor
+"lcmodel": minor
 ---
 
 Add multi-voxel MRSI / chemical shift imaging (CSI) analysis and end-to-end per-step pipeline error propagation to MR-spectroscopy:

@@ -377,9 +377,9 @@ pub fn read_apertures(bytes: &[u8], format: &str) -> Result<Apertures> {
 /// `{ type, values }` / `{ type, file }` here because an internally tagged enum
 /// cannot carry the core's tuple variants.
 #[wasm_bindgen(js_name = parseModel)]
-pub fn parse_model(kind: &str, json: &str) -> Result<String> {
+pub fn parse_model(kind: &str, json: &str, hrf_fit_override: Option<bool>) -> Result<String> {
     let analysis = AnalysisKind::parse(kind).ok_or_else(|| JsError::new(&format!("analysis kind {kind:?} is not 'prf', 'rc' or 'cf'")))?;
-    let parsed = model::parse_model_json(analysis, json).map_err(fail)?;
+    let parsed = model::parse_model_json_with_hrf_fit(analysis, json, hrf_fit_override).map_err(fail)?;
     let mut value = serde_json::to_value(&parsed).expect("models serialise");
     if let Some(spec) = value.get_mut("hrf") {
         *spec = match spec.take() {
@@ -454,6 +454,23 @@ pub fn predict_timecourse(rfp: &[f64], apertures: &Apertures) -> Vec<f64> {
     prf::predict_timecourse(rfp, &apertures.inner)
 }
 
+/// Evaluates `source(params, xy)` and returns the unconvolved predicted time course
+/// (applying divisive normalisation when `divisive_normalisation` is true, where the last
+/// two entries of `params` are `(Delta, NormConst)`). Returns `undefined` in JS if divisive
+/// normalisation hits a domain guard (`NormConst <= 0`, non-finite constants, or `N + NormConst <= 0`).
+#[wasm_bindgen(js_name = predictResponse)]
+pub fn predict_response(
+    source: &str,
+    params: &[f64],
+    xy: &[f64],
+    apertures: &Apertures,
+    divisive_normalisation: bool,
+) -> Result<Option<Vec<f64>>> {
+    let function = AnonymousFunction::parse(source).map_err(fail)?;
+    let xy = xy_value(xy)?;
+    prf::predict_response(&function, &apertures.inner, &xy, params, params.len(), divisive_normalisation).map_err(fail)
+}
+
 #[wasm_bindgen]
 pub fn pearson(x: &[f64], y: &[f64]) -> f64 {
     prf::pearson(x, y)
@@ -472,6 +489,7 @@ pub fn errfun(
     observed: &[f64],
     downsampling: usize,
     css_nonlinearity: bool,
+    divisive_normalisation: Option<bool>,
 ) -> Result<f64> {
     let function = AnonymousFunction::parse(source).map_err(fail)?;
     let hrf = match (kernel, fit_tr) {
@@ -482,8 +500,23 @@ pub fn errfun(
     if downsampling == 0 {
         return Err(shape("downsampling must be a positive integer".into()));
     }
+    let nonlinearity = prf::Nonlinearity::from_flags(css_nonlinearity, divisive_normalisation.unwrap_or(false)).map_err(fail)?;
     let xy = points(xy)?;
-    prf::errfun(&function, &apertures.inner, &xy, &hrf, params, observed, downsampling, css_nonlinearity).map_err(fail)
+    prf::errfun_with_nonlinearity(
+        &function,
+        &apertures.inner,
+        &xy,
+        &hrf,
+        params,
+        observed,
+        downsampling,
+        nonlinearity,
+        Precision::Double,
+        samsrf_core::css::Convention::Nonnegative,
+        samsrf_core::arithmetic::ArithmeticReference::Current,
+    )
+    .map(|value| value.re)
+    .map_err(fail)
 }
 
 // HRF
@@ -753,7 +786,12 @@ pub fn create_job(
     vertex_hrf_data: Option<Vec<f64>>,
 ) -> Result<Job> {
     let analysis = AnalysisKind::parse(kind).ok_or_else(|| JsError::new(&format!("analysis kind {kind:?} is not 'prf', 'rc' or 'cf'")))?;
-    let model = model::parse_model_json(analysis, model_json).map_err(fail)?;
+    let hrf_fit_override = match hrf_mode {
+        "fit" => Some(true),
+        "none" | "kernel" | "vertexMaps" => Some(false),
+        _ => None,
+    };
+    let model = model::parse_model_json_with_hrf_fit(analysis, model_json, hrf_fit_override).map_err(fail)?;
     let apertures = apertures.map(|bytes| Apertures::deserialize(&bytes).map(|apertures| apertures.inner)).transpose()?;
     if hrf_mode != "vertexMaps" && (vertex_hrf_values.is_some() || vertex_hrf_data.is_some()) {
         return Err(JsError::new("vertex-wise HRF maps require hrf_mode = 'vertexMaps'"));
@@ -827,6 +865,14 @@ impl Job {
 
     #[wasm_bindgen(getter, js_name = arithmeticReference)]
     pub fn arithmetic_reference(&self) -> String { self.inner.arithmetic_reference().name().to_string() }
+
+    #[wasm_bindgen(getter, js_name = fineFit)]
+    pub fn fine_fit(&self) -> JsValue {
+        match self.inner.fine_fit_provenance() {
+            Some(value) => js_sys::JSON::parse(&value.to_string()).unwrap_or(JsValue::NULL),
+            None => JsValue::NULL,
+        }
+    }
 
     pub fn run(&self, start: usize, end: usize, progress: Option<js_sys::Function>) -> Result<Vec<u8>> {
         let total = end.saturating_sub(start);

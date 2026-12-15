@@ -145,6 +145,11 @@ test('microscopy catalogue groups apps by task without repeating its domain', as
     zarro: 'visualization',
     elastix: 'registration',
     neuromorph: 'morphometry',
+    'cell-tracker': 'morphometry',
+    colocalisation: 'morphometry',
+    'cohort-explorer': 'quality-control',
+    'table-profile': 'data-preparation',
+    histogram: 'exploratory-analysis',
     stitching: 'registration',
     'cryo-em': 'reconstruction',
     'structure-tensor': 'fibre-orientation',
@@ -159,7 +164,7 @@ test('microscopy catalogue groups apps by task without repeating its domain', as
     denoise: 'preprocessing',
   };
   const cards = [...document.querySelectorAll('[data-app-card]')];
-  assert.equal(cards.length, Object.keys(expected).length);
+  assert.deepEqual(cards.map(card => card.dataset.appId).sort(), Object.keys(expected).sort());
   for (const [id, category] of Object.entries(expected)) {
     assert.deepEqual(cards.filter(card => card.dataset.appId === id).map(card => card.dataset.category), [category]);
   }
@@ -208,4 +213,105 @@ test('the offline desktop landing page carries no fallback to other hosts', asyn
   const html = renderLandingPage({ ...registry, apps: registry.apps.slice(0, 3) }, await loadStandalone(registry));
   assert.doesNotMatch(html, /elsewhere/);
   assert.doesNotMatch(html, /https:\/\/[a-z]+apps\.sciget\.org\/[a-z0-9-]+\//);
+});
+
+test('Data Science uses task buttons and search without imaging or hardware filters', async t => {
+  const { catalogApps, findCatalog } = await import('../scripts/lib/apps-registry.mjs');
+  const registry = await loadAppsRegistry();
+  const catalog = findCatalog(registry, 'datascience');
+  const apps = catalogApps(registry, catalog);
+  const html = renderLandingPage({ ...registry, apps }, await loadStandalone(registry), catalog, { allApps: registry.apps });
+  const { window } = new JSDOM(html, { url: 'https://datascienceapps.sciget.org/#input=csv', runScripts: 'outside-only' });
+  t.after(() => window.close());
+  const { document } = window;
+  assert.equal(document.querySelector('.catalog-facets, [data-facet], #clear-facets'), null);
+  const source = await readFile(new URL('../site/landing.js', import.meta.url), 'utf8');
+  document.querySelector('[data-analytics-apps]')?.remove();
+  window.eval(source.replace("import { initAnalytics } from './analytics.js';", 'function initAnalytics() {}'));
+  const visible = () => [...document.querySelectorAll('[data-app-card]:not([hidden])')].map(card => card.dataset.appId);
+  const button = id => document.querySelector(`[data-category-filter="${id}"]`);
+  const count = id => Number(button(id).querySelector('span').textContent);
+  const search = document.querySelector('#app-search');
+  const query = value => {
+    search.value = value;
+    search.dispatchEvent(new window.Event('input'));
+  };
+
+  assert.deepEqual(new Set(visible()), new Set(apps.map(app => app.id)));
+  assert.equal(document.querySelector('[data-category-section]').dataset.categorySection, 'data-preparation');
+  assert.equal(button('all').nextElementSibling, button('data-preparation'));
+  assert.doesNotMatch(document.querySelector('#app-catalog').textContent, /sequencing quality/);
+  assert.equal(count('all'), apps.length);
+  query('parquet');
+  assert.deepEqual(visible(), ['format-converter']);
+  assert.equal(count('all'), 1);
+  assert.equal(count('data-preparation'), 1);
+  assert.equal(count('machine-learning'), 0);
+  button('machine-learning').click();
+  assert.equal(button('machine-learning').getAttribute('aria-pressed'), 'true');
+  assert.equal(document.querySelector('#no-results').hidden, false);
+  assert.equal(document.querySelector('#reset-filters').textContent, 'Clear search and show all apps');
+  assert.equal(count('data-preparation'), 1);
+  button('data-preparation').click();
+  assert.deepEqual(visible(), ['format-converter']);
+  document.querySelector('#clear-search').click();
+  assert.equal(visible().length, apps.filter(app => app.categories.includes('data-preparation')).length);
+  assert.equal(count('all'), apps.length);
+  query('no matching apps here');
+  document.querySelector('#reset-filters').click();
+  assert.equal(button('all').getAttribute('aria-pressed'), 'true');
+  assert.equal(visible().length, apps.length);
+  assert.equal(window.location.hash, '');
+  assert.equal(document.activeElement, search);
+});
+
+test('format links, facets, search and recent apps are scoped to the current catalogue', async () => {
+  const registry = await loadAppsRegistry();
+  const html = renderLandingPage(registry, await loadStandalone(registry));
+  const { window } = new JSDOM(html, { url: 'https://apps.test/#input=nifti', runScripts: 'outside-only' });
+  const { document } = window;
+  const source = await readFile(new URL('../site/landing.js', import.meta.url), 'utf8');
+  document.querySelector('[data-analytics-apps]')?.remove();
+  window.localStorage.setItem('neurodesk.recentApps', JSON.stringify(['n4', 'n4', 'unknown-app', 'cellpose']));
+  window.eval(source.replace("import { initAnalytics } from './analytics.js';", 'function initAnalytics() {}'));
+  window.dispatchEvent(new window.Event('pageshow'));
+  assert.match(document.querySelector('.privacy-card').textContent, /compute server/);
+  const facet = key => document.querySelector(`[data-facet="${key}"]`);
+  const visible = () => [...document.querySelectorAll('[data-app-card]:not([hidden])')];
+  assert.equal(facet('inputs').value, 'nifti');
+  assert.ok(visible().some(card => card.dataset.appId === 'n4'));
+  assert.ok(visible().every(card => card.dataset.inputs.split(' ').includes('nifti')));
+  facet('inputs').value = 'dicom';
+  facet('inputs').dispatchEvent(new window.Event('change'));
+  assert.equal(window.location.hash, '#input=dicom');
+  const oldURL = window.location.href;
+  window.history.replaceState(null, '', '/');
+  window.dispatchEvent(new window.HashChangeEvent('hashchange', { oldURL }));
+  assert.equal(facet('inputs').value, '');
+  facet('inputs').value = 'dicom';
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.equal(facet('inputs').value, 'dicom');
+  window.history.replaceState(null, '', '/#input=nifti');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.equal(facet('inputs').value, 'nifti');
+  const n4 = registry.apps.find(app => app.id === 'n4');
+  for (const key of ['modalities', 'anatomy', 'hardware']) {
+    facet(key).value = [n4[key]].flat()[0];
+    facet(key).dispatchEvent(new window.Event('change'));
+  }
+  const search = document.querySelector('#app-search');
+  search.value = 'N4';
+  search.dispatchEvent(new window.Event('input'));
+  assert.equal(Number(document.querySelector('[data-category-filter="all"] span').textContent), registry.apps.length);
+  assert.ok(visible().some(card => card.dataset.appId === 'n4'));
+  assert.ok(visible().every(card => card.dataset.hardware === n4.hardware));
+  assert.equal(document.querySelector('#recent-apps').hidden, true);
+  document.querySelector('#reset-filters').click();
+  assert.equal(new Set(visible().map(card => card.dataset.appId)).size, registry.apps.length);
+  assert.equal(window.location.hash, '');
+  assert.equal(document.querySelector('#recent-apps').hidden, false);
+  assert.deepEqual([...document.querySelectorAll('#recent-links a')].map(a => a.pathname), ['/n4/', '/cellpose/']);
+  document.querySelector('#clear-recent').click();
+  assert.equal(window.localStorage.getItem('neurodesk.recentApps'), null);
+  window.close();
 });

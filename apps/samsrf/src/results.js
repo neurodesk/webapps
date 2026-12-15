@@ -24,7 +24,7 @@ import { hemisphereOf, mapKind, thresholdRowName } from "./display.js";
 const OUTPUT_SUFFIXES = [
   "pol", "ecc", "nr^2", "nr²", "nr2", "r^2", "r²", "r2", "x0", "y0", "sigma", "fwhm", "beta", "baseline",
   "noise_ceiling", "noise ceiling", "centre", "surround", "suppression", "vx", "exponent",
-  "rlat", "ulat", "rdisp", "udisp", "amprat", "sigma1", "sigma2", "theta", "kappa", "mu", "delta",
+  "rlat", "ulat", "rdisp", "udisp", "amprat", "sigma1", "sigma2", "theta", "kappa", "mu", "delta", "normconst",
 ];
 
 const SUFFIX_TO_ROW = Object.freeze({
@@ -60,6 +60,7 @@ const SUFFIX_TO_ROW = Object.freeze({
   kappa: "Kappa",
   mu: "Mu",
   delta: "Delta",
+  normconst: "NormConst",
 });
 
 function stripMapExtension(base) {

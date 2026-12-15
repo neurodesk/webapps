@@ -1,0 +1,355 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  assertNiftiFileSize,
+  buildCurvedMpr,
+  decodeNiftiVolume,
+  encodeNiftiGz,
+  encodeNiftiVolume,
+  extractObliqueSlice,
+  extractOrthoSlice,
+  gunzipBounded,
+  gzipBytes,
+  invertAffine4x4,
+  maskToBinaryStl,
+  regionGrow3d,
+  resampleArchSpline3d,
+  sampleVolumeWorld,
+  spacingFromAffine,
+  traceTubularCenterline,
+  tubeToBinaryStl,
+  voxelToWorld,
+  worldToVoxel,
+} from '../src/volume3d.js';
+import {
+  generateAirwaySinusCbctPhantom,
+  generateMandibleCbctPhantom,
+  generateThirdMolarCbctPhantom,
+  generateTmjCbctPhantom,
+} from '../src/phantoms3d.js';
+import { encodeRgbaToPng, sliceToRgba } from '../src/mprViewer.js';
+
+test('NIfTI-1 encode/decode round-trip preserves anisotropic affine, datatype scaling, and values', async () => {
+  const dims = [10, 12, 8];
+  const affine = [
+    0.4, 0, 0, -2.0,
+    0, 0.6, 0, -3.6,
+    0, 0, 1.2, -4.8,
+    0, 0, 0, 1,
+  ];
+  const data = new Float32Array(10 * 12 * 8);
+  for (let k = 0; k < 8; k++) {
+    for (let j = 0; j < 12; j++) {
+      for (let i = 0; i < 10; i++) {
+        data[i + j * 10 + k * 120] = -1000 + i * 100 + j * 20 + k * 5;
+      }
+    }
+  }
+  const gz = await encodeNiftiGz({ dims, affine, data, datatype: 'INT16', descrip: 'Anisotropic test' });
+  const vol = await decodeNiftiVolume(gz);
+
+  assert.deepEqual(vol.dims, dims);
+  assert.equal(vol.affineSource, 'sform');
+  assert.equal(vol.datatype, 'INT16');
+  assert.equal(vol.descrip, 'Anisotropic test');
+  assert.ok(Math.abs(vol.spacing[0] - 0.4) < 1e-5);
+  assert.ok(Math.abs(vol.spacing[1] - 0.6) < 1e-5);
+  assert.ok(Math.abs(vol.spacing[2] - 1.2) < 1e-5);
+  assert.ok(Math.abs(vol.voxelVolumeMm3 - 0.4 * 0.6 * 1.2) < 1e-5);
+
+  // Round-trip affine inverse check
+  const w = voxelToWorld(vol.affine, 4, 5, 3);
+  const v = worldToVoxel(vol.invAffine, w[0], w[1], w[2]);
+  assert.ok(Math.abs(v[0] - 4) < 1e-5);
+  assert.ok(Math.abs(v[1] - 5) < 1e-5);
+  assert.ok(Math.abs(v[2] - 3) < 1e-5);
+
+  const sampled = sampleVolumeWorld(vol, w[0], w[1], w[2]);
+  assert.equal(Math.round(sampled), -1000 + 400 + 100 + 15);
+});
+
+test('NIfTI-1 pre-allocation guards reject oversized files, gzip bombs, and excessive voxel counts', async () => {
+  assert.throws(() => assertNiftiFileSize(200 * 1024 * 1024, 128 * 1024 * 1024), /exceeds/);
+  assert.throws(() => assertNiftiFileSize(0), /empty/);
+
+  // Compress 256 KiB of zeros and decode with a 64 KiB inflation budget
+  const zeros = new Uint8Array(256 * 1024);
+  const gzBomb = await gzipBytes(zeros);
+  assert.ok(gzBomb.byteLength < 2048);
+  await assert.rejects(() => gunzipBounded(gzBomb, 64 * 1024), /exceeds/);
+
+  // Header claiming too many voxels fails before voxel buffer allocation
+  const raw = encodeNiftiVolume({
+    dims: [4, 4, 4],
+    affine: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    data: new Float32Array(64),
+    datatype: 'UINT8',
+  });
+  await assert.rejects(() => decodeNiftiVolume(raw, { maxVoxels: 32 }), /voxel limit/);
+});
+
+test('invertAffine4x4 handles singular matrix safely and computes exact spacing', () => {
+  const singular = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  assert.equal(invertAffine4x4(singular), null);
+  const rot = [0, -0.5, 0, 10, 0.5, 0, 0, -5, 0, 0, 0.8, 2, 0, 0, 0, 1];
+  const sp = spacingFromAffine(rot);
+  assert.ok(Math.abs(sp[0] - 0.5) < 1e-6);
+  assert.ok(Math.abs(sp[1] - 0.5) < 1e-6);
+  assert.ok(Math.abs(sp[2] - 0.8) < 1e-6);
+});
+
+test('Oblique MPR, curved MPR, ortho slice, and RGBA PNG renderer operate cleanly', async () => {
+  const mandible = await generateMandibleCbctPhantom();
+  const vol = await decodeNiftiVolume(mandible.niiGz);
+
+  const axial = extractOrthoSlice(vol, 'axial', 32);
+  assert.equal(axial.width, 96);
+  assert.equal(axial.height, 88);
+
+  const pano = buildCurvedMpr(vol, mandible.groundTruth.archControlPointsMm, {
+    stepMm: 1.0,
+    slabThicknessMm: 6.0,
+    slabMode: 'raysum',
+  });
+  assert.ok(pano.width > 60);
+  assert.ok(pano.height > 40);
+  assert.ok(pano.totalLengthMm > 70);
+
+  const arch = resampleArchSpline3d(mandible.groundTruth.archControlPointsMm, 1.0);
+  const mid = arch.samples[Math.floor(arch.samples.length / 2)];
+  const xsec = extractObliqueSlice(vol, {
+    centerMm: mid.point,
+    uAxisMm: mid.normal,
+    vAxisMm: [0, 0, -1],
+    widthPx: 48,
+    heightPx: 48,
+    stepMm: 0.8,
+  });
+  assert.equal(xsec.data.length, 48 * 48);
+
+  const rgba = sliceToRgba(pano.data, pano.width, pano.height, { windowWidth: 16000, windowCenter: 6000 });
+  const png = encodeRgbaToPng(rgba, pano.width, pano.height);
+  assert.equal(png[0], 0x89);
+  assert.equal(png[1], 0x50);
+});
+
+test('3D tubular centerline tracing follows dark mandibular canal inside bone and builds capped binary STL', async () => {
+  const mandible = await generateMandibleCbctPhantom();
+  const vol = await decodeNiftiVolume(mandible.niiGz);
+  const sVox = worldToVoxel(vol.invAffine, ...mandible.groundTruth.rightCanalStartMm);
+  const eVox = worldToVoxel(vol.invAffine, ...mandible.groundTruth.rightCanalEndMm);
+
+  const traced = traceTubularCenterline(vol, sVox, eVox, {
+    targetIntensity: -220,
+    intensitySigma: 280,
+    marginVoxels: 10,
+  });
+  assert.ok(traced.pointsMm.length >= 10);
+  // Midpoint intensity along traced canal should stay near dark lumen (< 150 HU), well below cortical bone (~1200 HU)
+  const midPt = traced.pointsMm[Math.floor(traced.pointsMm.length / 2)];
+  const midHu = sampleVolumeWorld(vol, midPt[0], midPt[1], midPt[2]);
+  assert.ok(midHu < 200, `Expected dark lumen midpoint intensity, got ${midHu}`);
+
+  const { stlBytes, triangleCount } = tubeToBinaryStl(traced.pointsMm, 1.5, { radialSegments: 12 });
+  assert.equal(stlBytes.byteLength, 84 + triangleCount * 50);
+  const dv = new DataView(stlBytes.buffer, stlBytes.byteOffset, stlBytes.byteLength);
+  assert.equal(dv.getUint32(80, true), triangleCount);
+  assert.ok(triangleCount > 200);
+});
+
+test('3D region growing accurately recovers synthetic airway MCA and sinus volume without leaking and exports STL', async () => {
+  const phantom = await generateAirwaySinusCbctPhantom();
+  const vol = await decodeNiftiVolume(phantom.niiGz);
+
+  // Airway region grow
+  const seedAir = worldToVoxel(vol.invAffine, ...phantom.groundTruth.airwaySeedMm);
+  const airRes = regionGrow3d(vol, seedAir, {
+    minVal: -1050,
+    maxVal: -450,
+    boundsVox: { x0: 20, x1: 68, y0: 10, y1: 50, z0: 10, z1: 62 },
+  });
+  assert.equal(airRes.touchedBoundary, false);
+  assert.ok(airRes.volumeMm3 > 6000 && airRes.volumeMm3 < 15000);
+
+  // Measure axial cross-sectional area at MCA z=36 (k=36)
+  const [nx, ny] = vol.dims;
+  const xy = nx * ny;
+  let mcaVox = 0;
+  for (let i = 0; i < xy; i++) {
+    if (airRes.mask[36 * xy + i]) mcaVox++;
+  }
+  const mcaMm2 = mcaVox * vol.spacing[0] * vol.spacing[1];
+  assert.ok(
+    Math.abs(mcaMm2 - phantom.groundTruth.expectedMcaMm2) < 12,
+    `Expected MCA near ${phantom.groundTruth.expectedMcaMm2} mm^2, got ${mcaMm2}`,
+  );
+
+  // Right maxillary sinus region grow
+  const seedSinus = worldToVoxel(vol.invAffine, ...phantom.groundTruth.rightSinusSeedMm);
+  const sinusRes = regionGrow3d(vol, seedSinus, {
+    minVal: -1050,
+    maxVal: -450,
+  });
+  assert.equal(sinusRes.touchedBoundary, false);
+  const sinusCm3 = sinusRes.volumeMm3 / 1000;
+  assert.ok(
+    Math.abs(sinusCm3 - phantom.groundTruth.expectedSinusVolumeCm3) < 0.6,
+    `Expected sinus volume near ${phantom.groundTruth.expectedSinusVolumeCm3} cm^3, got ${sinusCm3}`,
+  );
+
+  // Export binary STL of sinus mask and verify header + byte length
+  const { stlBytes, triangleCount } = maskToBinaryStl(sinusRes.mask, vol);
+  assert.equal(stlBytes.byteLength, 84 + triangleCount * 50);
+  assert.ok(triangleCount > 1000);
+});
+
+test('All four Wave 2 synthetic CBCT phantoms generate deterministically with valid NIfTI-1 headers', async () => {
+  const [m1, m2, tmj, m3] = await Promise.all([
+    generateMandibleCbctPhantom(),
+    generateMandibleCbctPhantom(),
+    generateTmjCbctPhantom(),
+    generateThirdMolarCbctPhantom(),
+  ]);
+  assert.deepEqual(m1.niiGz, m2.niiGz);
+
+  const tmjVol = await decodeNiftiVolume(tmj.niiGz);
+  assert.deepEqual(tmjVol.dims, [168, 64, 52]);
+  const m3Vol = await decodeNiftiVolume(m3.niiGz);
+  assert.deepEqual(m3Vol.dims, [80, 80, 64]);
+});
+
+test('NIfTI-1 decoder honors scl_slope=0 ignoring scl_inter, rejects vox_offset<352, bitpix mismatch, and Float32 overflow', async () => {
+  const base = encodeNiftiVolume({
+    dims: [2, 2, 2],
+    affine: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    data: new Float32Array([123, 0, 0, 0, 0, 0, 0, 0]),
+    datatype: 'INT16',
+  });
+  // scl_slope=0, scl_inter=500 -> per NIfTI-1 spec must NOT add scl_inter
+  const slopeZero = new Uint8Array(base);
+  const dv0 = new DataView(slopeZero.buffer);
+  dv0.setFloat32(112, 0, true);
+  dv0.setFloat32(116, 500, true);
+  const decoded0 = await decodeNiftiVolume(slopeZero);
+  assert.equal(decoded0.data[0], 123);
+
+  // vox_offset < 352 (348, 0, -4) on single-file n+1 must be rejected
+  for (const invalidOff of [348, 0, -4]) {
+    const badOffset = new Uint8Array(base);
+    new DataView(badOffset.buffer).setFloat32(108, invalidOff, true);
+    await assert.rejects(() => decodeNiftiVolume(badOffset), /vox_offset/);
+  }
+
+  // mismatched bitpix must be rejected
+  const badBitpix = new Uint8Array(base);
+  new DataView(badBitpix.buffer).setInt16(72, 32, true);
+  await assert.rejects(() => decodeNiftiVolume(badBitpix), /bitpix/);
+
+  // Float32 overflow from scl_slope must be rejected
+  const overflow = new Uint8Array(base);
+  new DataView(overflow.buffer).setFloat32(112, 1e38, true);
+  await assert.rejects(() => decodeNiftiVolume(overflow), /Float32/);
+});
+
+test('Oblique 45-deg curved MPR spans all 8 corners and reversed arch keeps outward buccal normals', async () => {
+  const s = Math.SQRT1_2;
+  const affine = [
+    s, 0, -s, 0,
+    0, 1, 0, 0,
+    s, 0, s, 0,
+    0, 0, 0, 1,
+  ];
+  const raw = encodeNiftiVolume({
+    dims: [3, 3, 3],
+    affine,
+    data: new Float32Array(27).fill(500),
+    datatype: 'FLOAT32',
+  });
+  const vol = await decodeNiftiVolume(raw);
+  const pano = buildCurvedMpr(vol, [[0, 0, 0], [0, 2, 0]], { stepMm: 0.5, slabThicknessMm: 0 });
+  assert.ok(pano.zMaxMm - pano.zMinMm > 2.5, `Expected full oblique Z span, got [${pano.zMinMm}, ${pano.zMaxMm}]`);
+
+  // Reversed arch control points must keep outward buccal normals pointing away from arch centroid
+  const fwd = [[-20, 0, 0], [-15, 18, 0], [0, 25, 0], [15, 18, 0], [20, 0, 0]];
+  const rev = [...fwd].reverse();
+  const sFwd = resampleArchSpline3d(fwd, 2.0).samples;
+  const sRev = resampleArchSpline3d(rev, 2.0).samples;
+  // At apex (0, 25, 0), outward buccal normal must point in +Y for both orderings
+  const midFwd = sFwd[Math.floor(sFwd.length / 2)];
+  const midRev = sRev[Math.floor(sRev.length / 2)];
+  assert.ok(midFwd.normal[1] > 0.9, `Forward apex normal should point +Y, got ${midFwd.normal}`);
+  assert.ok(midRev.normal[1] > 0.9, `Reversed apex normal should point +Y, got ${midRev.normal}`);
+});
+
+test('tubeToBinaryStl produces outward-wound sidewalls with positive signed volume (+pi*r^2*L)', () => {
+  const r = 1.5;
+  const L = 20;
+  const { stlBytes, triangleCount } = tubeToBinaryStl([[0, 0, 0], [0, 0, L]], r, { radialSegments: 32 });
+  const dv = new DataView(stlBytes.buffer, stlBytes.byteOffset, stlBytes.byteLength);
+  let signedVol6 = 0;
+  for (let t = 0; t < triangleCount; t++) {
+    const o = 84 + t * 50;
+    const ax = dv.getFloat32(o + 12, true);
+    const ay = dv.getFloat32(o + 16, true);
+    const az = dv.getFloat32(o + 20, true);
+    const bx = dv.getFloat32(o + 24, true);
+    const by = dv.getFloat32(o + 28, true);
+    const bz = dv.getFloat32(o + 32, true);
+    const cx = dv.getFloat32(o + 36, true);
+    const cy = dv.getFloat32(o + 40, true);
+    const cz = dv.getFloat32(o + 44, true);
+    signedVol6 += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+  }
+  const signedVol = signedVol6 / 6;
+  const analytic = Math.PI * r * r * L;
+  assert.ok(signedVol > 0, `Expected positive signed volume (outward winding), got ${signedVol}`);
+  assert.ok(Math.abs(signedVol - analytic) / analytic < 0.02, `Expected ~${analytic.toFixed(2)}, got ${signedVol.toFixed(2)}`);
+});
+
+test('regionGrow3d detects k=0/k=nz-1 leaks and enforces rotated worldZBounds; Dijkstra enforces maxExpanded & reachedTarget', async () => {
+  // Rotated 5x5x5 where world Z = i (0..4)
+  const affine = [
+    0, 0, 1, 0,
+    0, 1, 0, 0,
+    1, 0, 0, 0,
+    0, 0, 0, 1,
+  ];
+  const raw = encodeNiftiVolume({
+    dims: [5, 5, 5],
+    affine,
+    data: new Float32Array(125).fill(-900),
+    datatype: 'INT16',
+  });
+  const vol = await decodeNiftiVolume(raw);
+  // Restrict world Z to [1.9, 2.1] -> only i=2 plane (25 voxels)
+  const grown = regionGrow3d(vol, [2, 2, 2], { minVal: -1000, maxVal: -400, worldZBounds: [1.9, 2.1] });
+  assert.equal(grown.voxelCount, 25);
+  assert.equal(grown.touchedBoundary, true);
+
+  // Separate k=0 leak check on non-touching i,j interior column
+  const raw2 = encodeNiftiVolume({
+    dims: [5, 5, 5],
+    affine: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    data: new Float32Array(125).fill(500),
+    datatype: 'INT16',
+  });
+  const vol2 = await decodeNiftiVolume(raw2);
+  vol2.data[2 + 2 * 5 + 0 * 25] = -900;
+  vol2.data[2 + 2 * 5 + 1 * 25] = -900;
+  const leakK0 = regionGrow3d(vol2, [2, 2, 1], { minVal: -1000, maxVal: -400 });
+  assert.equal(leakK0.touchedBoundary, true);
+
+  // Dijkstra exact maxExpanded=1 and reachedTarget=false
+  const dRes = traceTubularCenterline(vol2, [0, 0, 0], [4, 4, 4], { maxExpanded: 1 });
+  assert.equal(dRes.expandedVoxels, 1);
+  assert.equal(dRes.reachedTarget, false);
+});
+
+test('gunzipBounded rejects cleanly without hanging on mid-stream abort', async () => {
+  const payload = new Uint8Array(512 * 1024);
+  for (let i = 0; i < payload.length; i++) payload[i] = (i * 31) & 0xff;
+  const gz = await gzipBytes(payload);
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(() => gunzipBounded(gz, 1024 * 1024, ac.signal), /cancelled/i);
+});

@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 2,
+  "app": "variant-effects",
+  "title": "Variant Effects",
+  "description": "Explore VEP (INFO/CSQ) and SnpEff (INFO/ANN) Sequence Ontology functional variant annotations locally in your browser (research use only).",
+  "defaultOperation": "inspect",
+  "operations": {
+    "inspect": {
+      "title": "Summarize functional variant annotations",
+      "description": "Stream a VEP or SnpEff annotated VCF/VCF.GZ, filter by impact tier or gene, and export annotated variants CSV, consequences PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:vcf",
+          "formats": ["vcf", "gz"],
+          "description": "VEP (CSQ) or SnpEff (ANN) annotated VCF or BGZF VCF.GZ file.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "impactFilter": {
+          "type": "string",
+          "enum": ["ALL", "HIGH_MODERATE", "HIGH", "MODERATE", "LOW", "MODIFIER"],
+          "default": "ALL",
+          "description": "Sequence Ontology impact tier filter."
+        },
+        "geneQuery": {
+          "type": "string",
+          "default": "",
+          "description": "Optional case-insensitive gene symbol substring filter."
+        },
+        "passOnly": {
+          "type": "boolean",
+          "default": false,
+          "description": "Keep only PASS (or '.') variants."
+        },
+        "pickWorst": {
+          "type": "boolean",
+          "default": true,
+          "description": "Retain only the single highest-severity consequence per variant."
+        }
+      },
+      "artifacts": {
+        "variantsCsv": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

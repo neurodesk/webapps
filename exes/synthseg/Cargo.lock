@@ -389,6 +389,15 @@ name = "neurodesk-nifti"
 version = "0.1.0"
 
 [[package]]
+name = "neurodesk-synth-common"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "neurodesk-nifti",
+ "serde_json",
+]
+
+[[package]]
 name = "num-complex"
 version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -735,12 +744,13 @@ dependencies = [
 
 [[package]]
 name = "synthseg"
-version = "0.11.20261124"
+version = "0.11.20261213"
 dependencies = [
  "flate2",
  "metal",
  "neurodesk-native-publish",
  "neurodesk-nifti",
+ "neurodesk-synth-common",
  "ort",
  "serde_json",
  "sha2",

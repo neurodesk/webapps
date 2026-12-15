@@ -52,13 +52,17 @@ import {
   HRF_OPTIONS,
   PRESETS,
   applyMatlabFitSettings,
+  applyModelHrfOverride,
   buildModel,
   changeScalingFactor,
   fineFit,
+  fineFitUnsupportedReason,
   hrfModel,
   hrfValue,
+  isFlagEnabled,
   parseModel,
   presetsFor,
+  reconcileHookeJeevesSteps,
   setFineFit,
   singleUnsupportedReason,
   withInputNames,
@@ -1229,7 +1233,7 @@ async function setInputs(next, { fromBatchView = false, isAborted = null } = {})
   const previous = inputs;
   // A subject HRF fit that arrives is the HRF to use; the select can switch back.
   if (!fromBatchView && next.subjectHrf && next.subjectHrf !== inputs.subjectHrf && analysis() !== "cf") {
-    model = { ...model, Hrf: subjectHrfName(next.subjectHrf.name) };
+    model = reconcileHookeJeevesSteps({ ...model, Hrf: subjectHrfName(next.subjectHrf.name) });
   }
   inputs = next;
   if (!fromBatchView) batchDataFallback = snapshotInputsForFallback(next);
@@ -1314,7 +1318,9 @@ async function loadVertexHrfFromEntries(entries, seq, generation = inputGenerati
   const mapSet = await readMapSet(entries);
   if (seq !== vertexHrfLoadSeq || generation !== inputGeneration || busy) return;
   const extracted = extractVertexHrfMaps(mapSet);
-  const nextModel = analysis() === "cf" ? model : { ...model, Hrf: safeVertexHrfModelName(extracted.label) };
+  const nextModel = analysis() === "cf"
+    ? model
+    : reconcileHookeJeevesSteps({ ...model, Hrf: safeVertexHrfModelName(extracted.label) });
   model = nextModel;
   await setInputs({ ...inputs, vertexHrf: extracted });
   status(`Loaded vertex-wise HRF maps from ${extracted.label}`);
@@ -1392,7 +1398,7 @@ $("useLastVertexHrf").addEventListener("click", () => {
   if (!lastCompleted || busy) return;
   try {
     const extracted = extractVertexHrfMaps(lastCompleted);
-    if (analysis() !== "cf") model = { ...model, Hrf: safeVertexHrfModelName(extracted.label) };
+    if (analysis() !== "cf") model = reconcileHookeJeevesSteps({ ...model, Hrf: safeVertexHrfModelName(extracted.label) });
     void setInputs({ ...inputs, vertexHrf: extracted }).then(() => {
       status(`Using vertex-wise HRF maps from ${extracted.label}`);
     }).catch(report);
@@ -1542,7 +1548,7 @@ function renderModel() {
   $("dataPrecision").value = model.Data_Precision ?? "double";
   $("arithmeticReference").value = arithmeticReference(model.Arithmetic_Reference);
   $("cssConvention").value = model.Css_Convention ?? "nonnegative";
-  $("cssConventionField").hidden = kind !== "prf" || !model.Compressive_Nonlinearity;
+  $("cssConventionField").hidden = kind !== "prf" || !isFlagEnabled(model.Compressive_Nonlinearity);
   $("exportConvention").value = exportConvention(model.Export_Convention);
   $("revcorThreshold").value = String(model.R2_Threshold ?? 0);
   $("stimulusFields").hidden = kind === "cf";
@@ -1561,12 +1567,13 @@ function editModel(change) {
   renderModel();
 }
 
-async function loadModelFile(file, generation = inputGeneration) {
+async function loadModelFile(file, generation = inputGeneration, { hrfOverride } = {}) {
   const seq = ++colourImportSeq;
   const text = await file.text();
   if (generation !== inputGeneration || busy) return;
+  let maybeJson = null;
   try {
-    const maybeJson = JSON.parse(text);
+    maybeJson = JSON.parse(text);
     if (isColourJsonObject(maybeJson)) {
       if (seq !== colourImportSeq) return;
       if (file.size > MAX_SCHEME_FILE_BYTES) {
@@ -1579,7 +1586,8 @@ async function loadModelFile(file, generation = inputGeneration) {
     if (/colour file is too large|Unknown colour scheme|NiiVue colormap|no def_cmap_/i.test(error?.message ?? "")) throw error;
     // Let parseModel report invalid JSON.
   }
-  const parsed = parseModel(text, analysis());
+  const modelText = applyModelHrfOverride(text, maybeJson, analysis(), hrfOverride);
+  const parsed = parseModel(modelText, analysis());
   modelFromPreset = false;
   editModel(() => withInputNames(parsed, analysis(), inputs));
   if (analysis() === "prf" && typeof parsed.Seed_Fine_Fit === "string" && parsed.Seed_Fine_Fit.trim() !== "") {
@@ -1983,11 +1991,28 @@ $("tr").addEventListener("change", () => editModel((current) => ({ ...current, T
 $("scalingFactor").addEventListener("change", () => editModel(current => changeScalingFactor(current, settings().scalingFactor, modelFromPreset ? presetId() : null)));
 $("hrf").addEventListener("change", () => editModel((current) => {
   const chosen = $("hrf").value;
-  if (chosen === "subject") return { ...current, Hrf: subjectHrfName(inputs.subjectHrf.name) };
-  if (chosen === "vertex") return { ...current, Hrf: inputs.vertexHrf ? safeVertexHrfModelName(inputs.vertexHrf.label) : "vertex_hrf" };
-  return { ...current, Hrf: hrfModel(chosen) };
+  let next;
+  if (chosen === "subject") next = { ...current, Hrf: subjectHrfName(inputs.subjectHrf.name) };
+  else if (chosen === "vertex") next = { ...current, Hrf: inputs.vertexHrf ? safeVertexHrfModelName(inputs.vertexHrf.label) : "vertex_hrf" };
+  else next = { ...current, Hrf: hrfModel(chosen) };
+  return reconcileHookeJeevesSteps(next);
 }));
-$("fineFit").addEventListener("change", () => editModel((current) => setFineFit(current, $("fineFit").value, modelFromPreset ? PRESETS[presetId()] : null)));
+$("fineFit").addEventListener("change", () => {
+  const chosen = $("fineFit").value;
+  if (!$("modelJson").checkValidity()) {
+    $("fineFit").value = fineFit(model);
+    $("modelJson").reportValidity();
+    status($("modelJson").validationMessage || "Fix the model JSON before changing the fine-fit optimizer.", { error: true });
+    return;
+  }
+  const refusal = fineFitUnsupportedReason(model, analysis(), chosen);
+  if (refusal) {
+    $("fineFit").value = fineFit(model);
+    status(refusal, { error: true });
+    return;
+  }
+  editModel((current) => setFineFit(current, chosen, modelFromPreset ? PRESETS[presetId()] : null));
+});
 $("fineFitThreshold").addEventListener("change", () => editModel((current) => ({ ...current, Fine_Fit_Threshold: Number($("fineFitThreshold").value) })));
 $("coarseOnly").addEventListener("change", () => editModel((current) => {
   const next = { ...current, Coarse_Fit_Only: true };
@@ -2033,7 +2058,22 @@ $("matlabSettingsBtn").addEventListener("click", () => {
   editModel(() => applied.model);
   status(`MATLAB fit settings applied (${applied.notes.join(", ")})`);
 });
-$("cssConvention").addEventListener("change", () => editModel(current => ({ ...current, Css_Convention: $("cssConvention").value })));
+$("cssConvention").addEventListener("change", () => {
+  const chosen = $("cssConvention").value;
+  if (!$("modelJson").checkValidity()) {
+    $("cssConvention").value = model.Css_Convention ?? "nonnegative";
+    $("modelJson").reportValidity();
+    status($("modelJson").validationMessage || "Fix the model JSON before changing CSS convention.", { error: true });
+    return;
+  }
+  const refusal = fineFitUnsupportedReason({ ...model, Css_Convention: chosen }, analysis());
+  if (refusal) {
+    $("cssConvention").value = model.Css_Convention ?? "nonnegative";
+    status(refusal, { error: true });
+    return;
+  }
+  editModel((current) => ({ ...current, Css_Convention: chosen }));
+});
 $("modelJson").addEventListener("change", () => {
   try {
     model = parseModel($("modelJson").value, analysis());
@@ -2786,6 +2826,7 @@ async function executeSingleJob({ kind, submittedModel, submittedInputs, normali
     subjectHrf: output.subjectHrf,
     vertexHrf: output.vertexHrf,
     seedFineFit: output.seedFineFit,
+    fineFit: output.fineFit ?? null,
     wallTimeSeconds: seconds,
     space: output.space === "volume" ? "volume" : null,
     volume: output.volume ?? null,
@@ -3111,10 +3152,15 @@ function automationOperation(kind) {
       $("scalingFactor").value = String(parameters.scalingFactor);
     }
     resetModel();
-    if (parameters.hrf) model = { ...model, Hrf: hrfModel(parameters.hrf) };
     if (typeof parameters.normalise === "boolean") $("normalise").checked = parameters.normalise;
     if (typeof parameters.average === "boolean") $("combine").value = parameters.average ? "average" : "concatenate";
-    if (given.model?.length) await loadModelFile(given.model[0]);
+    if (given.model?.length) {
+      await loadModelFile(given.model[0], inputGeneration, {
+        hrfOverride: parameters.hrf ? hrfModel(parameters.hrf) : undefined,
+      });
+    } else if (parameters.hrf) {
+      model = reconcileHookeJeevesSteps({ ...model, Hrf: hrfModel(parameters.hrf) });
+    }
     const next = emptyInputs();
     const sortedRuns = sortFiles(given.runs ?? []).filled;
     if (sortedRuns.partner?.runs?.length) {
@@ -3135,7 +3181,7 @@ function automationOperation(kind) {
     if (kind !== "cf" && given.vertexHrf?.length) {
       const entries = await Promise.all(given.vertexHrf.map(named));
       next.vertexHrf = extractVertexHrfMaps(await readMapSet(entries));
-      model = { ...model, Hrf: safeVertexHrfModelName(next.vertexHrf.label) };
+      model = reconcileHookeJeevesSteps({ ...model, Hrf: safeVertexHrfModelName(next.vertexHrf.label) });
     }
     if (kind === "prf" && (given.seedMaps?.length || parameters.seedMap?.length)) {
       if (!given.seedMaps?.length) {

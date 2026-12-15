@@ -42,7 +42,7 @@ For catalog-wide work, use [the interface audit](docs/architecture/interface-aud
 
 ## Catalogue sites
 
-Apps are served from several hosts: `webapps.neurodesk.org` (catalogue `neuro`, GitHub Pages), `mskapps.sciget.org` (`msk`), `microscopyapps.sciget.org` (`microscopy`), `preclinicalapps.sciget.org` (`preclinical`) and `dermatologyapps.sciget.org` (`dermatology`), all assets-only Cloudflare Workers but the first, and the `webapps.sciget.org` hub, which lists the catalogues and hosts no apps. Read [catalogue sites](docs/architecture/catalogue-sites.md) before changing hosting, the landing page or the build.
+Apps are served from several hosts: `webapps.neurodesk.org` (catalogue `neuro`, GitHub Pages), `mskapps.sciget.org` (`msk`), `microscopyapps.sciget.org` (`microscopy`), `preclinicalapps.sciget.org` (`preclinical`), `dermatologyapps.sciget.org` (`dermatology`), `dentalapps.sciget.org` (`dental`), `genomicsapps.sciget.org` (`genomics`) and `datascienceapps.sciget.org` (`datascience`), all assets-only Cloudflare Workers but the first, and the `webapps.sciget.org` hub, which lists the catalogues and hosts no apps. Read [catalogue sites](docs/architecture/catalogue-sites.md) before changing hosting, the landing page or the build.
 
 - Every app names exactly one home `catalog:` in `registry/apps.yml`, and may list other catalogues that serve a copy under `also_in:`; `site.catalogs` and `site.hub` hold the hosts and brands. A new app joins the primary catalogue unless `pnpm new-app --catalog <id>` says otherwise.
 - `dist/` stays the all-app assembly. Each catalogue's desktop suite (`desktop:` in `site.catalogs`) is projected from it like the sites; read the catalogue sites document before changing the suites. `scripts/build-site.mjs` projects `dist-sites/<catalog>` and `dist-sites/hub` from it; `test/catalog-sites.test.mjs` (after a build) holds each site to its apps and to every file they reference.
@@ -88,7 +88,7 @@ An e2e test that skips without data (`test.skip(!process.env.X, …)`) must run 
 
 ## Offline package tests
 
-`pnpm test:packages` runs in the `package-tests` job of `ci`, so a package's `test` script must not reach the network. A test that needs downloaded data or a downloaded runtime goes in its own script (`test:reference` in brain-extraction, `test:runtime` in seedseg) that its app's `test` script runs, so the per-app job still runs it whenever the app is selected; the pure part stays in `test`. Never turn a failed download into a skip. Check a package offline with `unshare -rn sh -c 'ip link set lo up && pnpm --filter <package> test'`.
+`pnpm test:packages` runs across the general and numerical shards of `package-tests` in `ci`, so a package's `test` script must not reach the network. A test that needs downloaded data or a downloaded runtime goes in its own script (`test:reference` in brain-extraction, `test:runtime` in seedseg) that its app's `test` script runs, so the per-app job still runs it whenever the app is selected; the pure part stays in `test`. Never turn a failed download into a skip. Check a package offline with `unshare -rn sh -c 'ip link set lo up && pnpm --filter <package> test'`.
 
 ## CI scope
 
@@ -96,7 +96,7 @@ Keep iterative PRs in draft. Create contributor and agent PRs with `gh pr create
 
 - **Budgets and workflow registration:** Ready PRs are capped at 2 full-plan runs per 24 h (10 whole-catalogue runs/day across the repo, enforced by `ci-usage.yml` and `app-plan.mjs`; add `full-ci` label and re-run only when explicitly needed). Every non-reusable workflow job must declare `timeout-minutes` (`test/ci-policy.test.mjs`), every new or renamed workflow/job must be registered in `WORKFLOWS` in `scripts/lib/ci-measures.mjs` (`test/ci-measures.test.mjs`), and no workflow may listen to `workflow_run` (`test/workflow-reports.test.mjs`).
 - **Shared-path gates:** Workflows building on shared trees list them in their `pr-gate.yml` `shared_paths`, never in PR `paths`, and regenerate `native.yml` with `node scripts/native-workflow.mjs` (`test/workflow-gate.test.mjs`).
-- **Browser test tiers:** PRs and pushes to `main` skip `@slow` tests, skip `@heavy` CPU tests for apps reached only via shared code, and run each `@heavy` test in a `hardware_gpu` app on its single owning lane (`@gpu-owned` on `browser-e2e-gpu`, `@cpu-owned` on `browser-e2e`, failing open when the peer lane does not run); nightly, manual and release runs include all of them (`test/e2e-tier.test.mjs`).
+- **Browser test tiers:** PRs and pushes to `main` skip `@slow` tests, skip `@heavy` CPU tests for apps reached only via shared code, and run each `@heavy` test in a `hardware_gpu` app on its single owning lane (`@gpu-owned` on `browser-e2e-gpu`, `@cpu-owned` on `browser-e2e`, failing open when the peer lane does not run); nightlies run every test on its owning platform. Sunday, manual and release runs also compare platforms (`test/e2e-tier.test.mjs`).
 - **Full planner, gate, site-check and sharding specification:** Read [CI development tiers](docs/quality/ci-development-tiers.md) and [CI selection rules](docs/quality/ci-selection-rules.md) before changing `.github/workflows/`, `scripts/lib/app-plan.mjs`, `scripts/lib/workflow-gate.mjs`, or `registry/` keys.
 
 ## Upstream apps (qsmbly, seedseg, dicompare)
@@ -105,3 +105,10 @@ Keep iterative PRs in draft. Create contributor and agent PRs with `gh pr create
 - `.github/workflows/upstream-sync.yml` runs `scripts/sync-upstream.mjs` weekly and opens one PR per app on `upstream/<id>`: a three-way merge from the pinned commit, monorepo date versions kept, conflict markers left in a draft PR. Resolve conflicts on that branch; once a person has pushed to it the workflow stops overwriting it until it is merged or deleted. It pushes with the `neurodesk-webapps-upstream-sync` GitHub App so CI runs on its PRs ([setup](docs/architecture/upstream-sync.md)).
 - Upstream files the monorepo deleted (replaced by shared code) stay deleted; their upstream changes are listed in the PR, not applied. Port anything relevant to the shared code by hand.
 - The standalone bundle serves the dicompare worker, controller and the QSM/SeedSeg schemas from `apps/dicompare/public`, not from dicompare.neurodesk.org (`path` entries in `registry/offline-assets.sources.json`).
+
+## Renovate
+
+- Use the [Renovate guide](docs/architecture/renovate.md) to configure the GitHub App, run a dry run or approve a dependency family in the dashboard.
+- Keep Renovate PRs in draft until the current head passes draft `ci` and `quality`. Promote at most three whole-catalogue PRs per day.
+- Apply `stop-updating` before promoting if a ready PR will stay open across Renovate runs (security updates, approvals and rebases run outside Thursday). A manual commit transfers branch maintenance to its author.
+- Check coupled runtime pins, patches and release changesets when reviewing an update. Keep upstream-synced apps and pinned conversion requirements in Renovate’s `ignorePaths`.

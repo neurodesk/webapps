@@ -69,6 +69,18 @@ import {
 } from "@neurodesk/lcmodel/pipeline";
 import { fitMrsiGrid } from "@neurodesk/lcmodel/mrsi";
 import { mrsiResultTexts } from "@neurodesk/lcmodel/mrsi-outputs";
+import {
+  areCompatibleDicomCoils,
+  combineDicomCoilCubes,
+  computeLazyMrsiMask,
+  isComplex64Nifti,
+  loadCoordGridStudy,
+  loadDmiStudy,
+  openLazyDicomMrsi,
+  openLazyNiftiMrs,
+  parseCoordVoxelCoords,
+} from "@neurodesk/lcmodel/mrsi-ingest";
+import { renderSpectrumPython, renderSpectrumSvg } from "@neurodesk/lcmodel/spectrum-export";
 import { renderErrorBudgetView } from "./error-budget-view.js";
 import { renderFmrsTables } from "./fmrs-view.js";
 import { renderGroupTable } from "./group-view.js";
@@ -118,6 +130,26 @@ const fmrsMetabSelect = document.createElement("select");
 fmrsMetabSelect.id = "fmrsMetabolite";
 fmrsMetabSelect.setAttribute("aria-label", "Metabolite to plot");
 fmrsMetabSelect.hidden = true;
+let svsShowRefs = false;
+const svsRefsBtn = document.createElement("button");
+svsRefsBtn.type = "button";
+svsRefsBtn.className = "nd-btn nd-btn-secondary nd-btn-sm";
+svsRefsBtn.textContent = "Refs";
+svsRefsBtn.setAttribute("aria-pressed", "false");
+svsRefsBtn.title = "Toggle vertical metabolite chemical-shift markers";
+svsRefsBtn.hidden = true;
+const svsSvgBtn = document.createElement("button");
+svsSvgBtn.type = "button";
+svsSvgBtn.className = "nd-btn nd-btn-secondary nd-btn-sm";
+svsSvgBtn.textContent = "SVG";
+svsSvgBtn.title = "Export current spectrum as publication vector SVG";
+svsSvgBtn.hidden = true;
+const svsPyBtn = document.createElement("button");
+svsPyBtn.type = "button";
+svsPyBtn.className = "nd-btn nd-btn-secondary nd-btn-sm";
+svsPyBtn.textContent = "Python";
+svsPyBtn.title = "Export reproducible matplotlib Python script";
+svsPyBtn.hidden = true;
 const toolbar = createViewerToolbar({
   views: VIEWS.map((v) => ({ ...v, disabled: true, onClick: () => showView(v.id) })),
   viewsLabel: "Plot",
@@ -126,7 +158,7 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  actions: [groupShow, fmrsPanelSelect, fmrsMetabSelect],
+  actions: [groupShow, fmrsPanelSelect, fmrsMetabSelect, svsRefsBtn, svsSvgBtn, svsPyBtn],
 });
 $("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog" });
@@ -141,6 +173,7 @@ const tissue = createTissuePanel({
   progress,
   setBusy: (value) => setBusy(value),
   onChange: () => fit && renderConcentrations(),
+  onAnatomyChange: () => mrsiViewer.notifyAnatomyChanged(),
   onViewAvailable: (available) => setViewEnabled("voxel", available),
   onViewRequested: () => {
     $("outputSection").open = true;
@@ -216,11 +249,26 @@ const results = createResultList({
 
 const mrsiViewer = createMrsiViewer($("mrsiView"), {
   onSelectVoxel: (x, y, z) => {
-    if (input?.kind !== "mrsi" || mrsiResult || busy) return;
+    if (input?.kind !== "mrsi" || input.grids?.[input.index]?.lazyCube || mrsiResult || busy) return;
     void engine.mrsiVoxelSpectrum(input.index, x, y, z)
       .then((preview) => mrsiViewer.setPreviewSpectrum(preview))
       .catch(() => {});
   },
+  getVoxelSpectrum: async (x, y, z) => {
+    if (input?.kind !== "mrsi" || busy) return null;
+    const g = input.grids?.[input.index];
+    if (g?.lazyCube) {
+      const spec = await g.lazyCube.readVoxelSpectrum(x, y, z);
+      return { coords: [x, y, z], spectrum: spec };
+    }
+    if (!g?.prefitted) {
+      return engine.mrsiVoxelSpectrum(input.index, x, y, z).catch(() => null);
+    }
+    return null;
+  },
+  getAnatomy: () => tissue.getAnatomy(),
+  getTissueMasks: () => tissue.getTissueMasks(),
+  onStatus: (msg, err) => status(msg, err),
 });
 
 // ---------------------------------------------------------------------------
@@ -261,6 +309,20 @@ let fmrsResult = null; // completed fMRS run
 let fmrsWindowIndex = -1;
 let mrsiResult = null; // completed MRSI run
 let mrsiPool = []; // parallel workers during an active MRSI run
+let maskRecalcGen = 0; // generation token for async MRSI mask recalculation
+let maskRecalcAbort = null;
+function cancelMaskRecalc() {
+  maskRecalcGen += 1;
+  maskRecalcAbort?.abort();
+  maskRecalcAbort = null;
+}
+function lazyMaskKey(opts) {
+  return JSON.stringify({
+    snrThreshold: opts?.snrThreshold ?? null,
+    excludeLipids: Boolean(opts?.excludeLipids),
+    maxLipidRatio: opts?.maxLipidRatio ?? 5.0,
+  });
+}
 let view = "fit";
 let busy = false;
 let runAbort = null; // a group run's stop signal (the footer ×)
@@ -470,11 +532,13 @@ function updateRunButton() {
   const fmrsOn = mode !== "off";
   const fmrsEventsOk = !fmrsOn || mode === "sliding" || Boolean(fmrsEvents?.events?.length);
   const fmrsInputOk = !fmrsOn || fmrsEligible();
-  const disabled = busy || isReadingEvents() || isReadingBasis() || !input || !acquisitionOk || !basisOk || !fmrsEventsOk || !fmrsInputOk;
+  const mrsiGrid = input?.kind === "mrsi" ? input.grids[input.index] : null;
+  const mrsiViewOnly = Boolean(mrsiGrid?.prefitted || mrsiGrid?.lazyCube?.dmi || (mrsiGrid?.lazyCube && mrsiGrid.lazyCube.nucleus !== "1H"));
+  const disabled = busy || isReadingEvents() || isReadingBasis() || !input || !acquisitionOk || !basisOk || !fmrsEventsOk || !fmrsInputOk || mrsiViewOnly;
   const many = datasetCount() > 1;
   $("runButton").disabled = disabled;
   $("runButton").textContent = input?.kind === "mrsi"
-    ? "Fit MRSI grid"
+    ? (mrsiGrid?.prefitted ? "Pre-fitted MRSI loaded" : mrsiViewOnly ? `${mrsiGrid.lazyCube.nucleus} MRSI viewer` : "Fit MRSI grid")
     : fmrsOn ? "Run fMRS analysis" : many ? `Fit all ${datasetCount()} datasets` : "Preprocess and fit";
   $("runSelectedButton").hidden = !many || fmrsOn || input?.kind === "mrsi";
   $("runSelectedButton").disabled = disabled;
@@ -805,6 +869,109 @@ async function stageAnatomy({ request, change, images, sources, pairedT1, signal
   }
 }
 
+const LAZY_NIFTI_MIN_BYTES = 128 * 1024 * 1024;
+
+/**
+ * Inspect dropped/selected files for extended MRSI study formats before eager
+ * full-file buffering:
+ *  - Pre-fitted LCModel `.coord` grid folders (>= 2 `.coord` files)
+ *  - 2H DMI COMPLEX64 NIfTI + JSON sidecar(s)
+ *  - Lazy Siemens Enhanced/Classic MR Spectroscopy DICOM MRSI (`File.slice()`)
+ *  - Lazy large (> 128 MB) or non-1H (31P/2H) uncompressed NIfTI-MRS (`File.slice()`)
+ * Returns null for all standard SVS, fMRS, small 1H NIfTI-MRS, RDA, and .RAW inputs.
+ */
+async function tryLoadExtendedMrsi(files, signal) {
+  const named = sourceFiles(files);
+  const restOf = (used) => {
+    const usedFiles = new Set(used.map((u) => u.file));
+    return named.filter((n) => !usedFiles.has(n.file));
+  };
+
+  // 1. Pre-fitted LCModel .coord grid folders
+  const coordFiles = named.filter((f) => /\.coord$/i.test(f.name) && parseCoordVoxelCoords(f.name));
+  if (coordFiles.length >= 2) {
+    const entries = await Promise.all(coordFiles.map(async (f) => ({
+      name: f.name,
+      text: await abortable(f.file.text(), signal),
+    })));
+    signal?.throwIfAborted();
+    const res = loadCoordGridStudy(entries, { name: coordFiles[0].name.split("/")[0] || "LCModel .coord study" });
+    return { kind: "coord-study", result: res, sources: coordFiles, remaining: restOf(coordFiles) };
+  }
+
+  // 2. 2H DMI COMPLEX64 NIfTI + JSON sidecar(s)
+  const jsonFiles = named.filter((f) => /\.json$/i.test(f.name));
+  const niiFiles = named.filter((f) => /\.nii(\.gz)?$/i.test(f.name));
+  if (jsonFiles.length && niiFiles.length) {
+    const dmiReps = [];
+    const usedSidecars = new Set();
+    const byStem = new Map(jsonFiles.map((j) => [j.name.replace(/\.json$/i, ""), j]));
+    const sharedMetaFile = jsonFiles.find((j) => /(^|\/)meta\.json$/i.test(j.name));
+    for (const nf of niiFiles) {
+      const stem = nf.name.replace(/\.nii(\.gz)?$/i, "");
+      const exactSidecar = byStem.get(stem);
+      const metaFile = exactSidecar ?? (niiFiles.length === 1 && jsonFiles.length === 1 ? jsonFiles[0] : sharedMetaFile);
+      if (!metaFile) continue;
+      let meta;
+      try { meta = JSON.parse(await abortable(metaFile.file.text(), signal)); } catch { continue; }
+      if (!(Number(meta?.spectralWidthHz) > 0 && Number(meta?.spectrometerFrequencyMhz) > 0)) continue;
+      const bytes = new Uint8Array(await abortable(nf.file.arrayBuffer(), signal));
+      // When matching via a shared meta.json (not an exact-stem sidecar), skip non-COMPLEX64
+      // NIfTI volumes (e.g. a co-dropped real-valued T1 anatomy) so they stay as companion inputs.
+      if (!exactSidecar && !isComplex64Nifti(bytes)) continue;
+      dmiReps.push({ name: nf.name, bytes, meta, source: nf });
+      usedSidecars.add(metaFile);
+    }
+    if (dmiReps.length) {
+      signal?.throwIfAborted();
+      dmiReps.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      const cube = loadDmiStudy(dmiReps, { name: dmiReps[0].name.replace(/\.nii(\.gz)?$/i, "") });
+      // Include JSON sidecars in sources so Undo restores the full DMI study (Sol #14).
+      const used = [...dmiReps.map((r) => r.source), ...usedSidecars];
+      return { kind: "lazy-cube", cube, sources: used, remaining: restOf(used) };
+    }
+  }
+
+  // 3. Lazy Siemens Enhanced/Classic MR Spectroscopy DICOM MRSI (no 64-file cap: sniff 4-byte DICM preamble first)
+  const dicomCandidates = named.filter((f) => !/\.(nii|gz|zip|raw|h2o|basis|rda|dat|sdat|spar|tsv|csv|json|txt|coord|7)$/i.test(f.name));
+  if (dicomCandidates.length > 0) {
+    const dicomCubes = [];
+    for (const f of dicomCandidates) {
+      signal?.throwIfAborted();
+      if (f.file.size < 256) continue;
+      const magic = new TextDecoder("latin1").decode(new Uint8Array(await abortable(f.file.slice(128, 132).arrayBuffer(), signal)));
+      if (magic !== "DICM") continue;
+      const cube = await openLazyDicomMrsi(f.file, f.name).catch(() => null);
+      if (cube) dicomCubes.push({ cube, source: f });
+    }
+    if (dicomCubes.length) {
+      let cube;
+      if (dicomCubes.length === 1) {
+        cube = dicomCubes[0].cube;
+      } else if (areCompatibleDicomCoils(dicomCubes.map((d) => d.cube))) {
+        dicomCubes.sort((a, b) => (a.cube.instanceNumber - b.cube.instanceNumber) || a.source.name.localeCompare(b.source.name));
+        cube = combineDicomCoilCubes(dicomCubes.map((d) => d.cube));
+      } else {
+        throw new Error(`Found ${dicomCubes.length} incompatible DICOM MRSI acquisitions; load one MRSI series (or matching receiver channels from one series) at a time.`);
+      }
+      const used = dicomCubes.map((d) => d.source);
+      return { kind: "lazy-cube", cube, sources: used, remaining: restOf(used) };
+    }
+  }
+
+  // 4. Lazy large (> 128 MB) or non-1H (31P/2H) uncompressed NIfTI-MRS
+  const plainNii = named.filter((f) => /\.nii$/i.test(f.name));
+  for (const f of plainNii) {
+    signal?.throwIfAborted();
+    const cube = await openLazyNiftiMrs(f.file, f.name);
+    if (cube && (f.file.size >= LAZY_NIFTI_MIN_BYTES || cube.nucleus !== "1H")) {
+      return { kind: "lazy-cube", cube, sources: [f], remaining: restOf([f]) };
+    }
+  }
+
+  return null;
+}
+
 async function loadFiles(request, signal) {
   const automation = request.kind === "fit-request";
   const rawFiles = automation ? request.inputs.spectra : request.files;
@@ -826,6 +993,7 @@ async function loadFiles(request, signal) {
   let replacedSpectra = false;
   const controller = new AbortController();
   importAbort = controller;
+  cancelMaskRecalc();
   if (!automation) {
     syncImportController = controller;
     queueMicrotask(() => {
@@ -885,7 +1053,15 @@ async function loadFiles(request, signal) {
       && Boolean(input)
       && sameFileList(files, residentSpectraFiles())
       && sameFileList(pairedWater ?? [], residentWaterFiles());
-    const read = unchangedSpectrum ? [] : await readSources(sourceFiles(files), importSignal);
+    const extendedMrsi = !unchangedSpectrum && !water && !automation
+      ? await tryLoadExtendedMrsi(files, importSignal)
+      : null;
+    // Preserve companion inputs (custom .BASIS, T1 anatomy) alongside extended MRSI (Sol #7).
+    const read = unchangedSpectrum
+      ? []
+      : extendedMrsi
+        ? (extendedMrsi.remaining?.length ? await readSources(extendedMrsi.remaining, importSignal) : [])
+        : await readSources(sourceFiles(files), importSignal);
     const sorted = sortInputs(read);
     const decode = (file) => new TextDecoder().decode(file.bytes);
     let basis = automation && request.inputs.basis?.length
@@ -896,9 +1072,73 @@ async function loadFiles(request, signal) {
     let images = [];
     let sources = [];
     let wildcardWater = null;
+    if (extendedMrsi && sorted.other.length) {
+      // Stage any companion anatomical NIfTI / DICOM series alongside the extended MRSI study.
+      const companionNii = sorted.other.filter((f) => /\.nii(\.gz)?$/i.test(f.name));
+      if (companionNii.length) {
+        images = companionNii.map((f) => ({ label: f.name, files: [f.name] }));
+        sources = sorted.other;
+      }
+    }
     if (unchangedSpectrum) {
       // Undo after an anatomy-only or auxiliary-only drop replays the already-resident
       // spectrum files; preserve resident acquisition fields, fits, and fMRS results.
+    } else if (extendedMrsi?.kind === "coord-study") {
+      const res = extendedMrsi.result;
+      change = {
+        kind: "replacement",
+        input: {
+          kind: "mrsi",
+          prefittedResult: res,
+          grids: [{
+            name: res.name,
+            format: res.format,
+            dims: res.dims,
+            geometry: res.geometry,
+            mask: res.mask,
+            prefitted: true,
+            header: { hzpppm: null, fieldT: null, teMs: null, sequence: "LCModel .coord", family: "CSI", nucleus: "1H" },
+          }],
+          index: 0,
+          sources: extendedMrsi.sources.map(({ name, file }) => ({ name, file })),
+        },
+      };
+    } else if (extendedMrsi?.kind === "lazy-cube") {
+      const cube = extendedMrsi.cube;
+      const initialMaskOpts = mrsiSettings();
+      const computedInitialMask = !cube.mask && cube.nucleus === "1H" && cube.dims[0] * cube.dims[1] * cube.dims[2] <= 4096;
+      const mask = cube.mask ?? (
+        computedInitialMask
+          ? await computeLazyMrsiMask(cube, { ...initialMaskOpts, signal: importSignal })
+          : {
+              dims: cube.dims,
+              totalVoxels: cube.dims[0] * cube.dims[1] * cube.dims[2],
+              selectedCount: cube.dims[0] * cube.dims[1] * cube.dims[2],
+              selected: new Array(cube.dims[0] * cube.dims[1] * cube.dims[2]).fill(true),
+              snr: new Array(cube.dims[0] * cube.dims[1] * cube.dims[2]).fill(0),
+              lipidRatio: new Array(cube.dims[0] * cube.dims[1] * cube.dims[2]).fill(0),
+              inVoi: new Array(cube.dims[0] * cube.dims[1] * cube.dims[2]).fill(true),
+              reasons: new Array(cube.dims[0] * cube.dims[1] * cube.dims[2]).fill("lazy_unmasked"),
+            }
+      );
+      change = {
+        kind: "replacement",
+        input: {
+          kind: "mrsi",
+          grids: [{
+            name: cube.name,
+            format: cube.format,
+            dims: cube.dims,
+            geometry: cube.geometry,
+            mask,
+            _maskKey: computedInitialMask ? lazyMaskKey(initialMaskOpts) : null,
+            header: cube.header,
+            lazyCube: cube,
+          }],
+          index: 0,
+          sources: extendedMrsi.sources.map(({ name, file }) => ({ name, file })),
+        },
+      };
     } else if (!automation && input?.kind === "raw" && (water || (!sorted.raw.length && sorted.water.length))) {
       const references = [...sorted.raw, ...sorted.water];
       if (references.length !== 1 || sorted.other.length) throw new Error("Choose one LCModel .H2O or water .RAW reference for this .RAW spectrum.");
@@ -1157,14 +1397,14 @@ async function loadFiles(request, signal) {
         }
       }
       worker?.terminate();
-      worker = (next.kind === "fida" || next.kind === "mrsi") ? candidate.session : null;
-      if (next.kind === "fida" || next.kind === "mrsi") candidate = null;
+      worker = ((next.kind === "fida" || next.kind === "mrsi") && candidate?.session) ? candidate.session : null;
+      if (worker) candidate = null;
       input = next;
       if (input.kind === "fida") syncWaterTargets(input);
       fits.clear();
       fmrsResult = null;
       fmrsWindowIndex = -1;
-      mrsiResult = null;
+      mrsiResult = input.prefittedResult ?? null;
       if (change.kind === "replacement") {
         spectraSessionId += 1;
         if (pendingDroppedEvents?.controller === controller) pendingDroppedEvents = null;
@@ -1200,12 +1440,20 @@ async function loadFiles(request, signal) {
         : datasetCount() > 1 ? "Data loaded. Check the basis set, then fit all datasets." : "Data loaded. Check the basis set, then preprocess and fit.";
       $("emptyState").hidden = input.kind === "mrsi";
       if (input.kind === "mrsi") {
-        if (!automation) $("fitMethod").value = "quest";
-        mrsiViewer.setGrid(input.grids[input.index]);
+        const g = input.grids[input.index];
+        if (!automation && !g.prefitted) $("fitMethod").value = "quest";
+        mrsiViewer.setGrid(g, { lazyCube: g.lazyCube ?? null });
+        if (input.prefittedResult) {
+          mrsiViewer.setResult(input.prefittedResult);
+          renderResultList();
+          $("fitSummary").hidden = false;
+          $("fitSummary").textContent = `Pre-fitted MRSI ${input.prefittedResult.dims.join("×")} · ${input.prefittedResult.fittedCount} voxels`;
+          $("outputSection").open = true;
+        }
         setViewEnabled("mrsi", true);
         showView("mrsi");
         const st = mrsiViewer.getState();
-        if (st.selected) {
+        if (st.selected && !g.lazyCube && !g.prefitted) {
           void engine.mrsiVoxelSpectrum(input.index, ...st.selected)
             .then((preview) => mrsiViewer.setPreviewSpectrum(preview))
             .catch(() => {});
@@ -1432,6 +1680,14 @@ function showDataset() {
   $("acquisitionFields").hidden = input?.kind !== "raw";
   const summary = $("datasetSummary");
   $("mrsiSection").hidden = input?.kind !== "mrsi";
+  if (input?.kind === "mrsi") {
+    const g = input.grids[input.index];
+    const disableHamming = Boolean(g.lazyCube || g.prefitted);
+    $("mrsiHamming").disabled = disableHamming;
+    if (disableHamming) $("mrsiHamming").checked = false;
+    $("mrsiExcludeLipids").disabled = Boolean(g.prefitted || g.lazyCube?.dmi || (g.lazyCube && g.lazyCube.nucleus !== "1H"));
+    $("mrsiSnrThreshold").disabled = Boolean(g.prefitted || g.lazyCube?.dmi || (g.lazyCube && g.lazyCube.nucleus !== "1H"));
+  }
   if (!input) {
     summary.hidden = true;
   } else if (input.kind === "mrsi") {
@@ -2280,6 +2536,10 @@ function showView(id) {
   groupShow.hidden = !group;
   fmrsPanelSelect.hidden = !fmrs;
   fmrsMetabSelect.hidden = !(fmrs && fmrsPanel === "metabolite" && fmrsMetabSelect.options.length > 0);
+  const showSvsExport = id === "fit" && Boolean(fit);
+  svsRefsBtn.hidden = !showSvsExport;
+  svsSvgBtn.hidden = !showSvsExport;
+  svsPyBtn.hidden = !showSvsExport;
   if (id !== "voxel") tissue.hide();
   if (id === "voxel") {
     plot.replaceChildren();
@@ -2405,7 +2665,21 @@ function showView(id) {
     $("plotLabel").textContent = "Each fitted metabolite's contribution, largest at the bottom";
   } else if (fit) {
     const label = fit.method === "quest" ? "QUEST fit" : "LCModel fit";
-    plot.innerHTML = spectrumSvg({ ppm: fit.coord.ppm, series: fitSeries(fit.coord), range, gaps: fit.coord.gaps, ariaLabel: `${label}: data, fit, baseline and residual` });
+    if (svsShowRefs) {
+      plot.innerHTML = renderSpectrumSvg({
+        ppm: fit.coord.ppm,
+        series: fitSeries(fit.coord),
+        range,
+        gaps: fit.coord.gaps,
+        height: 420,
+        showRefs: true,
+        showLegend: true,
+        standalone: false,
+        ariaLabel: `${label}: data, fit, baseline and residual`,
+      }).svg;
+    } else {
+      plot.innerHTML = spectrumSvg({ ppm: fit.coord.ppm, series: fitSeries(fit.coord), range, gaps: fit.coord.gaps, ariaLabel: `${label}: data, fit, baseline and residual` });
+    }
     $("plotLabel").textContent = `Data (grey), ${label} (coloured), baseline (dashed), residual (top)${fit.coord.gaps.length ? "; shaded: not fitted" : ""}`;
   } else {
     plot.replaceChildren();
@@ -2736,17 +3010,83 @@ $("placementSdMm").addEventListener("input", () => {
 });
 for (const id of ["mrsiHamming", "mrsiExcludeLipids", "mrsiSnrThreshold"]) {
   $(id).addEventListener("change", () => {
-    if (input?.kind !== "mrsi" || busy) return;
-    void engine.prepareMrsi(input.index, mrsiSettings()).then((prep) => {
-      input.grids[input.index].mask = prep.mask;
-      input.grids[input.index].hammingApplied = prep.hammingApplied;
+    const curInput = input;
+    const curIndex = curInput?.index;
+    const g = curInput?.kind === "mrsi" ? curInput.grids[curIndex] : null;
+    if (!g || g.prefitted || busy) return;
+    cancelMaskRecalc();
+    const myGen = maskRecalcGen;
+    const opts = mrsiSettings();
+    const isStillCurrent = () => myGen === maskRecalcGen && !busy && input === curInput && input?.index === curIndex && input?.grids?.[curIndex] === g;
+    if (g.lazyCube) {
+      if (g.lazyCube.nucleus !== "1H" || g.lazyCube.dmi) return;
+      const ac = new AbortController();
+      maskRecalcAbort = ac;
+      void computeLazyMrsiMask(g.lazyCube, { ...opts, signal: ac.signal }).then((mask) => {
+        if (!isStillCurrent()) return;
+        g.mask = mask;
+        g._maskKey = lazyMaskKey(opts);
+        mrsiResult = null;
+        clearResults();
+        mrsiViewer.updateGridMask(g);
+        showDataset();
+      }).catch((err) => {
+        if (err?.name === "AbortError" || !isStillCurrent()) return;
+        log.log(`MRSI mask update failed: ${err.message}`, "warning");
+      });
+      return;
+    }
+    void engine.prepareMrsi(curIndex, opts).then((prep) => {
+      if (!isStillCurrent()) return;
+      g.mask = prep.mask;
+      g.hammingApplied = prep.hammingApplied;
       mrsiResult = null;
       clearResults();
-      mrsiViewer.setGrid(input.grids[input.index]);
+      mrsiViewer.updateGridMask(g);
       showDataset();
-    }).catch((err) => log.log(`MRSI mask update failed: ${err.message}`, "warning"));
+    }).catch((err) => {
+      if (!isStillCurrent()) return;
+      log.log(`MRSI mask update failed: ${err.message}`, "warning");
+    });
   });
 }
+svsRefsBtn.addEventListener("click", () => {
+  svsShowRefs = !svsShowRefs;
+  svsRefsBtn.setAttribute("aria-pressed", String(svsShowRefs));
+  if (view === "fit" && fit) showView("fit");
+});
+svsSvgBtn.addEventListener("click", () => {
+  if (!fit) return;
+  const range = [Number($("ppmStart").value) + 0.2, Math.max(-0.5, Number($("ppmEnd").value) - 0.2)];
+  const stem = fileStem(datasetLabel(input?.index ?? 0) || "spectrum");
+  const { svg } = renderSpectrumSvg({
+    ppm: fit.coord.ppm,
+    series: fitSeries(fit.coord),
+    range,
+    gaps: fit.coord.gaps,
+    title: datasetLabel(input?.index ?? 0) || "MR-spectroscopy fit",
+    showRefs: svsShowRefs,
+    showLegend: true,
+    standalone: true,
+    theme: "light",
+  });
+  downloadFile(new File([svg], `${stem}_fit.svg`, { type: "image/svg+xml" }));
+});
+svsPyBtn.addEventListener("click", () => {
+  if (!fit) return;
+  const range = [Number($("ppmStart").value) + 0.2, Math.max(-0.5, Number($("ppmEnd").value) - 0.2)];
+  const stem = fileStem(datasetLabel(input?.index ?? 0) || "spectrum");
+  const py = renderSpectrumPython({
+    ppm: fit.coord.ppm,
+    series: fitSeries(fit.coord),
+    range,
+    title: datasetLabel(input?.index ?? 0) || "MR-spectroscopy fit",
+    showRefs: svsShowRefs,
+    showLegend: true,
+    filename: `${stem}_fit.py`,
+  });
+  downloadFile(new File([py], `${stem}_fit.py`, { type: "text/x-python" }));
+});
 $("datasetSelect").addEventListener("change", () => selectDataset(Number($("datasetSelect").value), { keepView: true }));
 groupShow.addEventListener("change", renderGroup);
 for (const id of ["hzpppmInput", "dwellInput"]) $(id).addEventListener("input", () => {
@@ -2938,6 +3278,7 @@ async function runMrsi({ throwOnError = false, mrsiOptions = mrsiSettings() } = 
     return null;
   }
   const grid = input.grids[input.index];
+  cancelMaskRecalc();
   const controller = new AbortController();
   runAbort = controller;
   setBusy(true);
@@ -2960,7 +3301,25 @@ async function runMrsi({ throwOnError = false, mrsiOptions = mrsiSettings() } = 
     });
   }
   try {
-    const res = await fitMrsiGrid(engine, {
+    const mrsiEngine = grid.lazyCube
+      ? {
+          ...engine,
+          async prepareMrsi(_idx, opts) {
+            const key = lazyMaskKey(opts);
+            if (grid.mask && grid._maskKey === key) {
+              return { dims: grid.dims, mask: grid.mask, hammingApplied: false };
+            }
+            const mask = await computeLazyMrsiMask(grid.lazyCube, { ...opts, signal: controller.signal });
+            grid.mask = mask;
+            grid._maskKey = key;
+            return { dims: grid.dims, mask, hammingApplied: false };
+          },
+          async packMrsiVoxel(_idx, x, y, z) {
+            return grid.lazyCube.packVoxelRaw(x, y, z);
+          },
+        }
+      : engine;
+    const res = await fitMrsiGrid(mrsiEngine, {
       grid,
       gridIndex: input.index,
       choice: $("basisSelect").value,

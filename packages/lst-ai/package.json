@@ -1,0 +1,51 @@
+{
+  "name": "@neurodesk/lst-ai",
+  "version": "0.1.20261212",
+  "description": "LST-AI multiple sclerosis lesion segmentation and McDonald criteria annotation for browsers and the command line",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "lst-ai": "./bin/lst-ai.js"
+  },
+  "exports": {
+    ".": "./src/pipeline.js",
+    "./assets": "./src/assets.js",
+    "./browser": "./src/browser.js",
+    "./nifti": "./src/nifti.js",
+    "./results": "./src/results.js",
+    "./node": "./src/node.js",
+    "./manifest": "./model.manifest.json"
+  },
+  "files": [
+    "bin",
+    "src",
+    "model.manifest.json",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/*.js && node --check bin/lst-ai.js"
+  },
+  "dependencies": {
+    "@neurodesk/greedy": "workspace:*",
+    "@neurodesk/runtime-support": "workspace:*",
+    "@neurodesk/synthseg": "workspace:*",
+    "@neurodesk/synthsr": "workspace:*",
+    "@neurodesk/synthstrip": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*",
+    "onnxruntime-node": "1.29.0"
+  },
+  "devDependencies": {
+    "onnxruntime-web": "1.29.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/lst-ai"
+  }
+}

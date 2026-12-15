@@ -347,7 +347,7 @@ async function loadFiles(files, signal, loaded = () => "FLAIR loaded · ready to
     if (nx * ny * nz > MAX_INPUT_VOXELS) throw new Error("Unsupported image dimensions.");
     current.controller.signal.throwIfAborted();
     source = images[0];
-    outputs = { flair: { description: "FLAIR", file: source } };
+    outputs = { flair: { description: "FLAIR", isInput: true, file: source } };
     renderOutputs();
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${source.name} · ${nx} × ${ny} × ${nz} voxels`;
@@ -401,7 +401,7 @@ async function segment(parameters, onProgress = () => {}) {
   void current.completion.promise.catch(() => {});
   const inputName = source.name;
   const cancelled = closeEdit();
-  outputs = { flair: { description: "FLAIR", file: source } };
+  outputs = { flair: { description: "FLAIR", isInput: true, file: source } };
   renderOutputs();
   try {
     await cancelled;

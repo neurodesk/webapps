@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 2,
+  "app": "mandible-indices",
+  "title": "Mandible Indices",
+  "description": "Measure bilateral mandibular cortical radiomorphometric indices (Mental Index / MCW, Panoramic Mandibular Index, Klemetti MCI class) and Ramus height asymmetry (Co–Go, Habets-type index) on panoramic radiographs (OPG).",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute mandible indices",
+      "description": "Compute bilateral Mental Index (MCW), Panoramic Mandibular Index (PMI), Ramus height asymmetry (Co–Go, Habets-type index; formula from Habets et al. 1988), optional Klemetti MCI classification, and perpendicular inferior cortical intensity profiles on one panoramic radiograph.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm"
+          ],
+          "description": "One 2D panoramic radiograph (OPG) in PNG, JPEG, or uncompressed single-frame DICOM format",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "autoRefineCortex": {
+          "type": "boolean",
+          "default": false,
+          "description": "Sample perpendicular 1D intensity profiles downward from R_MF and L_MF to refine inner and outer inferior mandibular cortical borders via gradient extrema (unchecked preserves manual landmarks)"
+        },
+        "pixelsPerMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Optional vertical spatial calibration in pixels per millimetre (omit to keep DICOM/example calibration, 0 for uncalibrated pixels; dimensionless PMI and Ramus height asymmetry (Co–Go, Habets-type index) remain unaffected)"
+        },
+        "mciRight": {
+          "type": "string",
+          "enum": [
+            "unscored",
+            "C1",
+            "C2",
+            "C3"
+          ],
+          "default": "unscored",
+          "description": "Optional Klemetti Mandibular Cortical Index class for Patient Right (Image Left)"
+        },
+        "mciLeft": {
+          "type": "string",
+          "enum": [
+            "unscored",
+            "C1",
+            "C2",
+            "C3"
+          ],
+          "default": "unscored",
+          "description": "Optional Klemetti Mandibular Cortical Index class for Patient Left (Image Right)"
+        },
+        "landmarksJson": {
+          "type": "string",
+          "default": "",
+          "description": "Optional JSON object overriding any of the 10 bilateral landmarks (R_CO, R_GO, R_MF, R_MC_IN, R_MC_OUT, L_CO, L_GO, L_MF, L_MC_IN, L_MC_OUT) as { x, y } image pixel coordinates"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "profiles": {
+          "type": "neuro:report",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

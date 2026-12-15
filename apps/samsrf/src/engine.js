@@ -493,6 +493,7 @@ export async function createJob(inputs, onProgress) {
     precision,
     exportConvention: convention,
     arithmeticReference: job.arithmeticReference,
+    fineFit: job.fineFit ?? null,
     summary: [
       `${inputs.runs.length} run${inputs.runs.length === 1 ? "" : "s"} of ${data.volumes} volumes on ${volume ? `${volume.dims.join("×")} (${data.totalVertices} voxels)` : `${data.totalVertices} vertices`}${inputs.runs.length > 1 ? `, ${inputs.average ? "averaged" : "concatenated"}` : ""}${inputs.normalise ? ", detrended and z-scored" : ""} (${seconds(read - started)})`,
       roi ? `ROI ${inputs.roi.name}: ${roi.length} ${unitWord}` : `No ROI: every ${unitSingular} is analysed`,
@@ -500,6 +501,7 @@ export async function createJob(inputs, onProgress) {
       ...(hrfLine ? [hrfLine] : []),
       ...(seedLine ? [seedLine] : []),
       `Analysis ${job.modelName}${job.outSuffix}: ${job.vertexCount} ${unitWord}, maps ${job.values.join(", ")}`,
+      ...(job.fineFit ? [`Fine fit: ${formatFineFitSummary(job.fineFit)}`] : []),
       `Arithmetic reference: ${job.arithmeticReference}`,
       `Map export: ${convention}; data precision: ${precision === "single" ? "MATLAB single" : "double"}`,
       ...(gridPoints ? [`Search space: ${gridPoints} grid points per worker (${seconds(prepared - read)})`] : []),
@@ -580,6 +582,7 @@ export async function mergeShards(job, shards) {
     precision: job.precision,
     exportConvention: job.exportConvention,
     arithmeticReference: reference,
+    fineFit: job.fineFit ?? null,
     options: job.options,
     inputs: job.inputs,
     subjectHrf: job.subjectHrf,
@@ -729,6 +732,15 @@ function apertureFormat(name) {
   if (/\.gif$/i.test(name)) return "gif";
   if (/\.nii(\.gz)?$/i.test(name)) return "nii";
   throw new Error(`${name}: apertures must be a .mat, NIfTI or GIF file.`);
+}
+
+function formatFineFitSummary(meta) {
+  if (!meta || typeof meta !== "object") return "unknown";
+  if (meta.algorithm === "coarse-only") return "coarse only";
+  if (meta.algorithm === "hooke-jeeves" && Array.isArray(meta.steps)) {
+    return `hooke-jeeves (${meta.steps.length} dims, ${meta.maxIterations} iter × ${meta.maxShrinks} shrinks)`;
+  }
+  return meta.algorithm ?? "unknown";
 }
 
 function seconds(ms) {

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Photo Follow-up — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="photosInput">Visit photos or binary masks</label>
+            <div id="photosSlot"></div>
+            <p class="nd-file-info" id="photosFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="visitsInput">Lesion locations and scale</label>
+            <div id="visitsSlot"></div>
+            <p class="nd-file-info" id="visitsFiles" hidden></p>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="mode">Measurement</label>
+            <select id="mode">
+              <option value="dark areas">Dark areas</option>
+              <option value="white masks">White masks</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="threshold">Luminance threshold</label>
+            <input id="threshold" type="number" min="0" max="255" step="any" value="125" />
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compare areas</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent"><p>Load PNG or JPEG photos and a CSV with file, visit, lesion, x, y, radius and px_per_mm. Coordinates and radius are in pixels. Leave px_per_mm blank for pixel counts without physical changes. Review each threshold overlay. Research use only.</p></template>
+    <template id="privacyContent"><p>Files stay in this browser. Examples download public research data.</p></template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

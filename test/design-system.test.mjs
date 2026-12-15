@@ -185,7 +185,8 @@ test('the shared stylesheet defines the whole vocabulary the template and docs r
     '.nd-status-label', '.nd-status-text', 'dialog.nd-dialog', '.nd-dialog-header', '.nd-dialog-body', '.nd-dialog-actions', '.nd-command', '.nd-volume-toggle', '.nd-result-visibility',
     '.nd-mask-editor', '.nd-tool-group', '.nd-tool-btn', '.nd-brush-control', '.nd-edit-btn',
     '.nd-contrast-trigger', '.nd-contrast-row', '.nd-contrast-slider', '.nd-contrast-input',
-    '.nd-viewer-report', '.nd-report-stack', '.nd-report-heading', '.nd-data-table caption', '.nd-chart-grid', '.nd-chart-figure', '.nd-chart', '.nd-chart-legend',
+    '.nd-viewer-report', '.nd-report-stack', '.nd-report-heading', '.nd-data-table caption', '.nd-data-table.nd-wrap-words td',
+    '.nd-chart-grid', '.nd-chart-figure', '.nd-chart', '.nd-chart-legend',
   ]) {
     assert.ok(css.includes(selector), `imaging-workspace.css must define ${selector}`);
   }
@@ -381,4 +382,28 @@ test(`the status bar starts with "${IDLE_STATUS}"`, async () => {
   const css = await readFile(new URL('../packages/components/src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   assert.match(css, /\.nd-heading-inline > :is\(h2, h3, label, button\)\s*\{\s*flex: 0 1 auto;/);
   assert.match(css, /\.nd-table-right :is\(th, td\)\s*\{\s*text-align: right;/);
+  assert.match(css, /\.nd-viewer-canvas-wrapper canvas:not\(\.nd-plot-canvas\)/);
+  assert.match(css, /\.nd-plot-canvas-box\s*\{/);
+  assert.match(css, /\.nd-sequence-block\s*\{/);
+});
+
+test('genomic semantic tokens exist in both dark and light hosted themes', async () => {
+  const theme = await readFile(new URL('../site/app-theme.css', import.meta.url), 'utf8');
+  for (const token of [
+    '--nd-color-base-a',
+    '--nd-color-base-c',
+    '--nd-color-base-g',
+    '--nd-color-base-t',
+    '--nd-color-sig-up',
+    '--nd-color-sig-down',
+    '--nd-color-sig-ns',
+    '--nd-color-quality-high',
+    '--nd-color-quality-mid',
+    '--nd-color-quality-low',
+    '--nd-color-strand-fwd',
+    '--nd-color-strand-rev',
+  ]) {
+    const matches = theme.match(new RegExp(`${token}\\s*:`, 'g')) ?? [];
+    assert.ok(matches.length >= 2, `${token} must be defined for both dark and light themes in site/app-theme.css`);
+  }
 });

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cell Atlas — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Single-cell dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" multiple accept=".mtx,.tsv,.csv,.txt,.gz" aria-label="Choose 10x MatrixMarket bundle or combined TSV/CSV cell table" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop MatrixMarket (.mtx.gz + TSVs) or cell table</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Display &amp; markers</summary>
+        <div class="nd-section-content">
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="colorBySelect">Color cells by
+                <span class="nd-info-icon" tabindex="0" aria-label="About cell coloring">i<span class="nd-info-tooltip">Color embedding points by cluster annotation or by log1p-CP10K normalized expression of a selected gene.</span></span>
+              </label>
+              <select id="colorBySelect">
+                <option value="cluster" selected>Cluster</option>
+                <option value="gene">Marker gene</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="geneInput">Gene symbol</label>
+              <input id="geneInput" type="text" placeholder="Auto (top marker)" />
+            </div>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Explore atlas</button>
+          <p class="nd-hint">Research use only. Single-cell matrices stay local in your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" aria-label="Single-cell UMAP embedding and marker gene dotplot"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 10x MatrixMarket bundle (matrix.mtx.gz + barcodes/features/embeddings TSVs) or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="Single-cell cluster and marker gene summary" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerPrimary" class="nd-viewer-info-primary"></span>
+        <span id="viewerSecondary" class="nd-viewer-info-label"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Cell Atlas explores single-cell RNA-seq embeddings, per-cluster QC metrics, and cluster-specific marker genes directly in your browser from 10x Genomics MatrixMarket bundles (matrix.mtx.gz, barcodes.tsv, features.tsv, embeddings.tsv) or combined TSV/CSV cell tables.</p>
+      <p><strong>Methods.</strong> Sparse MatrixMarket counts are indexed in compressed sparse row (CSR) typed arrays and normalized to log1p(CP10K). Marker genes are ranked per cluster by cluster specificity (mean difference × expressing fraction) and Welch t-statistic in a Web Worker.</p>
+      <p>For research use only; exploratory single-cell visualization only.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All single-cell matrices, barcodes, and embeddings are parsed locally in your browser Web Worker and are never uploaded. Only the optional synthetic example is downloaded from the Neurodesk dataset on Hugging Face.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

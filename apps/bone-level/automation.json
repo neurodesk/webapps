@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 2,
+  "app": "bone-level",
+  "title": "Bone Level",
+  "description": "Quantify mesial and distal interproximal alveolar bone loss on periapical and panoramic dental radiographs using Schei's root-length projection ratio, calibrated CEJ-to-crest distance, optional physiologic allowance, optional angular defect angle, and 2018 World Workshop reference categories.",
+  "defaultOperation": "measure",
+  "operations": {
+    "measure": {
+      "title": "Measure alveolar bone level",
+      "description": "Compute mesial and distal Schei percent radiographic bone loss, CEJ-to-crest distances, optional angular bony defect angles, and 2018 World Workshop reference categories on one 2D dental radiograph.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm",
+            "dicom"
+          ],
+          "description": "One 2D periapical or panoramic dental radiograph in PNG, JPEG, or uncompressed single-frame DICOM format.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "toothFdi": {
+          "type": "integer",
+          "minimum": 11,
+          "maximum": 85,
+          "default": 46,
+          "description": "Canonical ISO 3950 FDI tooth number (default 46, mandibular right first molar)."
+        },
+        "notation": {
+          "type": "string",
+          "enum": [
+            "fdi",
+            "universal",
+            "palmer"
+          ],
+          "default": "fdi",
+          "description": "Display dental notation (fdi, universal, or palmer); canonical FDI is always stored internally."
+        },
+        "pixelsPerMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Optional spatial scale in pixels per millimetre. Omit to preserve DICOM or synthetic phantom scale; set 0 to force uncalibrated pixel mode."
+        },
+        "physiologicAllowanceMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "default": 0,
+          "description": "Optional physiologic CEJ-to-alveolar-crest allowance in millimetres subtracted from the CEJ-to-crest numerator only when calibrated (0 reports raw Schei ratio; typical literature option 1.5–2.0 mm)."
+        },
+        "patientAgeYears": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120,
+          "default": 0,
+          "description": "Optional patient age in years for the 2018 World Workshop %RBL/age reference ratio (0 omits age ratio)."
+        },
+        "landmarksJson": {
+          "type": "string",
+          "default": "",
+          "description": "Optional JSON object overriding landmark pixel coordinates ({ M_CEJ, M_CREST, M_APEX, D_CEJ, D_CREST, D_APEX, M_DEFECT?, D_DEFECT? })."
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

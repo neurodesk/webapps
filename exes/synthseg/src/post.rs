@@ -3,6 +3,8 @@
 // Posteriors are channel-major: `post[c * voxels + mi(x, y, z, dims)]`, 33 channels.
 use crate::nifti::Affine;
 use crate::volume::{mi, Prepared};
+use neurodesk_synth_common::nifti::column_spacing;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const N: usize = 33;
 pub const LABELS: [i32; N] = [
@@ -46,7 +48,9 @@ fn tissue(label: i32) -> usize {
 
 /// GaussianBlur(sigma=0.5): 3x3x3 kernel with zero padding, per channel, in place. The kernel is an
 /// outer product of the 1-D kernel, so three separable passes; channels run on all cores.
-pub fn blur(post: &mut [f32], d: &[usize; 3], threads: usize) {
+/// Also verifies every input posterior is finite during the first axis pass (avoiding a separate
+/// single-threaded full-buffer scan on the hot path).
+pub fn blur(post: &mut [f32], d: &[usize; 3], threads: usize) -> Result<(), String> {
     let side = (-1.0f64 / (2.0 * 0.25)).exp();
     let k = [
         (side / (1.0 + 2.0 * side)) as f32,
@@ -56,38 +60,75 @@ pub fn blur(post: &mut [f32], d: &[usize; 3], threads: usize) {
     let strides = [d[1] * d[2], d[2], 1];
     let per = N.div_ceil(threads.max(1));
     // wasm32 has no threads, so a single-threaded run must not reach std::thread::spawn.
-    if threads <= 1 {
+    let all_finite = if threads <= 1 {
+        let mut ok = true;
         for chunk in post.chunks_mut(per * voxels) {
-            blur_chunk(chunk, d, &strides, k, voxels);
+            ok &= blur_chunk(chunk, d, &strides, k, voxels);
         }
-        return;
+        ok
+    } else {
+        let ok = AtomicBool::new(true);
+        std::thread::scope(|s| {
+            for chunk in post.chunks_mut(per * voxels) {
+                let ok = &ok;
+                s.spawn(move || {
+                    if !blur_chunk(chunk, d, &strides, k, voxels) {
+                        ok.store(false, Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+        ok.load(Ordering::Relaxed)
+    };
+    if !all_finite {
+        return Err("Inference produced non-finite output.".into());
     }
-    std::thread::scope(|s| {
-        for chunk in post.chunks_mut(per * voxels) {
-            s.spawn(move || blur_chunk(chunk, d, &strides, k, voxels));
-        }
-    });
+    Ok(())
 }
 
-fn blur_chunk(chunk: &mut [f32], d: &[usize; 3], strides: &[usize; 3], k: [f32; 2], voxels: usize) {
+fn blur_chunk(
+    chunk: &mut [f32],
+    d: &[usize; 3],
+    strides: &[usize; 3],
+    k: [f32; 2],
+    voxels: usize,
+) -> bool {
     let mut tmp = vec![0f32; voxels];
+    let mut finite = true;
     for dst in chunk.chunks_mut(voxels) {
         for axis in 0..3 {
             let (n, stride) = (d[axis], strides[axis]);
-            for (i, t) in tmp.iter_mut().enumerate() {
-                let pos = i / stride % n;
-                let mut v = dst[i] * k[1];
-                if pos > 0 {
-                    v += dst[i - stride] * k[0];
+            if axis == 0 {
+                for (i, t) in tmp.iter_mut().enumerate() {
+                    let pos = i / stride % n;
+                    let center = dst[i];
+                    finite &= center.is_finite();
+                    let mut v = center * k[1];
+                    if pos > 0 {
+                        v += dst[i - stride] * k[0];
+                    }
+                    if pos + 1 < n {
+                        v += dst[i + stride] * k[0];
+                    }
+                    *t = v;
                 }
-                if pos + 1 < n {
-                    v += dst[i + stride] * k[0];
+            } else {
+                for (i, t) in tmp.iter_mut().enumerate() {
+                    let pos = i / stride % n;
+                    let mut v = dst[i] * k[1];
+                    if pos > 0 {
+                        v += dst[i - stride] * k[0];
+                    }
+                    if pos + 1 < n {
+                        v += dst[i + stride] * k[0];
+                    }
+                    *t = v;
                 }
-                *t = v;
             }
             dst.copy_from_slice(&tmp);
         }
     }
+    finite
 }
 
 /// post = 0.5 * (post + flipped_back_and_reordered(other)); `other` came from the x-flipped input.
@@ -276,14 +317,7 @@ pub fn segment(post: Vec<f32>, p: &Prepared, fast: bool, tissues: bool) -> Segme
 
 // The output grid's voxel volume: 1 mm³ after resampling, otherwise the input's own spacing.
 fn voxel_mm3(affine: &Affine) -> f64 {
-    (0..3)
-        .map(|a| {
-            (0..3)
-                .map(|r| affine[r][a] * affine[r][a])
-                .sum::<f64>()
-                .sqrt()
-        })
-        .product()
+    column_spacing(affine).into_iter().product()
 }
 
 // postprocess(): volumes = np.around(sum of normalised posteriors * prod(im_res), 3); index 0 holds
@@ -446,5 +480,24 @@ mod tests {
         assert_eq!(v[1], 1.235);
         assert_eq!(v[2], 2.0);
         assert_eq!(v[0], 3.235);
+    }
+
+    #[test]
+    fn blur_rejects_non_finite_posteriors_single_and_multithreaded() {
+        let d = [2, 2, 2];
+        let voxels = 8;
+        let base = vec![0.25f32; N * voxels];
+        for threads in [1, 4] {
+            let mut ok_post = base.clone();
+            assert!(blur(&mut ok_post, &d, threads).is_ok());
+            for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                let mut post = base.clone();
+                post[(N - 1) * voxels + (voxels - 1)] = bad;
+                assert_eq!(
+                    blur(&mut post, &d, threads).err().unwrap(),
+                    "Inference produced non-finite output."
+                );
+            }
+        }
     }
 }

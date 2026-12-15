@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
-import { changedManifests, changedPathsFromGit, createAppPlan, UnreadableDiffError } from './lib/app-plan.mjs';
+import { changedManifests, changedPathsFromGit, createAppPlan, pairLinuxTests, UnreadableDiffError } from './lib/app-plan.mjs';
 import { compareSelection, expectedApps, failureCandidates, parseableClosure, republishedPackages, supersededMerges, uncheckedRules, workspaceClosures } from './lib/app-plan-shadow.mjs';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { listJobs, listRuns, mapLimited, mergedPullRequests } from './lib/github-actions.mjs';
@@ -140,9 +140,10 @@ async function shadow(pr, scratch) {
       lockClosures: closures ?? null,
       registry: manifests.get('registry/apps.yml') ?? null,
       information: manifests.get('registry/app-information.yml') ?? null,
+      offlineSources: manifests.get('registry/offline-assets.sources.json') ?? null,
       offlineLock: manifests.get('registry/offline-assets.lock.json') ?? null,
     });
-    const comparison = compareSelection({ catalog: registry, plan, oracle });
+    const comparison = compareSelection({ catalog: registry, plan: { ...plan, ...pairLinuxTests(plan) }, oracle });
     return {
       ...row,
       base,

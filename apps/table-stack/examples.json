@@ -1,0 +1,31 @@
+[
+  {
+    "id": "bike-years",
+    "label": "Bike rentals · 2011 and 2012",
+    "description": "Two years of daily counts, with identical columns and 366 days in the second year. Adapted from Fanaee-T, UCI Bike Sharing, doi.org/10.24432/C5W894 (CC BY 4.0).",
+    "expectedResult": "731 rows and 17 columns including the source filename.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "bikes-2011.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/bikes-2011.csv",
+        "sha256": "b0793fa9c49b072d1ce7c109a91abfebbaa873c6bb525c4a749a58403aed8754",
+        "bytes": 28291
+      },
+      {
+        "role": "dataset",
+        "name": "bikes-2012.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/bikes-2012.csv",
+        "sha256": "6837f97d1520f5595b6282d1f16f3fd2ef0782b5e361fa8f174c2a111a23dcb2",
+        "bytes": 28661
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "mode": "Strict",
+        "track": true
+      }
+    }
+  }
+]

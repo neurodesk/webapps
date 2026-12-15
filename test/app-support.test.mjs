@@ -42,6 +42,7 @@ test('the prefilled issue asks for reproduction steps and welcomes a feature sug
   assert.match(body, /## What did you expect instead\?/);
   assert.match(body, /## Browser console output/);
   assert.match(body, /do not upload identifiable patient data/);
+  assert.match(body, /sensitive sample records/);
 });
 
 test('the prefilled issue carries the app, build and browser facts a maintainer needs', async () => {
@@ -71,4 +72,5 @@ test('the reported page address drops query and fragment so it cannot carry a fi
   const body = issueUrl(window).searchParams.get('body');
   assert.match(body, /\| Page \| https:\/\/webapps\.neurodesk\.org\/deface\/ \|/);
   assert.doesNotMatch(body, /patient-smith/);
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('neurodesk.recentApps')), ['deface']);
 });

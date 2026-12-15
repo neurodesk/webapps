@@ -1,0 +1,5 @@
+/* Pointer and touch interaction over the superimposition radiograph canvas. */
+.ceph-superimpose-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}

@@ -40,12 +40,27 @@ pub enum HrfSpec {
     VertexWiseFile(String),
 }
 
-/// Fine-fit algorithm choice. SamSrf uses Nelder-Mead unless `Hooke_Jeeves_Steps` is set.
+/// Fine-fit algorithm choice. SamSrf uses Nelder-Mead unless `Hooke_Jeeves_Steps` or
+/// `Fine_Fit_Optimizer` is set.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum FineFit {
     NelderMead { tolerance: Option<f64> },
     HookeJeeves { steps: Vec<f64> },
+    Bobyqa,
+    BoundedLm,
+}
+
+impl FineFit {
+    /// Canonical lowercase algorithm token matching `Fine_Fit_Optimizer` and provenance.
+    pub fn name(&self) -> &'static str {
+        match self {
+            FineFit::NelderMead { .. } => "nelder-mead",
+            FineFit::HookeJeeves { .. } => "hooke-jeeves",
+            FineFit::Bobyqa => "bobyqa",
+            FineFit::BoundedLm => "bounded-lm",
+        }
+    }
 }
 
 /// `samsrf_fit_prf` model with defaults applied.
@@ -81,6 +96,7 @@ pub struct PrfModel {
     pub coarse_fit_percentile: f64,
     pub aperture_mean_response: bool,
     pub compressive_nonlinearity: bool,
+    pub divisive_normalisation: bool,
     pub fine_fit: FineFit,
 }
 
@@ -189,13 +205,19 @@ impl AnalysisKind {
 /// its soundness checks (parameter-name and flag lengths, mandatory fields, the
 /// coarse-fit percentile range, `Coarse_Fit_Only` with a seed map).
 pub fn parse_model_json(kind: AnalysisKind, json: &str) -> Result<Model> {
+    parse_model_json_with_hrf_fit(kind, json, None)
+}
+
+/// Like [`parse_model_json`], allowing callers that override `Model.Hrf` (e.g. `createJob({ hrf: "fit" })`)
+/// to validate `Hooke_Jeeves_Steps` against the effective HRF fitting mode.
+pub fn parse_model_json_with_hrf_fit(kind: AnalysisKind, json: &str, hrf_fit_override: Option<bool>) -> Result<Model> {
     let value: Value = serde_json::from_str(json).map_err(|error| Error::Model(format!("invalid JSON: {error}")))?;
     let fields = match value {
         Value::Object(map) => Fields(map),
         _ => return Err(Error::Model("the model file must hold a JSON object".into())),
     };
     match kind {
-        AnalysisKind::Prf => fields.prf().map(Model::Prf),
+        AnalysisKind::Prf => fields.prf(hrf_fit_override).map(Model::Prf),
         AnalysisKind::RevCorPrf => fields.revcor_prf().map(Model::RevCorPrf),
         AnalysisKind::RevCorCf => fields.revcor_cf().map(Model::RevCorCf),
     }
@@ -316,18 +338,84 @@ impl Fields {
     }
 
     fn fine_fit(&self) -> Result<FineFit> {
-        if self.has("Hooke_Jeeves_Steps") {
-            let steps = self.vector("Hooke_Jeeves_Steps", "")?;
-            return Ok(FineFit::HookeJeeves { steps });
-        }
-        let tolerance = match self.0.get("Nelder_Mead_Tolerance") {
-            Some(value) => Some(as_number("Nelder_Mead_Tolerance", value)?),
+        let explicit = match self.0.get("Fine_Fit_Optimizer") {
             None => None,
+            Some(Value::String(text)) => {
+                let trimmed = text.trim();
+                match trimmed {
+                    "nelder-mead" | "hooke-jeeves" | "bobyqa" | "bounded-lm" => Some(trimmed),
+                    other => {
+                        return Err(Error::Model(format!(
+                            "`Fine_Fit_Optimizer` must be 'nelder-mead', 'hooke-jeeves', 'bobyqa' or 'bounded-lm', got {other:?}"
+                        )));
+                    }
+                }
+            }
+            Some(_) => {
+                return Err(Error::Model(
+                    "`Fine_Fit_Optimizer` must be 'nelder-mead', 'hooke-jeeves', 'bobyqa' or 'bounded-lm'".into(),
+                ));
+            }
         };
-        Ok(FineFit::NelderMead { tolerance })
+        let has_hj = self.has("Hooke_Jeeves_Steps");
+        let has_nm_tol = self.0.contains_key("Nelder_Mead_Tolerance");
+        match explicit {
+            None => {
+                if has_hj {
+                    let steps = self.vector("Hooke_Jeeves_Steps", "")?;
+                    return Ok(FineFit::HookeJeeves { steps });
+                }
+                let tolerance = match self.0.get("Nelder_Mead_Tolerance") {
+                    Some(value) => Some(as_number("Nelder_Mead_Tolerance", value)?),
+                    None => None,
+                };
+                Ok(FineFit::NelderMead { tolerance })
+            }
+            Some("nelder-mead") => {
+                if has_hj {
+                    return Err(Error::Model(
+                        "`Fine_Fit_Optimizer` is 'nelder-mead' but `Hooke_Jeeves_Steps` is also set; remove `Hooke_Jeeves_Steps`.".into(),
+                    ));
+                }
+                let tolerance = match self.0.get("Nelder_Mead_Tolerance") {
+                    Some(value) => Some(as_number("Nelder_Mead_Tolerance", value)?),
+                    None => None,
+                };
+                Ok(FineFit::NelderMead { tolerance })
+            }
+            Some("hooke-jeeves") => {
+                if !has_hj {
+                    return Err(Error::Model(
+                        "`Fine_Fit_Optimizer` is 'hooke-jeeves' but `Hooke_Jeeves_Steps` is missing.".into(),
+                    ));
+                }
+                if has_nm_tol {
+                    return Err(Error::Model(
+                        "`Fine_Fit_Optimizer` is 'hooke-jeeves' but `Nelder_Mead_Tolerance` is also set; remove `Nelder_Mead_Tolerance`.".into(),
+                    ));
+                }
+                let steps = self.vector("Hooke_Jeeves_Steps", "")?;
+                Ok(FineFit::HookeJeeves { steps })
+            }
+            Some("bobyqa") | Some("bounded-lm") => {
+                let name = explicit.unwrap();
+                if has_hj {
+                    return Err(Error::Model(format!(
+                        "`Fine_Fit_Optimizer` is '{name}' but `Hooke_Jeeves_Steps` is also set; remove `Hooke_Jeeves_Steps`."
+                    )));
+                }
+                if has_nm_tol {
+                    return Err(Error::Model(format!(
+                        "`Fine_Fit_Optimizer` is '{name}' but `Nelder_Mead_Tolerance` is also set; remove `Nelder_Mead_Tolerance`."
+                    )));
+                }
+                Ok(if name == "bobyqa" { FineFit::Bobyqa } else { FineFit::BoundedLm })
+            }
+            Some(_) => unreachable!(),
+        }
     }
 
-    fn prf(&self) -> Result<PrfModel> {
+    fn prf(&self, hrf_fit_override: Option<bool>) -> Result<PrfModel> {
         if self.has("SeedRoi") {
             return Err(Error::NotImplemented("pRF-from-CF (SeedRoi in a pRF model)"));
         }
@@ -364,6 +452,7 @@ impl Fields {
         let coarse_fit_percentile = self.number_or("Coarse_Fit_Percentile", 100.0)?;
         let aperture_mean_response = self.flag_or("Aperture_Mean_Response", false)?;
         let compressive_nonlinearity = self.flag_or("Compressive_Nonlinearity", false)?;
+        let divisive_normalisation = self.flag_or("Divisive_Normalisation", false)?;
         let arithmetic_reference = self.arithmetic_reference()?;
         let css_convention = match self.string_or("Css_Convention", "nonnegative")?.as_str() {
             "nonnegative" => crate::css::Convention::Nonnegative,
@@ -383,11 +472,67 @@ impl Fields {
         if param_names.len() != only_positive.len() {
             return Err(Error::Model("Mismatch between number of parameter names & only-positive flags!".into()));
         }
-        let fine_fit = self.fine_fit()?;
-        if let FineFit::HookeJeeves { steps } = &fine_fit {
-            if param_names.len() != steps.len() {
-                return Err(Error::Model("Mismatch between number of parameter names & Hooke-Jeeves step sizes!".into()));
+        if divisive_normalisation {
+            if compressive_nonlinearity {
+                return Err(Error::Model("`Divisive_Normalisation` cannot be combined with `Compressive_Nonlinearity`.".into()));
             }
+            if aperture_mean_response {
+                return Err(Error::Model("`Divisive_Normalisation` cannot be combined with `Aperture_Mean_Response`.".into()));
+            }
+            if param_names.len() < 3 {
+                return Err(Error::Model("`Divisive_Normalisation` requires at least 3 parameters (spatial parameters followed by Delta and NormConst).".into()));
+            }
+            let n = param_names.len();
+            if scaled_param[n - 2] != 0.0 || scaled_param[n - 1] != 0.0 {
+                return Err(Error::Model("The last two parameters of a `Divisive_Normalisation` model must not be scaled (`Scaled_Param` = 0).".into()));
+            }
+            if only_positive[n - 2] == -1 {
+                return Err(Error::Model("The second-to-last parameter of a `Divisive_Normalisation` model (`Delta`) must have `Only_Positive` = 0 or 1 (sign folding `-1` changes the DN response).".into()));
+            }
+            if only_positive[n - 1] != 1 {
+                return Err(Error::Model("The last parameter of a `Divisive_Normalisation` model (`NormConst`) must have `Only_Positive` = 1.".into()));
+            }
+        }
+        let fine_fit = self.fine_fit()?;
+        match &fine_fit {
+            FineFit::HookeJeeves { steps } => {
+                if steps.iter().any(|s| !s.is_finite() || *s < 0.0) {
+                    return Err(Error::Model("`Hooke_Jeeves_Steps` values must be finite and non-negative!".into()));
+                }
+                let mut extra_names: Vec<&str> = Vec::new();
+                if compressive_nonlinearity {
+                    extra_names.push("Exponent");
+                }
+                if hrf_fit_override.unwrap_or(matches!(hrf, HrfSpec::Fit)) {
+                    extra_names.extend_from_slice(&["RLat", "ULat", "RDisp", "UDisp", "AmpRat"]);
+                }
+                let base_len = param_names.len();
+                let full_len = base_len + extra_names.len();
+                if extra_names.is_empty() {
+                    if steps.len() != base_len {
+                        return Err(Error::Model("Mismatch between number of parameter names & Hooke-Jeeves step sizes!".into()));
+                    }
+                } else if steps.len() != base_len && steps.len() != full_len {
+                    let mut ordered: Vec<&str> = param_names.iter().map(String::as_str).collect();
+                    ordered.extend(extra_names);
+                    return Err(Error::Model(format!(
+                        "Mismatch between number of parameter names & Hooke-Jeeves step sizes: got {}, expected {} (base) or {} ({}).",
+                        steps.len(),
+                        base_len,
+                        full_len,
+                        ordered.join(", ")
+                    )));
+                }
+            }
+            FineFit::Bobyqa | FineFit::BoundedLm => {
+                if compressive_nonlinearity && css_convention == crate::css::Convention::Samsrf {
+                    return Err(Error::Model(format!(
+                        "Fine_Fit_Optimizer '{}' does not support Css_Convention='samsrf' (complex CSS); use 'nonnegative' CSS or Nelder-Mead/Hooke-Jeeves.",
+                        fine_fit.name()
+                    )));
+                }
+            }
+            FineFit::NelderMead { .. } => {}
         }
         Ok(PrfModel {
             name,
@@ -416,6 +561,7 @@ impl Fields {
             coarse_fit_percentile,
             aperture_mean_response,
             compressive_nonlinearity,
+            divisive_normalisation,
             fine_fit,
         })
     }
@@ -455,10 +601,16 @@ impl Fields {
         let save_rmaps = self.flag_or("Save_Rmaps", false)?;
         let micro_probing = self.number_or("Micro_Probing", 0.0)?;
         let fine_fit = self.fine_fit()?;
-        if let FineFit::HookeJeeves { steps } = &fine_fit {
-            if prf_function.is_some() && param_names.len() != steps.len() {
-                return Err(Error::Model("Mismatch between number of parameter names & Hooke-Jeeves step sizes!".into()));
+        match &fine_fit {
+            FineFit::HookeJeeves { steps } => {
+                if prf_function.is_some() && param_names.len() != steps.len() {
+                    return Err(Error::Model("Mismatch between number of parameter names & Hooke-Jeeves step sizes!".into()));
+                }
             }
+            FineFit::Bobyqa | FineFit::BoundedLm => {
+                return Err(Error::NotImplemented("Fine_Fit_Optimizer 'bobyqa'/'bounded-lm' is supported for forward pRF fits only"));
+            }
+            FineFit::NelderMead { .. } => {}
         }
         let data_precision = self.precision()?;
         Ok(RevCorPrfModel {
@@ -503,6 +655,9 @@ impl Fields {
             return Err(Error::Model(format!("`Fit_pRF` must be 1, 0 or -1, got {fit_prf_flag}")));
         };
         let fine_fit = self.fine_fit()?;
+        if matches!(fine_fit, FineFit::Bobyqa | FineFit::BoundedLm) {
+            return Err(Error::NotImplemented("Fine_Fit_Optimizer 'bobyqa'/'bounded-lm' is supported for forward pRF fits only"));
+        }
         let data_precision = self.precision()?;
         if data_precision == Precision::Single && fit_prf == CfParameterEstimate::Gaussian {
             // Recorded AMD raw-input fits agree, but remaining reader and exp
@@ -657,6 +812,7 @@ mod tests {
             coarse_fit_percentile: 100.0,
             aperture_mean_response: false,
             compressive_nonlinearity: false,
+            divisive_normalisation: false,
             fine_fit: FineFit::NelderMead { tolerance: None },
         };
         assert_eq!(model, expected);
@@ -1024,5 +1180,66 @@ mod tests {
         }
         let old = revcor_prf(&with(base, "Hrf", serde_json::json!("HRF_sub01"))).unwrap();
         assert_eq!(old.hrf, HrfSpec::OldSchoolFile("HRF_sub01".to_string()));
+    }
+
+    #[test]
+    fn divisive_normalisation_model_parses_and_enforces_invariants() {
+        let base = serde_json::json!({
+            "Name": "pRF_DivNorm",
+            "Prf_Function": "@(P,ApWidth)prf_gaussian_rf_2sigma(P(1),P(2),P(3),P(4),ApWidth)",
+            "Divisive_Normalisation": true,
+            "Param_Names": ["x0", "y0", "Centre", "Surround", "Delta", "NormConst"],
+            "Scaled_Param": [1, 1, 1, 1, 0, 0],
+            "Only_Positive": [0, 0, 1, 1, 0, 1],
+            "Scaling_Factor": 9.5,
+            "TR": 1,
+            "Hrf": 0,
+            "Aperture_File": "aps_Bars",
+            "Polar_Search_Space": true,
+            "Param1": [0, 90],
+            "Param2": [1.0, 3.0],
+            "Param3": [1.0],
+            "Param4": [3.0],
+            "Param5": [0.0, 0.5],
+            "Param6": [10.0, 100.0]
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+
+        let parsed = prf(&Value::Object(base.clone()).to_string()).unwrap();
+        assert!(parsed.divisive_normalisation);
+        assert!(!parsed.compressive_nonlinearity);
+        assert!(!parsed.aperture_mean_response);
+
+        // 1. Refuses combining with Compressive_Nonlinearity
+        let err = model_error(&with(base.clone(), "Compressive_Nonlinearity", serde_json::json!(true)), AnalysisKind::Prf);
+        assert!(err.contains("Compressive_Nonlinearity"), "{err}");
+
+        // 2. Refuses combining with Aperture_Mean_Response
+        let err = model_error(&with(base.clone(), "Aperture_Mean_Response", serde_json::json!(true)), AnalysisKind::Prf);
+        assert!(err.contains("Aperture_Mean_Response"), "{err}");
+
+        // 3. Refuses fewer than 3 parameters
+        let mut too_few = base.clone();
+        too_few.insert("Param_Names".into(), serde_json::json!(["Delta", "NormConst"]));
+        too_few.insert("Scaled_Param".into(), serde_json::json!([0, 0]));
+        too_few.insert("Only_Positive".into(), serde_json::json!([0, 1]));
+        let err = model_error(&Value::Object(too_few).to_string(), AnalysisKind::Prf);
+        assert!(err.contains("at least 3 parameters"), "{err}");
+
+        // 4. Refuses scaled Delta or scaled NormConst
+        for scaled in [[1, 1, 1, 1, 1, 0], [1, 1, 1, 1, 0, 1]] {
+            let err = model_error(&with(base.clone(), "Scaled_Param", serde_json::json!(scaled)), AnalysisKind::Prf);
+            assert!(err.contains("Scaled_Param"), "{err}");
+        }
+
+        // 5. Refuses Delta Only_Positive == -1 and NormConst Only_Positive != 1 (0 or -1)
+        let err = model_error(&with(base.clone(), "Only_Positive", serde_json::json!([0, 0, 1, 1, -1, 1])), AnalysisKind::Prf);
+        assert!(err.contains("Delta") && err.contains("Only_Positive"), "{err}");
+        for pos in [[0, 0, 1, 1, 0, 0], [0, 0, 1, 1, 0, -1]] {
+            let err = model_error(&with(base.clone(), "Only_Positive", serde_json::json!(pos)), AnalysisKind::Prf);
+            assert!(err.contains("Only_Positive"), "{err}");
+        }
     }
 }

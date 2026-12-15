@@ -1,0 +1,28 @@
+[
+  {
+    "id": "wisconsin-diagnostic",
+    "label": "Wisconsin · 569 samples",
+    "description": "Mean radius, texture and smoothness. Outcome 1 is malignant and 0 is benign. Sample IDs removed. For teaching only. Adapted from Wolberg et al., UCI, doi.org/10.24432/C5DW2B (CC BY 4.0).",
+    "expectedResult": "122 correct predictions on 143 held-out samples with the default split and seed.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "wisconsin.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/wisconsin.csv",
+        "sha256": "824e2c4404680b2d9b398b883702fa9ec960614296b5c282fd36ec2833f8e933",
+        "bytes": 12146
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "target": "outcome",
+        "features": [
+          "mean_radius",
+          "mean_texture",
+          "mean_smoothness"
+        ]
+      }
+    }
+  }
+]

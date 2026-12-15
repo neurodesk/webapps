@@ -1,0 +1,31 @@
+[
+  {
+    "id": "synthetic-panel-bam",
+    "label": "Synthetic exon panel (BAM + BAI + 3 BED targets)",
+    "description": "Synthetic coordinate-sorted BAM+BAI with 3 exon targets at exact 30x, 15x, and 25x depth plus PCR duplicates and unmapped reads; synthetic fixture, not real sequencing data.",
+    "expectedResult": "Reports mean target depth 23.2x, 63.6% breadth >= 20x across 3 BED targets, and exports coverage CSV, PNG, and JSON.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-panel.bam",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-panel.bam",
+        "sha256": "4064f80ee8d0a8fdee6ac203fb5e0c4221a3bd4986e65974af7827d15bff4458",
+        "bytes": 3008
+      },
+      {
+        "role": "dataset",
+        "name": "synthetic-panel.bam.bai",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-panel.bam.bai",
+        "sha256": "5e21f6c3d13ee6ae066c64d0fdb43aed8507931b40bf0337724920ab74a82f96",
+        "bytes": 272
+      },
+      {
+        "role": "mask",
+        "name": "synthetic-targets.bed",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-targets.bed",
+        "sha256": "994d9ef16b1e51fbba496eaca3c2c044b68af1ebdc976193c396f7ab85a2994d",
+        "bytes": 97
+      }
+    ]
+  }
+]

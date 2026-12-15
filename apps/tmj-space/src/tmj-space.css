@@ -1,0 +1,9 @@
+/* Interactive 3-panel TMJ canvas pointer and touch handling. */
+.tmj-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.tmj-range-value {
+  font-variant-numeric: tabular-nums;
+}

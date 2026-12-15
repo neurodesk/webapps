@@ -1,5 +1,12 @@
 # seedseg
 
+## 0.7.20261213
+
+### Patch Changes
+
+- Offer the public PROSTATEx T1 acquisition for inference and mask download. Its marker status is unknown.
+  - @neurodesk/seedseg@0.7.20261213
+
 ## 0.7.20261124
 
 ### Patch Changes

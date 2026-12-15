@@ -28,6 +28,9 @@ export const ANATOMY = new Map([
   ['prostate', 'Prostate'],
   ['neck', 'Neck'],
   ['skin', 'Skin'],
+  ['teeth', 'Teeth'],
+  ['jaws', 'Jaws & TMJ'],
+  ['face', 'Face & airway'],
   ['any', 'Any anatomy'],
 ]);
 export const MODALITIES = new Map([
@@ -38,7 +41,20 @@ export const MODALITIES = new Map([
   ['microscopy', 'Microscopy'],
   ['dermoscopy', 'Dermoscopy'],
   ['photography', 'Clinical photography'],
+  ['cbct', 'CBCT'],
+  ['panoramic', 'Panoramic X-ray'],
+  ['cephalogram', 'Cephalogram'],
+  ['intraoral-xray', 'Intraoral X-ray'],
+  ['intraoral-scan', 'Intraoral scan'],
   ['surface', 'Surfaces'],
+  ['sequencing', 'Sequencing'],
+  ['sanger', 'Sanger sequencing'],
+  ['variants', 'Variants'],
+  ['molecular-biology', 'Molecular biology'],
+  ['transcriptomics', 'Transcriptomics'],
+  ['genetic-association', 'Genetic association'],
+  ['tabular', 'Tabular data'],
+  ['measurements', 'Measurements'],
 ]);
 export const INPUT_FORMATS = new Map([
   ['dicom', 'DICOM'],
@@ -57,6 +73,16 @@ export const INPUT_FORMATS = new Map([
   ['paravision', 'ParaVision'],
   ['neuroflow', 'NeuroFlow workflow'],
   ['swc', 'SWC'],
+  ['fastq', 'FASTQ'],
+  ['fasta', 'FASTA'],
+  ['vcf', 'VCF'],
+  ['ab1', 'AB1'],
+  ['genbank', 'GenBank'],
+  ['tsv', 'TSV'],
+  ['csv', 'CSV'],
+  ['table', 'CSV/TSV'],
+  ['tractogram', 'TRX/TRK/TCK'],
+  ['transform', 'ANTs/affine'],
 ]);
 export const HARDWARE = new Map([
   ['cpu', 'No GPU needed'],
@@ -250,6 +276,15 @@ export function parseAppsRegistry(text) {
     if (app.handoff !== undefined && !HANDOFF_FORMS.has(app.handoff)) {
       errors.push(`handoff for ${app.id} must be one of ${[...HANDOFF_FORMS].join(', ')}`);
     }
+    // A result is a single file. An app can advertise other formats for
+    // discovery that need companions or belong to a secondary input.
+    if (app.result_inputs !== undefined) {
+      const formats = app.result_inputs;
+      if (!Array.isArray(formats) || !formats.length || new Set(formats).size !== formats.length
+          || formats.some(format => !Array.isArray(app.inputs) || !app.inputs.includes(format))) {
+        errors.push(`result_inputs for ${app.id} must be a non-empty, unique subset of inputs`);
+      }
+    }
     if (!Array.isArray(app.maintainers) || app.maintainers.length === 0) {
       errors.push(`maintainers are required for ${app.id}`);
     }
@@ -374,6 +409,12 @@ export function primaryCatalog(registry) {
 /** Every catalogue that serves an app: its home first, then `also_in`. */
 export function appCatalogIds(app) {
   return [app.catalog, ...(app.also_in ?? [])];
+}
+
+/** Single-file destinations are independent of the DICOM series menu. */
+export function resultTarget(app) {
+  if (!app?.result_inputs || app.support_status === 'retired') return null;
+  return { path: app.path, title: app.title, formats: app.result_inputs };
 }
 
 /** The apps a catalogue's host serves. */

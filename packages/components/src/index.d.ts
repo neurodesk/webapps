@@ -18,6 +18,25 @@ export interface ImagingWorkspaceConfig {
 
 export function mountImagingWorkspace(config: ImagingWorkspaceConfig): HTMLElement;
 
+export function createResultTransfers(
+  anchor: HTMLElement,
+  source: import('./handoff/index.js').HandoffSource,
+  onError: (message: string) => void,
+): {
+  setDisabled(disabled: boolean): void;
+  render(actions?: { target: string; title: string; files: File[] }[]): void;
+};
+
+export function createTrackingFrames(
+  anchor: HTMLElement,
+  source: import('./handoff/index.js').HandoffSource,
+  status: (message: string, error?: boolean) => void,
+): {
+  setBusy(busy: boolean): void;
+  show(): void;
+  show(file: File, width: number, height: number, depth: number): void;
+};
+
 export interface VolumePreview {
   readonly file: File;
   readonly range?: readonly [minimum: number, maximum: number];
@@ -47,6 +66,25 @@ export interface NiivueVolumePreviewOptions {
 /** Resolves after display commit; cancellation rejects after restoring the previous preview. */
 export function createNiivueVolumePreview(options: NiivueVolumePreviewOptions):
   (preview: VolumePreview | null, options?: { signal?: AbortSignal }) => Promise<void>;
+
+export function clearFieldError(field: HTMLElement | null): void;
+export function showFieldError(field: HTMLElement | null, message: string, options?: { focus?: boolean }): void;
+export function createResultArchive(name: string, onError: (error: unknown) => void):
+  (list: HTMLElement, results: import('./elements/result-list.js').StageResult[]) => void;
+export type ComparisonViewer = NiivueVolumePreviewOptions['viewer'] & {
+  attachToCanvas(canvas: HTMLCanvasElement): Promise<unknown>;
+  destroy?(): void;
+  isLegendVisible: boolean;
+  sliceType: number;
+  broadcastTo(target?: ComparisonViewer, options?: Record<string, boolean>): void;
+  drawScene(): void;
+};
+export function createVolumeComparison(options: {
+  viewer: ComparisonViewer;
+  canvas: HTMLCanvasElement;
+  createViewer(): ComparisonViewer;
+  onError(error: unknown): void;
+}): { setOriginal(input: File | null): void; setBusy(busy: boolean): void; close(): void };
 
 // ---- Workflow vocabulary builders (ui) ----
 export function renderSidebarSection(config?: {

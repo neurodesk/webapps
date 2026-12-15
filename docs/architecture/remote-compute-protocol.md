@@ -6,6 +6,9 @@ exist: `exes/compute-server` (Rust, the shipped `neurodesk-compute` binary) and
 `test/remote-compute-protocol.test.mjs` runs the same suite against both. The design
 rationale is in [nesvor-remote-compute.md](nesvor-remote-compute.md).
 
+The [proposed PACS extension](pacs-transfer-protocol.md) is a design for review.
+Neither v1 server implements it.
+
 ## Transport
 
 - Base path `/api/v1`. JSON request and response bodies use camelCase.
@@ -532,7 +535,9 @@ With a valid token:
 ```
 
 - `ownership` is `"pairing"` or `"single"`. Absent on older servers; treat absent
-  as `"pairing"`.
+  as `"pairing"` for existing compute features. The proposed
+  [PACS extension](pacs-transfer-protocol.md#discovery-and-authorization)
+  requires explicit pairing mode and an isolated owner.
 - `features` lists `projects` and `dataRoots` in single-owner mode and
   `scheduler` with the Slurm runner. A per-pairing server sends `features: []`;
   older servers omit it. Absent or empty means none.

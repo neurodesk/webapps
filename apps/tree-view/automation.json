@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 2,
+  "app": "tree-view",
+  "title": "Tree View",
+  "description": "Parse Newick phylogenetic trees locally, apply midpoint or outgroup rerooting, join optional tip metadata, and export rerooted Newick, tip CSV, and PNG.",
+  "defaultOperation": "render",
+  "operations": {
+    "render": {
+      "title": "Render and reroot Newick tree",
+      "description": "Parse a Newick tree with optional tip metadata TSV/CSV, apply rooting, render rectangular/radial layouts, and export Newick, tip table CSV, PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:newick",
+          "formats": ["nwk", "newick", "tre", "tree", "txt", "gz"],
+          "description": "Newick phylogenetic tree file.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "metadata": {
+          "source": "files",
+          "type": "file:table",
+          "formats": ["tsv", "csv", "txt", "gz"],
+          "description": "Optional tip metadata TSV/CSV for clade coloring.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "rooting": {
+          "type": "string",
+          "enum": ["as-is", "midpoint", "outgroup"],
+          "default": "as-is",
+          "description": "Tree rooting strategy."
+        },
+        "outgroupTip": {
+          "type": "string",
+          "default": "",
+          "description": "Taxon name when rooting is outgroup."
+        },
+        "showBranchLengths": {
+          "type": "boolean",
+          "default": true,
+          "description": "Scale branch lengths when present in the tree."
+        }
+      },
+      "artifacts": {
+        "newick": {
+          "type": "file:newick",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "tips": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

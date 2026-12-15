@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 2,
+  "app": "periapical-cbct",
+  "title": "Periapical CBCT",
+  "description": "3D endodontic periapical radiolucent lesion volumetry, exact 3D Feret diameter, Estrela et al. (2008) CBCTPAI diameter scoring (0–5), and serial T1→T2 healing assessment.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Segment and score periapical CBCT lesion",
+      "description": "Segment a 3D periapical radiolucency from a baseline CBCT (and optional follow-up CBCT), compute 3D lesion volume, maximum diameter, Estrela CBCTPAI score, and longitudinal healing percentage, exporting lesion STL, MPR overlay PNG, JSON provenance, and CSV metrics.",
+      "mode": "batch",
+      "inputs": {
+        "baseline": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": ["nifti", "dicom"],
+          "description": "Baseline (T1) high-resolution dental CBCT volume (.nii, .nii.gz, or DICOM series).",
+          "minimum": 1,
+          "maximum": 2000
+        },
+        "followup": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": ["nifti", "dicom"],
+          "description": "Optional follow-up (T2) dental CBCT volume for serial healing volumetry.",
+          "minimum": 0,
+          "maximum": 2000
+        }
+      },
+      "parameters": {
+        "lowerHu": {
+          "type": "number",
+          "minimum": -1000,
+          "maximum": -100,
+          "default": -850,
+          "description": "Lower Hounsfield Unit bound for radiolucent periapical lesion segmentation."
+        },
+        "upperHu": {
+          "type": "number",
+          "minimum": -500,
+          "maximum": 500,
+          "default": 200,
+          "description": "Upper Hounsfield Unit bound for radiolucent periapical lesion segmentation."
+        },
+        "maxRadiusMm": {
+          "type": "number",
+          "minimum": 4,
+          "maximum": 40,
+          "default": 16,
+          "description": "Maximum 3D region-growing radius from the apex seed in mm (leak guard)."
+        },
+        "detachCanal": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply 1-voxel geodesic morphological opening to detach narrow root-canal necks from the periapical cavity."
+        },
+        "seedRasMm": {
+          "type": "string",
+          "description": "Optional JSON array [x, y, z] specifying the baseline (T1) lesion seed in RAS mm."
+        },
+        "t2SeedRasMm": {
+          "type": "string",
+          "description": "Optional JSON array [x, y, z] specifying the independently confirmed follow-up (T2) lesion seed in RAS mm."
+        }
+      },
+      "artifacts": {
+        "mesh": { "type": "neuro:surface", "mediaType": "model/stl", "minimum": 1, "maximum": 1 },
+        "snapshot": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

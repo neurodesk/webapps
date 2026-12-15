@@ -10,6 +10,7 @@
   },
   "exports": {
     ".": "./src/index.js",
+    "./mat": "./src/mat.js",
     "./node": "./src/node.js",
     "./worker": "./src/worker.js",
     "./module": "./wasm/hmc-registration.mjs",

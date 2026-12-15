@@ -33,8 +33,30 @@ function searchText(app, categories, standalone) {
   return [app.title, app.description, ...categoryTitles, ...facts, ...app.keywords].join(' ').toLocaleLowerCase();
 }
 
+const FACETS = [
+  ['inputs', 'Input format', INPUT_FORMATS],
+  ['modalities', 'Modality', MODALITIES],
+  ['anatomy', 'Anatomy', ANATOMY],
+  ['hardware', 'Hardware', HARDWARE],
+];
+
+function renderFacets(apps) {
+  const selects = FACETS.map(([key, label, labels]) => {
+    const present = new Set(apps.flatMap(app => app[key]));
+    const options = [...labels].filter(([id]) => present.has(id))
+      .map(([id, text]) => `<option value="${escape(id)}">${escape(text)}</option>`).join('');
+    return `<select aria-label="${label}" data-facet="${key}"><option value="">${key === 'inputs' ? 'Format' : label}</option>${options}</select>`;
+  }).join('');
+  return `
+      <div class="catalog-facets" role="group" aria-label="Filter by data and hardware">
+        ${selects}
+        <button type="button" id="clear-facets" hidden>Clear filters</button>
+      </div>`;
+}
+
 function renderCard(app, category, categories, standalone) {
   const facts = cardFacts(app, standalone);
+  const facets = FACETS.map(([key]) => `data-${key}="${escape([app[key]].flat().join(' '))}"`).join(' ');
   const tags = facts
     .map(({ text, hardware }) => (hardware
       ? `<li data-hardware="${escape(hardware)}">${escape(text)}</li>`
@@ -42,7 +64,7 @@ function renderCard(app, category, categories, standalone) {
     .join('');
 
   return `
-          <a class="app-card" href="./${escape(app.path)}/" data-app-card data-app-id="${escape(app.id)}" data-category="${escape(category.id)}" data-search="${escape(searchText(app, categories, standalone))}">
+          <a class="app-card" href="./${escape(app.path)}/" data-app-card data-app-id="${escape(app.id)}" data-category="${escape(category.id)}" ${facets} data-search="${escape(searchText(app, categories, standalone))}">
             <span class="app-card__topline">
               <span class="app-card__category">${escape(category.title)}</span>
             </span>
@@ -64,11 +86,25 @@ function renderCategory(category, apps, index, categories, standalone) {
             <p class="category-section__index">${String(index + 1).padStart(2, '0')}</p>
             <h2 id="heading-${escape(category.id)}">${escape(category.title)}</h2>
           </div>
-          <p>${escape(category.description)}</p>
+          ${category.description ? `<p>${escape(category.description)}</p>` : ''}
         </header>
         <div class="app-grid">${cards}
         </div>
       </section>`;
+}
+
+function listedCategories(registry, catalog, tasksOnly) {
+  const categories = registry.site.categories.filter(category =>
+    registry.apps.some(app => app.categories.includes(category.id)));
+  if (!tasksOnly) return categories;
+
+  // Lead with the catalogue's own tasks. A category borrowed from another
+  // discipline can describe work its shared apps don't do (e.g. sequencing QC).
+  const home = new Set(registry.apps.filter(app => app.catalog === catalog.id).flatMap(app => app.categories));
+  return [
+    ...categories.filter(category => home.has(category.id)),
+    ...categories.filter(category => !home.has(category.id)).map(({ id, title }) => ({ id, title })),
+  ];
 }
 
 /**
@@ -149,10 +185,9 @@ function desktopLink(catalog, standalone) {
  */
 export function renderLandingPage(registry, standalone, catalog = primaryCatalog(registry), { allApps = [] } = {}) {
   const primary = catalog.host === registry.site.domain;
+  const tasksOnly = catalog.id === 'datascience';
   const { brand } = catalog;
-  const categories = registry.site.categories.filter((category) => (
-    registry.apps.some((app) => app.categories.includes(category.id))
-  ));
+  const categories = listedCategories(registry, catalog, tasksOnly);
   const totalApps = registry.apps.length;
   const totalCategories = categories.length;
   const categoryButtons = categories.map((category) => {
@@ -170,6 +205,15 @@ export function renderLandingPage(registry, standalone, catalog = primaryCatalog
         <h3 id="elsewhere-title">On other catalogues</h3>
         <div id="elsewhere-results" class="app-grid"></div>
       </section>` : '';
+  const formatExamples = [...new Set(registry.apps.flatMap((app) => app.inputs))]
+    .slice(0, 2)
+    .map((id) => INPUT_FORMATS.get(id))
+    .filter(Boolean);
+  const formatHint = formatExamples.length >= 2
+    ? ` such as ${formatExamples[0]} or ${formatExamples[1]}`
+    : formatExamples.length === 1
+      ? ` such as ${formatExamples[0]}`
+      : '';
   const surfLink = primary ? `
         <a href="./surf/">Go surfing</a>` : '';
 
@@ -213,26 +257,34 @@ ${desktopLink(catalog, standalone)}
         <div class="privacy-card__icon" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M12 3 5.5 5.8v5.1c0 4.2 2.7 8.1 6.5 9.5 3.8-1.4 6.5-5.3 6.5-9.5V5.8L12 3Z"/><path d="m9 12 2 2 4-4"/></svg>
         </div>
-        <div><strong>Your data stays with you</strong><span>Processing happens locally on your device.</span></div>
+        <div>${registry.apps.some(app => app.remote_compute)
+          ? '<strong>Where your data goes</strong><span>Apps that use a compute server explain what is sent in Privacy.</span>'
+          : '<strong>Your data stays with you</strong><span>Processing happens locally on your device.</span>'}</div>
       </aside>
     </section>
 
-    <section class="catalog-controls" aria-label="Find a webapp">
+    <section class="catalog-controls${tasksOnly ? ' catalog-controls--tasks' : ''}" aria-label="Find a webapp">
       <div class="search-box">
         <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
         <label class="sr-only" for="app-search">Search webapps</label>
-        <input id="app-search" type="search" autocomplete="off" placeholder="Search by app, task, format, or keyword…">
+        <input id="app-search" type="search" autocomplete="off" placeholder="${tasksOnly ? 'Search apps or methods…' : 'Search apps or tasks…'}">
         <kbd aria-hidden="true">/</kbd>
         <button id="clear-search" class="clear-search" type="button" hidden>Clear</button>
-      </div>
+      </div>${tasksOnly ? '' : renderFacets(registry.apps)}
       <div class="catalog-controls__meta">
-        <p id="result-summary" aria-live="polite">${totalApps} apps across ${totalCategories} categories</p>
-        <div class="filter-chips" aria-label="Filter by category">
+        <p id="result-summary"${tasksOnly ? ' class="sr-only"' : ''} aria-live="polite">${totalApps} apps across ${totalCategories} categories</p>
+        <div class="filter-chips" role="group" aria-label="Filter by category">
           <button class="filter-chip is-active" type="button" data-category-filter="all" aria-pressed="true">All apps <span>${totalApps}</span></button>
           ${categoryButtons}
         </div>
       </div>
     </section>
+
+    <nav id="recent-apps" aria-label="Recently used apps" hidden>
+      <strong>Recently used</strong>
+      <div id="recent-links"></div>
+      <button type="button" id="clear-recent">Clear history</button>
+    </nav>
 
     <div id="app-catalog" class="catalog" aria-label="Available webapps">${categorySections}
     </div>
@@ -240,8 +292,8 @@ ${desktopLink(catalog, standalone)}
     <section id="no-results" class="no-results" hidden>
       <div aria-hidden="true">⌕</div>
       <h2>No apps match these filters</h2>
-      <p>Try a broader term, another category, or search for a file format such as DICOM or NIfTI.</p>
-      <button id="reset-filters" type="button">Show all apps</button>${elsewhereData}
+      <p>${tasksOnly ? 'Try a shorter search term or a different method.' : `Try a broader term, another category, or search for a file format${escape(formatHint)}.`}</p>
+      <button id="reset-filters" type="button">${tasksOnly ? 'Clear search and show all apps' : 'Show all apps'}</button>${elsewhereData}
     </section>
 
 ${analyticsSection}
@@ -249,7 +301,7 @@ ${analyticsSection}
 
   <footer class="site-footer">
     <div class="site-footer__inner">
-      <p><strong>${escape(catalog.title)}</strong><span>Open, local-first imaging tools that run in your browser.</span></p>
+      <p><strong>${escape(catalog.title)}</strong><span>Open, local-first scientific tools that run in your browser.</span></p>
       <nav aria-label="Footer navigation">
         <a href="${escape(brand.home)}">About ${escape(brand.name)}</a>${surfLink}
         <a href="https://${escape(registry.site.hub.host)}/">All catalogues</a>

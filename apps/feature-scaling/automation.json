@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 2,
+  "app": "feature-scaling",
+  "title": "Feature Scaling",
+  "description": "Standardize features or scale them to a fixed range.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Scale features",
+      "description": "Scale each selected column independently with its sample standard deviation or map its minimum and maximum to zero and one. Missing values and unselected columns are preserved. Constant columns map to zero.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Numeric column name"
+          },
+          "description": "Numeric feature names. Defaults to the first 32 numeric columns excluding likely identifiers.",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "method": {
+          "type": "string",
+          "description": "Feature scaling method.",
+          "enum": [
+            "z-score",
+            "min-max"
+          ],
+          "default": "z-score"
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -1,5 +1,11 @@
 # dwicorrect
 
+## 0.2.20261212
+
+### Patch Changes
+
+- @neurodesk/sdc@0.6.20261212
+
 ## 0.2.20261124
 
 ### Minor Changes

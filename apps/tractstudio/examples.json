@@ -1,0 +1,24 @@
+[
+  {
+    "id": "enigma-mni",
+    "label": "ENIGMA white matter atlas + MNI152 T1",
+    "description": "65 symmetric white matter bundles (.trx) aligned with the MNI152 1 mm T1-weighted brain MRI (.nii.gz).",
+    "expectedResult": "Interactive 3D tractogram overlaid on MNI152 slices with bundle visibility, selection, refinement, QC, quantification, and TCK/TRK/TRX export.",
+    "files": [
+      {
+        "role": "tractogram",
+        "name": "enigma_display.trx",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/251637c4e003d4841ea3e28a583bca7dc264a610/disconnectome/tracts/enigma_display.trx",
+        "sha256": "60e5e5c20eccf099ccb75a5b18dd1e4ae6c4e10a4aa3f1b9282f799ecda1c2c2",
+        "bytes": 2447095
+      },
+      {
+        "role": "image",
+        "name": "MNI152_T1_1mm_brain.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/templates/MNI152_T1_1mm_brain.nii.gz",
+        "sha256": "32d5be33460f995a5d305507053c8862c823d9ca6bfb543381308df14590f212",
+        "bytes": 3219212
+      }
+    ]
+  }
+]

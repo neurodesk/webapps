@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/sdc",
-  "version": "0.6.20261124",
+  "version": "0.6.20261212",
   "description": "Susceptibility distortion correction for browsers and the command line: reverse phase-encoding (PyHySCO port) and fieldmap-less SyN-SDC (sdcflows port)",
   "type": "module",
   "private": true,
@@ -46,6 +46,7 @@
   "dependencies": {
     "@brainchop/core": "1.0.0",
     "@neurodesk/ants-denoise": "workspace:*",
+    "@neurodesk/greedy": "workspace:*",
     "@neurodesk/hmc": "workspace:*",
     "@neurodesk/hmc-registration": "workspace:*",
     "@neurodesk/n4": "workspace:*",

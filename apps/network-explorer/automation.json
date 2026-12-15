@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 2,
+  "app": "network-explorer",
+  "title": "Network Explorer",
+  "description": "Draw an edge list and measure node degree and connectivity.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Explore network",
+      "description": "Build an undirected simple graph from pairs of node names. Ignore loops, incomplete edges and repeated edges. Compute degrees, degree centrality and connected components.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "One UTF-8 table with a header row.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "source": {
+          "type": "string",
+          "description": "Source node."
+        },
+        "destination": {
+          "type": "string",
+          "description": "Destination node."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -22,26 +22,57 @@ export async function inflateNifti(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+const MAX_THREADS = 128;
+
+function checkThreads(threads) {
+  if (!Number.isSafeInteger(threads) || threads < 1 || threads > MAX_THREADS) {
+    throw new RangeError(`N4 threads must be an integer from 1 to ${MAX_THREADS}.`);
+  }
+  return threads;
+}
+
 /** buildArguments selects a correction profile; the default remains MRtrix dwibiascorrect. */
-export async function createN4({ createModule, wasmBinary, onLog = () => {}, buildArguments = n4Arguments }) {
-  const module = await createModule({ noInitialRun: true, wasmBinary, print: onLog, printErr: onLog });
+export async function createN4({ createModule, wasmBinary, onLog = () => {}, buildArguments = n4Arguments, threads = 1 }) {
+  const threadCount = checkThreads(threads);
+  const module = await createModule({
+    noInitialRun: true,
+    wasmBinary,
+    pthreadPoolSize: threadCount > 1 ? threadCount : 0,
+    preRun: [(mod) => {
+      if (mod.ENV) mod.ENV.ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS = String(threadCount);
+    }],
+    print: onLog,
+    printErr: onLog,
+  });
   if (typeof module.stackSave !== "function" || typeof module.stackRestore !== "function") {
     throw new Error("The N4 kernel does not export stackSave and stackRestore.");
   }
   let next = 0;
+  let terminated = false;
+  function terminateThreads() {
+    try {
+      module.PThread?.terminateAllThreads?.();
+    } catch {
+      // Ignore teardown errors after an abort.
+    }
+  }
   return {
     /**
      * Runs N4 on one 3D NIfTI image, with an optional weight (mask) image on the same grid.
      * @returns {Promise<{ corrected: Uint8Array, bias: Uint8Array }>} NIfTI bytes
      */
     async correct({ image, weight = null, ...options }) {
+      if (terminated) throw new Error("The N4 kernel has been terminated; create a new instance.");
       const settings = { ...DEFAULTS, ...options };
+      const imageBytes = await inflateNifti(image);
+      const weightBytes = weight ? await inflateNifti(weight) : null;
+      if (terminated) throw new Error("The N4 kernel has been terminated; create a new instance.");
       const dir = `/n4-${next++}`;
       module.FS.mkdir(dir);
       const paths = { input: `${dir}/in.nii`, weight: weight ? `${dir}/weight.nii` : null, corrected: `${dir}/corrected.nii`, bias: `${dir}/bias.nii` };
       try {
-        module.FS.writeFile(paths.input, await inflateNifti(image));
-        if (weight) module.FS.writeFile(paths.weight, await inflateNifti(weight));
+        module.FS.writeFile(paths.input, imageBytes);
+        if (weightBytes) module.FS.writeFile(paths.weight, weightBytes);
         const stack = module.stackSave();
         let code;
         let trapped = false;
@@ -51,6 +82,10 @@ export async function createN4({ createModule, wasmBinary, onLog = () => {}, bui
         } catch (error) {
           trapped = true;
           failure = error;
+          if (threadCount > 1) {
+            terminated = true;
+            terminateThreads();
+          }
         }
         try {
           module.stackRestore(stack);
@@ -64,6 +99,12 @@ export async function createN4({ createModule, wasmBinary, onLog = () => {}, bui
         for (const name of module.FS.readdir(dir)) if (name !== "." && name !== "..") module.FS.unlink(`${dir}/${name}`);
         module.FS.rmdir(dir);
       }
+    },
+    /** Terminates any pooled Emscripten pthread workers owned by this instance. */
+    terminate() {
+      if (terminated) return;
+      terminated = true;
+      terminateThreads();
     },
   };
 }

@@ -19,6 +19,8 @@ function dom(html = '<!doctype html><body></body>') {
 test('sidebar grids let long result labels shrink within their available width', async () => {
   const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   assert.match(css, /\.nd-imaging-controls \.nd-section-content\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(css, /\.nd-result-handoff \.nd-label\s*\{[^}]*overflow-wrap: anywhere/);
+  assert.match(css, /\.nd-result-handoff > \.nd-section-title\s*\{[^}]*color: var\(--nd-color-primary\)/);
 });
 
 test('numeric table cells keep each number on one line and scroll instead', async () => {
@@ -585,4 +587,16 @@ test('image contrast row and slider use shared tokens only and meet touch sizing
   assert.match(touchRules, /\.nd-contrast-row :is\(select, input\.nd-contrast-input\)\s*\{[^}]*font-size: 16px/);
   assert.match(touchRules, /\.nd-contrast-range::-webkit-slider-thumb\s*\{[^}]*width: 44px;[^}]*height: 44px/);
   assert.match(touchRules, /\.nd-contrast-range::-moz-range-thumb\s*\{[^}]*width: 44px;[^}]*height: 44px/);
+});
+
+test('workspace affordances share one stylesheet and respect touch and motion settings', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-imaging-workspace\[data-sidebar-resized\]\s*\{[^}]*grid-template-columns: var\(--nd-sidebar-width\)/);
+  assert.match(css, /\[data-sidebar-collapsed\] > :is\(\.nd-imaging-controls, \.nd-workspace-divider\)\s*\{[^}]*display: none !important/);
+  assert.match(css, /\.nd-workspace-divider\s*\{[^}]*cursor: col-resize;[^}]*touch-action: none;/);
+  assert.match(css, /#status:is\(\[data-running\], :has\(\.nd-btn-cancel:not\(\[hidden\]\)\)\)\s*\{[^}]*position: fixed;[^}]*safe-area-inset-bottom/);
+  assert.match(css, /#status:is\(\[data-running\], :has\(\.nd-btn-cancel:not\(\[hidden\]\)\)\) \.nd-btn-cancel\s*\{[^}]*height: 44px/);
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)\s*\{[^}]*animation: nd-result-appear/);
+  assert.match(css, /\[data-comparison="swipe"\] > \.nd-comparison-reference\s*\{[^}]*clip-path: inset/);
+  assert.match(css, /nd-result-list \.nd-view-btn\[hidden\]\s*\{ display: none !important;/);
 });

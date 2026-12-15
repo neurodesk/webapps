@@ -1,0 +1,9 @@
+/* Pointer and touch interaction over the synthesized cephalogram canvas. */
+.ceph-canvas {
+  cursor: grab;
+  touch-action: none;
+}
+
+.ceph-canvas:active {
+  cursor: grabbing;
+}

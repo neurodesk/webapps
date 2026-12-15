@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -61,6 +61,9 @@ test('desktop suites are keyed by catalogue, and a catalogue may have none yet',
   assert.throws(() => validateStandalone({ ...withoutSuites, suites: { msk: { ...suites.neuro, version: undefined } } }, registry), /suites\.msk: missing version/);
   const unverified = { ...suites.neuro, downloads: [{ ...suites.neuro.downloads[0], sha256: 'unknown' }] };
   assert.throws(() => validateStandalone({ ...withoutSuites, suites: { neuro: unverified } }, registry), /suites\.neuro: download must have a checksum/);
+  const invalidModelFlag = structuredClone(withoutSuites);
+  invalidModelFlag.apps.topofit.downloads[0].modelsIncluded = 'none';
+  assert.throws(() => validateStandalone(invalidModelFlag, registry), /topofit: modelsIncluded must be boolean when present/);
 });
 
 test('shared dialog displays verified releases and keeps unpublished platforms unlinked', () => {
@@ -177,10 +180,15 @@ test('each hosted offline workflow runs once, in its home catalogue suite, and e
   const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
   const runs = registry.site.catalogs.flatMap(catalog => catalogWorkflowApps(registry, catalog));
   assert.deepEqual([...runs].sort(), ciWorkflowApps(registry).sort());
-  assert.deepEqual(catalogWorkflowApps(registry, registry.site.catalogs.find(catalog => catalog.id === 'preclinical')), ['brainchomp', 'brkraw'], 'preclinical runs its home app workflows');
+  assert.deepEqual(catalogWorkflowApps(registry, registry.site.catalogs.find(catalog => catalog.id === 'preclinical')), ['brainchomp', 'brkraw', 'rodent-atlas'], 'preclinical runs its home app workflows');
   for (const catalog of registry.site.catalogs) {
+    const hasModels = catalogApps(registry, catalog).some(app => sources.apps[app.id]?.some(source => source.kind === 'model'));
     const tested = modelWorkflowApps(registry, catalog, sources);
-    assert.ok(tested.length, `${catalog.id}: no hosted workflow reads its model pack`);
+    if (hasModels) {
+      assert.ok(tested.length, `${catalog.id}: no hosted workflow reads its model pack`);
+    } else {
+      assert.deepEqual(tested, [], `${catalog.id}: has no model pack`);
+    }
     for (const id of tested) assert.ok(catalogApps(registry, catalog).some(app => app.id === id), `${catalog.id} serves ${id}`);
   }
 });
@@ -223,21 +231,79 @@ test('compute server setup leads with download, startup and pairing for the curr
   dom.window.close();
 });
 
-test('cryo-em setup walks through a Slurm cluster, not a Docker GPU machine', async () => {
+test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prompts', async () => {
   const catalog = await loadStandalone(await loadAppsRegistry());
   const dom = new JSDOM('<html><body></body></html>', { url: 'https://microscopyapps.sciget.org/cryo-em/' });
   const dialog = openStandalone({ title: 'Cryo-EM', app: catalog.apps['cryo-em'] }, dom.window.document);
+  assert.doesNotMatch(dialog.root.textContent, /Standalone downloads have not been published/);
   const section = dialog.root.querySelector('#standalone-compute').parentElement;
   assert.match(section.textContent, /Slurm cluster/);
   assert.doesNotMatch(section.textContent, /docker|NeSVoR/i);
   for (const id of ['compute-fetch', 'compute-slurm-config', 'compute-check']) assert.equal(section.querySelector(`#${id}`), null, id);
-  assert.equal(section.querySelector('#compute-start').textContent, 'tmux new -s cryo-em\n./neurodesk-compute cryo-em');
+  const command = id => section.querySelector(`#compute-${id}`).textContent;
+  assert.equal(command('login'), 'ssh YOUR_ID@bunya.rcc.uq.edu.au');
+  assert.match(command('allocate'), /^salloc .*--partition=general .*--account=a_YOUR_GROUP$/s);
+  assert.match(command('shell'), /^srun .*--pty \/bin\/bash -l$/);
+  assert.equal(command('tmux'), 'tmux new -s cryo-em');
+  assert.equal(command('module'), 'module load apptainer');
+  assert.match(command('check-host'), /apptainer --version/);
+  assert.equal(command('start'), './neurodesk-compute cryo-em --data-dir ../data');
+  assert.equal(command('unlock'), './neurodesk-compute unlock --data-dir ../data');
+  assert.match(section.textContent, /onBunya/);
+  assert.match(section.textContent, /Firefox inside the same desktop/);
+  assert.match(section.textContent, /Pairing code.*Connect/);
   assert.match(section.querySelector('#compute-tunnel').textContent, /^ssh -N -L 8765:127\.0\.0\.1:8765 /);
   assert.match(section.textContent, /localhost:8765\/cryo-em\//);
   const download = catalog.apps['cryo-em'].computeServer.download;
   assert.equal(section.querySelector('a[download]').href, download.url);
-  assert.match(section.textContent, new RegExp(`tar -xzf ${download.filename.replaceAll('.', '\\.')}`));
+  assert.ok(command('extract').includes(`wget -O ${download.filename} '${download.url}'`));
+  const folder = download.filename.replace(/\.tar\.gz$/, '');
+  assert.equal(command('unpack'), `tar -xzf ${download.filename} &&\ncd ${folder}`);
+  assert.ok(command('extract').endsWith(command('unpack')));
+  assert.ok(command('resume').includes(`/scratch/user/$USER/cryo-em/${folder}`));
   dom.window.close();
+});
+
+test('Bunya setup writes a usable Slurm profile for every RELION step and keeps user edits', async t => {
+  const app = (await loadStandalone(await loadAppsRegistry())).apps['cryo-em'];
+  // The copy served by the archive itself has no download link.
+  delete app.computeServer.download;
+  const dom = new JSDOM('<html><body></body></html>');
+  const dialog = openStandalone({ title: 'Cryo-EM', app }, dom.window.document);
+  assert.equal(dialog.root.querySelector('#compute-extract'), null);
+  const setup = dialog.root.querySelector('#compute-bunya').textContent;
+  dom.window.close();
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'cryo-em-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cwd = join(root, 'server');
+  await mkdir(cwd);
+  const apptainer = join(cwd, 'apptainer');
+  await writeFile(apptainer, '#!/bin/sh\n', { mode: 0o755 });
+  const env = { ...process.env, PATH: `${cwd}:${process.env.PATH}`, SLURM_JOB_ACCOUNT: 'a_lab' };
+  // Pasting from the opening "if" must work without a separate preamble or data folder.
+  assert.match(setup, /^if /);
+  const run = () => execFileSync('bash', ['-c', setup], { cwd, env, encoding: 'utf8' });
+  assert.match(run(), /\.\.\/data\/slurm\.json/);
+  const path = join(root, 'data/slurm.json');
+  const config = JSON.parse(await readFile(path, 'utf8'));
+  assert.equal(config.apptainer, apptainer);
+  assert.equal(config.scratch, '$TMPDIR', 'expand scratch in each batch job');
+  const image = app.containers.find(container => container.id === 'relion').apptainerUrl.split('/').at(-1);
+  assert.equal(config.image.path, join(root, 'data/images/relion', image));
+  assert.equal(config.profiles.cpu.account, 'a_lab');
+  assert.equal(config.profiles.cpu.partition, 'general');
+  assert.equal(config.profiles.gpu.account, 'a_lab');
+  assert.equal(config.profiles.gpu.partition, 'gpu_cuda');
+  assert.equal(config.profiles.gpu.qos, 'gpu');
+  assert.equal(config.profiles.gpu.gres, 'gpu:a100:1');
+  const { commands } = JSON.parse(await readFile(join(repoRoot, 'packages/cryo-em/src/commands.json'), 'utf8'));
+  for (const [name, { launch }] of Object.entries(commands)) {
+    assert.equal(config.defaults[name], launch.gpu ? 'gpu' : 'cpu', name);
+  }
+  await writeFile(path, 'custom configuration');
+  delete env.SLURM_JOB_ACCOUNT;
+  run();
+  assert.equal(await readFile(path, 'utf8'), 'custom configuration');
 });
 
 test('compute server setup does not fabricate an unpublished backend download', async () => {
@@ -347,6 +413,50 @@ test('external command lines are the pinned release assets, linked with their pr
   dom.window.close();
 });
 
+test('model-free portable command lines omit the model note while on-demand and bundled CLIs keep theirs', async () => {
+  const registry = await loadAppsRegistry();
+  const catalog = await loadStandalone(registry);
+  const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
+  const specs = await portableSpecs();
+  for (const [app, { spec }] of specs) {
+    if (spec.tag) continue;
+    assert.ok(spec.usesModels === undefined || typeof spec.usesModels === 'boolean', `${app}: usesModels must be boolean when present`);
+    const hasModels = (sources.apps[app] ?? []).some(entry => entry.kind === 'model') || existsSync(join(repoRoot, 'models', `${app}.manifest.json`));
+    if (spec.usesModels === false) {
+      assert.equal(spec.bundleModels, false, `${app}: usesModels: false requires bundleModels: false`);
+      assert.equal(hasModels, false, `${app}: usesModels: false cannot declare offline models or a model manifest`);
+      for (const download of catalog.apps[app].downloads) {
+        assert.equal(download.modelsIncluded, undefined, `${app}: model-free CLI downloads must omit modelsIncluded`);
+      }
+    } else if (spec.bundleModels === false) {
+      assert.equal(hasModels, true, `${app}: bundleModels: false without usesModels: false is reserved for tools that download models on first use`);
+      for (const download of catalog.apps[app].downloads) {
+        assert.equal(download.modelsIncluded, false, `${app}: on-demand model CLI downloads must record modelsIncluded: false`);
+      }
+    }
+  }
+  const dom = new JSDOM('<html><body></body></html>');
+  try {
+    const noteOf = (title, app) => {
+      const dialog = openStandalone({ title, app }, dom.window.document);
+      const text = dialog.root.querySelector('section[aria-labelledby="standalone-downloads"] > p').textContent;
+      dialog.root.remove();
+      return text;
+    };
+    assert.equal(noteOf('TopoFit', catalog.apps.topofit), 'Download the archive for your platform. Models are included.');
+    assert.equal(noteOf('QSMbly', catalog.apps.qsmbly), 'Download the archive for your platform. Models download when first used.');
+    assert.equal(noteOf('Calcium imaging', catalog.apps['calcium-imaging']), 'Download the archive for your platform.');
+    // Mixed downloads stay conservative and never promise bundled models unless every platform includes them.
+    const base = { kind: 'cli', platform: 'linux-x64', version: '0.1.20261214', url: 'https://github.com/neurodesk/webapps/releases/download/demo-v0.1.20261214/demo.tar.gz' };
+    assert.equal(
+      noteOf('Mixed', { downloads: [{ ...base, modelsIncluded: true }, { ...base, platform: 'windows-x64' }], containers: [] }),
+      'Download the archive for your platform. Models download when first used.',
+    );
+  } finally {
+    dom.window.close();
+  }
+});
+
 // REPROIN_RELEASE_DIR: a folder holding the downloaded release assets, to check the pins offline.
 test('local copies of the external release match their pins and layout', { skip: !process.env.REPROIN_RELEASE_DIR && 'set REPROIN_RELEASE_DIR' }, async () => {
   const [{ spec }] = nativeReleases(await portableSpecs()).get('reproin');
@@ -355,8 +465,9 @@ test('local copies of the external release match their pins and layout', { skip:
     const bytes = await readFile(path);
     assert.equal(bytes.length, target.bytes, target.asset);
     assert.equal(createHash('sha256').update(bytes).digest('hex'), target.sha256, target.asset);
-    // bsdtar lists zip and tar.gz alike.
-    const entries = execFileSync('tar', ['-tf', path], { encoding: 'utf8' }).split(/\r?\n/);
+    // GNU tar on Linux cannot list the Windows ZIP. Windows and macOS ship bsdtar.
+    const zip = target.archive === 'zip' && process.platform === 'linux';
+    const entries = execFileSync(zip ? 'unzip' : 'tar', [zip ? '-Z1' : '-tf', path], { encoding: 'utf8' }).split(/\r?\n/);
     assert.ok(entries.includes(`${target.asset.replace(/\.(?:zip|tar\.gz)$/, '')}/${target.executable}`), target.asset);
   }
 });

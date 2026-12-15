@@ -12,6 +12,7 @@
     ".": "./src/index.js",
     "./node": "./src/node.js",
     "./pin": "./src/pin.js",
+    "./slabs": "./src/slabs.js",
     "./worker": "./src/worker.js",
     "./module": "./wasm/ants-denoise.mjs",
     "./wasm": "./wasm/ants-denoise.wasm"

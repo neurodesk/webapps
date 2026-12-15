@@ -49,10 +49,10 @@ const lock = (version) => JSON.stringify({
 });
 
 test('shared filters are the root manifests, whole root trees and globs into the shared packages', () => {
-  for (const filter of ['pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'packages/**', 'exes/**', 'scripts/**', 'test/**', 'test-utils/**', 'registry/**', 'models/**', 'packages/components/**', 'packages/components/src/file-io/**', 'packages/components/package.json', 'packages/runtime-support/src/mindgrab/**', 'packages/runtime-support/package.json', 'packages/node-drivers/package.json', 'packages/node-drivers/src/niimath.js']) {
+  for (const filter of ['pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'packages/**', 'exes/**', 'scripts/**', 'test/**', 'test-utils/**', 'registry/**', 'registry/offline-assets.sources.json', 'registry/offline-assets.lock.json', 'models/**', 'packages/components/**', 'packages/components/src/file-io/**', 'packages/components/package.json', 'packages/runtime-support/src/mindgrab/**', 'packages/runtime-support/package.json', 'packages/genomics-core/**', 'packages/genomics-core/package.json', 'packages/node-drivers/package.json', 'packages/node-drivers/src/niimath.js']) {
     assert.equal(isSharedFilter(filter), true, filter);
   }
-  for (const filter of ['packages/elastix/**', 'packages/node-drivers/**', 'apps/elastix/**', 'exes/dwi/**', 'packages/components/src/file-io/NiftiUtils.js', 'test-utils/native-nifti/**', 'test/neuroflow*', 'models/bison.manifest.json', '.github/workflows/elastix-native.yml', 'registry/offline-assets.sources.json']) {
+  for (const filter of ['packages/elastix/**', 'packages/node-drivers/**', 'apps/elastix/**', 'exes/dwi/**', 'packages/components/src/file-io/NiftiUtils.js', 'packages/genomics-core/src/fastq.js', 'test-utils/native-nifti/**', 'test/neuroflow*', 'models/bison.manifest.json', '.github/workflows/elastix-native.yml']) {
     assert.equal(isSharedFilter(filter), false, filter);
   }
 });
@@ -244,7 +244,7 @@ test('a shared change runs the workflow when the app planner selects an app it b
 });
 
 test('the shared packages are never a workflow\'s own', () => {
-  assert.deepEqual(ownedPackages(['packages/components/**', 'packages/runtime-support/**', 'packages/elastix/**', 'packages/missing/**'], repoRoot), ['packages/elastix']);
+  assert.deepEqual(ownedPackages(['packages/components/**', 'packages/runtime-support/**', 'packages/genomics-core/**', 'packages/elastix/**', 'packages/missing/**'], repoRoot), ['packages/elastix']);
 });
 
 // A whole app, package or exes directory under a push filter receives every
@@ -724,6 +724,45 @@ test('driver consumers route packages/node-drivers through native.yml shared_pat
   }
   const otherJobFirst = `on:\n  push:\n    paths:\n      - 'packages/x/**'\njobs:\n  helper:\n    uses: ./.github/workflows/other.yml\n    with:\n      shared_paths: |\n        packages/node-drivers/package.json\n  gate:\n    with:\n      shared_paths: |\n        packages/components/**\n`;
   assert.throws(() => syncDriverPathsInSource('x.yml', otherJobFirst, ['packages/node-drivers/package.json']), /missing packages\/node-drivers\/ entries in jobs\.gate\.with\.shared_paths/);
+});
+
+test('genomics CLI workflows route packages/genomics-core through native shared_paths and skip unrelated modules', async () => {
+  const genomicsWorkflows = [
+    'coverage-qc-native',
+    'expression-de-native',
+    'fastq-qc-native',
+    'interval-tools-native',
+    'plasmid-verify-native',
+    'read-mapper-native',
+    'variant-effects-native',
+    'vcf-inspect-native',
+  ];
+  const loaded = await Promise.all(genomicsWorkflows.map(async (name) => {
+    const flow = await real(name);
+    const calledFlows = await Promise.all(calledWorkflows(flow).map(real));
+    return { name, flow, calledFlows };
+  }));
+  for (const { name, flow } of loaded) {
+    assert.ok(!(flow.on?.push?.paths ?? []).includes('packages/genomics-core/**'), `${name}: push.paths leaves shared genomics-core to nightly sweep`);
+    assert.ok(!(flow.on?.pull_request?.paths ?? []).includes('packages/genomics-core/**'), `${name}: pull_request.paths routes genomics-core via native dispatcher`);
+    assert.ok(sharedPaths(flow).includes('packages/genomics-core/**'), `${name}: gate shared_paths includes packages/genomics-core/**`);
+    assert.ok(Object.hasOwn(flow.on, 'workflow_call'), `${name}: callable from native dispatcher`);
+  }
+  // Browser-only tree-view module skips every genomics CLI workflow.
+  for (const { name, flow, calledFlows } of loaded) {
+    const decision = dispatchDecision({ flow, calledFlows, changedPaths: ['packages/genomics-core/src/newick.js'], registry, graph, root: repoRoot });
+    assert.equal(decision.run, false, `${name} skips browser-only newick.js`);
+  }
+  // Tool-specific module runs only its consumer CLI workflow.
+  for (const { name, flow, calledFlows } of loaded) {
+    const decision = dispatchDecision({ flow, calledFlows, changedPaths: ['packages/genomics-core/src/fastq.js'], registry, graph, root: repoRoot });
+    assert.equal(decision.run, name === 'fastq-qc-native', `${name} on fastq.js`);
+  }
+  // Shared Node CLI IO helper runs all 8 genomics CLI workflows.
+  for (const { name, flow, calledFlows } of loaded) {
+    const decision = dispatchDecision({ flow, calledFlows, changedPaths: ['packages/genomics-core/src/cli-io.js'], registry, graph, root: repoRoot });
+    assert.equal(decision.run, true, `${name} runs on cli-io.js`);
+  }
 });
 
 test('mixed native workflows mark UI-only app PR edits as appOnly so portable archive builds skip while reference jobs run', async () => {

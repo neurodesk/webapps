@@ -55,6 +55,68 @@ nd-imaging-brand {
   font-family: var(--nd-font-ui, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
 
+.nd-workspace-divider,
+.nd-viewer-exit[hidden] { display: none; }
+
+@media (min-width: 781px) {
+  .nd-imaging-workspace[data-sidebar-resized] {
+    grid-template-columns: var(--nd-sidebar-width) minmax(0, 1fr);
+  }
+  .nd-workspace-divider {
+    display: grid;
+    place-items: center;
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    z-index: 2;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .nd-workspace-divider::after {
+    content: '';
+    width: 3px;
+    height: 40px;
+    border-radius: 2px;
+    background: var(--nd-color-border-light);
+  }
+  .nd-workspace-divider:is(:hover, :focus-visible, :active)::after { background: var(--nd-color-primary); }
+  .nd-imaging-workspace[data-sidebar-collapsed] { grid-template-columns: 0 minmax(0, 1fr); }
+  .nd-imaging-workspace[data-sidebar-collapsed] > :is(.nd-imaging-controls, .nd-workspace-divider) {
+    display: none !important;
+  }
+}
+
+.nd-imaging-workspace[data-viewer-focus] {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  grid-template-columns: 0 minmax(0, 1fr);
+  grid-template-rows: 0 minmax(0, 1fr) auto;
+  height: 100dvh;
+  min-height: 0;
+}
+.nd-imaging-workspace[data-viewer-focus] > :is(.nd-imaging-app-header, .nd-imaging-controls, .nd-workspace-divider),
+.nd-imaging-workspace[data-viewer-focus] .nd-console-container {
+  display: none !important;
+}
+.nd-imaging-workspace .nd-viewer-exit {
+  grid-column: 2;
+  grid-row: 2;
+  place-self: end end;
+  margin: var(--nd-space-sm);
+  width: auto;
+  z-index: 2;
+}
+
+.nd-field [aria-invalid="true"] { border-color: var(--nd-color-error); }
+.nd-field-error {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--nd-color-error);
+}
+
 .nd-imaging-app-header {
   grid-column: 1 / -1;
   display: flex;
@@ -311,10 +373,10 @@ nd-imaging-brand {
   align-content: start;
 }
 .nd-imaging-controls .nd-section-content > p { margin: 0; }
-.nd-section-content > .nd-sidebar-section { border: 0; }
-.nd-section-content > .nd-sidebar-section > .nd-section-title { padding: var(--nd-space-xs) 0; font-weight: 500; text-transform: none; letter-spacing: 0; font-size: 0.75rem; }
-.nd-section-content > .nd-sidebar-section > .nd-section-title:hover { background: transparent; }
-.nd-section-content > .nd-sidebar-section > .nd-section-content { padding: 0; }
+:is(.nd-section-content, nd-result-list) > .nd-sidebar-section { border: 0; }
+:is(.nd-section-content, nd-result-list) > .nd-sidebar-section > .nd-section-title { padding: var(--nd-space-xs) 0; font-weight: 500; text-transform: none; letter-spacing: 0; font-size: 0.75rem; }
+:is(.nd-section-content, nd-result-list) > .nd-sidebar-section > .nd-section-title:hover { background: transparent; }
+:is(.nd-section-content, nd-result-list) > .nd-sidebar-section > .nd-section-content { padding: 0; }
 
 /* --------------------------------------------------------------------------
    3. Fields (QSMbly: 0.8rem labels, 0.8rem controls, 0.7rem hints)
@@ -362,12 +424,13 @@ nd-imaging-brand {
   gap: 4px;
   margin: 0;
   color: var(--nd-color-text);
-  font-size: 0.8rem;
+  font-size: 0.84375rem;
   font-weight: 500;
 }
 .nd-field > label small,
 .nd-label small { color: var(--nd-color-text-muted); font-size: 0.7rem; font-weight: 400; }
-.nd-hint { margin: 0; color: var(--nd-color-text-muted); font-size: 0.7rem; line-height: 1.4; }
+.nd-hint { margin: 0; color: var(--nd-color-text-muted); font-size: 0.75rem; line-height: 1.45; }
+.nd-input-guidance { margin-top: var(--nd-space-xs); }
 .nd-hint strong { color: var(--nd-color-text); font-weight: 500; }
 .nd-check { display: flex; align-items: center; gap: var(--nd-space-sm); color: var(--nd-color-text); font-size: 0.8rem; cursor: pointer; }
 .nd-check input[type="checkbox"], .nd-check input[type="radio"] { width: 14px; height: 14px; margin: 0; cursor: pointer; accent-color: var(--nd-color-primary); }
@@ -666,7 +729,7 @@ input[type="color"].nd-color-swatch {
 .nd-viewer-checkbox input[type="checkbox"] { width: 12px; height: 12px; margin: 0; cursor: pointer; accent-color: var(--nd-color-primary); }
 
 .nd-viewer-canvas-wrapper { flex: 1; position: relative; min-height: 0; background: #000; }
-.nd-viewer-canvas-wrapper canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+.nd-viewer-canvas-wrapper canvas:not(.nd-plot-canvas) { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
 /* Split viewer: primary canvas/plot stage paired with a docked results aside (stacks below 1100px). */
 .nd-viewer-split { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .nd-viewer-split:has(> .nd-viewer-aside:not([hidden])) { display: grid; grid-template-rows: minmax(140px, 46%) minmax(0, 1fr); overflow: hidden; }
@@ -702,9 +765,93 @@ input[type="color"].nd-color-swatch {
 .nd-compare-title:focus-visible { outline: 2px solid var(--nd-color-primary); outline-offset: 1px; }
 @media (pointer: coarse) { .nd-compare-title { min-height: 44px; } }
 .nd-viewer-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: var(--nd-space-lg); color: var(--nd-color-text-dim); font-size: 0.85rem; text-align: center; pointer-events: none; }
+/* Cover the renderer's own empty canvas, orientation marks and crosshairs
+   without changing its layout or intercepting the shared page drop. */
+.nd-viewer-canvas-wrapper > .nd-viewer-empty:not([hidden], .hidden) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nd-space-md);
+  justify-content: center;
+  align-items: center;
+  color: var(--nd-color-text-muted);
+  background: var(--nd-color-bg);
+}
+.nd-viewer-canvas-wrapper > .nd-viewer-empty::before {
+  content: '';
+  width: 32px;
+  height: 32px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4M12 3v13m-5-5 5 5 5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .nd-viewer-empty[hidden] { display: none; }
+.nd-imaging-viewer:has(.nd-viewer-empty:not([hidden], .hidden)) > nd-viewer-toolbar[data-image-tools] {
+  display: none;
+}
 .nd-viewer-notice { position: absolute; left: var(--nd-space-md); right: var(--nd-space-md); bottom: var(--nd-space-md); margin: 0; padding: var(--nd-space-sm) var(--nd-space-md); color: var(--nd-color-text); background: var(--nd-color-surface-elevated); border: 1px solid var(--nd-color-border); border-radius: var(--nd-radius-sm); font-size: 0.75rem; }
 .nd-viewer-notice[hidden] { display: none; }
+.nd-comparison-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nd-space-sm);
+  padding: var(--nd-space-xs) var(--nd-space-md);
+  background: var(--nd-color-surface);
+  color: var(--nd-color-text-muted);
+  border-bottom: 1px solid var(--nd-color-border);
+  font-size: 0.8rem;
+}
+.nd-comparison-tools select {
+  width: auto;
+  min-height: 30px;
+  margin: 0;
+  padding-inline: var(--nd-space-sm);
+  font: inherit;
+  color: var(--nd-color-text);
+  background: var(--nd-color-surface-elevated);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+}
+.nd-comparison-tools input { flex: 1; min-width: 100px; margin: 0; accent-color: var(--nd-color-primary); }
+.nd-comparison-reference { position: absolute; inset: 0; }
+.nd-viewer-canvas-wrapper[data-comparison="split"] > :is(canvas, .nd-comparison-reference) { width: 50% !important; }
+.nd-viewer-canvas-wrapper[data-comparison="split"] > canvas { left: 50%; }
+.nd-viewer-canvas-wrapper[data-comparison="swipe"] > .nd-comparison-reference {
+  clip-path: inset(0 calc(100% - var(--nd-compare-width, 50%)) 0 0);
+  pointer-events: none;
+}
+.nd-viewer-canvas-wrapper[data-comparison="swipe"]::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: var(--nd-compare-width, 50%);
+  border-left: 1px solid var(--nd-color-text-muted);
+  pointer-events: none;
+}
+.nd-comparison-label {
+  position: absolute;
+  top: var(--nd-space-sm);
+  left: var(--nd-space-md);
+  padding: 3px 6px;
+  color: var(--nd-color-text);
+  background: var(--nd-color-surface);
+  border-radius: var(--nd-radius-sm);
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+.nd-comparison-label-end { left: auto; right: var(--nd-space-md); }
+.nd-result-archive { width: 100%; margin-top: var(--nd-space-sm); }
+.nd-result-handoff { margin-top: var(--nd-space-sm); }
+.nd-result-handoff .nd-label { overflow-wrap: anywhere; }
+.nd-result-handoff > .nd-section-title { color: var(--nd-color-primary); }
+.nd-next-apps {
+  display: block;
+  margin-top: var(--nd-space-sm);
+  color: var(--nd-color-text-muted);
+  text-underline-offset: 3px;
+  font-size: 0.75rem;
+}
+.nd-next-apps:hover { color: var(--nd-color-text); }
+
 .nd-viewer-info { display: flex; justify-content: space-between; gap: var(--nd-space-sm); min-height: 24px; padding: var(--nd-space-xs) var(--nd-space-md); background: var(--nd-color-surface); border-top: 1px solid var(--nd-color-border); color: var(--nd-color-text-muted); font: 0.7rem/1.5 "SF Mono", Consolas, monospace; flex-shrink: 0; }
 .nd-viewer-info-primary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nd-viewer-info-label { flex-shrink: 0; color: var(--nd-color-text-dim); }
@@ -1016,6 +1163,34 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
    -------------------------------------------------------------------------- */
 .nd-volume-toggle { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .nd-volume-toggle .nd-stage-label { flex: 1; min-width: 0; color: var(--nd-color-text); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+nd-result-list > .nd-volume-toggle {
+  padding-block: var(--nd-space-sm);
+  gap: var(--nd-space-xs);
+}
+nd-result-list > .nd-volume-toggle + .nd-volume-toggle { border-top: 1px solid var(--nd-color-border); }
+nd-result-list .nd-volume-toggle .nd-stage-label {
+  order: -1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+nd-result-list .nd-stage-label[data-format]::after {
+  content: attr(data-format);
+  display: block;
+  margin-top: 2px;
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--nd-color-text-muted);
+}
+nd-result-list .nd-volume-toggle:has(.nd-view-btn.active, input:checked) .nd-stage-label { font-weight: 600; }
+nd-result-list .nd-view-btn[hidden] { display: none !important; }
+@media (prefers-reduced-motion: no-preference) {
+  nd-result-list > .nd-volume-toggle { animation: nd-result-appear 160ms ease-out; }
+  @keyframes nd-result-appear {
+    from { opacity: 0; transform: translateY(3px); }
+  }
+}
+
 .nd-volume-toggle:has(.nd-result-visibility):has(.nd-view-btn) .nd-stage-label,
 .nd-volume-toggle:has(.nd-edit-btn) .nd-stage-label {
   white-space: normal;
@@ -1119,8 +1294,49 @@ nd-result-list {
   }
 }
 
+/* Keep the document as the phone scroll container. Reserve the measured
+   footer height so even the last viewer control can scroll clear of Cancel. */
+@media (max-width: 780px) {
+  .nd-imaging-workspace:has(> #status[data-running], > #status .nd-btn-cancel:not([hidden])) {
+    padding-bottom: var(--nd-status-height, 4rem);
+  }
+
+  .nd-imaging-workspace > #status:is([data-running], :has(.nd-btn-cancel:not([hidden]))) {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 10;
+    gap: 2px 8px;
+    padding: 4px 12px max(6px, env(safe-area-inset-bottom));
+  }
+
+  .nd-imaging-workspace > #status:is([data-running], :has(.nd-btn-cancel:not([hidden]))) .nd-status-label { display: none; }
+  .nd-imaging-workspace > #status:is([data-running], :has(.nd-btn-cancel:not([hidden]))) .nd-status-text {
+    max-height: 22dvh;
+    overflow: auto;
+    font-size: 0.8125rem;
+  }
+  .nd-imaging-workspace > #status:is([data-running], :has(.nd-btn-cancel:not([hidden]))) progress {
+    order: 1;
+    flex: 1 0 100%;
+    max-width: none;
+  }
+  .nd-imaging-workspace > #status:is([data-running], :has(.nd-btn-cancel:not([hidden]))) .nd-btn-cancel {
+    flex: 0 0 44px;
+    height: 44px;
+    font-size: 1.125rem;
+  }
+}
+
+@media (pointer: coarse) {
+  .nd-check { min-height: 44px; }
+  .nd-check input:is([type="checkbox"], [type="radio"]) { width: 18px; height: 18px; }
+}
+
 .nd-data-table select { min-width: 96px; }
 .nd-data-table th { white-space: nowrap; }
+/* In a scrolling report, let a word set the minimum column width. */
+.nd-data-table.nd-wrap-words td { overflow-wrap: normal; }
 
 /* A report shown in place of the canvas, e.g. a volume table with charts. */
 .nd-viewer-report {
@@ -1314,4 +1530,60 @@ nd-result-list {
 }
 .nd-table-right :is(th, td) {
   text-align: right;
+}
+:is(th, td).nd-table-right {
+  text-align: right;
+}
+
+/* Scientific plot and sequence display primitives inside report or split views. */
+.nd-plot-canvas-box {
+  position: relative;
+  width: 100%;
+  min-height: 220px;
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-bg);
+  overflow: hidden;
+}
+.nd-plot-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.nd-sequence-block {
+  margin: 0;
+  padding: var(--nd-space-sm) var(--nd-space-md);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-bg);
+  color: var(--nd-color-text);
+  font-family: var(--nd-font-mono, ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  overflow: auto;
+  white-space: pre;
+}
+.nd-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: var(--nd-space-sm);
+  margin: var(--nd-space-sm) 0;
+}
+.nd-stat-card {
+  padding: var(--nd-space-sm) var(--nd-space-md);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-surface);
+}
+.nd-stat-label {
+  display: block;
+  color: var(--nd-color-text-muted);
+  font-size: 0.7rem;
+}
+.nd-stat-value {
+  display: block;
+  color: var(--nd-color-text);
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

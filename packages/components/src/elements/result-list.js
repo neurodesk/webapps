@@ -1,5 +1,14 @@
 import { createElement } from '../core/dom.js';
+import { fileFormat } from '../core/resultFile.js';
+import { canOpenResult, renderResultHandoff } from '../ui/resultHandoff.js';
 import { defineElement } from './define.js';
+
+let nextLabel = 0;
+
+function resultFormat(result, label) {
+  const format = fileFormat(result);
+  return String(label).toLowerCase().includes(format.toLowerCase()) ? '' : format;
+}
 
 export function defineResultList(view = globalThis.window) {
   return defineElement('nd-result-list', (window) => class ResultList extends window.HTMLElement {
@@ -10,14 +19,35 @@ export function defineResultList(view = globalThis.window) {
       this._editingEnabled = true;
     }
 
+    canOpen(format) {
+      return canOpenResult(this.ownerDocument, format);
+    }
+
+    // The owner calls this after a preview commits, including changes from
+    // toolbar actions. A failed load must never move the highlight.
+    setActive(stage) {
+      for (const button of this.querySelectorAll('.nd-view-btn:not([hidden])')) {
+        const active = button.closest('[data-stage]').dataset.stage === stage;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      }
+    }
+
     // Off while an edit session is open: one result is edited at a time.
     setEditingEnabled(enabled) {
       this._editingEnabled = enabled;
       for (const button of this.querySelectorAll('.nd-edit-btn')) button.disabled = !enabled;
+      this._handoff?.setEnabled(enabled);
     }
 
     connectedCallback() {
       if (!this._rendered) this.render();
+    }
+
+    disconnectedCallback() {
+      queueMicrotask(() => {
+        if (!this.isConnected) this._handoff?.cancel();
+      });
     }
 
     // Rows are kept, keyed by stage, when a re-render leaves their structure
@@ -28,6 +58,8 @@ export function defineResultList(view = globalThis.window) {
       this._rendered = true;
       const doc = this.ownerDocument;
       if (!stageOrder.length) {
+        this._handoff?.cancel();
+        this._handoff = null;
         this.replaceChildren(createElement('p', {
           className: 'nd-empty-state',
           text: 'No results yet',
@@ -58,6 +90,9 @@ export function defineResultList(view = globalThis.window) {
       rows.forEach((row, index) => {
         if (this.children[index] !== row) this.insertBefore(row, this.children[index] ?? null);
       });
+      this.archive?.(this, rows.map(row => row._result));
+      this._handoff = renderResultHandoff(this, rows, this._handoff);
+      this._handoff?.setEnabled(this._editingEnabled);
     }
 
     _createRow(stage, result, label, signature) {
@@ -69,11 +104,14 @@ export function defineResultList(view = globalThis.window) {
         composed: true,
       }));
       let row;
-      // A result that has no image (a table, a report) keeps the column but cannot be viewed.
+      const labelId = `nd-result-label-${++nextLabel}`;
+      // Preserve stage indexing for apps that address the View buttons by position.
       const viewButton = () => createElement('button', {
         className: 'nd-view-btn',
         type: 'button',
         title: result?.viewable === false ? 'Download to open' : 'View',
+        hidden: result?.viewable === false,
+        'aria-describedby': labelId,
         text: 'View',
         disabled: result?.viewable === false && typeof result?.visible !== 'boolean',
         ownerDocument: doc,
@@ -106,6 +144,8 @@ export function defineResultList(view = globalThis.window) {
         ...(typeof result?.visible === 'boolean' && result.viewable ? [viewButton()] : []),
         createElement('span', {
           className: 'nd-stage-label',
+          id: labelId,
+          'data-format': resultFormat(result, label) || null,
           text: label,
           ownerDocument: doc,
         }),
@@ -114,6 +154,7 @@ export function defineResultList(view = globalThis.window) {
           type: 'button',
           title: 'Edit in the viewer',
           text: 'Edit',
+          'aria-describedby': labelId,
           disabled: !this._editingEnabled,
           ownerDocument: doc,
           onclick: () => emit('nd-edit', { stage, result: row._result }),
@@ -123,6 +164,7 @@ export function defineResultList(view = globalThis.window) {
           type: 'button',
           title: 'Download',
           text: 'Download',
+          'aria-describedby': labelId,
           ownerDocument: doc,
           onclick: () => emit('nd-download', { stage, result: row._result }),
         }),
@@ -136,7 +178,7 @@ export function defineResultList(view = globalThis.window) {
 
 // What a row's markup depends on, besides the result it reports.
 function rowSignature(result, label) {
-  return JSON.stringify([label, typeof result?.visible === 'boolean', Boolean(result?.viewable), result?.viewable === false, result?.editable === true, result?.edited === true]);
+  return JSON.stringify([label, resultFormat(result, label), typeof result?.visible === 'boolean', Boolean(result?.viewable), result?.viewable === false, result?.editable === true, result?.edited === true]);
 }
 
 export function createResultList(options = {}, doc = globalThis.document) {
@@ -147,6 +189,7 @@ export function createResultList(options = {}, doc = globalThis.document) {
   defineResultList(doc.defaultView);
   const element = target?.localName === 'nd-result-list' ? target : doc.createElement('nd-result-list');
   element.stageLabels = options.stageLabels || element.stageLabels;
+  element.archive = options.archive;
   if (options.onView) {
     element.addEventListener('nd-view', ({ detail }) => options.onView(detail.stage, detail.result));
   }

@@ -1,0 +1,24 @@
+[
+  {
+    "id": "bike-daily",
+    "label": "Bike rentals · daily counts",
+    "description": "Uninterrupted daily counts from 2011 and 2012. Use a weekly seasonal period. Adapted from Fanaee-T, UCI Bike Sharing, doi.org/10.24432/C5W894 (CC BY 4.0).",
+    "expectedResult": "731 days, seven-day period and lag-one autocorrelation near 0.8462.",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "rentals.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/rentals.csv",
+        "sha256": "993f75507ad84be7f9a3af8b365c3458eb28e2f71d36a455ec5e89c7fbf129b8",
+        "bytes": 11690
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "column": "rentals",
+        "period": 7
+      }
+    }
+  }
+]

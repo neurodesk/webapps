@@ -1,3 +1,4 @@
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import examples from '../examples.json';
 import templateCatalogue from '../../../registry/templates.json';
 import { bindInfoTooltips } from '@neurodesk/webapp-components/ui';
@@ -23,6 +24,28 @@ const contexts = [];
 let currentLayout = "multiplanar";
 let output = null;
 let outputs = {};
+let reuseController;
+let referenceFile;
+
+$("reuseTransforms").onclick = async () => {
+  if (!referenceFile || busy || reuseController) return;
+  const controller = new AbortController();
+  reuseController = controller;
+  $("reuseTransforms").disabled = true;
+  try {
+    await sendHandoff({
+      target: "transform-studio",
+      source: { app: "ants", title: "ANTs" },
+      files: [referenceFile, outputs.affine, outputs.warp, outputs["inverse-warp"]],
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (!controller.signal.aborted) status(errorMessage(error), true);
+  } finally {
+    reuseController = null;
+    $("reuseTransforms").disabled = busy;
+  }
+};
 let busy = false;
 let viewersReady = false;
 let viewersDestroyed = false;
@@ -112,6 +135,7 @@ function status(message, error = false) {
 
 function setBusy(value) {
   busy = value;
+  $("reuseTransforms").disabled = busy || Boolean(reuseController);
   const disabled = value || !viewersReady;
   pair.disabled = disabled;
   for (const [slot, button] of Object.entries(extractButtons)) {
@@ -189,6 +213,9 @@ function destroyViewers() {
 }
 
 async function clearOutput() {
+  reuseController?.abort();
+  referenceFile = null;
+  $("reuseTransforms").hidden = true;
   output = null;
   outputs = {};
   reslicedValue = null;
@@ -260,8 +287,7 @@ async function brainExtract(name) {
   $("progress").value = 0;
 }
 
-const RESULTS = {
-  registered: { description: "Registered moving image" },
+const TRANSFORM_ROWS = {
   affine: { description: "Affine transform (.mat)" },
   warp: { description: "Forward warp" },
   "inverse-warp": { description: "Inverse warp" },
@@ -309,7 +335,12 @@ async function register({
     output = outputs.registered;
     await viewers.resliced.loadVolumes([{ url: output, name: output.name }]);
     signal?.throwIfAborted();
-    results.render(RESULTS);
+    referenceFile = fixed;
+    $("reuseTransforms").hidden = false;
+    results.render({
+      registered: { description: "Registered moving image", file: output },
+      ...TRANSFORM_ROWS,
+    });
     $("outputSection").open = true;
     $("progress").value = 1;
     status(`Registration complete in ${((performance.now() - started) / 1000).toFixed(1)} s`);

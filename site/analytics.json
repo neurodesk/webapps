@@ -44,6 +44,27 @@
         "pageViews": 0
       },
       "countries": []
+    },
+    "dental": {
+      "totals": {
+        "users": 0,
+        "pageViews": 0
+      },
+      "countries": []
+    },
+    "genomics": {
+      "totals": {
+        "users": 0,
+        "pageViews": 0
+      },
+      "countries": []
+    },
+    "datascience": {
+      "totals": {
+        "users": 0,
+        "pageViews": 0
+      },
+      "countries": []
     }
   },
   "apps": [
@@ -265,8 +286,8 @@
     },
     {
       "id": "lcmodel",
-      "path": "lcmodel",
-      "title": "LCModel",
+      "path": "mr-spectroscopy",
+      "title": "MR-spectroscopy",
       "users": 0,
       "pageViews": 0,
       "countries": []
@@ -592,6 +613,14 @@
       "countries": []
     },
     {
+      "id": "brainchomp",
+      "path": "brainchomp",
+      "title": "Brainchomp",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
       "id": "dermoscope",
       "path": "dermoscope",
       "title": "Dermoscope ABCD",
@@ -627,6 +656,518 @@
       "id": "dermvit",
       "path": "dermvit",
       "title": "DermViT",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "vesselcharter",
+      "path": "vesselcharter",
+      "title": "VesselCharter",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "laynii",
+      "path": "laynii",
+      "title": "LayNii",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "aurora",
+      "path": "aurora",
+      "title": "AURORA",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "openads",
+      "path": "openads",
+      "title": "OpenADS",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "instanseg",
+      "path": "instanseg",
+      "title": "InstanSeg",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "blastct",
+      "path": "blastct",
+      "title": "BLAST-CT",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "brkraw",
+      "path": "brkraw",
+      "title": "BrkRaw",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "simcortex",
+      "path": "simcortex",
+      "title": "SimCortex",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "petpvc",
+      "path": "petpvc",
+      "title": "PETPVC",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "aria-report",
+      "path": "aria-report",
+      "title": "ARIA Report",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "hippunfold",
+      "path": "hippunfold",
+      "title": "HippUnfold",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "limbstack",
+      "path": "limbstack",
+      "title": "LimbStack MRI",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "phantomkit",
+      "path": "phantomkit",
+      "title": "PhantomKit",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "tractstudio",
+      "path": "tractstudio",
+      "title": "TractStudio",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "ceph-tracer",
+      "path": "ceph-tracer",
+      "title": "Ceph Tracer",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "mandible-indices",
+      "path": "mandible-indices",
+      "title": "Mandible Indices",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "bone-level",
+      "path": "bone-level",
+      "title": "Bone Level",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "canal-curvature",
+      "path": "canal-curvature",
+      "title": "Canal Curvature",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "bitewing-overlap",
+      "path": "bitewing-overlap",
+      "title": "Bitewing Contact Overlap",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "dental-film-ruler",
+      "path": "dental-film-ruler",
+      "title": "Dental Film Ruler",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cbct-panorama",
+      "path": "cbct-panorama",
+      "title": "CBCT Panorama",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "canal-tracer",
+      "path": "canal-tracer",
+      "title": "Mandibular Canal Tracer",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "implant-planner",
+      "path": "implant-planner",
+      "title": "Implant Site Planner",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "dental-airway",
+      "path": "dental-airway",
+      "title": "Airway & Sinus Volumetry",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "tmj-space",
+      "path": "tmj-space",
+      "title": "TMJ Joint Space",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "third-molar",
+      "path": "third-molar",
+      "title": "Third Molar Risk",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cbct-ceph",
+      "path": "cbct-ceph",
+      "title": "CBCT-to-Ceph",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "pa-ceph",
+      "path": "pa-ceph",
+      "title": "PA Ceph",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "ceph-superimpose",
+      "path": "ceph-superimpose",
+      "title": "Ceph Superimpose",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cvm-staging",
+      "path": "cvm-staging",
+      "title": "CVM Staging",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "soft-profile",
+      "path": "soft-profile",
+      "title": "Soft Profile",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "dental-age",
+      "path": "dental-age",
+      "title": "Dental Age",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "arch-analysis",
+      "path": "arch-analysis",
+      "title": "Arch Analysis",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "occlusion-map",
+      "path": "occlusion-map",
+      "title": "Occlusion Map",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "ios-superimpose",
+      "path": "ios-superimpose",
+      "title": "IOS Superimpose",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "prep-checker",
+      "path": "prep-checker",
+      "title": "Prep Checker",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "ceph-3d",
+      "path": "ceph-3d",
+      "title": "Ceph 3D",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cbct-ios-fuse",
+      "path": "cbct-ios-fuse",
+      "title": "CBCT-IOS Fuse",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "periapical-cbct",
+      "path": "periapical-cbct",
+      "title": "Periapical CBCT",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "root-resorption",
+      "path": "root-resorption",
+      "title": "Root Resorption",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "smile-design",
+      "path": "smile-design",
+      "title": "Smile Design",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "cbct-qa",
+      "path": "cbct-qa",
+      "title": "CBCT QA",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "fastq-qc",
+      "path": "fastq-qc",
+      "title": "FASTQ QC",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "vcf-inspect",
+      "path": "vcf-inspect",
+      "title": "VCF Inspector",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "sanger-trace",
+      "path": "sanger-trace",
+      "title": "Sanger Trace",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "plasmid-map",
+      "path": "plasmid-map",
+      "title": "Plasmid Map",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "volcano",
+      "path": "volcano",
+      "title": "Volcano & MA",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "gwas-view",
+      "path": "gwas-view",
+      "title": "GWAS View",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "genome-tracks",
+      "path": "genome-tracks",
+      "title": "Genome Tracks",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "expression-map",
+      "path": "expression-map",
+      "title": "Expression Map",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "tree-view",
+      "path": "tree-view",
+      "title": "Tree View",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "interval-tools",
+      "path": "interval-tools",
+      "title": "Interval Tools",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "primer-check",
+      "path": "primer-check",
+      "title": "Primer Check",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "seq-align",
+      "path": "seq-align",
+      "title": "Seq Align",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "table-profile",
+      "path": "table-profile",
+      "title": "Table Profile",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "table-cleaner",
+      "path": "table-cleaner",
+      "title": "Table Cleaner",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "feature-scaling",
+      "path": "feature-scaling",
+      "title": "Feature Scaling",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "group-summary",
+      "path": "group-summary",
+      "title": "Group Summary",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "histogram",
+      "path": "histogram",
+      "title": "Histogram",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "outlier-check",
+      "path": "outlier-check",
+      "title": "Outlier Check",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "correlation-matrix",
+      "path": "correlation-matrix",
+      "title": "Correlation Matrix",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "linear-regression",
+      "path": "linear-regression",
+      "title": "Linear Regression",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "pca-explorer",
+      "path": "pca-explorer",
+      "title": "PCA Explorer",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "k-means",
+      "path": "k-means",
+      "title": "K-Means",
       "users": 0,
       "pageViews": 0,
       "countries": []

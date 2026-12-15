@@ -24,7 +24,7 @@ build=$1
 case "$build" in /*) ;; *) echo 'Build directory must be absolute' >&2; exit 1;; esac
 mkdir -p "$build"
 commit=52bc0ab588102682587303d31c720de94e6ef6c1
-toolchain=itkwasm/emscripten@sha256:d6c35290a9f1c5cfeb8168c18bbf64d78394cd111b6a19c6091921e98a3aaa1d
+toolchain=$(bash "$root/scripts/itkwasm-emscripten-threaded/ensure.sh")
 # ANTs' build date ("Oct 18 2026 18:39:49", UTC), the time the committed module was first built.
 # Clang reads it for __DATE__ and __TIME__; without it every rebuild embeds its own clock time.
 source_date_epoch=1792348789

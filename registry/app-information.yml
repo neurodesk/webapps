@@ -1359,7 +1359,7 @@ apps:
       - In GABA-edited MEGA-PRESS the fit separates GABA from co-edited macromolecules (MM3co) with a soft constraint to the macromolecule peak at 0.915 ppm, following Zöllner et al. (2022). GABA+ (GABA + MM3co) is robust; the split between GABA and MM3co rests on the model's assumptions.
       - With a T1 image from the same session, MindMap segments it in the browser, the voxel is placed from the spectroscopy header and drawn on the T1, and concentrations are corrected for the voxel's grey matter, white matter and CSF as in Gasparovic et al. 2006, with Osprey's constants.
       - For functional MRS (fMRS), unaveraged multi-transient unedited acquisitions can be binned into sliding windows, event blocks or condition-pooled spectra from a BIDS events.tsv or CSV schedule while preserving transient timestamps and sharing a single compatible water reference (including Siemens OnlyRFoff scans). Optional BOLD linewidth matching equalises bin linewidths via exponential broadening before fitting, LCModel settings expose empirical macromolecule fitting (nsimul=0) and baseline stiffness (dkntmn), and the Time course view reports QC trajectories, windowed temporal GLMs and a two-stage fixed-template dynamic spectral projection GLM across all kept complex transients (inspired by Clarke et al. 2024, with Newey-West HAC standard errors conditional on the grand-mean templates).
-      - For MR Spectroscopic Imaging (MRSI / CSI), multi-voxel NIfTI-MRS and Siemens RDA CSI grids are auto-masked by header VOI or metabolite-band SNR (with optional circular spatial k-space Hamming filtering — note edge lipids can wrap across the FOV — and lipid exclusion), quantified across voxels in parallel Web Workers with cached QUEST or LCModel, explored interactively via metabolite/%SD/QC maps and click-to-inspect voxel spectra, and exported as affine-preserving NIfTI-1 (.nii.gz) maps, CSV and HTML report.
+      - For MR Spectroscopic Imaging (MRSI / CSI), multi-voxel NIfTI-MRS (including lazy voxel streaming and 31P/2H nuclei), Siemens RDA and Enhanced/Classic Spectroscopy DICOM CSI grids, 2H DMI NIfTI+JSON studies, and pre-fitted LCModel .coord folders are detected automatically. Standard 1H grids are auto-masked by header VOI or metabolite-band SNR (with optional circular spatial k-space Hamming filtering — note edge lipids can wrap across the FOV — and lipid exclusion) and quantified across voxels in parallel Web Workers with cached QUEST or LCModel. The MRSI Map view provides 2D grid, 3D NiiVue T1 overlay (with oblique MRSI-axis alignment) and side-by-side map comparison, multi-criterion QC thresholds (%SD, SNR, FWHM), NIfTI/MindMap ROI masks (mean spectrum and ROI table), ppm-band and spectral-point maps, 1D X/Y/Z spatial profiles, complex display/phase/B0-shift/per-coil controls, 2H DMI time courses, and SVG/PNG/Python/NIfTI-1 (.nii.gz)/CSV/HTML report exports.
       - Optional end-to-end pipeline error propagation decomposes final concentration uncertainty across preprocessing (paired delete-group transient jackknife in Full mode, avoiding thermal-noise double counting), spectral fit CRLB, water-reference Fisher CRLB, voxel-box placement shifts on MindMap tissue maps, and analytical Gasparovic/Harris relaxation and water-content Jacobians (plus a diagnostic Klose ECC phase-noise estimate not double-counted in the total), reporting discrete method sensitivities separately as signed percent changes.
     packages:
       - { name: LCModel 6.3-1N (Rust port), url: https://github.com/schorschinho/LCModel, role: frequency-domain linear-combination model fitting }
@@ -1844,7 +1844,7 @@ apps:
   sdc:
     about:
       - "SDC estimates the susceptibility field of an EPI acquisition from two b = 0 images with opposite phase-encoding directions, such as AP and PA, in this browser. It is a port of PyHySCO 0.0.4 (Julian and Ruthotto 2024), the hyperelastic susceptibility correction of Ruthotto et al. 2012, and its CPU field differs from PyHySCO's by a median of 5e-6 Hz (at most 0.03 Hz). In a comparison on six subjects it was the closest fast method to FSL topup; DR-BUDDI was closer but takes about 40 minutes. Each input's volumes with b ≤ 50 are averaged, without motion correction, and the two images must be in one space. The field is in Hz, with topup's sign, on the grid of the field reference; a constant offset against another tool is a translation along the phase-encoding axis. PyHySCO's corrected images are for quality control: it does not resample the DWI series. The example is a 10-slice slab of OpenNeuro ds005134 (CC0); because the regularization is 3D, a slab's field is not identical to the field of the full volume. The solver is GPL-3.0-or-later, as PyHySCO is. ANTs restricted SyN is not offered for reverse-PE pairs: its tested schedule failed the image gate on all six subjects."
-      - "Without a reverse phase-encoding image, SyN-SDC estimates the field from one DWI series and a T1w of the same session. It ports sdcflows 2.17.1's fieldmap-less workflow as fMRIPrep wires it (Wang et al. 2017 evaluated the method in diffusion MRI): the mean b0 is registered to the T1w with ANTs SyN (Avants et al. 2008), deforming mainly along the phase-encoding axis, on a 1.2 mm grid, and sdcflows' distortion atlas (Treiber et al. 2016) limits the second stage to where distortion is expected. MindGrab masks the mean b0 and the T1w unless you give masks. The field is fitted with cubic B-splines and the whole series is resampled once, with the Jacobian factor; the b0 volumes are kept, and b-vectors are not rotated, because the correction moves voxels along the phase-encoding axis only. Of the two methods, only SyN-SDC writes a corrected DWI series. The phase-encoding direction and the total readout time come from the sidecar, or from the sidebar when no sidecar has them; the direction is never guessed. On the full-brain ds005134 reference, given native N4's EPI reference, its field is within 0.04 Hz (median in the brain) of native sdcflows at the same seed; N4's float rounding alone moves it by about 0.5 Hz. A bias-corrected T1w is better. The example, the ds005134 slab with the full T1w, took 56 minutes in Chromium on a 16-core server, and its outputs equal the Node pipeline's byte for byte; most of the time goes to registering the 0.8 mm T1w. The SyN-SDC code is Apache-2.0."
+      - "Without a reverse phase-encoding image, SyN-SDC estimates the field from one DWI series and a T1w of the same session. It ports sdcflows 2.17.1's fieldmap-less workflow as fMRIPrep wires it (Wang et al. 2017 evaluated the method in diffusion MRI): the mean b0 is registered to the T1w with ANTs SyN (Avants et al. 2008), deforming mainly along the phase-encoding axis, on a 1.2 mm grid, and sdcflows' distortion atlas (Treiber et al. 2016) limits the second stage to where distortion is expected. An optional greedy registration mode runs the same steps with greedy-rs (stationary-velocity NMI with deformation restricted to the phase-encoding axis, skipping the prior) roughly 10–15 times faster; because its metrics differ and it skips the prior, its fields differ from ANTs'. MindGrab masks the mean b0 and the T1w unless you give masks. The field is fitted with cubic B-splines and the whole series is resampled once, with the Jacobian factor; the b0 volumes are kept, and b-vectors are not rotated, because the correction moves voxels along the phase-encoding axis only. Of the two methods, only SyN-SDC writes a corrected DWI series. The phase-encoding direction and the total readout time come from the sidecar, or from the sidebar when no sidecar has them; the direction is never guessed. On the full-brain ds005134 reference, given native N4's EPI reference, its field is within 0.04 Hz (median in the brain) of native sdcflows at the same seed; N4's float rounding alone moves it by about 0.5 Hz. A bias-corrected T1w is better. The example, the ds005134 slab with the full T1w, took 56 minutes in Chromium on a 16-core server, and its outputs equal the Node pipeline's byte for byte; most of the time goes to registering the 0.8 mm T1w. The SyN-SDC code is Apache-2.0."
       - PyHySCO uses float32 WebGPU on a hardware adapter when the browser supports WebAssembly JSPI, and CPU WebAssembly otherwise. A failed GPU run falls back to the CPU. Saved sidecars and automation provenance record the actual backend, adapter and any GPU failure.
     packages:
       - name: PyHySCO 0.0.4 (Rust, WebAssembly and WebGPU port)
@@ -1856,6 +1856,9 @@ apps:
       - name: ANTs (WebAssembly)
         url: https://github.com/ANTsX/ANTs
         role: antsRegistration, antsApplyTransforms, Laplacian, DenoiseImage and N4 for SyN-SDC
+      - name: greedy-rs (Rust/WebAssembly)
+        url: https://github.com/neurodesk/webapps/tree/main/exes/greedy
+        role: optional fast affine, stationary-velocity registration and resampling for SyN-SDC
       - name: MindGrab (brainchop)
         url: https://github.com/neuroneural/brainchop
         role: brain masks of the mean b0 and the T1w for SyN-SDC
@@ -1896,6 +1899,12 @@ apps:
         reference: "Avants BB, Epstein CL, Grossman M, Gee JC. Symmetric diffeomorphic image registration with cross-correlation: evaluating automated labeling of elderly and neurodegenerative brain. Medical Image Analysis. 2008;12(1):26–41."
         doi: 10.1016/j.media.2007.06.004
         code: https://github.com/ANTsX/ANTs
+      - group: Registration
+        title: Fast deformable registration with Greedy
+        reference: "Yushkevich PA, Pluta J, Wang H, Wisse LEM, Das S, Wolk D. Fast automatic segmentation of hippocampal subfields and medial temporal lobe subregions in 3 Tesla and 7 Tesla T2-weighted MRI. Alzheimer's & Dementia. 2016;12(7S):P126–P127."
+        doi: 10.1016/j.jalz.2016.06.205
+        url: https://sites.google.com/view/greedyreg/cite
+        code: https://github.com/pyushkevich/greedy
       - group: Preprocessing
         title: N4 bias field correction
         reference: "Tustison NJ, Avants BB, Cook PA, et al. N4ITK: improved N3 bias correction. IEEE Transactions on Medical Imaging. 2010;29(6):1310–1320."
@@ -2379,6 +2388,39 @@ apps:
         reference: "Schwarzkopf DS. SamSrf: population receptive field and connective field
           mapping toolbox [Computer software]."
         url: https://github.com/samsrf/samsrf
+      - group: Population receptive fields
+        title: Compressive spatial summation (CSS)
+        reference: "Kay KN, Winawer J, Mezer A, Wandell BA. Compressive spatial summation in human
+          visual cortex. Journal of Neurophysiology. 2013;110(2):481–494."
+        doi: 10.1152/jn.00105.2013
+      - group: Population receptive fields
+        title: Divisive normalisation pRF model
+        reference: "Aqil M, Knapen T, Dumoulin SO. Divisive normalization unifies disparate
+          response signatures throughout the human visual hierarchy. Proceedings of the National
+          Academy of Sciences. 2021;118(46):e2108713118."
+        doi: 10.1073/pnas.2108713118
+      - group: Optimization
+        title: BOBYQA (bounded derivative-free fine fit)
+        reference: "Powell MJD. The BOBYQA algorithm for bound constrained optimization without
+          derivatives. Department of Applied Mathematics and Theoretical Physics, University of
+          Cambridge, Technical Report DAMTP 2009/NA06. 2009."
+        url: https://www.damtp.cam.ac.uk/user/na/NA_papers/NA2009_06.pdf
+      - group: Optimization
+        title: Variable projection
+        reference: "Golub GH, Pereyra V. The differentiation of pseudo-inverses and nonlinear least
+          squares problems whose variables separate. SIAM Journal on Numerical Analysis.
+          1973;10(2):413–432."
+        doi: 10.1137/0710036
+      - group: Optimization
+        title: Levenberg-Marquardt nonlinear least squares
+        reference: "Levenberg K. A method for the solution of certain non-linear problems in least
+          squares. Quarterly of Applied Mathematics. 1944;2(2):164–168."
+        doi: 10.1090/qam/10666
+      - group: Optimization
+        title: Marquardt damping for nonlinear least squares
+        reference: "Marquardt DW. An algorithm for least-squares estimation of nonlinear parameters.
+          Journal of the Society for Industrial and Applied Mathematics. 1963;11(2):431–441."
+        doi: 10.1137/0111030
       - group: Connective fields
         title: Connective field modeling
         reference: "Haak KV, Winawer J, Harvey BM, Renken R, Dumoulin SO, Wandell BA, Cornelissen FW.
@@ -4000,6 +4042,2201 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  tractstudio:
+    about:
+      - TractStudio is an interactive workspace for visualizing, manually refining, quality-controlling, and quantifying diffusion MRI tractography outputs in TCK, TRK, and TRX formats alongside anatomical or scalar MRI volumes.
+      - All editing operations are non-destructive and recorded in a replayable JSON provenance history with SHA-256 source checksums.
+    packages:
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image and tractogram viewer }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: TRX archive and gzip compression }
+    citations:
+      - group: Tractography formats & clustering
+        title: MRtrix3
+        reference: "Tournier JD, Smith R, Raffelt D, Tabbara R, Dhollander T, Pietsch M, Christiaens D, Jeurissen B, Yeh CH, Connelly A. MRtrix3: A fast, flexible and open software framework for medical image processing and visualisation. NeuroImage. 2019;202:116137."
+        doi: 10.1016/j.neuroimage.2019.116137
+      - group: Tractography formats & clustering
+        title: QuickBundles
+        reference: "Garyfallidis E, Brett M, Correia MM, Williams GB, Nimmo-Smith I. QuickBundles, a method for tractography simplification. Frontiers in Neuroscience. 2012;6:175."
+        doi: 10.3389/fnins.2012.00175
+      - group: Tractography formats & clustering
+        title: TRX tractogram specification
+        reference: "Rheault F, Hayot-Sasson V, Smith R, et al. TRX: A community-driven file format for diffusion MRI tractography [Computer software]."
+        url: https://github.com/tee-ar-ex/trx-python
+      - group: Example data
+        title: ENIGMA Symmetric White Matter Tractography Atlas
+        reference: "Ba Gari I, Alibrando JD, Feng Y, Villalon-Reina JE, Cabalinan A, Nabulsi L, Thompson PM, Yeh FC, Chandio BQ, Nir TM, Jahanshad N. ENIGMA Symmetric White Matter Tractography Atlas v1.0.0. Zenodo; 2026."
+        doi: 10.5281/zenodo.19656193
+        url: https://zenodo.org/records/19656193
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  ceph-tracer:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "cephalometric geometry, calibration, DICOM/PNG IO, and interactive radiograph viewer" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive cephalogram display, landmark dragging, and loupe rendering" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Cephalometric analysis
+        title: Steiner cephalometric analysis
+        reference: "Steiner CC. Cephalometrics for you and me. American Journal of Orthodontics. 1953;39(10):729–755."
+        doi: 10.1016/0002-9416(53)90082-7
+      - group: Cephalometric analysis
+        title: Downs skeletal and dental analysis
+        reference: "Downs WB. Variations in facial relationships: their significance in treatment and prognosis. American Journal of Orthodontics. 1948;34(10):812–840."
+        doi: 10.1016/0002-9416(48)90015-3
+      - group: Cephalometric analysis
+        title: McNamara cephalometric evaluation
+        reference: "McNamara JA Jr. A method of cephalometric evaluation. American Journal of Orthodontics. 1984;86(6):449–469."
+        doi: 10.1016/s0002-9416(84)90352-x
+      - group: Cephalometric analysis
+        title: Wits appraisal of jaw disharmony
+        reference: "Jacobson A. The \"Wits\" appraisal of jaw disharmony. American Journal of Orthodontics. 1975;67(2):125–138."
+        doi: 10.1016/0002-9416(75)90065-2
+      - group: Cephalometric analysis
+        title: Tweed Frankfort-mandibular plane angle (FMA/IMPA/FMIA)
+        reference: "Tweed CH. The Frankfort-mandibular plane angle in orthodontic diagnosis, classification, treatment planning, and prognosis. American Journal of Orthodontics and Oral Surgery. 1946;32(4):175–230."
+        doi: 10.1016/0096-6347(46)90001-4
+      - group: Cephalometric analysis
+        title: Jarabak and Fizzell facial height and saddle-angle norms
+        reference: "Jarabak JR, Fizzell JA. Technique and Treatment with Light-Wire Edgewise Appliances. 2nd ed. St. Louis: C.V. Mosby; 1972."
+        url: https://search.worldcat.org/title/599155
+      - group: Example data
+        title: Aariz CEPHA29 cephalometric benchmark dataset
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
+
+  mandible-indices:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "mandibular cortical profile sampling, asymmetry geometry, and radiograph IO" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive panoramic radiograph viewer and landmark overlay }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Mandibular cortical indices
+        title: Panoramic mandibular index (PMI)
+        reference: "Benson BW, Prihoda TJ, Glass BJ. Variations in adult cortical bone mass as measured by a panoramic mandibular index. Oral Surgery, Oral Medicine, Oral Pathology. 1991;71(3):349–356."
+        doi: 10.1016/0030-4220(91)90314-3
+      - group: Mandibular cortical indices
+        title: Klemetti mandibular cortical index (MCI)
+        reference: "Klemetti E, Kolmakov S, Kröger H. Pantomography in assessment of the osteoporosis risk group. Scandinavian Journal of Dental Research. 1994;102(1):68–72."
+        doi: 10.1111/j.1600-0722.1994.tb01156.x
+      - group: Mandibular cortical indices
+        title: Mental index and mandibular radiomorphometry
+        reference: "Ledgerton D, Horner K, Devlin H, Worthington H. Radiomorphometric indices of the mandible in a British female population. Dentomaxillofacial Radiology. 1999;28(3):173–181."
+        doi: 10.1038/sj/dmfr/4600435
+      - group: Condylar and ramus asymmetry
+        title: Habets vertical asymmetry index
+        reference: "Habets LLMH, Bezuur JN, Naeiji M, Hansson TL. The Orthopantomogram, an aid in diagnosis of temporomandibular joint problems. II. The vertical symmetry. Journal of Oral Rehabilitation. 1988;15(5):465–471."
+        doi: 10.1111/j.1365-2842.1988.tb00182.x
+      - group: Mandibular cortical indices
+        title: Taguchi mandibular cortical width screening threshold
+        reference: "Taguchi A, Tsuda M, Ohtsuka M, Kodama I, Sanada M, Nakamoto T, Inagaki K, Noguchi T, Kudo Y, Suei Y, Tanimoto K, Bollen AM. Use of dental panoramic radiographs in identifying younger postmenopausal women with osteoporosis. Osteoporosis International. 2006;17(3):387–394."
+        doi: 10.1007/s00198-005-2029-7
+
+  bone-level:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "root-axis projection, ISO 3950 tooth notation, calibration, and radiograph IO" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive periapical/panoramic viewer and landmark dragging }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Radiographic bone-loss morphometry
+        title: Schei alveolar bone loss ratio
+        reference: "Schei O, Waerhaug J, Lovdal A, Arno A. Alveolar bone loss as related to oral hygiene and age. Journal of Periodontology. 1959;30(1):7–16."
+        doi: 10.1902/jop.1959.30.1.7
+      - group: Reference classification bands
+        title: 2018 World Workshop radiographic bone-loss framework
+        reference: "Tonetti MS, Greenwell H, Kornman KS. Staging and grading of periodontitis: Framework and proposal of a new classification and case definition. Journal of Periodontology. 2018;89(S1):S159–S172."
+        doi: 10.1002/jper.18-0006
+
+  canal-curvature:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "spline interpolation, circle fitting, calibration, and radiograph IO" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive endodontic radiograph viewer and curvature overlay }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Root canal curvature
+        title: Schneider canal curvature angle
+        reference: "Schneider SW. A comparison of canal preparations in straight and curved root canals. Oral Surgery, Oral Medicine, Oral Pathology. 1971;32(2):271–275."
+        doi: 10.1016/0030-4220(71)90230-1
+      - group: Root canal curvature
+        title: Pruett radius of curvature
+        reference: "Pruett JP, Clement DJ, Carnes DL Jr. Cyclic fatigue testing of nickel-titanium endodontic instruments. Journal of Endodontics. 1997;23(2):77–85."
+        doi: 10.1016/s0099-2399(97)80250-6
+      - group: Root canal curvature
+        title: Weine canal curvature method
+        reference: "Weine FS. Endodontic Therapy. 3rd ed. St. Louis: C.V. Mosby; 1982."
+        url: https://search.worldcat.org/title/8114084
+
+  bitewing-overlap:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "interval overlap geometry, tooth notation, calibration, and radiograph IO" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive bitewing radiograph viewer and contact span overlay }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Interproximal projection geometry
+        title: Effect of horizontal X-ray angulation on proximal overlap
+        reference: "Sewerin I. Influence of X-ray beam angulation upon the radiographic image of proximal carious lesions. Community Dentistry and Oral Epidemiology. 1981;9(2):74–78."
+        doi: 10.1111/j.1600-0528.1981.tb01032.x
+
+  dental-film-ruler:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "spatial calibration provenance, 2D distance/angle geometry, and radiograph IO" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: interactive dental radiograph viewer and caliper overlay }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG radiograph decoding and annotated export }
+    citations:
+      - group: Radiographic length calibration
+        title: Standardized paralleling radiographic length measurement
+        reference: "Larheim TA, Eggen S. Determination of tooth length with a standardized paralleling technique and calibrated radiographic measuring film. Oral Surgery, Oral Medicine, Oral Pathology. 1979;48(4):374–378."
+        doi: 10.1016/0030-4220(79)90038-0
+
+  cbct-panorama:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "NIfTI-1 CBCT volume reader, curved MPR and oblique cross-section engine" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive axial, curved panoramic and cross-sectional display" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated panoramic and montage PNG export" }
+    citations:
+      - group: Curved panoramic CBCT reconstruction
+        title: CBCT panoramic and cross-sectional mandibular canal assessment
+        reference: "Angelopoulos C, Thomas S, Hechler S, Parissis N, Hlavacek M. Comparison between digital panoramic radiography and cone-beam computed tomography for the identification of the mandibular canal as part of presurgical dental implant assessment. Journal of Oral and Maxillofacial Surgery. 2008;66(10):2130–2135."
+        doi: 10.1016/j.joms.2008.06.021
+      - group: Curved panoramic CBCT reconstruction
+        title: Cone-beam computed tomography principles and multiplanar reformation
+        reference: "Scarfe WC, Farman AG. Cone-Beam Computed Tomography. In: White SC, Pharoah MJ, eds. Oral Radiology: Principles and Interpretation. 7th ed. Mosby; 2014:185–198."
+        doi: 10.1016/b978-0-323-09633-1.00011-0
+      - group: Example data
+        title: "STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation"
+        reference: "Wang Y, et al. STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation [Dataset]. Zenodo; 2024."
+        doi: 10.5281/zenodo.10597292
+
+  canal-tracer:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "3D minimal-path Dijkstra tubular tracer, radial diameter estimator and STL/NIfTI exporter" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive multiplanar CBCT viewer and canal overlay" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated multiplanar PNG export" }
+    citations:
+      - group: Mandibular canal and mental foramen anatomy
+        title: Mental foramen and inferior alveolar nerve anatomical factors
+        reference: "Greenstein G, Tarnow D. The mental foramen and nerve: clinical and anatomical factors related to dental implant placement: a literature review. Journal of Periodontology. 2006;77(12):1933–1943."
+        doi: 10.1902/jop.2006.060197
+      - group: Mandibular canal and mental foramen anatomy
+        title: CBCT mandibular canal identification
+        reference: "Angelopoulos C, Thomas S, Hechler S, Parissis N, Hlavacek M. Comparison between digital panoramic radiography and cone-beam computed tomography for the identification of the mandibular canal as part of presurgical dental implant assessment. Journal of Oral and Maxillofacial Surgery. 2008;66(10):2130–2135."
+        doi: 10.1016/j.joms.2008.06.021
+      - group: Minimal-path centerline tracing
+        title: Shortest-path graph search (Dijkstra algorithm)
+        reference: "Dijkstra EW. A note on two problems in connexion with graphs. Numerische Mathematik. 1959;1(1):269–271."
+        doi: 10.1007/bf01386390
+
+  implant-planner:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "oblique ridge reslicing, 3D clearance geometry and virtual implant STL export" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive cross-sectional and multiplanar implant workspace" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated planning PNG export" }
+    citations:
+      - group: CBCT presurgical implant planning
+        title: AAOMR position statement on CBCT for dental implants
+        reference: "Tyndall DA, Price JB, Tetradis S, Ganz SD, Hildebolt C, Scarfe WC. Position statement of the American Academy of Oral and Maxillofacial Radiology on selection criteria for the use of radiology in dental implantology with emphasis on cone beam computed tomography. Oral Surgery, Oral Medicine, Oral Pathology and Oral Radiology. 2012;113(6):817–826."
+        doi: 10.1016/j.oooo.2012.03.005
+      - group: CBCT presurgical implant planning
+        title: ICOI consensus on CBCT in implant dentistry
+        reference: "Benavides E, Rios HF, Ganz SD, et al. Use of cone beam computed tomography in implant dentistry: the International Congress of Oral Implantologists consensus report. Implant Dentistry. 2012;21(2):78–86."
+        doi: 10.1097/id.0b013e31824885b5
+      - group: CBCT presurgical implant planning
+        title: Inferior alveolar nerve safety margin factors
+        reference: "Greenstein G, Tarnow D. The mental foramen and nerve: clinical and anatomical factors related to dental implant placement: a literature review. Journal of Periodontology. 2006;77(12):1933–1943."
+        doi: 10.1902/jop.2006.060197
+      - group: Facial bone wall thickness
+        title: Influence of facial cortical bone thickness on marginal bone response
+        reference: "Spray JR, Black CG, Morris HF, Ochi S. The influence of bone thickness on facial marginal bone response: stage 1 placement through stage 2 uncovering. Annals of Periodontology. 2000;5(1):119–128."
+        doi: 10.1902/annals.2000.5.1.119
+      - group: Example data
+        title: "STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation"
+        reference: "Wang Y, et al. STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation [Dataset]. Zenodo; 2024."
+        doi: 10.5281/zenodo.10597292
+
+  dental-airway:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "leak-guarded 3D region growing, axial MCA profiler and binary STL/NIfTI exporter" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive multiplanar mask and area-profile display" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated airway and sinus PNG export" }
+    citations:
+      - group: Upper pharyngeal airway CBCT volumetry
+        title: Systematic review of CBCT upper airway imaging and analysis
+        reference: "Guijarro-Martínez R, Swennen GRJ. Cone-beam computerized tomography imaging and analysis of the upper airway: a systematic review of the literature. International Journal of Oral and Maxillofacial Surgery. 2011;40(11):1227–1237."
+        doi: 10.1016/j.ijom.2011.06.017
+      - group: Upper pharyngeal airway CBCT volumetry
+        title: 3D upper airway software volumetry validation
+        reference: "Weissheimer A, Menezes LM, Sameshima GT, Enciso R, Pham J, Grauer D. Imaging software accuracy for 3-dimensional analysis of the upper airway. American Journal of Orthodontics and Dentofacial Orthopedics. 2012;142(6):801–813."
+        doi: 10.1016/j.ajodo.2012.07.015
+      - group: Maxillary sinus CT/CBCT volumetry
+        title: Maxillary sinus CT volume morphometry
+        reference: "Ariji Y, Kuroki T, Moriguchi S, Ariji E, Kanda S. Age changes in the volume of the human maxillary sinus: a study using computed tomography. Dentomaxillofacial Radiology. 1994;23(3):163–168."
+        doi: 10.1259/dmfr.23.3.7835518
+      - group: Maxillary sinus CT/CBCT volumetry
+        title: Maxillary and frontal sinus CT dimensional measurements
+        reference: "Sahlstrand-Johnson P, Jannert M, Strömbeck A, Abul-Kasim K. Computed tomography measurements of different dimensions of maxillary and frontal sinuses. BMC Medical Imaging. 2011;11:8."
+        doi: 10.1186/1471-2342-11-8
+      - group: Maxillary sinus floor elevation graft volumetry
+        title: Maxillary sinus size and graft volume estimation
+        reference: "Uchida Y, Goto M, Katsuki T, Akiyoshi T. A cadaveric study of maxillary sinus size as an aid in bone grafting of the maxillary sinus floor. Journal of Oral and Maxillofacial Surgery. 1998;56(10):1158–1163."
+        doi: 10.1016/s0278-2391(98)90761-3
+
+  tmj-space:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "corrected oblique condylar MPR reslicing and joint-space morphometry" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive axial condylar axis and oblique sagittal/coronal TMJ viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated TMJ joint-space PNG export" }
+    citations:
+      - group: CBCT TMJ joint space morphometry
+        title: Optimal condylar position in sagittal CBCT
+        reference: "Ikeda K, Kawamura A. Assessment of optimal condylar position with limited cone-beam computed tomography. American Journal of Orthodontics and Dentofacial Orthopedics. 2009;135(4):495–501."
+        doi: 10.1016/j.ajodo.2007.05.021
+      - group: CBCT TMJ joint space morphometry
+        title: Optimal condylar position in coronal and axial CBCT
+        reference: "Ikeda K, Kawamura A, Ikeda R. Assessment of optimal condylar position in the coronal and axial planes with limited cone-beam computed tomography. Journal of Prosthodontics. 2011;20(6):432–438."
+        doi: 10.1111/j.1532-849x.2011.00730.x
+      - group: Condylar concentricity index
+        title: Condyle-fossa concentricity ratio
+        reference: "Pullinger AG, Hollender L. Variation in condyle-fossa relationships according to different methods of evaluation in tomograms. Oral Surgery, Oral Medicine, Oral Pathology. 1986;62(6):719–727."
+        doi: 10.1016/0030-4220(86)90270-7
+
+  third-molar:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "oblique third-molar reslicing, impaction geometry and 3D canal clearance" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive sagittal and cross-sectional M3/IAN viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "annotated third-molar proximity PNG export" }
+    citations:
+      - group: Inferior alveolar nerve risk prediction
+        title: Radiological prediction of inferior alveolar nerve injury (Rood and Shehab signs)
+        reference: "Rood JP, Nooraldeen Shehab BAA. The radiological prediction of inferior alveolar nerve injury during third molar surgery. British Journal of Oral and Maxillofacial Surgery. 1990;28(1):20–25."
+        doi: 10.1016/0266-4356(90)90005-6
+      - group: Inferior alveolar nerve risk prediction
+        title: CBCT vs panoramic assessment of mandibular third molar and mandibular canal
+        reference: "Tantanapornkul W, Okouchi K, Fujiwara Y, et al. A comparative study of cone-beam computed tomography and conventional panoramic radiography in assessing the topographic relationship between the mandibular canal and impacted third molars. Oral Surgery, Oral Medicine, Oral Pathology, Oral Radiology, and Endodontology. 2007;103(2):253–259."
+        doi: 10.1016/j.tripleo.2006.06.060
+      - group: Third molar impaction classification and eruption space
+        title: Retromolar eruption space ratio (Ganss ratio)
+        reference: "Ganss C, Hochban W, Kielbassa AM, Umstadt HE. Prognosis of third molar eruption. Oral Surgery, Oral Medicine, Oral Pathology. 1993;76(6):688–693."
+        doi: 10.1016/0030-4220(93)90035-3
+      - group: Third molar impaction classification and eruption space
+        title: Winter angulation classification of impacted mandibular third molars
+        reference: "Winter GB. Principles of Exodontia as Applied to the Impacted Mandibular Third Molar. St. Louis: American Medical Book Company; 1926."
+        url: https://search.worldcat.org/title/14729269
+      - group: Third molar impaction classification and eruption space
+        title: Pell and Gregory impaction depth and ramus space classification
+        reference: "Pell GJ, Gregory GT. Impacted mandibular third molars: classification and modified technique for removal. Dental Digest. 1933;39:330–338."
+        url: https://scholar.google.com/scholar?q=Pell+Gregory+1933+Impacted+mandibular+third+molars+Dental+Digest
+
+  cbct-ceph:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "Siddon exact ray-sum DRR projection, Frankfort reorientation and NIfTI I/O" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local CBCT DICOM series to NIfTI conversion" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive synthesized cephalogram and scale-bar display" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "calibrated synthesized cephalogram PNG export" }
+    citations:
+      - group: CBCT synthesized cephalograms
+        title: Comparison of conventional and cone beam CT synthesized cephalograms
+        reference: "Kumar V, Ludlow JB, Mol A, Cevidanes L. Comparison of conventional and cone beam CT synthesized cephalograms. Dentomaxillofacial Radiology. 2007;36(5):263–269."
+        doi: 10.1259/dmfr/98032356
+      - group: Exact voxel-ray radiological path
+        title: Fast calculation of the exact radiological path for a three-dimensional CT array
+        reference: "Siddon RL. Fast calculation of the exact radiological path for a three-dimensional CT array. Medical Physics. 1985;12(2):252–255."
+        doi: 10.1118/1.595715
+
+  pa-ceph:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D radiograph decoder, calibration engine, geometry primitives and reporting" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive PA cephalogram landmark and Grummons triangle viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and annotated PA tracing export" }
+    citations:
+      - group: Frontal asymmetry analysis
+        title: Grummons frontal asymmetry analysis
+        reference: "Grummons DC, Kappeyne van de Coppello MA. A frontal asymmetry analysis. Journal of Clinical Orthodontics. 1987;21(7):448–465."
+        url: https://pubmed.ncbi.nlm.nih.gov/3477576/
+      - group: Frontal cephalometric widths and norms
+        title: Computerized frontal and lateral cephalometrics (Ricketts)
+        reference: "Ricketts RM. An update on the status of computerized cephalometrics. Australasian Orthodontic Journal. 1978;5(3):89–104."
+        doi: 10.2478/aoj-1978-0002
+      - group: Frontal cephalometric widths and norms
+        title: Perspectives in the clinical application of cephalometrics
+        reference: "Ricketts RM. Perspectives in the clinical application of cephalometrics: the first fifty years. The Angle Orthodontist. 1981;51(2):115–150."
+        url: https://pubmed.ncbi.nlm.nih.gov/6942666/
+
+  ceph-superimpose:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D radiograph decoder, calibration engine, geometry primitives and reporting" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive T1/T2 overlay, flicker, wipe and displacement vector display" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and composite superimposition PNG export" }
+    citations:
+      - group: Longitudinal cephalometric superimposition context
+        title: Longitudinal cephalometric implant studies and cranial base superimposition (structural reference; this app uses rigid landmark approximations)
+        reference: "Björk A, Skieller V. Normal and abnormal growth of the mandible. A synthesis of longitudinal cephalometric implant studies over a period of 25 years. European Journal of Orthodontics. 1983;5(1):1–46."
+        doi: 10.1093/ejo/5.1.1
+      - group: Sagittal occlusal growth and treatment analysis
+        title: Pancherz sagittal occlusal (SO) analysis
+        reference: "Pancherz H. The mechanism of Class II correction in Herbst appliance treatment. American Journal of Orthodontics. 1982;82(2):104–113."
+        doi: 10.1016/0002-9416(82)90489-4
+
+  cvm-staging:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D radiograph decoder, calibration engine, geometry primitives and reporting" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive C2–C4 vertebral landmark and concavity viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and annotated CVM tracing export" }
+    citations:
+      - group: Cervical vertebral maturation staging
+        title: Cervical Vertebral Maturation (CVM) method (CS1–CS6)
+        reference: "Baccetti T, Franchi L, McNamara JA Jr. The Cervical Vertebral Maturation (CVM) method for the assessment of optimal treatment timing in dentofacial orthopedics. Seminars in Orthodontics. 2005;11(3):119–129."
+        doi: 10.1053/j.sodo.2005.04.005
+      - group: Quantitative cervical vertebral bone age
+        title: Cervical vertebral bone age regression in females
+        reference: "Mito T, Sato K, Mitani H. Cervical vertebral bone age in girls. American Journal of Orthodontics and Dentofacial Orthopedics. 2002;122(4):380–385."
+        doi: 10.1067/mod.2002.126896
+      - group: Example data
+        title: Aariz CEPHA29 cephalometric benchmark dataset
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
+
+  soft-profile:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D radiograph decoder, calibration engine, geometry primitives and reporting" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive lateral soft-tissue profile reference line viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and annotated soft-tissue profile PNG export" }
+    citations:
+      - group: Soft-tissue cephalometric analysis
+        title: Holdaway soft-tissue cephalometric analysis (H-line and H-angle)
+        reference: "Holdaway RA. A soft-tissue cephalometric analysis and its use in orthodontic treatment planning. Part I. American Journal of Orthodontics. 1983;84(1):1–28."
+        doi: 10.1016/0002-9416(83)90144-6
+      - group: Soft-tissue aesthetic lip planes
+        title: Ricketts E-line (esthetic plane)
+        reference: "Ricketts RM. Esthetics, environment, and the law of lip relation. American Journal of Orthodontics. 1968;54(4):272–289."
+        doi: 10.1016/s0002-9416(68)90278-9
+      - group: Soft-tissue aesthetic lip planes
+        title: Steiner S-line
+        reference: "Steiner CC. The use of cephalometrics as an aid to planning and assessing orthodontic treatment. American Journal of Orthodontics. 1960;46(10):721–735."
+        doi: 10.1016/0002-9416(60)90145-7
+      - group: Soft-tissue aesthetic lip planes
+        title: Merrifield profile line and Z-angle
+        reference: "Merrifield LL. The profile line as an aid in critically evaluating facial esthetics. American Journal of Orthodontics. 1966;52(11):804–822."
+        doi: 10.1016/0002-9416(66)90250-8
+      - group: Example data
+        title: Aariz CEPHA29 cephalometric benchmark dataset
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
+
+  dental-age:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D panoramic radiograph decoder, FDI notation, caliper geometry and reporting" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive panoramic tooth-staging and open-apex caliper viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "PNG decoding and annotated panoramic dental-age PNG export" }
+    citations:
+      - group: Seven-tooth mineralization staging
+        title: Demirjian eight-stage (A–H) dental maturity system
+        reference: "Demirjian A, Goldstein H, Tanner JM. A new system of dental age assessment. Human Biology. 1973;45(2):211–227."
+        url: https://pubmed.ncbi.nlm.nih.gov/4714564/
+      - group: Seven-tooth mineralization staging
+        title: Willems sex-specific direct dental age score tables
+        reference: "Willems G, Van Olmen A, Spiessens B, Carels C. Dental age estimation in Belgian children: Demirjian's technique revisited. Journal of Forensic Sciences. 2001;46(4):893–895."
+        doi: 10.1520/jfs15064j
+      - group: Open-apex panoramic regression
+        title: Cameriere open-apex normalized ratio dental age formula
+        reference: "Cameriere R, Ferrante L, Cingolani M. Age estimation in children by measurement of open apices in teeth. International Journal of Legal Medicine. 2006;120(1):49–52."
+        doi: 10.1007/s00414-005-0047-9
+      - group: Third molar late-adolescent age estimation
+        title: A.B.F.O. third molar mineralization study (Mincer)
+        reference: "Mincer HH, Harris EF, Berryman HE. The A.B.F.O. study of third molar development and its use as an estimator of chronological age. Journal of Forensic Sciences. 1993;38(2):379–390."
+        doi: 10.1520/jfs13418j
+      - group: Example data
+        title: "STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation"
+        reference: "Wang Y, et al. STS-Tooth: A multi-modal dental dataset for semi-supervised deep learning image segmentation [Dataset]. Zenodo; 2024."
+        doi: 10.5281/zenodo.10597292
+
+  arch-analysis:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "STL/PLY/OBJ mesh I/O, BVH picking, 3D software mesh viewer and reporting" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "3D occlusal view PNG export" }
+    citations:
+      - group: Tooth-size discrepancy analysis
+        title: Bolton anterior and overall tooth-size ratios
+        reference: "Bolton WA. Disharmony in tooth size and its relation to the analysis and treatment of malocclusion. The Angle Orthodontist. 1958;28(3):113–130."
+        url: https://scholar.google.com/scholar?q=Bolton+1958+Disharmony+in+tooth+size+Angle+Orthodontist
+      - group: Mandibular anterior irregularity
+        title: Little's Irregularity Index
+        reference: "Little RM. The Irregularity Index: a quantitative score of mandibular anterior alignment. American Journal of Orthodontics. 1975;68(5):554–563."
+        doi: 10.1016/0002-9416(75)90086-x
+      - group: Occlusal curvature
+        title: The six keys to normal occlusion (Curve of Spee)
+        reference: "Andrews LF. The six keys to normal occlusion. American Journal of Orthodontics. 1972;62(3):296–309."
+        doi: 10.1016/0002-9416(72)90268-0
+
+  occlusion-map:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "BVH Voronoi closest-point signed distance field, PLY export and 3D viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "occlusal clearance heatmap PNG export" }
+    citations:
+      - group: Digital occlusal contact mapping & virtual articulation
+        title: Evaluation methods and influencing factors on accuracy for static virtual articulation obtained by intraoral scanners
+        reference: "Zheng J, Zhang L, Liu Y, Pradíes G, et al. Evaluation Methods and Influencing Factors on Accuracy for Static Virtual Articulation Obtained by Intraoral Scanners: A Critical Review of the Literature. Journal of Esthetic and Restorative Dentistry. 2024."
+        doi: 10.1111/jerd.13312
+      - group: Closest-point triangle geometry
+        title: Real-Time Collision Detection (closest point on triangle and BVH queries)
+        reference: "Ericson C. Real-Time Collision Detection. Morgan Kaufmann. 2004."
+        doi: 10.1201/b14581
+
+  ios-superimpose:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "Horn 3D proper rigid registration, trimmed BVH ICP, STL/PLY I/O and viewer" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "deviation heatmap PNG export" }
+    citations:
+      - group: Sequential 3D intraoral scan wear alignment
+        title: Accuracy and measurement methods of sequential 3D dental scan alignment
+        reference: "O'Toole S, Osnes C, Bartlett D, Keeling A. Investigation into the accuracy and measurement methods of sequential 3D dental scan alignment. Dental Materials. 2019;35(3):495–500."
+        doi: 10.1016/j.dental.2019.01.012
+      - group: Closed-form 3D proper rigid registration
+        title: Closed-form solution of absolute orientation using unit quaternions
+        reference: "Horn BKP. Closed-form solution of absolute orientation using unit quaternions. Journal of the Optical Society of America A. 1987;4(4):629–642."
+        doi: 10.1364/josaa.4.000629
+      - group: Iterative Closest Point surface registration
+        title: A method for registration of 3-D shapes (ICP)
+        reference: "Besl PJ, McKay ND. A method for registration of 3-D shapes. IEEE Transactions on Pattern Analysis and Machine Intelligence. 1992;14(2):239–256."
+        doi: 10.1109/34.121791
+
+  prep-checker:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "3D surface normal draft-angle analysis, BVH occlusal clearance and PLY export" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "taper and undercut heatmap PNG export" }
+    citations:
+      - group: Complete-coverage crown preparation guidelines
+        title: Tooth preparations for complete crowns (Total Occlusal Convergence)
+        reference: "Goodacre CJ, Campagni WV, Aquilino SA. Tooth preparations for complete crowns: an art form based on scientific principles. Journal of Prosthetic Dentistry. 2001;85(4):363–376."
+        doi: 10.1067/mpr.2001.114685
+
+  ceph-3d:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "NIfTI volume I/O, RAS affine MPR slicing and 3D cephalometric frame math" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "MPR snapshot PNG export" }
+    citations:
+      - group: 3D CBCT cephalometry
+        title: Three-Dimensional Cephalometry
+        reference: "Swennen GRJ, Schutyser FAC, Hausamen JE. Three-Dimensional Cephalometry: A Color Atlas and Manual. Springer; 2006."
+        doi: 10.1007/3-540-29011-7
+
+  cbct-ios-fuse:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "CBCT NIfTI I/O, Horn rigid registration, trimmed BVH ICP and contour slicing" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "CBCT-IOS contour QA PNG export" }
+    citations:
+      - group: CBCT and intraoral scan registration
+        title: Registration of cone beam computed tomography data and intraoral surface scans
+        reference: "Flügge T, Derksen W, te Poel J, Hassan B, Nelson K, Wismeijer D. Registration of cone beam computed tomography data and intraoral surface scans. Clin Oral Implants Res. 2017;28(9):1113-1118."
+        doi: 10.1111/clr.12925
+      - group: Closed-form 3D proper rigid registration
+        title: Closed-form solution of absolute orientation using unit quaternions
+        reference: "Horn BKP. Closed-form solution of absolute orientation using unit quaternions. J Opt Soc Am A. 1987;4(4):629-642."
+        doi: 10.1364/josaa.4.000629
+      - group: Iterative Closest Point surface registration
+        title: A method for registration of 3-D shapes
+        reference: "Besl PJ, McKay ND. A method for registration of 3-D shapes. IEEE Trans Pattern Anal Mach Intell. 1992;14(2):239-256."
+        doi: 10.1109/34.121791
+
+  periapical-cbct:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "CBCT NIfTI I/O, 3D leak-guarded region growing, MPR rendering and STL export" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "MPR lesion overlay PNG export" }
+    citations:
+      - group: Cone-beam CT periapical index
+        title: A New Periapical Index Based on Cone Beam Computed Tomography
+        reference: "Estrela C, Bueno MR, Azevedo BC, Azevedo JR, Pécora JD. A New Periapical Index Based on Cone Beam Computed Tomography. J Endod. 2008;34(11):1325-1331."
+        doi: 10.1016/j.joen.2008.08.013
+
+  root-resorption:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "2D radiograph decoding, crown-ratio magnification correction and Malmgren grading" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "T1/T2 comparison PNG export" }
+    citations:
+      - group: Magnification-corrected apical root resorption
+        title: Apical root resorption in upper anterior teeth
+        reference: "Linge BO, Linge L. Apical root resorption in upper anterior teeth. Eur J Orthod. 1983;5(3):173-183."
+        doi: 10.1093/ejo/5.3.173
+      - group: Root resorption severity grading
+        title: Root resorption after orthodontic treatment of traumatized teeth
+        reference: "Malmgren O, Goldson L, Hill C, Orwin A, Petrini L, Lundberg M. Root resorption after orthodontic treatment of traumatized teeth. Am J Orthod. 1982;82(6):487-491."
+        doi: 10.1016/0002-9416(82)90317-7
+
+  smile-design:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "bounded image header validation and 2D proportion geometry" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "color frontal photograph PNG decode and overlay export" }
+    citations:
+      - group: Recurring Esthetic Dental (RED) proportion
+        title: Proportional smile design using the recurring esthetic dental (RED) proportion
+        reference: "Ward DH. Proportional smile design using the recurring esthetic dental (RED) proportion. Dent Clin North Am. 2001;45(1):143-154."
+        doi: 10.1016/s0011-8532(22)00473-6
+      - group: Smile arc consonance
+        title: The importance of incisor positioning in the esthetic smile
+        reference: "Sarver DM. The importance of incisor positioning in the esthetic smile: The smile arc. Am J Orthod Dentofacial Orthop. 2001;120(2):98-111."
+        doi: 10.1067/mod.2001.114301
+
+  cbct-qa:
+    packages:
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "CBCT NIfTI I/O, RAS affine voxel sampling and MPR visualization" }
+      - { name: fast-png, url: https://github.com/image-js/fast-png, role: "QA slice and MTF plot PNG export" }
+    citations:
+      - group: Dental CBCT quality control phantom
+        title: Development and applicability of a quality control phantom for dental cone-beam CT
+        reference: "Pauwels R, Stamatakis H, Manousaridis G, et al. Development and applicability of a quality control phantom for dental cone-beam CT. J Appl Clin Med Phys. 2011;12(4):245-260."
+        doi: 10.1120/jacmp.v12i4.3478
+      - group: Slanted-edge presampled MTF
+        title: A method for measuring the presampled MTF of digital radiographic systems using an edge test device
+        reference: "Samei E, Flynn MJ, Reimann DA. A method for measuring the presampled MTF of digital radiographic systems using an edge test device. Med Phys. 1998;25(1):102-113."
+        doi: 10.1118/1.598165
+
+  fastq-qc:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming multi-member gzip/BGZF decoding, FASTQ QC metrics, and canvas plots" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive quality, base-composition, and GC distribution rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression" }
+    citations:
+      - group: Sequencing quality control
+        title: FastQC quality control modules
+        reference: "Andrews S. FastQC: a quality control tool for high throughput sequence data [Computer software]. Babraham Bioinformatics; 2010."
+        url: https://www.bioinformatics.babraham.ac.uk/projects/fastqc/
+      - group: Adapter screening
+        title: fastp ultra-fast FASTQ preprocessor
+        reference: "Chen S, Zhou Y, Chen Y, Gu J. fastp: an ultra-fast all-in-one FASTQ preprocessor. Bioinformatics. 2018;34(17):i884–i890."
+        doi: 10.1093/bioinformatics/bty560
+      - group: Long-read metrics
+        title: NanoPack read-length and N50 summary
+        reference: "De Coster W, D'Hert S, Schultz DT, Cruts M, Van Broeckhoven C. NanoPack: visualizing and processing long-read sequencing data. Bioinformatics. 2018;34(15):2666–2669."
+        doi: 10.1093/bioinformatics/bty149
+      - group: Example data
+        title: SARS-CoV-2 USA-WI1/2020 Illumina MiSeq sequencing run (SRR11140744, PRJNA607948)
+        reference: "University of Wisconsin–Madison. Severe acute respiratory syndrome coronavirus 2 isolate 2019-nCoV/USA-WI1/2020 Vero STAT-1 KO cell-culture WGS (NCBI BioProject PRJNA607948, SRA run SRR11140744); 2020."
+        url: https://www.ncbi.nlm.nih.gov/bioproject/PRJNA607948
+
+  vcf-inspect:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming BGZF/VCF parser, Ts/Tv and genotype summaries, and filtered VCF export" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "QUAL, read-depth, and chromosome distribution charts" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression" }
+    citations:
+      - group: Variant Call Format and statistics
+        title: SAMtools and BCFtools twelve years on
+        reference: "Danecek P, Bonfield JK, Liddle J, Marshall J, Ohan V, Pollard MO, Whitwham A, Keane T, McCarthy SA, Davies RM, Li H. Twelve years of SAMtools and BCFtools. GigaScience. 2021;10(2):giab008."
+        doi: 10.1093/gigascience/giab008
+      - group: Example data
+        title: Ensembl GRCh38 TP53 variant annotations
+        reference: "Harrison PW, Amode MR, Austine-Orimoloye O, et al. Ensembl 2024. Nucleic Acids Research. 2024;52(D1):D891–D899."
+        doi: 10.1093/nar/gkad1049
+
+  sanger-trace:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "ABIF binary parser, Mott quality trimming, secondary peak calling, Gotoh alignment, and trace renderer" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "four-channel Sanger chromatogram and Phred quality visualization" }
+    citations:
+      - group: Sanger secondary peak calling
+        title: sangerseqR tools for Sanger sequencing heterozygotes
+        reference: "Hill JT, Demarest BL, Bisgrove BW, Su YC, Smith M, Yost HJ. Poly peak parser: method and software for identification of unknown indels using Sanger sequencing of polymerase chain reaction products. Developmental Dynamics. 2014;243(12):1632–1636."
+        doi: 10.1002/dvdy.24183
+      - group: Sequence alignment
+        title: Affine-gap optimal sequence alignment
+        reference: "Gotoh O. An improved algorithm for matching biological sequences. Journal of Molecular Biology. 1982;162(3):705–708."
+        doi: 10.1016/0022-2836(82)90398-9
+      - group: Example data
+        title: Biopython ABI 3730 Sanger chromatogram example
+        reference: "Cock PJA, Antao T, Chang JT, et al. Biopython: freely available Python tools for computational molecular biology and bioinformatics. Bioinformatics. 2009;25(11):1422–1423."
+        doi: 10.1093/bioinformatics/btp163
+
+  plasmid-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "GenBank/FASTA parsing, ORF finding, restriction digest simulation, and plasmid map rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "circular and linear annotated plasmid map rendering" }
+    citations:
+      - group: Restriction enzymes
+        title: REBASE restriction enzyme database
+        reference: "Roberts RJ, Vincze T, Posfai J, Macelis D. REBASE: a database for DNA restriction and modification: enzymes, genes and genomes. Nucleic Acids Research. 2023;51(D1):D629–D630."
+        doi: 10.1093/nar/gkac975
+      - group: Example data
+        title: pUC19 cloning vector GenBank reference (M77789.2)
+        reference: "Yanisch-Perron C, Vieira J, Messing J. Improved M13 phage cloning vectors and host strains: nucleotide sequences of the M13mp18 and pUC19 vectors. Gene. 1985;33(1):103–119."
+        doi: 10.1016/0378-1119(85)90120-9
+
+  volcano:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "delimited table parsing, differential expression classification, and Volcano/MA canvas rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive Volcano and MA scatter plotting" }
+    citations:
+      - group: Differential expression visualization
+        title: Volcano plot statistical framework
+        reference: "Cui X, Churchill GA. Statistical tests for differential expression in cDNA microarray experiments. Genome Biology. 2003;4(4):210."
+        doi: 10.1186/gb-2003-4-4-210
+      - group: RNA-seq differential expression
+        title: DESeq2 moderated estimation of fold change and dispersion
+        reference: "Love MI, Huber W, Anders S. Moderated estimation of fold change and dispersion for RNA-seq data with DESeq2. Genome Biology. 2014;15(12):550."
+        doi: 10.1186/s13059-014-0550-8
+      - group: Example data
+        title: Airway smooth muscle dexamethasone RNA-seq dataset (GSE52778)
+        reference: "Himes BE, Jiang X, Wagner P, et al. RNA-Seq transcriptome profiling identifies CRISPLD2 as a glucocorticoid responsive gene that modulates cytokine function in airway smooth muscle cells. PLoS ONE. 2014;9(6):e99625."
+        doi: 10.1371/journal.pone.0099625
+
+  gwas-view:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "pixel-binned Manhattan and QQ canvas plotting and genomic inflation calculation" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "pixel-binned Manhattan and Quantile-Quantile scatter rendering" }
+    citations:
+      - group: Association visualization
+        title: qqman R package for visualizing GWAS results
+        reference: "Turner SD. qqman: an R package for visualizing GWAS results using Q-Q and manhattan plots. Journal of Open Source Software. 2018;3(25):731."
+        doi: 10.21105/joss.00731
+      - group: Genomic control
+        title: Genomic control for association studies
+        reference: "Devlin B, Roeder K. Genomic control for association studies. Biometrics. 1999;55(4):997–1004."
+        doi: 10.1111/j.0006-341x.1999.00997.x
+
+  ceph-ai:
+    packages:
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: "in-browser WebGPU and WebAssembly HRNet-W32 inference" }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "bounded radiograph decoding, DICOM calibration, and PNG export" }
+    citations:
+      - group: Aariz CEPHA29 cephalometric benchmark dataset
+        title: A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification
+        reference: "Khalid MA, Zulfiqar K, Bashir U, et al. A Benchmark Dataset for Automatic Cephalometric Landmark Detection and CVM Stage Classification. Sci Data. 2025;12:1336."
+        doi: 10.1038/s41597-025-05542-3
+      - group: High-Resolution Network (HRNet) architecture
+        title: Deep High-Resolution Representation Learning for Visual Recognition
+        reference: "Wang J, Sun K, Cheng T, et al. Deep High-Resolution Representation Learning for Visual Recognition. IEEE Trans Pattern Anal Mach Intell. 2021;43(10):3349-3364."
+        doi: 10.1109/TPAMI.2020.2983686
+      - group: Cephalometric analysis
+        title: Steiner cephalometric analysis
+        reference: "Steiner CC. Cephalometrics for you and me. American Journal of Orthodontics. 1953;39(10):729–755."
+        doi: 10.1016/0002-9416(53)90082-7
+      - group: Cephalometric analysis
+        title: Downs skeletal and dental analysis
+        reference: "Downs WB. Variations in facial relationships: their significance in treatment and prognosis. American Journal of Orthodontics. 1948;34(10):812–840."
+        doi: 10.1016/0002-9416(48)90015-3
+      - group: Cephalometric analysis
+        title: Tweed Frankfort-mandibular plane angle (FMA/IMPA/FMIA)
+        reference: "Tweed CH. The Frankfort-mandibular plane angle in orthodontic diagnosis, classification, treatment planning, and prognosis. American Journal of Orthodontics and Oral Surgery. 1946;32(4):175–230."
+        doi: 10.1016/0096-6347(46)90001-4
+      - group: Cephalometric analysis
+        title: Wits appraisal of jaw disharmony
+        reference: "Jacobson A. The \"Wits\" appraisal of jaw disharmony. American Journal of Orthodontics. 1975;67(2):125–138."
+        doi: 10.1016/0002-9416(75)90065-2
+      - group: Cephalometric analysis
+        title: McNamara cephalometric evaluation
+        reference: "McNamara JA Jr. A method of cephalometric evaluation. American Journal of Orthodontics. 1984;86(6):449–469."
+        doi: 10.1016/s0002-9416(84)90352-x
+      - group: Cephalometric analysis
+        title: Ricketts E-line (esthetic plane)
+        reference: "Ricketts RM. Esthetics, environment, and the law of lip relation. American Journal of Orthodontics. 1968;54(4):272–289."
+        doi: 10.1016/s0002-9416(68)90278-9
+
+  dental-segmentator:
+    packages:
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: "in-browser WebGPU and WebAssembly 3D nnU-Net v2 inference" }
+      - { name: "@neurodesk/dental-core", url: https://github.com/neurodesk/webapps/tree/main/packages/dental-core, role: "CBCT NIfTI I/O, 3-plane MPR rendering, and binary STL surface export" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "DICOM CBCT series conversion to NIfTI" }
+    citations:
+      - group: DentalSegmentator 3D CT/CBCT segmentation model
+        title: "DentalSegmentator: Robust open source deep learning-based CT and CBCT image segmentation"
+        reference: "Dot G, Chaurasia A, Dubois G, et al. DentalSegmentator: Robust open source deep learning-based CT and CBCT image segmentation. J Dent. 2024;147:105130."
+        doi: 10.1016/j.jdent.2024.105130
+      - group: nnU-Net self-configuring segmentation framework
+        title: "nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation"
+        reference: "Isensee F, Jaeger PF, Kohl SAA, Petersen J, Maier-Hein KH. nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation. Nat Methods. 2021;18(2):203-211."
+        doi: 10.1038/s41592-020-01008-z
+
+  genome-tracks:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "BED, bedGraph, GFF3/GTF, FASTA, BigWig, Tabix VCF, and BAM+BAI random-access parsing and track rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "synchronized genomic coordinate ruler, gene model, signal, variant, and alignment track rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip, zlib, and BGZF random-access decompression for indexed tracks" }
+    citations:
+      - group: Genome visualization
+        title: Integrative Genomics Viewer (IGV) track browser concepts
+        reference: "Robinson JT, Thorvaldsdóttir H, Winckler W, et al. Integrative genomics viewer. Nature Biotechnology. 2011;29(1):24–26."
+        doi: 10.1038/nbt.1754
+      - group: Indexed BigWig format
+        title: BigWig and BigBed binary indexed genomic data formats
+        reference: "Kent WJ, Zweig AS, Barber G, Hinrichs AS, Karolchik D. BigWig and BigBed: enabling browsing of large distributed datasets. Bioinformatics. 2010;26(17):2204–2207."
+        doi: 10.1093/bioinformatics/btq351
+      - group: Tabix BGZF indexing
+        title: Tabix fast retrieval of sequence features from generic TAB-delimited files
+        reference: "Li H. Tabix: fast retrieval of sequence features from generic TAB-delimited files. Bioinformatics. 2011;27(5):718–719."
+        doi: 10.1093/bioinformatics/btq671
+      - group: Example data
+        title: Ensembl GRCh38 TP53 / WRAP53 locus annotation (GFF3)
+        reference: "Harrison PW, Amode MR, Austine-Orimoloye O, et al. Ensembl 2024. Nucleic Acids Research. 2024;52(D1):D891–D899."
+        doi: 10.1093/nar/gkad1049
+
+  expression-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "CPM/log2 normalization, UPGMA/complete hierarchical clustering, and Jacobi sample PCA" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "clustered expression heatmap, dendrograms, and PC1/PC2 scatter rendering" }
+    citations:
+      - group: Expression clustering
+        title: Cluster analysis and display of genome-wide expression patterns
+        reference: "Eisen MB, Spellman PT, Brown PO, Botstein D. Cluster analysis and display of genome-wide expression patterns. PNAS. 1998;95(25):14863–14868."
+        doi: 10.1073/pnas.95.25.14863
+      - group: Principal component analysis
+        title: Principal component analysis in high-dimensional expression data
+        reference: "Jolliffe IT, Cadima J. Principal component analysis: a review and recent developments. Phil Trans R Soc A. 2016;374(2065):20150202."
+        doi: 10.1098/rsta.2015.0202
+      - group: Example data
+        title: Airway smooth muscle dexamethasone RNA-seq dataset (GSE52778)
+        reference: "Himes BE, Jiang X, Wagner P, et al. RNA-Seq transcriptome profiling identifies CRISPLD2 as a glucocorticoid responsive gene that modulates cytokine function in airway smooth muscle cells. PLoS ONE. 2014;9(6):e99625."
+        doi: 10.1371/journal.pone.0099625
+
+  tree-view:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "Newick parsing, midpoint and outgroup rerooting, metadata joins, and tree layout" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "rectangular phylogram and radial phylogenetic tree rendering" }
+    citations:
+      - group: Phylogenetic visualization
+        title: Interactive Tree Of Life (iTOL) annotation conventions
+        reference: "Letunic I, Bork P. Interactive Tree Of Life (iTOL) v5: an online tool for phylogenetic tree display and annotation. Nucleic Acids Research. 2021;49(W1):W293–W296."
+        doi: 10.1093/nar/gkab301
+      - group: Example data
+        title: Ensembl Compara TP53 gene tree (chordates and Drosophila outgroup)
+        reference: "Harrison PW, Amode MR, Austine-Orimoloye O, et al. Ensembl 2024. Nucleic Acids Research. 2024;52(D1):D891–D899."
+        doi: 10.1093/nar/gkad1049
+
+  interval-tools:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "sweep-line BED/GFF3 intersect, merge, subtract, complement, and Jaccard algebra" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "per-chromosome coverage comparison and interval length histogram rendering" }
+    citations:
+      - group: Genomic interval arithmetic
+        title: BEDTools flexible suite of utilities for comparing genomic features
+        reference: "Quinlan AR, Hall IM. BEDTools: a flexible suite of utilities for comparing genomic features. Bioinformatics. 2010;26(6):841–842."
+        doi: 10.1093/bioinformatics/btq033
+      - group: Interval similarity
+        title: GenometriCorr / bedtools Jaccard interval overlap statistics
+        reference: "Favorov A, Mularoni L, Cope LM, et al. Exploring massive, genome scale datasets with the GenometriCorr package. PLoS Computational Biology. 2012;8(5):e1002529."
+        doi: 10.1371/journal.pcbi.1002529
+      - group: Example data
+        title: Ensembl GRCh38 TP53 exon and CDS intervals
+        reference: "Harrison PW, Amode MR, Austine-Orimoloye O, et al. Ensembl 2024. Nucleic Acids Research. 2024;52(D1):D891–D899."
+        doi: 10.1093/nar/gkad1049
+
+  primer-check:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "SantaLucia nearest-neighbor Tm, Owczarzy salt correction, dimer/hairpin screening, and in-silico PCR" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "in-silico PCR amplicon map, Tm gauges, and dimer structure diagrams" }
+    citations:
+      - group: DNA nearest-neighbor thermodynamics
+        title: Unified view of polymer, dumbbell, and oligonucleotide DNA nearest-neighbor thermodynamics
+        reference: "SantaLucia J Jr. A unified view of polymer, dumbbell, and oligonucleotide DNA nearest-neighbor thermodynamics. PNAS. 1998;95(4):1460–1465."
+        doi: 10.1073/pnas.95.4.1460
+      - group: Salt-dependent melting temperature
+        title: Predicting stability of DNA duplexes in solutions containing magnesium and monovalent cations
+        reference: "Owczarzy R, Moreira BG, You Y, Behlke MA, Walder JA. Predicting stability of DNA duplexes in solutions containing magnesium and monovalent cations. Biochemistry. 2008;47(19):5336–5353."
+        doi: 10.1021/bi702363u
+      - group: DNA secondary structure loops
+        title: The thermodynamics of DNA structural motifs
+        reference: "SantaLucia J Jr, Hicks D. The thermodynamics of DNA structural motifs. Annual Review of Biophysics and Biomolecular Structure. 2004;33:415–440."
+        doi: 10.1146/annurev.biophys.32.110601.141800
+      - group: Example data
+        title: pUC19 cloning vector GenBank reference (M77789.2)
+        reference: "Yanisch-Perron C, Vieira J, Messing J. Improved M13 phage cloning vectors and host strains: nucleotide sequences of the M13mp18 and pUC19 vectors. Gene. 1985;33(1):103–119."
+        doi: 10.1016/0378-1119(85)90120-9
+
+  seq-align:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "aligned FASTA and Clustal parsing, Shannon conservation, consensus calling, and pairwise identity" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "multiple sequence alignment grid, conservation sparkline, and identity matrix rendering" }
+    citations:
+      - group: Multiple sequence alignment visualization
+        title: Jalview multiple sequence alignment editor and analysis workbench
+        reference: "Waterhouse AM, Procter JB, Martin DMA, Clamp M, Barton GJ. Jalview Version 2—a multiple sequence alignment editor and analysis workbench. Bioinformatics. 2009;25(9):1189–1191."
+        doi: 10.1093/bioinformatics/btp033
+      - group: Sequence conservation scoring
+        title: Scoring residue conservation
+        reference: "Valdar WSJ. Scoring residue conservation. Proteins: Structure, Function, and Bioinformatics. 2002;48(2):227–241."
+        doi: 10.1002/prot.10146
+      - group: Example data
+        title: Biopython Opuntia chloroplast rpl16 intron Clustal alignment example
+        reference: "Cock PJA, Antao T, Chang JT, et al. Biopython: freely available Python tools for computational molecular biology and bioinformatics. Bioinformatics. 2009;25(11):1422–1423."
+        doi: 10.1093/bioinformatics/btp163
+
+  coverage-qc:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "BGZF BAM+BAI decoding, CIGAR alignment coverage sweep-line, and BED target depth aggregation" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "depth profile and cumulative breadth-of-coverage curve rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "BGZF block decompression for local BAM alignments" }
+    citations:
+      - group: SAM/BAM alignment format
+        title: The Sequence Alignment/Map format and SAMtools
+        reference: "Li H, Handsaker B, Wysoker A, et al. The Sequence Alignment/Map format and SAMtools. Bioinformatics. 2009;25(16):2078–2079."
+        doi: 10.1093/bioinformatics/btp352
+      - group: Fast genomic depth calculation
+        title: mosdepth quick coverage calculation for genomes and exomes
+        reference: "Pedersen BS, Quinlan AR. Mosdepth: quick coverage calculation for genomes and exomes. Bioinformatics. 2018;34(5):867–868."
+        doi: 10.1093/bioinformatics/btx699
+
+  cell-atlas:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "MatrixMarket CSR sparse indexing, log1p-CP10K normalization, and per-cluster Welch marker ranking" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell UMAP scatter and marker gene dotplot rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "gzip and BGZF decompression for 10x MatrixMarket bundles" }
+    citations:
+      - group: Single-cell transcriptomics workflows
+        title: SCANPY large-scale single-cell gene expression data analysis
+        reference: "Wolf FA, Angerer P, Theis FJ. SCANPY: large-scale single-cell gene expression data analysis. Genome Biology. 2018;19(1):15."
+        doi: 10.1186/s13059-017-1382-0
+
+  variant-effects:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming VCF parsing, VEP CSQ and SnpEff ANN schema decoding, and Sequence Ontology severity ranking" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "impact-tiered Sequence Ontology consequence and top-gene bar charts" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip and BGZF decompression for annotated VCF.GZ files" }
+    citations:
+      - group: Ensembl Variant Effect Predictor (VEP)
+        title: The Ensembl Variant Effect Predictor
+        reference: "McLaren W, Gil L, Hunt SE, et al. The Ensembl Variant Effect Predictor. Genome Biology. 2016;17(1):122."
+        doi: 10.1186/s13059-016-0974-4
+      - group: SnpEff functional annotation
+        title: A program for annotating and predicting the effects of single nucleotide polymorphisms (SnpEff)
+        reference: "Cingolani P, Platts A, Wang LL, et al. A program for annotating and predicting the effects of single nucleotide polymorphisms, SnpEff. Fly. 2012;6(2):80–92."
+        doi: 10.4161/fly.19695
+      - group: Example data
+        title: Ensembl GRCh38 TP53 variant annotations
+        reference: "Harrison PW, Amode MR, Austine-Orimoloye O, et al. Ensembl 2024. Nucleic Acids Research. 2024;52(D1):D891–D899."
+        doi: 10.1093/nar/gkad1049
+
+  block-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "streaming minimap2 PAF parsing, contig ordering, identity weighting, and synteny block layout" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "2D comparative dotplot and chromosome-to-chromosome synteny ribbon rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip decompression for compressed PAF files" }
+    citations:
+      - group: PAF pairwise alignment format
+        title: Minimap2 pairwise alignment for nucleotide sequences
+        reference: "Li H. Minimap2: pairwise alignment for nucleotide sequences. Bioinformatics. 2018;34(18):3094–3100."
+        doi: 10.1093/bioinformatics/bty191
+
+  spatial-map:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "spatial spot/expression joining, per-domain summaries, and k-nearest-neighbor Moran's I autocorrelation" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "1:1 aspect-ratio spatial tissue map and per-domain expression bar charts" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip decompression for compressed spatial tables" }
+    citations:
+      - group: Spatial autocorrelation
+        title: Notes on continuous stochastic phenomena (Moran's I)
+        reference: "Moran PAP. Notes on continuous stochastic phenomena. Biometrika. 1950;37(1/2):17–23."
+        doi: 10.1093/biomet/37.1-2.17
+      - group: Spatial transcriptomics analysis
+        title: Squidpy a scalable framework for spatial omics analysis
+        reference: "Palla G, Spitzer H, Klein M, et al. Squidpy: a scalable framework for spatial omics analysis. Nature Methods. 2022;19(2):171–178."
+        doi: 10.1038/s41592-021-01358-2
+
+  lst-ai:
+    about:
+      - "Segment and anatomically classify multiple sclerosis (MS) white matter lesions from paired T1-weighted and FLAIR MRI using LST-AI, an ensemble of three 3D U-Nets (CompImg/LST-AI v2.0.0-data, MIT)."
+      - "Both scans are harmonized (qform and sform aligned), rigidly registered to MNI152 with Greedy in WebAssembly, skull-stripped with SynthStrip (unless already skull-stripped), cropped to 192³, and intensity-normalized before running the ensemble on WebGPU with automatic streamed CPU/WASM fallback. Lesions are classified into 2017 McDonald criteria regions (Periventricular, Juxtacortical, Subcortical, Infratentorial) via the MNI anatomical mask or SynthSeg subject anatomy, then warped back to native FLAIR space."
+      - "Outputs are research estimates, not a clinical diagnosis. Check masks against the underlying FLAIR and T1 scans."
+    packages:
+      - { name: "@neurodesk/lst-ai", url: https://github.com/neurodesk/webapps/tree/main/packages/lst-ai, role: LST-AI pipeline, McDonald lesion annotation and offline CLI }
+      - { name: LST-AI, url: https://github.com/CompImg/LST-AI, role: three-model 3D U-Net MS lesion ensemble weights and MNI152 atlases (MIT) }
+      - { name: greedy-rs (Rust/WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/exes/greedy, role: 6-DOF rigid MNI152 registration and native-space resampling }
+      - { name: SynthStrip, url: https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/, role: brain extraction on MNI-registered T1 }
+      - { name: SynthSeg 2.0, url: https://surfer.nmr.mgh.harvard.edu/fswiki/SynthSeg, role: optional subject-specific FreeSurfer parcellation for McDonald lesion region tagging }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: streamed CPU/WASM fallback inference }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+    citations:
+      - group: MS lesion segmentation
+        title: LST-AI
+        reference: "Wiltgen T, McGinnis J, Schlaeger S, Kofler F, Voon C, Berthele A, et al. LST-AI: A Deep Learning Ensemble for Accurate MS Lesion Segmentation. NeuroImage: Clinical. 2024;42:103611."
+        doi: 10.1016/j.nicl.2024.103611
+        code: https://github.com/CompImg/LST-AI
+      - group: Registration
+        title: Greedy
+        reference: "Yushkevich PA, Pluta J, Wang H, Wisse LEM, Das S, Wolk D. Fast automatic segmentation of hippocampal subfields and medial temporal lobe subregions in 3 Tesla and 7 Tesla T2-weighted MRI. Alzheimer's & Dementia. 2016;12(7):P126–P127."
+        url: https://sites.google.com/view/greedyreg/about
+        code: https://github.com/pyushkevich/greedy
+      - group: Brain extraction
+        title: SynthStrip
+        reference: "Hoopes A, Mora JS, Dalca AV, Fischl B, Hoffmann M. SynthStrip: skull-stripping for any brain image. NeuroImage. 2022;260:119474."
+        doi: 10.1016/j.neuroimage.2022.119474
+        code: https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/
+      - group: Anatomical parcellation
+        title: SynthSeg 2.0
+        reference: "Billot B, Greve DN, Puonti O, Thielscher A, Van Leemput K, Fischl B, Dalca AV, Iglesias JE. SynthSeg: Segmentation of brain MRI scans of any contrast and resolution without retraining. Medical Image Analysis. 2023;86:102789."
+        doi: 10.1016/j.media.2023.102789
+        code: https://github.com/BBillot/SynthSeg
+      - group: Example data
+        title: MSLesSeg
+        reference: "Guarnera F, Rondinella A, Crispino E, et al. MSLesSeg: baseline and benchmarking of a new multiple sclerosis lesion segmentation dataset. Scientific Data. 2025;12:920."
+        doi: 10.1038/s41597-025-05250-y
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  read-mapper:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "canonical (k,w)-minimizer indexing, banded affine-gap alignment, and BGZF BAM/BAI/SAM serialization" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "per-contig depth profile and read identity/MAPQ scatter rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "BGZF compression for BAM export and streaming gzip decompression" }
+    citations:
+      - group: Minimizer seed-and-extend alignment
+        title: Minimap2 pairwise alignment for nucleotide sequences
+        reference: "Li H. Minimap2: pairwise alignment for nucleotide sequences. Bioinformatics. 2018;34(18):3094–3100."
+        doi: 10.1093/bioinformatics/bty191
+      - group: SAM/BAM alignment format
+        title: The Sequence Alignment/Map format and SAMtools
+        reference: "Li H, Handsaker B, Wysoker A, et al. The Sequence Alignment/Map format and SAMtools. Bioinformatics. 2009;25(16):2078–2079."
+        doi: 10.1093/bioinformatics/btp352
+      - group: Example data
+        title: SARS-CoV-2 Wuhan-Hu-1 reference genome (NC_045512.2)
+        reference: "Wu F, Zhao S, Yu B, et al. A new coronavirus associated with human respiratory disease in China. Nature. 2020;579(7798):265–269."
+        doi: 10.1038/s41586-020-2008-3
+      - group: Example data
+        title: SARS-CoV-2 USA-WI1/2020 Illumina MiSeq sequencing run (SRR11140744, PRJNA607948)
+        reference: "University of Wisconsin–Madison. Severe acute respiratory syndrome coronavirus 2 isolate 2019-nCoV/USA-WI1/2020 Vero STAT-1 KO cell-culture WGS (NCBI BioProject PRJNA607948, SRA run SRR11140744); 2020."
+        url: https://www.ncbi.nlm.nih.gov/bioproject/PRJNA607948
+
+  plasmid-verify:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "circular origin-spanning minimizer alignment, quality-filtered pileup consensus, and VCF discrepancy calling" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "circular plasmid verification map and linear coverage track rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip decompression for compressed read and plasmid inputs" }
+    citations:
+      - group: Minimizer seed-and-extend alignment
+        title: Minimap2 pairwise alignment for nucleotide sequences
+        reference: "Li H. Minimap2: pairwise alignment for nucleotide sequences. Bioinformatics. 2018;34(18):3094–3100."
+        doi: 10.1093/bioinformatics/bty191
+      - group: Affine-gap alignment
+        title: An improved algorithm for matching biological sequences
+        reference: "Gotoh O. An improved algorithm for matching biological sequences. Journal of Molecular Biology. 1982;162(3):705–708."
+        doi: 10.1016/0022-2836(82)90398-9
+      - group: Variant Call Format
+        title: The variant call format and VCFtools
+        reference: "Danecek P, Auton A, Abecasis G, et al. The variant call format and VCFtools. Bioinformatics. 2011;27(15):2156–2158."
+        doi: 10.1093/bioinformatics/btr330
+
+  expression-de:
+    packages:
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "median-of-ratios normalization, log2-CPM transformation, empirical Bayes variance moderation, and BH FDR adjustment" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "interactive volcano and MA scatter plot rendering" }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "streaming gzip decompression for compressed count matrices" }
+    citations:
+      - group: Empirical Bayes moderated t-test
+        title: Linear models and empirical Bayes methods for assessing differential expression in microarray experiments
+        reference: "Smyth GK. Linear models and empirical Bayes methods for assessing differential expression in microarray experiments. Statistical Applications in Genetics and Molecular Biology. 2004;3(1):Article 3."
+        doi: 10.2202/1544-6115.1027
+      - group: Log2-CPM linear modeling scale
+        title: voom precision weights unlock linear model analysis tools for RNA-seq read counts (log2-CPM scale; unweighted two-group fit)
+        reference: "Law CW, Chen Y, Shi W, Smyth GK. voom: precision weights unlock linear model analysis tools for RNA-seq read counts. Genome Biology. 2014;15(2):R29."
+        doi: 10.1186/gb-2014-15-2-r29
+      - group: Median-of-ratios normalization
+        title: Differential expression analysis for sequence count data
+        reference: "Anders S, Huber W. Differential expression analysis for sequence count data. Genome Biology. 2010;11(10):R106."
+        doi: 10.1186/gb-2010-11-10-r106
+      - group: False discovery rate control
+        title: Controlling the false discovery rate a practical and powerful approach to multiple testing
+        reference: "Benjamini Y, Hochberg Y. Controlling the false discovery rate: a practical and powerful approach to multiple testing. Journal of the Royal Statistical Society Series B. 1995;57(1):289–300."
+        doi: 10.1111/j.2517-6161.1995.tb02031.x
+      - group: Example data
+        title: Airway smooth muscle dexamethasone RNA-seq dataset (GSE52778)
+        reference: "Himes BE, Jiang X, Wagner P, et al. RNA-Seq transcriptome profiling identifies CRISPLD2 as a glucocorticoid responsive gene that modulates cytokine function in airway smooth muscle cells. PLoS ONE. 2014;9(6):e99625."
+        doi: 10.1371/journal.pone.0099625
+
+  table-profile:
+    about:
+      - "Inspect column types, missing and distinct values, and exact duplicate records. Numeric columns include the mean, sample standard deviation and linearly interpolated quartiles. Distinct counts exclude missing cells and compare the original text."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Table Profile
+        title: Column profiling
+        reference: "Abedjan Z, Golab L, Naumann F. Profiling relational data, a survey. VLDB Journal. 2015, 24, 557–581."
+        doi: 10.1007/s00778-015-0389-y
+      - group: Table Profile
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  table-cleaner:
+    about:
+      - "Clean a table by trimming values, optionally excluding incomplete rows and keeping the first occurrence of each remaining record. Header normalization separates camel case and replaces punctuation with underscores. The original file is unchanged."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Table Cleaner
+        title: Data cleaning
+        reference: "Chu X, Ilyas IF, Krishnan S, Wang J. Data cleaning, overview and emerging challenges. SIGMOD. 2016, 2201–2206."
+        doi: 10.1145/2882903.2912574
+
+  feature-scaling:
+    about:
+      - "Scale each selected column independently with its sample standard deviation or map its minimum and maximum to zero and one. Missing values and unselected columns are preserved. Constant columns map to zero."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Feature Scaling
+        title: Centring and scaling
+        reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
+        doi: 10.1186/1471-2164-7-142
+
+  group-summary:
+    about:
+      - "Choose a group and a measurement to compare sample sizes, means, sample standard deviations and quartiles. Rows without a group are excluded. Each group reports missing measurements separately."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Group Summary
+        title: Grouped summaries
+        reference: "Wickham H. The split-apply-combine strategy for data analysis. Journal of Statistical Software. 2011, 40(1), 1–29."
+        doi: 10.18637/jss.v040.i01
+      - group: Group Summary
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  histogram:
+    about:
+      - "Count observations in equal-width bins. Automatic binning uses the ceiling of one plus the base-two logarithm of the sample size. Bins include the left edge, and the final bin includes both edges."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Histogram
+        title: Histogram intervals
+        reference: "Sturges HA. The choice of a class interval. Journal of the American Statistical Association. 1926, 21, 65–66."
+        doi: 10.1080/01621459.1926.10502161
+      - group: Histogram
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  outlier-check:
+    about:
+      - "Flag observations below Q1 minus a multiple of the interquartile range or above Q3 plus that amount. Quartiles use linear interpolation. Flags invite investigation and never remove observations."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Outlier Check
+        title: Quartile fences
+        reference: "McGill R, Tukey JW, Larsen WA. Variations of box plots. The American Statistician. 1978, 32, 12–16."
+        doi: 10.1080/00031305.1978.10479236
+      - group: Outlier Check
+        title: Sample quantiles
+        reference: "Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American Statistician. 1996, 50, 361–365."
+        doi: 10.1080/00031305.1996.10473566
+
+  correlation-matrix:
+    about:
+      - "Calculate Pearson correlations or Spearman correlations using average ranks for ties. The matrix uses rows complete across the selected features. A constant column has undefined correlations."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Correlation Matrix
+        title: Pearson correlation
+        reference: "Pearson K. Mathematical contributions to the theory of evolution. III. Regression, heredity, and panmixia. Philosophical Transactions A. 1896, 187, 253–318."
+        doi: 10.1098/rsta.1896.0007
+      - group: Correlation Matrix
+        title: Rank correlation
+        reference: "Spearman C. The proof and measurement of association between two things. International Journal of Epidemiology. 2010 reprint, 39, 1137–1150."
+        doi: 10.1093/ije/dyq191
+
+  linear-regression:
+    about:
+      - "Fit ordinary least squares with an intercept to complete pairs. Inspect fitted values, residuals and in-sample R². A straight line describes association and cannot establish causation."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Linear Regression
+        title: Simple linear regression
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 7. Correlation and regression. Critical Care. 2003, 7, 451–459."
+        doi: 10.1186/cc2401
+
+  pca-explorer:
+    about:
+      - "Centre the selected measurements and optionally standardize them before decomposing the sample covariance matrix. Review scores on the first two components, variance explained and axis weights. Only complete observations enter the analysis."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+      - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "symmetric eigendecomposition" }
+    citations:
+      - group: PCA Explorer
+        title: Principal components
+        reference: "Jolliffe IT, Cadima J. Principal component analysis, a review and recent developments. Philosophical Transactions A. 2016, 374, 20150202."
+        doi: 10.1098/rsta.2015.0202
+      - group: PCA Explorer
+        title: Centring and scaling
+        reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
+        doi: 10.1186/1471-2164-7-142
+
+  k-means:
+    about:
+      - "Partition complete observations by squared Euclidean distance using Lloyd iterations and deterministic farthest-first starting centres. The plot shows the first two selected measurements. All selected measurements affect assignment. Solutions can depend on row order."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: K-Means
+        title: K-means clustering
+        reference: "Lloyd SP. Least squares quantization in PCM. IEEE Transactions on Information Theory. 1982, 28, 129–137."
+        doi: 10.1109/TIT.1982.1056489
+      - group: K-Means
+        title: Centring and scaling
+        reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
+        doi: 10.1186/1471-2164-7-142
+
+  mask-compare:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Segmentation metrics
+        reference: "Taha AA, Hanbury A. Metrics for evaluating 3D medical image segmentation. BMC Medical Imaging, 2015."
+        doi: 10.1186/s12880-015-0068-x
+
+  roi-statistics:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Region of interest analysis
+        reference: "Poldrack RA. Region of interest analysis for fMRI. Social Cognitive and Affective Neuroscience, 2007."
+        doi: 10.1093/scan/nsm006
+
+  transform-studio:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: ANTs SyN (WebAssembly), url: https://github.com/ANTsX/ANTs, role: image transformation }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: ANTs transforms
+        reference: "Tustison NJ et al. The ANTsX ecosystem for quantitative biological and medical imaging. Scientific Reports, 2021."
+        doi: 10.1038/s41598-021-87564-6
+
+  cohort-explorer:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+    citations:
+      - group: Methods
+        title: Quartiles and fences
+        reference: "McGill R, Tukey JW, Larsen WA. Variations of box plots. The American Statistician, 1978."
+        doi: 10.1080/00031305.1978.10479236
+
+  connectome-studio:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Seed correlation
+        reference: "Biswal B et al. Functional connectivity in the motor cortex of resting human brain using echo-planar MRI. Magnetic Resonance in Medicine, 1995."
+        doi: 10.1002/mrm.1910340409
+
+  radiomics:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Feature definitions
+        reference: "Zwanenburg A et al. The Image Biomarker Standardization Initiative. Radiology, 2020."
+        doi: 10.1148/radiol.2020191145
+
+  cell-tracker:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: GeoTIFF.js, url: https://github.com/geotiffjs/geotiff.js, role: TIFF decoding }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Cell trajectories
+        reference: "Meijering E, Dzyubachyk O, Smal I. Methods for cell and particle tracking. Methods in Enzymology, 2012."
+        doi: 10.1016/B978-0-12-391857-4.00009-4
+
+  colocalisation:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: GeoTIFF.js, url: https://github.com/geotiffjs/geotiff.js, role: TIFF decoding }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Fluorescence colocalisation
+        reference: "Dunn KW, Kamocka MM, McDonald JH. A practical guide to evaluating colocalization in biological microscopy. American Journal of Physiology, 2011."
+        doi: 10.1152/ajpcell.00462.2010
+
+  asl-perfusion:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Single-delay pCASL
+        reference: "Alsop DC et al. Recommended implementation of arterial spin-labeled perfusion MRI for clinical applications. Magnetic Resonance in Medicine, 2015."
+        doi: 10.1002/mrm.25197
+
+  t2-mapping:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: T2 relaxometry
+        reference: "In-vivo quantitative T2 mapping of carotid arteries in atherosclerotic patients. Journal of Cardiovascular Magnetic Resonance, 2013."
+        doi: 10.1186/1532-429X-15-69
+
+  pet-suvr:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Uptake ratios
+        reference: "Quantification of amyloid PET for future clinical use. European Journal of Nuclear Medicine and Molecular Imaging, 2022."
+        doi: 10.1007/s00259-022-05784-y
+
+  msk-measures:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Regional muscle volume
+        reference: "Automatic and quantitative assessment of regional muscle volume by multi-atlas segmentation using whole-body water-fat MRI. Journal of Magnetic Resonance Imaging."
+        doi: 10.1002/jmri.24726
+
+  rodent-atlas:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: ANTs SyN (WebAssembly), url: https://github.com/ANTsX/ANTs, role: image transformation }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Symmetric diffeomorphic registration
+        reference: "Avants BB et al. Symmetric diffeomorphic image registration with cross-correlation. Medical Image Analysis, 2008."
+        doi: 10.1016/j.media.2007.06.004
+      - group: Methods
+        title: ANTs transforms
+        reference: "Tustison NJ et al. The ANTsX ecosystem for quantitative biological and medical imaging. Scientific Reports, 2021."
+        doi: 10.1038/s41598-021-87564-6
+
+  tooth-segmentation:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Methods
+        title: Watershed segmentation
+        reference: "Vincent L, Soille P. Watersheds in digital spaces. IEEE Transactions on Pattern Analysis and Machine Intelligence, 1991."
+        doi: 10.1109/34.87344
+
+  photo-followup:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+    citations:
+      - group: Methods
+        title: Digital planimetry
+        reference: "Methods to assess area and volume of wounds. International Wound Journal."
+        doi: 10.1111/iwj.12472
+
+  ortho-progress:
+    packages:
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+    citations:
+      - group: Methods
+        title: Measurement uncertainty
+        reference: "Houston WJ. The analysis of errors in orthodontic measurements. American Journal of Orthodontics, 1983."
+        doi: 10.1016/0002-9416(83)90322-6
+
+  table-join:
+    about:
+      - "Match exact text keys across two files in selection order. Blank keys never match. Literal keys allow matching codes such as NA. Repeated keys produce all matching pairs."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Table Join
+        title: "Relational tables"
+        reference: "Codd EF. A relational model of data for large shared data banks. Communications of the ACM. 1970."
+        doi: "10.1145/362384.362685"
+
+  table-stack:
+    about:
+      - "Append rows by header name. Union keeps every field and fills gaps with blanks. Strict requires identical column sets."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Table Stack
+        title: "Relational tables"
+        reference: "Codd EF. A relational model of data for large shared data banks. Communications of the ACM. 1970."
+        doi: "10.1145/362384.362685"
+      - group: Table Stack
+        title: "Tidy data"
+        reference: "Wickham. Tidy Data. 2014."
+        doi: "10.18637/jss.v059.i10"
+
+  data-wrangler:
+    about:
+      - "Filter or sort by one field. Optionally rename it and calculate a numeric column using a second operand. Equality compares original text. Ordered filters require numbers."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Data Wrangler
+        title: "Tidy data"
+        reference: "Wickham. Tidy Data. 2014."
+        doi: "10.18637/jss.v059.i10"
+
+  pivot-tables:
+    about:
+      - "Compute one value per row and column category pair. Empty combinations remain blank. Summaries ignore missing measurements."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Pivot Tables
+        title: "The split-apply-combine strategy"
+        reference: "Wickham. The Split-Apply-Combine Strategy for Data Analysis. 2011."
+        doi: "10.18637/jss.v040.i01"
+      - group: Pivot Tables
+        title: "Tidy data"
+        reference: "Wickham. Tidy Data. 2014."
+        doi: "10.18637/jss.v059.i10"
+
+  missing-data:
+    about:
+      - "Show gaps by column. Replace selected missing measurements with their observed mean or median, forward fill from earlier rows, or keep the gaps. Imputation can bias estimates."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Missing Data
+        title: "Missing measurements"
+        reference: "Sterne et al. Multiple imputation for missing data in epidemiological and clinical research. potential and pitfalls. 2009."
+        doi: "10.1136/bmj.b2393"
+
+  format-converter:
+    about:
+      - "Convert one flat table. Excel uses the first worksheet. Text fields stay text and JSON requires an array of flat objects. DuckDB and Arrow read Parquet and larger delimited files."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "ExcelJS", url: https://github.com/exceljs/exceljs, role: "Excel workbooks" }
+      - { name: "DuckDB-Wasm", url: https://duckdb.org/, role: "columnar queries" }
+      - { name: "Apache Arrow", url: https://arrow.apache.org/, role: "column vectors" }
+    citations:
+      - group: Format Converter
+        title: "DuckDB"
+        reference: "Raasveldt et al. DuckDB. 2019."
+        doi: "10.1145/3299869.3320212"
+      - group: Format Converter
+        title: "Tidy data"
+        reference: "Wickham. Tidy Data. 2014."
+        doi: "10.18637/jss.v059.i10"
+
+  scatter-explorer:
+    about:
+      - "Choose a pair of measurements and inspect observations by pointer or keyboard. Fit one least-squares trend across complete pairs. Group colours are descriptive."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Scatter Explorer
+        title: "Linear regression"
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 7. Correlation and regression. Critical Care. 2003."
+        doi: "10.1186/cc2401"
+
+  distribution-plots:
+    about:
+      - "Inspect quartiles, spread, individual observations and a Gaussian kernel density estimate. The raincloud combines these layers."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Distribution Plots
+        title: "Raincloud plots"
+        reference: "Allen et al. Raincloud plots. a multi-platform tool for robust data visualization. 2019."
+        doi: "10.12688/wellcomeopenres.15191.1"
+      - group: Distribution Plots
+        title: "Box plots"
+        reference: "Mcgill et al. Variations of Box Plots. 1978."
+        doi: "10.1080/00031305.1978.10479236"
+      - group: Distribution Plots
+        title: "Violin plots"
+        reference: "Hintze et al. Violin Plots. A Box Plot-Density Trace Synergism. 1998."
+        doi: "10.1080/00031305.1998.10480559"
+
+  heatmap-studio:
+    about:
+      - "Order complete rows by Ward linkage on Euclidean distances. Optional column standardization precedes clustering. The annotation stripe shows the selected group."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Heatmap Studio
+        title: "Hierarchical clustering"
+        reference: "Ward. Hierarchical Grouping to Optimize an Objective Function. 1963."
+        doi: "10.1080/01621459.1963.10500845"
+      - group: Heatmap Studio
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  chart-studio:
+    about:
+      - "Display a measurement in file order, labelled by a second column. Lines connect successive complete rows. Bars and filled areas include zero."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Chart Studio
+        title: "Statistical graphics"
+        reference: "Wickham H. A layered grammar of graphics. Journal of Computational and Graphical Statistics. 2010."
+        doi: "10.1080/10618600.2010.528273"
+
+  group-comparison:
+    about:
+      - "Use Welch or Mann–Whitney for two independent groups. Paired t and Wilcoxon signed-rank tests use two columns matched within rows. Tests are two-sided."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Group Comparison
+        title: "Welch test"
+        reference: "WELCH. The generalization of ‘student's’ problem when several different population varlances are involved. 1947."
+        doi: "10.1093/biomet/34.1-2.28"
+      - group: Group Comparison
+        title: "Rank tests"
+        reference: "Wilcoxon. Individual Comparisons by Ranking Methods. 1945."
+        doi: "10.2307/3001968"
+      - group: Group Comparison
+        title: "Mann–Whitney test"
+        reference: "Mann et al. On a Test of Whether one of Two Random Variables is Stochastically Larger than the Other. 1947."
+        doi: "10.1214/aoms/1177730491"
+      - group: Group Comparison
+        title: "Paired t-test"
+        reference: "Student. The Probable Error of a Mean. 1908."
+        doi: "10.1093/biomet/6.1.1"
+      - group: Group Comparison
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  anova:
+    about:
+      - "Fit one-way or two-factor ANOVA with interaction and type II sums of squares. Repeated measures require one complete observation per subject and condition in a balanced table."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: ANOVA
+        title: "Analysis of variance"
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 9. One-way analysis of variance. Critical Care. 2004."
+        doi: "10.1186/cc2836"
+      - group: ANOVA
+        title: "Repeated measures"
+        reference: "Kim HY. Statistical notes for clinical researchers. A one-way repeated measures ANOVA. Restorative Dentistry & Endodontics. 2015."
+        doi: "10.5395/rde.2015.40.1.91"
+      - group: ANOVA
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  contingency-tables:
+    about:
+      - "Construct a contingency table from paired categories. Report Pearson chi-square without continuity correction and expected counts, or a two-sided Fisher test for a two-by-two table."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Contingency Tables
+        title: "Categorical association"
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 8. Qualitative data. Critical Care. 2004."
+        doi: "10.1186/cc2428"
+      - group: Contingency Tables
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  multiple-regression:
+    about:
+      - "Fit ordinary least squares with an intercept to complete cases. Inspect confidence intervals, leverage and Cook’s distance. In-sample diagnostics do not measure performance on new data."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Multiple Regression
+        title: "Linear regression"
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 7. Correlation and regression. Critical Care. 2003."
+        doi: "10.1186/cc2401"
+      - group: Multiple Regression
+        title: "Influential observations"
+        reference: "Cook RD. Detection of influential observation in linear regression. Technometrics. 1977."
+        doi: "10.1080/00401706.1977.10489493"
+      - group: Multiple Regression
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  logistic-regression:
+    about:
+      - "Fit a binary logit with an intercept. Review Wald intervals on the odds ratio scale and fitted probabilities for the positive class. Complete rows only."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Logistic Regression
+        title: "Logistic regression"
+        reference: "Bewick V, Cheek L, Ball J. Statistics review 14. Logistic regression. Critical Care. 2005."
+        doi: "10.1186/cc3045"
+      - group: Logistic Regression
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  mixed-effects:
+    about:
+      - "Fit a Gaussian random-intercept model with one numeric fixed predictor and restricted maximum likelihood. Compare the between-group variance with the residual variance."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Mixed Effects Models
+        title: "Random effects"
+        reference: "Laird et al. Random-Effects Models for Longitudinal Data. 1982."
+        doi: "10.2307/2529876"
+      - group: Mixed Effects Models
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  survival-analysis:
+    about:
+      - "Report the Kaplan–Meier curve using event code 1 and censoring code 0. Optionally fit a univariate Cox proportional hazards model with Breslow ties."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Survival Analysis
+        title: "Kaplan–Meier estimator"
+        reference: "Kaplan et al. Nonparametric Estimation from Incomplete Observations. 1958."
+        doi: "10.1080/01621459.1958.10501452"
+      - group: Survival Analysis
+        title: "Cox regression"
+        reference: "Cox. Regression Models and Life-Tables. 1972."
+        doi: "10.1111/j.2517-6161.1972.tb00899.x"
+      - group: Survival Analysis
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  power-calculator:
+    about:
+      - "Plan a two-sided independent t-test with equal group sizes and variance using a noncentral t distribution. Compare planned power to the power at a specified sample size. A reference table is optional."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Power Calculator
+        title: "Statistical power"
+        reference: "Cohen. A power primer. 1992."
+        doi: "10.1037/0033-2909.112.1.155"
+      - group: Power Calculator
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  meta-analysis:
+    about:
+      - "Combine independent estimates on the same scale with inverse-variance weights. Random effects use the DerSimonian–Laird estimator. Intervals are normal approximations."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Meta-Analysis
+        title: "Random-effects meta-analysis"
+        reference: "DerSimonian et al. Meta-analysis in clinical trials. 1986."
+        doi: "10.1016/0197-2456(86)90046-2"
+      - group: Meta-Analysis
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  bootstrap-explorer:
+    about:
+      - "Bootstrap a mean or median with replacement and report a 95% percentile interval. The two-sided permutation test compares two group means using random label exchanges."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Bootstrap Explorer
+        title: "Bootstrap"
+        reference: "Efron B. Bootstrap methods. Another look at the jackknife. Annals of Statistics. 1979."
+        doi: "10.1214/aos/1176344552"
+      - group: Bootstrap Explorer
+        title: "Permutation tests"
+        reference: "Phipson et al. Permutation P-values Should Never Be Zero. Calculating Exact P-values When Permutations Are Randomly Drawn. 2010."
+        doi: "10.2202/1544-6115.1585"
+      - group: Bootstrap Explorer
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  decision-trees:
+    about:
+      - "Train a CART decision tree on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Decision Trees
+        title: "Classification and regression trees"
+        reference: "Breiman L, Friedman J, Olshen R, Stone C. Classification and Regression Trees. 1984."
+        doi: "10.1201/9781315139470"
+      - group: Decision Trees
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  random-forest:
+    about:
+      - "Train a random forest on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Random Forest
+        title: "Random forests"
+        reference: "Breiman. Random Forests. 2001."
+        doi: "10.1023/A:1010933404324"
+      - group: Random Forest
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  gradient-boosting:
+    about:
+      - "Train gradient-boosted trees on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Gradient Boosting
+        title: "Gradient boosting"
+        reference: "Friedman. Greedy function approximation. A gradient boosting machine. 2001."
+        doi: "10.1214/aos/1013203451"
+      - group: Gradient Boosting
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  support-vector-machines:
+    about:
+      - "Train a support vector machine on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Support Vector Machines
+        title: "Support vector classification"
+        reference: "Cortes et al. Support-vector networks. 1995."
+        doi: "10.1007/BF00994018"
+      - group: Support Vector Machines
+        title: "Support vector regression"
+        reference: "Smola AJ, Schölkopf B. A tutorial on support vector regression. Statistics and Computing. 2004."
+        doi: "10.1023/B:STCO.0000035301.49549.88"
+      - group: Support Vector Machines
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  nearest-neighbours:
+    about:
+      - "Train nearest neighbours on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: K-Nearest Neighbours
+        title: "Nearest neighbours"
+        reference: "Cover et al. Nearest neighbor pattern classification. 1967."
+        doi: "10.1109/TIT.1967.1053964"
+      - group: K-Nearest Neighbours
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  umap-explorer:
+    about:
+      - "Compute a seeded UMAP embedding with Euclidean distances. Inspect local neighbours. Global separation and distances between clusters can be misleading."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "umap-js", url: https://github.com/PAIR-code/umap-js, role: "manifold embedding" }
+    citations:
+      - group: UMAP Explorer
+        title: "UMAP"
+        reference: "McInnes L et al. UMAP. Uniform Manifold Approximation and Projection. Journal of Open Source Software. 2018."
+        doi: "10.21105/joss.00861"
+
+  tsne-explorer:
+    about:
+      - "Reduce complete rows to two dimensions using seeded t-SNE with PCA initialization. Perplexity must be smaller than the number of rows. Distances between groups are exploratory."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: t-SNE Explorer
+        title: "t-SNE"
+        reference: "van der Maaten L, Hinton G. Visualizing data using t-SNE. JMLR. 2008."
+        url: "https://www.jmlr.org/papers/v9/vandermaaten08a.html"
+      - group: t-SNE Explorer
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  hierarchical-clustering:
+    about:
+      - "Apply agglomerative clustering to complete rows with Euclidean distance. Cut the tree at the requested number of groups. The dendrogram follows the same leaf order."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Hierarchical Clustering
+        title: "Hierarchical clustering"
+        reference: "Ward. Hierarchical Grouping to Optimize an Objective Function. 1963."
+        doi: "10.1080/01621459.1963.10500845"
+      - group: Hierarchical Clustering
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  dbscan:
+    about:
+      - "Group complete rows within a fixed Euclidean neighbourhood. The minimum count includes the point itself. Noise is labelled −1. The plot uses the first two features."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: DBSCAN
+        title: "DBSCAN"
+        reference: "Schubert et al. DBSCAN Revisited, Revisited. 2017."
+        doi: "10.1145/3068335"
+      - group: DBSCAN
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  model-benchmark:
+    about:
+      - "Compare a baseline, tree, forest and nearest neighbours on identical shuffled folds. Classification is stratified. Scaling is fitted inside each training fold. Model selection needs independent confirmation."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Model Benchmark
+        title: "Cross-validation"
+        reference: "Stone. Cross-Validatory Choice and Assessment of Statistical Predictions. 1974."
+        doi: "10.1111/j.2517-6161.1974.tb00994.x"
+      - group: Model Benchmark
+        title: "Classification and regression trees"
+        reference: "Breiman L, Friedman J, Olshen R, Stone C. Classification and Regression Trees. 1984."
+        doi: "10.1201/9781315139470"
+      - group: Model Benchmark
+        title: "Random forests"
+        reference: "Breiman. Random Forests. 2001."
+        doi: "10.1023/A:1010933404324"
+      - group: Model Benchmark
+        title: "Nearest neighbours"
+        reference: "Cover et al. Nearest neighbor pattern classification. 1967."
+        doi: "10.1109/TIT.1967.1053964"
+      - group: Model Benchmark
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  roc-explorer:
+    about:
+      - "Compare binary labels with scores where higher scores favour the positive class. Inspect all distinct thresholds, area under the ROC curve and average precision."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: ROC Explorer
+        title: "ROC curves"
+        reference: "Fawcett T. An introduction to ROC analysis. Pattern Recognition Letters. 2006."
+        doi: "10.1016/j.patrec.2005.10.010"
+      - group: ROC Explorer
+        title: "Precision and recall"
+        reference: "Saito et al. The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets. 2015."
+        doi: "10.1371/journal.pone.0118432"
+      - group: ROC Explorer
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  agreement-analysis:
+    about:
+      - "Plot paired differences against paired means. Limits are the mean difference plus and minus 1.96 sample standard deviations. Assess whether agreement varies with magnitude."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Agreement Analysis
+        title: "Limits of agreement"
+        reference: "Martin Bland et al. Statistical methods for assessing agreement between two methods of clinical measurement. 1986."
+        doi: "10.1016/S0140-6736(86)90837-8"
+
+  reliability-analysis:
+    about:
+      - "Compute the two-way random single-measure absolute-agreement ICC, unweighted Cohen’s kappa for two categorical ratings, or raw Cronbach alpha across selected numeric items."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Reliability Analysis
+        title: "Intraclass correlation"
+        reference: "Shrout et al. Intraclass correlations. Uses in assessing rater reliability. 1979."
+        doi: "10.1037/0033-2909.86.2.420"
+      - group: Reliability Analysis
+        title: "Cohen’s kappa"
+        reference: "Cohen. A Coefficient of Agreement for Nominal Scales. 1960."
+        doi: "10.1177/001316446002000104"
+      - group: Reliability Analysis
+        title: "Coefficient alpha"
+        reference: "Cronbach. Coefficient Alpha and the Internal Structure of Tests. 1951."
+        doi: "10.1007/BF02310555"
+      - group: Reliability Analysis
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  time-series:
+    about:
+      - "Decompose an uninterrupted, regularly sampled series with robust STL in file order. Inspect sample autocorrelation by lag. At least two complete cycles are required."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Time Series Explorer
+        title: "Seasonal trend decomposition"
+        reference: "Cleveland RB et al. STL. A seasonal-trend decomposition procedure based on Loess. Journal of Official Statistics. 1990."
+        url: "https://www.wessa.net/download/stl.pdf"
+      - group: Time Series Explorer
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  forecast-studio:
+    about:
+      - "Fit Holt exponential smoothing or a non-seasonal ARIMA model to a complete regularly spaced series in file order. Forecasts extrapolate the fitted dynamics."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "statsmodels", url: https://www.statsmodels.org/, role: "statistical models" }
+    citations:
+      - group: Forecast Studio
+        title: "Forecasting"
+        reference: "Hyndman RJ, Khandakar Y. Automatic time series forecasting. The forecast package for R. Journal of Statistical Software. 2008."
+        doi: "10.18637/jss.v027.i03"
+      - group: Forecast Studio
+        title: "Statsmodels"
+        reference: "Seabold et al. Statsmodels. Econometric and Statistical Modeling with Python. 2010."
+        doi: "10.25080/Majora-92bf1922-011"
+
+  signal-explorer:
+    about:
+      - "Compute a one-sided real FFT spectrum and filter a regularly sampled signal by zeroing frequencies outside the passband. A sharp cutoff can introduce ringing."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "SciPy", url: https://scipy.org/, role: "numerical methods" }
+    citations:
+      - group: Signal Explorer
+        title: "Fourier transform"
+        reference: "Cooley JW, Tukey JW. An algorithm for the machine calculation of complex Fourier series. Mathematics of Computation. 1965."
+        doi: "10.1090/S0025-5718-1965-0178586-1"
+      - group: Signal Explorer
+        title: "SciPy"
+        reference: "Virtanen et al. SciPy 1.0. fundamental algorithms for scientific computing in Python. 2020."
+        doi: "10.1038/s41592-019-0686-2"
+
+  feature-selection:
+    about:
+      - "Rank continuous features by estimated mutual information with a class or numeric response. Greedily exclude features correlated with higher-ranked selections. Use training data only."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Feature Selection
+        title: "Feature selection"
+        reference: "Hanchuan Peng et al. Feature selection based on mutual information criteria of max-dependency, max-relevance, and min-redundancy. 2005."
+        doi: "10.1109/TPAMI.2005.159"
+      - group: Feature Selection
+        title: "Mutual information"
+        reference: "Kraskov et al. Estimating mutual information. 2004."
+        doi: "10.1103/PhysRevE.69.066138"
+      - group: Feature Selection
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  anomaly-detection:
+    about:
+      - "Score observations with an isolation forest or robust Mahalanobis distance using minimum covariance determinant. Flag the specified fraction. Flags need independent investigation."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+      - { name: "Pyodide", url: https://pyodide.org/, role: "local Python runtime" }
+      - { name: "NumPy", url: https://numpy.org/, role: "array calculations" }
+      - { name: "scikit-learn", url: https://scikit-learn.org/, role: "machine learning" }
+    citations:
+      - group: Anomaly Detection
+        title: "Isolation forests"
+        reference: "Liu et al. Isolation Forest. 2008."
+        doi: "10.1109/ICDM.2008.17"
+      - group: Anomaly Detection
+        title: "Robust covariance"
+        reference: "Rousseeuw et al. A Fast Algorithm for the Minimum Covariance Determinant Estimator. 1999."
+        doi: "10.1080/00401706.1999.10485670"
+      - group: Anomaly Detection
+        title: "Scikit-learn"
+        reference: "Pedregosa F et al. Scikit-learn. Machine learning in Python. JMLR. 2011."
+        url: "https://jmlr.org/papers/v12/pedregosa11a.html"
+
+  network-explorer:
+    about:
+      - "Build an undirected simple graph from pairs of node names. Ignore loops, incomplete edges and repeated edges. Compute degrees, degree centrality and connected components."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Network Explorer
+        title: "Network centrality"
+        reference: "Freeman. Centrality in social networks conceptual clarification. 1978."
+        doi: "10.1016/0378-8733(78)90021-7"
+
+  synthetic-data:
+    about:
+      - "Generate two balanced groups with correlated Gaussian measurements using a seeded generator. The optional input table supplies a reference for comparison only. Synthetic output cannot establish model accuracy."
+      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+    packages:
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
+      - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
+    citations:
+      - group: Synthetic Data Generator
+        title: "Gaussian variates"
+        reference: "Box GEP, Muller ME. A note on the generation of random normal deviates. Annals of Mathematical Statistics. 1958."
+        doi: "10.1214/aoms/1177706645"
 
   histo-mri-mapper:
     builders: Histology to MRI Mapper was built by Sutatip Pittayapong (Carinthia University of Applied Sciences and Medical University of Vienna), an author of histo2mri and cleanslide.

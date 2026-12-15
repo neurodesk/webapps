@@ -8,6 +8,7 @@ description = "SynthSR v2 brain image synthesis with ONNX Runtime"
 [dependencies]
 neurodesk-native-publish = { path = "../native-publish" }
 neurodesk-nifti = { path = "../nifti" }
+neurodesk-synth-common = { path = "../synth-common", features = ["cli"] }
 ort = { version = "=2.0.0-rc.13", features = ["webgpu"] }
 flate2 = "1"
 sha2 = "0.10"

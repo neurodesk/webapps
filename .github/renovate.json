@@ -1,0 +1,244 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Open dependency updates as drafts so reviewers can budget full CI runs.",
+    "See docs/architecture/renovate.md for setup, approval groups and review."
+  ],
+  "extends": ["config:recommended", "customManagers:githubActionsVersions"],
+  "enabledManagers": ["npm", "cargo", "rust-toolchain", "pip_requirements", "pep621", "dockerfile", "github-actions", "custom.regex"],
+  "timezone": "Etc/UTC",
+  "schedule": ["* 6-11 * * 4"],
+  "updateNotScheduled": false,
+  "draftPR": true,
+  "prConcurrentLimit": 5,
+  "branchConcurrentLimit": 5,
+  "prHourlyLimit": 3,
+  "rebaseWhen": "conflicted",
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "separateMultipleMajor": true,
+  "labels": ["dependencies"],
+  "prBodyNotes": ["Draft by policy. Wait for this head's draft `ci` and `quality` runs to finish green, apply the `stop-updating` label if needed to freeze pushes while reviewing, then run `gh pr ready <number>`. A ready pull request has two full-plan runs per 24 hours; security fixes, dashboard approvals, and rebase requests can push outside the Thursday window."],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "**/validation/**",
+    "apps/browserqc/**",
+    "apps/dicompare/**",
+    "apps/qsmbly/**",
+    "apps/seedseg/**",
+    "apps/musclemap/scripts/requirements-conversion.txt",
+    "apps/musclemap/scripts/requirements-reference.txt",
+    "apps/synthsr/scripts/requirements-convert.txt",
+    "apps/zarro/scripts/nextbrain/requirements.txt",
+    "packages/topofit/requirements-export.txt",
+    ".github/workflows/*.lock.yml",
+    ".github/aw/**"
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* 6-11 1-7 * 4"],
+    "minimumReleaseAge": null
+  },
+  "vulnerabilityAlerts": {
+    "addLabels": ["security"],
+    "dependencyDashboardApproval": false,
+    "minimumReleaseAge": "1 day",
+    "prConcurrentLimit": 3,
+    "branchConcurrentLimit": 3
+  },
+  "osvVulnerabilityAlerts": false,
+  "dependencyDashboard": {
+    "osvVulnerabilitySummary": "unresolved"
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github\\/workflows\\/renovate\\.yml$/"],
+      "matchStrings": [
+        "RENOVATE_IMAGE:\\s*ghcr\\.io/renovatebot/renovate:(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "ghcr.io/renovatebot/renovate",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchUpdateTypes": ["digest"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "dev tooling",
+      "addLabels": ["javascript"]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchFileNames": ["scripts/quality/package.json", "packages/dependency-quality/package.json"],
+      "matchDepTypes": ["dependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "dev tooling",
+      "addLabels": ["javascript"]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchCurrentVersion": "/^0\\./",
+      "matchUpdateTypes": ["minor"],
+      "groupName": "dev tooling (0.x minors)",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchFileNames": ["scripts/quality/package.json", "packages/dependency-quality/package.json"],
+      "matchDepTypes": ["dependencies"],
+      "matchCurrentVersion": "/^0\\./",
+      "matchUpdateTypes": ["minor"],
+      "groupName": "dev tooling (0.x minors)",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchFileNames": ["!scripts/quality/package.json", "!packages/dependency-quality/package.json", "!pnpm-lock.yaml"],
+      "matchDepTypes": ["dependencies", "optionalDependencies", "peerDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "{{#if parentDir}}{{parentDir}}{{else}}root{{/if}} runtime dependencies",
+      "dependencyDashboardApproval": true,
+      "addLabels": ["javascript", "runtime"],
+      "prBodyNotes": ["Add a changeset (`pnpm changeset`) if the app should be released with this update."]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchPackageNames": ["geotiff", "zarrita", "@zarrita/**", "fast-png", "fflate", "ajv", "ajv-formats", "electron", "@electron-toolkit/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "{{#if parentDir}}{{parentDir}}{{else}}root{{/if}} runtime dependencies",
+      "dependencyDashboardApproval": true,
+      "addLabels": ["javascript", "runtime"],
+      "prBodyNotes": ["Bundled into app or desktop output even when listed in devDependencies. Add a changeset (`pnpm changeset`) if the app should be released with this update."]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@niivue/**", "@brainchop/**", "onnxruntime-*", "@itk-wasm/**", "itk-wasm", "@fideus-labs/**", "@fireants/**", "@dipy/**"],
+      "prBodyNotes": ["Coupled pins: runtime-assets/manifest.json, packages/node-drivers/validation/reference.json, AUDITED_NV_MCP, registry/offline-assets.sources.json (regenerate the lock with scripts/lock-example-assets.mjs)."]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@niivue/**", "@brainchop/**", "onnxruntime-*", "@itk-wasm/**", "itk-wasm", "@fideus-labs/**", "@fireants/**", "@dipy/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "{{#if parentDir}}{{parentDir}}{{else}}root{{/if}} runtime dependencies",
+      "dependencyDashboardApproval": true,
+      "addLabels": ["javascript", "runtime"]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["dependency-cruiser", "@swc/core"],
+      "groupName": "dependency-cruiser",
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": ["Update the `packageExtensions` key and its `@swc/core` pin in pnpm-workspace.yaml to the new versions."]
+    },
+    {
+      "matchDepTypes": ["pnpm-workspace.overrides"],
+      "groupName": "pnpm overrides",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchPackageNames": ["playwright", "@playwright/test", "playwright-core"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "playwright",
+      "dependencyDashboardApproval": false
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["packageManager"],
+      "groupName": "pnpm"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["engines"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "github actions",
+      "addLabels": ["github-actions"]
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["major"],
+      "prBodyNotes": ["Also update `node24Actions` in test/workflow-action-runtimes.test.mjs, the `actions/cache/*` refs asserted in test/build-and-deploy-cache.test.mjs, and recompile the gh-aw lock workflows so they use the same major."]
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["github-runner"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["uses-with"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["Azure/login", "dtolnay/rust-toolchain"],
+      "enabled": false
+    },
+    {
+      "matchDepNames": ["renovatebot/github-action", "ghcr.io/renovatebot/renovate"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "renovate",
+      "schedule": ["* 6-11 1-7 * 4"]
+    },
+    {
+      "matchDepNames": ["ghcr.io/renovatebot/renovate"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "matchManagers": ["cargo"],
+      "groupName": "rust crates in {{{replace '^([^/]+/[^/]+).*$' '$1' packageFileDir}}}",
+      "dependencyDashboardApproval": true,
+      "addLabels": ["rust"],
+      "prBodyNotes": ["Byte-pinned and parity gates may need new references. A Cargo.toml change in exes/nifti or exes/pipeline-host also needs `cargo update -p` in the workspaces that depend on it by path."]
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchDepNames": ["qsm-core", "qsmxt-engine"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["rust-toolchain"],
+      "enabled": false
+    },
+    {
+      "matchCategories": ["python"],
+      "groupName": "python in {{packageFileDir}}",
+      "dependencyDashboardApproval": true,
+      "addLabels": ["python"]
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "docker digests",
+      "addLabels": ["docker"]
+    }
+  ]
+}

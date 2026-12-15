@@ -1,5 +1,11 @@
 # @neurodesk/vessel-surfer-easter-egg
 
+## 0.2.20261213
+
+### Minor Changes
+
+- Race through four illustrated courses with a banking submarine, collectible boost rings, sound cues and three stars per track. Follow the route through forks, explore the full 3D artery map and beat your personal best. Existing tracks, score rules and global leaderboards stay compatible.
+
 ## 0.1.20261111
 
 ### Patch Changes

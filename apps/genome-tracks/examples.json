@@ -1,0 +1,80 @@
+[
+  {
+    "id": "synthetic-chr1-tracks",
+    "label": "Synthetic chr1 locus (GFF3 genes + BED peaks + ATAC bedGraph)",
+    "description": "Synthetic 5 kb chr1 locus with 2 multi-exon genes (GFF3), 4 regulatory peaks (BED), and 50 ATAC signal bins (bedGraph); synthetic fixture, not real human data.",
+    "expectedResult": "Renders 3 synchronized tracks across chr1:1-5000 with 12 annotation/peak features in view and exports region BED, PNG, and JSON summary.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-genes.gff3",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-genes.gff3",
+        "sha256": "933d8dc35ac98ddb4cbb49aa2d5fb8217cec630095dacf56256666dcb32aa0bf",
+        "bytes": 504
+      },
+      {
+        "role": "dataset",
+        "name": "synthetic-peaks.bed",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-peaks.bed",
+        "sha256": "41fcfb9f7848ee54917b79dcfc3a23dd976073a6df60a10e3cfdc678f6540950",
+        "bytes": 198
+      },
+      {
+        "role": "dataset",
+        "name": "synthetic-signal.bedgraph",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-signal.bedgraph",
+        "sha256": "60c04ffa6f6b744beb9f04f4c1bffff797f7c1f60d7c942860d30fadc34ecf45",
+        "bytes": 947
+      }
+    ]
+  },
+  {
+    "id": "synthetic-indexed-chr1",
+    "label": "Synthetic indexed tracks (BigWig ChIP signal + Tabix VCF)",
+    "description": "Synthetic 5 kb chr1 locus combining a binary UCSC BigWig signal track (.bw) and a BGZF Tabix-indexed VCF (.vcf.gz + .tbi) queried via local File.slice() random access.",
+    "expectedResult": "Renders synchronized BigWig signal and 5 Tabix VCF variants across chr1:1-5000 with random-access zoom/pan and region BED/PNG/JSON export.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-chip.bw",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/genomics/wave-3/synthetic-chip.bw",
+        "sha256": "1615b1ff71cfc7c0d3b74dc5f6d849d18b6948b669ebdde427814a57ac3bc84a",
+        "bytes": 564
+      },
+      {
+        "role": "dataset",
+        "name": "synthetic-variants.vcf.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-variants.vcf.gz",
+        "sha256": "c28dd950c2a6a59090021a39433846cd0e31c0754ed48deb9dbdb3021c5f9dc6",
+        "bytes": 269
+      },
+      {
+        "role": "dataset",
+        "name": "synthetic-variants.vcf.gz.tbi",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-variants.vcf.gz.tbi",
+        "sha256": "420eef131943bac4d1ba1873f07e061c996cea741bfe1cf92034c834491fa439",
+        "bytes": 94
+      }
+    ]
+  },
+  {
+    "id": "real-tp53-grch38-gff3",
+    "label": "Real human TP53 / WRAP53 locus (Ensembl GRCh38 GFF3, 818 features)",
+    "description": "EMBL-EBI Ensembl GRCh38 overlap GFF3 retrieved for human TP53 (ENSG00000141510, chr17), spanning TP53 and overlapping adjacent WRAP53 annotations up to 17:7,703,505 (Ensembl Open Access data terms).",
+    "expectedResult": "Auto-focuses 17:7,661,000-7,704,000, renders 818 multi-transcript gene/exon/CDS features across TP53 and WRAP53, and exports region BED, PNG, and JSON summary.",
+    "automation": {
+      "parameters": {
+        "region": "17:7661000-7704000"
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "tp53-grch38-ensembl.gff3",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/tp53-grch38-ensembl.gff3",
+        "sha256": "3b761ae7802e7aa8aa5b1abdb829d47ed0b15b3f25ec253a15e34940374528d1",
+        "bytes": 153484
+      }
+    ]
+  }
+]

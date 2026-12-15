@@ -1,0 +1,32 @@
+[
+  {
+    "id": "synthetic-measurements",
+    "label": "Synthetic · Group measurements",
+    "description": "96 independent observations with correlated features and a binary outcome. Synthetic demonstration only. This example cannot establish accuracy.",
+    "expectedResult": "Generate 200 observations from two simulated groups.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "measurements.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/measurements.csv",
+        "sha256": "8dc65d7d7defd688fa20b5e3d7fbd3104d954893b875dc8f751b96b09c69b6a1",
+        "bytes": 2980
+      }
+    ]
+  },
+  {
+    "id": "orthodont-growth",
+    "label": "Orthodontic growth · 27 subjects",
+    "description": "Longitudinal craniofacial distances in millimetres at ages 8, 10, 12 and 14 from the UNC study (nlme Orthodont).",
+    "expectedResult": "Use visit and distance_mm to explore the 108 longitudinal observations.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "orthodont.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
+        "sha256": "35fbc2217cc2d1f34dcf95981c5bde62d9958aa4907815d6002044d5e5758ea2",
+        "bytes": 1181
+      }
+    ]
+  }
+]

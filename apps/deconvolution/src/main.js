@@ -392,7 +392,7 @@ async function deconvolve(signal, settings = formSettings()) {
       psf: { description: `${psfLabel} (TIFF)`, file: psfTiff, view: psfView },
     };
     // The input leads the list, so the viewer can go back to the stack before deconvolution.
-    results.render({ input: { description: "Input stack", file: input.file, view: input.view }, ...outputs });
+    results.render({ input: { description: "Input stack", isInput: true, file: input.file, view: input.view }, ...outputs });
     $("outputSection").open = true;
     log.log(`Deconvolved in ${seconds.toFixed(1)} s: ${JSON.stringify(record)}`, "info");
     progress.end("Stack deconvolved");

@@ -1,0 +1,31 @@
+[
+  {
+    "id": "synthetic-serial-ceph-pair",
+    "label": "Synthetic T1/T2 lateral cephalogram pair (5° pose shift + growth)",
+    "description": "Synthetic longitudinal lateral cephalogram pair (640×600 px, 3.0 px/mm) with known cranial-base head-pose shift (+5.0° rotation, +15/−9 px translation) and biological growth (+1.5 mm maxilla A, +4.5 mm mandible Pg, −3.0 mm overjet change). Synthetic data only — not a patient radiograph and does not reproduce clinical soft-tissue overlap, projection magnification variation, or anatomical variability.",
+    "expectedResult": "Loads baseline T1 and follow-up T2 synthetic cephalograms with reference landmarks and 3.0 px/mm calibration, performs cranial-base landmark Kabsch superimposition (recovering −5.0° rotation and < 0.05 mm RMS), computes Pancherz (1982) sagittal occlusal skeletal vs dental decomposition and angular deltas, and exports composite overlay PNG, report JSON, and Pancherz CSV.",
+    "files": [
+      {
+        "role": "baseline",
+        "name": "synthetic-ceph-t1.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-ceph-t1.png",
+        "sha256": "aff6d9cee8aa1d6518e26120f9f0d79005a2b9e4b12699dfe35fd72892421b95",
+        "bytes": 334300
+      },
+      {
+        "role": "followup",
+        "name": "synthetic-ceph-t2.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-ceph-t2.png",
+        "sha256": "ebf015f6e82bad2572f46c21e8f1559e690872932db44ae088a1f45d6ad67486",
+        "bytes": 334523
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "method": "cranial-base-kabsch",
+        "pxPerMmT1": 3,
+        "pxPerMmT2": 3
+      }
+    }
+  }
+]

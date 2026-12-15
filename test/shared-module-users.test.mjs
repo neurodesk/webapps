@@ -6,7 +6,15 @@ import test from 'node:test';
 import { build } from 'esbuild';
 import { createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { LISTED_READS, SHARED_MODULE_PACKAGE, sharedModuleUsers } from '../scripts/lib/shared-module-users.mjs';
+import { moduleClosure } from '../scripts/lib/module-closure.mjs';
+import {
+  LISTED_READS,
+  RUNTIME_SUPPORT_LISTED_READS,
+  RUNTIME_SUPPORT_PACKAGE,
+  SHARED_MODULE_PACKAGE,
+  SHARED_MODULE_PACKAGES,
+  sharedModuleUsers,
+} from '../scripts/lib/shared-module-users.mjs';
 import { SHELL_COMPONENTS } from '../scripts/lib/standalone.mjs';
 import { loadConservativeWorkspaceGraph } from '../scripts/lib/workspace-graph.mjs';
 
@@ -63,10 +71,36 @@ test('a module reaches the users whose imports load it, through the package and 
   assert.deepEqual(repo.usersOf('src/extra/one.js'), []);
 });
 
-test('declarations, styles and files outside the sources stay with the whole package', async (t) => {
+test('TypeScript imports follow emitted extensions and directory indexes, including deleted sources', async (t) => {
+  const repo = await fixture(t, {
+    'apps/stack/src/main.ts': "import '@scope/shared/tiff';\n",
+    'apps/other/src/main.js': "import '@scope/shared/fft';\n",
+    [`${SHARED}/src/tiff.js`]: "export * from './reader';\n",
+    [`${SHARED}/src/reader/index.ts`]: "export * from './decode.js';\n",
+    [`${SHARED}/src/reader/decode.ts`]: "import './view.js';\n",
+    [`${SHARED}/src/reader/view.tsx`]: "import './missing.js';\n",
+  }, ['apps/stack', 'apps/other']);
+  for (const file of ['index.ts', 'decode.ts', 'missing.ts']) {
+    assert.deepEqual(repo.usersOf(`src/reader/${file}`), ['apps/stack'], file);
+  }
+});
+
+test('declarations, implicit config json, styles and files outside the sources stay with the whole package', async (t) => {
   const repo = await fixture(t, { 'apps/stack/src/main.ts': "import { read } from '@scope/shared/tiff';\n" }, ['apps/stack']);
-  // TypeScript reaches a declaration through other declarations, not through the module it types.
-  for (const path of ['src/tiff-api.d.ts', 'src/strips.d.ts', 'src/base.css', 'package.json', 'test/fixtures/a.tif', 'scripts/build.mjs']) assert.equal(repo.usersOf(path), null, path);
+  // TypeScript reaches a declaration through other declarations, and Node/Vite/TS
+  // load nested package.json and tsconfig*.json implicitly across sibling modules.
+  for (const path of [
+    'src/tiff-api.d.ts',
+    'src/strips.d.ts',
+    'src/package.json',
+    'src/extra/package.json',
+    'src/extra/tsconfig.json',
+    'src/extra/tsconfig.build.json',
+    'src/base.css',
+    'package.json',
+    'test/fixtures/a.tif',
+    'scripts/build.mjs',
+  ]) assert.equal(repo.usersOf(path), null, path);
 });
 
 test('a deleted module still reaches the users that import it', async (t) => {
@@ -133,6 +167,11 @@ test('each listed read still describes its script', async () => {
     assert.equal(text.split(expression).length, 2, `${file} holds ${expression} exactly once`);
     for (const module of modules) await readFile(join(repoRoot, SHARED_MODULE_PACKAGE, 'src', module));
   }
+  for (const { file, expression, modules } of RUNTIME_SUPPORT_LISTED_READS) {
+    const text = await readFile(join(repoRoot, file), 'utf8');
+    assert.equal(text.split(expression).length, 2, `${file} holds ${expression} exactly once`);
+    for (const module of modules) await readFile(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'src', module));
+  }
   // The modules the import-map bundler names are the ones listed for it.
   const bundler = LISTED_READS.find(({ file }) => file === 'scripts/lib/operation-parameters-runtime.mjs');
   const bundled = [...(await readFile(join(repoRoot, bundler.file), 'utf8')).matchAll(/\bmodule: '([^']+)'/g)].map(([, module]) => module);
@@ -142,6 +181,72 @@ test('each listed read still describes its script', async () => {
   const loaded = [...shell.matchAll(/new URL\('([^']+)', metadata\.componentsHref\)/g)].map(([, module]) => module);
   assert.ok(loaded.length > 0);
   assert.deepEqual(loaded.filter((module) => !SHELL_COMPONENTS.includes(module)), []);
+  // runtime-assets.mjs copies only the files runtime-assets/manifest.json pins from runtime-support.
+  const manifest = JSON.parse(await readFile(join(repoRoot, 'runtime-assets/manifest.json'), 'utf8'));
+  const runtimeAssetsExpected = manifest.families
+    .flatMap((family) => family.files)
+    .filter((entry) => entry.source_package === 'runtime-support')
+    .map((entry) => entry.source.replace(/^src\//, ''));
+  const runtimeAssetsListed = RUNTIME_SUPPORT_LISTED_READS.find(({ file }) => file === 'scripts/lib/runtime-assets.mjs');
+  assert.deepEqual([...runtimeAssetsListed.modules].sort(), [...runtimeAssetsExpected].sort());
+  // vendor-runtime-support.mjs copies src/nifti-js, resolves package.json, and builds src/freebrowse-viewer.
+  const vendorListed = RUNTIME_SUPPORT_LISTED_READS.find(({ file }) => file === 'scripts/vendor-runtime-support.mjs');
+  const vendorText = await readFile(join(repoRoot, vendorListed.file), 'utf8');
+  const vendorUses = vendorText.split('\n').filter((line) => /\bruntimeSupport\b/.test(line) && !/^\s*\/\//.test(line)).map((line) => line.trim());
+  assert.deepEqual(vendorUses, [
+    "const runtimeSupport = join(repoRoot, 'packages', 'runtime-support');",
+    "await cp(join(runtimeSupport, 'src', 'nifti-js'), niftiJs, { recursive: true });",
+    "const dcm2niixDist = join(dirname(createRequire(join(runtimeSupport, 'package.json')).resolve('@niivue/dcm2niix/package.json')), 'dist');",
+  ]);
+  const freebrowseBuilder = await readFile(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'scripts/build-freebrowse-viewer.mjs'), 'utf8');
+  assert.ok(freebrowseBuilder.includes("const sourceDir = join(packageRoot, 'src', 'freebrowse-viewer');"));
+  const vendorExpected = [
+    ...(await readdir(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'src/nifti-js'))).map((name) => `nifti-js/${name}`),
+    ...(await readdir(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'src/freebrowse-viewer'))).map((name) => `freebrowse-viewer/${name}`),
+  ];
+  assert.deepEqual([...vendorListed.modules].sort(), vendorExpected.sort());
+});
+
+test('a change to one runtime-support module selects the apps that load it', () => {
+  const gpuUnet = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/gpu-unet/session.js`);
+  for (const app of ['lst-ai', 'synthseg', 'synthsr']) assert.ok(gpuUnet.includes(app), app);
+  for (const app of ['dermoscope', 'cbct-ceph', 'niimath', 'dcm2niix']) assert.ok(!gpuUnet.includes(app), app);
+  assert.ok(gpuUnet.length < registry.apps.length / 3, `${gpuUnet.length} apps`);
+  const streamedOnnx = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/streamed-onnx/session.js`);
+  for (const app of ['lst-ai', 'synthsr', 'openads']) assert.ok(streamedOnnx.includes(app), app);
+  for (const app of ['dermoscope', 'cbct-ceph', 'dcm2niix']) assert.ok(!streamedOnnx.includes(app), app);
+  const mindgrab = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/mindgrab/worker.js`);
+  for (const app of ['brain2print', 'noddi', 'sdc', 'hmc', 'n4']) assert.ok(mindgrab.includes(app), app);
+  for (const app of ['dermoscope', 'cbct-ceph', 'dcm2niix']) assert.ok(!mindgrab.includes(app), app);
+  const dcm2niixClient = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/dcm2niix-client/index.ts`);
+  for (const app of ['dcm2niix', 'cbct-ceph', 'degibbs', 'dicomview']) assert.ok(dcm2niixClient.includes(app), app);
+  for (const app of ['dermoscope']) assert.ok(!dcm2niixClient.includes(app), app);
+  assert.ok(dcm2niixClient.length < registry.apps.length, `${dcm2niixClient.length} apps`);
+  // Explicit worker closure checks: esbuild's metafile omits new Worker(new URL(...)) targets.
+  const mindgrabClosure = moduleClosure(repoRoot, [`${RUNTIME_SUPPORT_PACKAGE}/src/mindgrab/index.js`]);
+  for (const dep of ['src/mindgrab/worker.js', 'src/mindgrab/backend.js']) {
+    assert.ok(mindgrabClosure.includes(`${RUNTIME_SUPPORT_PACKAGE}/${dep}`), dep);
+  }
+  for (const entry of ['src/niimath/index.js', 'src/niimath/command.js']) {
+    const closure = moduleClosure(repoRoot, [`${RUNTIME_SUPPORT_PACKAGE}/${entry}`]);
+    for (const dep of ['src/niimath/worker.js', 'src/niimath/niimath.js', 'src/niimath/niimath.wasm']) {
+      assert.ok(closure.includes(`${RUNTIME_SUPPORT_PACKAGE}/${dep}`), `${entry} -> ${dep}`);
+    }
+  }
+  const niimathWorker = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/niimath/worker.js`);
+  for (const app of ['deface', 'syncro']) assert.ok(niimathWorker.includes(app), app);
+  // Declarations, implicit config JSON, WASM, COI service worker and scripts outside src/ still select the catalogue.
+  for (const path of [
+    'src/mindgrab/backend.d.ts',
+    'src/mindgrab/package.json',
+    'src/dcm2niix-client/tsconfig.json',
+    'src/niimath/index.d.ts',
+    'src/niimath/niimath.wasm',
+    'src/coi-serviceworker.js',
+    'scripts/build-freebrowse-viewer.mjs',
+  ]) {
+    assert.equal(selected(`${RUNTIME_SUPPORT_PACKAGE}/${path}`).length, registry.apps.length, path);
+  }
 });
 
 test('a change to one component module selects the apps that load it', () => {
@@ -174,9 +279,9 @@ test('a change to one component module selects the apps that load it', () => {
 
 // esbuild resolves and bundles each export on its own, so its list of inputs
 // is a second opinion on what an import of that export loads.
-async function modulesLoadedBy(target) {
+async function modulesLoadedBy(pkgDir, target) {
   const result = await build({
-    entryPoints: [join(repoRoot, SHARED_MODULE_PACKAGE, target)],
+    entryPoints: [join(repoRoot, pkgDir, target)],
     bundle: true,
     write: false,
     metafile: true,
@@ -186,11 +291,28 @@ async function modulesLoadedBy(target) {
     absWorkingDir: repoRoot,
     logLevel: 'silent',
   });
-  return Object.keys(result.metafile.inputs).filter((path) => path.startsWith(`${SHARED_MODULE_PACKAGE}/src/`));
+  return Object.keys(result.metafile.inputs).filter((path) => path.startsWith(`${pkgDir}/src/`));
 }
 
-test('every module behind a component import an app writes selects that app', async () => {
-  const manifest = JSON.parse(await readFile(join(repoRoot, SHARED_MODULE_PACKAGE, 'package.json'), 'utf8'));
+test('a change to one genomics-core module selects only the apps that load it', () => {
+  const genomicsCore = 'packages/genomics-core';
+  assert.ok(SHARED_MODULE_PACKAGES.includes(genomicsCore));
+  assert.deepEqual(selected(`${genomicsCore}/src/newick.js`), ['tree-view']);
+  assert.deepEqual(selected(`${genomicsCore}/src/fastq.js`), ['fastq-qc']);
+  assert.deepEqual(selected(`${genomicsCore}/src/de.js`), ['expression-de']);
+  assert.deepEqual(selected(`${genomicsCore}/src/cli-io.js`), []);
+  const mapper = selected(`${genomicsCore}/src/mapper.js`);
+  assert.deepEqual(mapper.sort(), ['plasmid-verify', 'read-mapper']);
+  const wave4Plots = selected(`${genomicsCore}/src/plots-wave4.js`);
+  assert.deepEqual(wave4Plots.sort(), ['expression-de', 'plasmid-verify', 'read-mapper']);
+  // fixtures.js is imported by Wave 1 genomics apps and by test/image-upload.smoke.mjs (site job).
+  const fixturesPlan = createAppPlan(registry, [`${genomicsCore}/src/fixtures.js`], graph);
+  for (const app of ['fastq-qc', 'vcf-inspect', 'sanger-trace']) assert.ok(fixturesPlan.selected.some((entry) => entry.id === app), app);
+  assert.equal(fixturesPlan.siteCode, true);
+  assert.ok(!fixturesPlan.selected.some((entry) => entry.id === 'table-profile'));
+});
+
+test('every module behind a shared package import an app writes selects that app', async () => {
   const sources = async function* (dir) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
@@ -200,25 +322,30 @@ test('every module behind a component import an app writes selects that app', as
       }
     }
   };
-  const loaded = new Map();
-  const selections = new Map();
-  let checked = 0;
-  for (const app of registry.apps) {
-    for await (const file of sources(join(repoRoot, 'apps', app.id))) {
-      for (const [, subpath] of (await readFile(file, 'utf8')).matchAll(/['"]@neurodesk\/webapp-components(\/[\w./-]+)?['"]/g)) {
-        const entry = manifest.exports[`.${subpath ?? ''}`];
-        const target = typeof entry === 'string' ? entry : entry?.default;
-        if (!target?.endsWith('.js')) continue;
-        if (!loaded.has(target)) loaded.set(target, await modulesLoadedBy(target));
-        for (const path of loaded.get(target)) {
-          if (!selections.has(path)) selections.set(path, selected(path));
-          assert.ok(selections.get(path).includes(app.id), `${file} imports ${target}, which loads ${path}`);
-          checked += 1;
+  for (const pkgDir of SHARED_MODULE_PACKAGES) {
+    const manifest = JSON.parse(await readFile(join(repoRoot, pkgDir, 'package.json'), 'utf8'));
+    const escapedName = manifest.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const specifierPattern = new RegExp(`['"]${escapedName}(/[\\w./-]+)?['"]`, 'g');
+    const loaded = new Map();
+    const selections = new Map();
+    let checked = 0;
+    for (const app of registry.apps) {
+      for await (const file of sources(join(repoRoot, 'apps', app.id))) {
+        for (const [, subpath] of (await readFile(file, 'utf8')).matchAll(specifierPattern)) {
+          const entry = manifest.exports[`.${subpath ?? ''}`];
+          const target = typeof entry === 'string' ? entry : entry?.default;
+          if (!target || !/\.[cm]?[jt]s$/.test(target) || /\.d\.[cm]?ts$/.test(target)) continue;
+          if (!loaded.has(target)) loaded.set(target, await modulesLoadedBy(pkgDir, target));
+          for (const path of loaded.get(target)) {
+            if (!selections.has(path)) selections.set(path, selected(path));
+            assert.ok(selections.get(path).includes(app.id), `${file} imports ${target}, which loads ${path}`);
+            checked += 1;
+          }
         }
       }
     }
+    assert.ok(checked > (pkgDir === SHARED_MODULE_PACKAGE ? 1000 : 20), `${pkgDir}: ${checked} loaded modules checked`);
   }
-  assert.ok(checked > 1000, `${checked} loaded modules checked`);
 });
 
 test('a package manifest that only gains exports selects nothing', () => {

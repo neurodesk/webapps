@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRegistration } from './index.js';
 
-export const REGISTRATION_WASM_SHA256 = '0583607d257eb0913bc7b7bef5c4846f99e802a4766c2c3558b6373909e78c72';
+export const REGISTRATION_WASM_SHA256 = '59dc1d93aa6095753889cce8b7ed2dd4a496134051890d41becd1d841508a223';
 
 // Bundlers that copy the kernel elsewhere (SYNcro's dist/) pass their own locations.
 export const KERNEL = Object.freeze({
@@ -17,9 +17,9 @@ export async function readRegistrationWasm(wasm = KERNEL.wasm) {
   return bytes;
 }
 
-export async function loadRegistration({ module = KERNEL.module, wasm = KERNEL.wasm } = {}) {
+export async function loadRegistration({ module = KERNEL.module, wasm = KERNEL.wasm, onLog, threads = 1 } = {}) {
   const wasmBinary = await readRegistrationWasm(wasm);
   const { default: createModule } = await import(module);
   if (typeof createModule !== 'function') throw new Error('Registration module did not load.');
-  return createRegistration({ createModule, wasmBinary });
+  return createRegistration({ createModule, wasmBinary, onLog, threads });
 }

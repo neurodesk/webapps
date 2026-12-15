@@ -30,10 +30,13 @@
 .lcm-group .lcm-error { color: var(--nd-color-error); white-space: normal; }
 .lcm-budget-chart { margin: var(--nd-space-sm) 0; max-width: 640px; }
 .lcm-budget-svg { display: block; width: 100%; height: auto; color: var(--nd-color-text); }
-.lcm-mrsi-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--nd-space-sm); margin-bottom: var(--nd-space-sm); }
+.lcm-mrsi-controls, .lcm-flex-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--nd-space-sm); margin-bottom: var(--nd-space-sm); }
 .lcm-mrsi-layout { display: grid; grid-template-columns: auto minmax(260px, 1fr); gap: var(--nd-space-md); align-items: start; margin-bottom: var(--nd-space-md); }
-.lcm-mrsi-map-pane { min-width: 0; max-width: 100%; }
-.lcm-mrsi-map-pane p { max-width: 320px; }
+.lcm-mrsi-map-pane, .lcm-mrsi-inspector { min-width: 0; max-width: 100%; }
 .lcm-mrsi-layout .lcm-mrsi-map-pane canvas { position: static; display: block; width: auto !important; height: auto !important; max-width: 100%; cursor: pointer; border: 1px solid var(--nd-color-border); image-rendering: pixelated; }
-.lcm-mrsi-inspector { min-width: 0; }
+.lcm-mrsi-nv { width: 340px; height: 320px; max-width: 100%; position: relative; border: 1px solid var(--nd-color-border); }
+.lcm-mrsi-nv canvas { width: 100% !important; height: 100% !important; border: 0 !important; image-rendering: auto !important; }
+.lcm-phase-wrap { display: inline-flex; align-items: center; gap: var(--nd-space-xs); }
+.lcm-phase-dial { cursor: grab; touch-action: none; }
+.lcm-spec-stage { cursor: crosshair; }
 @media (max-width: 960px) { .lcm-mrsi-layout { grid-template-columns: 1fr; } }

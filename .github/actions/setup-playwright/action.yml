@@ -12,16 +12,14 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Ensure Ubuntu apt sources and retries
+      uses: ./.github/actions/setup-apt
     - name: Install Playwright browsers with retries
       shell: bash
       env:
         BROWSERS: ${{ inputs.browsers }}
         WITH_DEPS: ${{ inputs.with-deps }}
       run: |
-        if [ "${RUNNER_OS:-}" = "Linux" ]; then
-          sudo rm -f /etc/apt/sources.list.d/google-chrome.list /etc/apt/sources.list.d/google-chrome.sources
-          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/99-ci-retries > /dev/null
-        fi
         args=(install)
         if [ "$WITH_DEPS" = "true" ] && [ "${RUNNER_OS:-}" = "Linux" ]; then
           args+=(--with-deps)

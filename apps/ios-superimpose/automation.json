@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 2,
+  "app": "ios-superimpose",
+  "title": "IOS Superimpose",
+  "description": "Longitudinal T1/T2 3D intraoral scan trimmed-ICP rigid registration (det(R) = +1) and erosive/attritional tooth wear volume, depth, and deviation heatmap analysis.",
+  "defaultOperation": "superimpose",
+  "operations": {
+    "superimpose": {
+      "title": "Superimpose T1 and T2 intraoral scans",
+      "description": "Register follow-up T2 onto baseline T1 using trimmed 3D ICP with Horn's proper rigid transform, compute signed surface deviations, wear depth and integrated volume loss, and export heatmap PNG, aligned T2 STL, colored deviation PLY, JSON report, and CSV metrics.",
+      "mode": "batch",
+      "inputs": {
+        "baseline": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": ["stl", "ply", "obj"],
+          "description": "Baseline (T1) 3D intraoral scan in STL, PLY, or OBJ format.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "followup": {
+          "source": "files",
+          "type": "neuro:surface",
+          "formats": ["stl", "ply", "obj"],
+          "description": "Follow-up (T2) 3D intraoral scan in STL, PLY, or OBJ format.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "referenceRegion": {
+          "type": "string",
+          "enum": ["trimmed-whole", "anterior-half", "posterior-half"],
+          "default": "trimmed-whole",
+          "description": "Surface subset used for trimmed ICP registration."
+        },
+        "trimFraction": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 1.0,
+          "default": 0.75,
+          "description": "Fraction of closest correspondences retained per ICP iteration to reject localized wear."
+        },
+        "wearThresholdMm": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0,
+          "default": 0.15,
+          "description": "Minimum negative signed deviation (mm) counted as tissue loss."
+        },
+        "displayRangeMm": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 5.0,
+          "default": 1.0,
+          "description": "Symmetric colorbar +/- range in mm for deviation heatmap."
+        }
+      },
+      "artifacts": {
+        "heatmap": { "type": "neuro:raster-image", "mediaType": "image/png", "minimum": 1, "maximum": 1 },
+        "aligned": { "type": "neuro:surface", "mediaType": "model/stl", "minimum": 1, "maximum": 1 },
+        "deviation": { "type": "neuro:surface", "mediaType": "application/octet-stream", "minimum": 1, "maximum": 1 },
+        "provenance": { "type": "neuro:provenance", "mediaType": "application/json", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import { companions } from '@neurodesk/n4/node';
 import { checkInstallation, correctFiles, defaultPriorDirectory, downloadPrior } from '../src/syn/node.js';
+import { REGISTRATIONS } from '../src/syn/pipeline.js';
 
 const HELP = `Usage: sdc DWI.nii[.gz] OUTPUT_DIR --t1w T1w.nii[.gz] [options]
        sdc download-models [--cache-dir DIR]
@@ -32,7 +33,12 @@ Options:
   --no-prior          Use the T1w mask in place of sdcflows' distortion prior
   --prior-dir DIR     The prior files (default NEURODESK_SDC_MODEL_DIR, else
                       ~/.cache/neurodesk/sdc/prior-<commit>)
-  --seed N            antsRegistration --random-seed (default 1234)
+  --registration TOOL ants (default): sdcflows' antsRegistration and
+                      antsApplyTransforms; greedy: greedy-rs registration and
+                      resampling, with the deformation restricted to the
+                      phase-encoding axis as in ANTs: roughly 10-15x faster,
+                      its metrics differ, and it does not use the prior
+  --seed N            antsRegistration --random-seed (default 1234; ANTs only)
   --workers N         Registration kernels at once (default 2)
   --offline           Never download the prior (default when
                       NEURODESK_OFFLINE=1)
@@ -59,6 +65,7 @@ try {
       'no-prior': { type: 'boolean' },
       'prior-dir': { type: 'string' },
       seed: { type: 'string' },
+      registration: { type: 'string' },
       workers: { type: 'string' },
       offline: { type: 'boolean' },
       'cache-dir': { type: 'string' },
@@ -82,6 +89,9 @@ try {
     if (positionals.length !== 2) throw new Error('Give one DWI series and a new output directory. Use --help for options.');
     if (!values.t1w) throw new Error('Give the T1w of the same session with --t1w.');
     if (values['no-prior'] && values['prior-dir'] !== undefined) throw new Error('--no-prior and --prior-dir exclude each other.');
+    if (values.registration !== undefined && !REGISTRATIONS.includes(values.registration)) throw new Error(`--registration must be ${REGISTRATIONS.join(' or ')}.`);
+    if (values.registration === 'greedy' && values.seed !== undefined) throw new Error('--seed applies to --registration ants only.');
+    if (values.registration === 'greedy' && values['prior-dir'] !== undefined) throw new Error('--prior-dir applies to --registration ants only.');
     const number = (name, parse) => {
       if (values[name] === undefined) return undefined;
       const value = parse(values[name]);
@@ -92,7 +102,7 @@ try {
     const found = await companions(dwi, { bval: values.bval, bvec: values.bvec, json: values.json });
     if (!found.bval || !found.bvec) throw new Error(`No .bval and .bvec beside ${dwi}. Give them with --bval and --bvec.`);
     let prior = null;
-    if (!values['no-prior']) {
+    if (!values['no-prior'] && values.registration !== 'greedy') {
       prior = values['prior-dir'] ?? defaultPriorDirectory();
       await downloadPrior({ directory: prior, offline, onProgress });
     }
@@ -107,6 +117,7 @@ try {
       phaseEncodingDirection: values['pe-dir'],
       totalReadoutTime: number('readout', Number),
       seed: number('seed', Number),
+      registration: values.registration,
       workers: number('workers', Number),
       onProgress: ({ stage, done, total }) => {
         if (done === undefined || done === total) onProgress(done === undefined ? stage : `${stage} ${done}/${total}`);

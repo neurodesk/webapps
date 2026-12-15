@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { routeExample, syntheticPair } from "./fixtures.mjs";
+import { synthetic as syntheticSyn } from "../../../packages/sdc/test/syn-fixture.js";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const manifest = JSON.parse(readFileSync(new URL("../../../models/sdc.manifest.json", import.meta.url), "utf8"));
@@ -109,6 +110,67 @@ test("SyN-SDC takes uploaded brain masks in place of MindGrab's", async ({ page 
   await page.locator("#clearMasks").click();
   await expect(page.locator("#statusText")).toHaveText("Using MindGrab brain masks");
   await expect(page.locator("#clearMasks")).toBeHidden();
+});
+
+test("SyN-SDC greedy registration disables the prior, fetches no prior files and runs in the browser worker", async ({ page }) => {
+  test.setTimeout(300000);
+  const subject = syntheticSyn();
+  let priorRequests = 0;
+  await page.context().route(`${manifest.base_url}**`, (route) => {
+    priorRequests++;
+    return route.abort();
+  });
+  await chooseSyn(page);
+  await page.locator("#imageInput").setInputFiles([
+    { name: "sub-01_dir-AP_dwi.nii.gz", mimeType: "application/gzip", buffer: Buffer.from(subject.dwi) },
+    { name: "sub-01_dir-AP_dwi.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(subject.sidecar)) },
+    { name: "sub-01_dir-AP_dwi.bval", mimeType: "text/plain", buffer: Buffer.from(subject.bval) },
+    { name: "sub-01_dir-AP_dwi.bvec", mimeType: "text/plain", buffer: Buffer.from(subject.bvec) },
+    { name: "sub-01_T1w.nii.gz", mimeType: "application/gzip", buffer: Buffer.from(subject.t1w) },
+  ]);
+  await expect(page.locator("#statusText")).toHaveText("sub-01_dir-AP_dwi.nii.gz and sub-01_T1w.nii.gz loaded");
+  await page.locator("#advancedSettings > summary").click();
+  await expect(page.locator("#prior")).toBeEnabled();
+  await page.locator("#registration").selectOption("greedy");
+  await expect(page.locator("#prior")).toBeDisabled();
+  await page.locator("#registration").selectOption("ants");
+  await expect(page.locator("#prior")).toBeEnabled();
+  await page.locator("#registration").selectOption("greedy");
+  await expect(page.locator("#prior")).toBeDisabled();
+  await page.locator("#dwiMaskInput").setInputFiles({ name: "dwi_mask.nii.gz", mimeType: "application/gzip", buffer: Buffer.from(subject.epiMask) });
+  await expect(page.locator("#statusText")).toHaveText("dwi_mask.nii.gz will be the DWI brain mask");
+  await page.locator("#t1wMaskInput").setInputFiles({ name: "t1w_mask.nii.gz", mimeType: "application/gzip", buffer: Buffer.from(subject.t1wMask) });
+  await expect(page.locator("#statusText")).toHaveText("t1w_mask.nii.gz will be the T1w brain mask");
+
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Distortion corrected", { timeout: 240000 });
+  expect(priorRequests).toBe(0);
+  await expect(page.locator("#prior")).toBeDisabled();
+  await expect(page.locator("#technicalLog")).toContainText("Registration: greedy");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(12);
+  // Download the field map and check that the browser worker recovered the expected signed shift.
+  const fieldRow = page.locator("#resultList .nd-volume-toggle", { hasText: "Field map (Hz)" });
+  const downloadEvent = page.waitForEvent("download", { timeout: 30000 });
+  await fieldRow.getByRole("button", { name: "Download" }).click();
+  const download = await downloadEvent;
+  const raw = gunzipSync(readFileSync(await download.path()));
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const offset = view.getFloat32(108, true);
+  const [nx, ny, nz] = subject.dims;
+  const data = new Float32Array(raw.buffer, raw.byteOffset + offset, nx * ny * nz);
+  let minAnterior = Infinity;
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      const y = 3 * j - 43;
+      const z = 3 * k - 30;
+      if (y <= 10 || Math.abs(z) >= 15) continue;
+      for (let i = 0; i < nx; i++) {
+        const v = data[i + nx * (j + ny * k)];
+        if (v < minAnterior) minAnterior = v;
+      }
+    }
+  }
+  expect(minAnterior).toBeLessThan(-10);
 });
 
 test("a SyN-SDC run after a failed prior download can run again and be cancelled", async ({ page }) => {

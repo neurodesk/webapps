@@ -76,6 +76,31 @@ test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
   expect(await page.evaluate(() => self.crossOriginIsolated === true)).toBe(true);
 });
 
+test("border bias errors reopen the field and correction preserves the image", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles(syntheticLesionPng());
+  await expect(page.locator("#runButton")).toBeEnabled();
+  const field = page.locator("#thresholdBias");
+  const summary = page.locator("#advancedSettings > summary");
+  await summary.click();
+  await field.fill("2");
+  await summary.click();
+  await page.locator("#runButton").click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator(".nd-field-error")).toBeVisible();
+  await field.fill("0");
+  await expect(page.locator(".nd-field-error")).toHaveCount(0);
+  await expect(page.locator("#fileInfo")).toContainText("synthetic-nevus.png");
+  await page.locator("#runButton").click();
+  await expect(page.locator(".nd-result-archive")).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('[data-stage="provenance"] .nd-view-btn')).toBeHidden();
+  await page.locator('[data-stage="metrics"] .nd-view-btn').click();
+  await expect(page.locator("#report")).toBeVisible();
+  await expect(page.locator('[data-stage="metrics"] .nd-view-btn')).toHaveAttribute("aria-pressed", "true");
+});
+
 test("corrupt local upload resets progress, reports error, preserves prior input, and restores nd-files", async ({ page }) => {
   const valid = syntheticLesionPng();
   await page.goto("./");

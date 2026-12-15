@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CBCT-IOS Fuse — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input Data</summary>
+        <div class="nd-section-content">
+          <div id="exampleSlot"></div>
+          <label class="nd-file" id="cbctField">
+            <input id="cbctInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose dental CBCT NIfTI or DICOM files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>CBCT Volume (NIfTI / DICOM)</span>
+          </label>
+          <label class="nd-file" id="iosField">
+            <input id="iosInput" type="file" data-neurodesk-input="surface" aria-label="Choose optical intraoral scan STL, PLY, or OBJ mesh" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Intraoral Scan (STL / PLY / OBJ)</span>
+          </label>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Registration</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="modeSelect">Alignment Mode</label>
+            <select id="modeSelect">
+              <option value="fiducial-plus-icp" selected>Fiducials + Trimmed ICP</option>
+              <option value="fiducial-only">Fiducials Only (Horn Rigid)</option>
+              <option value="icp-only">Automatic Surface ICP</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="activeFiducial">Active Fiducial Pair
+              <span class="nd-info-icon" tabindex="0" aria-label="Fiducial placement help">i<span class="nd-info-tooltip">Pick matching tooth cusps on the CBCT MPR slice and IOS 3D surface before fusing.</span></span>
+            </label>
+            <select id="activeFiducial"></select>
+          </div>
+          <button id="clearFiducialsBtn" type="button" class="nd-btn nd-btn-secondary">Clear Fiducials</button>
+          <button id="runBtn" type="button" class="nd-btn nd-btn-primary" disabled>Fuse CBCT &amp; IOS</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="settingsSection">
+        <summary class="nd-section-title">Parameters &amp; QA Slice</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="thresholdHu">Enamel Isosurface (HU)</label>
+            <input id="thresholdHu" type="number" min="300" max="2500" step="50" value="1200" />
+          </div>
+          <div class="nd-field">
+            <label for="trimFraction">ICP Trim Fraction</label>
+            <input id="trimFraction" type="number" min="0.5" max="1" step="0.05" value="0.85" />
+          </div>
+          <div class="nd-field">
+            <label for="maxIterations">Max ICP Iterations</label>
+            <input id="maxIterations" type="number" min="10" max="120" step="5" value="60" />
+          </div>
+          <div class="nd-field">
+            <label for="slicePlane">QA Slice Plane</label>
+            <select id="slicePlane">
+              <option value="axial" selected>Axial (Z)</option>
+              <option value="coronal">Coronal (Y)</option>
+              <option value="sagittal">Sagittal (X)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="sliceIndex">Slice Index</label>
+            <input id="sliceIndex" type="range" min="0" max="1" step="1" value="0" />
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" width="760" height="520" aria-label="CBCT multi-planar slice with fused IOS contour overlay"></canvas>
+        <canvas id="meshCanvas" tabindex="0" width="760" height="520" hidden aria-label="3D optical intraoral scan surface viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a dental CBCT volume and IOS mesh, or select the example.</p>
+        <section id="reportView" class="nd-viewer-report" aria-label="CBCT-IOS registration report" hidden></section>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>CBCT-IOS Fuse rigidly registers an optical intraoral surface scan (STL, PLY, or OBJ) into 3D dental CBCT RAS coordinates using paired tooth-cusp fiducials (Horn closed-form rigid transform) and trimmed point-to-plane 3D ICP, then overlays the fused IOS contour directly on multi-planar CBCT slices for verification.</p>
+      <p>Research and educational use only — not a cleared surgical guide or diagnostic medical device.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>All CBCT volume decoding, surface registration, contour slicing, and STL/PNG exports run strictly locally in your browser. No patient files or scans are transmitted to any server.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

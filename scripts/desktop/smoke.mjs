@@ -8,6 +8,7 @@ import { diagnosticLines, failureSnapshot } from './smoke-diagnostics.mjs';
 import { isTransientDesktopFailure, resolveAppTimeoutMs } from './smoke-timeouts.mjs';
 import { observePageDiagnostics } from './page-diagnostics.mjs';
 import { verifyBundle } from '../../packages/desktop/src/bundle.js';
+import { clickStandalone } from '../../test-utils/standalone-dialog.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const resources = process.env.NEURODESK_BUNDLE || join(root, 'packages/desktop/resources');
@@ -101,20 +102,23 @@ async function runSingleApp(app) {
       });
       await page.waitForLoadState('domcontentloaded');
       if (bundle.modelsIncluded === false && !modelDownloadTested && process.env.NEURODESK_CONTAINER !== '1') {
-        const [url, model] = Object.entries(bundle.assets).filter(([url, asset]) => asset.remote && url.endsWith('.onnx')).sort((a, b) => a[1].bytes - b[1].bytes)[0];
-        const bytes = await page.evaluate(async url => {
-          const response = await fetch(url);
-          if (!response.ok) throw new Error(`Model download failed: ${response.status}`);
-          return (await response.arrayBuffer()).byteLength;
-        }, url);
-        if (bytes !== model.bytes) throw new Error('Downloaded model has the wrong size');
+        const candidate = Object.entries(bundle.assets).filter(([url, asset]) => asset.remote && url.endsWith('.onnx')).sort((a, b) => a[1].bytes - b[1].bytes)[0];
+        if (candidate) {
+          const [url, model] = candidate;
+          const bytes = await page.evaluate(async url => {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`Model download failed: ${response.status}`);
+            return (await response.arrayBuffer()).byteLength;
+          }, url);
+          if (bytes !== model.bytes) throw new Error('Downloaded model has the wrong size');
+          console.log(`Verified first-use model download: ${url}`);
+        }
         modelDownloadTested = true;
-        console.log(`Verified first-use model download: ${url}`);
       }
       const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible');
       if (await enter.count()) await enter.first().click();
       if (await page.locator('#welcomeLater:visible').count()) await page.locator('#welcomeLater').click();
-      await page.locator('[data-neurodesk-shell-control=standalone]:visible').first().click({ timeout: 60000 });
+      await clickStandalone(page);
       await page.locator('#neurodeskStandaloneDialog').waitFor({ state: 'visible' });
       await page.screenshot({ path: join(report, `${app.id}.png`) });
       await page.locator('#neurodeskStandaloneDialog').getByRole('button', { name: 'Close', exact: true }).click();

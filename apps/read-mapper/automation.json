@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "app": "read-mapper",
+  "title": "Read Mapper",
+  "description": "Map FASTQ, FASTA, or Sanger AB1 sequencing reads to small FASTA or GenBank references locally and export coordinate-sorted BAM, BAI, SAM, coverage plot PNG, and JSON summary.",
+  "defaultOperation": "map",
+  "operations": {
+    "map": {
+      "title": "Map reads to reference",
+      "description": "Index a FASTA or GenBank reference with canonical minimizers, align sequencing reads with banded affine-gap DP, and export coordinate-sorted BAM, BAI, SAM, plot PNG, and JSON summary.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:sequence",
+          "formats": ["fastq", "fq", "fasta", "fa", "fna", "ab1", "gz"],
+          "description": "One or more FASTQ, FASTA, or Sanger AB1 sequencing read files.",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "mask": {
+          "source": "files",
+          "type": "file:sequence",
+          "formats": ["fasta", "fa", "fna", "gb", "gbk", "gbff", "gz"],
+          "description": "Reference FASTA or GenBank sequence (up to 5 Mb total).",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "k": {
+          "type": "integer",
+          "minimum": 7,
+          "maximum": 15,
+          "default": 11,
+          "description": "Canonical minimizer seed k-mer length."
+        },
+        "minMapq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60,
+          "default": 0,
+          "description": "Minimum MAPQ required to mark a read as mapped."
+        },
+        "circular": {
+          "type": "boolean",
+          "default": false,
+          "description": "Treat reference contigs as circular and wrap alignments across the origin."
+        }
+      },
+      "artifacts": {
+        "bam": {
+          "type": "file:bam",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "bai": {
+          "type": "file:bai",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sam": {
+          "type": "file:sam",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "plot": {
+          "type": "file:image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

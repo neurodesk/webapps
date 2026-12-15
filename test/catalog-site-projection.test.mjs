@@ -3,9 +3,10 @@ import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from '
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { findApp, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { catalogApps, findApp, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
-import { SHARED_ROOT_DIRECTORIES, SHARED_ROOT_FILES, hostedThemeOptions, projectCatalogSite, projectHubSite, runtimeReferences, workerConfig, workerSites } from '../scripts/lib/catalog-sites.mjs';
+import { SHARED_ROOT_DIRECTORIES, SHARED_ROOT_FILES, hostedThemeOptions, projectCatalogSite, projectHubSite, runtimeReferences, useSharedSiteAssets, workerConfig, workerSites } from '../scripts/lib/catalog-sites.mjs';
+import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
 import { loadNotFoundTemplate } from '../scripts/lib/not-found-page.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
@@ -42,6 +43,35 @@ async function fixture(t) {
   return { root, siteDist };
 }
 
+test('Data Science destinations match the single-table inputs in the app contracts', async () => {
+  for (const app of catalogApps(full, findCatalog(full, 'datascience'))) {
+    const contract = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'automation.json'), 'utf8'));
+    const inputs = Object.values(contract.operations[contract.defaultOperation].inputs);
+    for (const format of ['csv', 'tsv']) {
+      const acceptsOne = inputs.length === 1 && inputs[0].minimum === 1 && inputs[0].formats.includes(format);
+      const advertised = app.result_inputs?.includes(format) || app.result_inputs?.includes('table');
+      assert.equal(Boolean(advertised), acceptsOne, app.id + ' ' + format);
+    }
+  }
+});
+
+test('a CSV handoff lists only compatible apps served on the Data Science site', async (t) => {
+  const { root, siteDist } = await fixture(t);
+  const ids = ['table-cleaner', 'table-profile', 'table-join', 'synthetic-data', 'cohort-explorer', 'data-wrangler'];
+  const apps = ids.map(id => findApp(full, id));
+  for (const app of apps) {
+    await put(siteDist, app.path + '/index.html', page(''));
+  }
+  const destination = join(root, 'dist-sites/datascience');
+  await projectCatalogSite({
+    repoRoot, siteDist, destination, registry: { ...full, apps },
+    catalog: findCatalog(full, 'datascience'), information, standalone, notFoundTemplate,
+  });
+  const html = await readFile(join(destination, 'table-cleaner/index.html'), 'utf8');
+  const payload = JSON.parse(html.match(/data-neurodesk-app-information>([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(payload.resultTargets.map(target => target.path).sort(), ['cohort-explorer', 'data-wrangler', 'table-profile']);
+});
+
 test('a catalogue site holds its own apps and only the runtime families they reach', async (t) => {
   const { root, siteDist } = await fixture(t);
   const neuroDir = join(root, 'dist-sites/neuro');
@@ -53,6 +83,7 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   await access(join(neuroDir, '_runtime/ort-web/1.21.0/ort.mjs'));
   assert.ok((await stat(join(neuroDir, 'LICENSE'))).isFile(), 'projected site carries root LICENSE as a file');
   assert.ok((await stat(join(neuroDir, 'LICENSES.md'))).isFile(), 'projected site carries root LICENSES.md as a file');
+  assert.ok((await stat(join(neuroDir, 'automation.schema.json'))).isFile(), 'projected site carries shared automation.schema.json at root');
   await assert.rejects(access(join(neuroDir, '_runtime/unused')), { code: 'ENOENT' });
   await assert.rejects(access(join(neuroDir, 'musclemap')), { code: 'ENOENT' });
   const html = await readFile(join(neuroDir, 'dicomview/index.html'), 'utf8');
@@ -60,6 +91,7 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   assert.deepEqual(payload.catalog.map(({ id }) => id), ['dicomview']);
   assert.match(html, /data-app-url="https:\/\/webapps\.neurodesk\.org\/dicomview\/"/);
   assert.match(html, /<html data-neurodesk-catalog="neuro"/);
+  assert.equal(html.match(/data-catalog-inputs="([^"]*)"/)[1], registry.apps.find(app => app.id === 'dicomview').inputs.join(' '));
   const manifestName = html.match(/name="neurodesk-runtime-manifest" content="\.\/([^"]+)"/)[1];
   const manifest = JSON.parse(await readFile(join(neuroDir, 'dicomview', manifestName), 'utf8'));
   assert.deepEqual(manifest.assets.map(({ url }) => url), ['../_runtime/ort-web/1.21.0/ort.wasm']);
@@ -150,6 +182,9 @@ test('the Worker-hosted sites deploy as assets-only Workers on their own domains
     { host: 'microscopyapps.sciget.org', site: 'microscopy' },
     { host: 'preclinicalapps.sciget.org', site: 'preclinical' },
     { host: 'dermatologyapps.sciget.org', site: 'dermatology' },
+    { host: 'dentalapps.sciget.org', site: 'dental' },
+    { host: 'genomicsapps.sciget.org', site: 'genomics' },
+    { host: 'datascienceapps.sciget.org', site: 'datascience' },
     { host: 'webapps.sciget.org', site: 'hub' },
   ]);
   assert.deepEqual(workerConfig('mskapps.sciget.org', 'msk'), {
@@ -164,16 +199,17 @@ test('the Worker-hosted sites deploy as assets-only Workers on their own domains
 
 test('the deploy workflow deploys every Worker site the registry declares', async () => {
   const { parse } = await import('yaml');
-  const workflow = parse(await readFile(join(repoRoot, '.github/workflows/deploy-pages.yml'), 'utf8'));
+  const prepare = parse(await readFile(join(repoRoot, '.github/workflows/deploy-pages.yml'), 'utf8'));
+  const workflow = parse(await readFile(join(repoRoot, '.github/workflows/publish-sites.yml'), 'utf8'));
   const matrix = workflow.jobs['deploy-workers'].strategy.matrix.include;
   assert.deepEqual(matrix, workerSites(full).map(({ host, site }) => ({ site, url: `https://${host}/` })));
   const catalogSites = workerSites(full).filter(({ site }) => site !== 'hub');
   assert.deepEqual(workflow.jobs['verify-workers'].strategy.matrix.include, catalogSites.map(({ host, site }) => ({ site, url: `https://${host}/` })));
-  const upload = workflow.jobs.build.steps.find((step) => step.with?.name === 'worker-sites');
+  const upload = prepare.jobs.build.steps.find((step) => step.with?.name === 'worker-sites');
   assert.deepEqual(upload.with.path.trim().split('\n'), workerSites(full).flatMap(({ site }) => [`dist-sites/${site}`, `dist-sites/${site}.wrangler.json`]));
   const hubCheck = workflow.jobs['deploy-workers'].steps.find((step) => step.name === 'Check the hub lists every catalogue');
   assert.match(hubCheck.run, new RegExp(`for host in ${full.site.catalogs.map(({ host }) => host).join(' ')}; do`), 'the hub check covers every catalogue');
-  const pages = workflow.jobs.build.steps.find((step) => step.uses?.startsWith('actions/upload-pages-artifact'));
+  const pages = prepare.jobs.build.steps.find((step) => step.uses?.startsWith('actions/upload-pages-artifact'));
   const primary = full.site.catalogs.find((catalog) => catalog.hosting === 'pages');
   assert.equal(pages.with.path, `dist-sites/${primary.id}`);
   for (const step of workflow.jobs.deploy.steps.filter((candidate) => candidate.env?.BASE_URL)) {
@@ -192,4 +228,37 @@ test('an app copy takes the URL and brand of the host that serves it', () => {
   assert.equal(copy.siteTitle, 'Microscopy Webapps');
   assert.equal(home.canonical, 'https://webapps.neurodesk.org/elastix/', 'the home page is its own canonical');
   assert.equal(copy.canonical, 'https://webapps.neurodesk.org/elastix/', 'a copy names its home page as canonical');
+});
+
+test('composite assembly redirects baked standalone shell assets to the site root', () => {
+  const app = findApp(full, 'fastq-qc');
+  const standaloneHtml = injectCompositeTheme(page(''), {
+    appId: app.id,
+    shell: app.shell,
+    title: app.title,
+    description: app.description,
+    version: '0.1.20261212',
+    measurementId: full.site.analytics.measurement_id,
+    href: './app-theme.css',
+    themeHref: './theme.js',
+    shellHref: './app-shell.js',
+    analyticsHref: './analytics.js',
+    moreAppsHref: '../',
+    iconHref: './neurodesk-logo.svg',
+  });
+  const hosted = useSharedSiteAssets(injectCompositeTheme(standaloneHtml, hostedThemeOptions({
+    registry: full, information, app, version: '0.1.20261212',
+  })));
+  assert.match(hosted, /<link rel="stylesheet" href="\.\.\/app-theme\.css" data-neurodesk-app-theme>/);
+  assert.match(hosted, /<script src="\.\.\/theme\.js" data-neurodesk-theme-controller><\/script>/);
+  assert.match(hosted, /<script type="module" src="\.\.\/app-shell\.js" data-neurodesk-app-shell/);
+  assert.match(hosted, /data-analytics-href="\.\.\/analytics\.js"/);
+  assert.match(hosted, /data-standalone-href="\.\/standalone\.json"/);
+  assert.match(hosted, /data-components-href="\.\/shell-adapters\/components\/"/);
+  assert.doesNotMatch(hosted, /"\.\/(?:app-theme\.css|theme\.js|app-shell\.js|analytics\.js)"/);
+  assert.equal(useSharedSiteAssets(hosted), hosted, 'redirection is idempotent');
+  // Resolving standalone/components against ../app-shell.js reaches the site root even under a subpath host.
+  const shellUrl = new URL('../app-shell.js', 'https://example.org/subpath/fastq-qc/');
+  assert.equal(new URL('./standalone.json', shellUrl).href, 'https://example.org/subpath/standalone.json');
+  assert.equal(new URL('./shell-adapters/components/', shellUrl).href, 'https://example.org/subpath/shell-adapters/components/');
 });

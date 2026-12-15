@@ -138,8 +138,8 @@ Docker, curl and tar are required:
 bash packages/hmc-registration/scripts/build.sh /var/tmp/hmc-registration-build
 ```
 
-The script downloads ANTs at `52bc0ab588102682587303d31c720de94e6ef6c1` and compiles in `itkwasm/emscripten@sha256:d6c35290a9f1c5cfeb8168c18bbf64d78394cd111b6a19c6091921e98a3aaa1d`, one job, with an 8 GB container limit (`HMC_REGISTRATION_BUILD_MEMORY`).
-`SOURCE_DATE_EPOCH` fixes the `__DATE__` and `__TIME__` that `ANTsVersion.cxx` embeds at the ANTs commit time. The committed `.wasm` is 15,223,841 bytes, SHA-256 `d45192154b599244d96c0ad54e44f6aaca785db1792238680707e87fe8de19d1`; a second build wrote the same bytes.
+The script downloads ANTs at `52bc0ab588102682587303d31c720de94e6ef6c1` and compiles in the threaded ITK-Wasm toolchain (`scripts/itkwasm-emscripten-threaded`, `ghcr.io/neurodesk/itkwasm-emscripten-threaded@sha256:bbf51bcb7aa04d1d00bfb9af178feb8dcf7f1d1dd1f45a35f5db7b62ef8f3648`, derived from `itkwasm/emscripten@sha256:d6c35290a9f1c5cfeb8168c18bbf64d78394cd111b6a19c6091921e98a3aaa1d` with `ITK_USE_PTHREADS` and `ITK_USE_POOL_MULTI_THREADER` enabled), one job, with an 8 GB container limit (`HMC_REGISTRATION_BUILD_MEMORY`).
+`SOURCE_DATE_EPOCH` fixes the `__DATE__` and `__TIME__` that `ANTsVersion.cxx` embeds at the ANTs commit time. The committed `.wasm` is SHA-256 `3ea52c23522fb295df8ed075175a3f9f9599b02a76747bd40e8d9a5416bfb6ee`. `createHmcRegistration({ ..., threads = 1 })` defaults to 1 ITK thread (`Platform` threader, `pthreadPoolSize: 0`), preserving byte-for-byte parity with native ANTs on every host; pass `threads > 1` to use ITK's `Pool` multi-threader (results depend slightly on the thread count due to floating-point reduction order and are not byte-identical across different thread counts) and call `terminate()` when releasing the instance.
 A build took about 2.6 minutes.
 When a source or the toolchain changes, put the printed SHA-256 in `src/pin.js`.
 

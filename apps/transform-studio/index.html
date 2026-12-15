@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Transform Studio — Neurodesk</title>
+  </head>
+  <body data-neurodesk-handoff-receiver>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="movingInput">Image or labels</label>
+            <div id="movingSlot"></div>
+            <p class="nd-file-info" id="movingFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="fixedInput">Reference grid</label>
+            <div id="fixedSlot"></div>
+            <p class="nd-file-info" id="fixedFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="affineInput">RAS 4×4 text or ANTs affine</label>
+            <div id="affineSlot"></div>
+            <p class="nd-file-info" id="affineFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="warpInput">ANTs forward warp (optional)</label>
+            <div id="warpSlot"></div>
+            <p class="nd-file-info" id="warpFiles" hidden></p>
+            <button type="button" class="nd-btn nd-btn-secondary nd-btn-sm" id="warpClear" hidden>Clear</button>
+          </div>
+          <div class="nd-field">
+            <label for="pointsInput">Moving RAS points (x,y,z CSV, optional)</label>
+            <div id="pointsSlot"></div>
+            <p class="nd-file-info" id="pointsFiles" hidden></p>
+            <button type="button" class="nd-btn nd-btn-secondary nd-btn-sm" id="pointsClear" hidden>Clear</button>
+          </div>
+          <div class="nd-field">
+            <label for="inverseWarpInput">ANTs inverse warp for landmarks (optional)</label>
+            <div id="inverseWarpSlot"></div>
+            <p class="nd-file-info" id="inverseWarpFiles" hidden></p>
+            <button type="button" class="nd-btn nd-btn-secondary nd-btn-sm" id="inverseWarpClear" hidden>Clear</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="interpolation">Interpolation</label>
+            <select id="interpolation">
+              <option value="nearest">Nearest</option>
+              <option value="linear">Linear</option>
+            </select>
+          </div>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Apply transform</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent"><p>Enter a moving-to-fixed 4×4 RAS millimetre matrix as text, or the ANTs affine and optional forward warp from one registration. Use nearest for labels. For warped landmarks, include the inverse warp. ANTs points use a linearly sampled inverse coordinate field on the moving grid. Research use only.</p></template>
+    <template id="privacyContent"><p>Files stay in this browser. Examples download public research data.</p></template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

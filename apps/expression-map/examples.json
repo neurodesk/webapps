@@ -1,0 +1,46 @@
+[
+  {
+    "id": "synthetic-expression-counts",
+    "label": "Synthetic RNA-seq count matrix (60 genes × 8 samples + sample sheet)",
+    "description": "Synthetic 60-gene × 8-sample count table across Control and Treated groups with 20 planted differentially expressed genes; synthetic fixture, not real patient data.",
+    "expectedResult": "Normalizes counts via log2(CPM+1), clusters samples cleanly into Control vs Treated, separates groups on PC1 (>70% variance), and exports PCA CSV, clustered TSV, and PNG.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-counts.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-counts.tsv",
+        "sha256": "970b4a89ed60f96e578d16f4c02a303401f3a0c1bd5cd08ab88d4da6fea824a7",
+        "bytes": 2398
+      },
+      {
+        "role": "metadata",
+        "name": "synthetic-samples.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-samples.tsv",
+        "sha256": "b9d6e32325f5422bc606a8299244e55a9e0fd919020e6705973b076743396627",
+        "bytes": 171
+      }
+    ]
+  },
+  {
+    "id": "real-airway-gse52778-counts",
+    "label": "Real airway smooth muscle RNA-seq (GSE52778, 800-gene panel × 8 samples)",
+    "description": "Alphabetically sorted 800-gene protein-coding subset of official NCBI GEO GSE52778 GRCh38.p13 raw RNA-seq counts across 8 paired Untreated vs Dexamethasone samples (Himes et al. 2014, CC-BY-4.0).",
+    "expectedResult": "Clusters the 8 airway samples cleanly by Dexamethasone treatment on heatmap and PCA (PC1 ~64.2% variance) and exports normalized matrix, PNG, and JSON summary.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "gse52778-airway-counts.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-counts.tsv",
+        "sha256": "6e9e62e3fc665b9665061533f0e9b3c58985904f6a02155537fb3028c4da4e67",
+        "bytes": 40344
+      },
+      {
+        "role": "metadata",
+        "name": "gse52778-airway-design.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bc075aba034b10918a5e912d4061927d8135b5a5/genomics/real-examples/gse52778-airway-design.tsv",
+        "sha256": "7296e90c88669ca75dbaf35ba9d95f34abba514ed7d81a39784a08aa0ac558f1",
+        "bytes": 405
+      }
+    ]
+  }
+]

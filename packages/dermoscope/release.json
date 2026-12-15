@@ -4,6 +4,7 @@
   "displayName": "Dermoscope ABCD",
   "app": "dermoscope",
   "bundleModels": false,
+  "usesModels": false,
   "run": "lesion.jpg out",
   "readme": {
     "run": "Analyze a dermoscopic lesion image (DullRazor, Shades of Gray, Otsu, ABCD)",

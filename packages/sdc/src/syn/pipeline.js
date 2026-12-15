@@ -11,6 +11,8 @@
 //   runtime.mindgrab(bytes, { signal })  a MindGrab ('mindgrab') brain mask; needed without uploaded masks
 //   runtime.fieldFit         the API of loadFieldFit (@neurodesk/sdc/field-fit)
 //   runtime.gzip(bytes)      gzip for the outputs
+//   runtime.greedy(method, args, { signal })   one @neurodesk/greedy worker call; needed only with
+//                            registration: 'greedy' (greedy.js), which then needs no spawn
 //
 // The changes from sdcflows are the plan's (docs/architecture/dwi-sdc-plan.md): the EPI
 // reference is the mean of the b0 volumes, MindGrab replaces BrainExtraction (Q52, Q61), the
@@ -24,6 +26,7 @@ import { acquisition } from './acquisition.js';
 import { flipVolume, OBLIQUE_THRESHOLD_DEG, obliquity, positiveCosines, restrictDeformation, samplingReference, synParameters } from './grid.js';
 import { copyGeometry, displacementNifti, gridHeader, readImage, writeLike } from './nifti.js';
 import { advancedClip, dilateBall, int16RoundTrip, normalizeLaplacian } from './numerics.js';
+import { greedyBackend } from './greedy.js';
 import { dwiSidecar, fieldSidecar, outputNames, sidecarText } from './outputs.js';
 import { unwarpSeries } from './unwarp.js';
 
@@ -34,6 +37,8 @@ export { outputNames } from './outputs.js';
 export const SYN_GRID_MM = 1.2;
 /** A volume with b below this (s/mm²) is a b0, as in the reference's mean_b0.py and the DWI apps. */
 export const B0_THRESHOLD = 50;
+/** The registration backends: sdcflows' ANTs programs, or greedy-rs and JavaScript (greedy.js). */
+export const REGISTRATIONS = Object.freeze(['ants', 'greedy']);
 /** The seed of the reference runs (plan section 6.1). */
 export const DEFAULT_SEED = 1234;
 /** sdcflows' prior threshold: average distortion above 3 mm (init_syn_preprocessing_wf atlas_threshold). */
@@ -110,6 +115,55 @@ const gzipped = (bytes) => bytes.length > 1 && bytes[0] === 0x1f && bytes[1] ===
 const niftiName = (stem, bytes) => `${stem}${gzipped(bytes) ? '.nii.gz' : '.nii'}`;
 const binary = (values, threshold = 0) => Uint8Array.from(values, (value) => (value > threshold ? 1 : 0));
 
+/**
+ * The ANTs backend: antsRegistration, antsApplyTransforms and ImageMath in @neurodesk/hmc-registration
+ * kernels, with sdcflows' arguments and file names. greedy.js's backend has the same calls.
+ */
+export function antsBackend(pool, seed) {
+  const ants = async (argv, inputs, outputs) => {
+    const result = await pool.run({ argv, inputs });
+    for (const name of outputs) if (!result.outputs[name]) throw new Error(`${argv[0]} wrote no ${name}.`);
+    return result.outputs;
+  };
+  return {
+    name: 'ants',
+    usesPrior: true,
+    fromItk: (bytes) => bytes,
+    /** `names` are the kernel's file names: { fixed, moving, output, fixedMask?, movingMask? }. */
+    async affine({ fixed, moving, fixedMask = null, movingMask = null, names }) {
+      const inputs = { [names.fixed]: fixed, [names.moving]: moving };
+      if (fixedMask) inputs[names.fixedMask] = fixedMask;
+      if (movingMask) inputs[names.movingMask] = movingMask;
+      const argv = affineArguments({ fixed: names.fixed, moving: names.moving, output: names.output, seed, fixedMask: fixedMask && names.fixedMask, movingMask: movingMask && names.movingMask });
+      return (await ants(argv, inputs, [`${names.output}0GenericAffine.mat`]))[`${names.output}0GenericAffine.mat`];
+    },
+    /** `input` and `reference` are [name, bytes]; `transforms` [{ name, value, invert }] in antsApplyTransforms' order. */
+    async resample({ input, reference, interpolation, transforms, outputType = null, extra = {} }) {
+      const inputs = { ...extra, [input[0]]: input[1], [reference[0]]: reference[1] };
+      for (const { name, value } of transforms) inputs[name] = value;
+      const argv = applyArguments({
+        input: input[0],
+        reference: reference[0],
+        output: 'out.nii',
+        interpolation,
+        transforms: transforms.length ? transforms.map(({ name, invert }) => (invert ? `[${name},1]` : name)) : ['identity'],
+        outputType,
+      });
+      return (await ants(argv, inputs, ['out.nii']))['out.nii'];
+    },
+    laplacian: async (bytes) => (await ants(['ImageMath', '3', 'lap.nii', 'Laplacian', 'in.nii', '1.5', '1'], { 'in.nii': bytes }, ['lap.nii']))['lap.nii'],
+    async syn({ anatRef, epiClip, anatLap, epiLap, anatMask, priorMask, epiUnionMask, restrict, parameters }) {
+      const argv = synArguments({ seed, restrict, parameters });
+      const outputs = await ants(
+        argv,
+        { 'anat_ref.nii': anatRef, 'epi_clip.nii': epiClip, 'anat_lap.nii': anatLap, 'epi_lap.nii': epiLap, 'anat_mask.nii': anatMask, 'sd_prior.nii': priorMask, 'epi_umask.nii': epiUnionMask },
+        ['fmap_syn0Warp.nii.gz'],
+      );
+      return { warp: outputs['fmap_syn0Warp.nii.gz'], description: argv.join(' ') };
+    },
+  };
+}
+
 function sameGrid(a, b, what) {
   const close = a.affine.every((row, i) => row.every((value, j) => Math.abs(value - b.affine[i][j]) < 1e-4));
   if (a.dims.some((n, i) => n !== b.dims[i]) || !close) throw new Error(`${what} is not on the grid of its image.`);
@@ -131,6 +185,7 @@ function sameGrid(a, b, what) {
  * @param {number} [options.totalReadoutTime] overrides the sidecar's, in seconds
  * @param {Record<string, Uint8Array> | null} options.prior the PRIOR_FILES, or null for "no prior"
  * @param {number} [options.seed] the antsRegistration --random-seed
+ * @param {'ants' | 'greedy'} [options.registration] the registration backend (default 'ants')
  * @param {object} options.runtime see the header of this module
  * @param {AbortSignal} [options.signal]
  * @param {(event: { stage: string, done?: number, total?: number }) => void} [options.onProgress]
@@ -149,15 +204,20 @@ export async function correctSusceptibility({
   totalReadoutTime,
   prior,
   seed = DEFAULT_SEED,
+  registration = 'ants',
   runtime,
   signal,
   onProgress,
 }) {
   signal?.throwIfAborted();
   if (!t1w) throw new Error('SyN-SDC needs a T1-weighted image of the same session; none was given.');
-  if (prior === undefined) throw new Error('Give the prior files, or prior: null for "no prior".');
-  if (prior) {
-    for (const name of Object.values(PRIOR_FILES)) if (!prior[name]) throw new Error(`The prior file ${name} is missing.`);
+  if (!REGISTRATIONS.includes(registration)) throw new Error(`The registration must be one of ${REGISTRATIONS.join(', ')}; got ${registration}.`);
+  if (registration === 'greedy' && typeof runtime.greedy !== 'function') throw new Error('registration: greedy needs runtime.greedy.');
+  if (registration !== 'greedy') {
+    if (prior === undefined) throw new Error('Give the prior files, or prior: null for "no prior".');
+    if (prior) {
+      for (const name of Object.values(PRIOR_FILES)) if (!prior[name]) throw new Error(`The prior file ${name} is missing.`);
+    }
   }
   if (!Number.isInteger(seed) || seed < 1 || seed > 2147483647) throw new Error('The seed must be a whole number from 1 to 2147483647.');
   const progress = (stage) => {
@@ -179,12 +239,9 @@ export async function correctSusceptibility({
 
   const anat = await readImage(t1w);
   if (anat.frames !== 1) throw new Error('The T1w must be a single 3D volume.');
-  const pool = createRegistrationPool({ spawn: runtime.spawn, workers: runtime.workers ?? 1, signal, kernel: runtime.kernel });
-  const ants = async (argv, inputs, outputs) => {
-    const result = await pool.run({ argv, inputs });
-    for (const name of outputs) if (!result.outputs[name]) throw new Error(`${argv[0]} wrote no ${name}.`);
-    return result.outputs;
-  };
+  const pool = registration === 'ants' ? createRegistrationPool({ spawn: runtime.spawn, workers: runtime.workers ?? 1, signal, kernel: runtime.kernel }) : null;
+  const backend = pool ? antsBackend(pool, seed) : greedyBackend(runtime.greedy, { signal });
+  const usePrior = Boolean(prior) && backend.usesPrior;
 
   try {
     // The EPI reference (niworkflows init_epi_reference_wf on the 3D mean b0).
@@ -219,7 +276,7 @@ export async function correctSusceptibility({
     // The prior's inputs are ready before either registration starts, and both are awaited
     // together, so a cancelled run leaves no rejection unhandled.
     let anat2stdInputs = null;
-    if (prior) {
+    if (usePrior) {
       const template = await readImage(prior[PRIOR_FILES.template]);
       const templateMask = await readImage(prior[PRIOR_FILES.templateMask]);
       anat2stdInputs = {
@@ -227,38 +284,37 @@ export async function correctSusceptibility({
         't1w.nii': writeLike(anat, Float32Array.from(anat.data, (value, i) => value * (anatMaskImage.data[i] > 0 ? 1 : 0)), anat.dims),
       };
     }
-    const [epi2anatOutputs, anat2stdOutputs] = await Promise.all([
-      ants(
-        affineArguments({ fixed: 'anat.nii', moving: 'epi.nii', output: 'epi2anat', seed, fixedMask: 'anat_dil.nii', movingMask: 'epi_dil.nii' }),
-        { 'anat.nii': anatRef, 'epi.nii': epiRef, 'anat_dil.nii': anatDil, 'epi_dil.nii': epiDil },
-        ['epi2anat0GenericAffine.mat'],
-      ),
-      anat2stdInputs && ants(affineArguments({ fixed: 'template.nii', moving: 't1w.nii', output: 'anat2std', seed }), anat2stdInputs, ['anat2std0GenericAffine.mat']),
+    const [epi2anatMat, anat2stdMat] = await Promise.all([
+      backend.affine({
+        fixed: anatRef,
+        moving: epiRef,
+        fixedMask: anatDil,
+        movingMask: epiDil,
+        names: { fixed: 'anat.nii', moving: 'epi.nii', output: 'epi2anat', fixedMask: 'anat_dil.nii', movingMask: 'epi_dil.nii' },
+      }),
+      anat2stdInputs && backend.affine({ fixed: anat2stdInputs['template.nii'], moving: anat2stdInputs['t1w.nii'], names: { fixed: 'template.nii', moving: 't1w.nii', output: 'anat2std' } }),
     ]);
-    const epi2anatMat = epi2anatOutputs['epi2anat0GenericAffine.mat'];
-    const anat2stdMat = anat2stdOutputs ? anat2stdOutputs['anat2std0GenericAffine.mat'] : null;
+    const epi2anat = { name: 'epi2anat.mat', value: epi2anatMat, invert: true };
 
     // The anatomical images on the SyN grid: the EPI field of view at 1.2 mm (Q68).
     progress('resample');
     const grid = samplingReference(dims, epi.affine, [SYN_GRID_MM, SYN_GRID_MM, SYN_GRID_MM]);
     const samplingHeader = gridHeader(epi, grid.dims, grid.affine, epi.sformCode === 1 || epi.sformCode === 0 ? 2 : epi.sformCode);
     const sampling = writeLike(samplingHeader, new Int16Array(grid.dims[0] * grid.dims[1] * grid.dims[2]), grid.dims);
-    const toSyn = (input, interpolation, transforms, extra = {}) =>
-      ants(applyArguments({ input, reference: 'sampling.nii', output: 'out.nii', interpolation, transforms }), { 'sampling.nii': sampling, 'epi2anat.mat': epi2anatMat, ...extra }, ['out.nii']).then(
-        (outputs) => copyGeometry(outputs['out.nii'], samplingHeader),
-      );
+    const toSyn = (input, interpolation, transforms) =>
+      backend.resample({ input, reference: ['sampling.nii', sampling], interpolation, transforms, extra: { 'epi2anat.mat': epi2anatMat } }).then((out) => copyGeometry(out, samplingHeader));
     const anatMaskName = niftiName('anat_mask', anatMaskBytes);
-    const anatOnSyn = await toSyn('anat.nii', 'Linear', ['[epi2anat.mat,1]'], { 'anat.nii': anatRef });
-    const anatMaskOnSyn = await readImage(await toSyn(anatMaskName, 'MultiLabel', ['[epi2anat.mat,1]'], { [anatMaskName]: anatMaskBytes }), Float64Array);
+    const anatOnSyn = await toSyn(['anat.nii', anatRef], 'Linear', [epi2anat]);
+    const anatMaskOnSyn = await readImage(await toSyn([anatMaskName, anatMaskBytes], 'MultiLabel', [epi2anat]), Float64Array);
     const anatMaskSyn = writeLike(anatMaskOnSyn, Uint8Array.from(anatMaskOnSyn.data), grid.dims);
     let priorMask = anatMaskSyn;
-    if (prior) {
+    if (usePrior) {
       const warped = await readImage(
-        await toSyn(PRIOR_FILES.atlas, 'Linear', ['[epi2anat.mat,1]', '[anat2std.mat,1]', 'atlas2std.mat'], {
-          [PRIOR_FILES.atlas]: prior[PRIOR_FILES.atlas],
-          'anat2std.mat': anat2stdMat,
-          'atlas2std.mat': prior[PRIOR_FILES.atlasToTemplate],
-        }),
+        await toSyn([PRIOR_FILES.atlas, prior[PRIOR_FILES.atlas]], 'Linear', [
+          epi2anat,
+          { name: 'anat2std.mat', value: anat2stdMat, invert: true },
+          { name: 'atlas2std.mat', value: backend.fromItk(prior[PRIOR_FILES.atlasToTemplate]), invert: false },
+        ]),
         Float64Array,
       );
       priorMask = writeLike(warped, binary(warped.data, ATLAS_THRESHOLD), grid.dims);
@@ -267,15 +323,15 @@ export async function correctSusceptibility({
     // The SyN inputs (init_syn_sdc_wf).
     progress('laplacian');
     const epiClip = writeLike(epi, advancedClip(epi.data, dims, { pMin: 35, pMax: 99.9 }), dims);
-    const anatMaskDil = writeLike(anatMaskOnSyn, dilateBall(anatMaskOnSyn.data, grid.dims), grid.dims);
-    const epiMaskName = niftiName('epi_mask', epiMaskBytes);
-    const amask = await readImage(
-      (await ants(applyArguments({ input: 'anat_dil.nii', reference: epiMaskName, output: 'out.nii', interpolation: 'MultiLabel', transforms: ['identity'] }), { 'anat_dil.nii': anatMaskDil, [epiMaskName]: epiMaskBytes }, ['out.nii']))['out.nii'],
-      Float64Array,
-    );
-    const union = writeLike(epiMaskImage, Uint8Array.from(epiMaskImage.data, (value, i) => (value + amask.data[i] > 0 ? 1 : 0)), dims);
+    let union = null;
+    if (backend.usesPrior) {
+      const anatMaskDil = writeLike(anatMaskOnSyn, dilateBall(anatMaskOnSyn.data, grid.dims), grid.dims);
+      const epiMaskName = niftiName('epi_mask', epiMaskBytes);
+      const amask = await readImage(await backend.resample({ input: ['anat_dil.nii', anatMaskDil], reference: [epiMaskName, epiMaskBytes], interpolation: 'MultiLabel', transforms: [] }), Float64Array);
+      union = writeLike(epiMaskImage, Uint8Array.from(epiMaskImage.data, (value, i) => (value + amask.data[i] > 0 ? 1 : 0)), dims);
+    }
     const laplacian = async (bytes, like) => {
-      const out = (await ants(['ImageMath', '3', 'lap.nii', 'Laplacian', 'in.nii', '1.5', '1'], { 'in.nii': bytes }, ['lap.nii']))['lap.nii'];
+      const out = await backend.laplacian(bytes);
       const image = await readImage(copyGeometry(out, like), Float64Array);
       return writeLike(image, normalizeLaplacian(image.data), image.dims);
     };
@@ -286,16 +342,11 @@ export async function correctSusceptibility({
     const anatRefImage = await readImage(anatOnSyn);
     const restrict = restrictDeformation(epi.affine, anatRefImage.affine, acq.phaseEncodingDirection);
     const parameters = synParameters(epi.affine, anatRefImage.affine, acq.phaseEncodingDirection, SYN_TRANSFORM_PARAMETERS);
-    const synArgv = synArguments({ seed, restrict, parameters });
-    const syn = await ants(
-      synArgv,
-      { 'anat_ref.nii': anatOnSyn, 'epi_clip.nii': epiClip, 'anat_lap.nii': anatLap, 'epi_lap.nii': epiLap, 'anat_mask.nii': anatMaskSyn, 'sd_prior.nii': priorMask, 'epi_umask.nii': union },
-      ['fmap_syn0Warp.nii.gz'],
-    );
+    const syn = await backend.syn({ anatRef: anatOnSyn, epiClip, anatLap, epiLap, anatMask: anatMaskSyn, priorMask, epiUnionMask: union, restrict, parameters });
 
     // The field in Hz, its B-spline fit on the EPI grid, and the unwarped series.
     progress('field');
-    const warp = await readImage(syn['fmap_syn0Warp.nii.gz']);
+    const warp = await readImage(syn.warp);
     const synVoxels = grid.dims[0] * grid.dims[1] * grid.dims[2];
     if (warp.data.length !== synVoxels * 3) throw new Error('The SyN warp is not a 3-component field on the SyN grid.');
     const vectors = new Float32Array(synVoxels * 3);
@@ -304,12 +355,8 @@ export async function correctSusceptibility({
     const readout = { readout: acq.totalReadoutTime, phaseEncodingDirection: acq.phaseEncodingDirection };
     const hz = runtime.fieldFit.displacementToField(vectors, epiGrid, readout);
     const hzOnSyn = writeLike(gridHeader(epi, grid.dims, grid.affine, 2), hz, grid.dims);
-    const zoomed = await ants(
-      applyArguments({ input: 'field.nii', reference: 'epi.nii', output: 'out.nii', interpolation: 'BSpline', transforms: ['identity'], outputType: 'float' }),
-      { 'field.nii': hzOnSyn, 'epi.nii': epiRef },
-      ['out.nii'],
-    );
-    const fieldOnEpi = await readImage(copyGeometry(zoomed['out.nii'], epi));
+    const zoomed = await backend.resample({ input: ['field.nii', hzOnSyn], reference: ['epi.nii', epiRef], interpolation: 'BSpline', transforms: [], outputType: 'float' });
+    const fieldOnEpi = await readImage(copyGeometry(zoomed, epi));
     const fit = runtime.fieldFit.approximate(fieldOnEpi.data, epiGrid);
     const positive = positiveCosines(dims, epi.affine);
     const fmapPositive = runtime.fieldFit.evaluate(fit.coefficients, fit.grid, { shape: dims, affine: positive.affine });
@@ -330,20 +377,26 @@ export async function correctSusceptibility({
     progress('write');
     const names = outputNames(fileName);
     const provenance = {
-      Method: 'SyN-SDC (sdcflows 2.17.1 fieldmap-less), ported to WebAssembly and JavaScript',
+      Method: `SyN-SDC (sdcflows 2.17.1 fieldmap-less), ported to WebAssembly and JavaScript${registration === 'greedy' ? ', with greedy-rs registration' : ''}`,
       PhaseEncodingDirection: acq.phaseEncodingDirection,
       TotalReadoutTime: acq.totalReadoutTime,
       TotalReadoutTimeSource: acq.source.totalReadoutTime,
       PhaseEncodingDirectionSource: acq.source.phaseEncodingDirection,
       SynGridMm: SYN_GRID_MM,
-      Seed: seed,
-      Prior: prior ? 'sdcflows fmap_atlas through an affine T1w-to-MNI152NLin2009cAsym registration (threshold 3 mm)' : 'none (the T1w mask takes its place)',
+      // Omit RegistrationBackend on default ANTs runs so their JSON sidecars stay byte-identical to the pinned references.
+      ...(registration === 'ants' ? {} : { RegistrationBackend: registration }),
+      // greedy draws its affine jitter from a fixed seed of its own.
+      Seed: registration === 'ants' ? seed : null,
+      Prior: !backend.usesPrior ? 'not used (greedy has no counterpart to ANTs\' second, prior-masked SyN stage)' : prior ? 'sdcflows fmap_atlas through an affine T1w-to-MNI152NLin2009cAsym registration (threshold 3 mm)' : 'none (the T1w mask takes its place)',
       DwiMask: epiMask ? 'uploaded' : 'MindGrab (mindgrab) of the mean b0',
       T1wMask: t1wMask ? 'uploaded' : 'MindGrab (mindgrab) of the T1w',
-      Registration: 'ANTs antsRegistration 52bc0ab --float 1, WebAssembly (@neurodesk/hmc-registration)',
+      Registration:
+        registration === 'greedy'
+          ? 'greedy-rs stationary-velocity and affine registration, single-threaded WebAssembly (@neurodesk/greedy); Laplacian in JavaScript'
+          : 'ANTs antsRegistration 52bc0ab --float 1, WebAssembly (@neurodesk/hmc-registration)',
       Resampling: 'SciPy-equivalent cubic spline along the phase-encoding axis with the Jacobian factor, float32',
       RestrictDeformation: restrict,
-      SynArguments: synArgv.join(' '),
+      SynArguments: syn.description,
     };
     const encoder = new TextEncoder();
     const gzip = async (bytes) => new Uint8Array(await runtime.gzip(bytes));
@@ -370,6 +423,6 @@ export async function correctSusceptibility({
       intermediate: { epi2anat: epi2anatMat, anat2std: anat2stdMat, fieldBeforeFit: fieldOnEpi.data, hzOnSyn: hz, meanB0: meanBytes, epiMask: epiMaskBytes, t1wMask: anatMaskBytes },
     };
   } finally {
-    await pool.close();
+    await pool?.close();
   }
 }

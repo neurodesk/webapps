@@ -1,0 +1,38 @@
+{
+  "repository": "neurodesk/webapps",
+  "tagPrefix": "coverage-qc-v",
+  "displayName": "Coverage QC",
+  "app": "coverage-qc",
+  "bundleModels": false,
+  "usesModels": false,
+  "run": "reads.bam results",
+  "readme": {
+    "run": "Compute BAM+BAI sequencing depth, breadth-of-coverage, and optional BED target QC",
+    "notes": [
+      "Input is a coordinate-sorted .bam file, with optional companion .bai index and .bed/.gff3 target file.",
+      "Pass --bai FILE, --targets FILE, --min-mapq N, --target-depth N, or --include-duplicates. Add --help for every option.",
+      "Writes a per-target or per-contig coverage CSV table and a provenance JSON summary.",
+      "",
+      "No network connection is required and no external model files are downloaded.",
+      "For research use only. Shares the BAM/BAI binary reader in @neurodesk/genomics-core with the Coverage QC web app."
+    ]
+  },
+  "validation": "validation/cli-check.mjs",
+  "targets": {
+    "linux-x64": {
+      "label": "Linux x64",
+      "archive": "tar.gz",
+      "executable": "coverage-qc"
+    },
+    "windows-x64": {
+      "label": "Windows x64",
+      "archive": "zip",
+      "executable": "coverage-qc.exe"
+    },
+    "macos-arm64": {
+      "label": "macOS Apple silicon",
+      "archive": "pkg",
+      "executable": "coverage-qc"
+    }
+  }
+}

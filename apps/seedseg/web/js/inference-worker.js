@@ -53,7 +53,11 @@ installWorkerRouter({
         ort.env.wasm.wasmBinary = new Uint8Array(bytes);
       }
       if (!['auto', 'wasm'].includes(settings.backend ?? 'auto')) throw new Error('Backend must be auto or wasm.');
-      let backend = settings.backend !== 'wasm' && await navigator.gpu?.requestAdapter().catch(() => null) ? 'webgpu' : 'wasm';
+      const adapter = settings.backend === 'wasm' ? null : await navigator.gpu?.requestAdapter().catch(() => null);
+      // Software WebGPU takes minutes per patch even on the cropped PROSTATEx scan.
+      const software = adapter?.info?.isFallbackAdapter ?? adapter?.isFallbackAdapter;
+      let backend = adapter && !software ? 'webgpu' : 'wasm';
+      if (software) messages.log('Using WebAssembly for inference on a software graphics adapter.');
       const result = await runInference(data.inputData, {
         ...settings,
         Tensor: ort.Tensor,

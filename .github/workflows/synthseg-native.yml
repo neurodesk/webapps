@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/synthseg-native.yml'
       - 'exes/synthseg/**'
+      - 'exes/synth-common/**'
       - 'exes/nifti/**'
       - 'exes/native-publish/**'
       - 'test-utils/native-nifti/**'
@@ -55,7 +56,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     env:
-      SYNTHSEG_REAL_DEVICES: cpu
+      SYNTHSEG_REAL_DEVICES: cpu,metal
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -68,7 +69,7 @@ jobs:
         run: |
           rm -f exes/synthseg/validation/report.json
           make -C exes/synthseg fmt lint test
-      - name: Check full-volume CPU parity on the 7 GB hosted runner
+      - name: Check full-volume CPU and Metal parity on the hosted runner
         run: make -C exes/synthseg test-real
       - name: Verify the local installer
         run: make -C exes/synthseg macos-pkg-adhoc
@@ -88,7 +89,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 90
     env:
-      SYNTHSEG_REAL_DEVICES: cpu
+      SYNTHSEG_REAL_DEVICES: cpu,metal
     permissions:
       contents: write
     steps:

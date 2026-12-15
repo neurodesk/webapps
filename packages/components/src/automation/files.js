@@ -1,10 +1,10 @@
 import { decodeNiftiBuffer, parseNiftiHeader, isValidNifti1 } from '../file-io/NiftiUtils.js';
-import { sha256 } from '../file-io/hash.js';
-export { sha256 } from '../file-io/hash.js';
+import { sha256, sha256File } from '../file-io/hash.js';
+export { sha256, sha256File } from '../file-io/hash.js';
 
 export async function describeFile(file, signal) {
   signal?.throwIfAborted();
-  return { filename: file.name, bytes: file.size, sha256: await sha256(await file.arrayBuffer(), signal) };
+  return { filename: file.name, bytes: file.size, sha256: await sha256File(file, signal) };
 }
 
 const imageTypes = new Set(['neuro:volume', 'neuro:mask', 'neuro:label-map']);

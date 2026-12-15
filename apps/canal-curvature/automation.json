@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 2,
+  "app": "canal-curvature",
+  "title": "Canal Curvature",
+  "description": "Measure endodontic root canal curvature (Schneider 1971, Weine 1982), Pruett radius of curvature (Pruett et al. 1997), Catmull-Rom curved working length, and file-calibrated scale on periapical radiographs.",
+  "defaultOperation": "measure",
+  "operations": {
+    "measure": {
+      "title": "Measure canal curvature",
+      "description": "Compute Schneider angle, Weine angle, Pruett radius of curvature, curved Catmull-Rom working length, tortuosity ratio, annotated PNG, CSV metrics, and JSON provenance for one periapical radiograph.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "dcm",
+            "dicom"
+          ],
+          "description": "One 2D periapical radiograph in PNG, JPEG, or uncompressed single-frame DICOM format.",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "knownFileLengthMm": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 40,
+          "default": 21,
+          "description": "Known length in millimetres of the reference endodontic file marked by F1 and F2."
+        },
+        "pixelsPerMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 0,
+          "description": "Optional manual spatial scale in pixels per millimetre (0 uses the F1–F2 reference file or DICOM pixel spacing)."
+        },
+        "notation": {
+          "type": "string",
+          "enum": [
+            "fdi",
+            "universal",
+            "palmer"
+          ],
+          "default": "fdi",
+          "description": "Tooth notation system used to parse and display an optional tooth identifier."
+        },
+        "toothId": {
+          "type": "string",
+          "default": "",
+          "description": "Optional tooth identifier in the selected notation (e.g. 46 in FDI, 30 in Universal, LR6 in Palmer)."
+        },
+        "orifice": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value"
+          },
+          "description": "Optional [x, y] pixel coordinates for landmark A (canal orifice)."
+        },
+        "curveStart": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value"
+          },
+          "description": "Optional [x, y] pixel coordinates for landmark B (start of curvature)."
+        },
+        "midCurve": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value"
+          },
+          "description": "Optional [x, y] pixel coordinates for landmark M (mid-curvature point)."
+        },
+        "apex": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value"
+          },
+          "description": "Optional [x, y] pixel coordinates for landmark C (root apex / apical foramen)."
+        },
+        "fileStart": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value"
+          },
+          "description": "Optional [x, y] pixel coordinates for reference file endpoint F1."
+        },
+        "fileEnd": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "Pixel coordinate value"
+          },
+          "description": "Optional [x, y] pixel coordinates for reference file endpoint F2."
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "annotated": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

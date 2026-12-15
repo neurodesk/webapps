@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Root Resorption — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input Data</summary>
+        <div class="nd-section-content">
+          <div id="exampleSlot"></div>
+          <label class="nd-file" id="t1Field">
+            <input id="t1Input" type="file" data-neurodesk-input="image" multiple aria-label="Choose baseline T1 periapical radiograph" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Baseline Radiograph (T1)</span>
+          </label>
+          <label class="nd-file" id="t2Field">
+            <input id="t2Input" type="file" data-neurodesk-input="image" multiple aria-label="Choose follow-up T2 periapical radiograph" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Follow-up Radiograph (T2)</span>
+          </label>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Tooth Landmarks</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="activeTooth">Tooth (FDI)</label>
+            <select id="activeTooth"></select>
+          </div>
+          <div class="nd-field">
+            <label for="activePoint">Active Point
+              <span class="nd-info-icon" tabindex="0" aria-label="Landmark placement help">i<span class="nd-info-tooltip">Click Incisal edge, CEJ, and Root Apex on both T1 (left) and T2 (right) radiographs.</span></span>
+            </label>
+            <select id="activePoint">
+              <option value="incisal" selected>Incisal edge / cusp tip</option>
+              <option value="cej">CEJ (cemento-enamel junction)</option>
+              <option value="apex">Root apex</option>
+            </select>
+          </div>
+          <button id="clearLandmarksBtn" type="button" class="nd-btn nd-btn-secondary">Clear Landmarks</button>
+          <button id="runBtn" type="button" class="nd-btn nd-btn-primary" disabled>Measure Root Resorption</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="calibrationSection">
+        <summary class="nd-section-title">Calibration (Optional)</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="t1MmPerPx">T1 Scale (mm/px)
+              <span class="nd-info-icon" tabindex="0" aria-label="Scale calibration help">i<span class="nd-info-tooltip">Optional T1 sensor pixel pitch (mm/px). Leave blank for scale-invariant percentage shortening only.</span></span>
+            </label>
+            <input id="t1MmPerPx" type="number" min="0.005" max="2" step="0.005" placeholder="Uncalibrated (% only)" />
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" tabindex="0" width="820" height="520" aria-label="Paired T1 and T2 periapical radiograph landmark comparison viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop T1 and T2 radiographs, or select the magnified example pair.</p>
+        <section id="reportView" class="nd-viewer-report" aria-label="Root resorption report" hidden></section>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Root Resorption quantifies orthodontic external apical root resorption (EARR) across paired baseline (T1) and follow-up (T2) periapical radiographs using the Linge &amp; Linge (1983) crown-length magnification correction factor (CF = C1 / C2) and Malmgren et al. (1982) severity grades (0–4).</p>
+      <p>Research and educational use only — not a cleared clinical diagnostic device.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>All radiograph decoding, magnification correction, grading, and PNG/JSON/CSV exports run locally in your browser. No images leave your device.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

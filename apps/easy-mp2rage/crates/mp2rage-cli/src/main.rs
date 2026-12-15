@@ -74,7 +74,10 @@ fn dicom_selftest(dir: &str, outdir: &str) {
     let dcm: Vec<Vec<u8>> = paths.iter().filter_map(|p| std::fs::read(p).ok())
         .filter(|b| dicom::parse(b).is_ok()).collect();
     let files: Vec<_> = dcm.iter().map(|b| dicom::parse(b).unwrap()).collect();
-    let s = dicom::assemble(files).unwrap();
+    let s = dicom::assemble(files).unwrap_or_else(|err| {
+        eprintln!("Cannot assemble DICOM series: {err}");
+        exit(1);
+    });
     println!("assembled [{},{},{},{}]", s.nx, s.ny, s.nz, s.nt);
     let sources: Vec<&[u8]> = dcm.iter().map(|b| b.as_slice()).collect();
     let t1: Vec<f32> = s.data[..s.nx * s.ny * s.nz].to_vec();

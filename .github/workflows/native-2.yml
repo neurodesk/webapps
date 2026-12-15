@@ -20,14 +20,23 @@ on:
       - 'scripts/workflow-gate.mjs'
       - 'scripts/lib/workflow-gate.mjs'
       - 'scripts/lib/native-dispatcher.mjs'
+      - 'packages/components/**'
       - 'packages/components/package.json'
       - 'packages/components/src/automation/**'
       - 'packages/components/src/fft/**'
       - 'packages/components/src/file-io/**'
       - 'packages/components/src/volume/**'
       - 'packages/components/src/worker/**'
+      - 'packages/genomics-core/**'
       - 'packages/node-drivers/package.json'
+      - 'packages/node-drivers/src/mindgrab-worker.js'
+      - 'packages/node-drivers/src/mindgrab.js'
+      - 'packages/node-drivers/src/niimath.js'
       - 'packages/node-drivers/src/output-dir.js'
+      - 'packages/runtime-support/**'
+      - 'packages/runtime-support/package.json'
+      - 'packages/runtime-support/src/mindgrab/**'
+      - 'pnpm-lock.yaml'
   schedule:
     - cron: '10 13 * * *'
 
@@ -52,6 +61,14 @@ jobs:
       workflow: native-2
       # The workflows the gate may name in `skips`: all of them for a draft.
       calls: >-
+        n4-native
+        niimath-native
+        noddi-native
+        node-drivers
+        omezarr-convert-native
+        plasmid-verify-native
+        read-mapper-native
+        sdc-native
         seedseg-native
         skin-chromophore-native
         spinalcordtoolbox-native
@@ -63,11 +80,21 @@ jobs:
         synthseg-portable
         totalsegmentator-native
         tumour-report-native
+        variant-effects-native
+        vcf-inspect-native
         vesselboost-native
         vesselcharter-native
         white-matter-lesions-native
         wound-planimetry-native
       sweeps: >-
+        n4-native
+        niimath-native
+        noddi-native
+        node-drivers
+        omezarr-convert-native
+        plasmid-verify-native
+        read-mapper-native
+        sdc-native
         seedseg-native
         skin-chromophore-native
         spinalcordtoolbox-native
@@ -78,6 +105,8 @@ jobs:
         synthseg-portable
         totalsegmentator-native
         tumour-report-native
+        variant-effects-native
+        vcf-inspect-native
         vesselboost-native
         vesselcharter-native
         white-matter-lesions-native
@@ -94,6 +123,93 @@ jobs:
         run: |
           echo "::error title=Full plan withheld::This ready pull request already used its full-plan ci runs, so native-2.yml ran none of the workflows it calls. Add the full-ci label, then re-run all jobs of ci and of native-2."
           exit 1
+
+  n4-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"n4-native"')) }}
+    uses: ./.github/workflows/n4-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
+  niimath-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"niimath-native"')) }}
+    uses: ./.github/workflows/niimath-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
+  noddi-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"noddi-native"')) }}
+    uses: ./.github/workflows/noddi-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
+  node-drivers:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"node-drivers"')) }}
+    uses: ./.github/workflows/node-drivers.yml
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    secrets: inherit
+
+  omezarr-convert-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"omezarr-convert-native"')) }}
+    uses: ./.github/workflows/omezarr-convert-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
+  plasmid-verify-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"plasmid-verify-native"')) }}
+    uses: ./.github/workflows/plasmid-verify-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
+  read-mapper-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"read-mapper-native"')) }}
+    uses: ./.github/workflows/read-mapper-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
+  sdc-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"sdc-native"')) }}
+    uses: ./.github/workflows/sdc-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
 
   seedseg-native:
     needs: gate
@@ -208,6 +324,28 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"tumour-report-native"')) }}
     uses: ./.github/workflows/tumour-report-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
+  variant-effects-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"variant-effects-native"')) }}
+    uses: ./.github/workflows/variant-effects-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+
+  vcf-inspect-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"vcf-inspect-native"')) }}
+    uses: ./.github/workflows/vcf-inspect-native.yml
     permissions:
       actions: read
       contents: write

@@ -1,0 +1,27 @@
+{
+  "name": "format-converter",
+  "version": "0.1.20261214",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app format-converter",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
+    "@neurodesk/datascience-core": "workspace:*",
+    "@neurodesk/genomics-core": "workspace:*",
+    "@duckdb/duckdb-wasm": "1.30.0",
+    "apache-arrow": "17.0.0",
+    "exceljs": "4.4.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.44.0",
+    "vite": "^6.3.2"
+  }
+}

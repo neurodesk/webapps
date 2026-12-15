@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import sourceParser from '@neurodesk/code-quality';
 import { isAlias, isMap, isScalar, isSeq, parse, parseDocument } from 'yaml';
 import { LockfileAnalysisError, lockfileImpact } from './lockfile-impact.mjs';
+import { OFFLINE_LOCK, OFFLINE_SOURCES, offlineImpact } from './offline-impact.mjs';
 import { onlyAddsExports } from './module-closure.mjs';
 import { EMBEDDED_VERSION_FILES, releaseBookkeeping } from './release-bookkeeping.mjs';
 import { CATALOG, INDEPENDENT_CONFIG, SITE, reachableFrom } from './workspace-graph.mjs';
 import { handoffCatalogEntry, validateAppInformation } from './app-information.mjs';
-import { appCatalogIds, parseAppsRegistry } from './apps-registry.mjs';
+import { appCatalogIds, parseAppsRegistry, resultTarget } from './apps-registry.mjs';
 import { validateStandalone } from './standalone.mjs';
 
 const NON_CODE_PREFIXES = ['docs/', '.changeset/'];
@@ -22,6 +23,8 @@ const INDEPENDENT_CHECK_PATHS = [
   /^\.gitignore$/,
   /^\.github\/workflows\/(?!ci\.yml$)[^/]+$/,
   /^\.github\/aw\//,
+  // Only Renovate and test/renovate.test.mjs read this configuration.
+  /^\.github\/renovate\.json$/,
   INDEPENDENT_CONFIG,
   /^config\/dependency-/,
   /^config\/unused-code-baseline\.json$/,
@@ -87,6 +90,7 @@ const CI_WORKFLOW = '.github/workflows/ci.yml';
 // every app. test/app-plan.test.mjs holds the list to ci.yml.
 export const CI_JOB_SCOPES = Object.freeze({
   'composite-site': 'site',
+  publish: 'site',
   'site-runtime': 'site',
   'site-audit': 'site',
   'site-e2e': 'site',
@@ -249,7 +253,7 @@ export const CLASSIFIED_ENTRY_FIELDS = Object.freeze([
   'id', 'path', 'catalog', 'also_in', 'title', 'description', 'categories', 'keywords', 'anatomy', 'modalities',
   'inputs', 'hardware', 'legacy_domain', 'runtime', 'model_manifest', 'asset_manifest_schema', 'artifact_budget_bytes',
   'source', 'license', 'maintainers', 'support_status', 'shell', 'app_scoped_runtime_families', 'ci', 'remote_compute',
-  'handoff', 'former_paths',
+  'handoff', 'result_inputs', 'former_paths',
 ]);
 // The handoff module's functions that read the catalog an app page carries
 // (packages/components/src/handoff/index.js); test/app-plan.test.mjs holds
@@ -257,8 +261,8 @@ export const CLASSIFIED_ENTRY_FIELDS = Object.freeze([
 export const HANDOFF_CATALOG_READERS = Object.freeze(['handoffTargets']);
 
 // What another app's handoff menu shows of an app entry, or null for none.
-function handoffMenuEntry(app) {
-  const entry = app ? handoffCatalogEntry(app) : null;
+function handoffMenuEntry(app, project = handoffCatalogEntry) {
+  const entry = app ? project(app) : null;
   return entry ? { ...entry, hosts: appCatalogIds(app) } : null;
 }
 
@@ -319,6 +323,7 @@ function registryImpact({ before, after }) {
   return {
     changed,
     menu: changed.some((id) => !same(handoffMenuEntry(was.get(id)), handoffMenuEntry(is.get(id)))),
+    resultMenu: changed.some((id) => !same(handoffMenuEntry(was.get(id), resultTarget), handoffMenuEntry(is.get(id), resultTarget))),
     registered: !same([...was.keys()].sort(), [...is.keys()].sort()),
     siteKeys,
   };
@@ -750,18 +755,6 @@ function matrixEntry(app) {
   };
 }
 
-const OFFLINE_LOCK = 'registry/offline-assets.lock.json';
-
-// The apps whose locked assets or asset lists a lock change touched. Per-app
-// jobs read the lock only to check their own app's pinned examples.
-function lockOwners({ before, after }) {
-  const [old, now] = [JSON.parse(before), JSON.parse(after)];
-  const urls = new Set([...Object.keys(old.assets), ...Object.keys(now.assets)]);
-  const changed = new Set([...urls].filter((url) => JSON.stringify(old.assets[url]) !== JSON.stringify(now.assets[url])));
-  const apps = new Set([...Object.keys(old.apps), ...Object.keys(now.apps)]);
-  return [...apps].filter((app) => JSON.stringify(old.apps[app]) !== JSON.stringify(now.apps[app]) || [...(old.apps[app] ?? []), ...(now.apps[app] ?? [])].some((url) => changed.has(url)));
-}
-
 // The top-level fields a package.json change touched.
 function changedFields({ before, after }) {
   const [old, now] = [JSON.parse(before), JSON.parse(after)];
@@ -1012,6 +1005,9 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
         continue;
       }
       siteData(`${path}: the landing page lists the catalog`);
+      // Only the composite build supplies result destinations. A changed
+      // target can affect result lists throughout the sites serving it.
+      if (impact.resultMenu) siteBuild(`${path}: the destinations for opening results changed`);
       for (const id of impact.changed) {
         if (appIds.has(id)) select(id, `${path}: the ${id} entry changed`);
       }
@@ -1077,14 +1073,25 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
         continue;
       }
     }
-    if (manifest && path === OFFLINE_LOCK) {
-      for (const app of lockOwners(manifest)) if (appIds.has(app)) select(app, `${path}: its locked assets changed`);
-      siteData(path);
+    if (path === OFFLINE_LOCK || path === OFFLINE_SOURCES) {
+      const impact = offlineImpact(path, manifest, graph, registry);
+      if (impact.shared) shared(`${path}: ${impact.shared}`);
+      else {
+        for (const id of impact.owners) select(id, `${path}: its offline assets changed`);
+        // SynthStrip's test checks the no-CSF model in the Brain Extraction inventory.
+        // Follow its app consumers without treating a data pin as site code.
+        if (impact.owners.has('brain-extraction')) {
+          for (const [id, dependencies] of reach) {
+            if (dependencies.has('packages/synthstrip')) select(id, `${path}: SynthStrip reads Brain Extraction's model pin`);
+          }
+        }
+        siteData(path);
+      }
       continue;
     }
     // New export entries resolve every existing import as before.
     if (manifest && /^packages\/[^/]+\/package\.json$/.test(path) && onlyAddsExports(manifest)) continue;
-    // A module of the shared component package reaches the apps that load it.
+    // A module of a shared package reaches the apps that load it.
     const loadedBy = graph?.moduleUsers?.(path);
     if (loadedBy) {
       if (loadedBy.some((user) => site.has(user))) siteBuild(path);
@@ -1164,7 +1171,11 @@ export function easterEggCannotRead(path) {
 // site/ files and packages/analytics/src/index.js; Playwright loads the
 // reporter ci.yml names in PW_TEST_REPORTER. test/app-plan.test.mjs holds the
 // table to the job and to the skip trees.
-export const EASTER_EGG_INPUTS = Object.freeze(['site/', 'test/easter-egg.test.mjs', 'scripts/lib/landing-page.mjs', 'scripts/lib/apps-registry.mjs', 'registry/apps.yml', 'packages/analytics/src/', 'test-utils/test-durations-reporter.mjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']);
+export const EASTER_EGG_INPUTS = Object.freeze([
+  'site/', 'test/easter-egg.test.mjs', 'scripts/lib/landing-page.mjs', 'scripts/lib/apps-registry.mjs', 'registry/apps.yml',
+  'packages/analytics/src/', 'test-utils/test-durations-reporter.mjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+  '.github/actions/setup-playwright/', '.github/actions/setup-apt/',
+]);
 
 // The app-plan job's easter_egg output: a pull request skips the job only on
 // `skip`; every other value, an empty one included, runs it (ci.yml).
@@ -1195,6 +1206,22 @@ export function selectPackageTests(changedPaths) {
   const read = changedPaths.filter((path) => !packageTestsCanSkipOnDraft(path));
   const shown = read.slice(0, 5).map((path) => `${path}: can affect shared package suites`);
   return read.length > shown.length ? [...shown, `and ${read.length - shown.length} more`] : shown;
+}
+
+// Keep the pilot deliberately small. A change in runtime, toolchain, browser
+// sharding or release command must automatically restore the separate job.
+export const PAIRED_APPS = Object.freeze(['bone-level', 'cbct-qa', 'ceph-3d']);
+
+export function pairLinuxTests(plan) {
+  const paired = new Set(plan.browserApps.include.filter((row) => PAIRED_APPS.includes(row.app)
+    && !row.hardware_gpu && !row.rust_wasm && !row.python_reference && !row.shared_runtime
+    && !row.app_scoped_runtime && row.runtime === 'vite-wasm' && row.release_test === 'test'
+    && !row.shard && !row.shard_match && !row.shard_ignore
+    && plan.browserApps.include.filter((entry) => entry.app === row.app).length === 1).map((row) => row.app));
+  return {
+    apps: { include: plan.apps.include.filter((row) => !paired.has(row.app)) },
+    browserApps: { include: plan.browserApps.include.map((row) => paired.has(row.app) ? { ...row, run_unit: true } : row) },
+  };
 }
 
 export function createAppPlan(registry, changedPaths = [], graph = null, manifests = new Map(), { draft = false, release = false, carried = new Map() } = {}) {
@@ -1270,7 +1297,7 @@ export function changedPathsFromGit({ base, head = 'HEAD', cwd }) {
   return [...paths];
 }
 
-const MANIFEST = /^(?:(?:packages|apps|exes)\/[^/]+\/)?package\.json$|^registry\/(?:offline-assets\.lock\.json|apps\.yml|app-information\.yml|standalone\.json)$|^pnpm-(?:lock\.yaml|workspace\.yaml)$|^\.gitattributes$|^\.github\/workflows\/ci\.yml$|^scripts\/lib\/e2e-test-data\.mjs$/;
+const MANIFEST = /^(?:(?:packages|apps|exes)\/[^/]+\/)?package\.json$|^registry\/(?:offline-assets\.(?:sources|lock)\.json|apps\.yml|app-information\.yml|standalone\.json)$|^pnpm-(?:lock\.yaml|workspace\.yaml)$|^\.gitattributes$|^\.github\/workflows\/ci\.yml$|^scripts\/lib\/e2e-test-data\.mjs$/;
 
 // The text of each changed manifest (ci.yml included) and the lockfile for
 // root manifest edits, at the merge base (changedPathsFromGit diffs from there)

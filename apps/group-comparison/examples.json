@@ -1,0 +1,24 @@
+[
+  {
+    "id": "adelie-mass",
+    "label": "Adélie penguins · body mass",
+    "description": "Body mass by recorded sex within one species. All 152 Adélie observations retained, including missing values. Gorman et al., Palmer Station LTER, CC0.",
+    "expectedResult": "Welch test of body mass in grams by sex. The t statistic is about −13.13.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "adelie.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/db2a49b80e6c3b2bece35209f8fe1a15625579d2/datascience/table-studies-v1/adelie.csv",
+        "sha256": "f427b96024cbfa225b111918f0c06e90d7a2bbb1c9eb4fc8ca8cfbbe4f0ea0ad",
+        "bytes": 6770
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "group": "sex",
+        "x": "body_mass_g"
+      }
+    }
+  }
+]

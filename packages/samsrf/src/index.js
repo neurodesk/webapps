@@ -166,15 +166,19 @@ export function predictTimecourse(rfp, apertures) {
   return core.predictTimecourse(rfp, apertures);
 }
 
+export function predictResponse(source, params, xy, apertures, divisiveNormalisation = false) {
+  return core.predictResponse(source, Float64Array.from(params), xy, apertures, Boolean(divisiveNormalisation)) ?? null;
+}
+
 export function pearson(x, y) {
   return core.pearson(Float64Array.from(x), Float64Array.from(y));
 }
 
-export function errfun({ prfFunction, apertures, xy, hrf, params, observed, downsampling = 1, cssNonlinearity = false }) {
+export function errfun({ prfFunction, apertures, xy, hrf, params, observed, downsampling = 1, cssNonlinearity = false, divisiveNormalisation = false }) {
   const source = typeof prfFunction === 'string' ? prfFunction : prfFunction?.source;
   const fit = hrf != null && !ArrayBuffer.isView(hrf) && !Array.isArray(hrf);
   const kernel = fit ? undefined : Float64Array.from(hrf);
-  return core.errfun(source, apertures, xy, kernel, fit ? hrf.fit : undefined, Float64Array.from(params), observed, downsampling, cssNonlinearity);
+  return core.errfun(source, apertures, xy, kernel, fit ? hrf.fit : undefined, Float64Array.from(params), observed, downsampling, cssNonlinearity, Boolean(divisiveNormalisation));
 }
 
 export const hrf = {
@@ -312,7 +316,12 @@ function validateJobSpec(spec) {
   const { kind, model, apertures, hrf: hrfInput, vertexHrf, data, roi, noiseCeiling: ceiling, globalSignal, seed, surface, area, seedFineFit, totalVertices } = spec ?? {};
   check(ANALYSES.includes(kind), `kind must be one of ${ANALYSES.join(', ')}`);
   check(typeof model === 'string', 'model must be the model JSON text');
-  parseModel(kind, model);
+  const hrfFitOverride = hrfInput === 'fit'
+    ? true
+    : (hrfInput !== undefined || (vertexHrf !== undefined && vertexHrf !== null))
+      ? false
+      : undefined;
+  core.parseModel(kind, model, hrfFitOverride);
   check(arithmeticReference(data?.arithmeticReference) === arithmeticReference(JSON.parse(model).Arithmetic_Reference), 'preprocessing and model must use the same arithmetic reference');
   check(Number.isInteger(totalVertices) && totalVertices > 0, 'totalVertices must be a positive integer');
   if (apertures !== undefined) {
@@ -366,6 +375,10 @@ export class Job {
 
   get arithmeticReference() {
     return this.#inner.arithmeticReference;
+  }
+
+  get fineFit() {
+    return this.#inner.fineFit ?? null;
   }
 
   get vertexCount() {
