@@ -120,8 +120,8 @@ function verifyDefacing(input, image, method) {
   const minChanged = Math.min(50, Math.ceil(frameVoxels * 0.0005));
   const srcZeroEpsBase = Math.max(1e-4, Math.abs(source.sclSlope) * 1e-3);
   const outZeroEpsBase = Math.max(1e-4, Math.abs(output.sclSlope) * 1e-3);
-  const isZero = (raw, scaled, slope, inter, baseEps) => {
-    if (raw === 0) return true;
+  const sameScaling = source.sclSlope === output.sclSlope && source.sclInter === output.sclInter;
+  const isPhysicallyZero = (raw, scaled, slope, inter, baseEps) => {
     const eps = Math.max(baseEps, 2e-6 * (Math.abs(raw * slope) + Math.abs(inter)));
     return Math.abs(scaled) <= eps;
   };
@@ -138,13 +138,21 @@ function verifyDefacing(input, image, method) {
           const rawA = before[reader](src, source.littleEndian);
           const rawB = after[reader](dest, output.littleEndian);
           const b = rawB * output.sclSlope + output.sclInter;
-          if (Number.isFinite(b) && !isZero(rawB, b, output.sclSlope, output.sclInter, outZeroEpsBase)) retained++;
-          if (rawA === rawB) continue;
+          const outZero = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, outZeroEpsBase)
+            || (rawB === 0 && sameScaling);
+          if (Number.isFinite(b) && !outZero) retained++;
+          if (rawA === rawB && sameScaling) continue;
           const a = rawA * source.sclSlope + source.sclInter;
-          if (a === b || !Number.isFinite(a) || !Number.isFinite(b)) continue;
+          if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+          const diffEps = Math.max(1e-4, 2e-6 * (
+            Math.abs(a) + Math.abs(b)
+            + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)
+            + Math.abs(rawB * output.sclSlope) + Math.abs(output.sclInter)
+          ));
+          if (Math.abs(a - b) <= diffEps) continue;
           changed++;
-          if (!isZero(rawA, a, source.sclSlope, source.sclInter, srcZeroEpsBase)
-              && isZero(rawB, b, output.sclSlope, output.sclInter, outZeroEpsBase)) zeroed++;
+          const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, srcZeroEpsBase);
+          if (!srcZero && outZero) zeroed++;
         }
       }
     }
@@ -194,7 +202,9 @@ async function processSeries(item, options) {
       : await interruptible(driver.convert(item, { signal, onProgress: options.onProgress }), signal);
     const volumes = Array.isArray(converted) ? converted : converted?.volumes ?? [converted];
     if (!volumes.length) throw new Error('No images produced.');
-    // Validate and harvest every converted sidecar in the series before scrubbing or approving any volume.
+    // Validate and harvest EVERY parseable sidecar in the series before rejecting any volume,
+    // so an unsafe early echo never suppresses identifier discovery from a later echo.
+    let sidecarFailure = null;
     for (const volume of volumes) {
       const rawJson = volume.json ?? volume.sidecar;
       if (rawJson === undefined || rawJson === null) continue;
@@ -202,18 +212,21 @@ async function processSeries(item, options) {
       try {
         parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
       } catch {
-        throw new SeriesError('invalid-sidecar');
+        sidecarFailure ??= new SeriesError('invalid-sidecar');
+        continue;
       }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         if (parsed && typeof parsed === 'object') {
           harvestSidecar(parsed, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode });
-          if (hasBurnedInAnnotation(parsed)) throw new SeriesError('unsafe-source');
+          if (hasBurnedInAnnotation(parsed)) sidecarFailure = new SeriesError('unsafe-source');
         }
-        throw new SeriesError('invalid-sidecar');
+        sidecarFailure ??= new SeriesError('invalid-sidecar');
+        continue;
       }
       harvestSidecar(parsed, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode });
-      if (hasBurnedInAnnotation(parsed)) throw new SeriesError('unsafe-source');
+      if (hasBurnedInAnnotation(parsed)) sidecarFailure = new SeriesError('unsafe-source');
     }
+    if (sidecarFailure) throw sidecarFailure;
     const files = [];
     const keptDatesByPath = new Map();
     const defacedFlags = [];
@@ -274,16 +287,20 @@ async function exportStudy(options, sink) {
     const ledgerRevision = ledger.revision;
     for (const file of files) {
       signal?.throwIfAborted();
-      await sink.write(file.path, file.bytes);
+      const view = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(file.bytes);
+      // Compute byteLength and SHA-256 BEFORE handing a copy to the sink so a custom sink
+      // mutating its input buffer cannot defeat final readback verification.
+      const byteLength = view.byteLength;
+      const sha256 = keptDatesByPath ? sha256Hex(view) : null;
+      await sink.write(file.path, view.slice());
       written.add(file.path.toLowerCase());
       if (keptDatesByPath) {
-        const view = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(file.bytes);
         writtenRecords.push({
           path: file.path,
           keptDates: keptDatesByPath.get(file.path) ?? {},
           ledgerRevision,
-          byteLength: view.byteLength,
-          sha256: sha256Hex(view),
+          byteLength,
+          sha256,
         });
       }
     }

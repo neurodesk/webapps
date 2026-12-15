@@ -51,9 +51,10 @@ const choices = {
 const canonical = key => key.replace(/[^a-z0-9]/gi, '').toLowerCase();
 const protectedKeys = new Set([...DCM2NIIX_ANONYMIZE_DROPPED_FLOOR, ...categoryOf.keys()].map(canonical));
 const safeKey = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-const dangerousCanonical = /mrn|empi|mpi|urn|uhid|phn|nhs|ssn|medrec|medicare|medicaid|healthcard|nationalid|patient|person|subject|participant|member|donor|birth|dob|yob|age|sex|gender|ethnic|race|address|street|city|postal|zip|phone|tel|fax|mobile|email|physician|doctor|clinician|surgeon|radiologist|technologist|nurse|staff|operator|referrer|referring|performing|attending|ward|clinic|hospital|facility|institution|station|serial|medical|record|chart|account|social|insurance|license|passport|tax|citizen|driver|student|employee|contact|guardian|family|mother|father|spouse|employer|history|diagnosis|indication|note|memo|comment|description|narrative|private|file|path|folder|dir|name|initial|alias|pseudo|identifier|accession|uid|uuid|guid|date|time|stamp|^constructor$|^prototype$/i;
-const dangerousRaw = /(?:^|_)id(?:$|_|num|number|no|code|val|value|str|string|tag|key)|(?<=[a-z])id(?:$|_|num|number|no|code)|(?:^|_)(?:pid|ur)(?:$|_|num|number|no|code)|(?:^|_)(?:hin|sin|nin|phi|pii)(?:$|_|num|number|no|code)/i;
-const isDangerousKey = key => dangerousCanonical.test(canonical(key)) || dangerousRaw.test(key);
+const dangerousCanonical = /mrn|empi|mpi|urn|uhid|phn|nhs|ssn|medrec|medicare|medicaid|healthcard|nationalid|patient|person|subject|participant|member|donor|birth|dob|yob|age|sex|gender|ethnic|race|address|street|city|postal|zip|phone|tel|fax|mobile|email|physician|doctor|clinician|surgeon|radiologist|technologist|nurse|staff|operator|referrer|referring|performing|attending|ward|clinic|hospital|facility|institution|station|serial|medical|record|chart|account|social|insurance|license|passport|tax|citizen|driver|student|employee|contact|guardian|family|mother|father|spouse|employer|history|diagnosis|indication|note|memo|comment|description|narrative|private|file|path|folder|dir|name|initial|alias|pseudo|identifier|accession|uid|uuid|guid|date|time|stamp|^(?:ur|pid|hin|sin|nin|phi|pii|id)(?:$|num|number|no|code|val|value|str|string|tag|key)|(?:ur|pid|hin|sin|nin|phi|pii|id)(?:num|number|no|code|val|value|str|string|tag|key)$|^constructor$|^prototype$/i;
+const dangerousRaw = /(?:^|_)(?:id|pid|ur|hin|sin|nin|phi|pii)(?:$|_|num|number|no|code|val|value|str|string|tag|key)/i;
+const dangerousCamel = /(?<=[a-z])(?:ID|Id|UR|Ur|PID|Pid|HIN|Hin|SIN|Sin|NIN|Nin|PHI|Phi|PII|Pii)(?:$|_|[A-Z0-9]|num|number|no|code|val|value|str|string|tag|key)/;
+const isDangerousKey = key => dangerousCanonical.test(canonical(key)) || dangerousRaw.test(key) || dangerousCamel.test(key);
 
 export function defaultPolicy(input = 'strict') {
   const config = typeof input === 'string' ? { preset: input } : input;
@@ -203,7 +204,6 @@ export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false
         const text = String(value).trim();
         if (!text) continue;
         if (key === 'StudyID' && /^\d{1,3}$/.test(text)) continue;
-        if (!nested && key === 'PatientID' && allowPatientIdAsCode) continue;
         const effectiveKey = nested && key === 'PatientID' ? 'OtherPatientIDs' : key;
         const category = categoryOf.get(effectiveKey);
         const longNumeric = typeof value === 'number' && Number.isFinite(value) && String(Math.trunc(Math.abs(value))).length >= 5;
@@ -229,8 +229,9 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
   const item = context.item?.series ?? context.item ?? {};
   const mapper = context.uidMapper ?? createUidMapper();
   const allowPatientIdAsCode = context.allowPatientIdAsCode === true;
-  const identifiers = createLedger([], { allowPatientIdAsCode });
-  const ledger = context.ledger ?? createLedger([], { allowPatientIdAsCode });
+  const approvedPrimary = allowPatientIdAsCode && item.patientId ? [item.patientId] : null;
+  const identifiers = createLedger([], approvedPrimary ? { allowedPatientCodes: approvedPrimary } : {});
+  const ledger = context.ledger ?? createLedger([], approvedPrimary ? { allowedPatientCodes: approvedPrimary } : {});
   harvestSidecar(json, ledger, { allowPatientIdAsCode, identifiers });
   if (item.patientId) identifiers.add('PatientID', item.patientId);
   if (item.patientName) identifiers.add('PatientName', item.patientName);
@@ -242,30 +243,47 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
   for (const [key, value] of Object.entries(json)) {
     if (Object.hasOwn(TECHNICAL_FIELDS, key)) {
       if (TECHNICAL_FIELDS[key](value)) {
-        const allowOpts = key === 'ConversionSoftwareVersion' ? { technicalVersion: true } : null;
-        if (!isPhysicsValue(key, value) && identifiers.contains(value, allowOpts)) throw new ResidualIdentifierError();
-        if (key === 'ImageType' && value.some(v => ledger.contains(v))) continue;
+        if (isPhysicsValue(key, value)) {
+          const nums = Array.isArray(value) ? value : [value];
+          for (const num of nums) {
+            const isSmallFraction = typeof num === 'number' && !Number.isInteger(num) && Math.abs(num) < 10;
+            if (identifiers.contains(num, { physicsValue: true, isSmallFraction, denyCodeWaiver: true })) {
+              throw new ResidualIdentifierError();
+            }
+          }
+        } else {
+          const allowOpts = key === 'ConversionSoftwareVersion'
+            ? { technicalVersion: true, denyCodeWaiver: true }
+            : { denyCodeWaiver: true };
+          if (identifiers.contains(value, allowOpts)) throw new ResidualIdentifierError();
+        }
+        if (key === 'ImageType' && value.some(v => ledger.contains(v, { denyCodeWaiver: true }))) continue;
         sidecar[key] = Array.isArray(value) ? [...value] : value;
-      } else if (!isPhysicsValue(key, value) && typeof value === 'string' && (identifiers.contains(value) || ledger.contains(value))) {
+      } else if (!isPhysicsValue(key, value) && typeof value === 'string'
+          && (identifiers.contains(value, { denyCodeWaiver: true }) || ledger.contains(value, { denyCodeWaiver: true }))) {
         throw new ResidualIdentifierError();
       }
     } else if (keepExtra.includes(key)
-      && !identifiers.contains(value) && !ledger.contains(value, { keepExtraKey: key })
+      && !identifiers.contains(value, { denyCodeWaiver: true })
+      && !ledger.contains(value, { keepExtraKey: key, denyCodeWaiver: true })
       && (finite(value) || typeof value === 'boolean' || (typeof value === 'string' && /^[A-Za-z0-9._-]{1,40}$/.test(value)))) {
       exempt(key, value);
-    } else if (!actions.institution && categories.institution.includes(key) && token(value) && !identifiers.contains(value)) {
+    } else if (!actions.institution && categories.institution.includes(key) && token(value)
+      && !identifiers.contains(value, { denyCodeWaiver: true })) {
       exempt(key, value);
-    } else if (!actions.demographics && Object.hasOwn(DEMOGRAPHIC_FIELDS, key) && DEMOGRAPHIC_FIELDS[key](value) && !identifiers.contains(value)) {
+    } else if (!actions.demographics && Object.hasOwn(DEMOGRAPHIC_FIELDS, key) && DEMOGRAPHIC_FIELDS[key](value)
+      && !identifiers.contains(value, { denyCodeWaiver: true })) {
       exempt(key, value);
     }
   }
   if (actions.patientId === 'replace_research_id') {
     const id = context.researchId;
+    const approvedId = allowPatientIdAsCode && item.patientId ? String(item.patientId).trim() : null;
     if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)
         || identifiers.contains(id) || [json.PatientID, item.patientId].some(raw => {
           if (raw == null || raw === '') return false;
           const text = String(raw).trim();
-          if (!text || (allowPatientIdAsCode && id === text)) return false;
+          if (!text || (approvedId && text === approvedId && id === approvedId)) return false;
           return text.length >= 4
             ? id.toLowerCase().includes(text.toLowerCase())
             : id.toLowerCase() === text.toLowerCase();

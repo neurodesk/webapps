@@ -782,3 +782,186 @@ test('concurrent folder sinks allocate distinct directories, check ownership on 
   const cleanup = await sinkFail.abort();
   assert.deepEqual(cleanup, { cleaned: false, folderName: sinkFail.name, savedCount: 1, uncertain: true });
 });
+
+test('scaling re-encoding with identical physical intensities fails defacing verification', async () => {
+  const buildScaled = (slope, inter, low, high) => {
+    const count = 32 * 32 * 32;
+    const bytes = new Uint8Array(352 + count * 2);
+    const view = new DataView(bytes.buffer);
+    view.setInt32(0, 348, true);
+    for (const [i, n] of [3, 32, 32, 32].entries()) view.setInt16(40 + 2 * i, n, true);
+    view.setInt16(70, 4, true);
+    view.setInt16(72, 16, true);
+    view.setFloat32(108, 352, true);
+    view.setFloat32(112, slope, true);
+    view.setFloat32(116, inter, true);
+    bytes.set([110, 43, 49, 0], 344);
+    for (let i = 0; i < count; i++) view.setInt16(352 + i * 2, i % 2 === 0 ? low : high, true);
+    return bytes;
+  };
+  const src = buildScaled(0.3, 0, 1000, 2000);
+  const samePhysical = buildScaled(0.3, 300, 0, 1000);
+  const plan = planOf(1);
+  const res = await runStudy({
+    plan,
+    convert: async () => ({ nifti: src, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: samePhysical }),
+  });
+  assert.equal(res.report.completed, 0);
+  assert.equal(res.report.series[0].reasonCode, 'defacing-unchanged');
+});
+
+test('converted unapproved PatientIDs, zero-padded numeric variants, physics IDs, .bval codes, unsafe-echo names and mutable sinks are all blocked', async () => {
+  // 1. Unapproved PatientID in a converted sidecar is harvested even when allowPatientIdAsCode is true for primary ID.
+  const primaryPlan = buildPlan({
+    series: [{ id: 's0', patientId: 'ABC123456', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+  }, { rows: [{ source_id: 'ABC123456', participant: 'ABC123456', include: 'yes', deface: 'default' }] }, { allowPatientIdAsCode: true });
+  assert.deepEqual(primaryPlan.errors, []);
+  const unapprovedVer = await runStudy({
+    plan: primaryPlan,
+    convert: async () => ({ nifti: image(), json: { Modality: 'MR', PatientID: '765432', ConversionSoftwareVersion: '1.2.765432' } }),
+    deface,
+  });
+  assert.equal(unapprovedVer.report.completed, 0);
+  assert.equal(unapprovedVer.report.series[0].reasonCode, 'residual-identifier');
+  const unapprovedDescPlan = buildPlan({
+    series: [{ id: 's0', patientId: 'ABC123456', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+  }, { rows: [{ source_id: 'ABC123456', participant: 'ABC123456', include: 'yes', deface: 'default' }] }, { allowPatientIdAsCode: true, datasetName: 'Project-765432' });
+  await assert.rejects(
+    runStudy({
+      plan: unapprovedDescPlan,
+      convert: async () => ({ nifti: image(), json: { Modality: 'MR', PatientID: '765432' } }),
+      deface,
+    }),
+    /residual identifier/i,
+  );
+
+  // 2. Zero-padded numeric variants are blocked in strict datasetName, version strings, and waived participants.
+  const paddedDescPlan = buildPlan({
+    series: [{ id: 's0', patientId: '123456', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+  }, null, { datasetName: 'Project-00123456' });
+  await assert.rejects(
+    runStudy({ plan: paddedDescPlan, convert, deface }),
+    /residual identifier/i,
+  );
+  const paddedVerPlan = buildPlan({
+    series: [{ id: 's0', patientId: '123456', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+  });
+  const paddedVerRes = await runStudy({
+    plan: paddedVerPlan,
+    convert: async () => ({ nifti: image(), json: { Modality: 'MR', ConversionSoftwareVersion: '1.2.00123456' } }),
+    deface,
+  });
+  assert.equal(paddedVerRes.report.completed, 0);
+  assert.equal(paddedVerRes.report.series[0].reasonCode, 'residual-identifier');
+  const paddedWaivedPlan = buildPlan({
+    series: [{ id: 's0', patientId: '123456', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+  }, { rows: [{ source_id: '123456', participant: '0123456', include: 'yes', deface: 'default' }] }, { allowPatientIdAsCode: true });
+  assert.ok(paddedWaivedPlan.items[0].errors.length > 0);
+
+  // 3. Known 4+ digit identifiers in physics fields (integers and 5+ digit fractions) are blocked.
+  for (const [pid, field] of [
+    ['12345', { PixelBandwidth: 12345 }],
+    ['5678', { SeriesNumber: 5678 }],
+    ['6543', { VolumeTiming: [0, 6543] }],
+    ['123456', { EchoTime: 0.123456 }],
+  ]) {
+    const p = buildPlan({
+      series: [{ id: 's0', patientId: pid, studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+    });
+    const r = await runStudy({
+      plan: p,
+      convert: async () => ({ nifti: image(), json: { Modality: 'MR', ...field } }),
+      deface,
+    });
+    assert.equal(r.report.completed, 0, `expected physics leak blocked for ${pid} / ${JSON.stringify(field)}`);
+    assert.equal(r.report.series[0].reasonCode, 'residual-identifier');
+  }
+
+  // 4. Approved PatientID code exemption never applies to .bval/.bvec gradient content.
+  const dwi4d = new Uint8Array(352 + 2 * 2 * 2 * 2);
+  const dwiView = new DataView(dwi4d.buffer);
+  dwiView.setInt32(0, 348, true);
+  for (const [i, n] of [4, 2, 2, 2, 2].entries()) dwiView.setInt16(40 + 2 * i, n, true);
+  dwiView.setInt16(70, 2, true);
+  dwiView.setInt16(72, 8, true);
+  dwiView.setFloat32(108, 352, true);
+  dwi4d.set([110, 43, 49, 0], 344);
+  dwi4d.fill(10, 352);
+  const bvalPlan = buildPlan({
+    series: [{ id: 's0', patientId: '123456', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'none', suffix: 'dwi', datatype: 'dwi', isAnatomical3D: false }],
+  }, { rows: [{ source_id: '123456', participant: '123456', include: 'yes', deface: 'none' }] }, { allowPatientIdAsCode: true });
+  const bvalRes = await runStudy({
+    plan: bvalPlan,
+    allowUndefaced: true,
+    convert: async () => ({
+      nifti: dwi4d,
+      json: { Modality: 'MR' },
+      bval: '0 123456\n',
+      bvec: '0 1\n0 0\n0 0\n',
+    }),
+  });
+  assert.equal(bvalRes.report.completed, 0);
+  assert.equal(bvalRes.report.series[0].reasonCode, 'residual-identifier');
+
+  // 5. An unsafe earlier echo never suppresses harvesting a patient name from a later echo in the same series.
+  const multiSeriesPlan = buildPlan({
+    series: [
+      { id: 's0', patientId: 'P0001', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true },
+      { id: 's1', patientId: 'P0002', studyUid: '1.2.840.2001', seriesUid: '1.2.840.3001', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true },
+    ],
+  }, {
+    rows: [
+      { source_id: 'P0001', participant: 'JaneDoe', include: 'yes', deface: 'default' },
+      { source_id: 'P0002', participant: 'P02', include: 'yes', deface: 'default' },
+    ],
+  });
+  await assert.rejects(
+    runStudy({
+      plan: multiSeriesPlan,
+      convert: async item => item.id === 's0'
+        ? { nifti: image(), json: { Modality: 'MR' } }
+        : [
+          { nifti: image(), json: { Modality: 'MR', BurnedInAnnotation: 'YES' } },
+          { nifti: image(), json: { Modality: 'MR', PatientName: 'JaneDoe' } },
+        ],
+      deface,
+    }),
+    /residual identifier/i,
+  );
+
+  // 6. A custom sink that mutates its supplied write() buffer cannot defeat final digest verification.
+  const mutatingFiles = new Map();
+  const mutatingSink = {
+    kind: 'custom',
+    async write(path, bytes) {
+      if (path.endsWith('.json')) {
+        bytes.fill(0x20);
+        bytes[0] = 0x7b;
+        bytes[bytes.length - 1] = 0x7d;
+      }
+      mutatingFiles.set(path, new Uint8Array(bytes));
+    },
+    async read(path) { return mutatingFiles.get(path); },
+    async close() { return mutatingFiles; },
+    async abort() { mutatingFiles.clear(); },
+  };
+  const mutPlan = buildPlan({
+    series: [
+      { id: 's0', patientId: 'P0001', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true },
+      { id: 's1', patientId: 'P0002', studyUid: '1.2.840.2001', seriesUid: '1.2.840.3001', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true },
+    ],
+  });
+  await assert.rejects(
+    runStudy({
+      plan: mutPlan,
+      policy: { preset: 'selective', actions: { institution: false } },
+      sink: mutatingSink,
+      convert: async item => item.id === 's0'
+        ? { nifti: image(), json: { Modality: 'MR', InstitutionName: 'Smith' } }
+        : { nifti: image(), json: { Modality: 'MR', PatientName: 'Smith' } },
+      deface,
+    }),
+    /did not match written bytes/i,
+  );
+});

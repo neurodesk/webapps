@@ -296,4 +296,58 @@ test('NIfTI sidecar whitespace burned-in flags, unknown long numbers, invalid Im
   assert.equal(arrayWrapped.series[0].defaultInclude, false);
   assert.equal(arrayWrapped.series[0].isBurnedIn, true);
   assert.ok(arrayWrapped.series[0].errors.some(e => /Invalid sidecar/.test(e)));
+
+  // Boolean true, DICOM-JSON Value objects, and raw tag 00280301 burned-in declarations are all held.
+  for (const variant of [
+    { Modality: 'MR', BurnedInAnnotation: true },
+    { Modality: 'MR', BurnedInAnnotation: { vr: 'CS', Value: ['YES'] } },
+    { Modality: 'MR', '00280301': { vr: 'CS', Value: ['YES'] } },
+  ]) {
+    const held = await indexStudy(filesToEntries([
+      new File([image()], 'T1w.nii'),
+      new File([JSON.stringify(variant)], 'T1w.json'),
+    ]));
+    assert.equal(held.series[0].isBurnedIn, true, JSON.stringify(variant));
+    assert.equal(held.series[0].defaultInclude, false, JSON.stringify(variant));
+  }
+
+  // Nested DICOM sequence BurnedInAnnotation propagates even if top-level BurnedInAnnotation is NO.
+  const nestedDicom = await indexStudy(filesToEntries([new File(['1'], 'nested.dcm')]), {
+    parseDicomHeader() {
+      const map = header('UR5556', 'Example^Nested');
+      const seqItem = new Map([[0x00280301, { str: 'YES' }]]);
+      map.set(0x00081115, { items: [seqItem] });
+      map.set(0x00280301, { str: 'NO' });
+      return { complete: true, map };
+    },
+  });
+  assert.equal(nestedDicom.series[0].isBurnedIn, true);
+  assert.equal(nestedDicom.series[0].defaultInclude, false);
+});
+
+test('single-subject BIDS folders group across modalities and sessions without sidecar identity fields', async () => {
+  const entryOf = path => ({ path, name: path.split('/').at(-1), size: image().byteLength, file: async () => new File([image()], path.split('/').at(-1)) });
+  const multiModality = await indexStudy([
+    entryOf('sub-01/anat/sub-01_T1w.nii'),
+    entryOf('sub-01/dwi/sub-01_dwi.nii'),
+  ]);
+  assert.equal(multiModality.participants.length, 1);
+  assert.equal(multiModality.series.length, 2);
+  assert.equal(multiModality.series[0].sourceFolder, 'sub-01');
+  assert.equal(multiModality.series[1].sourceFolder, 'sub-01');
+
+  const multiSession = await indexStudy([
+    entryOf('sub-01/ses-01/anat/sub-01_ses-01_T1w.nii'),
+    entryOf('sub-01/ses-02/anat/sub-01_ses-02_T1w.nii'),
+  ]);
+  assert.equal(multiSession.participants.length, 1);
+  assert.equal(multiSession.series[0].sourceFolder, 'sub-01');
+  assert.equal(multiSession.series[1].sourceFolder, 'sub-01');
+
+  const singleSubjectFolders = await indexStudy([
+    entryOf('PatientA/anat/t1.nii'),
+    entryOf('PatientA/dwi/dwi.nii'),
+  ]);
+  assert.equal(singleSubjectFolders.participants.length, 1);
+  assert.equal(singleSubjectFolders.series[0].sourceFolder, 'PatientA');
 });

@@ -149,13 +149,15 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
       // An explicitly approved keepExtra key is exempted only when no other key recorded the value.
       if (allowedKeepExtra && [...keys].every(key => key === allowedKeepExtra)) continue;
       if (!phone && /^\d+$/.test(value)) {
-        if (allowed?.technicalVersion && value.length < 4) continue;
+        if ((allowed?.technicalVersion || allowed?.physicsValue) && value.length < 4) continue;
+        if (allowed?.physicsValue && allowed.isSmallFraction && value.length <= 4) continue;
         const target = allowed?.isPath && value.length < 4
           ? haystack.replace(/_(?:run|echo)-[1-9]\d?(?=[_./]|$)/g, '')
           : haystack;
+        const core = value.replace(/^0+/, '');
         const boundary = value.length < 4
           ? new RegExp(`(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`, 'u')
-          : new RegExp(`(?<![0-9])${value}(?![0-9])`);
+          : new RegExp(`(?<![0-9])0*${core.length >= 4 ? core : value}(?![0-9])`);
         if (!boundary.test(target)) continue;
       } else if (!phone && value.length < 4 && haystack !== value
           && !new RegExp(`(?<![\\p{L}\\p{N}])${escape(value)}(?![\\p{L}\\p{N}])`, 'u').test(haystack)) continue;
@@ -273,7 +275,14 @@ export function scanResidual(input, ledger, options = {}) {
         continue;
       }
       if (!report && depth === 0) {
-        if (isPhysicsValue(key, child)) continue;
+        if (isPhysicsValue(key, child)) {
+          const nums = Array.isArray(child) ? child : [child];
+          for (const num of nums) {
+            const isSmallFraction = typeof num === 'number' && !Number.isInteger(num) && Math.abs(num) < 10;
+            check(num, 'content', { physicsValue: true, isSmallFraction, denyCodeWaiver: true });
+          }
+          continue;
+        }
         if (key === 'ConversionSoftwareVersion' && typeof child === 'string' && softwareVersionPattern.test(child.trim())) {
           check(child, 'content', { technicalVersion: true, denyCodeWaiver: true });
           continue;
@@ -303,6 +312,6 @@ export function scanResidual(input, ledger, options = {}) {
       }
     }
   }
-  visit(data);
+  visit(data, 0, path === 'participants.tsv' ? null : { denyCodeWaiver: true });
   return findings;
 }

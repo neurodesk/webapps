@@ -96,7 +96,10 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
   const charset = decodeDicomText(map.get(0x00080005)).text || inherited;
   for (const [tag, element] of map) {
     if (element.items) {
-      for (const item of element.items) harvest(item, seed, warnings, charset, true);
+      for (const item of element.items) {
+        const nestedFields = harvest(item, seed, warnings, charset, true);
+        if (/^YES$/i.test(String(nestedFields.BurnedInAnnotation ?? '').trim())) fields.BurnedInAnnotation = 'YES';
+      }
       continue;
     }
     const spec = DICOM_TAGS.get(tag);
@@ -104,7 +107,9 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
     const isBinary = !spec || /^(?:OB|OW|OF|OD|OL|OV|UN)$/i.test(spec?.vr || element.vr || '');
     const { text, rawLatin1, unsupportedCharset } = decodeDicomText(element, charset, { binary: isBinary });
     if (unsupportedCharset) warnings.add('Unsupported DICOM character set. Review identifiers manually.');
-    if (spec) fields[spec.keyword] = text.trim();
+    if (spec && !(spec.keyword === 'BurnedInAnnotation' && /^YES$/i.test(fields.BurnedInAnnotation ?? ''))) {
+      fields[spec.keyword] = text.trim();
+    }
     if (spec?.category === 'technical') continue;
     // Nested PatientID (e.g. inside OtherPatientIDsSequence) is an alternate ID, never the primary code.
     const seedKey = spec ? (nested && spec.keyword === 'PatientID' ? 'OtherPatientIDs' : spec.keyword) : 'Private';
@@ -214,11 +219,17 @@ async function seedNiftiText(file, voxOffset, seed) {
   }
 }
 
+const isBurnedInValue = value => value === true || /^(?:YES|TRUE)$/i.test(String(value ?? '').trim());
+
 export function hasBurnedInAnnotation(value) {
   if (!value || typeof value !== 'object') return false;
   if (Array.isArray(value)) return value.some(hasBurnedInAnnotation);
   for (const [key, child] of Object.entries(value)) {
-    if (key === 'BurnedInAnnotation' && /^YES$/i.test(String(child ?? '').trim())) return true;
+    if (key === 'BurnedInAnnotation' || key === '00280301') {
+      if (isBurnedInValue(child)) return true;
+      if (Array.isArray(child) && child.some(isBurnedInValue)) return true;
+      if (child && typeof child === 'object' && Array.isArray(child.Value) && child.Value.some(isBurnedInValue)) return true;
+    }
     if (child && typeof child === 'object' && hasBurnedInAnnotation(child)) return true;
   }
   return false;
@@ -352,7 +363,10 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
         if (genericFolders.has(token.toLowerCase()) || genericFilenameToken.test(token) || isSequenceToken(token)) continue;
         seed('Path', token);
       }
-      record.sourceFolder = roots.size === 1 && parts.length > 2 ? parts[1] : parts.length > 1 ? parts[0] : '';
+      const bidsSubject = parts.slice(0, -1).find(part => /^sub-[A-Za-z0-9]+$/i.test(part));
+      const useSubFolder = roots.size === 1 && parts.length > 2
+        && !genericFolders.has(parts[1].toLowerCase()) && !/^ses-[A-Za-z0-9]+$/i.test(parts[1]);
+      record.sourceFolder = bidsSubject ?? (useSubFolder ? parts[1] : parts.length > 1 ? parts[0] : '');
       return record;
     } catch {
       signal?.throwIfAborted();

@@ -330,9 +330,12 @@ test('protected identifier aliases are rejected in keepExtra, prose ImageType is
     'PID', 'NHSNumber', 'NationalID', 'HealthCardNumber', 'MedRecNo',
     'MrnNumber', 'mrnNumber', 'mrnNo', 'NhsNumber', 'nhsnumber', 'urNumber', 'pidNumber',
     'IDNumber', 'ID_No', 'IDCode', 'LocalIDNumber', 'EMPI', 'M_R_N',
+    'I_D_Number', 'U_R', 'P_I_D', 'LocalIdValue', 'LocalUrNumber', 'H_I_N', 'P_H_I', 'ClientPID', 'VendorID',
   ]) {
     assert.throws(() => defaultPolicy({ preset: 'selective', keepExtra: [key] }), /Cannot keep/, `expected ${key} rejected`);
   }
+  assert.deepEqual(defaultPolicy({ preset: 'selective', keepExtra: ['ShimSetting', 'GridSpacing'] }).keepExtra,
+    ['ShimSetting', 'GridSpacing']);
   const strict = defaultPolicy('strict');
   const { sidecar } = scrubSidecar({
     Modality: 'MR',
