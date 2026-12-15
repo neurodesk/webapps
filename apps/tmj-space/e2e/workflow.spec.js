@@ -1,15 +1,15 @@
 // End-to-end workflow tests for TMJ Joint Space against the production build:
-// real pinned bilateral TMJ CBCT phantom loading, bilateral joint space measurement,
+// uploaded regression bilateral TMJ CBCT phantom loading, bilateral joint space measurement,
 // verifying AJS/SJS/PJS/MJS/CJS/LJS & Pullinger-Hollender concentricity & bilateral asymmetry,
 // downloading verified PNG/CSV/JSON artifacts, stale output clearing, and WebMCP automation.
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
-import { syntheticTmjNiftiGz } from "../test/offline.mjs";
+import { syntheticTmjNiftiGz, uploadFixture } from "../test/offline.mjs";
 
 const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../test/example-fixtures/tmj-space.json", import.meta.url), "utf8"),
 );
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -29,12 +29,12 @@ async function downloadRow(page, label) {
   };
 }
 
-test("real pinned TMJ CBCT example measures bilateral spaces, reports Pullinger concentricity, and downloads PNG/CSV/JSON", async ({ page }) => {
+test("uploaded TMJ fixture measures bilateral spaces, reports Pullinger concentricity, and downloads PNG/CSV/JSON", async ({ page }) => {
   test.setTimeout(120000);
   const example = examples[0];
   await page.goto("./");
 
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await uploadFixture(page);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });

@@ -154,7 +154,10 @@ export const provisioners = {
       await mkdir(directory, { recursive: true });
       const manifest = JSON.parse(await readFile(join(root, 'packages/nesvor/src/masking/manifest.json'), 'utf8'));
       await fetchChecked(manifest.base_url + manifest.file, join(directory, manifest.file), manifest);
-      const [stack] = await exampleFiles(cache, 'nesvor', 'svrtk-simulated-fetal', ['stack']);
+      const [fixture] = JSON.parse(await readFile(join(root, 'test/example-fixtures/nesvor.json'), 'utf8'));
+      const file = fixture.files[0];
+      const stack = join(directory, file.name);
+      await fetchChecked(file.url, stack, file);
       run(process.execPath, ['packages/nesvor/src/masking/verify-stack.mjs', stack, directory, '--prepare']);
       return { NESVOR_MASK_FIXTURE_DIR: directory };
     },

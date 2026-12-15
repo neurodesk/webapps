@@ -1,3 +1,4 @@
+import examples from '../examples.json' with { type: 'json' };
 import packageJson from '../package.json' with { type: 'json' };
 
 export const APP = {
@@ -15,6 +16,31 @@ export const LIMITS = {
   binWidthMm: { min: 0.05, max: 0.5 },
   beadThresholdHu: { min: 400, max: 3000 },
 };
+
+// RAS millimetres. The inner sampling radius is 3 mm after the 1.5 mm margin.
+// See docs/quality/verified-example-review.md for mask and background checks.
+const catphan = examples.find(example => example.id === 'radrepro-catphan');
+const catphanProtocol = {
+  name: 'RadRepro v2 · Elekta Linac B · Catphan',
+  intensityUnit: 'stored units',
+  inserts: [
+    { name: 'Air', center: [-0.057, 55.652, 31.0], radius: 4.5, nominalHu: null },
+    { name: 'Air2', center: [1.0, -61.0, 29.0], radius: 4.5, nominalHu: null },
+    { name: 'Delrin', center: [-58.0, -3.0, 29.0], radius: 4.5, nominalHu: null },
+    { name: 'LDPE', center: [59.0, -2.0, 31.0], radius: 4.5, nominalHu: null },
+    { name: 'PMP', center: [28.943, 48.652, 29.0], radius: 4.5, nominalHu: null },
+    { name: 'Polystyrene', center: [30.0, -52.0, 27.0], radius: 4.5, nominalHu: null },
+    { name: 'Teflon', center: [-29.195, 47.54, 30.995], radius: 4.5, nominalHu: null },
+  ],
+  backgroundRoi: { center: [0, -2.5, 29], radius: 5, zHalfSpanMm: 3, nominalHu: null },
+  uniformityRoi: { centerXy: [0, -2.5], z: -71, centerRadiusMm: 6, rimOffsetMm: 55, rimRadiusMm: 5 },
+};
+
+export function verifiedProtocol(meta) {
+  const file = catphan.files[0];
+  if (meta?.name === file.name && meta.sha256 === file.sha256) return structuredClone(catphanProtocol);
+  return isVerifiedCbctQaPhantom(meta) ? structuredClone(VERIFIED_PHANTOM.protocol) : null;
+}
 
 export const VERIFIED_PHANTOM = {
   name: 'synthetic-cbct-qa.nii.gz',

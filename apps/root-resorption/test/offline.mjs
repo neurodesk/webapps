@@ -1,22 +1,29 @@
+import { uploadFiles } from '../../../test-utils/upload-only.mjs';
 import { dentalReportWorkflow } from '../../../test-utils/dental-offline.mjs';
 import { generateRootResorptionPhantom } from '@neurodesk/dental-core';
-import examples from '../examples.json' with { type: 'json' };
+import examples from '../../../test/example-fixtures/root-resorption.json' with { type: 'json' };
 
-export async function routeExampleAssets(page) {
+async function fixtureInputs() {
   const phantom = generateRootResorptionPhantom();
   const files = examples[0].files;
-  await page.context().route(files[0].url, (route) => route.fulfill({
-    status: 200,
-    contentType: 'image/png',
-    headers: { 'access-control-allow-origin': '*' },
-    body: Buffer.from(phantom.t1PngBytes),
-  }));
-  await page.context().route(files[1].url, (route) => route.fulfill({
-    status: 200,
-    contentType: 'image/png',
-    headers: { 'access-control-allow-origin': '*' },
-    body: Buffer.from(phantom.t2PngBytes),
-  }));
+  return [
+    ['#t1Input', { name: files[0].name, mimeType: 'image/png', buffer: Buffer.from(phantom.t1PngBytes) }, '#statusText'],
+    ['#t2Input', { name: files[1].name, mimeType: 'image/png', buffer: Buffer.from(phantom.t2PngBytes) }, '#statusText'],
+  ];
 }
 
-export const verifyOffline = dentalReportWorkflow('root-resorption', 'synthetic-earr-magnified-pair', '2.5 mm');
+export async function uploadFixture(page) {
+  await uploadFiles(page, await fixtureInputs());
+}
+
+export async function routeExampleAssets(page) {
+  for (const [i, [, file]] of (await fixtureInputs()).entries()) {
+    await page.context().route(examples[0].files[i].url, route => route.fulfill({
+      contentType: file.mimeType,
+      headers: { 'access-control-allow-origin': '*' },
+      body: file.buffer,
+    }));
+  }
+}
+
+export const verifyOffline = dentalReportWorkflow('root-resorption', uploadFixture, '2.5 mm');

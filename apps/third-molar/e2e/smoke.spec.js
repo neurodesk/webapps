@@ -1,3 +1,4 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 // Browser smoke tests for Third Molar Risk against the production build (`vite preview`):
 // workspace boot, shared app bar & About/Cite/Privacy/theme, COOP/COEP isolation,
 // collapsed technical console, corrupt upload recovery & nd-files restoration,
@@ -10,7 +11,7 @@ const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
 );
 const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../test/example-fixtures/third-molar.json", import.meta.url), "utf8"),
 );
 
 let cachedPhantomBuffer = null;
@@ -157,6 +158,7 @@ for (const failure of ["download", "corrupt volume"]) {
     });
 
     await page.goto("./");
+    await installTestExample(page, example);
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(

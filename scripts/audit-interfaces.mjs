@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
+import { verifyUploadPicker } from '../test-utils/upload-only.mjs';
 import { loadAppExamples } from './lib/app-examples.mjs';
 import { absentZarrKey, auditedExampleFiles, auditedOfflineFiles, loadVerifiedExampleCache, pythonIndexAnswers, pythonIndexProject } from './lib/example-asset-cache.mjs';
 import { refuseOtherHostWebSockets, trackExternalRequests } from './lib/external-requests.mjs';
@@ -232,7 +233,7 @@ try {
         if (result.duplicates.length) result.failures.push(`Duplicate navigation: ${result.duplicates.join(', ')}`);
         const selector = page.locator('select[data-neurodesk-example]');
         if (examples.length === 0) {
-          await expect(selector).toHaveCount(0);
+          await verifyUploadPicker(page);
         } else {
           await expect(selector).toHaveCount(1);
           await expect(selector).toBeVisible();

@@ -30,8 +30,17 @@ for (const entry of catalog) {
       expect(actual).toEqual(expected);
       const selector = browser.locator('select[data-neurodesk-example]');
       if (entry.examples.length === 0) {
-        await expect(selector).toHaveCount(0);
-        await expect(browser.locator('input[type="file"]').first()).toBeEnabled();
+        const picker = browser.locator('nd-example-selector[data-upload-only]');
+        await expect(picker).toHaveCount(1);
+        await expect(browser.locator('nd-example-selector[data-upload-only] option:not([value=""])')).toHaveCount(0);
+        await expect(browser.locator('input[type="file"][data-neurodesk-input]').first()).toBeEnabled();
+        if (await picker.isVisible()) {
+          await expect(selector).toBeEnabled();
+          await expect(selector).toHaveAccessibleName('Input');
+          await expect(browser.locator('nd-example-selector[data-upload-only] option[data-action="files"]')).toHaveCount(1);
+        } else {
+          await expect(browser.locator('.nd-file').first()).toBeVisible();
+        }
       } else {
         await expect(selector).toHaveCount(1);
         const options = await browser.evaluate(() => Array.from(

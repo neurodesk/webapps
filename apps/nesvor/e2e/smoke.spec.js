@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 // Real browser test against the built app and the Node reference compute server
-// (simulated nesvor). Proves the deployed contract: shell, isolation, the example,
+// (simulated nesvor). Proves the deployed contract: shell, isolation, local uploads,
 // connection explanations, a reconstruction round trip, cancellation and failure.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -9,14 +10,21 @@ import { gpuBrowser } from "../../../test-utils/hardware-gpu.mjs";
 
 test.use(gpuBrowser);
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = JSON.parse(readFileSync(new URL("../../../test/example-fixtures/nesvor.json", import.meta.url), "utf8"));
 const example = examples[0];
 const COMPUTE_URL = `http://127.0.0.1:${COMPUTE_PORT}`;
 
-async function loadExample(page) {
+async function uploadStacks(page) {
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 180000 });
+  const files = await Promise.all(example.files.map(async file => {
+    const response = await page.request.get(file.url, { timeout: 120000 });
+    expect(response.ok()).toBe(true);
+    const buffer = await response.body();
+    expect(buffer.length).toBe(file.bytes);
+    expect(createHash("sha256").update(buffer).digest("hex")).toBe(file.sha256);
+    return { name: file.name, mimeType: "application/gzip", buffer };
+  }));
+  await page.locator("#imageInput").setInputFiles(files);
   await expect(page.locator("#stackRows [data-stack]")).toHaveCount(example.files.filter(file => file.role === "stack").length);
 }
 
@@ -82,9 +90,9 @@ test("automation opens stacks in the real viewer and replaces previous inputs", 
   expect(await dispatch('viewers.list')).toEqual([expect.objectContaining({ id: 'main' })]);
 });
 
-test("the example loads every stack with its thickness and uses segmentation masks", async ({ page }) => {
+test("the fixture loads every stack with its thickness and uses segmentation masks", async ({ page }) => {
   test.setTimeout(240000);
-  await loadExample(page);
+  await uploadStacks(page);
   await expect(page.locator("#fileInfo")).toContainText("6 stacks loaded");
   await expect(page.locator("#thickness-0")).toHaveValue("1.25");
   await expect(page.locator("#mask-2")).toHaveValue("");
@@ -118,9 +126,9 @@ test("connection problems are explained and a good token connects", async ({ pag
   await expect(page.locator("#computeConnection input[type=\"text\"]")).toHaveValue(COMPUTE_URL);
 });
 
-test("the example reconstructs on the compute server and downloads a NIfTI volume", async ({ page }) => {
+test("the uploaded fixture reconstructs on the compute server and downloads a NIfTI volume", async ({ page }) => {
   test.setTimeout(300000);
-  await loadExample(page);
+  await uploadStacks(page);
   await connect(page);
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
@@ -145,7 +153,7 @@ test("the example reconstructs on the compute server and downloads a NIfTI volum
 
 test("a running reconstruction can be cancelled and then retried", async ({ page }) => {
   test.setTimeout(300000);
-  await loadExample(page);
+  await uploadStacks(page);
   await connect(page);
   await page.locator("#runButton").click();
   await expect(page.locator("#cancelButton")).toBeVisible();
@@ -160,7 +168,7 @@ test("a running reconstruction can be cancelled and then retried", async ({ page
 
 test("a failed job is reported with the server's reason and the app stays usable", async ({ page, request }) => {
   test.setTimeout(300000);
-  await loadExample(page);
+  await uploadStacks(page);
   await connect(page);
   await request.post(`${COMPUTE_URL}/__test/fail-next`);
   await page.locator("#runButton").click();

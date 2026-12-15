@@ -7,11 +7,8 @@ import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
-import { syntheticSerialCephPair } from "../test/offline.mjs";
+import { syntheticSerialCephPair, uploadFixture } from "../test/offline.mjs";
 
-const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
-);
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadRow(page, label) {
@@ -30,12 +27,11 @@ async function downloadRow(page, label) {
   };
 }
 
-test("pinned dual-file example runs cranial-base Kabsch + Pancherz SO, switches all overlay modes, edits landmarks, and exports verified PNG + JSON + CSV", async ({ page }) => {
+test("uploaded pair runs cranial-base Kabsch + Pancherz SO, switches all overlay modes, edits landmarks, and exports verified PNG + JSON + CSV", async ({ page }) => {
   test.setTimeout(120000);
-  const example = examples[0];
   await page.goto("./");
 
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await uploadFixture(page);
   await expect(page.locator("#t1FileInfo")).toContainText("synthetic-ceph-t1.png", {
     timeout: 60000,
   });

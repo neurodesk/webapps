@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { verifyUploadPicker } from '../test-utils/upload-only.mjs';
 import { loadAppExamples } from '../scripts/lib/app-examples.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 
@@ -30,9 +31,8 @@ try {
   if (await welcome.isVisible()) await welcome.click();
   const selector = page.getByRole('combobox', { name: 'Input', exact: true });
   if (examples.length === 0) {
-    await expect(selector).toHaveCount(0);
-    await expect(page.locator('input[data-neurodesk-input="image"]').first()).toBeEnabled();
-    console.log(`PASS ${app.id}: local scan input available without examples`);
+    await verifyUploadPicker(page);
+    console.log(`PASS ${app.id}: local input available without examples`);
   } else {
     await expect(selector).toHaveCount(1);
     await expect(selector).toBeVisible();

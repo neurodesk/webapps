@@ -1,5 +1,14 @@
 # Interface consistency audit
 
+## Public examples and local file inputs, 15 December 2026
+
+The 16 apps covered by the [example review](../quality/verified-example-review.md)
+passed the interface audit at 390 and 1440 px and the mobile layout checks.
+CBCT QA loads an acquired Catphan and exports seven insert measurements.
+The other 15 apps expose local inputs only. Ceph Superimpose retains both
+file fields. The remaining upload-only apps keep the shared file menu.
+Each app retained its file inputs in the browser automation checks.
+
 ## Public table examples, 14 December 2026
 
 All 51 Data Science apps passed the layout audit at 390 and 1440 px.

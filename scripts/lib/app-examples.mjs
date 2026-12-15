@@ -1,3 +1,4 @@
+import uploadOnly from '../../registry/upload-only.json' with { type: 'json' };
 import { exampleMenuOrder } from '../../packages/components/src/elements/example-order.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,8 +16,12 @@ export async function loadAppExamples(app, root = repoRoot) {
   } catch (error) {
     throw new Error(`${app.id}: provide examples.json with a working, pinned example`, { cause: error });
   }
-  if (!Array.isArray(examples) || examples.length === 0) {
+  const uploads = Object.hasOwn(uploadOnly, app.id);
+  if (!Array.isArray(examples) || (!uploads && examples.length === 0)) {
     throw new Error(`${app.id}: examples.json must contain at least one example`);
+  }
+  if (uploads && examples.length) {
+    throw new Error(`${app.id}: remove the upload-only entry when publishing an example`);
   }
   const ids = new Set();
   for (const example of examples) {

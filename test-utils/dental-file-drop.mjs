@@ -22,7 +22,7 @@ export async function checkReportReplacement(page, file) {
   await expect(page.locator('#resultList .nd-volume-toggle')).toHaveCount(0);
 }
 
-// The app's offline fixture serves the same synthetic images as its example.
+// The test route serves the same bytes as the local file upload.
 async function drop(page, target, file) {
   await page.locator(target).evaluate(async (element, { url, name }) => {
     const response = await fetch(url);

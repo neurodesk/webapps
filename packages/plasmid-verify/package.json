@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/plasmid-verify",
-  "version": "0.1.20261213",
+  "version": "0.1.20261215",
   "description": "Circular and linear plasmid construct verification from Sanger AB1 or FASTQ/FASTA reads exporting consensus FASTA and discrepancy VCF/CSV",
   "type": "module",
   "license": "MIT",

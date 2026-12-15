@@ -150,7 +150,7 @@ function renderPhotoCanvas() {
     ctx.fillStyle = fg;
     ctx.font = '14px Inter, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Load a frontal smile photograph (PNG/JPEG) or select the example.', w / 2, h / 2);
+    ctx.fillText('Load a frontal smile photograph (PNG/JPEG).', w / 2, h / 2);
     lastTransform = null;
     return;
   }

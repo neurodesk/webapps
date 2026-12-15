@@ -1,5 +1,12 @@
 # nesvor
 
+## 0.3.20261215
+
+### Patch Changes
+
+- Use local files while a suitable, redistributable public example is unavailable. Keep simulated files in regression tests only.
+  - @neurodesk/nesvor@0.3.20261215
+
 ## 0.3.20261124
 
 ### Patch Changes

@@ -1,12 +1,11 @@
+import { uploadFixture } from "../test/offline.mjs";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 
 test("pinned synthetic plasmid detects SNP and 3-bp deletion and downloads VCF", async ({ page }) => {
-  const example = examples[0];
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await uploadFixture(page);
   await expect(page.locator("#fileInfo")).toContainText("pSYN-verify-reads.fastq", { timeout: 60000 });
   await expect(page.locator("#refInfo")).toContainText("pSYN-verify.gb");
   await page.locator("#runButton").click();

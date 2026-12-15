@@ -1,3 +1,4 @@
+import uploadOnly from '../registry/upload-only.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -140,6 +141,7 @@ test('quantitative apps and SeedSeg ship only the reviewed real-data bundles', a
 test('public measurements are the first menu choice and locked to the reviewed studies', async () => {
   const { apps } = await loadAppsRegistry();
   const cases = {
+    'cbct-qa': 'radrepro-catphan',
     'agreement-analysis': 'osc-aus-systolic',
     'arch-analysis': 'serial-casts',
     'occlusion-map': 'serial-casts',
@@ -180,7 +182,7 @@ test('offline examples include source notices and the terms for redistributed pa
     'meta-analysis': ['metadat/COPYING', 'metadat/DESCRIPTION', 'metadat/dat.bcg.rda', 'metadat/dat.bcg.Rd', 'public-studies.py'],
     'coverage-qc': ['pasilla/COPYING', 'pasilla/COPYING.LESSER', 'pasilla/DESCRIPTION', 'pasilla/pasillaBamSubset-package.Rd'],
   };
-  for (const id of [...Object.keys(genomicsStudies), 'signal-explorer', 'reliability-analysis', 'network-explorer', 'meta-analysis']) {
+  for (const id of [...Object.keys(genomicsStudies), 'cbct-qa', 'signal-explorer', 'reliability-analysis', 'network-explorer', 'meta-analysis']) {
     const [example] = await loadAppExamples({ id, ci: { browser_test: true } });
     const base = new URL(required[id] ? '../' : './', example.files[0].url);
     for (const path of ['README.md', ...(required[id] ?? [])]) {
@@ -189,4 +191,46 @@ test('offline examples include source notices and the terms for redistributed pa
       assert.equal(lock.assets[url].kind, 'attribution');
     }
   }
+});
+
+test('menus cannot consist entirely of simulations and upload-only fixtures stay out of public bundles', async () => {
+  const { apps } = await loadAppsRegistry();
+  const sources = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.sources.json')));
+  const lock = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json')));
+  for (const app of apps) {
+    const examples = await loadAppExamples(app);
+    if (examples.length) {
+      assert.ok(examples.some(item => !/synthetic|simulated/i.test(item.id + ' ' + item.label)), app.id);
+    }
+  }
+  for (const [id, reason] of Object.entries(uploadOnly)) {
+    assert.ok(reason.trim().length > 20, id);
+    const app = apps.find(app => app.id === id);
+    assert.ok(app, id);
+    assert.deepEqual(await loadAppExamples(app), [], id);
+    assert.ok(!sources.apps[id].some(file => file.kind === 'example'), id);
+    assert.ok(!lock.apps[id].some(url => lock.assets[url].kind === 'example'), id);
+    const fixtures = JSON.parse(await readFile(join(repoRoot, 'test/example-fixtures', id + '.json')));
+    const files = exampleAssets(fixtures);
+    assert.ok(files.length, id);
+    for (const file of files) {
+      assert.match(file.url, /\/resolve\/[a-f0-9]{40}\//, id);
+      assert.match(file.sha256, /^[a-f0-9]{64}$/, id);
+      assert.ok(file.bytes > 0, id);
+      assert.ok(!lock.apps[id].includes(file.url), id);
+    }
+  }
+});
+
+test('an upload-only app still requires its manifest, CI coverage and removal of stale exceptions', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'upload-only-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const app = { id: 'nesvor', ci: { browser_test: true } };
+  const dir = join(root, 'apps', app.id);
+  await mkdir(dir, { recursive: true });
+  await assert.rejects(loadAppExamples(app, root), /provide examples.json/);
+  await writeFile(join(dir, 'examples.json'), '[]');
+  await assert.rejects(loadAppExamples({ ...app, ci: {} }, root), /enable ci.browser_test/);
+  await writeFile(join(dir, 'examples.json'), JSON.stringify([example]));
+  await assert.rejects(loadAppExamples(app, root), /remove the upload-only entry/);
 });

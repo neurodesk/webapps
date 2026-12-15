@@ -89,7 +89,7 @@ function ready(page, seconds = 60) {
     observer.observe(document, { subtree: true, childList: true, attributes: true });
     const poll = () => {
       const selectors = [...document.querySelectorAll('nd-example-selector')].filter(selector => selector.isConnected && !selector.closest('#neurodeskAgentPrompt'));
-      const empty = selectors.filter(selector => !selector.examples?.length);
+      const empty = selectors.filter(selector => !selector.examples?.length && !selector.hasAttribute('data-upload-only'));
       const disabled = selectors.filter(selector => selector.disabled);
       const loading = selectors.filter(selector => selector.dataset.exampleState === 'loading');
       const busy = [...document.querySelectorAll('footer#status button')].some(button => button.checkVisibility?.() && !button.disabled);

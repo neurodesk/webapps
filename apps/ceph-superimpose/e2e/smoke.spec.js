@@ -1,3 +1,4 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 // Browser smoke tests for Ceph Superimpose against the production build (`vite preview`):
 // workspace boot, shared app bar & About/Privacy/theme, COOP/COEP isolation,
 // corrupt upload recovery & nd-files restoration, example failure/retry, and cancellation.
@@ -9,7 +10,7 @@ const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
 );
 const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../test/example-fixtures/ceph-superimpose.json", import.meta.url), "utf8"),
 );
 
 test("app boots on its workspace with superimposition disabled and technical log collapsed", async ({ page }) => {
@@ -130,6 +131,7 @@ for (const failure of ["download", "corrupt image"]) {
     );
 
     await page.goto("./");
+    await installTestExample(page, example);
     const picker = page.locator("select[data-neurodesk-example]");
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
@@ -165,6 +167,7 @@ test("cancelling during example reading prevents late commit and permits retry",
   );
 
   await page.goto("./");
+  await installTestExample(page, example);
   await page.evaluate(() => {
     const read = File.prototype.arrayBuffer;
     File.prototype.arrayBuffer = function () {

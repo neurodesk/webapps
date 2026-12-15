@@ -143,6 +143,15 @@ export function validateQaProtocol(protocol) {
     }
     hasSection = true;
   }
+  if (protocol.intensityUnit !== undefined && !['HU', 'stored units'].includes(protocol.intensityUnit)) {
+    throw new Error('QA intensityUnit must be HU or stored units.');
+  }
+  if (protocol.intensityUnit === 'stored units' && (
+    protocol.beads || protocol.mtfRoi || Number.isFinite(protocol.backgroundRoi?.nominalHu)
+    || protocol.inserts?.some(insert => Number.isFinite(insert.nominalHu))
+  )) {
+    throw new Error('Stored units support contrast and uniformity without HU reference values.');
+  }
   if (!hasSection) {
     throw new Error('QA protocol must declare at least one QA section (mtfRoi, inserts + backgroundRoi, uniformityRoi, or beads).');
   }
@@ -631,7 +640,7 @@ export function computeContrastLinearity(vol, inserts, backgroundRoi) {
     cnrDefinition: 'Pauwels et al. (2011) Eq. 1: |mean_insert - mean_bg| / ((sd_insert + sd_bg) / 2)',
     background: { nominalHu: bgNominal, meanHu: round(bg.mean, 1), sdHu: round(bg.sd, 1), voxelCount: bg.count },
     inserts: measuredInserts,
-    linearity: {
+    linearity: slope === null ? null : {
       slope: round(slope, 4),
       interceptHu: round(intercept, 1),
       rSquared: round(rSquared, 5),
@@ -795,26 +804,26 @@ export function analyzeCbctQa(vol, protocol = null, options = {}) {
     };
   }
 
-  if (onProgress) onProgress(25, 'Computing Samei (1998) presampled slanted-edge MTF...');
+  if (onProgress && validProtocol.mtfRoi) onProgress(25, 'Computing Samei (1998) presampled slanted-edge MTF...');
   const mtfDiagnostics = [];
   const mtf = validProtocol.mtfRoi ? computePresampledMtf(vol, validProtocol.mtfRoi, opts.binWidthMm, mtfDiagnostics) : null;
   if (validProtocol.mtfRoi && !mtf) {
     warnings.push(mtfDiagnostics[0] || 'MTF ROI did not contain a valid high-contrast slanted edge; MTF withheld.');
   }
 
-  if (onProgress) onProgress(50, 'Evaluating SEDENTEXCT insert CNR & HU linearity...');
+  if (onProgress && validProtocol.inserts) onProgress(50, 'Evaluating insert contrast...');
   const contrast = computeContrastLinearity(vol, validProtocol.inserts, validProtocol.backgroundRoi);
   if (validProtocol.inserts && !contrast) {
     warnings.push('Contrast/linearity ROIs sampled no background voxels inside volume bounds; CNR withheld.');
   }
 
-  if (onProgress) onProgress(75, 'Measuring water uniformity, cupping & noise SD...');
+  if (onProgress && validProtocol.uniformityRoi) onProgress(75, 'Measuring uniformity, cupping & noise SD...');
   const uniformity = computeUniformityCupping(vol, validProtocol.uniformityRoi);
   if (validProtocol.uniformityRoi && !uniformity) {
     warnings.push('Uniformity center ROI sampled no voxels inside volume bounds; uniformity withheld.');
   }
 
-  if (onProgress) onProgress(90, 'Measuring 3D geometric fiducial bead accuracy...');
+  if (onProgress && validProtocol.beads) onProgress(90, 'Measuring 3D geometric fiducial bead accuracy...');
   const geometry = computeGeometricAccuracy(vol, validProtocol.beads, opts.beadThresholdHu);
   if (validProtocol.beads && !geometry) {
     warnings.push('One or more fiducial beads were not detected above beadThresholdHu within searchRadiusMm; 3D geometric accuracy withheld.');
@@ -824,6 +833,7 @@ export function analyzeCbctQa(vol, protocol = null, options = {}) {
   return {
     app: APP,
     options: opts,
+    intensityUnit: validProtocol.intensityUnit ?? 'HU',
     protocolName: validProtocol.name || 'Custom QA Protocol',
     mtf,
     contrast,
@@ -833,7 +843,15 @@ export function analyzeCbctQa(vol, protocol = null, options = {}) {
   };
 }
 
+// Keep the calibrated legacy schema. Uncalibrated exports must never
+// describe stored scanner values as Hounsfield units.
+function storedSample({ meanHu, sdHu, nominalHu: _nominal, ...data }) {
+  return { ...data, mean: meanHu, sd: sdHu };
+}
+
 export function buildCbctQaReportJson(result, provenance = {}) {
+  const stored = result.intensityUnit === 'stored units';
+  const { contrast, uniformity } = result;
   return JSON.stringify(
     {
       app: result.app,
@@ -841,10 +859,25 @@ export function buildCbctQaReportJson(result, provenance = {}) {
       disclaimer: 'Research and educational CBCT physics QA analysis — verify against local regulatory acceptance tolerances.',
       provenance,
       protocolName: result.protocolName,
-      options: result.options,
+      intensityUnit: result.intensityUnit,
+      options: stored ? {} : result.options,
       mtf: result.mtf ? { ...result.mtf, curvePointCount: result.mtf.curve.length } : null,
-      contrast: result.contrast,
-      uniformity: result.uniformity,
+      contrast: stored && contrast ? {
+        cnrDefinition: contrast.cnrDefinition,
+        background: storedSample(contrast.background),
+        inserts: contrast.inserts.map(storedSample),
+        linearity: null,
+      } : contrast,
+      uniformity: stored && uniformity ? {
+        centerXy: uniformity.centerXy,
+        z: uniformity.z,
+        centerMean: uniformity.centerMeanHu,
+        noiseSd: uniformity.noiseSdHu,
+        rimMean: uniformity.rimMeanHu,
+        cupping: uniformity.cuppingHu,
+        maxRimSpread: uniformity.maxRimSpreadHu,
+        rims: uniformity.rims.map(storedSample),
+      } : uniformity,
       geometry: result.geometry,
       warnings: result.warnings,
     },
@@ -854,15 +887,17 @@ export function buildCbctQaReportJson(result, provenance = {}) {
 }
 
 export function buildCbctQaCsv(result) {
+  const unit = result.intensityUnit ?? 'HU';
+  const suffix = unit === 'HU' ? '_hu' : '';
   const rows = [
     ['category', 'metric', 'value', 'unit'],
     ['spatial_resolution', 'mtf50', result.mtf?.mtf50LpMm ?? '', 'lp/mm'],
     ['spatial_resolution', 'mtf10', result.mtf?.mtf10LpMm ?? '', 'lp/mm'],
     ['hu_linearity', 'r_squared', result.contrast?.linearity?.rSquared ?? '', 'R^2'],
     ['hu_linearity', 'slope', result.contrast?.linearity?.slope ?? '', 'HU/HU'],
-    ['uniformity', 'center_mean_hu', result.uniformity?.centerMeanHu ?? '', 'HU'],
-    ['uniformity', 'noise_sd_hu', result.uniformity?.noiseSdHu ?? '', 'HU'],
-    ['uniformity', 'cupping_hu', result.uniformity?.cuppingHu ?? '', 'HU'],
+    ['uniformity', 'center_mean' + suffix, result.uniformity?.centerMeanHu ?? '', unit],
+    ['uniformity', 'noise_sd' + suffix, result.uniformity?.noiseSdHu ?? '', unit],
+    ['uniformity', 'cupping' + suffix, result.uniformity?.cuppingHu ?? '', unit],
     ['geometry', 'measured_x_mm', result.geometry?.measuredXMm ?? '', 'mm'],
     ['geometry', 'measured_y_mm', result.geometry?.measuredYMm ?? '', 'mm'],
     ['geometry', 'measured_z_mm', result.geometry?.measuredZMm ?? '', 'mm'],
@@ -870,9 +905,9 @@ export function buildCbctQaCsv(result) {
   ];
   if (result.contrast?.inserts) {
     for (const ins of result.contrast.inserts) {
-      rows.push(['cnr', `${ins.name.toLowerCase()}_mean_hu`, ins.meanHu ?? '', 'HU']);
+      rows.push(['cnr', `${ins.name.toLowerCase()}_mean${suffix}`, ins.meanHu ?? '', unit]);
       rows.push(['cnr', `${ins.name.toLowerCase()}_cnr`, ins.cnr ?? '', 'ratio']);
     }
   }
-  return `${rows.map((r) => r.join(',')).join('\n')}\n`;
+  return `${rows.filter(row => unit === 'HU' || row[2] !== '').map((r) => r.join(',')).join('\n')}\n`;
 }
