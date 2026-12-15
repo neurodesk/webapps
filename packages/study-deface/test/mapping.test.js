@@ -129,19 +129,40 @@ test('spreadsheet UR normalization is unique, cross-checked and never an empty m
   assert.equal(buildPlan({ series: [s] }, readMapping('ur,sub\n104822,A')).valid, true);
 });
 
-test('CSV suffix infers datatype, row choices respect CSV and acquisition names omit identifiers', () => {
+test('CSV suffix infers datatype, row choices respect CSV and acquisition names keep only safe sequence tokens', () => {
   for (const [suffix, type] of Object.entries({ T1w: 'anat', T2w: 'anat', FLAIR: 'anat', dwi: 'dwi', bold: 'func', epi: 'fmap', xyz: 'other' })) {
     const map = readMapping('ur,sub,suffix,include\nUR7509,A,' + suffix + ',yes');
-    const plan = buildPlan({ series: [{ ...first, suffix: '', description: 'Test 1_2' }] }, map, {
+    const plan = buildPlan({ series: [{ ...first, suffix: '', description: 'Follow up Dr Jones t1_mprage_3D' }] }, map, {
       datasetName: 'Cohort', descriptionNames: true, overrides: { s1: { include: false, deface: 'none' } },
     });
     assert.deepEqual(plan.errors, []);
     assert.equal(plan.datasetName, 'Cohort');
     assert.equal(plan.items[0].deface, 'none');
-    assert.equal(plan.items[0].path, 'sub-A/' + type + '/sub-A_acq-Test12_' + suffix + '.nii.gz');
+    assert.equal(plan.items[0].path, 'sub-A/' + type + '/sub-A_acq-t1mprage3D_' + suffix + '.nii.gz');
   }
-  const hidden = buildPlan({ series: [{ ...first, description: 'Smith MRI' }] }, null, { descriptionNames: true });
+  const hidden = buildPlan({ series: [{ ...first, description: 'Smith MRI headaches' }] }, null, { descriptionNames: true });
   assert.equal(hidden.items[0].acq, '');
+});
+
+test('short numeric IDs and short name tokens do not block standard suffixes or automatic numbering', () => {
+  const shortId = { ...first, patientId: '01', patientName: 'Air^Bob', suffix: 'FLAIR' };
+  const plan = buildPlan({ series: [shortId] });
+  assert.deepEqual(plan.errors, []);
+  assert.equal(plan.items[0].participant, '02');
+  assert.equal(plan.items[0].path, 'sub-02/anat/sub-02_FLAIR.nii.gz');
+  const singleDigit = { ...first, patientId: '1', patientName: 'Example^Pat', suffix: 'T1w' };
+  assert.deepEqual(buildPlan({ series: [singleDigit] }).errors, []);
+  assert.ok(buildPlan({ series: [shortId] }, readMapping('ur,sub\n01,Air')).errors.length);
+  assert.ok(buildPlan({ series: [shortId] }, readMapping('ur,sub\n01,01')).errors.length);
+});
+
+test('missing series numbers sort after numbered series when assigning automatic runs', () => {
+  const numbered = { ...first, id: 's1', seriesNumber: '2', seriesUid: '1.20.99' };
+  const unnumbered = { ...first, id: 's2', seriesNumber: '', seriesUid: '1.20.01' };
+  const plan = buildPlan({ series: [unnumbered, numbered] });
+  assert.deepEqual(plan.errors, []);
+  assert.equal(plan.items.find(i => i.id === 's1').run, '1');
+  assert.equal(plan.items.find(i => i.id === 's2').run, '2');
 });
 
 test('an exact UR takes precedence even when a normalized candidate has another identity', () => {

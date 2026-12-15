@@ -710,3 +710,59 @@ test("an automation run starts from the documented defaults and never leaves a f
   expect(sidecar).not.toHaveProperty("PatientID");
   for (const bytes of Object.values(entries)) expectNoIdentifier(Buffer.from(bytes).toString("latin1"), canaries(second, [1]), "the automation archive");
 });
+
+test("dropping a study and naming CSV together loads both, and replacing a wrong CSV clears stale ledger entries", async ({ page }) => {
+  test.setTimeout(RUN_TIMEOUT);
+  const { first } = PATIENTS;
+  await page.goto("/");
+  const dicoms = phantomSeries(first, { series: 1 });
+  const csv = clinicalCsv([first]);
+  // Simulate pageDrop delivering files to #imageInput and #mappingInput in the same turn.
+  await page.evaluate(({ dicoms, csv }) => {
+    const toFile = ({ name, mimeType, bytes }) => new File([new Uint8Array(bytes)], name, { type: mimeType });
+    const imgTransfer = new DataTransfer();
+    for (const d of dicoms) imgTransfer.items.add(toFile(d));
+    const mapTransfer = new DataTransfer();
+    mapTransfer.items.add(toFile(csv));
+    const imageInput = document.getElementById("imageInput");
+    const mappingInput = document.getElementById("mappingInput");
+    imageInput.dispatchEvent(new CustomEvent("nd-replace", { bubbles: true }));
+    imageInput.files = imgTransfer.files;
+    imageInput.dispatchEvent(new Event("change", { bubbles: true }));
+    mappingInput.dispatchEvent(new CustomEvent("nd-replace", { bubbles: true }));
+    mappingInput.files = mapTransfer.files;
+    mappingInput.dispatchEvent(new Event("change", { bubbles: true }));
+  }, {
+    dicoms: dicoms.map(f => ({ name: f.name, mimeType: f.mimeType, bytes: [...f.buffer] })),
+    csv: { name: csv.name, mimeType: csv.mimeType, bytes: [...csv.buffer] },
+  });
+  await expect(page.locator("#fileInfo")).toHaveText("1 participant · 1 series · 64 files");
+  await expect(page.locator("#mappingInfo")).toHaveText("1 naming row");
+  await expect(page.locator("#studyRows tr")).toContainText("sub-RES101/anat/sub-RES101_T1w.nii.gz");
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  // Upload a mistaken CSV that puts RES101 in the UR number column, then replace with the valid CSV.
+  await page.locator("#mappingInput").setInputFiles({
+    name: "wrong.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("patient name,DOB,UR number,research ID\nQuillfeather^Zenobia,1963-09-17,RES101,WRONG9\n"),
+  });
+  await expect(page.locator("#mappingInfo")).toContainText("1 without a match");
+  await page.locator("#mappingInput").setInputFiles(csv);
+  await expect(page.locator("#mappingInfo")).toHaveText("1 naming row");
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await page.locator("#method").selectOption("none");
+  await expect(page.locator("#allowUndefaced")).toBeVisible();
+  await page.locator("#allowUndefaced").check();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Study saved · 1 series", { timeout: RUN_TIMEOUT });
+  // Clear study drops stale unmatched counts from mappingInfo.
+  await page.locator("#mappingInput").setInputFiles({
+    name: "extra.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("patient name,DOB,UR number,research ID\nQuillfeather^Zenobia,1963-09-17,UR7731904,RES101\nNobody^Else,1970-01-01,UR0000000,RES999\n"),
+  });
+  await expect(page.locator("#mappingInfo")).toHaveText("2 naming rows · 1 without a match");
+  await page.locator("#clearButton").click();
+  await expect(page.locator("#mappingInfo")).toHaveText("2 naming rows");
+});

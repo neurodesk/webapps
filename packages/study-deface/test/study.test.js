@@ -225,3 +225,27 @@ test('short folder words in ledger redact on word boundaries only', () => {
   assert.equal(redactor('Unsupported DICOM character set. Review manually.'), 'Unsupported DICOM character set. Review manually.');
   assert.equal(redactor('folder/char/man/test'), 'folder/[REDACTED]/[REDACTED]/test');
 });
+
+test('standard DICOM technical tags stay out of the private ledger and lowercase burned-in flags hold the series', async () => {
+  const files = ['a.dcm', 'b.dcm'].map((name, i) => new File([String(i)], name));
+  const res = await indexStudy(filesToEntries(files), {
+    parseDicomHeader(buffer) {
+      const id = new Uint8Array(buffer)[0];
+      const map = header('UR5555', 'Example^Pat');
+      map.set(0x00080018, { str: '1.2.9.' + id });
+      map.set(0x00180021, { str: 'OTHER' });
+      map.set(0x00180022, { str: 'SAT_GEMS' });
+      map.set(0x00180095, { str: '195.312' });
+      map.set(0x00181316, { str: '0.12345' });
+      map.set(0x00280008, { str: '64' });
+      if (id === 49) map.set(0x00280301, { str: 'yes' });
+      return { complete: true, map };
+    },
+  });
+  const ledger = createLedger(res);
+  for (const technical of ['OTHER', 'SAT_GEMS', '195.312', '0.12345']) {
+    assert.equal(ledger.contains(technical), false, technical);
+  }
+  assert.equal(res.series[0].isBurnedIn, true);
+  assert.equal(res.series[0].defaultInclude, false);
+});

@@ -178,6 +178,7 @@ async function seedNiftiText(file, voxOffset, seed) {
       await reader.cancel();
     }
   } else {
+    if (file.size < voxOffset) throw new Error('Truncated NIfTI header.');
     bytes.set(new Uint8Array(await file.slice(0, voxOffset).arrayBuffer()));
   }
   const fields = [
@@ -352,7 +353,8 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
     if (record.sopUid) seen.set(record.sopUid, entry);
     if (existing && !s.isMosaic) s.sliceCount += record.sliceCount;
     s.incompleteHeader ||= record.incompleteHeader;
-    if (record.burnedInAnnotation === 'YES') s.burnedInAnnotation = 'YES';
+    if (/^YES$/i.test(record.burnedInAnnotation)) s.burnedInAnnotation = 'YES';
+    for (const [k, v] of Object.entries(record.dicomDates ?? {})) s.dicomDates[k] ||= v;
     if (existing && classifyStudySeries({ ...record, sliceCount: Math.max(4, s.sliceCount) }).isDerivedOrScout) {
       s.imageType = 'DERIVED';
     }

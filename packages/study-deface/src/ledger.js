@@ -15,6 +15,7 @@ export class ResidualIdentifierError extends Error {
 const freeTextKeys = new Set(['StudyDescription', 'SeriesDescription', 'ProtocolName', 'ImageComments',
   'StudyComments', 'PerformedProcedureStepDescription']);
 const dateKeys = new Set(['StudyDate', 'SeriesDate', 'AcquisitionDate']);
+const institutionKeys = new Set(['InstitutionName', 'StationName', 'InstitutionalDepartmentName', 'DeviceSerialNumber']);
 const fold = value => String(value).normalize('NFC').toLowerCase();
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -26,7 +27,10 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
     const value = fold(raw).trim();
     if (!value || key === 'StudyID' || (key === 'PatientID' && allowPatientIdAsCode === true)
         || ['PatientSex', 'PatientAge', 'PatientWeight', 'PatientSize'].includes(key)) return;
-    if (['SeriesDescription', 'ProtocolName'].includes(key) && value.split(/\s+/).every(isSequenceToken)) return;
+    if (['SeriesDescription', 'ProtocolName'].includes(key)) {
+      const tokens = value.split(/[^A-Za-z0-9.]+/).filter(Boolean);
+      if (tokens.length && tokens.every(isSequenceToken)) return;
+    }
     if (/telephone|phone/i.test(key) && /^\d+$/.test(value)) {
       phones.set(value, new RegExp(`(?<![0-9])${[...value].join('[ ()-]*')}(?![0-9])`, 'g'));
     }
@@ -71,8 +75,10 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
 
   for (const seed of seeds.ledgerSeeds ?? seeds) add(seed);
 
-  function matches(text, allowedDate = null) {
+  function matches(text, allowed = null) {
     const normalized = fold(text);
+    const allowedDate = typeof allowed === 'string' ? fold(allowed) : allowed?.date ? fold(allowed.date) : null;
+    const allowedInstitution = allowed?.institution ? fold(allowed.institution) : null;
     const hits = [];
     for (const [value, keys] of records) {
       const phone = phones.get(value);
@@ -82,8 +88,10 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
       } else if (!normalized.includes(value)) continue;
       // ContentDate often repeats an approved date. It never authorizes
       // a field on its own, and a coincident birth date must still block it.
-      if (value === allowedDate && [...keys].every(key => dateKeys.has(key) || key === 'ContentDate')
+      if (allowedDate && value === allowedDate && [...keys].every(key => dateKeys.has(key) || key === 'ContentDate')
           && [...keys].some(key => dateKeys.has(key))) continue;
+      // Keeping institution fields never waives a coincident patient, staff or address identifier.
+      if (allowedInstitution && [...keys].every(key => institutionKeys.has(key))) continue;
       if (!phone && /^\d+$/.test(value)) {
         if (!new RegExp(`(?<![0-9])${value}(?![0-9])`).test(normalized)) continue;
       } else if (!phone && value.length < 4 && normalized !== value
@@ -188,7 +196,12 @@ export function scanResidual(input, ledger, options = {}) {
         if (actions.accession === 'replace_consistent' && key === 'AccessionNumber'
             && typeof child === 'string' && /^ACC-[a-f\d]{12}$/i.test(child)) continue;
       }
-      const permitted = depth === 0 && dateKeys.has(key) && keptDates[key] === child
+      if (!report && depth === 0 && actions.institution === false && institutionKeys.has(key) && typeof child === 'string') {
+        check(child, 'content', { institution: child });
+        continue;
+      }
+      const dateField = dateKeys.has(key) || (key === 'AcquisitionDateTime' && actions.times === 'date_only');
+      const permitted = !report && depth === 0 && dateField && keptDates[key] === child
         && ((mode === 'keep' && child === normalizeDicomDate(child)) || (mode === 'year_only' && /^\d{4}$/.test(child)));
       if (permitted) check(child, 'content', child);
       else visit(child, depth + 1);

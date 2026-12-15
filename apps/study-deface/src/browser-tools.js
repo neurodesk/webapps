@@ -8,7 +8,7 @@
 import { fetchModel } from "@neurodesk/webapp-components/worker";
 import { runAbortable } from "@neurodesk/webapp-components/automation";
 import { runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
-import { deface, TEMPLATE_NAMES } from "@neurodesk/deface";
+import { deface, METHODS, TEMPLATE_NAMES } from "@neurodesk/deface";
 import { createNiimathCommand, mindgrab } from "@neurodesk/deface/browser";
 import { TEMPLATE_ASSETS } from "@neurodesk/deface/templates";
 
@@ -113,7 +113,9 @@ export function createBrowserTools({ assetBase, onStage = () => {}, report = () 
   /** One image through the Deface pipeline. Cancelling ends the niimath worker and MindGrab's. */
   async function defaceImage({ input, method, item, signal }) {
     onStage(item, "Defacing");
-    const references = await runAbortable(signal, loadTemplates, () => {});
+    const references = METHODS[method]?.engine === "allineate"
+      ? await runAbortable(signal, loadTemplates, () => {})
+      : undefined;
     try {
       return await runAbortable(
         signal,

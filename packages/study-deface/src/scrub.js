@@ -165,7 +165,7 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
       && !identifiers.contains(value) && !ledger.contains(value)
       && (finite(value) || typeof value === 'boolean' || (typeof value === 'string' && /^[A-Za-z0-9._-]{1,40}$/.test(value)))) {
       exempt(key, value);
-    } else if (!actions.institution && categories.institution.includes(key) && token(value)) {
+    } else if (!actions.institution && categories.institution.includes(key) && token(value) && !identifiers.contains(value)) {
       exempt(key, value);
     } else if (!actions.demographics && categories.demographics.includes(key) && (finite(value) || token(value))) {
       exempt(key, value);

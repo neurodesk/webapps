@@ -122,6 +122,11 @@ let stale = false;
 let policyError = "";
 let folder = null;
 let busy = null;
+let studyLoad = null;
+let pendingMapping = null;
+let replacingImage = false;
+let replacingMapping = false;
+let qcOriginalAbort = null;
 let view = "study";
 // The image view "View" opens: the last one the user chose.
 let imageView = "multiplanar";
@@ -300,6 +305,8 @@ function updateControls(reasons = blockers()) {
 }
 
 function clearOutcome() {
+  qcOriginalAbort?.abort(cancelled());
+  qcOriginalAbort = null;
   outcome = null;
   stale = false;
   live.clear();
@@ -322,6 +329,9 @@ function replan() {
   plan = null;
   planFailure = "";
   if (study) {
+    // Rebuild the ledger from the current study before adding the current mapping so removed
+    // or replaced CSV rows never remain in the ledger.
+    ledger = createLedger(study.ledgerSeeds ?? []);
     const options = planOptions();
     try {
       plan = buildPlan(studyForPlan(study, options, overrides), mapping, {
@@ -333,9 +343,9 @@ function replan() {
       planFailure = safe(error.message);
     }
   }
-  if (plan && mapping) {
-    const unused = unusedRows(plan, mapping);
+  if (mapping) {
     const count = mapping.rows.length;
+    const unused = plan ? unusedRows(plan, mapping) : [];
     $("mappingInfo").textContent = `${count} naming row${count === 1 ? "" : "s"}${unused.length ? ` · ${unused.length} without a match` : ""}`;
   }
   // The checkbox that allows an undefaced export sits in a collapsed section: show it when it is needed.
@@ -359,10 +369,17 @@ function setStage(item, stage) {
 function setView(id) {
   view = id;
   if (IMAGE_VIEWS.includes(id)) imageView = id;
-  const showTable = id === "study";
-  $("studyReport").hidden = !study || !showTable;
-  if (showTable) qc.leave();
-  else qc.setView(id);
+  const showTable = Boolean(study) && id === "study";
+  $("studyReport").hidden = !showTable;
+  $("gl1").hidden = showTable;
+  toolbar.contrast?.setAvailable(!showTable && Boolean(outcome));
+  if (showTable) {
+    qcOriginalAbort?.abort(cancelled());
+    qcOriginalAbort = null;
+    qc.leave();
+  } else {
+    qc.setView(id);
+  }
 }
 
 // 7. Tasks: one at a time, each cancellable from the status bar.
@@ -400,48 +417,55 @@ function dropStudy({ keepOutcome = false } = {}) {
   $("dropZone").classList.remove("has-files");
   $("emptyState").textContent = EMPTY_TEXT;
   $("studyReport").hidden = true;
+  $("gl1").hidden = false;
+  toolbar.contrast?.setAvailable(false);
 }
 
-async function loadStudy(filesPromise, signal, { keepOutcome = false } = {}) {
+function loadStudy(filesPromise, signal, { keepOutcome = false } = {}) {
   const controller = begin(signal, "Reading study…");
-  try {
-    const files = Array.from(await filesPromise);
-    controller.signal.throwIfAborted();
-    if (!files.length) throw new Error("No files to read.");
-    if (files.every((file) => /\.zip$/i.test(file.name))) throw new Error("Unzip the archive and drop the folder.");
-    const next = await indexStudy(filesToEntries(files), {
-      parseDicomHeader,
-      groupBy: $("groupBy").value,
-      signal: controller.signal,
-      onProgress: ({ done, total }) => progress.setProgress(done / total, `Reading study · ${done} of ${total} files`),
-    });
-    controller.signal.throwIfAborted();
-    if (!next.series.length) throw new Error("No DICOM or NIfTI series found in these files.");
-    dropStudy({ keepOutcome });
-    sourceFiles = files;
-    study = next;
-    ledger = createLedger(next.ledgerSeeds ?? []);
-    const counts = `${next.participants.length} participant${next.participants.length === 1 ? "" : "s"} · ${next.series.length} series`;
-    $("fileInfo").textContent = `${counts} · ${files.length} file${files.length === 1 ? "" : "s"}`;
-    $("fileInfo").hidden = false;
-    $("dropZone").classList.add("has-files");
-    $("emptyState").textContent = "Choose View in the Study table to check a saved series.";
-    toolbar.setActive("study");
-    setView("study");
-    replan();
-    const skipped = new Map();
-    for (const { reason } of next.skipped ?? []) skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
-    for (const [reason, count] of skipped) log.log(`Skipped ${count} file${count === 1 ? "" : "s"}: ${skipLabel(reason)}`, "info");
-    for (const warning of next.warnings ?? []) log.log(warning, "warning");
-    progress.end(`Study read · ${counts}`);
-    status(`Study read · ${counts}`);
-    $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
-  } catch (error) {
-    progress.end(error.name === "AbortError" ? "Cancelled" : "Could not read the study", { success: false });
-    throw error;
-  } finally {
-    finish(controller);
-  }
+  const task = (async () => {
+    try {
+      const files = Array.from(await filesPromise);
+      controller.signal.throwIfAborted();
+      if (!files.length) throw new Error("No files to read.");
+      if (files.every((file) => /\.zip$/i.test(file.name))) throw new Error("Unzip the archive and drop the folder.");
+      const next = await indexStudy(filesToEntries(files), {
+        parseDicomHeader,
+        groupBy: $("groupBy").value,
+        signal: controller.signal,
+        onProgress: ({ done, total }) => progress.setProgress(done / total, `Reading study · ${done} of ${total} files`),
+      });
+      controller.signal.throwIfAborted();
+      if (!next.series.length) throw new Error("No DICOM or NIfTI series found in these files.");
+      dropStudy({ keepOutcome });
+      sourceFiles = files;
+      study = next;
+      ledger = createLedger(next.ledgerSeeds ?? []);
+      const counts = `${next.participants.length} participant${next.participants.length === 1 ? "" : "s"} · ${next.series.length} series`;
+      $("fileInfo").textContent = `${counts} · ${files.length} file${files.length === 1 ? "" : "s"}`;
+      $("fileInfo").hidden = false;
+      $("dropZone").classList.add("has-files");
+      $("emptyState").textContent = "Choose View in the Study table to check a saved series.";
+      toolbar.setActive("study");
+      setView("study");
+      replan();
+      const skipped = new Map();
+      for (const { reason } of next.skipped ?? []) skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
+      for (const [reason, count] of skipped) log.log(`Skipped ${count} file${count === 1 ? "" : "s"}: ${skipLabel(reason)}`, "info");
+      for (const warning of next.warnings ?? []) log.log(warning, "warning");
+      progress.end(`Study read · ${counts}`);
+      status(`Study read · ${counts}`);
+      $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
+    } catch (error) {
+      progress.end(error.name === "AbortError" ? "Cancelled" : "Could not read the study", { success: false });
+      throw error;
+    } finally {
+      finish(controller);
+      if (studyLoad === task) studyLoad = null;
+    }
+  })();
+  studyLoad = task;
+  return task;
 }
 
 function clearMapping() {
@@ -583,6 +607,8 @@ async function run({ signal, destination = $("destination").value, report = () =
 
 async function viewSeries(id) {
   if (stale) return;
+  qcOriginalAbort?.abort(cancelled());
+  qcOriginalAbort = null;
   const current = outcome;
   const row = current?.results.get(id);
   const item = current?.plan.items.find((candidate) => candidate.id === id);
@@ -601,31 +627,80 @@ async function viewSeries(id) {
   const shown = planRows(current.plan, { results: current.results }).find((candidate) => candidate.id === id);
   if (!shown?.comparable) return;
   // The unprocessed image is converted again on demand and only the last one is held.
-  const original = await tools.original(item);
-  if (outcome === current && qc.isCurrent(token) && IMAGE_VIEWS.includes(view)) qc.setOriginal(original);
+  const originalAbort = new AbortController();
+  qcOriginalAbort = originalAbort;
+  try {
+    const original = await tools.original(item, originalAbort.signal);
+    if (outcome === current && qc.isCurrent(token) && IMAGE_VIEWS.includes(view)) qc.setOriginal(original);
+  } catch (error) {
+    if (error?.name !== "AbortError") throw error;
+  } finally {
+    if (qcOriginalAbort === originalAbort) qcOriginalAbort = null;
+  }
 }
 
 // 8. Events.
 $("cancelButton").onclick = () => {
+  pendingMapping = null;
   exampleControl.cancel();
   busy?.abort(cancelled());
 };
+$("imageInput").addEventListener("nd-replace", () => {
+  replacingImage = true;
+});
+$("mappingInput").addEventListener("nd-replace", () => {
+  replacingMapping = true;
+});
 $("imageInput").addEventListener("change", (event) => {
+  const replacing = replacingImage;
+  replacingImage = false;
   const files = Array.from(event.target.files);
   event.target.value = "";
-  if (!files.length) return;
+  if (!files.length) {
+    if (replacing && !busy) {
+      pendingMapping = null;
+      dropStudy();
+      replan();
+      progress.reset("Drag and drop files");
+    }
+    return;
+  }
   exampleControl.cancel();
   void loadStudy(Promise.resolve(files)).catch(fail);
 });
 $("mappingInput").addEventListener("change", (event) => {
+  const replacing = replacingMapping;
+  replacingMapping = false;
   const [file] = event.target.files;
   event.target.value = "";
-  if (file) void loadMapping(file).catch(fail);
+  const apply = () => {
+    if (file) return loadMapping(file).catch(fail);
+    if (replacing) {
+      clearMapping();
+      replan();
+    }
+    return undefined;
+  };
+  if (studyLoad) {
+    const token = { file, replacing };
+    pendingMapping = token;
+    studyLoad.then(() => {
+      if (pendingMapping !== token || busy) return;
+      pendingMapping = null;
+      void apply();
+    }, () => {
+      if (pendingMapping === token) pendingMapping = null;
+    });
+    return;
+  }
+  void apply();
 });
 $("clearButton").addEventListener("click", () => {
+  pendingMapping = null;
   exampleControl.cancel();
+  automation.reset();
   dropStudy();
-  render();
+  replan();
   progress.reset("Drag and drop files");
   $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [], cancelPending: true } }));
 });
@@ -736,7 +811,7 @@ function setControl(id, value) {
   control.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-registerAppAutomation({
+const automation = registerAppAutomation({
   app: APP.id,
   operations: {
     [APP.operation]: async ({ inputs, parameters = {}, signal, progress: report }) => {
@@ -752,7 +827,9 @@ registerAppAutomation({
       setControl("layout", parameters.layout);
       setControl("allowUndefaced", parameters.allowUndefaced);
       await loadStudy(Promise.resolve(inputs.study), signal);
+      signal?.throwIfAborted();
       if (inputs.mapping?.length) await loadMapping(inputs.mapping[0]);
+      signal?.throwIfAborted();
       setControl("unmatched", parameters.unmatched);
       const result = await run({ signal, destination: "zip", report });
       if (!result.archive || !result.report.completed) throw new Error("No series was saved.");
@@ -763,7 +840,7 @@ registerAppAutomation({
           preset: result.preset,
           layout: $("layout").value,
           seriesSaved: result.report.completed,
-          seriesNotSaved: result.report.failed,
+          seriesNotSaved: result.report.failed + (result.report.blocked ?? 0),
         },
       };
     },
@@ -771,8 +848,12 @@ registerAppAutomation({
 });
 
 window.addEventListener("pagehide", () => {
+  pendingMapping = null;
+  qcOriginalAbort?.abort(cancelled());
+  qcOriginalAbort = null;
   exampleControl.destroy();
   busy?.abort(cancelled());
+  automation.reset();
   tools.dispose();
   dropStudy();
   mapping = null;
@@ -780,6 +861,7 @@ window.addEventListener("pagehide", () => {
 
 applyPreset($("preset").value);
 $("methodDescription").textContent = METHOD_DESCRIPTIONS[$("method").value];
+toolbar.contrast?.setAvailable(false);
 updateDestination();
 render();
 

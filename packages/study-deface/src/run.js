@@ -114,11 +114,12 @@ function verifyDefacing(input, image, method) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
         let src = source.voxOffset + index * stride;
         for (let x = 0; x < output.nx; x++, src += stride, dest += stride) {
+          const rawB = after[reader](dest, output.littleEndian);
           const a = before[reader](src, source.littleEndian) * source.sclSlope + source.sclInter;
-          const b = after[reader](dest, output.littleEndian) * output.sclSlope + output.sclInter;
+          const b = rawB * output.sclSlope + output.sclInter;
           if (a === b || !Number.isFinite(a) || !Number.isFinite(b)) continue;
           changed++;
-          if (b === 0) zeroed++;
+          if (b === 0 || rawB === 0) zeroed++;
         }
       }
     }

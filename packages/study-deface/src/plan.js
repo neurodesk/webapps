@@ -1,5 +1,6 @@
 import { METHODS } from '@neurodesk/deface';
 import { normalizeDob } from './mapping.js';
+import { isSequenceToken } from './metadata.js';
 
 const datatypes = { T1w: 'anat', T2w: 'anat', FLAIR: 'anat', dwi: 'dwi', bold: 'func', epi: 'fmap' };
 const reserved = ['dataset_description.json', 'participants.tsv', 'deidentification_report.json', 'deidentification_report.tsv'];
@@ -139,6 +140,8 @@ function collectRules(rows, items, warnings) {
   }
 }
 
+const seriesOrder = value => (has(value) && Number.isFinite(Number(value)) ? Number(value) : Infinity);
+
 function numberRuns(items, validate) {
   const groups = new Map();
   for (const item of items) {
@@ -150,7 +153,7 @@ function numberRuns(items, validate) {
   for (const group of groups.values()) {
     if (group.length < 2) continue;
     group.sort((a, b) => fold(a.series.studyDate).localeCompare(fold(b.series.studyDate))
-      || (a.series.seriesNumber ?? Infinity) - (b.series.seriesNumber ?? Infinity)
+      || seriesOrder(a.series.seriesNumber) - seriesOrder(b.series.seriesNumber)
       || fold(a.series.seriesUid).localeCompare(fold(b.series.seriesUid))
       || a.id.localeCompare(b.id));
     group.forEach((item, index) => {
@@ -158,6 +161,13 @@ function numberRuns(items, validate) {
       validate(item);
     });
   }
+}
+
+function matchesForbidden(target, forbidden, { standardSuffix = false } = {}) {
+  const text = compact(target);
+  return forbidden.some(token => (token.length < 4 || /^\d{1,3}$/.test(token)
+    ? !standardSuffix && text === token
+    : text.includes(token)));
 }
 
 function checkTargets(item, forbidden, layout) {
@@ -177,8 +187,11 @@ function checkTargets(item, forbidden, layout) {
   if (!item.participant || !item.include) return;
   if (!item.filename && !item.suffix) throw new Error('Select a suffix or filename.');
   const { participant, session, acq, run, suffix, filename } = item;
-  for (const target of [participant, session, acq, run, suffix, filename].filter(Boolean)) {
-    if (forbidden.some(token => compact(target).includes(token))) throw new Error('Source identifier in output target.');
+  for (const target of [participant, session, acq, run, filename].filter(Boolean)) {
+    if (matchesForbidden(target, forbidden)) throw new Error('Source identifier in output target.');
+  }
+  if (suffix && matchesForbidden(suffix, forbidden, { standardSuffix: Object.hasOwn(datatypes, suffix) })) {
+    throw new Error('Source identifier in output target.');
   }
   const subject = 'sub-' + participant;
   const visit = session && 'ses-' + session;
@@ -249,7 +262,7 @@ export function buildPlan(study, mappingResult, options = {}) {
       else if (unmapped === 'stop') item.errors.push('Unmapped participant — map it in the CSV or change "Participants without a CSV row".');
       else {
         if (!assigned.has(item.source)) {
-          while (used.has(String(next).padStart(2, '0'))) next++;
+          while (used.has(String(next).padStart(2, '0')) || forbidden.has(String(next).padStart(2, '0'))) next++;
           assigned.set(item.source, String(next++).padStart(2, '0'));
         }
         item.participant = assigned.get(item.source);
@@ -262,8 +275,11 @@ export function buildPlan(study, mappingResult, options = {}) {
       item.datatype = Object.hasOwn(datatypes, item.suffix) ? datatypes[item.suffix] : 'other';
     }
     if (options.descriptionNames && !item.acq && item.series.description) {
-      const acq = item.series.description.replace(/[^A-Za-z0-9]/g, '');
-      if (acq && !prohibited.some(token => compact(acq).includes(token))) item.acq = acq;
+      const tokens = item.series.description.split(/[^A-Za-z0-9.]+/)
+        .filter(isSequenceToken)
+        .filter(token => !ledger?.contains(token));
+      const acq = tokens.join('').replace(/[^A-Za-z0-9]/g, '');
+      if (acq && !matchesForbidden(acq, prohibited) && !ledger?.contains(acq)) item.acq = acq;
     }
     validate(item);
     if (item.include && item.deface === 'none' && options.allowUndefaced !== true

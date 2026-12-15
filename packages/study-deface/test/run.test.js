@@ -425,3 +425,33 @@ test('cancellation reports whether partial files were removed, even when permiss
     assert.equal(parent.children.has(sink.name), !permitted);
   }
 });
+
+test('keeping institution fields and rescaled zeroed voxels succeed end to end', async () => {
+  const data = new Uint8Array(368 + 50 * 50 * 40 * 2);
+  data.set(image());
+  const view = new DataView(data.buffer);
+  for (const [i, n] of [3, 50, 50, 40].entries()) view.setInt16(40 + 2 * i, n, true);
+  view.setInt16(70, 4, true);
+  view.setInt16(72, 16, true);
+  view.setFloat32(112, 1, true);
+  view.setFloat32(116, -1024, true);
+  data.fill(1, 368);
+  const plan = planOf(1);
+  const { report, sink } = await runStudy({
+    plan,
+    policy: { preset: 'selective', actions: { institution: false } },
+    convert: async () => ({
+      nifti: data,
+      json: { InstitutionName: 'General Hospital', StationName: 'MR01', DeviceSerialNumber: 'SN9911', Modality: 'MR' },
+    }),
+    deface({ input }) {
+      input.fill(0, 368, 368 + 2 * 60);
+      return input;
+    },
+  });
+  assert.equal(report.completed, 1);
+  const sidecar = JSON.parse(decode(await sink.read(plan.items[0].basePath + '.json')));
+  assert.equal(sidecar.InstitutionName, 'General Hospital');
+  assert.equal(sidecar.StationName, 'MR01');
+  assert.equal(sidecar.DeviceSerialNumber, 'SN9911');
+});

@@ -46,8 +46,11 @@ export async function seriesOutputs(item, volume, options = {}) {
     const { bval, bvec } = sanitizeGradients(volume.bval, volume.bvec, count);
     files.push(textFile(base + '.bval', bval), textFile(base + '.bvec', bvec));
   }
+  const scanDates = scrubbed.sidecar.AcquisitionDateTime
+    ? { ...scrubbed.keptDates, AcquisitionDateTime: scrubbed.sidecar.AcquisitionDateTime }
+    : scrubbed.keptDates;
   for (const file of files) {
-    const matches = scanResidual(file, ledger, { policy, keptDates: scrubbed.keptDates, uncompressed: image });
+    const matches = scanResidual(file, ledger, { policy, keptDates: scanDates, uncompressed: image });
     if (matches.length) throw new ResidualIdentifierError();
   }
   return { files, ...scrubbed };

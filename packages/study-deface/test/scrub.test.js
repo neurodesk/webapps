@@ -279,3 +279,47 @@ test('opting to keep header text never preserves extensions', () => {
   assert.ok(bytes.subarray(348, 368).every(value => !value));
   assert.equal(bytes[368], 25);
 });
+
+test('keeping institution fields passes residual scans only in institution keys and never waives patient identifiers', () => {
+  const ledger = createLedger([
+    ['InstitutionName', 'Saint Larkspur Infirmary'],
+    ['StationName', 'Larkspur'],
+    ['DeviceSerialNumber', '660173'],
+    ['PatientName', 'Example^Alice'],
+  ]);
+  const policy = defaultPolicy({ preset: 'selective', actions: { institution: false } });
+  const { sidecar } = scrubSidecar({
+    InstitutionName: 'Saint Larkspur Infirmary',
+    StationName: 'Larkspur',
+    DeviceSerialNumber: '660173',
+    PatientName: 'Example^Alice',
+    Modality: 'MR',
+  }, policy, { ledger });
+  assert.equal(sidecar.InstitutionName, 'Saint Larkspur Infirmary');
+  assert.equal(sidecar.StationName, 'Larkspur');
+  assert.equal(sidecar.DeviceSerialNumber, '660173');
+  assert.deepEqual(scanResidual(sidecar, ledger, { policy }), []);
+  // Leaking the same value into another field or keeping institution:true still blocks.
+  assert.ok(scanResidual({ Manufacturer: 'Saint Larkspur Infirmary' }, ledger, { policy }).length);
+  assert.ok(scanResidual(sidecar, ledger, { policy: defaultPolicy('strict') }).length);
+  // A direct identifier inside an institution field is never kept.
+  const tainted = scrubSidecar({ InstitutionName: 'Alice Hospital', PatientName: 'Example^Alice' }, policy, { ledger });
+  assert.equal(tainted.sidecar.InstitutionName, undefined);
+  ledger.add('PatientName', 'Larkspur');
+  assert.ok(scanResidual(sidecar, ledger, { policy }).length);
+});
+
+test('date-only AcquisitionDateTime passes residual scan when AcquisitionDate is absent, but rejects times and DOB', async () => {
+  const ledger = createLedger([['StudyDate', '20240620'], ['AcquisitionDateTime', '2024-06-20T12:13:14']]);
+  const policy = defaultPolicy('clinical_research');
+  const item = { basePath: 'sub-01_T1w', suffix: 'T1w', participant: '01' };
+  const volume = { nifti: image(), json: { StudyDate: '20240620', AcquisitionDateTime: '2024-06-20T12:13:14', Modality: 'MR' } };
+  const { files } = await seriesOutputs(item, volume, { policy, ledger });
+  const saved = JSON.parse(new TextDecoder().decode(files[1].bytes));
+  assert.equal(saved.StudyDate, '2024-06-20');
+  assert.equal(saved.AcquisitionDateTime, '2024-06-20');
+  // A time component or a coincident DOB still fails residual scan.
+  assert.ok(scanResidual({ AcquisitionDateTime: '2024-06-20T12:13:14' }, ledger, { policy, keptDates: { AcquisitionDateTime: '2024-06-20T12:13:14' } }).length);
+  ledger.add('PatientBirthDate', '20240620');
+  await assert.rejects(seriesOutputs(item, volume, { policy, ledger }), ResidualIdentifierError);
+});
