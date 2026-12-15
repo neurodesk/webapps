@@ -2494,6 +2494,14 @@
       "kind": "example",
       "dependencies": []
     },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/43cf14d8e91cddce96c0a87a1593ba5074d0402d/brainqcnet/brainqcnet-resnet152-19112020.onnx": {
+      "sha256": "e5d469201e0b25a4395117d17be6bb053c8f8491535e38f0168fcf27eeeed67b",
+      "bytes": 235537156,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "CC-BY-NC-SA-4.0",
+      "dependencies": []
+    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/444fd496704f2ac5fd06ed28d614f1b6acfc6fcb/syncro/tutorials/CT-lesion.nii.gz": {
       "sha256": "a5b1503f73baf467d104296d18a9e89c694f52ae35c2849962abd8331a9b9eed",
       "bytes": 7925,
@@ -6350,14 +6358,6 @@
       "bytes": 144252,
       "contentType": "application/gzip",
       "kind": "example",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fa3365f8d94b0926776644e6ad82442e2da1a370/brainqcnet/brainqcnet-resnet152-19112020.onnx": {
-      "sha256": "e5d469201e0b25a4395117d17be6bb053c8f8491535e38f0168fcf27eeeed67b",
-      "bytes": 235537156,
-      "contentType": "application/octet-stream",
-      "kind": "model",
-      "license": "NOASSERTION",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/LICENSE": {
@@ -10295,7 +10295,7 @@
     "brainqcnet": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/9afd0f8eabb2e0348c413530fbff42f7bf7a5134/brainqcnet/examples/sub-000103_acq-standard_T1w.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/9afd0f8eabb2e0348c413530fbff42f7bf7a5134/brainqcnet/examples/sub-000103_acq-headmotion2_T1w.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fa3365f8d94b0926776644e6ad82442e2da1a370/brainqcnet/brainqcnet-resnet152-19112020.onnx"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/43cf14d8e91cddce96c0a87a1593ba5074d0402d/brainqcnet/brainqcnet-resnet152-19112020.onnx"
     ],
     "reproin": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d94f8656a0727041433340f805b5e295b2a516f/examples/reproin/xa60/10_fmap-epi_dir_PA_run-1/0058_1.3.12.2.1107.5.2.50.177514.2026050812142016671825787.dcm",

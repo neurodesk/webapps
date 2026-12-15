@@ -6224,11 +6224,11 @@
         "kind": "example"
       },
       {
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fa3365f8d94b0926776644e6ad82442e2da1a370/brainqcnet/brainqcnet-resnet152-19112020.onnx",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/43cf14d8e91cddce96c0a87a1593ba5074d0402d/brainqcnet/brainqcnet-resnet152-19112020.onnx",
         "sha256": "e5d469201e0b25a4395117d17be6bb053c8f8491535e38f0168fcf27eeeed67b",
         "bytes": 235537156,
         "kind": "model",
-        "license": "NOASSERTION"
+        "license": "CC-BY-NC-SA-4.0"
       }
     ],
     "reproin": [
