@@ -115,7 +115,7 @@ function renderReportHtml(result) {
       b.qEnd.toLocaleString(),
       b.blockLen.toLocaleString(),
       `${(b.identity * 100).toFixed(2)}%`,
-      String(b.mapq),
+      b.mapq === 255 ? "Unavailable" : String(b.mapq),
     ]),
     { numericColumns: new Set([1, 2, 5, 6, 7, 8, 9]) },
   );
@@ -308,15 +308,16 @@ $("datasetInput").addEventListener("nd-replace", () => {
 
 const exampleControl = createExampleSelector({
   examples,
+  footerStatus: true,
   onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    signal?.throwIfAborted();
-    if (!files.length) throw new Error("Example returned no files");
-    setFile(files[0], { announce: true });
-    status(`Ready · ${files[0].name}`, false, "technical");
-  },
+  onLoad: runner.exampleLoader({
+    progress,
+    runButton: $("runButton"),
+    hasInput: () => currentFile,
+    applyFiles(files) {
+      setFile(files[0], { announce: true });
+    },
+  }),
 });
 $("exampleControl").append(exampleControl);
 

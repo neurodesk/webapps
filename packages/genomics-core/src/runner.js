@@ -137,6 +137,30 @@ export function createGenomicsRunController({ createWorker, fileInput, onStatus,
     };
   }
 
+  // A download owns the footer just like an analysis. A newer upload or run
+  // invalidates its token before a late response can replace the current files.
+  function exampleLoader({ progress, runButton, hasInput, applyFiles }) {
+    return async (example, { fetchFiles, assertCurrent, signal }) => {
+      const run = beginRun(signal);
+      runButton.disabled = true;
+      progress.begin(`Loading ${example.label}…`);
+      try {
+        const files = await fetchFiles();
+        assertCurrent();
+        run.signal.throwIfAborted();
+        if (!files.length) throw new Error('Example returned no files');
+        applyFiles(files);
+      } catch (error) {
+        if (run.isOwner()) progress.end(run.signal.aborted ? 'Cancelled' : error.message, { success: false });
+        throw error;
+      } finally {
+        run.dispose();
+        // Successful input setters already reset progress and take ownership.
+        if (run.isOwner()) runButton.disabled = !hasInput();
+      }
+    };
+  }
+
   function setStatus(progress, text) {
     if (typeof progress?.setText === 'function') {
       progress.setText(text);
@@ -157,6 +181,7 @@ export function createGenomicsRunController({ createWorker, fileInput, onStatus,
     abortActive: supersedeActive,
     announceFiles,
     beginRun,
+    exampleLoader,
     setStatus,
     log: (msg, level) => onLog?.(msg, level),
   };

@@ -12,6 +12,7 @@ import { waitForAppIsolation } from '../test-utils/deployed-isolation.mjs';
 import { gpuBrowser } from '../test-utils/hardware-gpu.mjs';
 import { publicDentalApps, verifyPublicDental } from '../test-utils/public-dental.mjs';
 import { verifyThighReconstruction } from '../test-utils/public-limb.mjs';
+import { genomicsStudies, verifyGenomicsStudy } from '../test-utils/public-genomics.mjs';
 import { penguinResults, studyResults } from '../test-utils/public-tables.mjs';
 import { verifyExampleTable } from '../test-utils/analysis-workflow.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
@@ -19,7 +20,7 @@ import { siteUnderTest } from '../test-utils/site-catalog.mjs';
 
 const { apps, siteDir } = await siteUnderTest();
 const covered = new Set([
-  ...analysisApps, ...publicDentalApps, ...Object.keys(penguinResults), ...Object.keys(studyResults),
+  ...analysisApps, ...publicDentalApps, ...Object.keys(genomicsStudies), ...Object.keys(penguinResults), ...Object.keys(studyResults),
   'agreement-analysis', 'limbstack', 'seedseg', 'volcano',
 ]);
 const selected = smokeApps(apps).apps.filter(app => covered.has(app.id));
@@ -59,6 +60,8 @@ async function verify({ id, path, ...app }) {
     await expect(picker.locator('option').nth(1)).toHaveAttribute('value', example.id, { timeout: 60000 });
     if (studyResults[id]) {
       await verifyExampleTable(...studyResults[id])(page, { example, download });
+    } else if (genomicsStudies[id]) {
+      await verifyGenomicsStudy(id)(page, { download });
     } else if (publicDentalApps.includes(id)) {
       await verifyPublicDental(page, example);
     } else if (analysisApps.includes(id)) {

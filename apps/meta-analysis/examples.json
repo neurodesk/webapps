@@ -1,17 +1,26 @@
 [
   {
-    "id": "synthetic-studies",
-    "label": "Synthetic · Study estimates",
-    "description": "Ten independent effect estimates and standard errors. Synthetic demonstration only. This example cannot establish accuracy.",
-    "expectedResult": "Pool ten estimates and inspect heterogeneity.",
+    "id": "bcg-trials",
+    "label": "BCG vaccination · 13 trials",
+    "description": "Log risk ratios and standard errors derived from published counts in dat.bcg, Viechtbauer et al., metadat 1.4-0 (GPL 2 or later).",
+    "expectedResult": "The DerSimonian–Laird random-effects estimate is about −0.71412 on the log risk ratio scale.",
+    "license": "GPL-2.0-or-later",
     "files": [
       {
         "role": "dataset",
-        "name": "studies.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/studies.csv",
-        "sha256": "ea1799387a11b9d88bf419e78096d7146c0e6d44002ddce736a23bf88436bb50",
-        "bytes": 216
+        "name": "bcg.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/metadat/bcg.tsv",
+        "sha256": "6fafd2f8fc18f2e6bf5a8ed1ff4027e823d45501a585032a404c7088e4b60c43",
+        "bytes": 821
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "label": "study",
+        "effect": "log_risk_ratio",
+        "error": "standard_error",
+        "method": "Random effects"
+      }
+    }
   }
 ]

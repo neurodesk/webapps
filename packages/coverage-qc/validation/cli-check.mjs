@@ -32,6 +32,7 @@ function runCli(args) {
 
 async function prefetchExample(id, workDir) {
   const example = examples.find((entry) => entry.id === id);
+  if (!example) throw new Error(`Missing Coverage QC example "${id}" in apps/coverage-qc/examples.json`);
   const paths = [];
   for (const file of example.files) {
     const response = await fetch(file.url);
@@ -49,21 +50,24 @@ async function prefetchExample(id, workDir) {
 
 const work = await mkdtemp(join(tmpdir(), "coverage-qc-cli-check-"));
 try {
-  const [bamPath, baiPath, bedPath] = await prefetchExample("synthetic-panel-bam", work);
+  const inputs = await prefetchExample("pasilla-chr4", work);
 
   const selfCheck = runCli(["self-check"]);
   check(selfCheck.status === 0, `self-check exits 0 (status ${selfCheck.status})`);
   const selfInfo = JSON.parse(selfCheck.stdout.trim());
   check(selfInfo.ok === true && selfInfo.phantom?.usedBaiTargetedScan === true, `self-check phantom verified (${selfInfo.version})`);
 
-  const out = join(work, "out-panel");
-  const run = runCli([bamPath, baiPath, bedPath, out, "--offline"]);
-  check(run.status === 0, `synthetic-panel-bam exits 0${run.status ? ` (${run.stderr.trim()})` : ""}`);
-  const summary = JSON.parse(await readFile(join(out, "synthetic-panel_coverage_summary.json"), "utf8")).summary;
-  check(summary.usedBaiTargetedScan === true && summary.targetCount === 3, `used BAI index across 3 targets`);
-  check(Math.abs(summary.meanDepth - 23.18) < 0.2, `mean depth = ${summary.meanDepth.toFixed(2)}x (expected ~23.18x)`);
-  const csv = await readFile(join(out, "synthetic-panel_coverage.csv"), "utf8");
-  check(csv.startsWith("name,chrom,start,end,length,reads,meanDepth,") && csv.trim().split("\n").length === 4, "coverage CSV has 3 target rows + header");
+  const out = join(work, "out-chr4");
+  const run = runCli([...inputs, out, "--offline"]);
+  check(run.status === 0, `pasilla-chr4 exits 0${run.status ? ` (${run.stderr.trim()})` : ""}`);
+  const { summary } = JSON.parse(await readFile(join(out, "untreated1_chr4_coverage_summary.json"), "utf8"));
+  check(summary.usedBaiTargetedScan === true && summary.targetCount === 1, "used BAI index for one BED target");
+  check(summary.mappedReads === 204355 && !summary.truncated, "read all 204,355 mapped alignments");
+  check(summary.meanDepth === 11.3375 && summary.breadth20x === 12.19, "mean depth 11.3375x and 12.19% coverage at 20x");
+  const csv = await readFile(join(out, "untreated1_chr4_coverage.csv"), "utf8");
+  const [header, ...rows] = csv.trimEnd().split(/\r?\n/);
+  check(header.startsWith("name,chrom,start,end,length,reads,meanDepth,"), "coverage CSV header");
+  check(rows.length === 1 && rows[0].startsWith("chr4,chr4,0,1351857,1351857,204355,11.3375,"), "coverage CSV spans dm3 chromosome 4");
 } finally {
   await rm(work, { recursive: true, force: true });
 }

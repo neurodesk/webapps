@@ -333,15 +333,16 @@ $("datasetInput").addEventListener("nd-replace", () => {
 
 const exampleControl = createExampleSelector({
   examples,
+  footerStatus: true,
   onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    signal?.throwIfAborted();
-    if (!files.length) throw new Error("Example returned no files");
-    setFiles(files, { announce: true });
-    status(`Ready · ${files.length} MatrixMarket files`, false, "technical");
-  },
+  onLoad: runner.exampleLoader({
+    progress,
+    runButton: $("runButton"),
+    hasInput: () => currentFiles.length,
+    applyFiles(files) {
+      setFiles(files, { announce: true });
+    },
+  }),
 });
 $("exampleControl").append(exampleControl);
 

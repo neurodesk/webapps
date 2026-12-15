@@ -1,37 +1,38 @@
 [
   {
-    "id": "synthetic-pbmc-mtx",
-    "label": "Synthetic PBMC-like 10x MatrixMarket (120 cells × 24 genes)",
-    "description": "Synthetic 10x Genomics MatrixMarket bundle with 3 clusters (T_cells, B_cells, Monocytes) and canonical lineage markers (CD3D, MS4A1, LYZ); synthetic fixture, not real donor data.",
-    "expectedResult": "Renders 3 clusters in UMAP space, identifies lineage markers in the dotplot, and exports cluster CSV, marker CSV, PNG, and JSON.",
+    "id": "pbmc-3k",
+    "label": "10x PBMCs · 2,700 cells",
+    "description": "Filtered blood cell counts joined to the original t-SNE projection and k-means groups. Adapted from 10x Genomics, 3k PBMCs from a Healthy Donor, Cell Ranger 1.1.0 (CC BY 4.0).",
+    "expectedResult": "32,738 genes and three numbered clusters with top markers NKG7, LTB and LYZ.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
         "name": "matrix.mtx.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/matrix.mtx.gz",
-        "sha256": "d1c96e5248685ba6ca88f6d4224c378e6e552e67026c75c925eed4f0094b8c0d",
-        "bytes": 5504
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/matrix.mtx.gz",
+        "sha256": "edefed30d834ec7a5e13a6cde057852b33270d009296656f6b0009705e09eb62",
+        "bytes": 7351975
       },
       {
         "role": "dataset",
         "name": "barcodes.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/barcodes.tsv",
-        "sha256": "96261ba22add7904ea0bdd8289dd7a76ca9fb92ff3a53853eaaeaf228a6ff17e",
-        "bytes": 1440
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/barcodes.tsv",
+        "sha256": "58c2a224a2b4258f7e8799a18890bda6d23824b247b80db2b08a0dcc36a4c660",
+        "bytes": 45900
       },
       {
         "role": "dataset",
         "name": "features.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/features.tsv",
-        "sha256": "5aa83b69dba5ce5c12a8849a11d58188112b7e36fe530ac7abc794b8da23cad8",
-        "bytes": 908
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/features.tsv",
+        "sha256": "8778dd78085086be6dcafa8334f95f7cf76b25526e8ef2b63186db5127a1492c",
+        "bytes": 816952
       },
       {
         "role": "dataset",
         "name": "embeddings.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/embeddings.tsv",
-        "sha256": "72f79506670f92da4b215e66c387da5a6d0a040e1d1e095d0b3daf064d813d3d",
-        "bytes": 4280
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/embeddings.tsv",
+        "sha256": "7e759511b9d542301f6d1d83a413a8ac6743f794cccb402c5e9503c1f148c88d",
+        "bytes": 156358
       }
     ]
   }

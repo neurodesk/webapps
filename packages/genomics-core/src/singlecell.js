@@ -245,7 +245,7 @@ function parseListFile(text, colIndex = 0) {
   return out;
 }
 
-function parseEmbeddingsTable(text, { rejectDuplicateIds = false } = {}) {
+function parseEmbeddingsTable(text, { rejectDuplicateIds = false, missingCluster = 'Cluster_1' } = {}) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 2) throw new GenomicsFormatError('Embeddings/metadata table must contain a header and data rows.');
   const sep = detectSep(lines[0]);
@@ -284,7 +284,7 @@ function parseEmbeddingsTable(text, { rejectDuplicateIds = false } = {}) {
       continue;
     }
     const inTissue = tissueIdx >= 0 ? Number(cols[tissueIdx]) !== 0 : true;
-    const cluster = clusterIdx >= 0 && cols[clusterIdx] ? cols[clusterIdx] : 'Cluster_1';
+    const cluster = clusterIdx >= 0 && cols[clusterIdx] ? cols[clusterIdx] : missingCluster;
     const rec = { id, x, y, cluster, inTissue };
     byId.set(id, rec);
     rows.push(rec);
@@ -964,7 +964,7 @@ export async function analyzeSpatialDataset({
 
   const warnings = [];
   const coordsText = typeof coordsFile === 'string' ? coordsFile : await readBoundedText(coordsFile, { signal });
-  const coordsParsed = parseEmbeddingsTable(coordsText, { rejectDuplicateIds: true });
+  const coordsParsed = parseEmbeddingsTable(coordsText, { rejectDuplicateIds: true, missingCluster: 'Unassigned' });
   let inTissueRows = coordsParsed.rows.filter((r) => r.inTissue);
   const filteredOffTissue = coordsParsed.rows.length - inTissueRows.length;
   if (filteredOffTissue > 0) {

@@ -29,7 +29,7 @@ import { chromium } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
 import { auditAppExamples } from '../scripts/lib/webmcp-examples.mjs';
-import { serveSite } from '../test-utils/serve-site.mjs';
+import { serveSite, siteContentType } from '../test-utils/serve-site.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 
 const FIXED_TOOLS = ['app_describe', 'inputs_request_files', 'inputs_use_page_files', 'inputs_load_example', 'runs_get', 'runs_cancel', 'outputs_download', 'user_ask',
@@ -247,7 +247,16 @@ async function flaggedContext() {
   if (STAND_IN) await context.addInitScript(standInModelContext);
   await context.route(/googletagmanager\.com|google-analytics\.com|cloudflareinsights\.com/, route => route.abort());
   if (cache) {
-    await context.route(url => existsSync(exampleCachePath(cache, url.href)), async route => route.fulfill({ body: await readFile(exampleCachePath(cache, route.request().url())) }));
+    // The cache also holds runtime modules. Chromium rejects a module served
+    // as binary data, even when the cached bytes match the original.
+    await context.route(url => existsSync(exampleCachePath(cache, url.href)), route => {
+      const url = route.request().url();
+      return route.fulfill({
+        path: exampleCachePath(cache, url),
+        contentType: siteContentType(new URL(url).pathname),
+        headers: { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' },
+      });
+    });
   }
   return context;
 }

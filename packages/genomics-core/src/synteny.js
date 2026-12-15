@@ -63,7 +63,7 @@ export async function analyzePafSynteny(pafSource, {
       || qStart < 0 || qEnd <= qStart || qEnd > qLen
       || tStart < 0 || tEnd <= tStart || tEnd > tLen
       || blockLen <= 0 || nMatch < 0 || nMatch > blockLen
-      || mapq < 0
+      || mapq < 0 || mapq > 255
     ) {
       skippedLines += 1;
       continue;
@@ -84,7 +84,9 @@ export async function analyzePafSynteny(pafSource, {
     targetLengths.set(tName, Math.max(targetLengths.get(tName) || 0, tLen));
     queryLengths.set(qName, Math.max(queryLengths.get(qName) || 0, qLen));
 
-    if (mapq < minMapq || blockLen < minBlockLen) continue;
+    // PAF reserves 255 for unavailable mapping quality. Preserve the raw
+    // sentinel in the export but never count it as evidence of high quality.
+    if (mapq < minMapq || (mapq === 255 && minMapq > 0) || blockLen < minBlockLen) continue;
     if (primaryOnly && tp && tp !== 'P') continue;
 
     if (blocks.length >= maxBlocks) {
@@ -107,7 +109,7 @@ export async function analyzePafSynteny(pafSource, {
       blockLen,
       mapq,
       identity: Math.min(1, nMatch / blockLen),
-      tp: tp || 'P',
+      tp: tp ?? '',
       dv,
     });
   }
