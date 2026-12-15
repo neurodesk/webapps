@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DCE-MRI — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="dceInput">Dynamic 4D DCE-MRI</label>
+            <div id="dceSlot"></div>
+            <p class="nd-file-info" id="dceFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="timingInput">Frame timing CSV/TSV</label>
+            <div id="timingSlot"></div>
+            <p class="nd-file-info" id="timingFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional mask or atlas</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <div class="nd-field">
+            <label for="t10-mapInput">Optional native T10 map (ms)</label>
+            <div id="t10-mapSlot"></div>
+            <p class="nd-file-info" id="t10-mapFiles" hidden></p>
+            <button id="t10-mapClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear T10 map</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="model">Kinetic model</label>
+            <select id="model">
+              <option value="ExtendedTofts" selected>Extended Tofts (Ktrans, ve, vp)</option>
+              <option value="Tofts">Standard Tofts (Ktrans, ve)</option>
+              <option value="Patlak">Patlak (Ktrans, vp)</option>
+              <option value="iAUC">Model-free iAUC (iAUC, peak, TTP)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="signalMode">Signal conversion</label>
+            <select id="signalMode">
+              <option value="spgr" selected>Exact SPGR (mM)</option>
+              <option value="relative">Relative enhancement (ΔS / S0)</option>
+              <option value="concentration">Direct concentration (mM)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="bolusArrivalS">Bolus arrival from t0 (s)</label>
+            <input id="bolusArrivalS" type="number" min="0" max="3600" step="any" value="20" />
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="skipFrames">Skip initial frames</label>
+                <input id="skipFrames" type="number" min="0" max="50" step="1" value="1" />
+              </div>
+              <div class="nd-field">
+                <label for="baselineFrames">Baseline frames</label>
+                <input id="baselineFrames" type="number" min="1" max="100" step="1" value="5" />
+              </div>
+              <div class="nd-field">
+                <label for="baselineFloor">Baseline signal floor</label>
+                <input id="baselineFloor" type="number" min="0" max="1000000000" step="any" value="10" />
+              </div>
+              <div class="nd-field">
+                <label for="trMs">Excitation spacing TR (ms)</label>
+                <input id="trMs" type="number" min="0.5" max="500" step="any" value="4" />
+              </div>
+              <div class="nd-field">
+                <label for="flipAngleDeg">Flip angle (deg)</label>
+                <input id="flipAngleDeg" type="number" min="1" max="89" step="any" value="14" />
+              </div>
+              <div class="nd-field">
+                <label for="t10Ms">Assumed T10 (ms)</label>
+                <input id="t10Ms" type="number" min="50" max="10000" step="any" value="1500" />
+              </div>
+              <div class="nd-field">
+                <label for="relaxivity">Relaxivity r1 (1/mM·s)</label>
+                <input id="relaxivity" type="number" min="0.1" max="50" step="any" value="3.7" />
+              </div>
+              <div class="nd-field">
+                <label for="aifSource">Plasma AIF source</label>
+                <select id="aifSource">
+                  <option value="parker" selected>Parker (2006) population</option>
+                  <option value="csv">Timing CSV (cp_mM column)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="hct">Arterial hematocrit</label>
+                <input id="hct" type="number" min="0" max="0.84" step="any" value="0.42" />
+              </div>
+              <div class="nd-field">
+                <label for="doseScale">Dose scale (×0.1 mmol/kg)</label>
+                <input id="doseScale" type="number" min="0.05" max="10" step="any" value="1" />
+              </div>
+              <div class="nd-field">
+                <label for="kepMin">Minimum kep (1/min)</label>
+                <input id="kepMin" type="number" min="0.001" max="5" step="any" value="0.02" />
+              </div>
+              <div class="nd-field">
+                <label for="kepMax">Maximum kep (1/min)</label>
+                <input id="kepMax" type="number" min="0.05" max="20" step="any" value="5" />
+              </div>
+              <div class="nd-field">
+                <label for="patlakStartS">Patlak start from t0 (s)</label>
+                <input id="patlakStartS" type="number" min="0" max="3600" step="any" value="20" />
+              </div>
+              <div class="nd-field">
+                <label for="patlakEndS">Patlak end from t0 (s, 0=end)</label>
+                <input id="patlakEndS" type="number" min="0" max="3600" step="any" value="0" />
+              </div>
+              <div class="nd-field">
+                <label for="iaucWindowS">iAUC window (s)</label>
+                <input id="iaucWindowS" type="number" min="5" max="600" step="any" value="60" />
+              </div>
+              <div class="nd-field">
+                <label for="minR2">Minimum voxel R²</label>
+                <input id="minR2" type="number" min="0" max="0.9999" step="any" value="0.5" />
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Fit DCE kinetics</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent"><p>Fit quantitative dynamic contrast-enhanced MRI pharmacokinetic models (Extended Tofts, Standard Tofts, Patlak, and model-free iAUC) to a motion-corrected 4D NIfTI (or single converted 4D DICOM series) with a frame timing table (time_s, optional cp_mM) and optional aligned mask and native T10 map (ms). Exact SPGR concentration conversion requires true RF excitation spacing (not Siemens segmented TurboFLASH partition-train DICOM TR) and calibrated T10; relative mode produces dimensionless ΔS/S0 semi-quantitative maps. Supports up to 128 million samples (512 MiB). Research use only.</p></template>
+    <template id="privacyContent"><p>Files stay in this browser. Examples download public research data.</p></template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

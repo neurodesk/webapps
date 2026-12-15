@@ -136,5 +136,6 @@
   "network-explorer": "Network Explorer runs through the browser table workspace and its automation contract",
   "synthetic-data": "Synthetic Data Generator runs through the browser table workspace and its automation contract",
   "pet-kinetics": "PET Kinetics runs through the browser analysis workspace and its automation contract",
+  "dce-mri": "DCE-MRI runs through the browser analysis workspace and its automation contract",
   "study-deface": "interactive study curation: names, inclusion and per-series defacing are user decisions; the deface and dcm2niix command lines cover its batch steps"
 }

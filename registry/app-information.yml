@@ -6279,6 +6279,51 @@ apps:
         reference: "Knudsen GM, Jensen PS, Erritzoe D, et al. Cimbi [11C]SB207145 brain PET dataset (OpenNeuro ds001421, version 1.4.1, CC0)."
         doi: 10.18112/openneuro.ds001421.v1.4.1
 
+  dce-mri:
+    packages:
+      - { name: "@neurodesk/dce-mri", url: https://github.com/neurodesk/webapps/tree/main/packages/dce-mri, role: DCE-MRI signal conversion and pharmacokinetic modelling }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: Methods
+        title: Tofts and Extended Tofts DCE-MRI consensus model
+        reference: "Tofts PS, Brix G, Buckley DL, et al. Estimating kinetic parameters from dynamic contrast-enhanced T1-weighted MRI of a diffusable tracer: standardized quantities and symbols. Journal of Magnetic Resonance Imaging. 1999;10(3):223–232."
+        doi: 10.1002/(sici)1522-2586(199909)10:3<223::aid-jmri2>3.0.co;2-s
+      - group: Methods
+        title: Parker population-averaged arterial input function
+        reference: "Parker GJM, Roberts C, Macdonald A, et al. Experimentally-derived functional form for a population-averaged high-temporal-resolution arterial input function for dynamic contrast-enhanced MRI. Magnetic Resonance in Medicine. 2006;56(5):993–1000."
+        doi: 10.1002/mrm.21066
+      - group: Methods
+        title: Patlak graphical transfer constant analysis
+        reference: "Patlak CS, Blasberg RG, Fenstermacher JD. Graphical evaluation of blood-to-brain transfer constants from multiple-time uptake data. Journal of Cerebral Blood Flow & Metabolism. 1983;3(1):1–7."
+        doi: 10.1038/jcbfm.1983.1
+      - group: Methods
+        title: Model-free initial area under the contrast curve (iAUC)
+        reference: "Evelhoch JL. Key factors in the acquisition of contrast kinetic data for oncology. Journal of Magnetic Resonance Imaging. 1999;10(3):254–259."
+        doi: 10.1002/(sici)1522-2586(199909)10:3<254::aid-jmri5>3.0.co;2-9
+      - group: Methods
+        title: Spoiled gradient-echo (FLASH/SPGR) signal equation
+        reference: "Haase A, Frahm J, Matthaei D, Hanicke W, Merboldt KD. FLASH imaging: rapid NMR imaging using low flip-angle pulses. Journal of Magnetic Resonance. 1986;67(2):258–266."
+        doi: 10.1016/0022-2364(86)90433-6
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Example data
+        title: SPIE-AAPM PROSTATEx Challenge Data (TCIA, CC BY 3.0)
+        reference: "Litjens G, Debats O, Barentsz J, Karssemeijer N, Huisman H. SPIE-AAPM PROSTATEx Challenge Data (Version 2). The Cancer Imaging Archive. 2017."
+        doi: 10.7937/K9TCIA.2017.MURS5CL
+      - group: Example data
+        title: PROSTATEx clinical publication
+        reference: "Litjens G, Debats O, Barentsz J, Karssemeijer N, Huisman H. Computer-aided detection of prostate cancer in MRI. IEEE Transactions on Medical Imaging. 2014;33(5):1083–1092."
+        doi: 10.1109/tmi.2014.2303821
+      - group: Example data
+        title: The Cancer Imaging Archive (TCIA)
+        reference: "Clark K, Vendt B, Smith K, et al. The Cancer Imaging Archive (TCIA): maintaining and operating a public information repository. Journal of Digital Imaging. 2013;26(6):1045–1057."
+        doi: 10.1007/s10278-013-9622-7
+
   study-deface:
     packages:
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion of each series }

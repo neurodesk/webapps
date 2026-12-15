@@ -14007,6 +14007,36 @@
         "bytes": 335
       }
     ],
+    "dce-mri": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d5da8fbf4d10661211efa4316a045213cfdf6dd/dce-mri/examples/prostatex0000_dce_4d.nii.gz",
+        "kind": "example",
+        "license": "CC-BY-3.0",
+        "sha256": "64a5acd87aa4e2adb0f7e23c6a144fcfa3c21998861202b327fd692aebfc6fb8",
+        "bytes": 8255552
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d5da8fbf4d10661211efa4316a045213cfdf6dd/dce-mri/examples/prostatex0000_timing.csv",
+        "kind": "example",
+        "license": "CC-BY-3.0",
+        "sha256": "44242c89fc4fe467b5b8707284ae7fad4dbe5ff9830b1fbfa1d21e2bedbe0847",
+        "bytes": 425
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d5da8fbf4d10661211efa4316a045213cfdf6dd/dce-mri/examples/prostatex0000_mask.nii.gz",
+        "kind": "example",
+        "license": "CC-BY-3.0",
+        "sha256": "5f56f6ed19946e4dbe5905572cdd5102aa84331e39dcc3732215bc91258bf455",
+        "bytes": 20867
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2d5da8fbf4d10661211efa4316a045213cfdf6dd/dce-mri/examples/README.md",
+        "kind": "attribution",
+        "license": "CC-BY-3.0",
+        "sha256": "ba23b057d2a1af8a734a136b9d71abf8f50f61c9419450398bda7d4a7db7b3d1",
+        "bytes": 2191
+      }
+    ],
     "study-deface": [
       {
         "url": "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/deface/avg152T1mask.nii.gz",

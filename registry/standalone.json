@@ -4600,6 +4600,13 @@
       "downloads": [],
       "containers": []
     },
+    "dce-mri": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
     "study-deface": {
       "desktop": true,
       "profile": "interactive",
