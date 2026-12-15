@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 2,
+  "app": "pet-kinetics",
+  "title": "PET Kinetics",
+  "description": "Dynamic PET kinetic modelling (SRTM, SRTM2, Logan, Patlak)",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Fit kinetics",
+      "description": "Fit reference-tissue kinetic models (SRTM, SRTM2, LoganRef, PatlakRef) to a 4D decay-corrected dynamic PET series, an aligned integer atlas, and contiguous frame timing.",
+      "mode": "batch",
+      "inputs": {
+        "pet": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "Dynamic 4D PET",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "labels": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Aligned atlas",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "timing": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Frame timing CSV/TSV",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "model": {
+          "type": "string",
+          "enum": [
+            "SRTM",
+            "SRTM2",
+            "LoganRef",
+            "PatlakRef"
+          ],
+          "default": "SRTM",
+          "description": "Kinetic model"
+        },
+        "reference": {
+          "type": "integer",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Reference label"
+        },
+        "weighting": {
+          "type": "string",
+          "enum": [
+            "duration-decay",
+            "duration",
+            "uniform"
+          ],
+          "default": "duration-decay",
+          "description": "Frame weighting (SRTM, SRTM2)"
+        },
+        "halfLifeMin": {
+          "type": "number",
+          "default": 20.38,
+          "minimum": 0.1,
+          "maximum": 100000,
+          "description": "Isotope half-life in min (SRTM/SRTM2 duration-decay)"
+        },
+        "tStarMin": {
+          "type": "number",
+          "default": 30,
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Graphical start t* in min (LoganRef, PatlakRef)"
+        },
+        "k2primeMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "fixed",
+            "none"
+          ],
+          "default": "auto",
+          "description": "Reference k2' mode (SRTM2, LoganRef)"
+        },
+        "k2prime": {
+          "type": "number",
+          "default": 0.06,
+          "minimum": 0.001,
+          "maximum": 5,
+          "description": "Fixed k2' in 1/min (SRTM2/LoganRef when k2' mode is fixed)"
+        },
+        "theta3Min": {
+          "type": "number",
+          "default": 0.002,
+          "minimum": 0.0001,
+          "maximum": 5,
+          "description": "Basis theta3 min in 1/min (SRTM, SRTM2)"
+        },
+        "theta3Max": {
+          "type": "number",
+          "default": 1.0,
+          "minimum": 0.001,
+          "maximum": 10,
+          "description": "Basis theta3 max in 1/min (SRTM, SRTM2)"
+        },
+        "minR2": {
+          "type": "number",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 0.9999,
+          "description": "Minimum voxel R2"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "tacs": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "bp_nd": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "r1": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "dvr": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ki_ref": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "v0": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fit_r2": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "valid": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

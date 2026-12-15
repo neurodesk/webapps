@@ -4592,6 +4592,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "pet-kinetics": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }
