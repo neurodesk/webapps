@@ -69,6 +69,8 @@ export function parseSidecarJson(text) {
     return num;
   }
 
+  const ancestors = [];
+
   function parseValue(depth) {
     if (depth > MAX_DEPTH) throw new SyntaxError('JSON nesting too deep.');
     skipWs();
@@ -101,10 +103,12 @@ export function parseSidecarJson(text) {
       skipWs();
       if (pos >= len || text.charCodeAt(pos) !== 0x3a) throw new SyntaxError('Expected colon.');
       pos++;
+      ancestors.push(key);
       const val = parseValue(depth);
+      ancestors.pop();
       if (seen.has(key)) hasDuplicates = true;
       else seen.add(key);
-      entries.push({ key, value: val, nested });
+      entries.push({ key, value: val, nested, ancestors: [...ancestors] });
       Object.defineProperty(obj, key, { value: val, enumerable: true, writable: true, configurable: true });
       skipWs();
       if (pos >= len) throw new SyntaxError('Unterminated JSON object.');
@@ -138,4 +142,13 @@ export function parseSidecarJson(text) {
   skipWs();
   if (pos !== len) throw new SyntaxError('Unexpected trailing data in JSON.');
   return { value, hasDuplicates, entries };
+}
+
+export function wrapSidecarEntry({ key, value, nested, ancestors = [] }) {
+  const mk = (k, v) => Object.defineProperty({}, k, { value: v, enumerable: true, writable: true, configurable: true });
+  let node = mk(key, value);
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    node = mk(ancestors[i], node);
+  }
+  return nested && !ancestors.length ? { _: node } : node;
 }

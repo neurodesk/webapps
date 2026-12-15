@@ -42,6 +42,7 @@ export function idVariants(raw) {
     out.add(trimmed);
     if (/^0+\d+$/.test(trimmed)) {
       const noZeros = trimmed.replace(/^0+/, '') || '0';
+      if (trimmed.length >= 4 && noZeros.length < 4) out.add(noZeros.padStart(4, '0'));
       if (noZeros.length >= 3) out.add(noZeros);
       else if (trimmed.length >= 3) out.add(noZeros.padStart(3, '0'));
     } else {
@@ -172,7 +173,8 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
         if (!found.length) continue;
         const maxLen = Math.max(...found.map(m => m[0].length));
         if ((allowed?.technicalVersion || allowed?.physicsValue) && maxLen < 4) continue;
-        if (allowed?.physicsValue && allowed.isSmallFraction && maxLen <= 4 && value.length <= 4 && !/^0/.test(value)) continue;
+        if (allowed?.physicsValue && allowed.isSmallFraction && maxLen <= 4 && value.length <= 4
+            && !/^0/.test(value) && !found.some(m => /^0/.test(m[0]))) continue;
       } else if (!phone && value.length < 4 && haystack !== value
           && !new RegExp(`(?<![\\p{L}\\p{N}])${escape(value)}(?![\\p{L}\\p{N}])`, 'u').test(haystack)) continue;
       hits.push(value);

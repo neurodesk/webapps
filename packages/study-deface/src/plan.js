@@ -1,6 +1,6 @@
 import { METHODS } from '@neurodesk/deface';
 import { createLedger, idVariants } from './ledger.js';
-import { normalizeDob } from './mapping.js';
+import { identityMatch, normalizeDob, seriesMatches } from './mapping.js';
 import { isSequenceToken } from './metadata.js';
 import { GENERIC_FOLDERS } from './study.js';
 
@@ -9,7 +9,6 @@ const reserved = ['dataset_description.json', 'participants.tsv', 'deidentificat
 const windows = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const fold = value => String(value ?? '').normalize('NFC').toLowerCase();
 const compact = value => fold(value).replace(/[^\p{L}\p{N}]/gu, '');
-const nameKey = value => fold(value).split(/[\s^,]+/).filter(Boolean).sort().join(' ');
 const has = value => value !== undefined && value !== null && value !== '';
 
 export function sanitizeLabel(value) {
@@ -41,56 +40,9 @@ export function detectCollisions(items, { reservedPaths = reserved } = {}) {
   return collisions;
 }
 
-function matchesGlob(pattern, value) {
-  // Match literal fragments in order. Avoid backtracking on untrusted CSV patterns.
-  const chunks = fold(pattern).split('*');
-  let rest = fold(value);
-  if (chunks.length === 1) return chunks[0] === rest;
-  const first = chunks.shift();
-  const last = chunks.pop();
-  if (!rest.startsWith(first) || !rest.endsWith(last) || rest.length < first.length + last.length) return false;
-  rest = rest.slice(first.length, rest.length - last.length);
-  for (const chunk of chunks) {
-    const pos = rest.indexOf(chunk);
-    if (pos < 0) return false;
-    rest = rest.slice(pos + chunk.length);
-  }
-  return true;
-}
-
-function seriesMatches(row, s) {
-  const sourcePath = s.sourcePath ?? s.files?.[0]?.path ?? '';
-  return (!row.source_path || row.source_path === sourcePath)
-    && (!row.study_uid || row.study_uid === s.studyUid)
-    && (!row.study_date || row.study_date === s.studyDate)
-    && (!row.series_uid || row.series_uid === s.seriesUid)
-    && (!has(row.series_number) || String(row.series_number) === String(s.seriesNumber))
-    && (!row.series_description || matchesGlob(row.series_description, s.description));
-}
-
 function specificity(row) {
   if (row.source_path || row.series_uid || has(row.series_number) || row.series_description) return 2;
   return row.study_uid || row.study_date ? 1 : 0;
-}
-
-function identityMatch(row, s) {
-  if (row.source_folder && row.source_folder !== s.sourceFolder) return null;
-  let normalized = false;
-  const pid = s.patientId == null ? '' : String(s.patientId);
-  if (row.source_id && row.source_id !== pid) {
-    const id = row.source_id.replace(/^0+/, '');
-    if (!id || id !== pid.replace(/^0+/, '')) return null;
-    normalized = true;
-  }
-  if (row.source_name && (s.patientName || !row.source_id) && row.source_name !== s.patientName) {
-    if (!s.patientName || nameKey(row.source_name) !== nameKey(s.patientName)) return row.source_id ? 'mismatch' : null;
-    normalized = true;
-  }
-  if (row.source_dob && (s.patientBirthDate || !row.source_id)
-      && !normalizeDob(row.source_dob).candidates.includes(s.patientBirthDate)) {
-    return row.source_id ? 'mismatch' : null;
-  }
-  return normalized ? 'normalized' : 'exact';
 }
 
 function mappingError(rules, message) {

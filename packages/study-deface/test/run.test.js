@@ -1288,4 +1288,86 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
   });
   assert.equal(padEcho.report.completed, 0);
   assert.equal(padEcho.report.series[0].reasonCode, 'residual-identifier');
+
+  // Round 10 B1: global affine 2*x - 1024 and pointwise LUT (x===512 ? 0 : x) fail defacing verification.
+  const affSrc = new Uint8Array(352 + count * 2);
+  const affSrcView = new DataView(affSrc.buffer);
+  affSrcView.setInt32(0, 348, true);
+  for (const [i, n] of [3, 32, 32, 32].entries()) affSrcView.setInt16(40 + 2 * i, n, true);
+  affSrcView.setInt16(70, 4, true);
+  affSrcView.setInt16(72, 16, true);
+  affSrcView.setFloat32(108, 352, true);
+  affSrcView.setFloat32(112, 1, true);
+  affSrcView.setFloat32(116, 0, true);
+  affSrc.set([110, 43, 49, 0], 344);
+  const affOut = affSrc.slice();
+  const affOutView = new DataView(affOut.buffer);
+  const lutOut = affSrc.slice();
+  const lutOutView = new DataView(lutOut.buffer);
+  for (let i = 0; i < count; i++) {
+    const val = i < 18000 ? 512 : i < 26000 ? 1024 : 600 + (i % 800);
+    affSrcView.setInt16(352 + i * 2, val, true);
+    affOutView.setInt16(352 + i * 2, 2 * val - 1024, true);
+    lutOutView.setInt16(352 + i * 2, val === 512 ? 0 : val, true);
+  }
+  for (const cand of [affOut, lutOut]) {
+    const res = await runStudy({
+      plan: planOf(1),
+      convert: async () => ({ nifti: affSrc, json: { Modality: 'MR' } }),
+      deface: async () => ({ bytes: cand }),
+    });
+    assert.equal(res.report.completed, 0);
+    assert.equal(res.report.series[0].reasonCode, 'defacing-unchanged');
+  }
+
+  // Round 10 B3: duplicate nested DICOM-JSON Value keys still preserve PatientName component protection.
+  const dupNestedPn = '{"00100010":{"vr":"PN","Value":[{"Alphabetic":"CanarySmith^Alice"}],"Value":[{"Alphabetic":"Other^Bob"}]}}';
+  const dupPnStudy = await indexStudy(filesToEntries([
+    new File([vol8], 'dup-pn.nii'),
+    new File([dupNestedPn], 'dup-pn.json'),
+    new File([vol8], 'ok.nii'),
+    new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', PatientID: 'OK111' })], 'ok.json'),
+  ]));
+  assert.ok(createLedger(dupPnStudy.ledgerSeeds).contains('CanarySmith'));
+  await assert.rejects(
+    runStudy({ plan: buildPlan(dupPnStudy, null, { datasetName: 'Trial-CanarySmith' }), deface: deface32 }),
+    /residual identifier/i,
+  );
+  await assert.rejects(
+    runStudy({
+      plan: buildPlan({
+        series: [
+          { id: 's0', patientId: 'P0001', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true },
+          { id: 's1', patientId: 'P0002', studyUid: '1.2.840.2001', seriesUid: '1.2.840.3001', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true },
+        ],
+      }, null, { datasetName: 'Trial-CanarySmith' }),
+      convert: async item => item.id === 's0'
+        ? { nifti: image(), json: '{"Modality":"MR"}' }
+        : { nifti: image(), json: dupNestedPn },
+      deface,
+    }),
+    /residual identifier/i,
+  );
+
+  // Round 10 B4: shortened padded identifiers in prefixed codes, rc versions and EchoTime are blocked.
+  for (const [srcId, badTarget] of [['000123', 'Trial0123'], ['000012', 'Trial0012'], ['000001', 'Trial0001']]) {
+    const l = createLedger([['PatientID', srcId]]);
+    assert.equal(l.contains(badTarget), true, `${srcId} should match ${badTarget}`);
+    assert.equal(l.redactor()(badTarget), 'Trial[REDACTED]', `${srcId} should redact ${badTarget}`);
+    const p = buildPlan({
+      series: [{ id: 's0', patientId: srcId, studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+    }, { rows: [{ source_id: srcId, participant: badTarget, include: 'yes', deface: 'default' }] });
+    assert.ok(p.items[0].errors.length > 0, `${srcId} -> ${badTarget} should block at plan time`);
+  }
+  for (const field of [{ ConversionSoftwareVersion: '1.2-rc0123' }, { EchoTime: 0.0123 }]) {
+    const r = await runStudy({
+      plan: buildPlan({
+        series: [{ id: 's0', patientId: '000123', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+      }),
+      convert: async () => ({ nifti: image(), json: { Modality: 'MR', ...field } }),
+      deface,
+    });
+    assert.equal(r.report.completed, 0, JSON.stringify(field));
+    assert.equal(r.report.series[0].reasonCode, 'residual-identifier', JSON.stringify(field));
+  }
 });

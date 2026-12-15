@@ -404,10 +404,15 @@ test('indexed StudyID variants, array OtherPatientIDs, unmatched CSV source_id u
   assert.equal(overriddenRoundTrip.items[1].include, false);
   assert.equal(overriddenRoundTrip.items[1].deface, 'mindgrab');
 
-  // Overlapping non-identical selectors (T1w vs t1w, or missing vs populated SeriesNumber) also round-trip cleanly.
+  // Overlapping non-identical selectors (T1w vs t1w, missing vs populated SeriesNumber, T2* glob, shared ID across issuers) round-trip cleanly.
   for (const [j1, j2] of [
     [{ Modality: 'MR', SeriesDescription: 'T1w' }, { Modality: 'MR', SeriesDescription: 't1w' }],
     [{ Modality: 'MR', SeriesDescription: 'T1w' }, { Modality: 'MR', SeriesDescription: 'T1w', SeriesNumber: 2 }],
+    [{ Modality: 'MR', SeriesDescription: 'T2* GRE' }, { Modality: 'MR', SeriesDescription: 'T2star GRE' }],
+    [
+      { Modality: 'MR', SeriesDescription: 'T1w', PatientID: 'X100', IssuerOfPatientID: 'IssuerA', PatientName: 'Alpha^Alice' },
+      { Modality: 'MR', SeriesDescription: 'T1w', PatientID: 'X100', IssuerOfPatientID: 'IssuerB', PatientName: 'Beta^Bob' },
+    ],
   ]) {
     const overlapStudy = await indexStudy([
       entryOf('sub-01/ses-01/anat/sub-01_ses-01_T1w.nii', vol),

@@ -4,7 +4,7 @@ import { classifySeries } from '@neurodesk/mri2vid/series.js';
 import { parseDicomHeader as parseHeader } from '@neurodesk/mri2vid/readers/dicom.js';
 import { isGzipped, readNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
 import { DICOM_TAGS, decodeDicomText, normalizeDicomDate, resolveDicomTag, vrOf } from './dicom-tags.js';
-import { parseSidecarJson } from './sidecar-json.js';
+import { parseSidecarJson, wrapSidecarEntry } from './sidecar-json.js';
 
 export function filesToEntries(files) {
   return Array.from(files, file => ({
@@ -286,8 +286,8 @@ export function hasBurnedInAnnotation(value) {
 
 function harvestParsedSidecar(info, seed) {
   let burnedIn = false;
-  for (const { key, value, nested } of info.entries) {
-    const wrapped = nested ? { _: { [key]: value } } : { [key]: value };
+  for (const entry of info.entries) {
+    const wrapped = wrapSidecarEntry(entry);
     harvestJson(wrapped, seed, false, null);
     if (hasBurnedInAnnotation(wrapped)) burnedIn = true;
   }
@@ -487,6 +487,9 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
       instances.set(seriesKey, new Map());
     }
     const s = series.get(seriesKey);
+    for (const message of record.errors ?? []) {
+      if (!s.errors.includes(message)) s.errors.push(message);
+    }
     function conflict(message) {
       if (!s.errors.includes(message)) {
         s.errors.push(message);

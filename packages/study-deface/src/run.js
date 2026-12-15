@@ -7,7 +7,7 @@ import { datasetFiles, ResidualIdentifierError, seriesOutputs } from './outputs.
 import { detectCollisions } from './plan.js';
 import { createUidMapper, defaultPolicy, harvestSidecar } from './scrub.js';
 import { createZipSink } from './sinks.js';
-import { parseSidecarJson } from './sidecar-json.js';
+import { parseSidecarJson, wrapSidecarEntry } from './sidecar-json.js';
 import { hasBurnedInAnnotation } from './study.js';
 
 function sha256Hex(bytes) {
@@ -128,16 +128,52 @@ function verifyDefacing(input, image, method) {
   let dest = output.voxOffset;
   for (let frame = 0; frame < frames; frame++) {
     let maxAbs = 0;
+    let minA = Infinity;
+    let maxA = -Infinity;
+    let finiteN = 0;
+    let a0 = 0;
+    let b0 = 0;
+    let sA = 0;
+    let sB = 0;
+    let sAA = 0;
+    let sAB = 0;
+    let passDest = dest;
     for (let z = 0; z < output.nz; z++) {
       for (let y = 0; y < output.ny; y++) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
         let src = source.voxOffset + index * stride;
-        for (let x = 0; x < output.nx; x++, src += stride) {
+        for (let x = 0; x < output.nx; x++, src += stride, passDest += stride) {
           const a = before[reader](src, source.littleEndian) * source.sclSlope + source.sclInter;
-          if (Number.isFinite(a) && Math.abs(a) > maxAbs) maxAbs = Math.abs(a);
+          const b = after[reader](passDest, output.littleEndian) * output.sclSlope + output.sclInter;
+          if (!Number.isFinite(a)) continue;
+          if (Math.abs(a) > maxAbs) maxAbs = Math.abs(a);
+          if (a < minA) minA = a;
+          if (a > maxA) maxA = a;
+          if (!Number.isFinite(b)) continue;
+          if (finiteN === 0) {
+            a0 = a;
+            b0 = b;
+          }
+          const da = a - a0;
+          const db = b - b0;
+          sA += da;
+          sB += db;
+          sAA += da * da;
+          sAB += da * db;
+          finiteN++;
         }
       }
     }
+    const varA = finiteN > 1 ? sAA - (sA * sA) / finiteN : 0;
+    const covAB = finiteN > 1 ? sAB - (sA * sB) / finiteN : 0;
+    const hasAffine = varA > 1e-12;
+    const alpha = hasAffine ? covAB / varA : 0;
+    const beta = hasAffine ? (b0 + sB / finiteN) - alpha * (a0 + sA / finiteN) : 0;
+    const affineEps = Math.max(1e-3, maxAbs * 0.005);
+    const span = maxA > minA ? maxA - minA : 0;
+    const binOf = val => (span > 0 ? Math.min(1023, Math.max(0, Math.floor(((val - minA) / span) * 1024))) : 0);
+    const zeroedHist = new Uint32Array(1024);
+    const retainedHist = new Uint32Array(1024);
     const maxZeroEps = Math.max(1e-4, maxAbs * 0.005);
     const maxDiffEps = Math.max(1e-4, maxAbs * 1e-4);
     const significantFloor = Math.max(1e-4, maxAbs * 0.01);
@@ -146,6 +182,7 @@ function verifyDefacing(input, image, method) {
     let zeroed = 0;
     let retained = 0;
     let unchangedNonZero = 0;
+    let affineOutliers = 0;
     for (let z = 0; z < output.nz; z++) {
       for (let y = 0; y < output.ny; y++) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
@@ -153,17 +190,22 @@ function verifyDefacing(input, image, method) {
         for (let x = 0; x < output.nx; x++, src += stride, dest += stride) {
           const rawA = before[reader](src, source.littleEndian);
           const rawB = after[reader](dest, output.littleEndian);
+          const a = rawA * source.sclSlope + source.sclInter;
           const b = rawB * output.sclSlope + output.sclInter;
+          const finiteA = Number.isFinite(a);
+          const finiteB = Number.isFinite(b);
+          if (hasAffine && finiteA && finiteB && Math.abs(b - (alpha * a + beta)) > affineEps) affineOutliers++;
           const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
           const outZero = physZeroB || (rawB === 0 && sameScaling);
-          const finiteB = Number.isFinite(b);
           if (finiteB && !outZero) retained++;
           if (rawA === rawB && sameScaling) {
-            if (finiteB && !outZero) unchangedNonZero++;
+            if (finiteB && !outZero) {
+              unchangedNonZero++;
+              if (finiteA) retainedHist[binOf(a)]++;
+            }
             continue;
           }
-          const a = rawA * source.sclSlope + source.sclInter;
-          if (!Number.isFinite(a) || !finiteB) continue;
+          if (!finiteA || !finiteB) continue;
           if (!sameScaling) {
             const rawDiffEps = 2e-6 * (
               Math.abs(a) + Math.abs(b)
@@ -171,11 +213,17 @@ function verifyDefacing(input, image, method) {
             );
             const diffEps = Math.max(1e-4, Math.min(maxDiffEps, rawDiffEps));
             if (Math.abs(a - b) <= diffEps) {
-              if (!outZero) unchangedNonZero++;
+              if (!outZero) {
+                unchangedNonZero++;
+                retainedHist[binOf(a)]++;
+              }
               continue;
             }
           } else if (a === b) {
-            if (!outZero) unchangedNonZero++;
+            if (!outZero) {
+              unchangedNonZero++;
+              retainedHist[binOf(a)]++;
+            }
             continue;
           }
           changed++;
@@ -183,12 +231,21 @@ function verifyDefacing(input, image, method) {
           rawChanged++;
           const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, maxZeroEps);
           const droppedToZero = (rawB === 0 && sameScaling) || (physZeroB && Math.abs(b) <= Math.abs(a) * 0.01);
-          if (!srcZero && droppedToZero && Math.abs(a) >= significantFloor) zeroed++;
+          if (!srcZero && droppedToZero && Math.abs(a) >= significantFloor) {
+            zeroed++;
+            zeroedHist[binOf(a)]++;
+          }
         }
       }
     }
+    let overlapZeroed = 0;
+    for (let i = 0; i < 1024; i++) {
+      if (zeroedHist[i] > 0 && retainedHist[i] > 0) overlapZeroed += zeroedHist[i];
+    }
     if (retained === 0) throw new SeriesError('defacing-failed');
-    if (rawChanged < minChanged || changed < minChanged || zeroed * 2 < changed || unchangedNonZero * 2 < retained) {
+    if (rawChanged < minChanged || changed < minChanged || zeroed * 2 < changed || unchangedNonZero * 2 < retained
+        || (hasAffine && Math.abs(alpha) > 1e-6 && affineOutliers < minChanged)
+        || overlapZeroed * 2 < changed) {
       throw new SeriesError('defacing-unchanged');
     }
   }
@@ -256,8 +313,8 @@ async function processSeries(item, options) {
         continue;
       }
       if (rawEntries) {
-        for (const { key, value, nested } of rawEntries) {
-          const wrapped = nested ? { _: { [key]: value } } : { [key]: value };
+        for (const entry of rawEntries) {
+          const wrapped = wrapSidecarEntry(entry);
           harvestSidecar(wrapped, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode });
           if (hasBurnedInAnnotation(wrapped)) sidecarFailure = new SeriesError('unsafe-source');
         }

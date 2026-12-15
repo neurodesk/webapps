@@ -383,6 +383,36 @@ test('NIfTI sidecar whitespace burned-in flags, unknown long numbers, invalid Im
   const dupDicomLedger = createLedger(dupDicomStudy.ledgerSeeds);
   for (const v of ['FirstCanary', 'SecondName', 'Alpha123', 'Beta456']) assert.ok(dupDicomLedger.contains(v));
 
+  // Subsequent instance in the same series carrying a duplicate DICOM identity conflict still holds the series.
+  const firstNoPid = new File([
+    dicomEl(0x00080018, '1.2.3.301'),
+    dicomEl(0x00080060, 'MR'),
+    dicomEl(0x0008103e, 'MPRAGE'),
+    dicomEl(0x0020000d, '1.2.3.7'),
+    dicomEl(0x0020000e, '1.2.3.7.1'),
+    dicomEl(0x00280008, '64'),
+    dicomEl(0x7fe00010, new Uint8Array(64)),
+  ], 'slice1.dcm');
+  const secondConflict = new File([
+    dicomEl(0x00080018, '1.2.3.302'),
+    dicomEl(0x00080060, 'MR'),
+    dicomEl(0x0008103e, 'MPRAGE'),
+    dicomEl(0x00100020, 'Alpha123'),
+    dicomEl(0x00100020, 'Beta456'),
+    dicomEl(0x0020000d, '1.2.3.7'),
+    dicomEl(0x0020000e, '1.2.3.7.1'),
+    dicomEl(0x00280008, '64'),
+    dicomEl(0x7fe00010, new Uint8Array(64)),
+  ], 'slice2.dcm');
+  for (const groupBy of ['auto', 'folder']) {
+    const ordered = await indexStudy(filesToEntries([
+      Object.assign(firstNoPid, { _webkitRelativePath: 'P1/slice1.dcm' }),
+      Object.assign(secondConflict, { _webkitRelativePath: 'P1/slice2.dcm' }),
+    ]), { groupBy });
+    assert.equal(ordered.series[0].defaultInclude, false, groupBy);
+    assert.ok(ordered.series[0].errors.some(e => /Conflicting duplicate DICOM identity/.test(e)), groupBy);
+  }
+
   // Nested DICOM sequence BurnedInAnnotation propagates even if top-level BurnedInAnnotation is NO.
   const nestedDicom = await indexStudy(filesToEntries([new File(['1'], 'nested.dcm')]), {
     parseDicomHeader() {

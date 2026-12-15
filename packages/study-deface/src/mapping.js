@@ -100,42 +100,77 @@ export function templateCsv() {
   ]);
 }
 
-function selectorMatchesSeries(row, target) {
-  const foldStr = v => String(v ?? '').normalize('NFC').toLowerCase();
-  if (row.sourceFolder && row.sourceFolder !== (target.sourceFolder ?? '')) return false;
-  if (row.patientId) {
-    const a = String(row.patientId);
-    const b = String(target.patientId ?? '');
-    if (a !== b) {
-      const na = a.replace(/^0+/, '');
-      if (!na || na !== b.replace(/^0+/, '')) return false;
-    }
+const fold = value => String(value ?? '').normalize('NFC').toLowerCase();
+const nameKey = value => fold(value).split(/[\s^,]+/).filter(Boolean).sort().join(' ');
+const hasValue = value => value !== undefined && value !== null && value !== '';
+
+export function matchesGlob(pattern, value) {
+  // Match literal fragments in order. Avoid backtracking on untrusted CSV patterns.
+  const chunks = fold(pattern).split('*');
+  let rest = fold(value);
+  if (chunks.length === 1) return chunks[0] === rest;
+  const first = chunks.shift();
+  const last = chunks.pop();
+  if (!rest.startsWith(first) || !rest.endsWith(last) || rest.length < first.length + last.length) return false;
+  rest = rest.slice(first.length, rest.length - last.length);
+  for (const chunk of chunks) {
+    const pos = rest.indexOf(chunk);
+    if (pos < 0) return false;
+    rest = rest.slice(pos + chunk.length);
   }
-  if (row.patientName && target.patientName && foldStr(row.patientName) !== foldStr(target.patientName)) {
-    const norm = v => foldStr(v).split(/[\s^,]+/).filter(Boolean).sort().join(' ');
-    if (norm(row.patientName) !== norm(target.patientName)) return false;
-  }
-  if (row.patientBirthDate && target.patientBirthDate && row.patientBirthDate !== target.patientBirthDate) return false;
-  if (row.studyUid && row.studyUid !== (target.studyUid ?? '')) return false;
-  if (row.studyDate && row.studyDate !== (target.studyDate ?? '')) return false;
-  if (row.seriesUid && row.seriesUid !== (target.seriesUid ?? '')) return false;
-  if (row.seriesNumber !== undefined && row.seriesNumber !== null && row.seriesNumber !== ''
-      && String(row.seriesNumber) !== String(target.seriesNumber ?? '')) return false;
-  if (row.description && foldStr(row.description) !== foldStr(target.description ?? '')) return false;
   return true;
+}
+
+export function seriesMatches(row, s) {
+  const sourcePath = s.sourcePath ?? s.files?.[0]?.path ?? '';
+  return (!row.source_path || row.source_path === sourcePath)
+    && (!row.study_uid || row.study_uid === s.studyUid)
+    && (!row.study_date || row.study_date === s.studyDate)
+    && (!row.series_uid || row.series_uid === s.seriesUid)
+    && (!hasValue(row.series_number) || String(row.series_number) === String(s.seriesNumber))
+    && (!row.series_description || matchesGlob(row.series_description, s.description));
+}
+
+export function identityMatch(row, s) {
+  if (row.source_folder && row.source_folder !== s.sourceFolder) return null;
+  let normalized = false;
+  const pid = s.patientId == null ? '' : String(s.patientId);
+  if (row.source_id && row.source_id !== pid) {
+    const id = row.source_id.replace(/^0+/, '');
+    if (!id || id !== pid.replace(/^0+/, '')) return null;
+    normalized = true;
+  }
+  if (row.source_name && (s.patientName || !row.source_id) && row.source_name !== s.patientName) {
+    if (!s.patientName || nameKey(row.source_name) !== nameKey(s.patientName)) return row.source_id ? 'mismatch' : null;
+    normalized = true;
+  }
+  if (row.source_dob && (s.patientBirthDate || !row.source_id)
+      && !normalizeDob(row.source_dob).candidates.includes(s.patientBirthDate)) {
+    return row.source_id ? 'mismatch' : null;
+  }
+  return normalized ? 'normalized' : 'exact';
 }
 
 export function studyCsv(study, plan) {
   const rawRows = study.series.map((s, index) => {
     const item = plan?.items?.find(x => x.series === s || (s.id && x.seriesId === s.id)) ?? plan?.items?.[index] ?? {};
     const sourcePath = s.sourcePath ?? s.files?.[0]?.path ?? '';
+    const selectorRow = {
+      source_id: s.patientId == null ? '' : String(s.patientId),
+      source_name: s.patientName ?? '',
+      source_dob: s.patientBirthDate ?? '',
+      source_folder: s.sourceFolder ?? '',
+      source_path: '',
+      study_uid: s.studyUid ?? '',
+      study_date: s.studyDate ?? '',
+      series_uid: s.seriesUid ?? '',
+      series_number: s.seriesNumber ?? '',
+      series_description: s.description ?? '',
+    };
     return {
-      series: s,
+      selectorRow,
       sourcePath,
-      selectorKey: JSON.stringify([
-        s.patientId ?? '', s.patientName ?? '', s.patientBirthDate ?? '', s.sourceFolder ?? '',
-        s.studyUid ?? '', s.studyDate ?? '', s.seriesUid ?? '', s.seriesNumber ?? '', s.description ?? '',
-      ]),
+      selectorKey: JSON.stringify(Object.values(selectorRow)),
       row: [
         s.patientId, s.patientName, s.patientBirthDate, s.sourceFolder, '', s.studyUid, s.studyDate,
         s.seriesUid, s.seriesNumber, s.description, item.participant, item.session, item.suffix ?? s.suffix,
@@ -145,8 +180,11 @@ export function studyCsv(study, plan) {
   });
   const seen = new Set();
   const rows = [];
-  for (const [index, { series, sourcePath, selectorKey, row }] of rawRows.entries()) {
-    const overlapsOther = study.series.some((other, otherIndex) => otherIndex !== index && selectorMatchesSeries(series, other));
+  for (const [index, { selectorRow, sourcePath, selectorKey, row }] of rawRows.entries()) {
+    // Use the importer's exact matching rules (including glob wildcards and identity mismatches)
+    // so reimporting an unchanged exported CSV never conflicts or raises false mismatches.
+    const overlapsOther = study.series.some((other, otherIndex) =>
+      otherIndex !== index && seriesMatches(selectorRow, other) && identityMatch(selectorRow, other) !== null);
     if (overlapsOther) {
       if (sourcePath) {
         const specific = [...row];
