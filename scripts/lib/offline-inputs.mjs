@@ -13,6 +13,8 @@ const additionalInputs = new Map([
   ['nesvor', ['packages/nesvor/src/masking/manifest.json']],
   ['noddi', ['exes/dwi/dmipy/validation/reference.manifest.json']],
   ['syncro', ['models/synthsr.manifest.json']],
+  // Study Deface fetches the MNI template and face mask that @neurodesk/deface pins.
+  ['study-deface', ['packages/deface/model.manifest.json']],
 ]);
 
 const read = (root, file) => JSON.parse(readFileSync(join(root, file), 'utf8'));

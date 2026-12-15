@@ -513,6 +513,67 @@ test('a report shown in place of the canvas keeps its controls styled and in vie
   assert.ok(fieldRules.some((line) => line.includes('input[type="range"]')), 'report sliders take the shared accent');
 });
 
+// Selector specificity as [ids, classes, types], with :is() and :not() taking their most
+// specific argument and :where() none, as the cascade does.
+function specificity(selector) {
+  const total = [0, 0, 0];
+  let rest = selector;
+  const functional = /:(is|not|where)\(/;
+  for (let match = functional.exec(rest); match; match = functional.exec(rest)) {
+    let depth = 1;
+    let end = match.index + match[0].length;
+    for (; depth && end < rest.length; end++) depth += rest[end] === '(' ? 1 : rest[end] === ')' ? -1 : 0;
+    const inner = rest.slice(match.index + match[0].length, end - 1);
+    const parts = [];
+    let start = 0;
+    for (let i = 0, level = 0; i <= inner.length; i++) {
+      if (inner[i] === '(') level++;
+      else if (inner[i] === ')') level--;
+      else if ((inner[i] === ',' && !level) || i === inner.length) {
+        parts.push(inner.slice(start, i));
+        start = i + 1;
+      }
+    }
+    if (match[1] !== 'where') {
+      const best = parts.map(specificity).sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])[0];
+      best.forEach((count, index) => { total[index] += count; });
+    }
+    rest = rest.slice(0, match.index) + ' ' + rest.slice(end);
+  }
+  rest = rest.replace(/\[[^\]]*\]/g, () => { total[1]++; return ' '; });
+  rest = rest.replace(/#[\w-]+/g, () => { total[0]++; return ' '; });
+  rest = rest.replace(/\.[\w-]+/g, () => { total[1]++; return ' '; });
+  rest = rest.replace(/::[\w-]+/g, () => { total[2]++; return ' '; });
+  rest = rest.replace(/:[\w-]+/g, () => { total[1]++; return ' '; });
+  total[2] += (rest.match(/[a-z][\w-]*/gi) ?? []).length;
+  return total;
+}
+
+test('disabled controls dim in every workspace container, the hosted theme included', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  const rule = /\n([^\n{}]*:is\(select, input, button\):disabled)\s*\{[^}]*opacity:\s*0\.5[^}]*cursor:\s*not-allowed/.exec(css);
+  assert.ok(rule, 'one rule dims disabled selects, inputs and buttons');
+  const selector = rule[1].trim();
+  let depth = 0;
+  const topLevelCommas = [...selector].filter((char) => {
+    if (char === '(') depth++;
+    else if (char === ')') depth--;
+    return char === ',' && !depth;
+  });
+  assert.equal(topLevelCommas.length, 0, 'no container sits outside the :is() list, where it would take a lower specificity');
+  for (const container of ['.nd-imaging-controls .nd-section-content', '.nd-dialog-body', '.nd-report-controls', '.nd-report-form', '.nd-data-table']) {
+    assert.ok(selector.includes(container), `${container} is covered`);
+  }
+  // site/app-theme.css resets disabled controls to full opacity with this selector, and loads after
+  // the workspace stylesheet; test/app-theme.test.mjs holds the theme's side.
+  const theme = specificity('[data-neurodesk-app] :is(button:disabled, input:disabled, select:disabled, textarea:disabled)');
+  const own = specificity(selector);
+  assert.deepEqual(theme, [0, 2, 1]);
+  assert.deepEqual(own, [0, 3, 1]);
+  assert.ok(own[0] > theme[0] || (own[0] === theme[0] && own[1] > theme[1]), 'the workspace rule wins over the theme reset');
+  assert.deepEqual(specificity('.nd-report-form :is(select, input, button):disabled'), [0, 2, 1], 'a bare container only ties with the theme and loses by order');
+});
+
 test('dicompare compliance reports are styled from tokens alone', async () => {
   const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   const rules = css.split('\n').filter((line) => /^[^/]*\.dicompare-/.test(line));

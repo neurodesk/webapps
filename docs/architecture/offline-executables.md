@@ -30,6 +30,7 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `study-deface` | No default batch equivalent | Interactive study curation: names, inclusion and per-series defacing are user decisions. Its pipeline is the pure `packages/study-deface`, with tools injected, so a command line can later drive it with `@neurodesk/deface/node` and `@neurodesk/node-drivers/dcm2niix`; `deface` and dcm2niix already ship the batch steps. |
 | `synthetic-data` | No separate command line | Synthetic Data Generator runs through the browser table workspace and its automation contract. |
 | `network-explorer` | No separate command line | Network Explorer runs through the browser table workspace and its automation contract. |
 | `anomaly-detection` | No separate command line | Anomaly Detection runs through the browser table workspace and its automation contract. |

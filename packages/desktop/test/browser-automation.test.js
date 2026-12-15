@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
+import { createAutomationService } from '../src/automation.js';
 import { runBrowserOperation } from '../src/browser-automation.js';
 import { completeBrowserArtifacts } from '../src/artifact-completion.js';
 import { generateJob, operationFor, parseContract, validateRequest } from '../src/contracts.js';
@@ -24,7 +25,15 @@ const contract = parseContract({ schemaVersion: 2, app: 'registration', appVersi
   },
 });
 
-async function fixture(t, { tamperInput = false, tamperOutput = false, failure, delayedDownload = false } = {}) {
+async function fixture(t, { tamperInput = false, tamperOutput = false, failure, delayedDownload = false, countInput = false } = {}) {
+  const definition = structuredClone(contract);
+  if (countInput) {
+    const fields = definition.operations.register.inputs;
+    fields.moving.record = 'count';
+    fields.fixed.record = 'files';
+    fields.optional = { ...fields.moving, minimum: 0 };
+  }
+  const appContract = parseContract(definition);
   const root = await mkdtemp(join(tmpdir(), 'desktop-browser-operation-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const inputs = {};
@@ -34,7 +43,7 @@ async function fixture(t, { tamperInput = false, tamperOutput = false, failure, 
     await writeFile(file, image);
     inputs[role] = [file];
   }
-  const request = await validateRequest(contract, { inputs });
+  const request = await validateRequest(appContract, { inputs });
   const adopted = {};
   const session = new EventEmitter();
   let uploaded;
@@ -58,15 +67,21 @@ async function fixture(t, { tamperInput = false, tamperOutput = false, failure, 
     async executeJavaScript(code) { return vm.runInNewContext(code, { neurodeskAutomation: { dispatch } }); },
   };
   async function dispatch(command, args = {}) {
-    if (command === 'describe') return contract;
+    if (command === 'describe') return appContract;
     if (command === 'adopt') {
-      adopted[args.role] = await Promise.all(uploaded.map(describeFile));
+      if (countInput && args.role === 'moving') {
+        adopted.moving = { count: 1, bytes: image.length };
+        adopted.optional = { count: 0, bytes: 0 };
+      } else {
+        adopted[args.role] = await Promise.all(uploaded.map(describeFile));
+      }
       return { count: uploaded.length };
     }
     if (command === 'start') {
       report = { schemaVersion: 2, app: contract.app, appVersion: contract.appVersion, operation: 'register',
         runId: 'run-one', status: 'succeeded', inputs: structuredClone(adopted), parameters: {}, artifacts: { registered: descriptor } };
-      if (tamperInput) report.inputs.fixed = report.inputs.moving;
+      if (countInput && tamperInput) Object.assign(report.inputs.moving, tamperInput);
+      else if (tamperInput) report.inputs.fixed = report.inputs.moving;
       return { runId: 'run-one' };
     }
     if (command === 'snapshot') {
@@ -96,13 +111,13 @@ async function fixture(t, { tamperInput = false, tamperOutput = false, failure, 
   }
   const run = async ({ signal, assertHostHealthy = () => {}, accept = async () => {}, onProgress } = {}) => {
     const { report } = await completeBrowserArtifacts(contents, { outputDirectory: join(root, 'outputs'), signal, assertHostHealthy }, async artifacts => {
-      const report = await runBrowserOperation(contents, { contract, operation: operationFor(contract), request, artifacts, signal, onProgress });
+      const report = await runBrowserOperation(contents, { contract: appContract, operation: operationFor(appContract), request, artifacts, signal, onProgress });
       await accept(report);
       return { report };
     });
     return report;
   };
-  return { root, request, run, contents, adopted };
+  return { root, request, run, contents, adopted, appContract };
 }
 
 test('operation jobs round-trip two typed inputs and verify exact output/report downloads', async t => {
@@ -118,6 +133,18 @@ test('operation jobs round-trip two typed inputs and verify exact output/report 
   assert.equal(JSON.parse(await readFile(join(root, 'outputs/job-result.json'))).runId, 'run-one');
   assert.equal(contents.debugger.isAttached(), false);
   assert.equal(contents.session.listenerCount('will-download'), 0);
+});
+
+test('count-only roles verify totals alongside file hashes and reject leaked or incorrect details', async t => {
+  const { run, adopted } = await fixture(t, { countInput: true });
+  const report = await run();
+  assert.deepEqual(report.inputs, adopted);
+  assert.deepEqual(report.inputs.optional, { count: 0, bytes: 0 });
+  assert.equal(report.inputs.fixed[0].filename, 'fixed.nii');
+  for (const tamperInput of [{ count: 2 }, { bytes: 1 }, { filename: 'private.nii' }, { sha256: 'a'.repeat(64) }]) {
+    const invalid = await fixture(t, { countInput: true, tamperInput });
+    await assert.rejects(invalid.run(), /input count or byte total/);
+  }
 });
 
 test('export progress identifies files instead of retaining the completed app preview message', { timeout: 10000 }, async t => {
@@ -184,4 +211,63 @@ test('disposing a completed renderer watcher leaves intentional destruction succ
   renderer.dispose();
   contents.emit('render-process-gone', {}, { reason: 'clean-exit', exitCode: 0 });
   assert.equal(renderer.signal.aborted, false);
+});
+
+test('file transfer rejects duplicate basenames before flattening directories', async t => {
+  for (const countInput of [false, true]) {
+    const { root, run, request, adopted, appContract } = await fixture(t, { countInput });
+    appContract.operations.register.inputs.moving.maximum = 2;
+    await mkdir(join(root, 'private'));
+    const copy = join(root, 'private', 'moving.nii');
+    await writeFile(copy, await readFile(request.inputs.moving[0]));
+    request.inputs.moving.push(copy);
+    await assert.rejects(run(), error => {
+      assert.match(error.message, /Duplicate input basename/);
+      assert.doesNotMatch(error.message, /private|moving.nii/);
+      return true;
+    });
+    assert.deepEqual(adopted, {});
+  }
+});
+
+test('count-only requests keep paths out of validation errors, snapshots and run.json on success and failure', async t => {
+  const { root, appContract, request } = await fixture(t, { countInput: true });
+  const folder = join(root, 'sensitive-folder');
+  await mkdir(folder);
+  const path = join(folder, 'sensitive-name.nii');
+  const bytes = await readFile(request.inputs.moving[0]);
+  await writeFile(path, bytes);
+  request.inputs.moving = [path];
+  const privateNames = /sensitive-folder|sensitive-name/;
+  for (const moving of [['sensitive-name.nii'], [path + '.missing'], [path, path], [folder]]) {
+    await assert.rejects(validateRequest(appContract, { inputs: { ...request.inputs, moving } }), error => {
+      assert.doesNotMatch(error.message, privateNames);
+      return true;
+    });
+  }
+  for (const fail of [false, true]) {
+    const service = createAutomationService({
+      contracts: [{ contract: appContract, sha256: 'a'.repeat(64) }], outputRoot: join(root, 'runs'),
+      async execute({ request: live, onProgress }) {
+        assert.deepEqual(live.inputs.moving, [path]);
+        onProgress({ state: 'running', message: path });
+        if (fail) throw Object.assign(new Error(path), { candidates: [path], code: path });
+        return { inputs: live.inputs, artifacts: {} };
+      },
+    });
+    const start = await service.start(appContract.app, request);
+    assert.doesNotMatch(JSON.stringify(start), privateNames);
+    assert.deepEqual(start.request.inputs.moving, { count: 1, bytes: bytes.length });
+    let result = start;
+    while (result.state === 'running') {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      result = await service.get(start.id);
+    }
+    assert.equal(result.state, fail ? 'failed' : 'succeeded');
+    assert.doesNotMatch(JSON.stringify(result), privateNames);
+    await service.close();
+    const saved = await readFile(join(root, 'runs', start.id, 'run.json'), 'utf8');
+    assert.doesNotMatch(saved, privateNames);
+    assert.deepEqual(JSON.parse(saved).request.inputs.moving, start.request.inputs.moving);
+  }
 });

@@ -1,5 +1,10 @@
 export type ParameterValue = string | number | boolean | ParameterValue[];
 export type InputFiles = File[] | { url: string };
+export type InputFileRecord = { filename: string; bytes: number; sha256: string };
+export function projectInputFiles<T>(files: T[], record: 'files' | 'count' | undefined, readers: {
+  describe(file: T): Promise<InputFileRecord>;
+  size(file: T): number | Promise<number>;
+}): Promise<InputFileRecord[] | { count: number; bytes: number }>;
 export type ProgressUpdate = { message?: string; value?: number };
 export type Artifact = { role: string; file: File; id?: string; type?: string; mediaType?: string; space?: string; labelSystem?: string };
 export type OperationContext = {

@@ -2565,7 +2565,7 @@ test('removing lint reason edges preserves the diffusion and Node driver consume
     ['packages/node-drivers/src/niimath.js', [
       ...diffusion,
       'aria-report', 'brain-extraction', 'brain2print', 'brainchomp', 'brainchop', 'browserqc', 'dcm2niix', 'deface',
-      'dicomview', 'edgereg', 'lcmodel', 'mri2vid', 'niimath', 'syncro', 'tumour-report',
+      'dicomview', 'edgereg', 'lcmodel', 'mri2vid', 'niimath', 'study-deface', 'syncro', 'tumour-report',
     ]],
   ];
   for (const [path, consumers] of cases) {

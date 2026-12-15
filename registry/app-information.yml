@@ -6237,3 +6237,51 @@ apps:
         title: "Gaussian variates"
         reference: "Box GEP, Muller ME. A note on the generation of random normal deviates. Annals of Mathematical Statistics. 1958."
         doi: "10.1214/aoms/1177706645"
+
+  study-deface:
+    packages:
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion of each series }
+      - { name: niimath (WebAssembly), url: https://github.com/rordenlab/niimath, role: affine registration and face voxel removal }
+      - { name: MindGrab (brainchop), url: https://github.com/neuroneural/brainchop, role: optional deep-learning brain extraction on the GPU or CPU }
+      - { name: BIDS, url: https://bids-specification.readthedocs.io/en/v1.11.2/, role: output folder and file naming }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: NIfTI compression and ZIP export }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: quality-control image viewer }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Defacing
+        title: niimath
+        reference: "Rorden C, Webster M, Drake C, et al. niimath and fslmaths: replication as a method to enhance testing and improve tool quality. Aperture Neuro. 2024;4."
+        doi: 10.52294/001c.94384
+        code: https://github.com/rordenlab/niimath
+      - group: Template
+        title: MNI152 average template
+        reference: "Mazziotta J, Toga A, Evans A, et al. A probabilistic atlas and reference system for the human brain: International Consortium for Brain Mapping (ICBM). Philosophical Transactions of the Royal Society B. 2001;356(1412):1293–1322."
+        doi: 10.1098/rstb.2001.0915
+      - group: Brain extraction
+        title: MindGrab
+        reference: "Fani A, Doan M, Le I, et al. MindGrab for BrainChop: fast and accurate skull stripping for command line and browser. arXiv. 2025."
+        url: https://arxiv.org/abs/2506.11860
+      - group: Brain extraction
+        title: Brainchop
+        reference: "Masoud M, Hu F, Plis S. Brainchop: in-browser MRI volumetric segmentation and rendering. Journal of Open Source Software. 2023;8(83):5098."
+        doi: 10.21105/joss.05098
+      - group: Dataset organization
+        title: Brain Imaging Data Structure
+        reference: "Gorgolewski KJ, Auer T, Calhoun VD, et al. The brain imaging data structure, a format for organizing and describing outputs of neuroimaging experiments. Scientific Data. 2016;3:160044."
+        doi: 10.1038/sdata.2016.44
+      - group: Example data
+        title: Vestibular-Schwannoma-SEG
+        reference: "Shapey J, Kujawa A, Dorent R, et al. Segmentation of vestibular schwannoma from MRI, an open annotated dataset and baseline algorithm. Scientific Data. 2021;8:286."
+        doi: 10.1038/s41597-021-01064-w
+      - group: Example data
+        title: Vestibular-Schwannoma-SEG (The Cancer Imaging Archive, CC BY 4.0)
+        reference: "Shapey J, Kujawa A, Dorent R, et al. Segmentation of Vestibular Schwannoma from Magnetic Resonance Imaging: An Open Annotated Dataset and Baseline Algorithm (Version 2) [Data set]. The Cancer Imaging Archive. 2021."
+        doi: 10.7937/TCIA.9YTJ-5Q73
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

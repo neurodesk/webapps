@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { operationFor, parseContract, validateRequest } from './contracts.js';
-import { describeFile } from './reports.js';
+import { describeFile, describeInputFiles } from './reports.js';
 import { refuseCredentials } from './source-approval.js';
 import { createViewerSessions } from './viewer-sessions.js';
 
@@ -92,6 +92,23 @@ export function createAutomationService({ contracts, outputRoot, execute, native
     validate,
     async start(app, value) {
       const request = await validate(app, value);
+      const { contract, sha256 } = lookup(app);
+      const operation = operationFor(contract, request.operation);
+      const inputs = { ...request.inputs };
+      const privateInputs = {};
+      for (const [role, field] of Object.entries(operation.inputs)) {
+        if (field.record !== 'count') continue;
+        const source = inputs[role];
+        try {
+          privateInputs[role] = field.source === 'files'
+            ? await describeInputFiles(source ?? [], 'count', promise => promise)
+            : { count: source ? 1 : 0 };
+        } catch {
+          throw new Error(`${role}: cannot measure private input files.`);
+        }
+      }
+      const hasPrivateInputs = Object.keys(privateInputs).length > 0;
+      const recordedRequest = { ...request, inputs: { ...inputs, ...privateInputs } };
       if (active && active.snapshot.state !== 'running') await active.done.catch(() => {});
       if (closed) throw new Error('Automation service is closed');
       if (active) throw new Error(`Another scientific run is active: ${active.snapshot.id}`);
@@ -104,11 +121,10 @@ export function createAutomationService({ contracts, outputRoot, execute, native
         directory,
         outputDirectory,
         controller,
-        snapshot: { id, app, engine: request.engine, request, state: 'running', phase: 'preparing', startedAt: new Date().toISOString() },
+        snapshot: { id, app, engine: request.engine, request: recordedRequest, state: 'running', phase: 'preparing', startedAt: new Date().toISOString() },
       };
       runs.set(id, run);
       active = run;
-      const { contract, sha256 } = lookup(app);
       run.snapshot.contractSha256 = sha256;
       run.done = (async () => {
         const timer = setTimeout(() => controller.abort(new Error(`Run timed out after ${request.timeoutMs} ms`)), request.timeoutMs);
@@ -121,11 +137,11 @@ export function createAutomationService({ contracts, outputRoot, execute, native
           controller.signal.throwIfAborted();
           run.snapshot.phase = 'processing';
           const outcome = await execute({
-            contract, operation: operationFor(contract, request.operation), request, outputDirectory, signal: controller.signal, nativeBinary,
+            contract, operation, request, outputDirectory, signal: controller.signal, nativeBinary,
             onProgress(page) {
               if (controller.signal.aborted) return;
               run.snapshot.phase = page.state === 'succeeded' ? 'exporting' : 'processing';
-              run.snapshot.message = page.message;
+              if (!hasPrivateInputs) run.snapshot.message = page.message;
             },
             acceptBrowserOutcome(candidate) {
               controller.signal.throwIfAborted();
@@ -140,7 +156,8 @@ export function createAutomationService({ contracts, outputRoot, execute, native
             },
           });
           if (request.engine === 'native') controller.signal.throwIfAborted();
-          const report = retained ? outcome.report : outcome;
+          const result = retained ? outcome.report : outcome;
+          const report = hasPrivateInputs ? { ...result, inputs: { ...result.inputs, ...privateInputs } } : result;
           run.snapshot = {
             ...run.snapshot,
             state: 'succeeded',
@@ -155,13 +172,19 @@ export function createAutomationService({ contracts, outputRoot, execute, native
           if (sessionInfo) await viewers.close(sessionInfo.id);
           else if (retained) await retained.close();
           const cancelled = controller.signal.aborted && controller.signal.reason?.name === 'AbortError';
+          const duplicate = error.code === 'DUPLICATE_BASENAME';
+          const failure = hasPrivateInputs ? {
+            code: duplicate ? 'DUPLICATE_BASENAME' : 'EXECUTION_FAILED',
+            message: duplicate ? 'Duplicate input basename. Rename colliding files before browser transfer.'
+              : cancelled ? 'Run cancelled' : controller.signal.aborted ? 'Run timed out' : 'Private input processing failed.',
+          } : error;
           const failedSnapshot = {
             ...run.snapshot,
             state: cancelled ? 'cancelled' : 'failed',
             phase: 'complete',
             finishedAt: new Date().toISOString(),
-            error: { code: cancelled ? 'CANCELLED' : controller.signal.aborted ? 'TIMEOUT' : error.code ?? 'EXECUTION_FAILED',
-              message: String(error.message ?? error), ...(error.candidates && { candidates: error.candidates }) },
+            error: { code: cancelled ? 'CANCELLED' : controller.signal.aborted ? 'TIMEOUT' : failure.code ?? 'EXECUTION_FAILED',
+              message: String(failure.message ?? failure), ...(failure.candidates && { candidates: failure.candidates }) },
           };
           try {
             await rm(outputDirectory, { recursive: true, force: true });

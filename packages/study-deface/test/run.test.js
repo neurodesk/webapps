@@ -1,0 +1,427 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { gunzipSync, unzipSync } from 'fflate';
+import {
+  buildPlan, createFolderSink, createZipSink, runStudy, createLedger, buildPrivateNamingKeyCsv,
+} from '../src/index.js';
+import { image } from './fixtures.js';
+
+const decode = bytes => new TextDecoder().decode(bytes);
+class Directory {
+  kind = 'directory';
+  children = new Map();
+  constructor(name) {
+    this.name = name;
+  }
+  async getDirectoryHandle(name, { create = false } = {}) {
+    if (!this.children.has(name) && create) this.children.set(name, new Directory(name));
+    if (!this.children.has(name)) throw new DOMException('Missing', 'NotFoundError');
+    return this.children.get(name);
+  }
+  async getFileHandle(name, { create = false } = {}) {
+    if (!this.children.has(name) && create) {
+      const handle = {
+        kind: 'file', history: [],
+        getFile: async () => new File([handle.history.at(-1)], name),
+        createWritable: async () => ({
+          write: async bytes => handle.history.push(bytes),
+          close: async () => {},
+        }),
+      };
+      this.children.set(name, handle);
+    }
+    return this.children.get(name);
+  }
+  entries() {
+    return this.children.entries();
+  }
+  async removeEntry(name) {
+    this.children.delete(name);
+  }
+}
+
+test('ZIP sets local and central DOS timestamps, empty extras/comments and correct compression modes', async () => {
+  const sink = createZipSink();
+  await sink.write('sub-01/x.nii.gz', image());
+  await sink.write('sub-01/x.json', '{}');
+  await assert.rejects(sink.write('SUB-01/X.JSON', '{}'), /Duplicate/);
+  const blob = await sink.close();
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  assert.deepEqual(unzipSync(bytes)['sub-01/x.nii.gz'], image());
+  assert.equal(decode(await sink.read('sub-01/x.json')), '{}');
+  assert.deepEqual(await sink.read('sub-01/x.nii.gz'), image());
+  await assert.rejects(sink.read('missing'), /Missing/);
+  let central = view.getUint32(bytes.length - 6, true);
+  assert.equal(view.getUint16(bytes.length - 2, true), 0);
+  for (const method of [0, 8]) {
+    const local = view.getUint32(central + 42, true);
+    assert.equal(view.getUint16(local + 8, true), method);
+    for (const position of [local + 10, central + 12]) {
+      assert.equal(view.getUint16(position, true), 0);
+      assert.equal(view.getUint16(position + 2, true), 33);
+    }
+    assert.equal(view.getUint16(local + 28, true), 0);
+    assert.equal(view.getUint32(central + 30, true), 0);
+    central += 46 + view.getUint16(central + 28, true);
+  }
+});
+
+test('folder sink creates fresh directories, permits QC reads and removes .crswap only within its new folder', async () => {
+  const parent = new Directory('parent');
+  const options = { now: new Date('2026-12-15T12:00:00Z') };
+  const first = await createFolderSink(parent, options);
+  const next = await createFolderSink(parent, options);
+  assert.equal(first.name, 'study-deface-20261215-120000');
+  assert.equal(next.name, first.name + '-1');
+  await first.write('sub-01/data.json', '{}');
+  assert.equal(decode(await first.read('sub-01/data.json')), '{}');
+  const subdir = await first.root.getDirectoryHandle('sub-01');
+  await subdir.getFileHandle('data.json.crswap', { create: true });
+  await first.abort();
+  assert.deepEqual(first.cleanup, { cleaned: true, folderName: first.name, savedCount: 1 });
+  assert.equal(parent.children.has(first.name), false);
+  assert.equal(parent.children.has(next.name), true);
+  assert.equal(subdir.children.size, 1);
+  assert.ok(subdir.children.has('data.json'));
+});
+
+function planOf(count) {
+  return buildPlan({ series: Array.from({ length: count }, (_, i) => ({
+    id: 's' + i, patientId: 'UR850' + i, patientName: 'Example^Alice', studyUid: '1.2.840.2000',
+    seriesUid: '1.2.840.300' + i, defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', isAnatomical3D: true,
+    dicomDates: { StudyDate: '2024-06-01' },
+  })) });
+}
+const convert = async () => ({ nifti: image(), json: { DeviceSerialNumber: 'secret', StudyTime: '111222' } });
+const deface = async ({ input }) => {
+  input[368] = 0;
+  return { image: { bytes: input } };
+};
+
+test('runStudy isolates failed conversion, unchanged deface and residual hits, disposes workers and exports only checked data', async () => {
+  const plan = planOf(4);
+  const workers = [];
+  const result = await runStudy({
+    plan, policy: 'clinical_research',
+    createWorker(item) {
+      workers.push('start');
+      return {
+        async convert() {
+          if (item.id === 's0') throw new Error('private worker error UR8500');
+          if (item.id === 's2') return { nifti: image(), json: { Manufacturer: 'Alice' } };
+          return convert();
+        },
+        deface: item.id === 's1' ? async ({ input }) => input : deface,
+        dispose() { workers.push('end'); },
+      };
+    },
+  });
+  assert.deepEqual(workers, Array(4).fill(['start', 'end']).flat());
+  assert.deepEqual(result.report.series.map(row => row.reasonCode),
+    ['conversion-failed', 'defacing-unchanged', 'residual-identifier', null]);
+  assert.equal(result.report.failed, 2);
+  assert.equal(result.report.blocked, 1);
+  assert.equal(result.report.series[3].reviewRequired, false);
+  assert.deepEqual(result.results.map(row => row.status), ['failed', 'failed', 'blocked', 'completed']);
+  const files = unzipSync(new Uint8Array(await result.output.arrayBuffer()));
+  assert.equal(Object.keys(files).filter(path => path.endsWith('.nii.gz')).length, 1);
+  assert.ok(!Object.keys(files).some(path => path.endsWith('.csv')));
+  for (const [path, bytes] of Object.entries(files)) {
+    assert.doesNotMatch(path + decode(bytes), /Alice|UR850|secret|private worker/);
+  }
+  const base = plan.items[3].basePath;
+  const nifti = gunzipSync(files[base + '.nii.gz']);
+  assert.equal(nifti[368], 0);
+  assert.equal(nifti[148], 0);
+  const sidecar = JSON.parse(decode(files[base + '.json']));
+  assert.equal(sidecar.PatientID, '04');
+  assert.equal(sidecar.StudyDate, '2024-06-01');
+  assert.match(buildPrivateNamingKeyCsv(plan, result.results), /UR8503/);
+});
+
+test('one rejected split prevents writes from other echoes, and cancellation aborts and disposes immediately', async () => {
+  const plan = planOf(1);
+  const writes = [];
+  let aborted = false;
+  let disposed = false;
+  const sink = { async write(path) { writes.push(path); }, async abort() { aborted = true; } };
+  const split = await runStudy({ plan, sink, convert: async () => [await convert(), { ...await convert(), suffix: '_private' }], deface });
+  assert.equal(split.report.series[0].reasonCode, 'unsupported-suffix');
+  assert.ok(!writes.some(path => path.endsWith('.nii.gz')));
+  writes.length = 0;
+  const controller = new AbortController();
+  await assert.rejects(runStudy({
+    plan, sink, signal: controller.signal, createWorker: () => ({
+      convert() {
+        controller.abort();
+        return convert();
+      },
+      deface,
+      dispose() { disposed = true; },
+    }),
+  }), { name: 'AbortError' });
+  assert.ok(aborted && disposed);
+  assert.deepEqual(writes, []);
+});
+
+test('report checkpoints are rewritten per participant, sink errors abort the run', async () => {
+  const plan = planOf(2);
+  const sink = await createFolderSink(new Directory('output'));
+  await runStudy({ plan, sink, convert, deface });
+  const reports = sink.root.children.get('deidentification_report.json').history;
+  assert.deepEqual(reports.map(bytes => JSON.parse(decode(bytes)).completed), [1, 2]);
+  assert.deepEqual(reports.map(bytes => JSON.parse(decode(bytes)).status), ['incomplete', 'complete']);
+  let aborted = false;
+  await assert.rejects(runStudy({ plan, convert, deface, sink: {
+    async write() { throw new Error('Out of space'); },
+    async abort() { aborted = true; },
+  } }), /Out of space/);
+  assert.equal(aborted, true);
+  await assert.rejects(runStudy({ plan, convert, deface, ledger: createLedger(['deidentification_report']) }),
+    { name: 'ResidualIdentifierError' });
+});
+
+test('a sidecar value that spells one of the report\'s own words does not stop the export', async () => {
+  // dcm2niix writes InstitutionalDepartmentName "None", which the report's method "none" would match.
+  const plan = planOf(2);
+  plan.items[0].deface = 'none';
+  const sidecar = { InstitutionalDepartmentName: 'None', InstitutionName: 'Completed', StationName: 'failed' };
+  const { report, output } = await runStudy({
+    plan, allowUndefaced: true, deface,
+    createWorker: item => ({
+      async convert() {
+        if (item.id === 's1') throw new Error('unreadable');
+        return { nifti: image(), json: sidecar };
+      },
+      terminate() {},
+    }),
+  });
+  assert.deepEqual(report.series.map(row => [row.status, row.method, row.reasonCode]),
+    [['completed', 'none', null], ['failed', 'allineate', 'conversion-failed']]);
+  const files = unzipSync(new Uint8Array(await output.arrayBuffer()));
+  assert.equal(JSON.parse(decode(files['deidentification_report.json'])).series[0].method, 'none');
+  assert.match(decode(files['deidentification_report.tsv']), /\tcompleted\tfalse\t/);
+  for (const [path, bytes] of Object.entries(files)) {
+    if (path.endsWith('.json') && !path.startsWith('deidentification_report')) assert.doesNotMatch(decode(bytes), /None|Completed|failed/, path);
+  }
+});
+
+test('cancelling a pending worker releases it even if the conversion promise never settles', { timeout: 2000 }, async () => {
+  const controller = new AbortController();
+  let terminated = false;
+  const promise = runStudy({
+    plan: planOf(1), signal: controller.signal, createWorker: () => ({
+      convert() {
+        queueMicrotask(() => controller.abort());
+        return new Promise(() => {});
+      },
+      terminate() { terminated = true; },
+    }),
+  });
+  await assert.rejects(promise, { name: 'AbortError' });
+  assert.equal(terminated, true);
+});
+
+test('metadata-only selection cannot pass an undefaced volume through the export path', async () => {
+  const plan = planOf(1);
+  plan.items[0].deface = 'none';
+  const { report, output } = await runStudy({ plan, convert });
+  assert.equal(report.failed, 1);
+  const files = unzipSync(new Uint8Array(await output.arrayBuffer()));
+  assert.ok(!Object.keys(files).some(path => path.endsWith('.nii.gz')));
+});
+
+test('clinical export verifies the mapping, keeps the date once and preserves the study link across series', async () => {
+  const { indexStudy, filesToEntries, readMapping } = await import('../src/index.js');
+  const files = ['a.dcm', 'b.dcm'].map((name, id) => new File([String(id)], name));
+  const study = await indexStudy(filesToEntries(files), { parseDicomHeader(buffer) {
+    const id = new TextDecoder().decode(buffer);
+    const map = new Map([
+      [0x00080018, { str: '1.2.840.12345.' + id }],
+      [0x00080020, { str: '20240620' }], [0x00080021, { str: '20240620' }], [0x00080022, { str: '20240620' }],
+      [0x00080032, { str: '121314' }], [0x00080060, { str: 'MR' }],
+      [0x0008103e, { str: id === '0' ? 'MPRAGE' : 'dark fluid' }],
+      [0x00100010, { str: 'Example^Joan' }], [0x00100020, { str: 'UR9801' }], [0x00100030, { str: '19800229' }],
+      [0x0020000d, { str: '1.2.840.5501' }], [0x0020000e, { str: '1.2.840.5501.' + id }],
+      [0x00280008, { str: '64' }],
+    ]);
+    return { map, complete: true };
+  } });
+  const mapping = readMapping('patient name,DOB,UR number,research ID\nJoan Example,29/02/1980,UR9801,R901');
+  const plan = buildPlan(study, mapping);
+  assert.deepEqual(plan.errors, []);
+  const result = await runStudy({
+    plan, policy: 'clinical_research', tools: {
+      convert: async () => [{ nifti: image(), json: { PatientID: 'UR9801', AcquisitionDateTime: '2024-06-20T12:13:14' } }],
+      deface,
+    },
+  });
+  assert.equal(result.report.completed, 2);
+  const archive = unzipSync(new Uint8Array(await result.output.arrayBuffer()));
+  const metadata = plan.items.map(item => JSON.parse(decode(archive[item.basePath + '.json'])));
+  for (const sidecar of metadata) {
+    assert.equal(sidecar.PatientID, 'R901');
+    assert.equal(sidecar.AcquisitionDate, '2024-06-20');
+    assert.equal(sidecar.AcquisitionDateTime, undefined);
+    assert.doesNotMatch(JSON.stringify(sidecar), /UR9801|Joan|Example|1980-02-29|12:13:14/);
+  }
+  assert.equal(metadata[0].StudyInstanceUID, metadata[1].StudyInstanceUID);
+  assert.notEqual(metadata[0].SeriesInstanceUID, metadata[1].SeriesInstanceUID);
+});
+
+test('metadata-only export requires explicit consent for every series and still scrubs every volume', async () => {
+  for (const anatomical of [true, false]) {
+    const plan = planOf(1);
+    plan.items[0].series.isAnatomical3D = anatomical;
+    plan.items[0].deface = 'none';
+    const refused = await runStudy({ plan, convert });
+    assert.equal(refused.report.series[0].reasonCode, 'undefaced-not-allowed');
+    const { report, output } = await runStudy({
+      plan, allowUndefaced: true,
+      convert: async () => [await convert(), { ...await convert(), suffix: '_e2' }],
+    });
+    assert.equal(report.completed, 1);
+    assert.equal(report.series[0].defaced, false);
+    const files = unzipSync(new Uint8Array(await output.arrayBuffer()));
+    assert.equal(report.series[0].outputs.length, 4);
+    for (const path of report.series[0].outputs) {
+      if (path.endsWith('.json')) assert.deepEqual(JSON.parse(decode(files[path])), {});
+      else {
+        const bytes = gunzipSync(files[path]);
+        assert.equal(bytes[368], 25);
+        assert.ok(bytes.slice(148, 252).every(v => v === 0));
+      }
+    }
+  }
+});
+
+test('dataset names reach the description only after residual checks', async () => {
+  const plan = planOf(1);
+  plan.datasetName = 'Research cohort';
+  const { output } = await runStudy({ plan, convert, deface });
+  const files = unzipSync(new Uint8Array(await output.arrayBuffer()));
+  assert.equal(JSON.parse(decode(files['dataset_description.json'])).Name, plan.datasetName);
+  plan.datasetName = 'Alice cohort';
+  await assert.rejects(runStudy({ plan, convert, deface }), /residual identifier/);
+});
+
+test('clinical export allows an explicit PatientID code without exempting any other identifiers', async () => {
+  const { indexStudy, filesToEntries, readMapping } = await import('../src/index.js');
+  const json = {
+    PatientID: 'UR123456', PatientName: 'Sensitive^Example', PatientBirthDate: '19800321', PatientWeight: 70,
+    StudyID: '1', StudyInstanceUID: '1.2.3.456', AccessionNumber: '2001', FlipAngle: 70,
+    ConversionSoftware: 'dcm2niix', ScanningSequence: 'GR', SeriesDescription: 'MPRAGE',
+  };
+  const study = await indexStudy(filesToEntries([
+    new File([image()], 'img.nii'), new File([JSON.stringify(json)], 'img.json'),
+  ]));
+  const ledger = createLedger(study);
+  const mapping = readMapping('ur,sub,include,suffix,deface\nUR123456,UR123456,yes,T1w,default');
+  const plan = buildPlan(study, mapping, { ledger, allowPatientIdAsCode: true });
+  assert.deepEqual(plan.errors, []);
+  assert.ok(!plan.ledgerSeeds.some(seed => seed.key === 'PatientID'));
+  const options = { plan, ledger, deface, policy: 'clinical_research', appVersion: '0.1.20261215' };
+  const { sink, report } = await runStudy(options);
+  assert.equal(report.completed, 1);
+  assert.ok(report.allowPatientIdAsCode);
+  assert.ok(report.series[0].reviewRequired);
+  assert.equal(report.series[0].participant, 'UR123456');
+  const exported = JSON.parse(decode(await sink.read(plan.items[0].basePath + '.json')));
+  assert.equal(exported.PatientID, 'UR123456');
+  assert.equal(exported.FlipAngle, 70);
+  assert.equal(exported.ConversionSoftware, 'dcm2niix');
+  assert.doesNotMatch(JSON.stringify([report, exported]), /Sensitive|19800321/);
+  assert.ok(ledger.contains('UR123456'), 'the original UI ledger still redacts the ID');
+  plan.items[0].series.sidecar.Manufacturer = 'Sensitive';
+  assert.equal((await runStudy(options)).report.blocked, 1);
+  await assert.rejects(runStudy({ ...options, allowPatientIdAsCode: false }), /residual identifier/);
+});
+
+test('reports describe the effective policy, safe text and unique fields across split volumes', async () => {
+  const plan = planOf(1);
+  const policy = { preset: 'selective', actions: { freeText: 'clean' } };
+  const json = {
+    ImageComments: 'Dr Private', SeriesDescription: 'T1w 3D Dr Jones',
+    PatientName: 'Example^Alice', ProtocolName: 'MPRAGE', VendorPrivate: 'secret',
+  };
+  const { report, sink } = await runStudy({
+    plan, deface, policy, appVersion: '0.1.20261215',
+    convert: async () => ['_e1', '_e2'].map(suffix => ({ nifti: image(), json, suffix })),
+  });
+  assert.deepEqual(JSON.parse(decode(await sink.read('deidentification_report.json'))), report);
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.appVersion, '0.1.20261215');
+  assert.match(report.packageVersion, /^\d+\.\d+\.\d{8}$/);
+  assert.equal(report.status, 'complete');
+  assert.equal(report.policyActions.freeText, 'clean');
+  assert.equal(report.allowUndefaced, false);
+  assert.equal(report.allowPatientIdAsCode, false);
+  assert.equal(report.completed, 1);
+  const [row] = report.series;
+  assert.equal(row.method, 'allineate');
+  assert.equal(row.id, 's0');
+  assert.equal(row.reviewRequired, true);
+  assert.deepEqual(row.keptFreeTextTokens, ['T1w', '3D', 'MPRAGE']);
+  assert.deepEqual(row.keptExemptFields, ['ProtocolName', 'SeriesDescription']);
+  assert.deepEqual(row.removedFields, ['ImageComments', 'PatientName', 'SeriesDescription']);
+  assert.equal(row.removedCount, 4);
+  assert.equal(row.keptExemptCount, 2);
+  assert.doesNotMatch(JSON.stringify(report), /Alice|secret|Jones|Private/);
+});
+
+test('defacing counts whole voxels and requires at least half of changes to zero them', async () => {
+  const data = new Uint8Array(368 + 50 * 50 * 40 * 2);
+  data.set(image());
+  const view = new DataView(data.buffer);
+  for (const [i, n] of [3, 50, 50, 40].entries()) view.setInt16(40 + 2 * i, n, true);
+  view.setInt16(70, 4, true);
+  view.setInt16(72, 16, true);
+  data.fill(1, 368);
+  for (const [zeros, altered, pass] of [[1, 0, false], [49, 0, false], [24, 26, false], [25, 25, true]]) {
+    const { report } = await runStudy({
+      plan: planOf(1), convert: async () => ({ nifti: data }),
+      deface({ input }) {
+        input.fill(0, 368, 368 + 2 * zeros);
+        input.fill(2, 368 + 2 * zeros, 368 + 2 * (zeros + altered));
+        return input;
+      },
+    });
+    assert.equal(report.series[0].reasonCode, pass ? null : 'defacing-unchanged');
+  }
+});
+
+test('a crop alone cannot pass as defacing and incompatible output geometry fails closed', async () => {
+  const plan = planOf(1);
+  const crop = ({ input }) => {
+    new DataView(input.buffer).setInt16(46, 1, true);
+    return input;
+  };
+  const options = { plan, convert, deface: crop };
+  assert.equal((await runStudy(options)).report.series[0].reasonCode, 'defacing-geometry');
+  assert.equal((await runStudy({ ...options, method: 'allineate_robustfov' })).report.series[0].reasonCode, 'defacing-unchanged');
+});
+
+test('retained NIfTI header identifiers block an otherwise valid export', async () => {
+  const { indexStudy, filesToEntries } = await import('../src/index.js');
+  const study = await indexStudy(filesToEntries([new File([image()], 'T1w.nii')]));
+  const plan = buildPlan(study, null, { overrides: { s1: { include: true, deface: 'default' } } });
+  const { report } = await runStudy({ plan, deface, policy: { actions: { niftiHeader: false } } });
+  assert.equal(report.blocked, 1);
+  assert.equal(report.series[0].reasonCode, 'residual-identifier');
+});
+
+test('cancellation reports whether partial files were removed, even when permission was revoked', async () => {
+  for (const permitted of [true, false]) {
+    const parent = new Directory('parent');
+    if (!permitted) parent.removeEntry = async () => { throw new Error('denied'); };
+    const controller = new AbortController();
+    const sink = await createFolderSink(parent, { signal: controller.signal });
+    await assert.rejects(runStudy({
+      plan: planOf(2), sink, convert, deface, signal: controller.signal,
+      onResult() { controller.abort(); },
+    }), { name: 'AbortError' });
+    assert.deepEqual(sink.cleanup, { cleaned: permitted, folderName: sink.name, savedCount: 2 });
+    assert.equal(parent.children.has(sink.name), !permitted);
+  }
+});

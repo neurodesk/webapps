@@ -3,6 +3,14 @@ import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { projectInputFiles } from '@neurodesk/webapp-components/automation';
+
+export function describeInputFiles(paths, record, bounded) {
+  return projectInputFiles(paths, record, {
+    describe: path => bounded(describeFile(path)),
+    size: async path => (await bounded(stat(path))).size,
+  });
+}
 
 export async function describeFile(path) {
   const hash = createHash('sha256');
@@ -53,7 +61,14 @@ export async function verifyOperationReport({ operation, snapshot, downloads, ou
       || report.operation !== operation.operation || report.runId !== snapshot.runId) {
     throw new Error('App returned an invalid operation report');
   }
-  if (!isDeepStrictEqual(report.inputs, inputs)) throw new Error('Operation input hashes do not match uploaded files');
+  if (!isDeepStrictEqual(report.inputs, inputs)) {
+    for (const [role, field] of Object.entries(operation.inputs)) {
+      if (field.record === 'count' && !isDeepStrictEqual(report.inputs?.[role], inputs[role])) {
+        throw new Error(`Operation input count or byte total does not match uploaded files: ${role}`);
+      }
+    }
+    throw new Error('Operation input hashes do not match uploaded files');
+  }
   if (!isDeepStrictEqual(report.parameters, parameters)) throw new Error('Operation parameters do not match the request');
   if (operation.mode === 'viewer' && (!report.summary || !Object.keys(report.summary).length)) {
     throw new Error('Viewer operation did not report source and view state');

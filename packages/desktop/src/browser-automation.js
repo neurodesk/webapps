@@ -1,5 +1,6 @@
+import { basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { describeFile, verifyOperationReport } from './reports.js';
+import { describeInputFiles, verifyOperationReport } from './reports.js';
 
 /** Fail outstanding browser calls when Electron loses their renderer. */
 export function watchRendererExit(contents) {
@@ -85,18 +86,26 @@ export async function runBrowserOperation(contents, { contract, operation, reque
     contents.debugger.attach('1.3');
     for (const [role, field] of Object.entries(operation.inputs)) {
       const source = request.inputs[role];
-      if (!source) {
-        inputs[role] = [];
-        continue;
-      }
       if (field.source === 'files') {
-        inputs[role] = [];
-        for (const path of source) inputs[role].push(await page.bounded(describeFile(path)));
+        // Chromium transfers plain File objects and discards their parent directories.
+        const names = new Set();
+        for (const path of source ?? []) {
+          const name = basename(path).normalize('NFC').toLowerCase();
+          if (names.has(name)) {
+            throw Object.assign(new Error('Duplicate input basename. Rename colliding files before browser transfer.'),
+              { code: 'DUPLICATE_BASENAME' });
+          }
+          names.add(name);
+        }
+        inputs[role] = await describeInputFiles(source ?? [], field.record, page.bounded);
+        if (!source) continue;
         const { root } = await page.bounded(contents.debugger.sendCommand('DOM.getDocument'));
         const { nodeId } = await page.bounded(contents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '#neurodesk-input-transfer' }));
         if (!nodeId) throw new Error('App file transfer input is unavailable');
         await page.bounded(contents.debugger.sendCommand('DOM.setFileInputFiles', { nodeId, files: source }));
         await page.call('adopt', { role });
+      } else if (!source) {
+        inputs[role] = [];
       } else {
         const url = field.source === 'directory' ? await page.bounded(mountDirectory(source.directory)) : source.url;
         browserInputs[role] = { url };

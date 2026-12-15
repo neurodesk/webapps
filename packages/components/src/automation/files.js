@@ -7,6 +7,19 @@ export async function describeFile(file, signal) {
   return { filename: file.name, bytes: file.size, sha256: await sha256File(file, signal) };
 }
 
+// Select the report shape before accessing file contents. Desktop supplies paths
+// and stat, while the browser already has each File's size.
+export async function projectInputFiles(files, record, { describe, size }) {
+  if (record === 'count') {
+    let bytes = 0;
+    for (const file of files) bytes += await size(file);
+    return { count: files.length, bytes };
+  }
+  const records = [];
+  for (const file of files) records.push(await describe(file));
+  return records;
+}
+
 const imageTypes = new Set(['neuro:volume', 'neuro:mask', 'neuro:label-map']);
 export const convertsDicom = input => imageTypes.has(input.type) && input.formats.includes('dicom');
 const isNifti = file => /\.nii(?:\.gz)?$/i.test(file.name);
@@ -63,6 +76,16 @@ export async function prepareImageInput(files, input, { selection, convertDicom,
   const images = [...direct, ...converted.filter(isNifti)];
   if (!images.length) throw new Error('No images produced. Choose NIfTI files or a complete DICOM series.');
   const auxiliary = [...files, ...converted].filter(file => /\.(?:json|bval|bvec)$/i.test(file.name));
+  // Candidate descriptors also contain filenames and hashes. Count-only roles
+  // must skip them even for direct NIfTIs on a DICOM-capable input.
+  if (input.record === 'count') {
+    if (selection !== undefined) throw new Error('Count-only inputs do not support checksum selection.');
+    if (images.length < (input.minimum ?? 1) || images.length > (input.maximum ?? Infinity)) {
+      throw new Error(`Input image cardinality mismatch: received ${images.length}`);
+    }
+    const sidecars = images.flatMap(image => auxiliary.filter(file => stem(file.name) === stem(image.name)));
+    return { files: images, details: { sidecars, conversion: { converter: dicom.length ? 'dcm2niix' : null } } };
+  }
   const details = [];
   for (const file of images) {
     const sidecars = auxiliary.filter(sidecar => stem(sidecar.name) === stem(file.name));

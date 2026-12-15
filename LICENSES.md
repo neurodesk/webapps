@@ -65,6 +65,11 @@ canonical source commit and declared licence for each app are recorded in
 - `packages/synthsr`: Apache-2.0 (`packages/synthsr/LICENSE`); shared browser/native SynthSR pipeline
 - `apps/seedseg` web application: MIT (`apps/seedseg/web/LICENSE`)
 - `apps/deface`: BSD-2-Clause (`apps/deface/LICENSE`)
+- `apps/study-deface` and `packages/study-deface`: MIT (`apps/study-deface/LICENSE`,
+  `packages/study-deface/LICENSE`); attribution in `apps/study-deface/NOTICE`. The app runs
+  `@neurodesk/deface` (BSD-2-Clause: niimath and MindGrab), the dcm2niix WebAssembly build and
+  fflate (MIT); the MNI152 template keeps the ICBM152 copyright notice of the Montreal
+  Neurological Institute, and the example DICOM series is CC BY 4.0
 - `apps/easy-mp2rage` and `packages/easy-mp2rage`: GPL-3.0-or-later
   (`apps/easy-mp2rage/LICENSE`, `packages/easy-mp2rage/LICENSE`,
   `packages/easy-mp2rage/NOTICE`); Rust/WebAssembly port of José Marques's

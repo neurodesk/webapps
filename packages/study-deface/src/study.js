@@ -1,0 +1,393 @@
+import { TECHNICAL_FIELDS } from './scrub.js';
+import { classifySeries } from '@neurodesk/mri2vid/series.js';
+import { parseDicomHeader as parseHeader } from '@neurodesk/mri2vid/readers/dicom.js';
+import { isGzipped, readNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
+import { DICOM_TAGS, decodeDicomText, normalizeDicomDate, vrOf } from './dicom-tags.js';
+
+export function filesToEntries(files) {
+  return Array.from(files, file => ({
+    path: file.webkitRelativePath || file._webkitRelativePath || file.name,
+    name: file.name,
+    size: file.size,
+    slice: (start, end) => file.slice(start, end),
+    file: () => file,
+  }));
+}
+
+export function classifyStudySeries(series) {
+  const description = [series.description ?? series.seriesDescription, series.protocolName, series.imageType]
+    .join(' ').replace(/[_\\,]/g, ' ');
+  const physics = series.physics ?? series;
+  const sliceCount = series.sliceCount ?? series.slices ?? series.files?.length ?? 0;
+  const { label, confidence } = classifySeries({ ...series, sliceCount, physics, seriesDescription: description });
+  const isBurnedIn = /^YES$/i.test(series.burnedInAnnotation ?? series.BurnedInAnnotation) || series.isBurnedIn === true;
+  const isDerivedOrScout = isBurnedIn || (series.modality ?? 'MR').toUpperCase() !== 'MR'
+    || ['localizer', 'color'].includes(label) || series.samplesPerPixel > 1
+    || /\b(derived|adc|trace\w*|fa|screen\s*save|secondary|scout|locali[sz]er|survey)\b/i.test(description);
+  const phase = /\b(phase|p|real|imaginary|imag|r|i)\b/i.test([series.complexImageComponent, series.imageType].join(' '))
+    || /\bphase\b/i.test(description);
+  const dwi = label === 'dwi' || /\b(dwi|dti|diffusion|diff)\b/i.test(description);
+  const epi = label === 'fmri' || /\b(bold|fmri|epi|ep2d)\b/i.test(description) || series.volumes > 1;
+  const suffix = dwi ? 'dwi' : epi ? (series.volumes > 1 || /bold|fmri/i.test(description) ? 'bold' : 'epi')
+    : ({ t1: 'T1w', t2: 'T2w', flair: 'FLAIR' })[label] ?? '';
+  const datatype = dwi ? 'dwi' : suffix === 'bold' ? 'func' : suffix === 'epi' ? 'fmap' : 'anat';
+  const isAnatomical3D = datatype === 'anat' && !!suffix && confidence >= 0.7 && sliceCount >= 32
+    && !/2D/i.test(physics.mrAcquisitionType) && !isDerivedOrScout && !phase;
+  const holdReason = isBurnedIn ? 'Burned-in annotation' : isDerivedOrScout ? 'Derived, scout or non-MR'
+    : series.incompleteHeader ? 'Incomplete header' : phase ? 'Non-magnitude image'
+    : dwi || epi ? 'Diffusion or time series' : !suffix || confidence < 0.7 ? 'Unknown contrast'
+    : !isAnatomical3D ? 'Short stack or 2D acquisition' : '';
+  return {
+    datatype, suffix, isAnatomical3D, isDerivedOrScout, isBurnedIn, holdReason,
+    defaultInclude: !holdReason, defaultDeface: isAnatomical3D ? 'default' : 'none',
+  };
+}
+
+const dateFields = ['StudyDate', 'SeriesDate', 'AcquisitionDate'];
+
+function extract(fields) {
+  const dicomDates = {};
+  for (const key of dateFields) {
+    const date = normalizeDicomDate(fields[key]);
+    if (date) dicomDates[key] = date;
+  }
+  const comments = ['ImageComments', 'PatientComments', 'StudyComments', 'StudyDescription',
+    'SeriesDescription', 'ProtocolName', 'PerformedProcedureStepDescription'].map(k => fields[k]).filter(Boolean);
+  return {
+    patientId: fields.PatientID ?? '',
+    issuerOfPatientId: fields.IssuerOfPatientID ?? '',
+    patientName: fields.PatientName ?? '',
+    patientBirthDate: normalizeDicomDate(fields.PatientBirthDate) ?? '',
+    patientSex: fields.PatientSex ?? '',
+    studyUid: fields.StudyInstanceUID ?? '',
+    seriesUid: fields.SeriesInstanceUID ?? '',
+    sopUid: fields.SOPInstanceUID ?? '',
+    frameOfReferenceUid: fields.FrameOfReferenceUID ?? '',
+    studyId: fields.StudyID ?? '',
+    accessionNumber: fields.AccessionNumber ?? '',
+    studyDate: dicomDates.StudyDate ?? '',
+    dicomDates,
+    seriesNumber: fields.SeriesNumber ?? '',
+    description: fields.SeriesDescription ?? '',
+    protocolName: fields.ProtocolName ?? '',
+    hasFreeTextComments: comments.length > 0,
+    commentsPreview: comments.join(' · ').slice(0, 256),
+    imageType: fields.ImageType ?? '',
+    modality: fields.Modality ?? '',
+    burnedInAnnotation: fields.BurnedInAnnotation,
+    complexImageComponent: fields.ComplexImageComponent,
+    mrAcquisitionType: fields.MRAcquisitionType,
+    samplesPerPixel: Number(fields.SamplesPerPixel) || 1,
+    rows: Number(fields.Rows), cols: Number(fields.Columns),
+    repetitionTime: Number(fields.RepetitionTime) || null,
+    echoTime: Number(fields.EchoTime) || null,
+    inversionTime: Number(fields.InversionTime) || null,
+    flipAngle: Number(fields.FlipAngle) || null,
+    volumes: Number(fields.NumberOfTemporalPositions) || 1,
+    isMosaic: Number(fields.NumberOfImagesInMosaic) > 0 || /MOSAIC/i.test(fields.ImageType),
+    sliceCount: Number(fields.NumberOfImagesInMosaic) || Number(fields.NumberOfFrames) || 1,
+  };
+}
+
+function harvest(map, seed, warnings, inherited = '') {
+  const fields = {};
+  const charset = decodeDicomText(map.get(0x00080005)).text || inherited;
+  for (const [tag, element] of map) {
+    if (element.items) {
+      for (const item of element.items) harvest(item, seed, warnings, charset);
+      continue;
+    }
+    const spec = DICOM_TAGS.get(tag);
+    if (!spec && element.numbers) continue;
+    const isBinary = !spec || /^(?:OB|OW|OF|OD|OL|OV|UN)$/i.test(spec?.vr || element.vr || '');
+    const { text, rawLatin1, unsupportedCharset } = decodeDicomText(element, charset, { binary: isBinary });
+    if (unsupportedCharset) warnings.add('Unsupported DICOM character set. Review identifiers manually.');
+    if (spec) fields[spec.keyword] = text.trim();
+    if (spec?.category === 'technical') continue;
+    for (const value of new Set([text, rawLatin1])) {
+      if (spec) seed(spec.keyword, value);
+      else for (const run of value.matchAll(/[^\p{C}]{5,}/gu)) {
+        if (run[0].trim().length >= 5) seed('Private', run[0]);
+      }
+    }
+  }
+  return fields;
+}
+
+async function readBytes(entry, start, end) {
+  const slice = await entry.slice(start, end);
+  if (ArrayBuffer.isView(slice)) return slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength);
+  return slice instanceof ArrayBuffer ? slice : slice.arrayBuffer();
+}
+
+async function sameInstance(a, b, signal) {
+  if (a.size !== b.size) return false;
+  const step = 1024 * 1024;
+  for (let i = 0; i < a.size; i += step) {
+    signal?.throwIfAborted();
+    const left = new Uint8Array(await readBytes(a, i, i + step));
+    const right = new Uint8Array(await readBytes(b, i, i + step));
+    if (left.length !== right.length || !left.every((byte, index) => byte === right[index])) return false;
+  }
+  return true;
+}
+
+async function readDicom(entry, parse, seed, warnings, signal) {
+  const limit = 8 * 1024 * 1024;
+  for (let size = 128 * 1024; ; size *= 2) {
+    signal?.throwIfAborted();
+    const buffer = await readBytes(entry, 0, Math.min(entry.size, size));
+    signal?.throwIfAborted();
+    const { map, complete, meta } = await parse(buffer, { vrOf, probeSequences: true });
+    if (!complete && size < limit && size < entry.size) continue;
+    if (meta) harvest(meta, seed, warnings);
+    const fields = harvest(map, seed, warnings);
+    if (!fields.SeriesInstanceUID && !fields.SOPInstanceUID && !fields.Modality) return null;
+    const beyond = size >= limit && [...map.keys()].some(tag => tag >>> 16 > 0x0040);
+    return { ...extract(fields), kind: 'dicom', incompleteHeader: !complete && !beyond };
+  }
+}
+
+const tagByName = new Map([...DICOM_TAGS.values()].map(spec => [spec.keyword, spec]));
+function harvestJson(json, seed) {
+  for (const [key, value] of Object.entries(json)) {
+    if (Object.hasOwn(TECHNICAL_FIELDS, key) && TECHNICAL_FIELDS[key](value)) continue;
+    if (value && typeof value === 'object') harvestJson(value, seed);
+    else if (tagByName.get(key)?.category !== 'technical' && (tagByName.has(key) || typeof value === 'string')) {
+      seed(key, value);
+    }
+  }
+}
+
+async function seedNiftiText(file, voxOffset, seed) {
+  // Bound header work even for a corrupt offset or a compressed extension bomb.
+  if (!Number.isInteger(voxOffset) || voxOffset < 352 || voxOffset > 8 * 1024 * 1024) {
+    throw new Error('Unsupported NIfTI header length.');
+  }
+  const bytes = new Uint8Array(voxOffset);
+  if (isGzipped(await file.slice(0, 2).arrayBuffer())) {
+    const reader = file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    try {
+      for (let offset = 0; offset < voxOffset;) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error('Truncated NIfTI header.');
+        bytes.set(value.subarray(0, voxOffset - offset), offset);
+        offset += value.length;
+      }
+    } finally {
+      await reader.cancel();
+    }
+  } else {
+    bytes.set(new Uint8Array(await file.slice(0, voxOffset).arrayBuffer()));
+  }
+  const fields = [
+    ['data_type', 4, 14], ['db_name', 14, 32], ['descrip', 148, 228],
+    ['aux_file', 228, 252], ['intent_name', 328, 344], ['extension', 352, voxOffset],
+  ];
+  for (const encoding of ['utf-8', 'windows-1252']) {
+    const decoder = new TextDecoder(encoding);
+    for (const [key, start, end] of fields) {
+      const text = decoder.decode(bytes.subarray(start, end));
+      for (const run of text.matchAll(/[^\p{C}\uFFFD]+/gu)) {
+        if (key !== 'extension' || run[0].trim().length >= 3) seed(key, run[0]);
+      }
+    }
+  }
+}
+
+async function readNifti(entry, lookup, seed) {
+  const stem = entry.path.replace(/\.nii(?:\.gz)?$/i, '');
+  const companions = {};
+  for (const extension of ['json', 'bval', 'bvec']) {
+    const companion = lookup.get(normalizedPath(stem + '.' + extension));
+    // Collision detection folds case and Unicode. Pair only exact source stems
+    // so differently named directories cannot contribute a companion.
+    if (companion && companion.path.replace(/\.(json|bval|bvec)$/i, '') === stem) companions[extension] = companion;
+  }
+  const json = companions.json ? JSON.parse(await (await companions.json.file()).text()) : {};
+  harvestJson(json, seed);
+  const file = await entry.file();
+  const { dims, voxOffset } = await readNiftiHeader(file);
+  await seedNiftiText(file, voxOffset, seed);
+  return {
+    ...extract(json), kind: 'nifti', companions, sidecar: json,
+    modality: json.Modality ?? 'MR', description: json.SeriesDescription || stem.split('/').at(-1),
+    rows: dims[2], cols: dims[1], sliceCount: dims[3], volumes: dims[0] >= 4 ? dims[4] : 1,
+    // Sidecar times are in seconds. classifySeries expects DICOM milliseconds.
+    repetitionTime: json.RepetitionTime * 1000 || null,
+    echoTime: json.EchoTime * 1000 || null,
+    inversionTime: json.InversionTime * 1000 || null,
+  };
+}
+
+function participantKey(record, groupBy, index) {
+  const { patientId, issuerOfPatientId, patientName, sourceFolder } = record;
+  const id = patientId && ['id', patientId, issuerOfPatientId];
+  const name = patientName && ['name', patientName];
+  const folder = sourceFolder && ['folder', sourceFolder];
+  const choices = {
+    auto: id || name || folder, patientId: id, patient_id: id, id,
+    patientName: name, patient_name: name, name, folder,
+  };
+  if (!Object.hasOwn(choices, groupBy)) throw new Error('Unknown participant grouping.');
+  return JSON.stringify(choices[groupBy] || ['anonymous', record.seriesUid || index]);
+}
+
+const genericFolders = new Set(`anat dwi func fmap other dicom dicoms dcm nifti nii mri mr t1 t1w t2 t2w flair bold epi
+  raw data study studies scan scans series image images export exports input inputs output outputs subject subjects
+  participant participants session sessions patient patients deface study-deface dataset bids localizer scout
+  mprage space sag cor tra ax axial coronal sagittal sub ses`.split(/\s+/));
+
+const normalizedPath = path => path.normalize('NFC').replaceAll('\\', '/')
+  .split('/').filter(part => part && part !== '.').join('/').toLowerCase();
+
+export async function indexStudy(entries, { parseDicomHeader = parseHeader, groupBy = 'auto', signal, onProgress } = {}) {
+  signal?.throwIfAborted();
+  entries = Array.from(entries);
+  const roots = new Set(entries.filter(e => e.path.includes('/')).map(e => e.path.split('/')[0]));
+  const lookup = new Map();
+  const skipped = [];
+  const fatalErrors = [];
+  const errors = [];
+  for (const entry of entries) {
+    const key = normalizedPath(entry.path);
+    if (lookup.has(key)) {
+      if (!fatalErrors.length) {
+        const message = 'Duplicate input path — preserve subfolder structure or rename colliding files.';
+        fatalErrors.push(message);
+        errors.push(message);
+      }
+      lookup.set(key, null);
+    } else lookup.set(key, entry);
+  }
+  const warnings = new Set();
+  const seeds = new Map();
+  function seed(key, raw) {
+    const value = String(raw ?? '').trim();
+    if (tagByName.get(key)?.category === 'demographics' || key === 'StudyID'
+        || (key === 'Path' && /^\d{1,5}$/.test(value))) return;
+    if (value) seeds.set(key + '\0' + value, { key, value });
+  }
+  const participants = new Map();
+  const series = new Map();
+  const instances = new Map();
+
+  async function inspect(entry) {
+    const { path, name } = entry;
+    if (!lookup.get(normalizedPath(path))) return { reason: 'duplicate-path' };
+    const parts = path.split('/');
+    if (parts.includes('__MACOSX') || name === '.DS_Store') return { reason: 'system-file' };
+    if (/\.zip$/i.test(name)) return { reason: 'zip-archive' };
+    if (/\.(json|bval|bvec)$/i.test(name)) return { companion: true };
+    try {
+      const record = /\.nii(\.gz)?$/i.test(name) ? await readNifti(entry, lookup, seed)
+        : await readDicom(entry, parseDicomHeader, seed, warnings, signal);
+      if (!record) return { reason: 'unsupported' };
+      for (const folder of parts.slice(0, -1)) {
+        if (!genericFolders.has(folder.toLowerCase())) seed('Path', folder);
+      }
+      record.sourceFolder = roots.size === 1 && parts.length > 2 ? parts[1] : parts.length > 1 ? parts[0] : '';
+      return record;
+    } catch {
+      signal?.throwIfAborted();
+      return { reason: 'unreadable' };
+    }
+  }
+
+  function sameIdentityValue(field, left, right) {
+    if (field === 'patientName') {
+      const norm = v => String(v).replace(/\^+$/g, '').trim().toLowerCase();
+      return norm(left) === norm(right);
+    }
+    if (field === 'patientSex') return String(left).trim().toUpperCase() === String(right).trim().toUpperCase();
+    return left === right;
+  }
+
+  async function add(record, entry, index) {
+    if (record.companion) return;
+    if (record.reason) {
+      skipped.push({ path: entry.path, reason: record.reason });
+      return;
+    }
+    const key = participantKey(record, groupBy, index);
+    const seriesKey = record.kind === 'dicom' && record.seriesUid ? record.seriesUid : index;
+    const existing = series.get(seriesKey);
+    const participant = participants.get(key) ?? {
+      id: 'p' + (participants.size + 1), series: [], errors: [],
+      sourceFolder: record.sourceFolder, issuerOfPatientId: record.issuerOfPatientId,
+    };
+    participants.set(key, participant);
+    for (const field of ['patientId', 'patientName', 'patientBirthDate', 'patientSex']) {
+      if (record[field] && participant[field] && !sameIdentityValue(field, record[field], participant[field])) {
+        const message = 'Contradictory participant identity: ' + field;
+        if (!participant.errors.includes(message)) {
+          participant.errors.push(message);
+          errors.push(message);
+        }
+      }
+      participant[field] ||= record[field];
+    }
+    if (!existing) {
+      const s = { ...record, id: 's' + (series.size + 1), participantId: participant.id, files: [], errors: [] };
+      series.set(seriesKey, s);
+      participant.series.push(s);
+      instances.set(seriesKey, new Map());
+    }
+    const s = series.get(seriesKey);
+    function conflict(message) {
+      if (!s.errors.includes(message)) {
+        s.errors.push(message);
+        errors.push(message);
+      }
+    }
+    if (s.participantId !== participant.id || s.studyUid !== record.studyUid) conflict('Conflicting series identity.');
+    const seen = instances.get(seriesKey);
+    if (record.sopUid && seen.has(record.sopUid)) {
+      if (!await sameInstance(seen.get(record.sopUid), entry, signal)) {
+        s.conflictingDuplicate = true;
+        conflict('Conflicting duplicate SOP instance.');
+      } else skipped.push({ path: entry.path, reason: 'duplicate-sop' });
+      return;
+    }
+    if (record.sopUid) seen.set(record.sopUid, entry);
+    if (existing && !s.isMosaic) s.sliceCount += record.sliceCount;
+    s.incompleteHeader ||= record.incompleteHeader;
+    if (record.burnedInAnnotation === 'YES') s.burnedInAnnotation = 'YES';
+    if (existing && classifyStudySeries({ ...record, sliceCount: Math.max(4, s.sliceCount) }).isDerivedOrScout) {
+      s.imageType = 'DERIVED';
+    }
+    if (record.complexImageComponent && record.complexImageComponent !== 'MAGNITUDE') {
+      s.complexImageComponent = record.complexImageComponent;
+    }
+    s.files.push(entry);
+    if (s.isMosaic) s.volumes = s.files.length;
+  }
+
+  for (let start = 0; start < entries.length; start += 32) {
+    const batch = entries.slice(start, start + 32);
+    for (let offset = 0; offset < batch.length; offset += 4) {
+      signal?.throwIfAborted();
+      const group = batch.slice(offset, offset + 4);
+      const results = await Promise.all(group.map(inspect));
+      for (const [i, result] of results.entries()) {
+        signal?.throwIfAborted();
+        await add(result, group[i], start + offset + i);
+      }
+    }
+    onProgress?.({ done: start + batch.length, total: entries.length });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  signal?.throwIfAborted();
+  for (const participant of participants.values()) {
+    for (const s of participant.series) {
+      s.errors.push(...participant.errors);
+      for (const field of ['patientId', 'patientName', 'patientBirthDate', 'patientSex']) s[field] ||= participant[field];
+      Object.assign(s, classifyStudySeries(s));
+      if (s.errors.length) s.defaultInclude = false;
+    }
+  }
+  return {
+    participants: [...participants.values()], series: [...series.values()], skipped,
+    warnings: [...warnings], fatalErrors, errors, ledgerSeeds: [...seeds.values()], totalFiles: entries.length,
+  };
+}

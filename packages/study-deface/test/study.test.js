@@ -1,0 +1,227 @@
+import test from 'node:test';
+import { gzipSync } from 'fflate';
+import assert from 'node:assert/strict';
+import {
+  filesToEntries, indexStudy, classifyStudySeries, vrOf, decodeDicomText, normalizeDicomDate, createLedger,
+} from '../src/index.js';
+import { image } from './fixtures.js';
+
+test('VR lookup, text decoding and calendar validation', () => {
+  assert.equal(vrOf(0x00102154), 'SH');
+  assert.equal(vrOf(0x00101002), 'SQ');
+  assert.equal(vrOf(0x11112222), undefined);
+  const bytes = new TextEncoder().encode('Müller^René \0');
+  const utf = decodeDicomText({ bytes }, 'ISO_IR 192');
+  assert.equal(utf.text, 'Müller^René');
+  assert.notEqual(utf.text, utf.rawLatin1);
+  assert.equal(decodeDicomText({ str: 'Müller ' }, 'ISO_IR 100').text, 'Müller');
+  for (const charset of [101, 109, 110, 126, 127, 144, 148]) {
+    assert.equal(decodeDicomText({ str: 'ABC' }, 'ISO_IR ' + charset).unsupportedCharset, false);
+  }
+  assert.equal(decodeDicomText({ str: 'ABC' }, 'ISO 2022 IR 87').unsupportedCharset, true);
+  assert.equal(normalizeDicomDate('2024.02.29'), '2024-02-29');
+  assert.equal(normalizeDicomDate('20230229'), null);
+});
+
+test('default selection is limited to likely 3D magnitude structural MR', () => {
+  const base = { modality: 'MR', description: 'MPRAGE', sliceCount: 100, mrAcquisitionType: '3D' };
+  for (const description of ['MPRAGE', 'T2w', 'FLAIR']) {
+    const s = classifyStudySeries({ ...base, description });
+    assert.equal(s.defaultInclude, true);
+    assert.equal(s.defaultDeface, 'default');
+  }
+  for (const extra of [{ modality: 'RTSTRUCT' }, { burnedInAnnotation: 'YES' }, { description: 'SCOUT' },
+    { imageType: 'DERIVED' }, { description: 'ADC' }, { description: 'SCREEN SAVE' }]) {
+    assert.ok(classifyStudySeries({ ...base, ...extra }).isDerivedOrScout);
+  }
+  for (const extra of [{ description: 'unknown' }, { description: 'DWI' }, { volumes: 40 },
+    { description: 'EPI' }, { mrAcquisitionType: '2D' }, { imageType: 'ORIGINAL\\PRIMARY\\P' }, { sliceCount: 31 }]) {
+    const s = classifyStudySeries({ ...base, ...extra });
+    assert.equal(s.defaultInclude, false);
+    assert.equal(s.defaultDeface, 'none');
+    assert.ok(s.holdReason);
+  }
+});
+
+function header(id = 'UR9898', name = 'Example^Joan') {
+  return new Map([
+    [0x00100010, { str: name }], [0x00100020, { str: id }], [0x00100030, { str: '19800229' }],
+    [0x00080020, { str: '20230222' }], [0x00080060, { str: 'MR' }], [0x0008103e, { str: 'MPRAGE' }],
+    [0x0020000d, { str: '1.2.3' }], [0x0020000e, { str: '1.2.4' }], [0x00080018, { str: '1.2.5' }],
+    [0x00081120, { items: [new Map([[0x00102154, { str: '555-5555' }], [0x00111010, { bytes: new TextEncoder().encode('PrivateValue') }]])] }],
+  ]);
+}
+
+test('nested and private PHI, duplicate SOPs, skip reasons and conflicting identities', async () => {
+  const files = ['a.dcm', 'b.dcm', 'c.dcm', 'ignore.zip', '.DS_Store'].map((name, i) =>
+    Object.assign(new File([i === 2 ? '2' : '1'], name), { _webkitRelativePath: 'source/' + name }));
+  const entries = filesToEntries(files);
+  const result = await indexStudy(entries, { parseDicomHeader(buffer, opts) {
+    assert.equal(opts.vrOf, vrOf);
+    assert.equal(opts.probeSequences, true);
+    return { complete: true, map: new Uint8Array(buffer)[0] === 50 ? header('UR9898', 'Different') : header() };
+  } });
+  assert.equal(result.participants.length, 1);
+  assert.equal(result.series[0].files.length, 1);
+  assert.equal(result.series[0].patientBirthDate, '1980-02-29');
+  assert.equal(result.series[0].dicomDates.StudyDate, '2023-02-22');
+  assert.equal(result.series[0].conflictingDuplicate, true);
+  assert.match(result.errors.join(' '), /Contradictory/);
+  assert.deepEqual(result.skipped.map(s => s.reason), ['duplicate-sop', 'zip-archive', 'system-file']);
+  const ledger = createLedger(result);
+  for (const value of ['source', 'PrivateValue', '555-5555', 'Joan']) assert.ok(ledger.contains(value));
+});
+
+test('prefix growth, 8 MiB cutoff, four-read concurrency and cancellation', async () => {
+  let running = 0;
+  let max = 0;
+  const sizes = [];
+  const entries = Array.from({ length: 8 }, (_, i) => ({
+    name: i + '.dcm', path: i + '.dcm', size: 10 * 1024 * 1024,
+    async slice(start, end) {
+      max = Math.max(max, ++running);
+      await Promise.resolve();
+      running--;
+      if (i === 0) sizes.push(end);
+      return new Uint8Array([i]);
+    },
+  }));
+  const result = await indexStudy(entries, { parseDicomHeader(buffer) {
+    const id = new Uint8Array(buffer)[0];
+    const map = header('', '');
+    map.set(0x0020000e, { str: '1.2.' + id });
+    if (id) map.set(0x00410001, { str: 'later' });
+    return { map, complete: false };
+  } });
+  assert.equal(max, 4);
+  assert.deepEqual(sizes, [128, 256, 512, 1024, 2048, 4096, 8192].map(n => n * 1024));
+  assert.equal(result.participants.length, 8);
+  assert.equal(result.series[0].incompleteHeader, true);
+  assert.equal(result.series[1].incompleteHeader, false);
+  await assert.rejects(indexStudy(entries, { signal: AbortSignal.abort() }), { name: 'AbortError' });
+});
+
+test('direct NIfTI companions are associated by full relative stem', async () => {
+  const study = await indexStudy(filesToEntries([
+    new File([image()], 'scan.nii'), new File(['{"PatientID":"UR8000","SeriesDescription":"T2w"}'], 'scan.json'),
+    new File(['0'], 'scan.bval'), new File(['0\n0\n0'], 'scan.bvec'),
+  ]));
+  assert.equal(study.series.length, 1);
+  assert.equal(study.series[0].patientId, 'UR8000');
+  assert.equal(study.series[0].sliceCount, 2);
+  assert.equal(study.series[0].companions.bvec.name, 'scan.bvec');
+});
+
+test('real implicit-VR reader indexes a UTF-8 name and a private sequence with a defined length', async () => {
+  function element(tag, value) {
+    const data = typeof value === 'string' ? new TextEncoder().encode(value) : value;
+    const bytes = new Uint8Array(8 + data.length + data.length % 2);
+    const view = new DataView(bytes.buffer);
+    view.setUint16(0, tag >>> 16, true);
+    view.setUint16(2, tag & 0xffff, true);
+    view.setUint32(4, bytes.length - 8, true);
+    bytes.set(data, 8);
+    return bytes;
+  }
+  const file = new File([
+    element(0x00080005, 'ISO_IR 192'), element(0x00080018, '1.2.3.101'),
+    element(0x00080060, 'MR'), element(0x0008103e, 'MPRAGE'), element(0x00100010, 'Müller^René'),
+    element(0x00100020, 'URA999'), element(0x00100030, '19700101'),
+    element(0x00111001, element(0xfffee000, element(0x00102154, '555-0198'))),
+    element(0x0020000d, '1.2.3.4'), element(0x0020000e, '1.2.3.4.5'), element(0x00280008, '64'),
+    element(0x7fe00010, new Uint8Array(64)),
+  ], 'test.dcm');
+  const study = await indexStudy(filesToEntries([file]));
+  assert.equal(study.series[0].patientName, 'Müller^René');
+  assert.equal(study.series[0].defaultInclude, true);
+  const ledger = createLedger(study);
+  for (const value of ['555-0198', 'Müller', 'MÃ¼ller']) assert.ok(ledger.contains(value));
+});
+
+test('browser root is shared, only identifying folders enter the path ledger', async () => {
+  const files = ['DOE_JANE_UR104821', 'OTHER_UR104822'].map((folder, i) =>
+    Object.assign(new File([String(i)], '1-001.dcm'), { _webkitRelativePath: 'my-study/' + folder + '/anat/T1w/1-001.dcm' }));
+  const result = await indexStudy(filesToEntries(files), { groupBy: 'folder', parseDicomHeader(buffer) {
+    const map = header('', '');
+    map.set(0x0020000e, { str: '1.2.' + new Uint8Array(buffer)[0] });
+    return { map, complete: true };
+  } });
+  assert.deepEqual(result.participants.map(p => p.sourceFolder), ['DOE_JANE_UR104821', 'OTHER_UR104822']);
+  const ledger = createLedger(result);
+  assert.ok(ledger.contains('DOE_JANE_UR104821'));
+  assert.equal(ledger.contains('sub-01/anat/sub-01_T1w.nii.gz'), false);
+  assert.equal(ledger.contains('1-001.dcm'), false);
+});
+
+test('colliding normalized images and sidecars block indexing without attributing another patient', async () => {
+  const one = new File([image()], 'scan.nii');
+  const two = new File([image()], 'SCAN.NII');
+  const sidecar = new File(['{"PatientID":"personA"}'], 'scan.json');
+  const another = Object.assign(new File(['{"PatientID":"personB"}'], 'scan.json'), { _webkitRelativePath: './scan.json' });
+  for (const files of [[one, two, sidecar], [one, sidecar, another]]) {
+    const study = await indexStudy(filesToEntries(files));
+    assert.deepEqual(study.errors, ['Duplicate input path — preserve subfolder structure or rename colliding files.']);
+    assert.ok(study.series.every(series => !series.patientId && !series.companions.json));
+  }
+});
+
+test('NIfTI ledger learns header and extension text, excludes demographics, StudyID and short numbered folders', async () => {
+  for (const compressed of [false, true]) {
+    const bytes = image();
+    const strings = ['dataType', 'database', 'descript', 'auxFile', 'intent', 'embedded'];
+    for (const [i, offset] of [4, 14, 148, 228, 328, 360].entries()) {
+      bytes.fill(0, offset, [14, 32, 228, 252, 344, 368][i]);
+      bytes.set(new TextEncoder().encode(strings[i]), offset);
+    }
+    bytes.fill(0, 348, 360);
+    bytes[348] = 1;
+    bytes[352] = 16;
+    bytes[356] = 2;
+    const file = new File([compressed ? gzipSync(bytes) : bytes], compressed ? 'scan.nii.gz' : 'scan.nii');
+    const json = new File([JSON.stringify({
+      StudyID: '1', PatientWeight: 70, PatientAge: '044Y', PatientSize: 1.75, PatientSex: 'M',
+      AccessionNumber: '2001', FlipAngle: 70,
+    })], 'scan.json');
+    const entries = filesToEntries([file, json]);
+    for (const entry of entries) entry.path = '01/1/0001/2001/123456/' + entry.name;
+    const study = await indexStudy(entries);
+    assert.equal(study.series.length, 1);
+    const ledger = createLedger(study);
+    for (const text of [...strings, '123456', '2001']) assert.ok(ledger.contains(text), text);
+    for (const text of ['01', '1', '0001', '70', '044Y', '1.75', 'M']) assert.ok(!ledger.contains(text), text);
+    assert.deepEqual(study.ledgerSeeds.filter(seed => seed.key === 'Path').map(seed => seed.value), ['123456']);
+  }
+});
+
+test('skipped files stay out of path ledger, binary tags skip charset warnings, and trailing carets match', async () => {
+  const skipped = Object.assign(new File(['print("hi")'], 'script.py'), { _webkitRelativePath: 'char/manual/script.py' });
+  const dicomA = Object.assign(new File(['1'], 'a.dcm'), { _webkitRelativePath: 'subA/a.dcm' });
+  const dicomB = Object.assign(new File(['2'], 'b.dcm'), { _webkitRelativePath: 'subA/b.dcm' });
+  const res = await indexStudy(filesToEntries([skipped, dicomA, dicomB]), {
+    parseDicomHeader(buffer) {
+      const id = new Uint8Array(buffer)[0];
+      if (id === 112) return { complete: true, map: new Map() };
+      const map = header('UR100', id === 49 ? 'DOE^JANE' : 'Doe^Jane^^^');
+      map.set(0x00100040, { str: id === 49 ? 'F' : ' f ' });
+      map.set(0x00080018, { str: id === 49 ? '1.2.5.1' : '1.2.5.2' });
+      map.set(0x00280008, { str: '64' });
+      map.set(0x00291010, { bytes: new Uint8Array([0x80, 0x99, 0xaa, 0xff]) });
+      return { complete: true, map };
+    },
+  });
+  assert.deepEqual(res.warnings, []);
+  assert.deepEqual(res.errors, []);
+  const ledger = createLedger(res);
+  assert.equal(ledger.contains('char'), false);
+  assert.equal(ledger.redactor()('Unsupported DICOM character set. Review identifiers manually.'),
+    'Unsupported DICOM character set. Review identifiers manually.');
+  assert.equal(decodeDicomText({ str: 'ABC' }, 'ISO 2022 IR 6').unsupportedCharset, false);
+  assert.equal(decodeDicomText({ str: 'ABC' }, '\\ISO 2022 IR 100').unsupportedCharset, false);
+});
+
+test('short folder words in ledger redact on word boundaries only', () => {
+  const ledger = createLedger([{ key: 'Path', value: 'char' }, { key: 'Path', value: 'man' }]);
+  const redactor = ledger.redactor();
+  assert.equal(redactor('Unsupported DICOM character set. Review manually.'), 'Unsupported DICOM character set. Review manually.');
+  assert.equal(redactor('folder/char/man/test'), 'folder/[REDACTED]/[REDACTED]/test');
+});
