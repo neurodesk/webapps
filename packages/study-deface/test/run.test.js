@@ -545,6 +545,21 @@ test('scaling-only changes on background zeros and 4D single-frame edits fail de
   assert.equal(resFloatBg.report.completed, 0);
   assert.equal(resFloatBg.report.series[0].reasonCode, 'defacing-unchanged');
 
+  // Float32 slope 0.3, intercept -9000, raw background 30000 (~0 physical) -> 0 must also fail.
+  const volSlope03 = makeVolume([32, 32, 32]);
+  const v03 = new DataView(volSlope03.buffer);
+  v03.setFloat32(112, 0.3, true);
+  v03.setFloat32(116, -9000, true);
+  for (let i = 0; i < 1000; i++) v03.setInt16(368 + i * 2, 30000, true);
+  for (let i = 1000; i < 32 * 32 * 32; i++) v03.setInt16(368 + i * 2, 31000, true);
+  const resSlope03 = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: volSlope03, json: { Modality: 'MR' } }),
+    deface: backgroundOnly,
+  });
+  assert.equal(resSlope03.report.completed, 0);
+  assert.equal(resSlope03.report.series[0].reasonCode, 'defacing-unchanged');
+
   // Entirely blank output fails defacing verification.
   const resBlank = await runStudy({
     plan: planOf(1),
@@ -612,11 +627,49 @@ test('late-discovered identifiers in later echoes or later series block previous
   assert.equal(folderSink.cleanup.cleaned, true);
   assert.equal(parent.children.size, 0);
 
-  // A non-readable sink or a sink returning null/undefined on read() fails closed.
+  // A non-readable sink, a sink returning null, or a sink substituting altered bytes fails closed.
   const writeOnlySink = { kind: 'custom', write: async () => {}, close: async () => ({}), abort: async () => {} };
   await assert.rejects(runStudy({ plan: planOf(2), sink: writeOnlySink, convert: crossSeriesConvert, deface }), /not readable/i);
   const nullReadSink = { kind: 'custom', write: async () => {}, read: async () => null, close: async () => ({}), abort: async () => {} };
   await assert.rejects(runStudy({ plan: planOf(2), sink: nullReadSink, convert: crossSeriesConvert, deface }), /unreadable bytes/i);
+  const spoofReadSink = { kind: 'custom', write: async () => {}, read: async () => new TextEncoder().encode('{}'), close: async () => ({}), abort: async () => {} };
+  await assert.rejects(runStudy({ plan: planOf(2), sink: spoofReadSink, convert: crossSeriesConvert, deface }), /did not match written bytes/i);
+
+  // Converted sidecar declaring BurnedInAnnotation: YES or an array-wrapped sidecar is held as unsafe/invalid.
+  const burnedConvert = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: image(), json: { Modality: 'MR', BurnedInAnnotation: 'YES' } }),
+    deface,
+  });
+  assert.equal(burnedConvert.report.completed, 0);
+  assert.equal(burnedConvert.report.series[0].reasonCode, 'unsafe-source');
+  const arraySidecarConvert = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: image(), json: [{ Modality: 'MR', BurnedInAnnotation: 'YES' }] }),
+    deface,
+  });
+  assert.equal(arraySidecarConvert.report.completed, 0);
+  assert.equal(arraySidecarConvert.report.series[0].reasonCode, 'unsafe-source');
+
+  // allowPatientIdAsCode waives only exact approved participant codes, never datasetName or software versions.
+  const codePlan = buildPlan({
+    series: [{ id: 's0', patientId: 'ABC123456', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true, dicomDates: { StudyDate: '2024-06-01' } }],
+  }, { rows: [{ rowNumber: 2, source_id: 'ABC123456', participant: 'ABC123456', include: true, deface: 'default' }] }, {
+    allowPatientIdAsCode: true,
+    datasetName: 'Project-123456',
+  });
+  await assert.rejects(runStudy({ plan: codePlan, allowPatientIdAsCode: true, convert, deface }), /residual identifier/i);
+  const versionPlan = buildPlan({
+    series: [{ id: 's0', patientId: 'ABC123456', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true, dicomDates: { StudyDate: '2024-06-01' } }],
+  }, { rows: [{ rowNumber: 2, source_id: 'ABC123456', participant: 'ABC123456', include: true, deface: 'default' }] }, { allowPatientIdAsCode: true });
+  const versionRes = await runStudy({
+    plan: versionPlan,
+    allowPatientIdAsCode: true,
+    convert: async () => ({ nifti: image(), json: { Modality: 'MR', ConversionSoftware: 'dcm2niix', ConversionSoftwareVersion: '1.2.123456' } }),
+    deface,
+  });
+  assert.equal(versionRes.report.completed, 0);
+  assert.equal(versionRes.report.series[0].reasonCode, 'residual-identifier');
 });
 
 test('short numeric PatientIDs succeed across BIDS dataset_description, clinical flat export, physics values, version strings and repeated runs', async () => {
@@ -627,6 +680,9 @@ test('short numeric PatientIDs succeed across BIDS dataset_description, clinical
       SeriesNumber: 1,
       SliceThickness: 1,
       PixelSpacing: [1, 1],
+      SliceTiming: [0, 1, 2],
+      EffectiveEchoSpacing: 0.0005,
+      AcquisitionDuration: 10,
       ConversionSoftware: 'dcm2niix',
       ConversionSoftwareVersion: 'v1.0.20241211',
     },
@@ -689,6 +745,17 @@ test('concurrent folder sinks allocate distinct directories, check ownership on 
   assert.equal(sinkErr.cleanup.cleaned, false);
   parent.getDirectoryHandle = origGetDir;
   parent.removeEntry = origRemove;
+
+  // Replacing the directory during async .crswap traversal prevents recursive removal of the replacement.
+  const sinkSwapRace = await createFolderSink(parent, { now });
+  const swapped = new Directory(sinkSwapRace.name);
+  sinkSwapRace.root.entries = async function* () {
+    parent.children.set(sinkSwapRace.name, swapped);
+    yield ['tmp.crswap', { kind: 'file' }];
+  };
+  await sinkSwapRace.abort();
+  assert.equal(sinkSwapRace.cleanup.cleaned, false);
+  assert.equal(parent.children.get(sinkSwapRace.name), swapped);
 
   // A write that fails after file creation counts the created file and reports uncertain swap cleanup.
   const parentFail = new Directory('parentFail');

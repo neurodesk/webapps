@@ -783,6 +783,10 @@ $("mappingInput").addEventListener("change", (event) => {
   const seq = ++mappingSeq;
   const apply = () => {
     if (seq !== mappingSeq) return undefined;
+    if (busy) {
+      fail(new Error("Wait for the current task to finish, or cancel it, then retry."));
+      return undefined;
+    }
     if (file) return loadMapping(file, seq).catch(fail);
     if (replacing) {
       clearMapping();
@@ -793,12 +797,15 @@ $("mappingInput").addEventListener("change", (event) => {
   if (studyLoad) {
     const token = { file, replacing, seq };
     pendingMapping = token;
+    updateControls();
     studyLoad.then(() => {
       if (pendingMapping !== token || seq !== mappingSeq || busy) return;
       pendingMapping = null;
+      updateControls();
       void apply();
     }, () => {
       if (pendingMapping === token) pendingMapping = null;
+      updateControls();
     });
     return;
   }

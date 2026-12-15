@@ -17,14 +17,29 @@ const PHYSICS_RANGES = {
   EchoTime2: v => v >= 0 && v <= 10,
   InversionTime: v => v >= 0 && v <= 30,
   MagneticFieldStrength: v => v > 0 && v <= 30,
+  ImagingFrequency: v => v > 0 && v <= 2000,
   SliceThickness: v => v > 0 && v <= 50,
   SpacingBetweenSlices: v => v > 0 && v <= 100,
   SeriesNumber: v => Number.isInteger(v) && v >= 0 && v <= 9999,
   EchoNumber: v => Number.isInteger(v) && v >= 1 && v <= 64,
   NumberOfAverages: v => v > 0 && v <= 1024,
   MultibandAccelerationFactor: v => v > 0 && v <= 64,
+  EffectiveEchoSpacing: v => v > 0 && v <= 1,
+  TotalReadoutTime: v => v > 0 && v <= 10,
   ParallelReductionFactorInPlane: v => v > 0 && v <= 64,
   PartialFourier: v => v > 0 && v <= 1,
+  BandwidthPerPixelPhaseEncode: v => v > 0 && v <= 10000,
+  PixelBandwidth: v => v > 0 && v <= 50000,
+  AcquisitionMatrixPE: v => Number.isInteger(v) && v > 0 && v <= 4096,
+  ReconMatrixPE: v => Number.isInteger(v) && v > 0 && v <= 4096,
+  BaseResolution: v => Number.isInteger(v) && v > 0 && v <= 4096,
+  PercentPhaseFOV: v => v > 0 && v <= 200,
+  PhaseResolution: v => v > 0 && v <= 2,
+  DwellTime: v => v > 0 && v <= 1,
+  DelayTime: v => v >= 0 && v <= 60,
+  AcquisitionDuration: v => v > 0 && v <= 7200,
+  WaterFatShift: v => v > 0 && v <= 1000,
+  SAR: v => v >= 0 && v <= 20,
   EchoTrainLength: v => Number.isInteger(v) && v >= 1 && v <= 1024,
 };
 
@@ -42,8 +57,20 @@ export function isValidPixelSpacing(value) {
     && value.every(v => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 50);
 }
 
+export function isValidSliceTiming(value) {
+  return Array.isArray(value) && value.length > 0 && value.length <= 1024
+    && value.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100);
+}
+
+export function isValidVolumeTiming(value) {
+  return Array.isArray(value) && value.length > 0 && value.length <= 65536
+    && value.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 7200);
+}
+
 export function isPhysicsValue(key, value) {
   if (key === 'ImageOrientationPatientDICOM') return isValidOrientation(value);
   if (key === 'PixelSpacing') return isValidPixelSpacing(value);
+  if (key === 'SliceTiming') return isValidSliceTiming(value);
+  if (key === 'VolumeTiming') return isValidVolumeTiming(value);
   return Object.hasOwn(PHYSICS_RANGES, key) && typeof value === 'number' && Number.isFinite(value) && PHYSICS_RANGES[key](value);
 }

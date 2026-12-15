@@ -2,6 +2,7 @@ import { METHODS } from '@neurodesk/deface';
 import { createLedger, idVariants } from './ledger.js';
 import { normalizeDob } from './mapping.js';
 import { isSequenceToken } from './metadata.js';
+import { GENERIC_FOLDERS } from './study.js';
 
 const datatypes = { T1w: 'anat', T2w: 'anat', FLAIR: 'anat', dwi: 'dwi', bold: 'func', epi: 'fmap' };
 const reserved = ['dataset_description.json', 'participants.tsv', 'deidentification_report.json', 'deidentification_report.tsv'];
@@ -235,8 +236,8 @@ export function buildPlan(study, mappingResult, options = {}) {
       const waived = allowPatientIdAsCode && primaryFolded.has(fold(text));
       const key = fromCsv && !waived ? 'source_id' : 'PatientID';
       rawSeeds.push({ key, value: text });
+      extraSeeds.push({ key, value: text });
       if (!waived) {
-        extraSeeds.push({ key, value: text });
         for (const variant of idVariants(text)) forbidden.add(compact(variant));
       } else {
         // Allow only the exact approved primary code; derived numeric fragments stay forbidden.
@@ -245,13 +246,19 @@ export function buildPlan(study, mappingResult, options = {}) {
         }
       }
     }
-    if (extra.sourceFolder && !/^\d{1,4}$/.test(String(extra.sourceFolder).trim())) {
+    if (extra.sourceFolder && !/^\d{1,4}$/.test(String(extra.sourceFolder).trim())
+        && !GENERIC_FOLDERS.has(String(extra.sourceFolder).trim().toLowerCase())) {
       const folderText = String(extra.sourceFolder).trim();
       const waived = allowPatientIdAsCode && primaryFolded.has(fold(folderText));
+      rawSeeds.push({ key: 'Path', value: folderText });
+      extraSeeds.push({ key: 'Path', value: folderText });
       if (!waived) {
-        rawSeeds.push({ key: 'Path', value: folderText });
-        extraSeeds.push({ key: 'Path', value: folderText });
         forbidden.add(compact(folderText));
+        for (const digits of folderText.matchAll(/\d{5,}/g)) {
+          forbidden.add(digits[0]);
+          const core = digits[0].replace(/^0+/, '');
+          if (core.length >= 5) forbidden.add(core);
+        }
       }
     }
     if (name) {
@@ -293,14 +300,12 @@ export function buildPlan(study, mappingResult, options = {}) {
     };
   });
   const seeds = allowPatientIdAsCode
-    ? [...(study.ledgerSeeds ?? []).filter(seed =>
-        !((seed.key === 'PatientID' || seed.key === 'Path') && primaryFolded.has(fold(seed.value).trim()))),
-      ...extraSeeds]
+    ? [...(study.ledgerSeeds ?? []), ...extraSeeds].filter(seed => seed.key !== 'PatientID')
     : [...(study.ledgerSeeds ?? []), ...extraSeeds];
   for (const seed of seeds) ledger?.add(seed);
   const checkLedger = ledger
     ? (allowPatientIdAsCode ? ledger.withoutPatientId(primaryPatientIds) : ledger)
-    : (allowPatientIdAsCode ? createLedger(rawSeeds).withoutPatientId(primaryPatientIds) : createLedger(rawSeeds));
+    : (allowPatientIdAsCode ? createLedger(rawSeeds, { allowedPatientCodes: primaryPatientIds }) : createLedger(rawSeeds));
   forbidden.delete('');
   const prohibited = [...forbidden];
   collectRules(rows, items, warnings);

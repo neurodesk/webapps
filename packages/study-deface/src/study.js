@@ -214,6 +214,16 @@ async function seedNiftiText(file, voxOffset, seed) {
   }
 }
 
+export function hasBurnedInAnnotation(value) {
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some(hasBurnedInAnnotation);
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'BurnedInAnnotation' && /^YES$/i.test(String(child ?? '').trim())) return true;
+    if (child && typeof child === 'object' && hasBurnedInAnnotation(child)) return true;
+  }
+  return false;
+}
+
 async function readNifti(entry, lookup, seed) {
   const stem = entry.path.replace(/\.nii(?:\.gz)?$/i, '');
   const companions = {};
@@ -232,15 +242,24 @@ async function readNifti(entry, lookup, seed) {
         try {
           const ambiguousJson = JSON.parse(await (await companion.file()).text());
           harvestJson(ambiguousJson, seed);
-          if (/^YES$/i.test(String(ambiguousJson.BurnedInAnnotation ?? '').trim())) ambiguousBurnedIn = true;
+          if (hasBurnedInAnnotation(ambiguousJson)) ambiguousBurnedIn = true;
         } catch {
           // Hold even if the ambiguous sidecar cannot be parsed.
         }
       }
     }
   }
-  const json = companions.json ? JSON.parse(await (await companions.json.file()).text()) : {};
+  const parsedJson = companions.json ? JSON.parse(await (await companions.json.file()).text()) : {};
+  if (!parsedJson || typeof parsedJson !== 'object' || Array.isArray(parsedJson)) {
+    companionErrors.push('Invalid sidecar JSON.');
+    if (parsedJson && typeof parsedJson === 'object') {
+      harvestJson(parsedJson, seed);
+      if (hasBurnedInAnnotation(parsedJson)) ambiguousBurnedIn = true;
+    }
+  }
+  const json = parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson) ? parsedJson : {};
   harvestJson(json, seed);
+  if (hasBurnedInAnnotation(json)) ambiguousBurnedIn = true;
   const file = await entry.file();
   const { dims, voxOffset } = await readNiftiHeader(file);
   await seedNiftiText(file, voxOffset, seed);
@@ -272,10 +291,11 @@ function participantKey(record, groupBy, index) {
   return JSON.stringify(choices[groupBy] || ['anonymous', record.seriesUid || index]);
 }
 
-const genericFolders = new Set(`anat dwi func fmap other dicom dicoms dcm nifti nii mri mr t1 t1w t2 t2w flair bold epi
-  raw data study studies scan scans series image images export exports input inputs output outputs subject subjects
-  participant participants session sessions patient patients deface study-deface dataset bids localizer scout
-  mprage space sag cor tra ax axial coronal sagittal sub ses`.split(/\s+/));
+export const GENERIC_FOLDERS = new Set(`anat dwi func fmap other dicom dicoms dcm nifti nii mri mr t1 t1w t2 t2w flair bold epi
+  raw rawdata sourcedata derivatives phenotype deidentified data study studies scan scans series image images export exports
+  input inputs output outputs subject subjects participant participants session sessions patient patients deface study-deface
+  dataset bids localizer scout mprage space sag cor tra ax axial coronal sagittal sub ses`.split(/\s+/));
+const genericFolders = GENERIC_FOLDERS;
 
 const normalizedPath = path => path.normalize('NFC').replaceAll('\\', '/')
   .split('/').filter(part => part && part !== '.').join('/').toLowerCase();

@@ -73,13 +73,14 @@ test('a dropped BIDS diffusion dataset stays together at the primary input', () 
   const csv = { name: 'names.csv', _webkitRelativePath: '' };
   const participants = { name: 'participants.tsv', _webkitRelativePath: 'ds/participants.tsv' };
   const sessionsTsv = { name: 'sub-01_sessions.tsv', _webkitRelativePath: 'ds/sub-01/sub-01_sessions.tsv' };
+  const phenotypeTsv = { name: 'scores.tsv', _webkitRelativePath: 'ds/phenotype/scores.tsv' };
   assert.deepEqual(
-    routeFiles([...files, participants, sessionsTsv, csv], [scan, metadata], scan),
-    [[scan, [...files, participants, sessionsTsv]], [metadata, [csv]]],
+    routeFiles([...files, participants, sessionsTsv, phenotypeTsv, csv], [scan, metadata], scan),
+    [[scan, [...files, participants, sessionsTsv, phenotypeTsv]], [metadata, [csv]]],
   );
   assert.deepEqual(
-    routeFiles([...anat, participants], [scan, metadata], scan),
-    [[scan, [...anat, participants]]],
+    routeFiles([...anat, participants, phenotypeTsv, csv], [scan, metadata], scan),
+    [[scan, [...anat, participants, phenotypeTsv]], [metadata, [csv]]],
   );
 });
 

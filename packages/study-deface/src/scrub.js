@@ -3,7 +3,7 @@ import { parseNiftiHeader, clearNiftiText } from '@neurodesk/webapp-components/f
 import { parseBval } from '@neurodesk/webapp-components/file-io/gradients';
 import { createSha256 } from '@neurodesk/webapp-components/file-io/hash';
 import { DICOM_TAGS, normalizeDicomDate } from './dicom-tags.js';
-import { isPhysicsValue, isSequenceToken, isValidOrientation, isValidPixelSpacing } from './metadata.js';
+import { isPhysicsValue, isSequenceToken, isValidOrientation, isValidPixelSpacing, isValidSliceTiming, isValidVolumeTiming } from './metadata.js';
 import { createLedger, ResidualIdentifierError, scanResidual } from './ledger.js';
 
 const categories = {};
@@ -51,8 +51,9 @@ const choices = {
 const canonical = key => key.replace(/[^a-z0-9]/gi, '').toLowerCase();
 const protectedKeys = new Set([...DCM2NIIX_ANONYMIZE_DROPPED_FLOOR, ...categoryOf.keys()].map(canonical));
 const safeKey = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-const dangerous = /(?:^|_)id$|(?<=[a-z])id$|mrn|urn|uhid|phn|nhs|ssn|medrec|(?:^|_)pid|(?:^|_)ur(?:$|_|num|number|no|code)|(?:^|_)(?:hin|sin|nin|dob|yob|phi|pii)(?:$|_|num|number|no)|medical|record|chart|account|national|health|card|social|insurance|medicare|medicaid|license|passport|tax|citizen|driver|student|employee|contact|guardian|family|mother|father|spouse|employer|address|street|city|postal|zip|subject|participant|person|member|donor|patient|birth|age|sex|gender|ethnic|race|radiologist|technologist|nurse|staff|physician|operator|surgeon|clinician|doctor|referrer|referring|performing|attending|ward|clinic|hospital|facility|institution|station|serial|history|diagnosis|indication|note|memo|comment|description|narrative|phone|tel|fax|mobile|email|private|file|path|folder|dir|name|initial|alias|pseudo|identifier|accession|uid|uuid|guid|date|time|stamp|^constructor$|^prototype$/i;
-const isDangerousKey = key => dangerous.test(key);
+const dangerousCanonical = /mrn|empi|mpi|urn|uhid|phn|nhs|ssn|medrec|medicare|medicaid|healthcard|nationalid|patient|person|subject|participant|member|donor|birth|dob|yob|age|sex|gender|ethnic|race|address|street|city|postal|zip|phone|tel|fax|mobile|email|physician|doctor|clinician|surgeon|radiologist|technologist|nurse|staff|operator|referrer|referring|performing|attending|ward|clinic|hospital|facility|institution|station|serial|medical|record|chart|account|social|insurance|license|passport|tax|citizen|driver|student|employee|contact|guardian|family|mother|father|spouse|employer|history|diagnosis|indication|note|memo|comment|description|narrative|private|file|path|folder|dir|name|initial|alias|pseudo|identifier|accession|uid|uuid|guid|date|time|stamp|^constructor$|^prototype$/i;
+const dangerousRaw = /(?:^|_)id(?:$|_|num|number|no|code|val|value|str|string|tag|key)|(?<=[a-z])id(?:$|_|num|number|no|code)|(?:^|_)(?:pid|ur)(?:$|_|num|number|no|code)|(?:^|_)(?:hin|sin|nin|phi|pii)(?:$|_|num|number|no|code)/i;
+const isDangerousKey = key => dangerousCanonical.test(canonical(key)) || dangerousRaw.test(key);
 
 export function defaultPolicy(input = 'strict') {
   const config = typeof input === 'string' ? { preset: input } : input;
@@ -115,7 +116,7 @@ const KNOWN_MODELS = new Set([
 ]);
 const modelName = value => typeof value === 'string' && KNOWN_MODELS.has(value.trim().replace(/\s+/g, ' ').toUpperCase());
 const conversionSoftware = value => typeof value === 'string' && /^(?:dcm2niix|dcm2nii|dicm2nii|mrconvert|mri_convert|heudiconv|dcmstack|nibabel|SimpleITK|ITK|SPM|FSL|AFNI|FreeSurfer|niimath|StudyDeface)$/i.test(value.trim());
-const softwareVersion = value => typeof value === 'string' && /^v?\d+(?:\.\d+){1,3}(?:[-+.][A-Za-z0-9]{1,12}){0,2}$/.test(value.trim());
+const softwareVersion = value => typeof value === 'string' && /^v?\d+(?:\.\d+){1,3}(?:-(?:rc|alpha|beta|dev)\.?\d{1,4})?$/i.test(value.trim());
 const csEnumList = allowed => value => {
   if (typeof value !== 'string' || !value || value.length > 64) return false;
   const parts = value.split('\\');
@@ -141,22 +142,15 @@ const IMAGE_TYPE_TERMS = new Set([
   'DEN', 'HE', 'M_FFE', 'M_SE', 'M_IR', 'M_B1', 'P_FFE', 'P_SE', 'T2_STAR', 'B1_MAP',
 ]);
 const enumOf = (...values) => value => values.includes(value);
-const vector = size => value => Array.isArray(value) && (size ? value.length === size : value.length <= 65536)
-  && value.length > 0 && value.every(finite);
-const numericFields = [
-  'ImagingFrequency', 'EffectiveEchoSpacing', 'TotalReadoutTime',
-  'BandwidthPerPixelPhaseEncode', 'PixelBandwidth',
-  'AcquisitionMatrixPE', 'ReconMatrixPE', 'BaseResolution', 'PercentPhaseFOV', 'PhaseResolution',
-  'DwellTime', 'DelayTime', 'AcquisitionDuration', 'WaterFatShift', 'SAR',
-];
 const boundedPhysicsFields = [
-  'MagneticFieldStrength', 'EchoTime', 'EchoTime1', 'EchoTime2', 'EchoNumber',
-  'RepetitionTime', 'InversionTime', 'FlipAngle', 'SliceThickness', 'SpacingBetweenSlices',
-  'SeriesNumber', 'NumberOfAverages', 'MultibandAccelerationFactor',
-  'ParallelReductionFactorInPlane', 'PartialFourier', 'EchoTrainLength',
+  'MagneticFieldStrength', 'ImagingFrequency', 'EchoTime', 'EchoTime1', 'EchoTime2', 'EchoNumber',
+  'RepetitionTime', 'InversionTime', 'FlipAngle', 'SliceThickness', 'SpacingBetweenSlices', 'SeriesNumber',
+  'NumberOfAverages', 'MultibandAccelerationFactor', 'EffectiveEchoSpacing', 'TotalReadoutTime',
+  'ParallelReductionFactorInPlane', 'PartialFourier', 'BandwidthPerPixelPhaseEncode', 'PixelBandwidth',
+  'AcquisitionMatrixPE', 'ReconMatrixPE', 'BaseResolution', 'PercentPhaseFOV', 'PhaseResolution',
+  'DwellTime', 'DelayTime', 'AcquisitionDuration', 'WaterFatShift', 'SAR', 'EchoTrainLength',
 ];
 export const TECHNICAL_FIELDS = Object.freeze({
-  ...Object.fromEntries(numericFields.map(key => [key, finite])),
   ...Object.fromEntries(boundedPhysicsFields.map(key => [key, value => isPhysicsValue(key, value)])),
   Modality: enumOf('MR', 'CT', 'PT', 'NM'),
   MRAcquisitionType: enumOf('2D', '3D'),
@@ -167,7 +161,8 @@ export const TECHNICAL_FIELDS = Object.freeze({
   ScanningSequence: csEnumList(SCANNING_SEQUENCES), SequenceVariant: csEnumList(SEQUENCE_VARIANTS), ScanOptions: csEnumList(SCAN_OPTIONS),
   ConversionSoftware: conversionSoftware, ConversionSoftwareVersion: softwareVersion,
   ImageType: value => Array.isArray(value) && value.length <= 32 && value.every(v => typeof v === 'string' && IMAGE_TYPE_TERMS.has(v.toUpperCase())),
-  ImageOrientationPatientDICOM: isValidOrientation, PixelSpacing: isValidPixelSpacing, SliceTiming: vector(), VolumeTiming: vector(),
+  ImageOrientationPatientDICOM: isValidOrientation, PixelSpacing: isValidPixelSpacing,
+  SliceTiming: isValidSliceTiming, VolumeTiming: isValidVolumeTiming,
   NonlinearGradientCorrection: value => typeof value === 'boolean',
 });
 

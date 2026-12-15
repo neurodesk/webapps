@@ -164,18 +164,23 @@ export async function createFolderSink(parent, { now = new Date(), signal } = {}
       if (ended) return cleanup;
       ended = true;
       await active?.abort?.().catch(() => {});
-      let cleaned = false;
-      let owned = false;
-      let uncertain = false;
-      if (parent.getDirectoryHandle) {
+      async function verifyOwned() {
+        if (!parent.getDirectoryHandle) return { owned: false, missing: false };
         try {
           const current = await parent.getDirectoryHandle(root.name);
-          owned = current === root || (typeof root.isSameEntry === 'function' && await root.isSameEntry(current));
+          return {
+            owned: current === root || (typeof root.isSameEntry === 'function' && await root.isSameEntry(current)),
+            missing: false,
+          };
         } catch (error) {
-          if (error.name === 'NotFoundError') cleaned = true;
+          return { owned: false, missing: error.name === 'NotFoundError' };
         }
       }
-      if (owned) {
+      let cleaned = false;
+      let uncertain = false;
+      const initial = await verifyOwned();
+      if (initial.missing) cleaned = true;
+      if (initial.owned) {
         for (const dir of directories) {
           if (!dir.entries) continue;
           try {
@@ -187,13 +192,17 @@ export async function createFolderSink(parent, { now = new Date(), signal } = {}
             uncertain = true;
           }
         }
-        try {
-          if (parent.removeEntry) {
+        // Recheck ownership immediately before recursive deletion in case the directory was replaced during traversal.
+        const beforeRemove = await verifyOwned();
+        if (beforeRemove.missing) {
+          cleaned = true;
+        } else if (beforeRemove.owned && parent.removeEntry) {
+          try {
             await parent.removeEntry(root.name, { recursive: true });
             cleaned = true;
+          } catch (error) {
+            cleaned = error.name === 'NotFoundError';
           }
-        } catch (error) {
-          cleaned = error.name === 'NotFoundError';
         }
       }
       if (cleaned) allocatedByParent.get(parent)?.delete(root.name);

@@ -329,6 +329,7 @@ test('protected identifier aliases are rejected in keepExtra, prose ImageType is
     'MedicalRecordNumber', 'ChartNumber', 'AccountNumber', 'RadiologistCode', 'WardCode',
     'PID', 'NHSNumber', 'NationalID', 'HealthCardNumber', 'MedRecNo',
     'MrnNumber', 'mrnNumber', 'mrnNo', 'NhsNumber', 'nhsnumber', 'urNumber', 'pidNumber',
+    'IDNumber', 'ID_No', 'IDCode', 'LocalIDNumber', 'EMPI', 'M_R_N',
   ]) {
     assert.throws(() => defaultPolicy({ preset: 'selective', keepExtra: [key] }), /Cannot keep/, `expected ${key} rejected`);
   }
@@ -341,12 +342,17 @@ test('protected identifier aliases are rejected in keepExtra, prose ImageType is
     ManufacturersModelName: 'MAGNETOM Alice Smith',
     ManufacturerModelName: 'Prisma Chart-123456',
     ConversionSoftware: 'Chart 123456',
-    ConversionSoftwareVersion: '1.2 (Patient Jane Doe)',
+    ConversionSoftwareVersion: '1.2-Jane.Doe',
     ImageType: ['ORIGINAL', 'PRIMARY', 'PATIENT_ALICE'],
     ScanningSequence: 'Smith Ann',
     FlipAngle: 123456,
     EchoTime: 123456,
     RepetitionTime: 123456,
+    SAR: 123456,
+    PhaseResolution: 123456,
+    BaseResolution: 123456,
+    EffectiveEchoSpacing: 123456,
+    SliceTiming: [0, 123456],
     ImageOrientationPatientDICOM: [123456, 0, 0, 0, 1, 0],
   }, strict);
   assert.equal(sidecar.Manufacturer, undefined);
@@ -354,11 +360,17 @@ test('protected identifier aliases are rejected in keepExtra, prose ImageType is
   assert.equal(sidecar.ManufacturerModelName, undefined);
   assert.equal(sidecar.ConversionSoftware, undefined);
   assert.equal(sidecar.ConversionSoftwareVersion, undefined);
+  assert.equal(scrubSidecar({ Modality: 'MR', ConversionSoftwareVersion: '1.2-MRN123456' }, strict).sidecar.ConversionSoftwareVersion, undefined);
   assert.equal(sidecar.ImageType, undefined);
   assert.equal(sidecar.ScanningSequence, undefined);
   assert.equal(sidecar.FlipAngle, undefined);
   assert.equal(sidecar.EchoTime, undefined);
   assert.equal(sidecar.RepetitionTime, undefined);
+  assert.equal(sidecar.SAR, undefined);
+  assert.equal(sidecar.PhaseResolution, undefined);
+  assert.equal(sidecar.BaseResolution, undefined);
+  assert.equal(sidecar.EffectiveEchoSpacing, undefined);
+  assert.equal(sidecar.SliceTiming, undefined);
   assert.equal(sidecar.ImageOrientationPatientDICOM, undefined);
   assert.equal(sidecar.SequenceVariant, 'SP\\MP');
   assert.equal(sidecar.BidsGuess, undefined);

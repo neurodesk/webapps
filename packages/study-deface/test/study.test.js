@@ -287,4 +287,13 @@ test('NIfTI sidecar whitespace burned-in flags, unknown long numbers, invalid Im
   assert.equal(mismatched.series[0].isBurnedIn, true);
   assert.ok(mismatched.series[0].errors.some(e => /Ambiguous companion/.test(e)));
   assert.ok(createLedger(mismatched.ledgerSeeds).contains('Case'));
+
+  // Array-wrapped NIfTI sidecar declaring BurnedInAnnotation: YES is held and never exported.
+  const arrayWrapped = await indexStudy(filesToEntries([
+    new File([image()], 'T1w.nii'),
+    new File([JSON.stringify([{ Modality: 'MR', BurnedInAnnotation: 'YES' }])], 'T1w.json'),
+  ]));
+  assert.equal(arrayWrapped.series[0].defaultInclude, false);
+  assert.equal(arrayWrapped.series[0].isBurnedIn, true);
+  assert.ok(arrayWrapped.series[0].errors.some(e => /Invalid sidecar/.test(e)));
 });

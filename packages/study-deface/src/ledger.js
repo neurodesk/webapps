@@ -20,7 +20,7 @@ const nonIdVariantKeys = new Set([
   ...freeTextKeys, ...dateKeys, 'ContentDate', 'InstitutionName', 'StationName', 'InstitutionalDepartmentName',
   'Path', 'Private', 'data_type', 'db_name', 'descrip', 'aux_file', 'intent_name', 'extension',
 ]);
-const softwareVersionPattern = /^v?\d+(?:\.\d+){1,3}(?:[-+.][A-Za-z0-9]{1,12}){0,2}$/;
+const softwareVersionPattern = /^v?\d+(?:\.\d+){1,3}(?:-(?:rc|alpha|beta|dev)\.?\d{1,4})?$/i;
 const fold = value => String(value).normalize('NFC').toLowerCase();
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -42,14 +42,20 @@ export function idVariants(raw) {
 }
 
 // Never put matched strings, input paths or vendor-supplied field names in findings.
-export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) {
+export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowedPatientCodes = null } = {}) {
   const records = new Map();
   const phones = new Map();
+  const approvedCodes = allowedPatientCodes
+    ? [...new Set([...allowedPatientCodes].map(id => fold(id).trim()).filter(Boolean))].sort((a, b) => b.length - a.length)
+    : [];
+  const approvedCodeRegex = approvedCodes.length
+    ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${approvedCodes.map(escape).join('|')})(?![\\p{L}\\p{N}])`, 'gu')
+    : null;
   let revision = 0;
   function insert(key, raw) {
     const value = fold(raw).trim();
     if (!value || (key === 'StudyID' && /^\d{1,3}$/.test(value))
-        || (key === 'PatientID' && allowPatientIdAsCode === true)
+        || (key === 'PatientID' && allowPatientIdAsCode === true && !approvedCodes.length)
         || ['PatientSex', 'PatientAge', 'PatientWeight', 'PatientSize'].includes(key)) return;
     if (['StudyDescription', 'SeriesDescription', 'ProtocolName'].includes(key)) {
       const tokens = value.split(/[^A-Za-z0-9.]+/).filter(Boolean);
@@ -76,7 +82,14 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
     if (value === null || value === '') return;
     insert(key, value);
     const keyStr = String(key);
-    if (!nonIdVariantKeys.has(keyStr) && !/Time$|Date$|Name$|Physician|Operator|BirthDate|DOB/i.test(keyStr)
+    if (keyStr === 'Path') {
+      // Extract 5+ digit numeric cores embedded in folder or file names (e.g. MRN123456_T1w -> 123456).
+      for (const digits of String(value).matchAll(/\d{5,}/g)) {
+        insert('Path', digits[0]);
+        const core = digits[0].replace(/^0+/, '');
+        if (core.length >= 5) insert('Path', core);
+      }
+    } else if (!nonIdVariantKeys.has(keyStr) && !/Time$|Date$|Name$|Physician|Operator|BirthDate|DOB/i.test(keyStr)
         && !(keyStr === 'StudyID' && /^\d{1,3}$/.test(String(value).trim()))) {
       for (const variant of idVariants(value)) insert(key, variant);
     }
@@ -113,13 +126,20 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
     const allowedDate = typeof allowed === 'string' ? fold(allowed) : allowed?.date ? fold(allowed.date) : null;
     const allowedInstitution = allowed?.institution ? fold(allowed.institution) : null;
     const allowedKeepExtra = allowed?.keepExtraKey ?? null;
+    const strippedApproved = approvedCodeRegex && !allowed?.denyCodeWaiver
+      ? normalized.replace(approvedCodeRegex, '\u0000')
+      : null;
     const hits = [];
     for (const [value, keys] of records) {
+      const codeExempt = strippedApproved !== null
+        && keys.has('PatientID')
+        && [...keys].every(k => k === 'PatientID' || k === 'Path');
+      const haystack = codeExempt ? strippedApproved : normalized;
       const phone = phones.get(value);
       if (phone) {
         phone.lastIndex = 0;
-        if (!phone.test(normalized)) continue;
-      } else if (!normalized.includes(value)) continue;
+        if (!phone.test(haystack)) continue;
+      } else if (!haystack.includes(value)) continue;
       // ContentDate often repeats an approved date. It never authorizes
       // a field on its own, and a coincident birth date must still block it.
       if (allowedDate && value === allowedDate && [...keys].every(key => dateKeys.has(key) || key === 'ContentDate')
@@ -131,14 +151,14 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
       if (!phone && /^\d+$/.test(value)) {
         if (allowed?.technicalVersion && value.length < 4) continue;
         const target = allowed?.isPath && value.length < 4
-          ? normalized.replace(/_(?:run|echo)-[1-9]\d?(?=[_./]|$)/g, '')
-          : normalized;
+          ? haystack.replace(/_(?:run|echo)-[1-9]\d?(?=[_./]|$)/g, '')
+          : haystack;
         const boundary = value.length < 4
           ? new RegExp(`(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`, 'u')
           : new RegExp(`(?<![0-9])${value}(?![0-9])`);
         if (!boundary.test(target)) continue;
-      } else if (!phone && value.length < 4 && normalized !== value
-          && !new RegExp(`(?<![\\p{L}\\p{N}])${escape(value)}(?![\\p{L}\\p{N}])`, 'u').test(normalized)) continue;
+      } else if (!phone && value.length < 4 && haystack !== value
+          && !new RegExp(`(?<![\\p{L}\\p{N}])${escape(value)}(?![\\p{L}\\p{N}])`, 'u').test(haystack)) continue;
       hits.push(value);
     }
     return hits;
@@ -149,20 +169,12 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
     get size() { return records.size; },
     get revision() { return revision; },
     withoutPatientId(allowedCodes = null) {
-      const exactAllowed = allowedCodes
-        ? new Set([...allowedCodes].map(id => fold(id).trim()).filter(Boolean))
-        : null;
-      const variantAllowed = allowedCodes
-        ? new Set([...allowedCodes].flatMap(id => idVariants(id).map(v => fold(v).trim())).filter(Boolean))
-        : null;
-      const copy = createLedger([], { allowPatientIdAsCode: !exactAllowed });
+      const copy = allowedCodes
+        ? createLedger([], { allowedPatientCodes: allowedCodes })
+        : createLedger([], { allowPatientIdAsCode: true });
       for (const [value, keys] of records) {
-        const isApprovedVariant = keys.has('PatientID') && (!variantAllowed || variantAllowed.has(value));
-        const isExactApproved = keys.has('PatientID') && (!exactAllowed || exactAllowed.has(value));
-        const onlyExactCodeOrPath = isExactApproved && [...keys].every(k => k === 'PatientID' || k === 'Path');
         for (const key of keys) {
-          if (key === 'PatientID' && isApprovedVariant) continue;
-          if (key === 'Path' && onlyExactCodeOrPath) continue;
+          if (!allowedCodes && key === 'PatientID') continue;
           copy.add(key, value);
         }
       }
@@ -220,7 +232,7 @@ export function scanResidual(input, ledger, options = {}) {
   if (data instanceof Uint8Array) {
     if (/\.nii(\.gz)?$/i.test(path)) {
       const bytes = options.uncompressed ?? (/\.gz$/i.test(path) ? gunzipSync(data) : data);
-      for (const text of headerText(bytes)) check(text, 'header');
+      for (const text of headerText(bytes)) check(text, 'header', { denyCodeWaiver: true });
       return findings;
     }
     data = new TextDecoder('utf-8', { fatal: true }).decode(data);
@@ -239,9 +251,9 @@ export function scanResidual(input, ledger, options = {}) {
   const mode = actions.dates;
   const report = path === 'deidentification_report.json';
   const datasetDesc = path === 'dataset_description.json';
-  function visit(value, depth = 0) {
+  function visit(value, depth = 0, ctx = null) {
     if (!value || typeof value !== 'object') {
-      check(value, 'content');
+      check(value, 'content', ctx);
       return;
     }
     for (const [key, child] of Object.entries(value)) {
@@ -249,17 +261,21 @@ export function scanResidual(input, ledger, options = {}) {
       const reportKey = report && !Array.isArray(value) && isReportKey(key, depth);
       const datasetKey = datasetDesc && depth === 0 && !Array.isArray(value)
         && ((key === 'BIDSVersion' && child === '1.10.0') || (key === 'DatasetType' && child === 'raw') || key === 'Name');
-      if (!Array.isArray(value) && !reportKey && !datasetKey) check(key, 'key');
+      if (!Array.isArray(value) && !reportKey && !datasetKey) check(key, 'key', { denyCodeWaiver: true });
       if (reportKey && isClosedReportValue(key, child, depth)) continue;
       if (report && depth === 2 && key === 'outputs' && Array.isArray(child)) {
         for (const outPath of child) check(outPath, 'content', { isPath: true });
         continue;
       }
-      if (datasetDesc && depth === 0 && ((key === 'BIDSVersion' && child === '1.10.0') || (key === 'DatasetType' && child === 'raw'))) continue;
+      if (datasetDesc && depth === 0) {
+        if ((key === 'BIDSVersion' && child === '1.10.0') || (key === 'DatasetType' && child === 'raw')) continue;
+        check(child, 'content', { denyCodeWaiver: true });
+        continue;
+      }
       if (!report && depth === 0) {
         if (isPhysicsValue(key, child)) continue;
         if (key === 'ConversionSoftwareVersion' && typeof child === 'string' && softwareVersionPattern.test(child.trim())) {
-          check(child, 'content', { technicalVersion: true });
+          check(child, 'content', { technicalVersion: true, denyCodeWaiver: true });
           continue;
         }
         if (actions.uids === 'replace_consistent' && typeof child === 'string'
@@ -269,18 +285,22 @@ export function scanResidual(input, ledger, options = {}) {
             && typeof child === 'string' && /^ACC-[a-f\d]{12}$/i.test(child)) continue;
       }
       if (!report && depth === 0 && actions.institution === false && institutionKeys.has(key) && typeof child === 'string') {
-        check(child, 'content', { institution: child });
+        check(child, 'content', { institution: child, denyCodeWaiver: true });
         continue;
       }
       if (!report && depth === 0 && options.policy?.keepExtra?.includes(key)) {
-        check(child, 'content', { keepExtraKey: key });
+        check(child, 'content', { keepExtraKey: key, denyCodeWaiver: true });
         continue;
       }
       const dateField = dateKeys.has(key) || (key === 'AcquisitionDateTime' && actions.times === 'date_only');
       const permitted = !report && depth === 0 && dateField && keptDates[key] === child
         && ((mode === 'keep' && child === normalizeDicomDate(child)) || (mode === 'year_only' && /^\d{4}$/.test(child)));
-      if (permitted) check(child, 'content', child);
-      else visit(child, depth + 1);
+      if (permitted) check(child, 'content', { date: child, denyCodeWaiver: true });
+      else {
+        const allowCode = (report && depth === 2 && key === 'participant')
+          || (!report && depth === 0 && key === 'PatientID' && actions.patientId === 'replace_research_id');
+        visit(child, depth + 1, allowCode ? null : { denyCodeWaiver: true });
+      }
     }
   }
   visit(data);

@@ -1,11 +1,20 @@
 import { DEFAULT_METHOD, METHODS, deface as defacePipeline } from '@neurodesk/deface';
 import { decodeNiftiBuffer, parseNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
+import { createSha256 } from '@neurodesk/webapp-components/file-io/hash';
 import { assertReportClean, buildReport, REPORT_TSV_HEADER } from './audit.js';
 import { createLedger, scanResidual } from './ledger.js';
 import { datasetFiles, ResidualIdentifierError, seriesOutputs } from './outputs.js';
 import { detectCollisions } from './plan.js';
 import { createUidMapper, defaultPolicy, harvestSidecar } from './scrub.js';
 import { createZipSink } from './sinks.js';
+import { hasBurnedInAnnotation } from './study.js';
+
+function sha256Hex(bytes) {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const hash = createSha256();
+  hash.update(view);
+  return hash.hex();
+}
 
 // Some worker RPCs never settle after termination. Reject the pending wait so
 // processSeries can release the worker in its finally block.
@@ -109,8 +118,13 @@ function verifyDefacing(input, image, method) {
   const frameVoxels = output.nx * output.ny * output.nz;
   const frames = total(output) / frameVoxels;
   const minChanged = Math.min(50, Math.ceil(frameVoxels * 0.0005));
-  const srcZeroEps = Math.max(1e-4, Math.abs(source.sclSlope) * 1e-3);
-  const outZeroEps = Math.max(1e-4, Math.abs(output.sclSlope) * 1e-3);
+  const srcZeroEpsBase = Math.max(1e-4, Math.abs(source.sclSlope) * 1e-3);
+  const outZeroEpsBase = Math.max(1e-4, Math.abs(output.sclSlope) * 1e-3);
+  const isZero = (raw, scaled, slope, inter, baseEps) => {
+    if (raw === 0) return true;
+    const eps = Math.max(baseEps, 2e-6 * (Math.abs(raw * slope) + Math.abs(inter)));
+    return Math.abs(scaled) <= eps;
+  };
   let dest = output.voxOffset;
   for (let frame = 0; frame < frames; frame++) {
     let changed = 0;
@@ -124,12 +138,13 @@ function verifyDefacing(input, image, method) {
           const rawA = before[reader](src, source.littleEndian);
           const rawB = after[reader](dest, output.littleEndian);
           const b = rawB * output.sclSlope + output.sclInter;
-          if (rawB !== 0 && Number.isFinite(b) && Math.abs(b) > outZeroEps) retained++;
+          if (Number.isFinite(b) && !isZero(rawB, b, output.sclSlope, output.sclInter, outZeroEpsBase)) retained++;
           if (rawA === rawB) continue;
           const a = rawA * source.sclSlope + source.sclInter;
           if (a === b || !Number.isFinite(a) || !Number.isFinite(b)) continue;
           changed++;
-          if (rawA !== 0 && Math.abs(a) > srcZeroEps && (rawB === 0 || Math.abs(b) <= outZeroEps)) zeroed++;
+          if (!isZero(rawA, a, source.sclSlope, source.sclInter, srcZeroEpsBase)
+              && isZero(rawB, b, output.sclSlope, output.sclInter, outZeroEpsBase)) zeroed++;
         }
       }
     }
@@ -179,12 +194,25 @@ async function processSeries(item, options) {
       : await interruptible(driver.convert(item, { signal, onProgress: options.onProgress }), signal);
     const volumes = Array.isArray(converted) ? converted : converted?.volumes ?? [converted];
     if (!volumes.length) throw new Error('No images produced.');
-    // Harvest every converted sidecar in the series before scrubbing or approving any volume.
+    // Validate and harvest every converted sidecar in the series before scrubbing or approving any volume.
     for (const volume of volumes) {
       const rawJson = volume.json ?? volume.sidecar;
-      if (!rawJson) continue;
-      const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+      if (rawJson === undefined || rawJson === null) continue;
+      let parsed;
+      try {
+        parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+      } catch {
+        throw new SeriesError('invalid-sidecar');
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        if (parsed && typeof parsed === 'object') {
+          harvestSidecar(parsed, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode });
+          if (hasBurnedInAnnotation(parsed)) throw new SeriesError('unsafe-source');
+        }
+        throw new SeriesError('invalid-sidecar');
+      }
       harvestSidecar(parsed, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode });
+      if (hasBurnedInAnnotation(parsed)) throw new SeriesError('unsafe-source');
     }
     const files = [];
     const keptDatesByPath = new Map();
@@ -231,12 +259,10 @@ async function exportStudy(options, sink) {
   const allowPatientIdAsCode = (options.allowPatientIdAsCode ?? plan.allowPatientIdAsCode) === true;
   const primaryPatientIds = new Set(plan.items.map(item => item.series?.patientId).filter(Boolean));
   const ledger = allowPatientIdAsCode
-    ? options.ledger?.withoutPatientId(primaryPatientIds) ?? createLedger([], { allowPatientIdAsCode })
+    ? options.ledger?.withoutPatientId(primaryPatientIds) ?? createLedger([], { allowedPatientCodes: primaryPatientIds })
     : options.ledger ?? createLedger();
   for (const seed of plan.ledgerSeeds ?? []) ledger.add(seed);
-  if (!allowPatientIdAsCode) {
-    for (const item of plan.items) if (item.series.patientId) ledger.add('PatientID', item.series.patientId);
-  }
+  for (const item of plan.items) if (item.series.patientId) ledger.add('PatientID', item.series.patientId);
   const policy = defaultPolicy(options.policy);
   const context = { ...options, allowPatientIdAsCode, ledger, policy, uidMapper: options.uidMapper ?? createUidMapper() };
   const results = [];
@@ -251,7 +277,14 @@ async function exportStudy(options, sink) {
       await sink.write(file.path, file.bytes);
       written.add(file.path.toLowerCase());
       if (keptDatesByPath) {
-        writtenRecords.push({ path: file.path, keptDates: keptDatesByPath.get(file.path) ?? {}, ledgerRevision });
+        const view = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(file.bytes);
+        writtenRecords.push({
+          path: file.path,
+          keptDates: keptDatesByPath.get(file.path) ?? {},
+          ledgerRevision,
+          byteLength: view.byteLength,
+          sha256: sha256Hex(view),
+        });
       }
     }
   }
@@ -308,7 +341,11 @@ async function exportStudy(options, sink) {
       if (!(bytes instanceof Uint8Array || bytes instanceof ArrayBuffer)) {
         throw new Error('Output sink returned unreadable bytes during final verification.');
       }
-      if (scanResidual({ path: rec.path, bytes }, ledger, { policy, keptDates: rec.keptDates }).length) {
+      const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      if (view.byteLength !== rec.byteLength || sha256Hex(view) !== rec.sha256) {
+        throw new Error('Output sink readback did not match written bytes during final verification.');
+      }
+      if (scanResidual({ path: rec.path, bytes: view }, ledger, { policy, keptDates: rec.keptDates }).length) {
         throw new ResidualIdentifierError();
       }
     }

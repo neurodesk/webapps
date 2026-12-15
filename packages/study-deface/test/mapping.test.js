@@ -332,4 +332,32 @@ test('indexed StudyID variants, array OtherPatientIDs, unmatched CSV source_id u
   const exactMap = readMapping(parseDelimited('source_id,participant,include,deface\nABC123456,123456,yes,default\n123456,OTHER,yes,default\n'));
   const exactPlan = buildPlan(exactIndexed, exactMap, { allowPatientIdAsCode: true, ledger: exactLedger });
   assert.ok(exactPlan.errors.some(e => /Source identifier in output target/.test(e)));
+
+  // Numeric primary ID 123456 with allowPatientIdAsCode rejects wrapped participant PRE123456POST.
+  const numIndexed = await indexStudy(filesToEntries([
+    new File([image()], 'scan.nii'),
+    new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', PatientID: '123456' })], 'scan.json'),
+  ]));
+  const numPlan = buildPlan(numIndexed, readMapping(parseDelimited('source_id,participant,include\n123456,PRE123456POST,yes\n')), {
+    allowPatientIdAsCode: true,
+    ledger: createLedger(numIndexed.ledgerSeeds),
+  });
+  assert.ok(numPlan.errors.some(e => /Source identifier in output target/.test(e)));
+
+  // Embedded 5+ digit numeric fragments in filename (MRN123456_T1w.nii) and CSV source_folder (MRN123456) block 123456.
+  const mrnFileIndexed = await indexStudy(filesToEntries([new File([image()], 'MRN123456_T1w.nii')]));
+  const mrnFilePlan = buildPlan(mrnFileIndexed, readMapping(parseDelimited('series_description,participant,suffix,include\n*,123456,T1w,yes\n')));
+  assert.ok(mrnFilePlan.errors.some(e => /Source identifier in output target/.test(e)));
+  const mrnFolderEntry = Object.assign(new File([image()], 'T1w.nii'), { _webkitRelativePath: 'MRN123456/T1w.nii' });
+  const mrnFolderIndexed = await indexStudy(filesToEntries([mrnFolderEntry]));
+  const mrnFolderPlan = buildPlan(mrnFolderIndexed, readMapping(parseDelimited('source_folder,participant,suffix,include\nMRN123456,123456,T1w,yes\n')));
+  assert.ok(mrnFolderPlan.errors.some(e => /Source identifier in output target/.test(e)));
+
+  // Generic folders (anat, study, MRI) never block planning or default dataset names.
+  for (const rel of ['sub-01/anat/sub-01_T1w.nii', 'study/T1w.nii', 'MRI/T1w.nii']) {
+    const genericFile = Object.assign(new File([image()], rel.split('/').at(-1)), { _webkitRelativePath: rel });
+    const genericIndexed = await indexStudy(filesToEntries([genericFile]));
+    const genericPlan = buildPlan(genericIndexed, null, { overrides: { s1: { include: true, deface: 'default' } } });
+    assert.deepEqual(genericPlan.errors, [], `generic path ${rel} should not block planning`);
+  }
 });
