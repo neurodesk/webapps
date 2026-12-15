@@ -357,6 +357,29 @@ test('the measures of a complete read print values, and the report counts every 
   assert.doesNotMatch(result.stdout, NO_JUNK);
 });
 
+test('a steady HTTP 502 on 100-job pages falls back to 30-job pages without halting the report', async (t) => {
+  const result = await reportWith(t, { mode: ['fallback-502'] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /### Inside every budget/);
+  // Run 1 fails once at per_page=100 then reads 105 jobs in four pages of 30 (+3 requests over the 16-request baseline).
+  assert.equal(result.requests.length, 16 + 3);
+  assert.equal(result.requests.filter((call) => call.some((arg) => arg.includes('/runs/1/jobs?per_page=100&'))).length, 1);
+  assert.equal(result.requests.filter((call) => call.some((arg) => arg.includes('/runs/1/jobs?per_page=30&'))).length, 4);
+  assert.match(result.stdout, /1100 job minutes: plan 0, fixed 0, app 1050, site 0, test 50/);
+  assert.doesNotMatch(result.stdout, /unavailable/);
+  assert.doesNotMatch(result.stdout, NO_JUNK);
+});
+
+test('exhausting the cap on earlier pull request runs still keeps the window measures and merge to live', async (t) => {
+  const result = await reportWith(t, { args: ['--max-requests', '15'] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.requests.length, 15);
+  assert.match(result.stdout, /\| Job minutes per merged pull request, median \| unavailable: the request cap of 15 was reached \| - \|/);
+  assert.match(result.stdout, /\| Merge to live, median and maximum \| 130 and 130 min over 1 of 1 pushes \| - \|/);
+  assert.match(result.stdout, /\| Runs that tested nothing \| 0 of 6 \(0%\)/);
+  assert.doesNotMatch(result.stdout, NO_JUNK);
+});
+
 test('the measures send at most --max-requests requests, concurrent job listings included', async (t) => {
   // 16 is what the window needs without a retry; 9 stops two requests into the six concurrent job listings.
   for (const cap of [0, 1, 5, 9, 17]) {
