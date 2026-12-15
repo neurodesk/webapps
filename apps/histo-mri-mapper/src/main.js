@@ -3,7 +3,8 @@
 // section the way histo2mri.io will load them (src/section-geometry.js), and either registers a
 // cleaned section here (Run in browser: @neurodesk/histo-mri-mapper, histo2mri v0.1.1 in
 // WebAssembly, in src/registration-worker.js) or exports the `histo2mri register` command
-// (src/spec.js) for the container. Nothing is uploaded.
+// (src/spec.js) for the container, or sends it to a neurodesk-compute server the user connects
+// to (Run on compute server, src/remote-run.js). Nothing is uploaded unless the user runs it there.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import "./mri-on-histo.css";
 import NiiVue, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
@@ -26,6 +27,7 @@ import { assertNiftiDecodedSize } from "@neurodesk/webapp-components/file-io/inp
 import { openTiffPages } from "@neurodesk/webapp-components/file-io/tiff";
 import { probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { createComputeConnection } from "@neurodesk/webapp-components/elements/compute-connection";
 import { APP } from "./config.js";
 import { edgeLabels, extractSlice, isMirrored, mriViewGeometry, normalizeDegrees, rotatedExtent, sliceFromVoxel, voxelIndex } from "./section-geometry.js";
 import { previewFromSums } from "./histology.js";
@@ -39,11 +41,15 @@ import {
   validate,
 } from "./spec.js";
 import { CHECKER_TILE, greyColours, isColourImage, matchMri, mriGrey, renderSheet, sheetCentre, sheetSliceSpan, stainColours, voxelToWorld, worldToVoxel } from "./result.js";
+import { histoOnSheetTiff, mriOnSheetTiff, sheetExportNames, sheetExportStem, sheetPixelSizeMm } from "./sheet-export.js";
 import { cleanPreview } from "./clean-preview.js";
-import { browserRunReadiness, browserWorkerCount, cleanslideLine, cleanslideWorkingUm, engineSettings, exportMetaFor, outputNames, progressOf, runLog, stageLine } from "./browser-run.js";
+import { browserRunReadiness, browserWorkerCount, cleanslideLine, cleanslideWorkingUm, engineSettings, exportMetaFor, outputNames, progressOf, resolveSectionId, runLog, stageLine } from "./browser-run.js";
+import { createRemoteEngine, remoteRunReadiness, remoteTool } from "./remote-run.js";
 import { createMriOnHisto, mriVolumeFromNifti, sheetBox, sheetCoverage, sheetWindow, slideFrame, volumeRange } from "./mri-on-histo.js";
 import { createMriOnHistoView } from "./mri-on-histo-view.js";
 import { createStripPool, exportDescription, exportMriOnHistoTiff, mriOnHistoName } from "./mri-on-histo-export.js";
+import { gzipFile } from "@neurodesk/webapp-components/file-io/bids-derivatives";
+import { buildZip } from "./zip.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -130,6 +136,23 @@ $("viewer").append(log);
 const progress = new ProgressManager();
 bindInfoTooltips(document);
 
+// The compute server connection (shared nd-compute-connection): Run on compute server sends the
+// case there. What the server offers is logged once per connection.
+const connection = createComputeConnection({ id: "computeConnection", storageKey: "histo-mri-mapper.compute", autodetect: false, tool: "histo2mri" });
+$("computeControl").append(connection);
+function serverMode(info) {
+  return info?.gpu?.available ? `GPU ${info.gpu.name || "available"}` : "CPU, no GPU visible";
+}
+connection.addEventListener("nd-compute-change", ({ detail }) => {
+  if (detail.state === "connected" || detail.state === "simulated") {
+    const tool = remoteTool(detail.info);
+    const offered = tool ? `histo2mri ${tool.version} in ${tool.image}` : "no histo2mri register tool";
+    const simulated = detail.info.simulated ? "; simulated mode, results are placeholders" : "";
+    log.log(`Compute server ${new URL(detail.client.baseUrl).host}: neurodesk-compute ${detail.info.version}, runner ${detail.info.runner || "unknown"}, ${serverMode(detail.info)}, ${offered}${simulated}`, detail.info.simulated || !tool ? "warning" : "info");
+  }
+  updateRemoteRun();
+});
+
 const info = createInfoDialog();
 $("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
@@ -158,7 +181,10 @@ let pendingLoads = 0;
 let current = null;
 let exported = null; // { run, results } of the last export
 let browserRun = null; // { results } of the last in-browser registration: its grid and run log
+let remoteRun = null; // { results } of the last compute-server registration: its grid, log and outputs
 let registration = null; // the in-browser registration's worker while it runs
+let outputRows = {}; // the Output rows as last listed, for Download all outputs
+let listedSectionId = ""; // a generic grid can take its name from a later slide
 // The registration result: the transform grid, whether the loaded MRI is the run's, the stain
 // colours when a matching colour slide is loaded, and the overlay written from them.
 // `centre` (sheetCentre) and `span` (sheetSliceSpan) are computed once per grid.
@@ -166,12 +192,20 @@ const result = { file: null, grid: null, match: null, mriGrey: null, stain: null
 // The MRI on histology view (src/mri-on-histo-view.js) and what it was opened for: `key` names the
 // grid, MRI, slide and run layout; `mapper` answers crosshair questions on this thread.
 const MOH_WORKERS = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
-const MOH_MODES = { blend: "Blend", checkerboard: "Checkerboard", mri: "MRI only", histology: "Histology only" };
-const moh = { view: null, key: null, mapper: null, volume: null, range: null, window: null, pickedWorld: null, pickedText: "", problem: "" };
-// The full-resolution MRI on histology download (src/mri-on-histo-export.js): its strip workers,
-// and the last file written, kept as an Output row until Clear all.
+const MOH_MODES = { checkerboard: "Checkerboard", blend: "Blend", mri: "MRI only", histology: "Histology only" };
+// The MRI on histology opens on the checkerboard, as the 2D sheet view does.
+const DEFAULT_MOH_MODE = "checkerboard";
+const moh = { view: null, key: null, mapper: null, volume: null, range: null, window: null, windowShown: null, pickedWorld: null, pickedText: "", problem: "" };
+// The full-resolution MRI on histology download (src/mri-on-histo-export.js): an Output row
+// whenever the grid, its matched MRI and a slide the sheet falls on are loaded, panel open or
+// not. Its strip workers, and the last file written, kept until an input, the MRI window or
+// Clear all changes it. `parts` names the grid, MRI, slide and run layout, as moh.key does.
 const EXPORT_WORKERS = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
-let mohExport = null; // { file }
+let mohExport = null; // { parts, window, file }
+let mohSourceCache = null; // { parts, source } of the last check of the loaded slide
+let mohAuto = null; // { parts, window }: the automatic MRI window for those inputs
+let mohRowParts = null; // the inputs the Output row was last listed for
+const sameParts = (a, b) => Boolean(a && b) && a.length === b.length && a.every((part, i) => part === b[i]);
 
 // --- Inputs: the MRI and the histology section, each in its own shared file field.
 const FIELD_TEXT = { mri: "Drop the MRI (NIfTI)", histology: "Drop the histology section" };
@@ -562,12 +596,16 @@ async function resetCase() {
   $("resultControls").hidden = true;
   $("panelView").value = "sheet";
   $("sheetMode").value = DEFAULT_SHEET_MODE;
+  $("mohMode").value = DEFAULT_MOH_MODE;
+  applyMohSettings();
   $("overlayColour").value = "grey";
   colourChosen = false;
   setMriOpacity(1);
   exported = null;
   browserRun = null;
+  remoteRun = null;
   mohExport = null;
+  mohAuto = null;
   renderResults();
   $("orientation").value = "";
   $("rotation").value = "";
@@ -592,7 +630,7 @@ async function resetCase() {
 // Clear all: the whole case and the example menu at once, as on a fresh page, without reloading.
 // The MRI on histology view and its tile workers close with the result (syncMohView).
 function caseStarted() {
-  return Object.values(state).some(Boolean) || Boolean(result.file || exported || browserRun || mohExport)
+  return Object.values(state).some(Boolean) || Boolean(result.file || exported || browserRun || remoteRun || mohExport)
     || Boolean($("orientation").value || $("rotation").value.trim() || $("pixelSize").value.trim())
     || $("flip").value !== "unset" || $("cleanslide").checked
     || $("threshold").value !== String(DEFAULT_BACKGROUND_THRESHOLD) || $("profile").value !== "default"
@@ -601,6 +639,7 @@ function caseStarted() {
 
 function updateClearAll() {
   $("clearAll").disabled = busy || pendingLoads > 0 || !caseStarted();
+  updateDownloadAll();
 }
 
 $("clearAll").addEventListener("click", () => {
@@ -854,12 +893,13 @@ function changed() {
   $("exportMessage").textContent = errors.length > 1 ? `${errors[0]} (${errors.length - 1} more)` : errors[0] ?? "";
   $("runButton").disabled = busy || pendingLoads > 0 || errors.length > 0;
   updateBrowserRun();
+  updateRemoteRun();
 
   $("emptyState").hidden = Boolean(state.mri || state.histology || result.grid);
   if (exported) {
     exported = null;
     renderResults();
-    if (!result.overlay) $("outputSection").open = false;
+    if (!result.grid) $("outputSection").open = false;
     log.log("Inputs changed; export again for an up-to-date command.", "info");
   }
   updateClearAll();
@@ -879,10 +919,10 @@ function setBusy(value) {
   if (!value) updateColourOptions();
   // The tile size belongs to the 2D checkerboard sheet view only.
   $("checkerTile").disabled = value || $("sheetMode").value !== "checkerboard";
-  updateMohDownload();
   results.inert = value;
   $("runButton").disabled = value || pendingLoads > 0 || Object.keys(currentErrors()).length > 0;
   updateBrowserRun();
+  updateRemoteRun();
   updateClearAll();
 }
 
@@ -903,6 +943,33 @@ function updateBrowserRun() {
   $("browserRunMessage").textContent = readiness.blocker ? readiness.reason : "";
 }
 
+// Run on compute server: the same case and settings, checked against what the connected server
+// offers (src/remote-run.js). Only the compute route's own problems are said under its button.
+function remoteFiles() {
+  const files = { mri: state.mri?.file, mri_mask: state.brainMask?.file, histo: state.histology?.file };
+  if (!$("cleanslide").checked) files.histo_mask = state.tissueMask?.file;
+  return files;
+}
+
+function remoteReadiness() {
+  const readiness = remoteRunReadiness(formState(), connection.client ? connection.info : null, remoteFiles());
+  const gridError = Object.values(gridErrors())[0];
+  return readiness.ready && gridError ? { ready: false, blocker: false, reason: gridError } : readiness;
+}
+
+function updateRemoteRun() {
+  const readiness = remoteReadiness();
+  const anything = Object.values(state).some(Boolean);
+  $("remoteRunButton").disabled = busy || pendingLoads > 0 || !readiness.ready;
+  // Primary, beside Run in browser, while a connected server offers histo2mri register.
+  const offered = Boolean(connection.client && remoteTool(connection.info));
+  $("remoteRunButton").classList.toggle("nd-btn-primary", offered);
+  $("remoteRunButton").classList.toggle("nd-btn-secondary", !offered);
+  $("remoteRunMessage").hidden = !anything || !readiness.blocker;
+  $("remoteRunMessage").textContent = readiness.blocker ? readiness.reason : "";
+  connection.disabled = busy;
+}
+
 const results = createResultList({
   element: $("resultList"),
   onView: (_stage, item) => {
@@ -918,20 +985,158 @@ const results = createResultList({
     const command = renderCommand({ id: `${item.kind}Text`, command: item.text, label: item.description });
     info.open(item.description, [command.root], { wide: true });
   },
-  onDownload: (_stage, item) => downloadFile(item.file),
+  onDownload: (_stage, item) => {
+    if (item.kind === "mri-on-histo") downloadMohTiff();
+    else if (item.build) void downloadBuilt(item);
+    else if (item.file) downloadFile(item.file);
+    else void downloadFromServer(item);
+  },
 });
+
+function currentSectionId() {
+  return resolveSectionId({
+    gridSectionId: result.grid?.sectionId,
+    gridFileName: result.file?.name,
+    histologyFileName: state.histology?.file.name,
+  });
+}
+
+function overlayName(suffix) {
+  return `${sheetExportStem({ sectionId: currentSectionId() })}_histology_in_MRI_volume${suffix}.nii`;
+}
+
+// A slide change can rename a grey overlay without changing its pixels. Reuse the compressed bytes.
+async function overlayDownload(overlay, name, signal) {
+  overlay.download ??= gzipFile(overlay.file, name, signal).catch((error) => {
+    overlay.download = null;
+    throw error;
+  });
+  const file = await overlay.download;
+  return file.name === name ? file : new File([file], name, { type: file.type });
+}
 
 // The Output rows: the exported command, then the histology overlay and the MRI on histology.
 function renderResults() {
-  const rows = { ...(browserRun?.results ?? {}), ...(exported?.results ?? {}) };
+  listedSectionId = currentSectionId();
+  const rows = { ...(browserRun?.results ?? {}), ...(remoteRun?.results ?? {}), ...(exported?.results ?? {}) };
   if (result.overlay) {
-    rows.overlay = { description: `Histology in MRI space · ${result.overlay.file.name}`, file: result.overlay.file, kind: "overlay", viewable: true };
+    const { overlay } = result;
+    const name = `${overlayName(overlay.suffix)}.gz`;
+    rows.overlay = {
+      description: `Histology in MRI space · ${name}`,
+      build: (signal) => overlayDownload(overlay, name, signal),
+      kind: "overlay",
+      viewable: true,
+    };
   }
-  if (mohExport) {
-    rows["mri-on-histo"] = { description: `MRI on histology, full resolution · ${mohExport.file.name}`, file: mohExport.file, kind: "mri-on-histo", viewable: false };
+  // The sheet at MRI resolution: built when Download is pressed (sheet-export.js), never kept.
+  if (result.grid) {
+    const names = sheetExportNames({ sectionId: listedSectionId });
+    rows["mri-on-sheet"] = { description: `MRI on registered sheet (MRI resolution) · ${names.mri}`, build: buildMriOnSheet, kind: "sheet-export", viewable: false };
+    rows["histo-on-sheet"] = { description: `Histology on registered sheet (MRI resolution) · ${names.histo}`, build: buildHistoOnSheet, kind: "sheet-export", viewable: false };
+  }
+  // The MRI on every slide pixel: written when Download is pressed, then kept for the same inputs.
+  const source = mohSource();
+  mohRowParts = source?.parts ?? null;
+  if (mohExport && !(source && sameParts(mohExport.parts, source.parts))) mohExport = null;
+  if (source) {
+    rows["mri-on-histo"] = { description: `MRI on histology, full resolution · ${source.name}`, kind: "mri-on-histo", viewable: false };
   }
   results.render(rows);
+  // Long QC labels and section names can be clipped in the sidebar.
+  for (const label of results.querySelectorAll(".nd-stage-label")) label.title = label.textContent;
+  outputRows = rows;
+  updateDownloadAll();
 }
+
+// --- Download all outputs: every Output row, in its listed order, in one store-only ZIP
+// (src/zip.js). Rows built on Download (the sheet TIFFs, the full-res MRI on histology) are
+// written here, outputs left on the compute server fetched, and the histology overlay gzipped
+// as for its own row. One busy task: the footer
+// × stops it and nothing is downloaded.
+
+function updateDownloadAll() {
+  const button = $("downloadAllButton");
+  button.hidden = Object.keys(outputRows).length === 0;
+  button.disabled = busy || pendingLoads > 0;
+}
+
+function archiveStem() {
+  const id = currentSectionId();
+  return id.replace(/[^\w.-]+/g, "_").replace(/^[._]+|[._]+$/g, "") || APP.id;
+}
+
+const yieldToPaint = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function downloadAllOutputs() {
+  const items = Object.values(outputRows);
+  if (busy || pendingLoads || !items.length) return;
+  const name = `${archiveStem()}_outputs.zip`;
+  const started = performance.now();
+  // Gathering takes the first 90 % of the bar, the CRC pass over the archive the rest.
+  const step = (i, fraction = 0) => (0.9 * (i + fraction)) / items.length;
+  let zip = null;
+  let count = 0;
+  let wroteMoh = false;
+  try {
+    await perform(`Packaging ${items.length} outputs…`, async (signal) => {
+      const entries = [];
+      for (const [i, item] of items.entries()) {
+        signal.throwIfAborted();
+        const label = item.description.split(" · ").pop();
+        const text = `Packaging outputs ${i + 1}/${items.length}: ${label}`;
+        progress.setProgress(step(i), text);
+        status(text);
+        await yieldToPaint();
+        let file = null;
+        if (item.kind === "mri-on-histo") {
+          const source = mohSource();
+          if (!source) continue;
+          const window = mohExportWindow(source);
+          if (mohExport && window && sameParts(mohExport.parts, source.parts) && sameParts(mohExport.window, window)) file = mohExport.file;
+          else {
+            file = (await writeMohTiff(source, signal, (fraction) => progress.setProgress(step(i, fraction), `${text} (${Math.floor(100 * fraction)}%)`))).file;
+            wroteMoh = true;
+          }
+        } else if (item.build) {
+          file = await item.build(signal);
+        } else if (item.file) {
+          file = item.file;
+        } else if (item.remote) {
+          const { engine, jobId, output } = item.remote;
+          item.file = await engine.download(jobId, output, { signal });
+          file = item.file;
+        }
+        if (!file) continue;
+        entries.push({ name: file.name, data: file });
+      }
+      signal.throwIfAborted();
+      count = entries.length;
+      const text = `Packaging outputs: writing ${name}`;
+      status(text);
+      zip = await buildZip(entries, { signal, onProgress: (fraction) => progress.setProgress(0.9 + 0.1 * fraction, text) });
+    });
+  } catch (error) {
+    progress.end(null, { success: false });
+    if (error?.name === "AbortError") status("Packaging cancelled");
+    else status(`Packaging the outputs failed: ${error?.message || error}`, true);
+    return;
+  } finally {
+    // A full-res MRI on histology written here is kept, as its own Download keeps it.
+    if (wroteMoh) renderResults();
+  }
+  const seconds = (performance.now() - started) / 1000;
+  downloadFile(new File([zip], name, { type: "application/zip" }));
+  const mib = (zip.size / 2 ** 20).toFixed(1);
+  log.log(`Download all ${name}: ${count} file(s), ${mib} MiB (stored; overlay gzipped), ${seconds.toFixed(1)} s`, "info");
+  progress.end(`${name} ready in ${seconds.toFixed(1)} s`);
+  status(`${name} downloaded · ${count} files · ${mib} MiB`);
+}
+
+$("downloadAllButton").addEventListener("click", () => {
+  if (busy || pendingLoads) return;
+  void enqueue(downloadAllOutputs);
+});
 
 function exportRun() {
   const errors = Object.values(gridErrors());
@@ -967,6 +1172,10 @@ $("runButton").addEventListener("click", () => {
 $("browserRunButton").addEventListener("click", () => {
   if (busy || pendingLoads) return;
   void enqueue(runInBrowser);
+});
+$("remoteRunButton").addEventListener("click", () => {
+  if (busy || pendingLoads) return;
+  void enqueue(runOnServer);
 });
 $("cancelButton").addEventListener("click", () => {
   exampleControl.cancel();
@@ -1077,6 +1286,7 @@ async function runInBrowser() {
           log: { description: `Run log · ${names.log}`, file: logFile, text: logText.trim(), kind: "log", viewable: true },
         },
       };
+      remoteRun = null;
       await openResult(gridFile, signal);
       renderResults();
       $("outputSection").open = true;
@@ -1088,6 +1298,143 @@ async function runInBrowser() {
     progress.end(null, { success: false });
     if (error?.name === "AbortError") status("Registration cancelled");
     else status(`Registration failed: ${error?.message || error}`, true);
+  }
+}
+
+// --- Run on compute server: histo2mri register in the pinned container on the user's own
+// neurodesk-compute server. Progress, elapsed time and the footer × are the shared status bar's;
+// the job, image and GPU or CPU mode go to the technical log. The returned grid loads as a
+// browser run's does.
+const OUTPUT_LABELS = {
+  "qc_00_cleanslide_stages.png": "QC 00: cleanslide stages",
+  "cleanslide_outputs.png": "cleanslide: outputs",
+  "qc_01_preprocessed_inputs.png": "QC 01: preprocessed inputs",
+  "qc_02_patch_matches.png": "QC 02: patch matches",
+  "qc_03_roi_plane_3d.png": "QC 03: ROI plane (3D)",
+  "qc_04_roi_support.png": "QC 04: ROI support",
+  "qc_05_initial_surface.png": "QC 05: initial surface",
+  "qc_06_refined_sheet.png": "QC 06: refined sheet",
+  "qc_07_sheet_in_mri_volume.png": "QC 07: sheet in MRI volume",
+  "qc_08_mri_on_histology.png": "QC 08: MRI on histology",
+  "qc_09_mri_on_histology_rgb.png": "QC 09: MRI on histology (RGB)",
+  "histo_in_mri_space.png": "Single panel: histology in MRI space",
+  "mri_on_histo.png": "Single panel: MRI on histology",
+  "clean_BF.tif": "cleanslide: cleaned slide",
+  "tissue_mask.tif": "cleanslide: tissue mask",
+  "clean_BF.json": "cleanslide: sidecar",
+};
+
+async function runOnServer() {
+  const readiness = remoteReadiness();
+  const client = connection.client;
+  if (!readiness.ready || !client) {
+    status(readiness.reason || "Connect to a compute server first.", true);
+    return;
+  }
+  const info = connection.info;
+  const tool = remoteTool(info);
+  const engine = createRemoteEngine({ client, toolInfo: tool });
+  const form = formState();
+  const files = remoteFiles();
+  const { sectionId } = exportMetaFor(files.histo.name, files.mri.name, null);
+  const host = new URL(client.baseUrl).host;
+  log.log(`Run on compute server: ${files.histo.name} on ${files.mri.name} at ${host}; histo2mri ${tool.version}, ${tool.image}; ${serverMode(info)}${info.simulated ? "; simulated server" : ""}`, "info");
+  const started = performance.now();
+  let outcome = null;
+  try {
+    await perform(`Uploading ${files.histo.name} to ${host}…`, async (signal) => {
+      signal.addEventListener("abort", () => status("Cancelling the compute server job…"), { once: true });
+      const job = await engine.prepare(form, files);
+      log.log(`Job spec: ${JSON.stringify(job.spec)}`, "info");
+      outcome = await engine.start(job, {
+        sectionId,
+        signal,
+        onProgress: ({ fraction, message }) => progress.setProgress(fraction, message),
+        onLog: (line, level) => log.log(line, level),
+      });
+      const jobId = outcome.job.id;
+      const rows = {
+        grid: { description: `Transform grid${outcome.simulated ? " (simulated placeholder)" : ""} · ${outcome.grid.name}`, file: outcome.grid, kind: "grid", viewable: true },
+        log: { description: `Compute server log · ${outcome.log.name}`, file: outcome.log, text: (await outcome.log.text()).trim(), kind: "log", viewable: true },
+      };
+      for (const output of outcome.outputs) {
+        const label = OUTPUT_LABELS[output.name] ?? output.name;
+        const later = output.file ? "" : `, ${Math.round(output.bytes / 2 ** 20)} MiB on the server`;
+        rows[`remote-${output.name.replace(/[^\w]+/g, "-")}`] = {
+          description: `${label} · ${output.fileName}${later}`,
+          file: output.file,
+          remote: output.file ? null : { engine, jobId, output },
+          kind: "remote-output",
+          viewable: false,
+        };
+      }
+      log.log(`Job ${jobId} ${outcome.simulated ? "finished in simulated mode" : "succeeded"}: ${[outcome.grid, outcome.log, ...outcome.outputs].map((file) => file.name ?? file.fileName).join(", ")}`, outcome.simulated ? "warning" : "info");
+      remoteRun = { results: rows };
+      browserRun = null;
+      await openResult(outcome.grid, signal);
+      renderResults();
+      $("outputSection").open = true;
+    });
+    const seconds = (performance.now() - started) / 1000;
+    progress.end(`Registered on ${host} in ${seconds.toFixed(1)} s`);
+    if (result.match && !result.match.ok) status(result.match.reason, true);
+    else if (outcome.simulated) status(`Simulated result from ${host} loaded · the server did not run histo2mri`);
+    else status(`Registered on ${host} in ${seconds.toFixed(1)} s · ${outcome.grid.name} loaded`);
+  } catch (error) {
+    progress.end(null, { success: false });
+    if (error?.name === "AbortError") status("Compute server run cancelled");
+    else {
+      status(`Compute server run failed: ${error?.message || error}`, true);
+      if (error?.job?.error) log.log(JSON.stringify(error.job.error), "error");
+    }
+  }
+}
+
+// The sheet exports at MRI resolution, written when their Download is pressed and then let go.
+function buildMriOnSheet() {
+  const { grid } = result;
+  const name = sheetExportNames({ sectionId: currentSectionId() }).mri;
+  const file = new File([mriOnSheetTiff(grid)], name, { type: "image/tiff" });
+  const pixel = sheetPixelSizeMm(grid);
+  log.log(`MRI on registered sheet ${name}: ${grid.width}×${grid.height} px of ${formatMm(pixel.x)} × ${formatMm(pixel.y)} mm, 8-bit greyscale (1st–99th percentiles), 0 off the sheet`, "info");
+  return file;
+}
+
+function buildHistoOnSheet() {
+  const { grid } = result;
+  const name = sheetExportNames({ sectionId: currentSectionId() }).histo;
+  const { bytes, rgb } = histoOnSheetTiff(grid, result.stain?.colours ?? null);
+  const pixel = sheetPixelSizeMm(grid);
+  log.log(`Histology on registered sheet ${name}: ${grid.width}×${grid.height} px of ${formatMm(pixel.x)} × ${formatMm(pixel.y)} mm, ${rgb ? `8-bit RGB stain colour from ${result.stain.name}` : "8-bit greyscale (1st–99th percentiles)"}, 0 off the sheet`, "info");
+  return new File([bytes], name, { type: "image/tiff" });
+}
+
+async function downloadBuilt(item) {
+  if (busy || !result.grid) return;
+  try {
+    status(`Writing ${item.description.split(" · ").pop()}…`);
+    // Let the status paint before the file is written.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const file = await item.build();
+    downloadFile(file);
+    status(`${file.name} downloaded · ${(file.size / 2 ** 20).toFixed(1)} MiB`);
+  } catch (error) {
+    status(`The export failed: ${error?.message || error}`, true);
+  }
+}
+
+// An output left on the server because of its size, fetched when its Download is pressed.
+async function downloadFromServer(item) {
+  if (busy || !item.remote) return;
+  const { engine, jobId, output } = item.remote;
+  try {
+    await enqueue(() => perform(`Downloading ${output.fileName}…`, async (signal) => {
+      item.file = await engine.download(jobId, output, { signal });
+    }));
+    progress.end(`${output.fileName} downloaded`);
+    downloadFile(item.file);
+  } catch (error) {
+    loadFailed(error);
   }
 }
 
@@ -1454,11 +1801,16 @@ async function openResult(file, signal) {
   $("resultSection").open = true;
   $("panelView").value = "sheet";
   $("sheetMode").value = DEFAULT_SHEET_MODE;
+  $("mohMode").value = DEFAULT_MOH_MODE;
+  applyMohSettings();
   $("overlayColour").value = "grey";
   colourChosen = false;
   log.log(`${file.name}: ${grid.orientation} run of ${grid.histoSource || "a section"} on ${grid.mriSource || "an MRI"}; canvas ${grid.width}×${grid.height}, MRI ${grid.mriSize.join("×")}`, "info");
   await updateStain({ redraw: false });
   updateSheetControls();
+  // A grid alone already has downloads: the sheet at MRI resolution.
+  renderResults();
+  $("outputSection").open = true;
   changed();
   await refreshOverlay();
 }
@@ -1473,12 +1825,15 @@ function clearResult() {
   reportFiles(resultField.input, null);
   $("resultControls").hidden = true;
   $("sheetMode").value = DEFAULT_SHEET_MODE;
+  $("mohMode").value = DEFAULT_MOH_MODE;
+  applyMohSettings();
   $("overlayColour").value = "grey";
   colourChosen = false;
   setMriOpacity(1);
   updateColourOptions();
   updateResultMessage();
   updateSheetControls();
+  renderResults();
   changed();
   void refreshOverlay();
   status("Result removed");
@@ -1622,12 +1977,13 @@ function setMohProblem(text) {
 
 function closeMoh() {
   moh.view?.close();
-  Object.assign(moh, { key: null, mapper: null, volume: null, range: null, window: null, pickedWorld: null });
-  updateMohDownload();
+  Object.assign(moh, { key: null, mapper: null, volume: null, range: null, window: null, windowShown: null, pickedWorld: null });
 }
 
 // Layout and panel contents for the current view; called after every change.
 function syncMohView() {
+  // The Output row follows the inputs whether or not the panel is shown.
+  if ((mohSource()?.parts ?? null) !== mohRowParts || (result.grid && currentSectionId() !== listedSectionId)) renderResults();
   const active = mohView();
   $("panelGrid").dataset.layout = active ? "mri-on-histo" : "";
   $("mriPanel").hidden = active;
@@ -1679,6 +2035,7 @@ async function openMoh(key) {
     const window = sheetWindow(mapper);
     if (moh.key !== key) return;
     Object.assign(moh, { mapper, volume, range, window });
+    mohAuto = { parts: key, window };
     setMohWindowControls(range, window);
     // Checkerboard tiles of about a twelfth of the slide, in powers of two.
     const longest = Math.max(frame.display.width, frame.display.height);
@@ -1695,7 +2052,6 @@ async function openMoh(key) {
       window,
     });
     if (moh.key !== key) return;
-    updateMohDownload();
     // The crosshair starts where the 3D panel's is, when it lies on the sheet.
     if (attached && viewer.volumes.length) followCrosshairOnSlide({ mm: Array.from(viewer.model.scene2mm(viewer.crosshairPos)) });
   } catch (error) {
@@ -1713,6 +2069,8 @@ function setMohWindowControls([lo, hi], [wlo, whi]) {
   }
   $("mohWindowMin").value = String(wlo);
   $("mohWindowMax").value = String(whi);
+  // The sliders snap to their step; until one is moved, the window is the automatic one exactly.
+  moh.windowShown = [$("mohWindowMin").value, $("mohWindowMax").value];
 }
 
 const formatValue = (value) => (Math.abs(value) >= 100 ? value.toFixed(0) : Number(value.toPrecision(3)).toString());
@@ -1740,6 +2098,8 @@ function applyMohSettings() {
 
 // The MRI window the controls set, in MRI units; the download uses it as the panel draws it.
 function mohWindow() {
+  const shown = [$("mohWindowMin").value, $("mohWindowMax").value];
+  if (moh.window && sameParts(moh.windowShown, shown)) return moh.window;
   const lo = Number($("mohWindowMin").value);
   let hi = Number($("mohWindowMax").value);
   if (hi <= lo) hi = lo + Number($("mohWindowMax").step || 1e-6);
@@ -1754,74 +2114,137 @@ for (const id of ["mohMode", "mohOpacity", "mohChecker", "mohWindowMin", "mohWin
   $(id).addEventListener(id === "mohMode" ? "change" : "input", applyMohSettings);
 }
 $("mohReset").addEventListener("click", () => moh.view?.resetView());
-$("mohDownload").addEventListener("click", () => {
-  if (busy || pendingLoads || !moh.mapper) return;
-  void enqueue(exportMohTiff);
-});
 
-function updateMohDownload() {
-  $("mohDownload").disabled = busy || !moh.mapper || !moh.volume || !moh.view?.active;
+// The inputs the full-res MRI on histology is written from, when the grid, its matched MRI and a
+// slide the sheet falls on (raw or cleaned) are loaded; null otherwise. The slide is checked as
+// openMoh checks it, once per grid, MRI, slide and run layout.
+function mohSource() {
+  const histology = state.histology?.info;
+  if (!result.grid || !result.match?.ok || !state.mri || !histology) return null;
+  const { geometry } = result.match;
+  const layout = JSON.stringify([geometry.axes, geometry.reversed, geometry.size]);
+  const parts = [result.grid, state.mri, histology, layout];
+  if (mohSourceCache && sameParts(mohSourceCache.parts, parts)) return mohSourceCache.source;
+  let source = null;
+  try {
+    const slide = { width: histology.width, height: histology.height };
+    const frame = slideFrame(result.grid, slide);
+    if (sheetCoverage(result.grid, frame) >= 0.9) {
+      const slideName = state.histology.file.name;
+      source = { parts, slide, slideName, name: mriOnHistoName(currentSectionId()) };
+    }
+  } catch {
+    source = null;
+  }
+  mohSourceCache = { parts, source };
+  return source;
 }
 
-// Download full-res MRI (.tif): the MRI on every pixel of the loaded slide (raw or cleaned, as
-// loaded), under the panel's MRI window, as a striped Deflate TIFF written strip by strip in
-// workers. The footer × terminates them; nothing is kept from a cancelled export.
-async function exportMohTiff() {
-  if (busy || !moh.mapper || !moh.volume) return;
-  const { mapper, volume } = moh;
-  const { grid, frame } = mapper;
-  const { width, height } = frame.slide;
-  const mriWindow = mohWindow();
-  const values = parsePixelSize($("pixelSize").value).values;
-  const pixelSizeUm = values?.length ? [values[0], values[1] ?? values[0]] : null;
-  const slideName = state.histology?.file.name ?? "the loaded slide";
-  const name = mriOnHistoName(grid.sectionId || slideName);
+// The MRI window the file is written under: the panel's, while it is open on these inputs;
+// otherwise the automatic one it would open with (null until computed).
+function mohOpenOn(source) {
+  return Boolean(moh.mapper && moh.volume && sameParts(moh.key, source.parts));
+}
+
+function mohExportWindow(source) {
+  if (mohOpenOn(source)) return mohWindow();
+  return mohAuto && sameParts(mohAuto.parts, source.parts) ? mohAuto.window : null;
+}
+
+// Download on the Output row: the file already written for these inputs and window, or a new one.
+function downloadMohTiff() {
+  if (busy || pendingLoads) return;
+  const source = mohSource();
+  if (!source) return;
+  const window = mohExportWindow(source);
+  if (mohExport && window && sameParts(mohExport.parts, source.parts) && sameParts(mohExport.window, window)) {
+    downloadFile(mohExport.file);
+    status(`${mohExport.file.name} downloaded · ${(mohExport.file.size / 2 ** 20).toFixed(1)} MiB`);
+    return;
+  }
+  void enqueue(() => exportMohTiff(source));
+}
+
+// The full-res MRI on histology: the MRI on every pixel of the loaded slide (raw or cleaned, as
+// loaded), under the panel's MRI window when it is open, else the automatic window it opens
+// with, as a striped Deflate TIFF written strip by strip in workers. Without the panel, the MRI
+// box and sampler are built here as openMoh builds them. The footer × terminates the workers;
+// nothing is kept from a cancelled export.
+async function exportMohTiff(source) {
+  if (busy || !sameParts(mohSource()?.parts, source.parts)) return;
   const text = (fraction) => `Exporting full-res MRI on histology (${Math.floor(100 * fraction)}%)`;
-  const started = performance.now();
-  let out = null;
+  let written;
   try {
-    await perform(text(0), async (signal) => {
-      progress.setProgress(0, text(0));
-      const pool = createStripPool({
-        count: EXPORT_WORKERS,
-        init: { grid, slide: frame.slide, volume: { data: volume.data, size: volume.size, box: volume.box }, window: mriWindow },
-      });
-      const stop = () => pool.dispose();
-      signal.addEventListener("abort", stop, { once: true });
-      try {
-        out = await exportMriOnHistoTiff({
-          width,
-          height,
-          pixelSizeUm,
-          description: exportDescription({ app: `${APP.title} ${APP.version}`, slideName, window: mriWindow, pixelSizeUm }),
-          software: `${APP.title} ${APP.version}`,
-          concurrency: pool.workers,
-          render: (strip, s) => pool.render(strip, s),
-          signal,
-          onProgress: ({ fraction }) => progress.setProgress(fraction, text(fraction)),
-        });
-      } finally {
-        signal.removeEventListener("abort", stop);
-        pool.dispose();
-      }
-    });
+    written = await perform(text(0), (signal) => writeMohTiff(source, signal, (fraction) => progress.setProgress(fraction, text(fraction))));
   } catch (error) {
     progress.end(null, { success: false });
     if (error?.name === "AbortError") status("Export cancelled");
     else status(`The MRI on histology export failed: ${error?.message || error}`, true);
     return;
   }
-  const seconds = (performance.now() - started) / 1000;
-  const file = new File([out.blob], name, { type: "image/tiff" });
-  mohExport = { file };
+  const { file, out, seconds } = written;
   renderResults();
   $("outputSection").open = true;
   updateClearAll();
   downloadFile(file);
+  progress.end(`Exported ${file.name} in ${seconds.toFixed(1)} s`);
+  status(`${file.name} exported · ${source.slide.width}×${source.slide.height} px · ${(out.bytes / 2 ** 20).toFixed(1)} MiB`);
+}
+
+// Writes the full-res MRI on histology for `source` inside a busy task (its signal and progress),
+// keeps it for these inputs and window, logs it, and returns { file, out, seconds }.
+async function writeMohTiff(source, signal, onProgress) {
+  const [grid, mri] = source.parts;
+  const { slide, slideName, name } = source;
+  const { width, height } = slide;
+  const values = parsePixelSize($("pixelSize").value).values;
+  const pixelSizeUm = values?.length ? [values[0], values[1] ?? values[0]] : null;
+  const started = performance.now();
+  let out = null;
+  let mriWindow = null;
+  onProgress(0);
+  let { mapper, volume } = moh;
+  if (mohOpenOn(source)) mriWindow = mohWindow();
+  else {
+    // Let the status paint before the MRI box is sampled.
+    await yieldToPaint();
+    signal.throwIfAborted();
+    const { geometry } = result.match;
+    volume = mriVolumeFromNifti(mri.data, mri.dims, geometry, sheetBox(grid));
+    mapper = createMriOnHisto(grid, volume, slide, { geometry, dims: mri.dims, affine: baseAffine() });
+    mriWindow = sheetWindow(mapper);
+    mohAuto = { parts: source.parts, window: mriWindow };
+    signal.throwIfAborted();
+  }
+  const pool = createStripPool({
+    count: EXPORT_WORKERS,
+    init: { grid, slide: mapper.frame.slide, volume: { data: volume.data, size: volume.size, box: volume.box }, window: mriWindow },
+  });
+  const stop = () => pool.dispose();
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    out = await exportMriOnHistoTiff({
+      width,
+      height,
+      pixelSizeUm,
+      description: exportDescription({ app: `${APP.title} ${APP.version}`, slideName, window: mriWindow, pixelSizeUm }),
+      software: `${APP.title} ${APP.version}`,
+      concurrency: pool.workers,
+      render: (strip, s) => pool.render(strip, s),
+      signal,
+      onProgress: ({ fraction }) => onProgress(fraction),
+    });
+  } finally {
+    signal.removeEventListener("abort", stop);
+    pool.dispose();
+  }
+  const seconds = (performance.now() - started) / 1000;
+  const file = new File([out.blob], name, { type: "image/tiff" });
+  // Kept only while the inputs it was written from are still loaded.
+  if (sameParts(mohSource()?.parts, source.parts)) mohExport = { parts: source.parts, window: mriWindow, file };
   const pixel = pixelSizeUm ? `${pixelSizeUm.map((um) => Number(um.toPrecision(6))).join(" × ")} µm pixels` : "no pixel size (no resolution tags)";
   log.log(`MRI on histology export ${name}: ${width}×${height} px (the loaded slide's grid), ${pixel}, MRI window ${formatValue(mriWindow[0])}–${formatValue(mriWindow[1])}, ${out.strips} Deflate strips of ${out.rowsPerStrip} rows, ${(out.bytes / 2 ** 20).toFixed(1)} MiB (${((width * height) / 2 ** 20).toFixed(1)} MiB uncompressed), ${EXPORT_WORKERS} worker(s), ${seconds.toFixed(1)} s`, "info");
-  progress.end(`Exported ${name} in ${seconds.toFixed(1)} s`);
-  status(`${name} exported · ${width}×${height} px · ${(out.bytes / 2 ** 20).toFixed(1)} MiB`);
+  return { file, out, seconds };
 }
 
 // A click on the slide moves the 3D panel's crosshair to the MRI point registered under it.
@@ -1909,9 +2332,9 @@ async function buildOverlay() {
     updateSliceSlider({ recentre: newlyMatched && matchedSheet() });
     if (result.match && !result.match.ok && result.match.reason !== previous?.reason) status(result.match.reason, true);
     if (!result.match?.ok || !attached || !roles.mri) return;
-    const colour = $("overlayColour").value === "stain" && result.stain ? "Stain" : $("overlayColour").value === "grey-inverted" ? "GreyInverted" : "Grey";
-    const stem = (result.grid.sectionId || "section").replace(/[^\w.-]+/g, "_");
-    const name = `${stem}_desc-histologySheet${colour}_rgba.nii`;
+    const colour = $("overlayColour").value;
+    const suffix = colour === "stain" && result.stain ? "" : colour === "grey-inverted" ? "_grey_inverted" : "_grey";
+    const name = overlayName(suffix);
     const started = performance.now();
     const reply = await callWorker({
       type: "overlay",
@@ -1927,7 +2350,7 @@ async function buildOverlay() {
     const file = new File([reply.nifti], name, { type: "application/octet-stream" });
     await viewer.addVolume({ url: file, name, opacity: histologyOpacity });
     roles.overlay = viewer.volumes.at(-1) ?? null;
-    result.overlay = { file, centreVoxel: reply.centreVoxel };
+    result.overlay = { file, suffix, centreVoxel: reply.centreVoxel, grid: result.grid };
     log.log(`Histology overlay ${name}: curved sheet, ${reply.voxels} voxels in a ${reply.size.join("×")} box from voxel ${reply.origin.join(",")}, slices ${reply.zRange.join("–")}, ${Math.round(performance.now() - started)} ms`, "info");
     if (!hadOverlay || newlyMatched) centreOnSheet();
     if (!hadOverlay) $("outputSection").open = true;

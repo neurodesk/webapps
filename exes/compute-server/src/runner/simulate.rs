@@ -53,6 +53,68 @@ impl Runner for SimulateRunner {
     }
 }
 
+/// The simulated `histo2mri register`: histo2mri's console lines, one per
+/// stage delay, then a synthetic transform grid that matches the uploaded MRI
+/// (protocol: "The simulated `histo2mri` tool").
+async fn simulate_histo2mri(
+    request: RunRequest,
+    sink: &super::LineSink,
+    cancel: CancellationToken,
+) -> io::Result<RunOutcome> {
+    use crate::tools::histo2mri::{self, grid, PREFIX, STEPS};
+    let log = |level: &str, message: String| {
+        let _ = sink.send(log_line(level, &message));
+    };
+    log(
+        "WARNING",
+        "SIMULATED histo2mri: no registration was performed; the transform grid is a synthetic placeholder".into(),
+    );
+    let mut lines = vec![format!("{PREFIX} ... RUNNING")];
+    if histo2mri::cleanslide(&request.job) {
+        lines.push(format!("{PREFIX} ... cleaned with cleanslide (simulated)"));
+    }
+    lines.extend(
+        STEPS
+            .iter()
+            .enumerate()
+            .map(|(index, step)| format!("[{}/{}] {step}", index + 1, STEPS.len())),
+    );
+    for line in lines {
+        if cancel.is_cancelled() {
+            return Ok(RunOutcome::Cancelled);
+        }
+        log("INFO", line);
+        tokio::select! {
+            _ = tokio::time::sleep(STAGE_DELAY) => {},
+            _ = cancel.cancelled() => return Ok(RunOutcome::Cancelled),
+        }
+    }
+    let job_dir = request.job_dir.clone();
+    let job = request.job.clone();
+    let written = tokio::task::spawn_blocking(move || {
+        use crate::tools::FileTool;
+        // One grey pixel, matching the reference server's placeholder.
+        const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0:~\x9bU\
+            \0\0\0\nIDATx\x9cc\xa8\x07\0\0\x81\0\x80\xd3\x94SJ\0\0\0\0IEND\xaeB\x60\x82";
+        grid::write_synthetic(&job_dir, &job)?;
+        let out = job_dir.join("out");
+        for output in histo2mri::Histo2mri.outputs(&job) {
+            if output.content_type == "image/png" {
+                std::fs::write(out.join(format!("{PREFIX}_{}", output.name)), PNG)?;
+            }
+        }
+        Ok::<_, io::Error>(())
+    })
+    .await
+    .map_err(|error| io::Error::other(error.to_string()))?;
+    if let Err(error) = written {
+        log("ERROR", format!("{PREFIX} ... FAILED (simulated: {error})"));
+        return Ok(RunOutcome::Exited(1));
+    }
+    log("INFO", format!("{PREFIX} ... DONE (simulated)"));
+    Ok(RunOutcome::Exited(0))
+}
+
 /// Formats a Python-logging style line.
 pub fn log_line(level: &str, message: &str) -> String {
     let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
@@ -180,6 +242,10 @@ async fn simulate(
             }
         }
         return Ok(RunOutcome::Exited(0));
+    }
+
+    if let crate::tools::JobInputs::Histo2mri { .. } = &request.job.inputs {
+        return simulate_histo2mri(request, &sink, cancel).await;
     }
 
     let iterations = request

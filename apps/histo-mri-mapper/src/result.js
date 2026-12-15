@@ -156,9 +156,14 @@ export function mriGrey(grid) {
   return windowed(grid.mri, grid.valid);
 }
 
+/** Histology windowed over the valid pixels (one byte per canvas pixel). */
+export function histoGrey(grid, { invert = false } = {}) {
+  return windowed(grid.histo, grid.valid, invert);
+}
+
 /** histo_on_surface as RGB greys, windowed over the valid pixels; zero off the sheet. */
-export function greyColours(grid, { invert = false } = {}) {
-  const grey = windowed(grid.histo, grid.valid, invert);
+export function greyColours(grid, options) {
+  const grey = histoGrey(grid, options);
   const colours = new Uint8Array(grid.height * grid.width * 3);
   for (let i = 0; i < grey.length; i++) {
     if (!grid.valid[i]) continue;
@@ -398,19 +403,12 @@ export function sheetSliceSpan(grid) {
   return { min: clamp(Math.round(low)), max: clamp(Math.round(high)), centre: sum / count };
 }
 
-/**
- * Rasterise the curved sheet into the MRI's voxel grid as RGBA (alpha 255 on the sheet, 0 off it).
- * The sheet is a height field over the cutting plane: every valid canvas quad is sampled finer
- * than half a voxel, each sample marks the voxel nearest to it in the column under it, and
- * neighbouring columns are joined so the sheet stays 6-connected.
- * @param {ReturnType<typeof readTransformGrid>} grid
- * @param {ReturnType<typeof mriViewGeometry>} geometry the MRI's layout (from matchMri)
- * @param {ArrayLike<number>} dims the stored NIfTI voxel counts
- * @param {Uint8Array} colours RGB per canvas pixel
- * @param {{ extent?: "tight"|"full", reserve?: number }} [options]
- *   `reserve` bytes are left free before the voxels in the same buffer, for a NIfTI header.
- */
-export function rasterizeSheet(grid, geometry, dims, colours, { extent = "tight", reserve = 0 } = {}) {
+// The curved sheet as columns over the cutting plane of load_mri's volume: per (x, y) column, the
+// z range [lo, hi] the sheet covers there and the sum of `values` (`channels` per canvas pixel)
+// over the samples that hit it (`hits`). The sheet is a height field over the cutting plane: every
+// valid canvas quad is sampled finer than half a voxel, each sample marks the voxel nearest to it
+// in the column under it, and neighbouring columns are joined so the sheet stays 6-connected.
+function traceSheet(grid, values, channels) {
   const [nx, ny, nz] = grid.mriSize;
   const { width, height, valid, xyz } = grid;
   const pos = new Float64Array(width * height * 3);
@@ -421,9 +419,10 @@ export function rasterizeSheet(grid, geometry, dims, colours, { extent = "tight"
   const columns = nx * ny;
   const lo = new Int32Array(columns).fill(nz);
   const hi = new Int32Array(columns).fill(-1);
-  const sum = new Float64Array(columns * 3);
+  const sum = new Float64Array(columns * channels);
   const hits = new Uint32Array(columns);
-  const splat = (x, y, z, r, g, b) => {
+  const sample = new Float64Array(channels);
+  const splat = (x, y, z) => {
     const ix = Math.round(x);
     const iy = Math.round(y);
     if (ix < 0 || iy < 0 || ix >= nx || iy >= ny || !(z > -0.5 && z < nz - 0.5)) return;
@@ -431,9 +430,7 @@ export function rasterizeSheet(grid, geometry, dims, colours, { extent = "tight"
     const iz = Math.min(nz - 1, Math.max(0, Math.round(z)));
     if (iz < lo[column]) lo[column] = iz;
     if (iz > hi[column]) hi[column] = iz;
-    sum[3 * column] += r;
-    sum[3 * column + 1] += g;
-    sum[3 * column + 2] += b;
+    for (let k = 0; k < channels; k++) sum[channels * column + k] += sample[k];
     hits[column]++;
   };
 
@@ -453,14 +450,17 @@ export function rasterizeSheet(grid, geometry, dims, colours, { extent = "tight"
           const u = t / steps;
           const w = [(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v];
           const at = (k, data, stride) => w[0] * data[stride * a + k] + w[1] * data[stride * b + k] + w[2] * data[stride * d + k] + w[3] * data[stride * e + k];
-          splat(at(0, pos, 3), at(1, pos, 3), at(2, pos, 3), at(0, colours, 3), at(1, colours, 3), at(2, colours, 3));
+          for (let k = 0; k < channels; k++) sample[k] = at(k, values, channels);
+          splat(at(0, pos, 3), at(1, pos, 3), at(2, pos, 3));
         }
       }
     }
   }
   // Valid pixels on no full quad (thin rims, single pixels) are marked on their own.
   for (let i = 0; i < valid.length; i++) {
-    if (valid[i]) splat(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2], colours[3 * i], colours[3 * i + 1], colours[3 * i + 2]);
+    if (!valid[i]) continue;
+    for (let k = 0; k < channels; k++) sample[k] = values[channels * i + k];
+    splat(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]);
   }
 
   // Columns touching only at a corner get a shared side neighbour, copied from the first.
@@ -468,7 +468,7 @@ export function rasterizeSheet(grid, geometry, dims, colours, { extent = "tight"
   const copy = (from, to) => {
     lo[to] = lo[from];
     hi[to] = hi[from];
-    for (let k = 0; k < 3; k++) sum[3 * to + k] = sum[3 * from + k] / hits[from];
+    for (let k = 0; k < channels; k++) sum[channels * to + k] = sum[channels * from + k] / hits[from];
     hits[to] = 1;
   };
   for (let y = 0; y + 1 < ny; y++) {
@@ -493,6 +493,7 @@ export function rasterizeSheet(grid, geometry, dims, colours, { extent = "tight"
     }
   }
   const box = [[nx, -1], [ny, -1], [nz, -1]];
+  let voxels = 0;
   for (let y = 0; y < ny; y++) {
     for (let x = 0; x < nx; x++) {
       const column = y * nx + x;
@@ -501,18 +502,24 @@ export function rasterizeSheet(grid, geometry, dims, colours, { extent = "tight"
       zMax = Math.max(zMax, hi[column]);
       box[0] = [Math.min(box[0][0], x), Math.max(box[0][1], x)];
       box[1] = [Math.min(box[1][0], y), Math.max(box[1][1], y)];
+      voxels += hi[column] - lo[column] + 1;
     }
   }
   if (zMax < 0) throw new Error("The sheet does not cross the MRI volume.");
   box[2] = [zMin, zMax];
+  return { lo, hi, sum, hits, channels, box, voxels, zRange: [zMin, zMax] };
+}
 
-  // The stored-voxel box: load_mri's box, padded by a voxel, through the axis map.
+// Where load_mri's voxel (x, y, z) lands in the output: the stored NIfTI grid (`full`), or a box
+// of it around the sheet (`tight`, load_mri's box padded by a voxel, through the axis map).
+// visit(index, column) is called for every sheet voxel, in column order, with its output index.
+function placeSheet(grid, geometry, dims, trace, extent) {
   const origin = [0, 0, 0];
   const size = [dims[0], dims[1], dims[2]];
   if (extent === "tight") {
     geometry.axes.forEach((axis, i) => {
-      const first = Math.max(0, box[i][0] - 1);
-      const last = Math.min(grid.mriSize[i] - 1, box[i][1] + 1);
+      const first = Math.max(0, trace.box[i][0] - 1);
+      const last = Math.min(grid.mriSize[i] - 1, trace.box[i][1] + 1);
       origin[axis] = geometry.reversed[i] ? dims[axis] - 1 - last : first;
       size[axis] = last - first + 1;
     });
@@ -524,28 +531,56 @@ export function rasterizeSheet(grid, geometry, dims, colours, { extent = "tight"
     const base = (geometry.reversed[i] ? dims[axis] - 1 : 0) - origin[axis];
     return { base: base * strides[axis], step: sign * strides[axis] };
   });
-  const length = size[0] * size[1] * size[2] * 4;
-  const rgba = new Uint8Array(new ArrayBuffer(reserve + length), reserve, length);
-  let voxels = 0;
-  for (let y = 0; y < ny; y++) {
-    for (let x = 0; x < nx; x++) {
-      const column = y * nx + x;
-      if (!hits[column]) continue;
-      const n = hits[column];
-      const colour = [sum[3 * column] / n, sum[3 * column + 1] / n, sum[3 * column + 2] / n].map(Math.round);
-      const plane2 = term[0].base + term[0].step * x + term[1].base + term[1].step * y + term[2].base;
-      for (let z = lo[column]; z <= hi[column]; z++) {
-        const index = 4 * (plane2 + term[2].step * z);
-        rgba[index] = colour[0];
-        rgba[index + 1] = colour[1];
-        rgba[index + 2] = colour[2];
-        rgba[index + 3] = 255;
-        voxels++;
+  const [nx, ny] = grid.mriSize;
+  const forEach = (visit) => {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const column = y * nx + x;
+        if (!trace.hits[column]) continue;
+        const plane2 = term[0].base + term[0].step * x + term[1].base + term[1].step * y + term[2].base;
+        for (let z = trace.lo[column]; z <= trace.hi[column]; z++) visit(plane2 + term[2].step * z, column);
       }
     }
-  }
+  };
+  return { origin, size, forEach };
+}
+
+/**
+ * Rasterise the curved sheet into the MRI's voxel grid as RGBA (alpha 255 on the sheet, 0 off it).
+ * The sheet is a height field over the cutting plane: every valid canvas quad is sampled finer
+ * than half a voxel, each sample marks the voxel nearest to it in the column under it, and
+ * neighbouring columns are joined so the sheet stays 6-connected.
+ * @param {ReturnType<typeof readTransformGrid>} grid
+ * @param {ReturnType<typeof mriViewGeometry>} geometry the MRI's layout (from matchMri)
+ * @param {ArrayLike<number>} dims the stored NIfTI voxel counts
+ * @param {Uint8Array} colours RGB per canvas pixel
+ * @param {{ extent?: "tight"|"full", reserve?: number }} [options]
+ *   `reserve` bytes are left free before the voxels in the same buffer, for a NIfTI header.
+ */
+export function rasterizeSheet(grid, geometry, dims, colours, { extent = "tight", reserve = 0 } = {}) {
+  const trace = traceSheet(grid, colours, 3);
+  const { origin, size, forEach } = placeSheet(grid, geometry, dims, trace, extent);
+  const length = size[0] * size[1] * size[2] * 4;
+  const rgba = new Uint8Array(new ArrayBuffer(reserve + length), reserve, length);
+  const { sum, hits } = trace;
+  let voxels = 0;
+  let last = -1;
+  let colour = [0, 0, 0];
+  forEach((index, column) => {
+    if (column !== last) {
+      const n = hits[column];
+      colour = [sum[3 * column] / n, sum[3 * column + 1] / n, sum[3 * column + 2] / n].map(Math.round);
+      last = column;
+    }
+    const at = 4 * index;
+    rgba[at] = colour[0];
+    rgba[at + 1] = colour[1];
+    rgba[at + 2] = colour[2];
+    rgba[at + 3] = 255;
+    voxels++;
+  });
   const centre = sheetCentre(grid);
-  return { rgba, origin, size, voxels, zRange: [zMin, zMax], centreVoxel: voxelIndex(geometry, dims, ...centre) };
+  return { rgba, origin, size, voxels, zRange: trace.zRange, centreVoxel: voxelIndex(geometry, dims, ...centre) };
 }
 
 /** voxel → world through a 4×4 (rows) affine. */
@@ -573,25 +608,14 @@ export function worldToVoxel(affine, world) {
   return inverse.map((row) => (row[0] * offset[0] + row[1] * offset[1] + row[2] * offset[2]) / det);
 }
 
-/**
- * An RGBA32 NIfTI-1 (datatype 2304) of `size` voxels whose voxel (0,0,0) is the MRI's voxel
- * `origin`. On the MRI's whole grid with `sourceHeader` (the MRI's own header bytes), that header
- * is kept verbatim (qform, sform, codes, units) and only the data fields change, so a reader
- * places it exactly as it places the MRI. Otherwise the sform is the given voxel-to-world affine
- * moved to `origin`, and qform is unset so a reader can only take the sform.
- * @param {Uint8Array} rgba
- * @param {number[]} size
- * @param {ArrayLike<ArrayLike<number>>} affine
- * @param {number[]} [origin]
- * @param {{ description?: string, sourceHeader?: ArrayBuffer | ArrayBufferView | null }} [options]
- */
-export function rgbaNifti(rgba, size, affine, origin = [0, 0, 0], { description = "histo2mri sheet overlay", sourceHeader = null } = {}) {
-  const headerBytes = 352;
-  // Voxels rasterised behind a reserved header are used where they are, not copied.
-  const inPlace = rgba.byteOffset === headerBytes && rgba.buffer.byteLength === headerBytes + rgba.byteLength;
-  const buffer = inPlace ? rgba.buffer : new ArrayBuffer(headerBytes + rgba.length);
-  const bytes = new Uint8Array(buffer);
-  const view = new DataView(buffer);
+const NIFTI_HEADER_BYTES = 352;
+
+// The 352 header bytes of a single-file NIfTI-1 in `buffer`, as rgbaNifti describes
+// them. Returns whether the data are little-endian (a verbatim big-endian header keeps
+// its byte order, so the voxels must follow it).
+function writeNiftiHeader(buffer, { size, affine, origin, description, sourceHeader, datatype, bitpix }) {
+  const bytes = new Uint8Array(buffer, 0, NIFTI_HEADER_BYTES);
+  const view = new DataView(buffer, 0, NIFTI_HEADER_BYTES);
   const verbatim = Boolean(sourceHeader) && origin.every((value) => value === 0);
   let little = true;
   if (verbatim) {
@@ -618,14 +642,34 @@ export function rgbaNifti(rgba, size, affine, origin = [0, 0, 0], { description 
     }
   }
   [3, size[0], size[1], size[2], 1, 1, 1, 1].forEach((value, i) => view.setInt16(40 + 2 * i, value, little));
-  view.setInt16(70, DT_RGBA32, little);
-  view.setInt16(72, 32, little);
-  view.setFloat32(108, headerBytes, little);
+  view.setInt16(70, datatype, little);
+  view.setInt16(72, bitpix, little);
+  view.setFloat32(108, NIFTI_HEADER_BYTES, little);
   view.setFloat32(112, 1, little);
   view.setFloat32(116, 0, little);
   bytes.set(new TextEncoder().encode(description.slice(0, 79)), 148);
   bytes.set([0x6e, 0x2b, 0x31, 0], 344);
-  bytes.fill(0, 348, headerBytes);
-  if (!inPlace) bytes.set(rgba, headerBytes);
+  bytes.fill(0, 348, NIFTI_HEADER_BYTES);
+  return little;
+}
+
+/**
+ * An RGBA32 NIfTI-1 (datatype 2304) of `size` voxels whose voxel (0,0,0) is the MRI's voxel
+ * `origin`. On the MRI's whole grid with `sourceHeader` (the MRI's own header bytes), that header
+ * is kept verbatim (qform, sform, codes, units) and only the data fields change, so a reader
+ * places it exactly as it places the MRI. Otherwise the sform is the given voxel-to-world affine
+ * moved to `origin`, and qform is unset so a reader can only take the sform.
+ * @param {Uint8Array} rgba
+ * @param {number[]} size
+ * @param {ArrayLike<ArrayLike<number>>} affine
+ * @param {number[]} [origin]
+ * @param {{ description?: string, sourceHeader?: ArrayBuffer | ArrayBufferView | null }} [options]
+ */
+export function rgbaNifti(rgba, size, affine, origin = [0, 0, 0], { description = "histo2mri sheet overlay", sourceHeader = null } = {}) {
+  // Voxels rasterised behind a reserved header are used where they are, not copied.
+  const inPlace = rgba.byteOffset === NIFTI_HEADER_BYTES && rgba.buffer.byteLength === NIFTI_HEADER_BYTES + rgba.byteLength;
+  const buffer = inPlace ? rgba.buffer : new ArrayBuffer(NIFTI_HEADER_BYTES + rgba.length);
+  writeNiftiHeader(buffer, { size, affine, origin, description, sourceHeader, datatype: DT_RGBA32, bitpix: 32 });
+  if (!inPlace) new Uint8Array(buffer).set(rgba, NIFTI_HEADER_BYTES);
   return buffer;
 }

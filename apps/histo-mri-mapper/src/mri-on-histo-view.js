@@ -403,7 +403,7 @@ export function createMriOnHistoView({ canvas, overlay, panel, token, onPick, on
   let pixelUm = null;
   let range = [0, 1];
   let crosshair = null;
-  const settings = { mode: MODES.blend, opacity: 0.5, checker: 1024, window: [0, 1] };
+  const settings = { mode: MODES.checkerboard, opacity: 0.5, checker: 1024, window: [0, 1] };
   const timings = [];
   const reads = new Map();
   let lastFrameMs = 0;
@@ -695,7 +695,7 @@ export function createMriOnHistoView({ canvas, overlay, panel, token, onPick, on
     },
     /** blend | checkerboard | mri | histology */
     setMode(mode) {
-      settings.mode = MODES[mode] ?? MODES.blend;
+      settings.mode = MODES[mode] ?? MODES.checkerboard;
       requestDraw();
     },
     setOpacity(value) {

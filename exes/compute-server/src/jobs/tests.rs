@@ -1,6 +1,51 @@
 use super::*;
 use crate::runner::RunFuture;
 
+#[test]
+fn histo2mri_prefers_stage_names_and_falls_back_to_legacy_files() {
+    use crate::tools::histo2mri::RENAMED;
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path();
+    let legacy = [
+        ("section_cleanslide_qc.png", "qc_00_cleanslide_stages.png"),
+        ("section_roi_pairs.png", "qc_02_patch_matches.png"),
+        ("section_roi_3d.png", "qc_03_roi_plane_3d.png"),
+        ("section_roi_support.png", "qc_04_roi_support.png"),
+        (
+            "section_histo_in_mri_space_all.png",
+            "qc_06_refined_sheet.png",
+        ),
+        (
+            "section_histo_in_mri_volume.png",
+            "qc_07_sheet_in_mri_volume.png",
+        ),
+        ("section_mri_on_histo_all.png", "qc_08_mri_on_histology.png"),
+        (
+            "section_mri_on_histo_rgb.png",
+            "qc_09_mri_on_histology_rgb.png",
+        ),
+    ];
+    for (source, _) in legacy {
+        std::fs::write(out.join(source), source).unwrap();
+    }
+    rename_outputs(out, RENAMED).unwrap();
+    for (source, target) in legacy {
+        assert_eq!(std::fs::read_to_string(out.join(target)).unwrap(), source);
+    }
+    assert!(!out.join("qc_01_preprocessed_inputs.png").exists());
+
+    let both = tempfile::tempdir().unwrap();
+    let out = both.path();
+    std::fs::write(out.join("section_qc_02_patch_matches.png"), b"new").unwrap();
+    std::fs::write(out.join("section_roi_pairs.png"), b"old").unwrap();
+    rename_outputs(out, RENAMED).unwrap();
+    rename_outputs(out, RENAMED).unwrap();
+    assert_eq!(
+        std::fs::read(out.join("qc_02_patch_matches.png")).unwrap(),
+        b"new"
+    );
+}
+
 struct SlowStop(Arc<tokio::sync::Notify>);
 
 impl Runner for SlowStop {
@@ -29,6 +74,7 @@ fn options(dir: &Path) -> StoreOptions {
     StoreOptions {
         simulated: true,
         cpu: false,
+        gpu_available: false,
         retain: Duration::from_secs(3600),
         parallel: 1,
         data_dir: dir.to_path_buf(),

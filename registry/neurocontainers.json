@@ -223,6 +223,20 @@
       "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/totalsegmentator_2.18.0_20261012.simg",
       "apptainerName": "totalsegmentator_2.18.0_20261012",
       "apptainerSource": "https://raw.githubusercontent.com/neurodesk/neurocommand/main/cvmfs/log.txt"
+    },
+    "histo2mri": {
+      "id": "histo2mri",
+      "label": "histo2mri 0.1.0 (20261201)",
+      "version": "0.1.0",
+      "buildDate": "20261201",
+      "image": "vnmd/histo2mri_0.1.0@sha256:3d76d239ee0d25f07ccaf8b4928d0abc82220ee1b53b2f696099055912918664",
+      "digest": "sha256:3d76d239ee0d25f07ccaf8b4928d0abc82220ee1b53b2f696099055912918664",
+      "url": "https://hub.docker.com/r/vnmd/histo2mri_0.1.0",
+      "source": "https://raw.githubusercontent.com/neurodesk/neurocontainers/89bea5a9a2a48ddd6c3f4a366439d8b38a5d46fb/recipes/histo2mri/build.yaml",
+      "dockerImage": "vnmd/histo2mri_0.1.0:20261201",
+      "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/histo2mri_0.1.0_20261201.simg",
+      "apptainerName": "histo2mri_0.1.0_20261201",
+      "apptainerSource": "https://raw.githubusercontent.com/neurodesk/neurocommand/main/cvmfs/log.txt"
     }
   },
   "unresolved": []

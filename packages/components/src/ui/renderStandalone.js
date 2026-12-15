@@ -76,6 +76,51 @@ export function openStandalone({ title, app, installed = false }, doc = globalTh
     command(details, 'compute-unlock', './neurodesk-compute unlock');
     details.append(element('a', 'Compute server documentation', { href: server.documentation }));
     root.append(details);
+  } else if (app.computeServer && app.computeServer.tool && app.computeServer.tool !== 'nesvor') {
+    const server = app.computeServer;
+    const container = app.containers.find(item => item.id === server.tool) ?? app.containers[0];
+    const optionalGpu = server.gpu === 'optional';
+    const root = section(
+      'standalone-compute',
+      optionalGpu ? 'Compute server · Linux with Docker (optional NVIDIA GPU)' : 'Compute server · Linux with Docker',
+      'Install this on a local Linux machine or lab server to process large slides or high-resolution MRIs with full memory. Your images stay on your own machine or network.',
+    );
+    root.append(element('p', optionalGpu
+      ? 'The compute machine needs Docker. An NVIDIA driver and NVIDIA Container Toolkit are optional—with them, registration uses the GPU; without them, it runs on the CPU. Python and Node.js are not required.'
+      : 'The compute machine needs Docker. Python and Node.js are not required.'));
+    if (optionalGpu) {
+      const prerequisites = element('p');
+      prerequisites.append(element('a', 'NVIDIA Container Toolkit installation', { href: 'https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html' }));
+      root.append(prerequisites);
+    }
+    root.append(element('h4', '1. Download and extract on the compute machine'));
+    serverDownload(root, server, 'A released backend download is not available yet.');
+    root.append(element('h4', `2. Check Docker and pull ${server.tool}`));
+    command(root, 'compute-doctor', './neurodesk-compute doctor');
+    root.append(element('p', 'Resolve any reported Docker setup problems, then pull the container image once. This first download requires internet access and may take several minutes.'));
+    if (container?.dockerImage) {
+      command(root, 'compute-pull', `docker pull ${container.dockerImage}`);
+    }
+    root.append(element('h4', '3. Start the server and leave the terminal open'));
+    const origin = doc.location?.origin;
+    const allowOrigin = origin && /^https?:\/\//.test(origin) ? ` --allow-origin '${origin.replaceAll("'", "'\\''")}'` : '';
+    command(root, 'compute-start', `./start.sh --runner docker${allowOrigin}`);
+    root.append(element('p', 'The terminal prints a listening address such as https://127.0.0.1:8765 (or your server’s LAN address) and a pairing code. Keep the server running. Ctrl+C stops it.'));
+    root.append(element('h4', '4. Connect from this webapp'));
+    const steps = element('ol');
+    for (const text of [
+      'Open the printed server address once in this browser if it uses a self-signed certificate; trust it only after confirming it is your own server. A site-trusted certificate is needed for routine deployment.',
+      'Return to this webapp, open Compute server, enter the full https:// address (including :8765) and pairing code, and select Connect.',
+      'Choose Run on compute server to run registration in the container.',
+    ]) steps.append(element('li', text));
+    root.append(steps);
+    const details = element('details');
+    details.append(element('summary', 'Certificates and network access'));
+    details.append(element('p', 'When the browser and compute machine are on separate computers, allow access on TCP port 8765 and use the server’s LAN address instead of localhost.'));
+    details.append(element('p', 'To use a certificate supplied by your site, replace these example paths:'));
+    command(details, 'compute-tls', `./start.sh --runner docker${allowOrigin} --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem`);
+    details.append(element('a', 'Compute server documentation', { href: server.documentation }));
+    root.append(details);
   } else if (app.computeServer) {
     const server = app.computeServer;
     const root = section('standalone-compute', 'Compute server · Linux with NVIDIA GPU',

@@ -7,13 +7,15 @@ import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
+import { readTiffStack, writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { parseNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
 import { mriViewGeometry } from "../src/section-geometry.js";
 import { readNpz } from "../src/npz.js";
-import { readTransformGrid, sheetSliceSpan } from "../src/result.js";
+import { greyColours, mriGrey, readTransformGrid, sheetSliceSpan } from "../src/result.js";
 import { syntheticTransformGrid } from "../test/npz-fixture.mjs";
+import { zipEntries } from "./zip-entries.mjs";
+import { execFileSync } from "node:child_process";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -127,7 +129,7 @@ test("shared app bar owns information actions and theme", async ({ page }) => {
   await bar.getByRole("button", { name: "About", exact: true }).click();
   await expect(page.locator("#infoDialog")).toBeVisible();
   await expect(page.locator("#infoDialog").getByRole("heading", { name: `About ${automation.title}`, exact: true })).toBeVisible();
-  await expect(page.locator("#infoDialog")).toContainText("Greedy");
+  await expect(page.locator("#infoDialog")).toContainText("common curved surface");
   await page.locator("#infoDialog").getByRole("button", { name: "Close" }).click();
   await bar.locator("[data-neurodesk-theme-toggle]").click();
   await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
@@ -740,6 +742,25 @@ test.describe("registration result", () => {
     await expect(page.locator("#resultSection")).toHaveAttribute("open", "");
     await expect(page.locator("#resultMessage")).toHaveText("Load the run's MRI (sub-01_T1w.nii.gz) to see it in 3D.");
     await expect(page.locator("#emptyState")).toBeHidden();
+    // The sheet at MRI resolution downloads from the grid alone.
+    await expect(page.locator('#resultList .nd-volume-toggle[data-stage="mri-on-sheet"]')).toContainText("MRI on registered sheet (MRI resolution) · sub-01_sample-A_stain-HE_mri_on_sheet.tif");
+    await expect(page.locator('#resultList .nd-volume-toggle[data-stage="histo-on-sheet"]')).toContainText("Histology on registered sheet (MRI resolution) · sub-01_sample-A_stain-HE_histo_on_sheet.tif");
+    await expect(page.locator('#resultList .nd-volume-toggle[data-stage="mri-on-sheet-nifti"]')).toHaveCount(0);
+    const loadedGrid = readTransformGrid(await readNpz(grid.buffer));
+    const mriTiff = await downloadBytes(page, "mri-on-sheet");
+    expect(mriTiff.name).toBe("sub-01_sample-A_stain-HE_mri_on_sheet.tif");
+    const mriRead = await readTiffStack(new Uint8Array(mriTiff.bytes).buffer);
+    expect([mriRead.width, mriRead.height, mriRead.dtype]).toEqual([loadedGrid.width, loadedGrid.height, "uint8"]);
+    expect(mriRead.data).toBeInstanceOf(Uint8Array);
+    expect(mriRead.data).toEqual(mriGrey(loadedGrid).map((value, i) => loadedGrid.valid[i] ? value : 0));
+    expect(mriRead.metadata.pixelSize.x).toBeCloseTo(1000 * loadedGrid.mriSpacing[0], 3);
+    expect(mriRead.metadata.pixelSize.y).toBeCloseTo(1000 * loadedGrid.mriSpacing[1], 3);
+    const histoTiff = await downloadBytes(page, "histo-on-sheet");
+    expect(histoTiff.name).toBe("sub-01_sample-A_stain-HE_histo_on_sheet.tif");
+    const histoRead = await readTiffStack(new Uint8Array(histoTiff.bytes).buffer);
+    expect(histoRead.dtype).toBe("uint8");
+    expect(histoRead.data).toBeInstanceOf(Uint8Array);
+    expect(histoRead.data).toEqual(greyColours(loadedGrid).filter((_, i) => i % 3 === 0));
     // The sheet view opens on the checkerboard; the histology weight only belongs to blend.
     await expect(page.locator("#sheetMode")).toHaveValue("checkerboard");
     await expect(page.locator("#mriPanelTitle")).toHaveText("Registered sheet · Checkerboard");
@@ -820,13 +841,16 @@ test.describe("registration result", () => {
     // The toolbar's opacity now drives the histology overlay, shown at full opacity.
     await expect(page.locator('[data-nd-control="overlayOpacityValue"]')).toHaveText("100%");
     const sheet = await downloadBytes(page, "overlay");
-    expect(sheet.name).toBe("sub-01_sample-A_stain-HE_desc-histologySheetGrey_rgba.nii");
+    expect(sheet.name).toBe("sub-01_sample-A_stain-HE_histology_in_MRI_volume_grey.nii.gz");
+    const sheetNii = gunzipSync(sheet.bytes);
     // RGBA32 on the MRI's whole grid, with the MRI's own geometry header.
     const mriHeader = gunzipSync(runMri.buffer).subarray(0, 352);
-    expect(sheet.bytes.readInt16LE(70)).toBe(2304);
-    expect([0, 1, 2].map((i) => sheet.bytes.readInt16LE(42 + 2 * i))).toEqual([24, 28, 20]);
-    expect(sheet.bytes.subarray(252, 344).equals(mriHeader.subarray(252, 344))).toBe(true);
-    expect(sheet.bytes.length).toBe(352 + 4 * 24 * 28 * 20);
+    expect(sheetNii.readInt16LE(70)).toBe(2304);
+    expect([0, 1, 2].map((i) => sheetNii.readInt16LE(42 + 2 * i))).toEqual([24, 28, 20]);
+    expect(sheetNii.subarray(252, 344).equals(mriHeader.subarray(252, 344))).toBe(true);
+    expect(sheetNii.length).toBe(352 + 4 * 24 * 28 * 20);
+    // No MRI-space copy of the MRI on the sheet, with the MRI loaded either.
+    await expect(page.locator('#resultList .nd-volume-toggle[data-stage="mri-on-sheet-nifti"]')).toHaveCount(0);
     // The overlay is always shown: its row has no show/hide checkbox, only View and Download, and
     // NiiVue keeps it at the toolbar's opacity; View re-centres on the sheet and leaves it drawn.
     await expect(row.locator(".nd-result-visibility")).toHaveCount(0);
@@ -922,10 +946,10 @@ test.describe("registration result", () => {
     await expect(page.locator("#checkerTileValue")).toHaveText("4 px");
     await page.waitForTimeout(500);
     expect(await canvasPixels(page, "mriSlice")).not.toEqual(sheetBefore);
-    await expect(row).toContainText("histologySheetGrey");
+    await expect(row).toContainText("histology_in_MRI_volume_grey.nii.gz");
     await expect(row).not.toContainText("Checker");
     const still = await downloadBytes(page, "overlay");
-    expect(still.name).toBe("sub-01_sample-A_stain-HE_desc-histologySheetGrey_rgba.nii");
+    expect(still.name).toBe("sub-01_sample-A_stain-HE_histology_in_MRI_volume_grey.nii.gz");
     expect(still.bytes.equals(sheet.bytes)).toBe(true);
     await page.locator("#checkerTile").fill("24");
     await page.locator("#sheetMode").selectOption("blend");
@@ -940,18 +964,19 @@ test.describe("registration result", () => {
     await page.waitForTimeout(500);
     expect((await page.locator("#gl1").screenshot()).equals(solidMri)).toBe(false);
     expect(await canvasPixels(page, "mriSlice")).toEqual(sheetPanel);
-    expect(await page.evaluate(() => document.querySelector("#resultList").textContent)).toContain("histologySheetGrey");
+    expect(await page.evaluate(() => document.querySelector("#resultList").textContent)).toContain("histology_in_MRI_volume_grey.nii.gz");
     await page.locator("#overlayColour").selectOption("grey-inverted");
-    await expect(row).toContainText("histologySheetGreyInverted", { timeout: 60000 });
+    await expect(row).toContainText("histology_in_MRI_volume_grey_inverted.nii.gz", { timeout: 60000 });
     const inverted = await downloadBytes(page, "overlay");
-    expect(inverted.name).toBe("sub-01_sample-A_stain-HE_desc-histologySheetGreyInverted_rgba.nii");
-    expect(inverted.bytes.length).toBe(sheet.bytes.length);
-    expect(inverted.bytes.subarray(352).equals(sheet.bytes.subarray(352))).toBe(false);
+    expect(inverted.name).toBe("sub-01_sample-A_stain-HE_histology_in_MRI_volume_grey_inverted.nii.gz");
+    const invertedNii = gunzipSync(inverted.bytes);
+    expect(invertedNii.length).toBe(sheetNii.length);
+    expect(invertedNii.subarray(352).equals(sheetNii.subarray(352))).toBe(false);
     await page.locator("#overlayColour").selectOption("grey");
-    await expect(row).not.toContainText("GreyInverted", { timeout: 60000 });
-    await expect(row).toContainText("histologySheetGrey", { timeout: 60000 });
+    await expect(row).not.toContainText("_grey_inverted", { timeout: 60000 });
+    await expect(row).toContainText("histology_in_MRI_volume_grey.nii.gz", { timeout: 60000 });
     await page.locator("#overlayColour").selectOption("grey-inverted");
-    await expect(row).toContainText("histologySheetGreyInverted", { timeout: 60000 });
+    await expect(row).toContainText("histology_in_MRI_volume_grey_inverted.nii.gz", { timeout: 60000 });
     // Remove: the grid, its controls, the overlay row and the sheet view all go.
     await page.locator("#clearResult").click();
     await expect(page.locator("#resultInfo")).toBeHidden();
@@ -1025,7 +1050,7 @@ test.describe("registration result", () => {
     // The 3D overlay is solid even though one 24 px tile of the checkerboard view covers the whole
     // 20 × 24 synthetic sheet as an MRI tile: the histology is still written in full.
     await expect(row).toContainText("Histology in MRI space", { timeout: 60000 });
-    await expect(row).toContainText("histologySheetGrey", { timeout: 60000 });
+    await expect(row).toContainText("histology_in_MRI_volume_grey.nii.gz", { timeout: 60000 });
     await expect(row).not.toContainText("Checker");
     await expect(page.locator("#technicalLog")).not.toContainText("No histology tile");
     // Moving the tile size leaves the solid overlay alone.
@@ -1056,6 +1081,11 @@ test.describe("registration result", () => {
     await expect(page.locator("#sheetMode")).toBeHidden();
     await expect(page.locator("#checkerTile")).toBeHidden();
     await expect(page.locator("#mohControls")).toBeVisible();
+    // The overlay opens on the checkerboard, as the sheet view does: its tile size shown, no weight.
+    await expect(page.locator("#mohMode option")).toHaveText(["Checkerboard", "Blend", "MRI only", "Histology only"]);
+    await expect(page.locator("#mohMode")).toHaveValue("checkerboard");
+    await expect(page.locator("#mohCheckerField")).toBeVisible();
+    await expect(page.locator("#mohOpacityField")).toBeHidden();
     const [panelBox, volumeBox] = [await panel.boundingBox(), await page.locator("#gl1").boundingBox()];
     expect(panelBox.width).toBeGreaterThan(1.5 * volumeBox.width);
     await expect(page.locator("#mohHint")).toHaveText("load the run's MRI");
@@ -1069,7 +1099,7 @@ test.describe("registration result", () => {
       return data.pending === "0" && data.missing === "0" && Number(data.drawn) > 0;
     }, null, { timeout: 60000 });
     await settled();
-    await expect(page.locator("#mohPanelTitle")).toHaveText("MRI on histology · Blend");
+    await expect(page.locator("#mohPanelTitle")).toHaveText("MRI on histology · Checkerboard");
     await expect(panel).toHaveAttribute("data-scale-bar", /µm|mm/);
     await expect(page.locator("#technicalLog")).toContainText("MRI on histology: slide as loaded");
     // Four overlays, all drawn from the same tiles: none is fetched again.
@@ -1148,61 +1178,200 @@ test.describe("registration result", () => {
     await expect.poll(slideWorkers).toBe(0);
   });
 
-  test("MRI on histology: Download full-res MRI (.tif) writes the slide's grid as a TIFF, listed in Output until Clear all", async ({ page }) => {
+  test("MRI on histology: the full-res MRI (.tif) is an Output row, written on Download with or without the panel, kept until Clear all", async ({ page }) => {
     test.setTimeout(180000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await open(page);
+    // No download button among the view's controls: the file is listed in Output instead.
+    await expect(page.locator("#mohDownload")).toHaveCount(0);
+    await expect(page.locator("#mohReset")).toHaveText("Reset zoom");
+    const row = page.locator('#resultList .nd-volume-toggle[data-stage="mri-on-histo"]');
     await page.locator("#resultInput").setInputFiles(grid);
     await expect(page.locator("#resultInfo")).toContainText(grid.name, { timeout: 60000 });
-    await page.locator("#panelView").selectOption("mri-on-histo");
-    const button = page.locator("#mohDownload");
-    // Beside Fit slide, and only usable once the view is drawn.
-    await expect(button).toHaveText("Download full-res MRI (.tif)");
-    await expect(button).toHaveClass(/nd-btn nd-btn-secondary nd-btn-sm/);
-    expect(await button.evaluate((element) => element.previousElementSibling?.id)).toBe("mohReset");
-    await expect(button).toBeDisabled();
+    // Listed once the grid, its MRI and the run's slide are loaded, while the sheet view is shown.
     await page.locator("#mriInput").setInputFiles(runMri);
-    await expect(page.locator("#mohHint")).toHaveText("load the run's slide (raw or cleaned)", { timeout: 60000 });
-    await expect(button).toBeDisabled();
+    await expect(page.locator("#mriInfo")).toContainText(runMri.name, { timeout: 60000 });
+    await expect(row).toHaveCount(0);
     await page.locator("#histologyInput").setInputFiles(colourSlide);
     await page.locator("#pixelSize").fill("4");
-    await expect(page.locator("#mohHint")).toBeHidden({ timeout: 60000 });
-    await expect(button).toBeEnabled({ timeout: 60000 });
-    const download = page.waitForEvent("download");
-    await button.click();
-    const file = await download;
-    expect(file.suggestedFilename()).toBe("sub-01_sample-A_stain-HE_mri_on_histo.tif");
-    const bytes = readFileSync(await file.path());
+    await expect(row).toHaveCount(1, { timeout: 60000 });
+    await expect(row).toContainText("MRI on histology, full resolution · sub-01_sample-A_stain-HE_mri_on_histo.tif");
+    await expect(row.locator(".nd-view-btn")).toBeDisabled();
+    await expect(page.locator("#panelView")).toHaveValue("sheet");
+    await expect(page.locator("#mohPanel")).toBeHidden();
+    const slideWorkers = () => page.workers().filter((worker) => /mri-on-histo-worker/.test(worker.url())).length;
+    const exportWorkers = () => page.workers().filter((worker) => /mri-on-histo-export-worker/.test(worker.url())).length;
+    const readTiff = (bytes) => {
+      expect([...bytes.subarray(0, 4)]).toEqual([0x49, 0x49, 42, 0]);
+      const ifd = bytes.readUInt32LE(4);
+      const tags = new Map();
+      for (let k = 0; k < bytes.readUInt16LE(ifd); k++) {
+        const at = ifd + 2 + 12 * k;
+        const type = bytes.readUInt16LE(at + 2);
+        tags.set(bytes.readUInt16LE(at), type === 3 ? bytes.readUInt16LE(at + 8) : type === 5 ? bytes.readUInt32LE(bytes.readUInt32LE(at + 8)) / bytes.readUInt32LE(bytes.readUInt32LE(at + 8) + 4) : bytes.readUInt32LE(at + 8));
+      }
+      return tags;
+    };
+    const downloadRow = async () => {
+      const download = page.waitForEvent("download");
+      await row.locator(".nd-download-btn").click();
+      const file = await download;
+      expect(file.suggestedFilename()).toBe("sub-01_sample-A_stain-HE_mri_on_histo.tif");
+      return readFileSync(await file.path());
+    };
+    // Download builds it without the panel: the MRI sampled here, under the automatic window.
+    const bytes = await downloadRow();
     // A little-endian classic TIFF on the colour slide's own 84 × 100 grid, 8-bit greyscale,
     // Deflate, 4 µm as 2500 pixels per cm.
-    expect([...bytes.subarray(0, 4)]).toEqual([0x49, 0x49, 42, 0]);
-    const ifd = bytes.readUInt32LE(4);
-    const tags = new Map();
-    for (let k = 0; k < bytes.readUInt16LE(ifd); k++) {
-      const at = ifd + 2 + 12 * k;
-      const type = bytes.readUInt16LE(at + 2);
-      tags.set(bytes.readUInt16LE(at), type === 3 ? bytes.readUInt16LE(at + 8) : type === 5 ? bytes.readUInt32LE(bytes.readUInt32LE(at + 8)) / bytes.readUInt32LE(bytes.readUInt32LE(at + 8) + 4) : bytes.readUInt32LE(at + 8));
-    }
+    const tags = readTiff(bytes);
     expect([tags.get(256), tags.get(257), tags.get(258), tags.get(259), tags.get(262), tags.get(277)]).toEqual([84, 100, 8, 8, 1, 1]);
     expect([tags.get(282), tags.get(283), tags.get(296)]).toEqual([2500, 2500, 3]);
     await expect(page.locator("#statusText")).toContainText("sub-01_sample-A_stain-HE_mri_on_histo.tif exported");
     await expect(page.locator("#technicalLog")).toContainText("MRI on histology export sub-01_sample-A_stain-HE_mri_on_histo.tif: 84×100 px");
-    await expect(button).toBeEnabled();
-    // Its workers are gone once the file is written; the view's own stay.
-    await expect.poll(() => page.workers().filter((worker) => /mri-on-histo-export-worker/.test(worker.url())).length).toBe(0);
-    // The Output row downloads the same file again.
-    const row = page.locator('#resultList .nd-volume-toggle[data-stage="mri-on-histo"]');
+    await expect(page.locator("#mohPanel")).toBeHidden();
+    // Its workers are gone once the file is written, and the panel's were never started.
+    await expect.poll(exportWorkers).toBe(0);
+    expect(slideWorkers()).toBe(0);
+    // Pressed again, the same file is handed over without writing it again.
     await expect(row).toHaveCount(1);
-    await expect(row).toContainText("MRI on histology, full resolution");
-    const again = page.waitForEvent("download");
-    await row.locator(".nd-download-btn").click();
-    expect(readFileSync(await (await again).path()).equals(bytes)).toBe(true);
+    expect((await downloadRow()).equals(bytes)).toBe(true);
+    await expect(page.locator("#statusText")).toContainText("sub-01_sample-A_stain-HE_mri_on_histo.tif downloaded");
+    // With the panel open on the same inputs and its automatic window, it is still the same file.
+    await page.locator("#panelView").selectOption("mri-on-histo");
+    await expect(page.locator("#mohHint")).toBeHidden({ timeout: 60000 });
+    await page.waitForFunction(() => {
+      const data = document.getElementById("mohPanel").dataset;
+      return data.pending === "0" && data.missing === "0" && Number(data.drawn) > 0;
+    }, null, { timeout: 60000 });
+    await expect(row).toHaveCount(1);
+    expect((await downloadRow()).equals(bytes)).toBe(true);
+    // A new MRI contrast in the panel writes a new file under it.
+    const [lo, hi] = await page.evaluate(() => [Number(document.getElementById("mohWindowMin").value), Number(document.getElementById("mohWindowMax").value)]);
+    await page.locator("#mohWindowMax").evaluate((input, value) => {
+      input.value = String(value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, lo + 0.3 * (hi - lo));
+    const windowed = await downloadRow();
+    expect(windowed.equals(bytes)).toBe(false);
+    expect([...readTiff(windowed).entries()].filter(([tag]) => [256, 257, 258, 259, 262, 277].includes(tag)).map(([, value]) => value)).toEqual([84, 100, 8, 8, 1, 1]);
+    await expect(page.locator("#statusText")).toContainText("sub-01_sample-A_stain-HE_mri_on_histo.tif exported");
+    await expect.poll(exportWorkers).toBe(0);
+    expect(slideWorkers()).toBeGreaterThan(0);
     // Clear all removes it with the rest of the case.
     await page.locator("#clearAll").click();
     await expect(page.locator("#statusText")).toHaveText("Cleared");
     await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
     await expect(page.locator("#mohControls")).toBeHidden();
+    await expect(page.locator("#mohMode")).toHaveValue("checkerboard");
+    expect(errors).toEqual([]);
+  });
+
+  test("Download all outputs packs every Output row, in order, into <stem>_outputs.zip with the overlay gzipped", async ({ page }) => {
+    test.setTimeout(180000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await open(page);
+    const button = page.locator("#downloadAllButton");
+    await expect(button).toHaveText("Download all outputs (.zip)");
+    await expect(button).toHaveClass(/nd-btn-secondary/);
+    // Hidden while Output is empty.
+    await expect(button).toBeHidden();
+    await page.locator("#resultInput").setInputFiles(grid);
+    await expect(page.locator("#resultInfo")).toContainText(grid.name, { timeout: 60000 });
+    await expect(button).toBeVisible();
+    await expect(button).toBeEnabled();
+    await page.locator("#mriInput").setInputFiles(runMri);
+    await expect(page.locator("#mriInfo")).toContainText(runMri.name, { timeout: 60000 });
+    await page.locator("#histologyInput").setInputFiles(colourSlide);
+    await page.locator("#pixelSize").fill("4");
+    const rows = page.locator("#resultList .nd-volume-toggle");
+    await expect(page.locator('#resultList .nd-volume-toggle[data-stage="overlay"]')).toContainText("Histology in MRI space · sub-01_sample-A_stain-HE_histology_in_MRI_volume.nii.gz", { timeout: 60000 });
+    await expect(page.locator('#resultList .nd-volume-toggle[data-stage="mri-on-histo"]')).toHaveCount(1, { timeout: 60000 });
+    const stages = await rows.evaluateAll((list) => list.map((row) => row.dataset.stage));
+    expect(stages).toEqual(["overlay", "mri-on-sheet", "histo-on-sheet", "mri-on-histo"]);
+    const individual = await downloadBytes(page, "overlay");
+    expect(individual.name).toBe("sub-01_sample-A_stain-HE_histology_in_MRI_volume.nii.gz");
+
+    const download = page.waitForEvent("download");
+    await button.click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe("sub-01_sample-A_stain-HE_outputs.zip");
+    const path = await file.path();
+    const zip = readFileSync(path);
+    await expect(page.locator("#statusText")).toHaveText(/^sub-01_sample-A_stain-HE_outputs\.zip downloaded · 4 files · [\d.]+ MiB$/);
+    await expect(page.locator("#technicalLog")).toContainText("Download all sub-01_sample-A_stain-HE_outputs.zip: 4 file(s)");
+    // Written on the way, the full-res MRI on histology is kept for its own row.
+    await expect(page.locator("#technicalLog")).toContainText("MRI on histology export sub-01_sample-A_stain-HE_mri_on_histo.tif: 84×100 px");
+    await expect(button).toBeEnabled();
+    await expect(page.locator("#cancelButton")).toBeHidden();
+    await expect(page.locator("#orientation")).toBeEnabled();
+
+    const entries = zipEntries(zip);
+    expect(entries.map((entry) => entry.name)).toEqual([
+      "sub-01_sample-A_stain-HE_histology_in_MRI_volume.nii.gz",
+      "sub-01_sample-A_stain-HE_mri_on_sheet.tif",
+      "sub-01_sample-A_stain-HE_histo_on_sheet.tif",
+      "sub-01_sample-A_stain-HE_mri_on_histo.tif",
+    ]);
+    for (const entry of entries) {
+      expect([entry.name, entry.method, entry.flags, entry.crcOk]).toEqual([entry.name, 0, 0x0800, true]);
+    }
+    const [overlay, mriSheet, histoSheet, mohTiff] = entries.map((entry) => entry.data);
+    expect(overlay.equals(individual.bytes)).toBe(true);
+    expect([...overlay.subarray(0, 2)]).toEqual([0x1f, 0x8b]);
+    const nii = gunzipSync(overlay);
+    expect(nii.readInt32LE(0)).toBe(348);
+    expect(nii.subarray(344, 348).toString("latin1")).toBe("n+1\0");
+    expect(overlay.length).toBeLessThan(nii.length);
+    const loadedGrid = readTransformGrid(await readNpz(grid.buffer));
+    const mriRead = await readTiffStack(new Uint8Array(mriSheet).buffer);
+    expect([mriRead.width, mriRead.height, mriRead.dtype]).toEqual([loadedGrid.width, loadedGrid.height, "uint8"]);
+    // The histology sheet is in stain colour here (8-bit RGB), a single-page TIFF of the same grid.
+    expect([...histoSheet.subarray(0, 4)]).toEqual([0x49, 0x49, 42, 0]);
+    expect([...mohTiff.subarray(0, 4)]).toEqual([0x49, 0x49, 42, 0]);
+    expect(mohTiff.readUInt32LE(4)).toBeGreaterThan(8);
+    // The archive passes Python's zipfile check where Python is installed.
+    let python = true;
+    try {
+      execFileSync("python3", ["--version"], { stdio: "ignore" });
+    } catch {
+      python = false;
+    }
+    if (python) {
+      const script = "import sys, zipfile\nz = zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(len(z.infolist()))";
+      expect(execFileSync("python3", ["-I", "-c", script, path], { encoding: "utf8" }).trim()).toBe("4");
+    }
+
+    // Pressed again, the kept MRI on histology is reused: nothing is written a second time.
+    const again = page.waitForEvent("download");
+    await button.click();
+    const second = zipEntries(readFileSync(await (await again).path()));
+    expect(second.at(-1).data.equals(mohTiff)).toBe(true);
+    expect((await page.locator("#technicalLog").textContent()).split("MRI on histology export").length - 1).toBe(1);
+
+    // Cancelled with the footer × once packaging has started: no download, and the form unlocks.
+    let downloaded = false;
+    page.on("download", () => { downloaded = true; });
+    const locked = await page.evaluate(async () => {
+      document.getElementById("downloadAllButton").click();
+      // The task starts after this turn's microtasks; this timer fires while it waits to paint.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const state = { button: document.getElementById("downloadAllButton").disabled, cancel: !document.getElementById("cancelButton").hidden };
+      document.getElementById("cancelButton").click();
+      return state;
+    });
+    expect(locked).toEqual({ button: true, cancel: true });
+    await expect(page.locator("#statusText")).toHaveText("Packaging cancelled");
+    await expect(button).toBeEnabled();
+    await expect(page.locator("#orientation")).toBeEnabled();
+    await expect(page.locator("#cancelButton")).toBeHidden();
+    expect(downloaded).toBe(false);
+
+    // Clear all empties Output, and the button goes with it.
+    await page.locator("#clearAll").click();
+    await expect(page.locator("#statusText")).toHaveText("Cleared");
+    await expect(button).toBeHidden();
     expect(errors).toEqual([]);
   });
 

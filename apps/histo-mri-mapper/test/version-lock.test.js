@@ -1,11 +1,15 @@
 // Version-lock check: every file in the app, Rust/WASM engine, package metadata, UI text and
-// registry entry must agree on the pinned histo2mri and cleanslide versions. Fails before merge
-// if a version bump updates one place and misses another.
+// registry entry must agree on the pinned histo2mri and cleanslide versions, and every place that
+// names the remote container (Run on compute server) on its version, image and digest. Fails
+// before merge if a version bump updates one place and misses another.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { HmmWasm, compileHmmModule } from "@neurodesk/histo-mri-mapper";
+import { createComputeClient } from "@neurodesk/webapp-components/compute";
 import { CLEANSLIDE_VERSION, REFERENCE_VERSION, cleanslideRecord } from "../src/browser-run.js";
+import { HISTO2MRI_IMAGE, HISTO2MRI_VERSION } from "../src/remote-spec.js";
+import { startReferenceServer } from "../../../test-utils/compute-reference-server.mjs";
 
 const REPO = new URL("../../../", import.meta.url);
 const readText = (relPath) => readFileSync(new URL(relPath, REPO), "utf8");
@@ -56,15 +60,12 @@ test("UI About text and result.js error message match pinned versions", () => {
   assert.ok(aboutMatch, "aboutContent template missing in apps/histo-mri-mapper/index.html");
   const about = aboutMatch[1];
 
-  const histoVersions = extractVersions(about, "histo2mri");
-  assert.ok(histoVersions.length > 0, "apps/histo-mri-mapper/index.html aboutContent has no histo2mri version");
-  for (const v of histoVersions) {
+  // Versions are pinned in registry/app-information.yml (rendered under "Under the hood");
+  // if About prose mentions a version, it must still match the pinned release.
+  for (const v of extractVersions(about, "histo2mri")) {
     assert.equal(v, REFERENCE_VERSION, `apps/histo-mri-mapper/index.html lists histo2mri ${v}, expected ${REFERENCE_VERSION}`);
   }
-
-  const cleanVersions = extractVersions(about, "cleanslide");
-  assert.ok(cleanVersions.length > 0, "apps/histo-mri-mapper/index.html aboutContent has no cleanslide version");
-  for (const v of cleanVersions) {
+  for (const v of extractVersions(about, "cleanslide")) {
     assert.equal(v, CLEANSLIDE_VERSION, `apps/histo-mri-mapper/index.html lists cleanslide ${v}, expected ${CLEANSLIDE_VERSION}`);
   }
 
@@ -112,5 +113,56 @@ test("package.json and READMEs match REFERENCE_VERSION", () => {
     for (const v of versions) {
       assert.equal(v, REFERENCE_VERSION, `${relPath} lists histo2mri ${v}, expected ${REFERENCE_VERSION}`);
     }
+  }
+});
+
+// The remote container: `vnmd/histo2mri_<version>@sha256:<digest>`, pinned in the app's job
+// module, the registry, the Rust server, the reference server and the protocol document.
+const IMAGE_REF = /vnmd\/histo2mri_(\d+\.\d+\.\d+)@(sha256:[0-9a-f]{64})/g;
+
+function imageRefs(text) {
+  return [...text.matchAll(IMAGE_REF)].map((m) => ({ ref: m[0], version: m[1], digest: m[2] }));
+}
+
+test("the remote container's version, image and digest agree in every file that pins them", async () => {
+  const [, tagVersion, digest] = HISTO2MRI_IMAGE.match(/^vnmd\/histo2mri_(\d+\.\d+\.\d+)@(sha256:[0-9a-f]{64})$/) ?? [];
+  assert.ok(digest, `apps/histo-mri-mapper/src/remote-spec.js HISTO2MRI_IMAGE ${HISTO2MRI_IMAGE} is not vnmd/histo2mri_X.Y.Z@sha256:<64 hex>`);
+  assert.equal(tagVersion, HISTO2MRI_VERSION, "HISTO2MRI_IMAGE's tag disagrees with HISTO2MRI_VERSION in apps/histo-mri-mapper/src/remote-spec.js");
+
+  const entry = JSON.parse(readText("registry/neurocontainers.json")).containers.histo2mri;
+  assert.ok(entry, "registry/neurocontainers.json has no containers.histo2mri");
+  assert.equal(entry.image, HISTO2MRI_IMAGE, "registry/neurocontainers.json containers.histo2mri.image");
+  assert.equal(entry.version, HISTO2MRI_VERSION, "registry/neurocontainers.json containers.histo2mri.version");
+  assert.equal(entry.digest, digest, "registry/neurocontainers.json containers.histo2mri.digest");
+
+  const rust = readText("exes/compute-server/src/tools/histo2mri/mod.rs");
+  assert.equal(rust.match(/pub const IMAGE: &str =\s*"([^"]+)"/)?.[1], HISTO2MRI_IMAGE, "exes/compute-server/src/tools/histo2mri/mod.rs IMAGE");
+  assert.equal(rust.match(/pub const VERSION: &str = "([^"]+)"/)?.[1], HISTO2MRI_VERSION, "exes/compute-server/src/tools/histo2mri/mod.rs VERSION");
+
+  // Each file names the one pinned image, and no other version or digest of it.
+  for (const relPath of [
+    "apps/histo-mri-mapper/src/remote-spec.js",
+    "registry/neurocontainers.json",
+    "exes/compute-server/src/tools/histo2mri/mod.rs",
+    "docs/architecture/remote-compute-protocol.md",
+    "exes/compute-server/README.md",
+  ]) {
+    const refs = imageRefs(readText(relPath));
+    assert.ok(refs.length > 0, `${relPath} does not pin ${HISTO2MRI_IMAGE}`);
+    for (const ref of refs) assert.equal(ref.ref, HISTO2MRI_IMAGE, `${relPath} pins ${ref.ref}, expected ${HISTO2MRI_IMAGE}`);
+  }
+
+  // The reference server takes the pin from remote-spec.js and advertises exactly it.
+  const reference = readText("test-utils/compute-reference-server.mjs");
+  assert.match(reference, /import \{[^}]*\bHISTO2MRI_IMAGE\b[^}]*\bHISTO2MRI_VERSION\b[^}]*\} from '\.\.\/apps\/histo-mri-mapper\/src\/remote-spec\.js'/);
+  for (const ref of imageRefs(reference)) assert.equal(ref.ref, HISTO2MRI_IMAGE, `test-utils/compute-reference-server.mjs pins ${ref.ref}`);
+  const server = await startReferenceServer({ token: "version-lock" });
+  try {
+    const client = createComputeClient({ baseUrl: server.origin });
+    await client.pair("version-lock");
+    const tool = (await client.info()).tools.find((item) => item.id === "histo2mri");
+    assert.deepEqual([tool?.image, tool?.version], [HISTO2MRI_IMAGE, HISTO2MRI_VERSION], "test-utils/compute-reference-server.mjs advertises another histo2mri image");
+  } finally {
+    await server.close();
   }
 });

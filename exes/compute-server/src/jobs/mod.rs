@@ -38,6 +38,8 @@ pub struct StoreOptions {
     pub simulated: bool,
     /// GPU tools run on the CPU.
     pub cpu: bool,
+    /// A GPU was detected at start; tools whose GPU use is optional get it.
+    pub gpu_available: bool,
     /// How long finished jobs outside projects are kept.
     pub retain: Duration,
     /// Jobs handed to the runner at once.
@@ -878,6 +880,7 @@ impl JobStore {
             job.validated.clone(),
             &paths,
             self.options.cpu,
+            self.options.gpu_available,
         );
         request.resume = resume;
         Ok(Started {
@@ -1172,12 +1175,26 @@ fn collect(files: &ProjectFiles, max_download: u64) -> Collected {
     }
 }
 
+/// Tools list preferred names before legacy aliases. Keep the first file found.
+fn rename_outputs(out_dir: &Path, names: &[(&str, &str)]) -> std::io::Result<()> {
+    for (written, name) in names {
+        let from = out_dir.join(written);
+        let to = out_dir.join(name);
+        if from.is_file() && !to.try_exists()? {
+            std::fs::rename(from, to)?;
+        }
+    }
+    Ok(())
+}
+
 /// The declared outputs of a succeeded file tool's job.
 fn file_outputs(job: &Job) -> Result<Vec<OutputInfo>, JobError> {
     let Layout::Files(file_tool) = job.tool.layout() else {
         return Err(JobError::new("tool-failed", "not a file tool"));
     };
     let out_dir = job.dir.join("out");
+    rename_outputs(&out_dir, file_tool.renamed_outputs())
+        .map_err(|error| JobError::new("storage-failed", error.to_string()))?;
     let mut outputs = Vec::new();
     for spec in file_tool.outputs(&job.validated) {
         let path = out_dir.join(spec.name);

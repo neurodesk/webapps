@@ -11,6 +11,7 @@ import {
   exportMetaFor,
   outputNames,
   progressOf,
+  resolveSectionId,
   runLog,
   stageLine,
 } from "../src/browser-run.js";
@@ -125,6 +126,18 @@ test("grid labels: histo2mri bids for BIDS cleanslide derivatives, register othe
     sourceShapeHw: null,
     labels: "histo2mri register",
   });
+});
+
+test("output section ID prefers grid metadata, then a named compute grid, then the slide", () => {
+  const histologyFileName = "sub-01_sample-A_stain-HE_desc-clean_BF.tif";
+  const gridFileName = "original_transform_grid.npz";
+  assert.equal(resolveSectionId({ gridSectionId: " real ", gridFileName, histologyFileName }), "real");
+  assert.equal(resolveSectionId({ gridSectionId: "section", gridFileName, histologyFileName }), "original");
+  assert.equal(resolveSectionId({ gridSectionId: " ", gridFileName: "slide_TRANSFORM_GRID.NPZ" }), "slide");
+  assert.equal(resolveSectionId({ gridSectionId: "section", gridFileName: "section_transform_grid.npz", histologyFileName }), "sub-01_sample-A_stain-HE");
+  assert.equal(resolveSectionId({ histologyFileName }), "sub-01_sample-A_stain-HE");
+  assert.equal(resolveSectionId({ gridSectionId: "section", gridFileName: "other.npz" }), "section");
+  assert.equal(resolveSectionId({}), "");
 });
 
 test("output names follow histo2mri's _transform_grid.npz", () => {

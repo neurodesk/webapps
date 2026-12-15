@@ -411,3 +411,28 @@ for supported flags and output names. Existing pairing, ownership, cancellation
 and retention rules apply. Native and Apptainer runners do not advertise SCT
 because their scientific dependencies cannot be verified against the image pin.
 Simulation returns explicit placeholders and proves transport only.
+
+## histo2mri section registration
+
+With `--runner docker`, the server also advertises the `histo2mri` tool: one
+histology section registered to its MRI by `histo2mri register` in
+`vnmd/histo2mri_0.1.0@sha256:3d76d239ee0d25f07ccaf8b4928d0abc82220ee1b53b2f696099055912918664`
+(histo2mri 0.1.0 with cleanslide 0.2.0, amd64; tag `20261201`). Pull that
+exact image on the compute host first (`docker pull` with the reference above);
+the server starts it with `--pull=never`. An `--image` override never replaces
+it.
+
+GPU use is optional. When the server detects a GPU at start and runs without
+`--cpu`, it passes `--gpus all` and histo2mri uses CUDA; otherwise the tool runs
+on the CPU, much more slowly, and is still advertised and accepted. Full-resolution
+sections can need tens of GB of memory.
+
+The client uploads the MRI and brain mask (NIfTI), the histology (TIFF or
+BigTIFF) and, unless it asks for `cleanslide`, the tissue mask (TIFF). Pixel
+size, cutting plane, rotation and flip are required options; the server never
+defaults them. It returns the version-5 `transform_grid.npz`, QC figures when
+histo2mri writes them, and `log.txt`. See the
+[protocol](../../docs/architecture/remote-compute-protocol.md#job-specification-histo2mri)
+for options, output names and progress. Native and Apptainer runners do not
+advertise histo2mri. Simulation returns a synthetic grid that matches the
+uploaded MRI and proves transport only.

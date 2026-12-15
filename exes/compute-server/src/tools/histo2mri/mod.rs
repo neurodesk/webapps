@@ -1,0 +1,607 @@
+//! The `histo2mri` tool: one histology section registered to its MRI by
+//! `histo2mri register`, as specified in
+//! `docs/architecture/remote-compute-protocol.md`. Mirrors
+//! `apps/histo-mri-mapper/src/remote-spec.js`.
+
+pub mod grid;
+
+use serde_json::{Map, Value};
+
+use super::{
+    nifti, split_python_log, tiff, JobInputs, LogLevel, LogUpdate, OutputSpec, PartFormat,
+    ReceivedPart, SpecError, Tool, ToolPaths, ValidatedJob,
+};
+
+/// Published Neurodesk image. Keep the digest in sync with `registry/neurocontainers.json`,
+/// `docs/architecture/remote-compute-protocol.md` and `apps/histo-mri-mapper/src/remote-spec.js`.
+pub const IMAGE: &str =
+    "vnmd/histo2mri_0.1.0@sha256:3d76d239ee0d25f07ccaf8b4928d0abc82220ee1b53b2f696099055912918664";
+/// histo2mri release inside [`IMAGE`].
+pub const VERSION: &str = "0.1.0";
+/// Accepted commands.
+pub const COMMANDS: &[&str] = &["register"];
+/// Accepted cutting planes (`histo2mri.io.ORIENTATION_PERMUTE`).
+pub const ORIENTATIONS: &[&str] = &["axial", "coronal", "sagittal"];
+/// Accepted flips; `none` maps to histo2mri's empty `--flip`.
+pub const FLIPS: &[&str] = &["none", "x", "y", "xy"];
+/// Accepted profiles (`histo2mri.pipeline.PROFILES`).
+pub const PROFILES: &[&str] = &["default", "he-cblock"];
+/// Largest accepted pixel size in µm.
+pub const MAX_PIXEL_SIZE_UM: f64 = 10000.0;
+/// Accepted RANSAC sample sizes.
+pub const RANSAC_SAMPLE_SIZE: (i64, i64) = (3, 100);
+/// Output prefix inside the job's `out/`: histo2mri writes `section_*`.
+pub const PREFIX: &str = "section";
+/// The steps histo2mri 0.1.0 prints as `[k/N] name` with `--verbose`
+/// (`histo2mri.pipeline._STEPS`).
+pub const STEPS: &[&str] = &[
+    "Load the section and its MRI",
+    "Histology to MRI spacing",
+    "Prepare the histology",
+    "Prepare the MRI slab",
+    "Find ROI: histology scale",
+    "Find ROI: patch size, strides and z centre",
+    "Fine patch matching",
+    "Outlier filtering",
+    "ROI plane",
+    "Common canvas",
+    "Global in-plane transform G",
+    "Robust TPS",
+    "Residual TPS on top of G",
+    "Histology on the initial surface",
+    "Fold check of the initial sheet",
+    "Curved-sheet refinement",
+    "QC figures in MRI space",
+    "Back to HR histology space",
+    "Save the transform",
+];
+
+const OPTION_KEYS: &[&str] = &[
+    "orientation",
+    "pixelSizeUm",
+    "rotation",
+    "flip",
+    "cleanslide",
+    "backgroundThreshold",
+    "profile",
+    "ransacSampleSize",
+];
+
+const TRANSFORM: OutputSpec = OutputSpec {
+    name: "transform_grid.npz",
+    content_type: "application/octet-stream",
+    required: true,
+};
+const fn png(name: &'static str) -> OutputSpec {
+    OutputSpec {
+        name,
+        content_type: "image/png",
+        required: false,
+    }
+}
+
+const QC_00: OutputSpec = png("qc_00_cleanslide_stages.png");
+const CLEANSLIDE_PNG: OutputSpec = png("cleanslide_outputs.png");
+const QC_01: OutputSpec = png("qc_01_preprocessed_inputs.png");
+const QC_02: OutputSpec = png("qc_02_patch_matches.png");
+const QC_03: OutputSpec = png("qc_03_roi_plane_3d.png");
+const QC_04: OutputSpec = png("qc_04_roi_support.png");
+const QC_05: OutputSpec = png("qc_05_initial_surface.png");
+const QC_06: OutputSpec = png("qc_06_refined_sheet.png");
+const QC_07: OutputSpec = png("qc_07_sheet_in_mri_volume.png");
+const QC_08: OutputSpec = png("qc_08_mri_on_histology.png");
+const QC_09: OutputSpec = png("qc_09_mri_on_histology_rgb.png");
+const HISTO_IN_MRI_SPACE: OutputSpec = png("histo_in_mri_space.png");
+const MRI_ON_HISTO: OutputSpec = png("mri_on_histo.png");
+const LOG: OutputSpec = OutputSpec {
+    name: "log.txt",
+    content_type: "text/plain",
+    required: true,
+};
+/// Outputs without cleanslide.
+pub const OUTPUTS: &[OutputSpec] = &[
+    TRANSFORM,
+    QC_01,
+    QC_02,
+    QC_03,
+    QC_04,
+    QC_05,
+    QC_06,
+    QC_07,
+    QC_08,
+    QC_09,
+    HISTO_IN_MRI_SPACE,
+    MRI_ON_HISTO,
+    LOG,
+];
+/// Outputs with cleanslide.
+pub const CLEANSLIDE_OUTPUTS: &[OutputSpec] = &[
+    TRANSFORM,
+    QC_00,
+    CLEANSLIDE_PNG,
+    QC_01,
+    QC_02,
+    QC_03,
+    QC_04,
+    QC_05,
+    QC_06,
+    QC_07,
+    QC_08,
+    QC_09,
+    HISTO_IN_MRI_SPACE,
+    MRI_ON_HISTO,
+    OutputSpec {
+        name: "clean_BF.tif",
+        content_type: "image/tiff",
+        required: false,
+    },
+    OutputSpec {
+        name: "tissue_mask.tif",
+        content_type: "image/tiff",
+        required: false,
+    },
+    OutputSpec {
+        name: "clean_BF.json",
+        content_type: "application/json",
+        required: false,
+    },
+    LOG,
+];
+/// Stage names take priority over their 0.1.0 aliases when both exist.
+pub const RENAMED: &[(&str, &str)] = &[
+    ("section_transform_grid.npz", TRANSFORM.name),
+    ("section_qc_00_cleanslide_stages.png", QC_00.name),
+    ("section_cleanslide_qc.png", QC_00.name),
+    ("section_cleanslide_outputs.png", CLEANSLIDE_PNG.name),
+    ("section_qc_01_preprocessed_inputs.png", QC_01.name),
+    ("section_qc_02_patch_matches.png", QC_02.name),
+    ("section_roi_pairs.png", QC_02.name),
+    ("section_qc_03_roi_plane_3d.png", QC_03.name),
+    ("section_roi_3d.png", QC_03.name),
+    ("section_qc_04_roi_support.png", QC_04.name),
+    ("section_roi_support.png", QC_04.name),
+    ("section_qc_05_initial_surface.png", QC_05.name),
+    ("section_qc_06_refined_sheet.png", QC_06.name),
+    ("section_histo_in_mri_space_all.png", QC_06.name),
+    ("section_qc_07_sheet_in_mri_volume.png", QC_07.name),
+    ("section_histo_in_mri_volume.png", QC_07.name),
+    ("section_qc_08_mri_on_histology.png", QC_08.name),
+    ("section_mri_on_histo_all.png", QC_08.name),
+    ("section_qc_09_mri_on_histology_rgb.png", QC_09.name),
+    ("section_mri_on_histo_rgb.png", QC_09.name),
+    ("section_histo_in_mri_space.png", HISTO_IN_MRI_SPACE.name),
+    ("section_mri_on_histo.png", MRI_ON_HISTO.name),
+    ("section_desc-clean_BF.tif", "clean_BF.tif"),
+    ("section_desc-tissue_mask.tif", "tissue_mask.tif"),
+    ("section_desc-clean_BF.json", "clean_BF.json"),
+];
+
+/// The stored input files of a validated job.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Inputs {
+    /// `mri.nii[.gz]`.
+    pub mri: String,
+    /// `mri_mask.nii[.gz]`.
+    pub mri_mask: String,
+    /// `histo.tif`.
+    pub histo: String,
+    /// `histo_mask.tif`, absent with cleanslide.
+    pub histo_mask: Option<String>,
+}
+
+/// The histo2mri tool definition.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Histo2mri;
+
+impl Tool for Histo2mri {
+    fn id(&self) -> &'static str {
+        "histo2mri"
+    }
+    fn version(&self) -> &'static str {
+        VERSION
+    }
+    fn pinned_image(&self) -> Option<&'static str> {
+        Some(IMAGE)
+    }
+    fn uses_gpu(&self) -> bool {
+        false
+    }
+    fn gpu_optional(&self) -> bool {
+        true
+    }
+    fn commands(&self) -> &'static [&'static str] {
+        COMMANDS
+    }
+
+    fn validate(&self, spec: &Value, parts: &[ReceivedPart]) -> Result<ValidatedJob, SpecError> {
+        let object = spec
+            .as_object()
+            .ok_or_else(|| SpecError::new("spec must be a JSON object"))?;
+        for key in object.keys() {
+            if !["tool", "command", "options"].contains(&key.as_str()) {
+                return Err(SpecError::new(format!("unknown field '{key}'")));
+            }
+        }
+        if spec["tool"] != "histo2mri" {
+            return Err(SpecError::new("tool must be histo2mri"));
+        }
+        let command = spec["command"]
+            .as_str()
+            .filter(|command| COMMANDS.contains(command))
+            .ok_or_else(|| SpecError::new("command must be register"))?;
+        let options = match object.get("options") {
+            Some(Value::Object(options)) => validate_options(options)?,
+            _ => return Err(SpecError::new("options must be an object")),
+        };
+        let cleanslide = options.get("cleanslide") == Some(&Value::Bool(true));
+
+        let find = |name: &str| parts.iter().find(|part| part.name == name);
+        for part in parts {
+            if !["mri", "mri_mask", "histo", "histo_mask"].contains(&part.name.as_str()) {
+                return Err(SpecError::new(format!("unexpected part '{}'", part.name)));
+            }
+        }
+        let nifti_part = |name: &str| -> Result<String, SpecError> {
+            let part =
+                find(name).ok_or_else(|| SpecError::new(format!("part '{name}' is required")))?;
+            if !nifti::has_nifti1_magic(&part.header) {
+                return Err(SpecError::new(format!(
+                    "part '{name}' is not a NIfTI-1 file"
+                )));
+            }
+            Ok(part.file_name.clone())
+        };
+        let tiff_part = |name: &str| -> Result<String, SpecError> {
+            let part =
+                find(name).ok_or_else(|| SpecError::new(format!("part '{name}' is required")))?;
+            if !tiff::has_tiff_magic(&part.header) {
+                return Err(SpecError::new(format!(
+                    "part '{name}' is not a TIFF or BigTIFF file"
+                )));
+            }
+            Ok(part.file_name.clone())
+        };
+        let histo_mask = if cleanslide {
+            if find("histo_mask").is_some() {
+                return Err(SpecError::new(
+                    "cleanslide makes the tissue mask; do not send 'histo_mask'",
+                ));
+            }
+            None
+        } else {
+            Some(tiff_part("histo_mask").map_err(|error| {
+                SpecError::new(format!("{error} (required unless options.cleanslide)"))
+            })?)
+        };
+        let inputs = Inputs {
+            mri: nifti_part("mri")?,
+            mri_mask: nifti_part("mri_mask")?,
+            histo: tiff_part("histo")?,
+            histo_mask,
+        };
+        Ok(ValidatedJob {
+            tool: "histo2mri".into(),
+            command: command.into(),
+            inputs: JobInputs::Histo2mri { histo2mri: inputs },
+            options,
+            warnings: vec![],
+        })
+    }
+
+    fn parse_log_line(&self, job: &ValidatedJob, line: &str) -> LogUpdate {
+        parse_log_line(cleanslide(job), line)
+    }
+
+    fn layout(&self) -> super::Layout<'_> {
+        super::Layout::Files(self)
+    }
+}
+
+impl super::FileTool for Histo2mri {
+    fn part_format(&self, name: &str) -> PartFormat {
+        if name == "histo" || name == "histo_mask" {
+            PartFormat::Tiff
+        } else {
+            PartFormat::Nifti
+        }
+    }
+
+    fn argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
+        let JobInputs::Histo2mri { histo2mri: inputs } = &job.inputs else {
+            unreachable!("validated histo2mri inputs")
+        };
+        let input = |name: &str| ToolPaths::join(&paths.input_dir, name);
+        let options = &job.options;
+        let mut argv: Vec<String> = vec![
+            "histo2mri".into(),
+            "register".into(),
+            "--histo".into(),
+            input(&inputs.histo),
+        ];
+        if let Some(mask) = &inputs.histo_mask {
+            argv.extend(["--histo-mask".into(), input(mask)]);
+        }
+        argv.extend([
+            "--mri".into(),
+            input(&inputs.mri),
+            "--mri-mask".into(),
+            input(&inputs.mri_mask),
+            "-o".into(),
+            ToolPaths::join(&paths.output_dir, PREFIX),
+            "--orientation".into(),
+            options["orientation"].as_str().unwrap_or_default().into(),
+            "--histo-pixel-size".into(),
+        ]);
+        match &options["pixelSizeUm"] {
+            Value::Array(values) => argv.extend(values.iter().map(number_text)),
+            value => argv.push(number_text(value)),
+        }
+        argv.extend(["--rotation".into(), number_text(&options["rotation"])]);
+        let flip = options["flip"].as_str().unwrap_or("none");
+        if flip != "none" {
+            argv.extend(["--flip".into(), flip.into()]);
+        }
+        if cleanslide(job) {
+            argv.push("--cleanslide".into());
+            if let Some(threshold) = options.get("backgroundThreshold") {
+                let text = match threshold {
+                    Value::String(text) => text.clone(),
+                    value => number_text(value),
+                };
+                argv.extend(["--cleanslide-background-threshold".into(), text]);
+            }
+        }
+        if let Some(profile) = options.get("profile").and_then(Value::as_str) {
+            argv.extend(["--profile".into(), profile.into()]);
+        }
+        if let Some(size) = options.get("ransacSampleSize") {
+            argv.extend(["--ransac-sample-size".into(), number_text(size)]);
+        }
+        argv.extend(["--save-roi-qc".into(), "--verbose".into()]);
+        argv
+    }
+
+    fn outputs(&self, job: &ValidatedJob) -> &'static [OutputSpec] {
+        if cleanslide(job) {
+            CLEANSLIDE_OUTPUTS
+        } else {
+            OUTPUTS
+        }
+    }
+
+    fn renamed_outputs(&self) -> &'static [(&'static str, &'static str)] {
+        RENAMED
+    }
+}
+
+/// Whether the validated job cleans the slide first.
+pub fn cleanslide(job: &ValidatedJob) -> bool {
+    job.options.get("cleanslide") == Some(&Value::Bool(true))
+}
+
+/// A validated number in its shortest round-trip form (`4`, `0.5`, `-90`).
+fn number_text(value: &Value) -> String {
+    if let Some(integer) = value.as_i64() {
+        return integer.to_string();
+    }
+    let number = value.as_f64().unwrap_or(0.0);
+    if number == 0.0 {
+        "0".into()
+    } else {
+        format!("{number}")
+    }
+}
+
+fn finite(value: &Value) -> Option<f64> {
+    value.as_f64().filter(|number| number.is_finite())
+}
+
+/// Accepts JSON integers and integral floats.
+fn integer(value: &Value) -> Option<i64> {
+    if let Some(integer) = value.as_i64() {
+        return Some(integer);
+    }
+    let number = finite(value)?;
+    (number.fract() == 0.0 && number.abs() < 1e15).then_some(number as i64)
+}
+
+fn choice(
+    options: &Map<String, Value>,
+    key: &str,
+    choices: &[&str],
+) -> Result<Option<Value>, SpecError> {
+    match options.get(key) {
+        None => Ok(None),
+        Some(Value::String(text)) if choices.contains(&text.as_str()) => {
+            Ok(Some(Value::from(text.as_str())))
+        }
+        Some(_) => Err(SpecError::new(format!(
+            "options.{key} must be one of {}",
+            choices.join(", ")
+        ))),
+    }
+}
+
+fn pixel_size(value: &Value) -> Option<f64> {
+    finite(value).filter(|size| *size > 0.0 && *size <= MAX_PIXEL_SIZE_UM)
+}
+
+/// Validates and normalizes the options; see the protocol document.
+fn validate_options(options: &Map<String, Value>) -> Result<Map<String, Value>, SpecError> {
+    for key in options.keys() {
+        if !OPTION_KEYS.contains(&key.as_str()) {
+            return Err(SpecError::new(format!("unknown option '{key}'")));
+        }
+    }
+    let mut normalized = Map::new();
+    let required = |key: &str| {
+        options
+            .get(key)
+            .ok_or_else(|| SpecError::new(format!("options.{key} is required")))
+    };
+    required("orientation")?;
+    normalized.insert(
+        "orientation".into(),
+        choice(options, "orientation", ORIENTATIONS)?.unwrap_or_default(),
+    );
+
+    let size_error = || {
+        SpecError::new(format!(
+            "options.pixelSizeUm must be a number or [x, y] of numbers in (0, {MAX_PIXEL_SIZE_UM}] µm"
+        ))
+    };
+    let sizes: Vec<f64> = match required("pixelSizeUm")? {
+        Value::Array(values) if values.len() == 2 => values
+            .iter()
+            .map(pixel_size)
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(size_error)?,
+        value => vec![pixel_size(value).ok_or_else(size_error)?],
+    };
+
+    let rotation = finite(required("rotation")?)
+        .filter(|rotation| (-360.0..=360.0).contains(rotation))
+        .ok_or_else(|| {
+            SpecError::new("options.rotation must be a number of degrees in [-360, 360]")
+        })?;
+    required("flip")?;
+    let flip = choice(options, "flip", FLIPS)?.unwrap_or_default();
+
+    let cleanslide = match options.get("cleanslide") {
+        None => false,
+        Some(Value::Bool(flag)) => *flag,
+        Some(_) => return Err(SpecError::new("options.cleanslide must be a boolean")),
+    };
+    if cleanslide && sizes.len() == 2 && sizes[0] != sizes[1] {
+        return Err(SpecError::new(
+            "cleanslide needs square pixels: options.pixelSizeUm must be one value",
+        ));
+    }
+    let threshold = match options.get("backgroundThreshold") {
+        None => None,
+        Some(_) if !cleanslide => {
+            return Err(SpecError::new(
+                "options.backgroundThreshold only applies with options.cleanslide",
+            ))
+        }
+        Some(Value::String(text)) if text == "auto" => Some(Value::from("auto")),
+        Some(value) => Some(
+            integer(value)
+                .filter(|level| (0..=255).contains(level))
+                .map(Value::from)
+                .ok_or_else(|| {
+                    SpecError::new(
+                        "options.backgroundThreshold must be \"auto\" or an integer in [0, 255]",
+                    )
+                })?,
+        ),
+    };
+    let profile = choice(options, "profile", PROFILES)?;
+    let ransac = match options.get("ransacSampleSize") {
+        None => None,
+        Some(value) => {
+            let (min, max) = RANSAC_SAMPLE_SIZE;
+            Some(
+                integer(value)
+                    .filter(|size| (min..=max).contains(size))
+                    .map(Value::from)
+                    .ok_or_else(|| {
+                        SpecError::new(format!(
+                            "options.ransacSampleSize must be an integer in [{min}, {max}]"
+                        ))
+                    })?,
+            )
+        }
+    };
+
+    normalized.insert(
+        "pixelSizeUm".into(),
+        match sizes.as_slice() {
+            [size] => Value::from(*size),
+            _ => Value::from(sizes.clone()),
+        },
+    );
+    normalized.insert("rotation".into(), Value::from(rotation));
+    normalized.insert("flip".into(), flip);
+    if options.contains_key("cleanslide") {
+        normalized.insert("cleanslide".into(), Value::from(cleanslide));
+    }
+    if let Some(threshold) = threshold {
+        normalized.insert("backgroundThreshold".into(), threshold);
+    }
+    if let Some(profile) = profile {
+        normalized.insert("profile".into(), profile);
+    }
+    if let Some(ransac) = ransac {
+        normalized.insert("ransacSampleSize".into(), ransac);
+    }
+    Ok(normalized)
+}
+
+fn rank(level: LogLevel) -> u8 {
+    match level {
+        LogLevel::Info => 0,
+        LogLevel::Warning => 1,
+        LogLevel::Error => 2,
+    }
+}
+
+/// The level and progress of one line; see "Progress mapping for
+/// `histo2mri`" in the protocol document.
+pub fn parse_log_line(cleanslide: bool, line: &str) -> LogUpdate {
+    let (python_level, message) = split_python_log(line);
+    let timestamped = message.len() != line.trim_end().len();
+    let text = message.trim_start();
+    let own = if text.starts_with("ERROR ")
+        || text.starts_with("CRITICAL ")
+        || text.starts_with("Traceback")
+        || text.contains(" ... FAILED (")
+    {
+        LogLevel::Error
+    } else if text.starts_with("WARNING ") {
+        LogLevel::Warning
+    } else {
+        LogLevel::Info
+    };
+    let level = if timestamped && rank(python_level) > rank(own) {
+        python_level
+    } else {
+        own
+    };
+    let base = if cleanslide { 0.10 } else { 0.02 };
+    let progress = if text.trim_end().ends_with(" ... RUNNING") {
+        let stage = if cleanslide {
+            "Cleaning with cleanslide"
+        } else {
+            "Starting"
+        };
+        Some((0.01, stage.to_string()))
+    } else if text.contains(" ... cleaned with cleanslide") {
+        Some((base, "Cleaned with cleanslide".to_string()))
+    } else if text.contains(" ... DONE (") {
+        Some((1.0, "Finished".to_string()))
+    } else {
+        step(text).map(|(k, n, name)| {
+            let fraction = base + (0.97 - base) * (k - 1) as f64 / n as f64;
+            (fraction, name.to_string())
+        })
+    };
+    LogUpdate { level, progress }
+}
+
+/// `[k/N] name` with `1 <= k <= N`.
+fn step(text: &str) -> Option<(u64, u64, &str)> {
+    let rest = text.strip_prefix('[')?;
+    let (counts, name) = rest.split_once("] ")?;
+    let (k, n) = counts.split_once('/')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(k) || !digits(n) {
+        return None;
+    }
+    let (k, n): (u64, u64) = (k.parse().ok()?, n.parse().ok()?);
+    let name = name.trim();
+    (k >= 1 && k <= n && !name.is_empty()).then_some((k, n, name))
+}
+
+#[cfg(test)]
+mod tests;

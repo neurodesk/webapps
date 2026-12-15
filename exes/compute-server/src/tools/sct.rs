@@ -362,6 +362,7 @@ mod tests {
             PathBuf::from("/job-test"),
             job,
             &ToolPaths::container(),
+            false,
             true,
         );
         let args = crate::runner::docker::docker_args("custom-nesvor-image", &request);

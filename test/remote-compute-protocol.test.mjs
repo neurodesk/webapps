@@ -7,6 +7,10 @@ import { gunzipSync } from 'node:zlib';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
 import { syntheticNifti, readVolume } from '../test-utils/nifti-fixture.mjs';
 import { createComputeClient, ComputeError } from '../packages/components/src/compute/index.js';
+import { QC_PNG, niftiLinearAffine } from '../test-utils/histo2mri-simulator.mjs';
+import { listZip, readNpz } from '../apps/histo-mri-mapper/src/npz.js';
+import { matchMri, readTransformGrid } from '../apps/histo-mri-mapper/src/result.js';
+import { crc32 } from 'node:zlib';
 
 const external = process.env.COMPUTE_SERVER_URL;
 let server = null;
@@ -267,4 +271,195 @@ test('SCT cancellation reaches a terminal state without exposing artifacts', asy
   await client.cancel(receipt.id);
   await assert.rejects(client.watch(receipt.id), error => error.code === 'cancelled');
   assert.deepEqual((await client.job(receipt.id)).outputs, []);
+});
+
+// histo2mri: one section registered to its MRI. A classic TIFF header with one IFD
+// (640 × 480, no pixel data) stands in for the slide; the server checks only the magic.
+function tinyTiff(width = 640, height = 480) {
+  const bytes = Buffer.alloc(8 + 2 + 2 * 12 + 4);
+  bytes.write('II*\0', 0, 'latin1');
+  bytes.writeUInt32LE(8, 4);
+  bytes.writeUInt16LE(2, 8);
+  [[256, width], [257, height]].forEach(([tag, value], index) => {
+    const entry = 10 + index * 12;
+    bytes.writeUInt16LE(tag, entry);
+    bytes.writeUInt16LE(4, entry + 2);
+    bytes.writeUInt32LE(1, entry + 4);
+    bytes.writeUInt32LE(value, entry + 8);
+  });
+  return bytes;
+}
+const histoMri = () => syntheticNifti({ dims: [12, 10, 8], spacing: [1, 1, 1], value: index => index % 7 });
+const histoParts = ({ mask = true, histo = tinyTiff() } = {}) => ({
+  mri: new Blob([histoMri()]),
+  mri_mask: new Blob([syntheticNifti({ dims: [12, 10, 8], spacing: [1, 1, 1], value: () => 1 })]),
+  histo: new Blob([histo]),
+  ...(mask ? { histo_mask: new Blob([tinyTiff()]) } : {}),
+});
+const histoSpec = (options = {}) => ({
+  tool: 'histo2mri',
+  command: 'register',
+  options: { orientation: 'coronal', pixelSizeUm: 4, rotation: 90, flip: 'none', ...options },
+});
+
+async function readGrid(client, id) {
+  const bytes = new Uint8Array(await (await client.output(id, 'transform_grid.npz')).arrayBuffer());
+  for (const entry of listZip(bytes)) {
+    // Stored members with a CRC-32 that numpy's zipfile accepts.
+    assert.equal(entry.method, 0, entry.name);
+    const local = entry.dataOffset - 30 - Buffer.byteLength(entry.name);
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    assert.equal(view.getUint32(local + 14, true), crc32(bytes.subarray(entry.dataOffset, entry.dataOffset + entry.size)), entry.name);
+  }
+  return { arrays: await readNpz(bytes), grid: readTransformGrid(await readNpz(bytes)) };
+}
+
+test('histo2mri advertises a pinned tool whose GPU use is optional', async () => {
+  const info = await createComputeClient({ baseUrl, token }).info();
+  const tool = info.tools.find(entry => entry.id === 'histo2mri');
+  assert.ok(tool, 'histo2mri is advertised');
+  assert.equal(tool.version, '0.1.0');
+  assert.match(tool.image, /^vnmd\/histo2mri_0\.1\.0@sha256:3d76d239ee0d25f07ccaf8b4928d0abc82220ee1b53b2f696099055912918664$/);
+  assert.deepEqual(tool.commands, ['register']);
+  assert.equal(tool.gpuRequired, false);
+  assert.equal(tool.gpuOptional, true);
+  assert.equal(info.tools.find(entry => entry.id === 'sct').gpuOptional ?? false, false);
+});
+
+async function checkHistoOutputs(client, done, cleanslide) {
+  const pngs = [
+    ...(cleanslide ? ['qc_00_cleanslide_stages.png', 'cleanslide_outputs.png'] : []),
+    'qc_01_preprocessed_inputs.png',
+    'qc_02_patch_matches.png',
+    'qc_03_roi_plane_3d.png',
+    'qc_04_roi_support.png',
+    'qc_05_initial_surface.png',
+    'qc_06_refined_sheet.png',
+    'qc_07_sheet_in_mri_volume.png',
+    'qc_08_mri_on_histology.png',
+    'qc_09_mri_on_histology_rgb.png',
+    'histo_in_mri_space.png',
+    'mri_on_histo.png',
+  ];
+  assert.deepEqual(done.outputs.map(output => output.name), ['transform_grid.npz', ...pngs, 'log.txt']);
+  for (const output of done.outputs.slice(1, -1)) {
+    assert.equal(output.contentType, 'image/png');
+    const blob = await client.output(done.id, output.name);
+    assert.equal(blob.type, 'image/png');
+    assert.equal(blob.size, output.bytes);
+    assert.deepEqual(Buffer.from(await blob.arrayBuffer()), QC_PNG);
+  }
+}
+
+test('a histo2mri job streams step progress and serves a version-5 grid that matches its MRI', async () => {
+  const client = createComputeClient({ baseUrl, token });
+  const receipt = await client.submit(histoSpec({ flip: 'xy', profile: 'default', ransacSampleSize: 3 }), histoParts());
+  const seen = { progress: [], stages: [], log: [] };
+  const done = await client.watch(receipt.id, {
+    onProgress: event => {
+      seen.progress.push(event.fraction);
+      seen.stages.push(event.stage);
+    },
+    onLog: event => seen.log.push(event),
+  });
+  assert.equal(done.status, 'succeeded');
+  assert.equal(done.tool, 'histo2mri');
+  assert.equal(done.command, 'register');
+  assert.ok(seen.progress.length >= 19, `${seen.progress.length} progress events`);
+  assert.ok(seen.progress.every((value, index) => index === 0 || value >= seen.progress[index - 1]), 'progress never decreases');
+  assert.equal(seen.progress.at(-1), 1);
+  assert.ok(seen.stages.includes('Fine patch matching'));
+  assert.ok(seen.stages.includes('Curved-sheet refinement'));
+  assert.ok(seen.log.some(event => event.level === 'warning' && /SIMULATED histo2mri/.test(event.line)) || !done.simulated);
+  await checkHistoOutputs(client, done, false);
+  assert.equal(done.outputs[0].contentType, 'application/octet-stream');
+
+  const log = await (await client.output(done.id, 'log.txt')).text();
+  assert.match(log, /histo2mri register --histo \/job\/in\/histo\.tif --histo-mask \/job\/in\/histo_mask\.tif --mri \/job\/in\/mri\.nii\.gz --mri-mask \/job\/in\/mri_mask\.nii\.gz -o \/job\/out\/section --orientation coronal --histo-pixel-size 4 --rotation 90 --flip xy --profile default --ransac-sample-size 3 --save-roi-qc --verbose/);
+  assert.match(log, /\[19\/19\] Save the transform/);
+  assert.doesNotMatch(log, /--device|--cleanslide/);
+
+  const { arrays, grid } = await readGrid(client, done.id);
+  assert.equal(grid.version, 5);
+  assert.equal(grid.orientation, 'coronal');
+  assert.deepEqual([grid.width, grid.height], [48, 36]);
+  assert.ok(grid.validCount > 0);
+  assert.deepEqual(grid.commonToHr[0].slice(0, 2), [640 / 48, 0]);
+  assert.deepEqual(grid.commonToHr[1].slice(0, 2), [0, 480 / 36]);
+  assert.equal(grid.cropOriginXy, null);
+  assert.equal(grid.sectionId, 'section');
+  assert.equal(grid.mriSource, 'mri.nii.gz');
+  if (done.simulated) assert.equal(arrays.simulated.data[0], 1);
+  const { affine, dims } = niftiLinearAffine(histoMri());
+  const matched = matchMri(grid, affine, dims);
+  assert.ok(matched.ok, matched.reason);
+  assert.deepEqual(grid.mriSize, [12, 8, 10]);
+  await client.remove(done.id);
+});
+
+test('histo2mri with cleanslide takes the raw slide alone and records the crop', async () => {
+  const client = createComputeClient({ baseUrl, token });
+  const receipt = await client.submit(histoSpec({ cleanslide: true, backgroundThreshold: 'auto', pixelSizeUm: [0.5, 0.5], orientation: 'axial' }), histoParts({ mask: false }));
+  const stages = [];
+  const done = await client.watch(receipt.id, { onProgress: event => stages.push(event.stage) });
+  assert.equal(done.status, 'succeeded');
+  assert.ok(stages.includes('Cleaned with cleanslide'));
+  await checkHistoOutputs(client, done, true);
+  const log = await (await client.output(done.id, 'log.txt')).text();
+  assert.match(log, /--histo-pixel-size 0\.5 0\.5 --rotation 90 --cleanslide --cleanslide-background-threshold auto --save-roi-qc --verbose/);
+  assert.doesNotMatch(log, /--histo-mask|--flip/);
+  const { grid } = await readGrid(client, done.id);
+  assert.equal(grid.orientation, 'axial');
+  assert.deepEqual(grid.cropOriginXy, [0, 0]);
+  assert.deepEqual(grid.sourceShapeHw, [480, 640]);
+  const { affine, dims } = niftiLinearAffine(histoMri());
+  assert.ok(matchMri(grid, affine, dims).ok);
+  await client.remove(done.id);
+});
+
+test('cancelling a histo2mri job ends it cancelled without outputs', async () => {
+  const client = createComputeClient({ baseUrl, token });
+  const receipt = await client.submit(histoSpec(), histoParts());
+  const watching = client.watch(receipt.id, {
+    onStatus: event => {
+      if (event.status === 'running') void client.cancel(receipt.id);
+    },
+  });
+  await assert.rejects(watching, error => error instanceof ComputeError && error.code === 'cancelled');
+  const job = await client.job(receipt.id);
+  assert.equal(job.status, 'cancelled');
+  assert.deepEqual(job.outputs, []);
+  await client.remove(receipt.id);
+});
+
+test('histo2mri refuses invalid specs and wrong files as invalid-spec', async () => {
+  const client = createComputeClient({ baseUrl, token });
+  const png = Buffer.from('\x89PNG\r\n\x1a\n0000', 'latin1');
+  const cases = [
+    [histoSpec(), histoParts({ histo: png }), /TIFF/],
+    [histoSpec(), histoParts({ mask: false }), /histo_mask/],
+    [histoSpec({ cleanslide: true }), histoParts(), /histo_mask/],
+    [histoSpec({ bogus: 1 }), histoParts(), /bogus/],
+    [histoSpec({ orientation: 'oblique' }), histoParts(), /orientation/],
+    [histoSpec({ flip: '' }), histoParts(), /flip/],
+    [histoSpec({ flip: undefined }), histoParts(), /flip/],
+    [histoSpec({ rotation: undefined }), histoParts(), /rotation/],
+    [histoSpec({ pixelSizeUm: 0 }), histoParts(), /pixelSizeUm/],
+    [histoSpec({ pixelSizeUm: [4, 5, 6] }), histoParts(), /pixelSizeUm/],
+    [histoSpec({ pixelSizeUm: undefined }), histoParts(), /pixelSizeUm/],
+    [histoSpec({ cleanslide: true, pixelSizeUm: [4, 5] }), histoParts({ mask: false }), /square/],
+    [histoSpec({ backgroundThreshold: 'auto' }), histoParts(), /backgroundThreshold/],
+    [histoSpec({ profile: 'fast' }), histoParts(), /profile/],
+    [histoSpec({ ransacSampleSize: 2 }), histoParts(), /ransacSampleSize/],
+    [{ ...histoSpec(), argv: ['--pclip', '0', '100'] }, histoParts(), /argv/],
+    [histoSpec(), { ...histoParts(), mri: new Blob(['not a nifti']) }, /NIfTI/],
+    [histoSpec(), { ...histoParts(), 'stack-0': new Blob([histoMri()]) }, /stack-0/],
+  ];
+  for (const [specification, files, reason] of cases) {
+    await assert.rejects(
+      client.submit(JSON.parse(JSON.stringify(specification)), files),
+      error => error.status === 400 && error.code === 'invalid-spec' && reason.test(error.message),
+      `${JSON.stringify(specification.options)} ${Object.keys(files).join(',')}`,
+    );
+  }
 });

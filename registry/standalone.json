@@ -3529,7 +3529,22 @@
       "profile": "interactive",
       "assets": [],
       "downloads": [],
-      "containers": []
+      "containers": [
+        {
+          "id": "histo2mri",
+          "label": "histo2mri 0.1.0 (20261201)",
+          "url": "https://hub.docker.com/r/vnmd/histo2mri_0.1.0",
+          "dockerImage": "vnmd/histo2mri_0.1.0:20261201",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/histo2mri_0.1.0_20261201.simg",
+          "apptainerName": "histo2mri_0.1.0_20261201"
+        }
+      ],
+      "computeServer": {
+        "name": "neurodesk-compute",
+        "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
+        "tool": "histo2mri",
+        "gpu": "optional"
+      }
     }
   }
 }

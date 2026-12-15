@@ -82,6 +82,15 @@ export function exportMetaFor(histologyName, mriName, sidecarJson) {
   return { ...sources, subjectId: subject, sample, stain, sectionId, ...crop, labels: "histo2mri bids" };
 }
 
+/** Compute runs store "section" in the grid. Prefer the downloaded grid's name to a replacement slide. */
+export function resolveSectionId({ gridSectionId, gridFileName, histologyFileName }) {
+  const id = gridSectionId?.trim() || "";
+  if (id && id !== "section") return id;
+  const prefix = gridFileName?.match(/^(.+)_transform_grid\.npz$/i)?.[1].trim();
+  if (prefix && prefix !== "section") return prefix;
+  return histologyFileName ? exportMetaFor(histologyFileName, "", null).sectionId : id;
+}
+
 /**
  * The engine request's settings from the validated form (files are added by the caller). With
  * --cleanslide, `cleanslide` carries the background threshold (0-255 or "auto") as cleanslide

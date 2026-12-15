@@ -10,13 +10,14 @@ use tokio::io::AsyncWriteExt;
 use super::{hex_digest, multipart_error, valid_part_name, ApiError, AppState, MAX_SPEC_BYTES};
 use crate::roots::{self, DataRoot, PathError, RelativePath};
 use crate::tools::project::{part_file_name, DataReference};
-use crate::tools::{self, mrc, nifti, Layout, ReceivedPart, Tool};
+use crate::tools::{self, mrc, nifti, Layout, PartFormat, ReceivedPart, Tool};
 
 /// Leading bytes of every upload kept for validation.
 const KEPT_BYTES: usize = mrc::HEADER_LEN;
 
 /// Streams the multipart parts to `in_dir` and validates the spec. File tools
-/// receive NIfTI (`<part>.nii[.gz]`), project tools MRC (`<part>.mrc`).
+/// receive NIfTI (`<part>.nii[.gz]`) or, where the tool says so, TIFF
+/// (`<part>.tif`); project tools receive MRC (`<part>.mrc`).
 pub async fn receive_job(
     state: &AppState,
     mut multipart: Multipart,
@@ -32,7 +33,6 @@ pub async fn receive_job(
         .ok_or_else(|| ApiError::invalid_spec("'tool' must be a string"))?;
     let tool = tools::find(&state.tools, tool_id)
         .ok_or_else(|| ApiError::invalid_spec(format!("unknown tool '{tool_id}'")))?;
-    let project_tool = matches!(tool.layout(), Layout::Project(_));
 
     let mut parts: Vec<ReceivedPart> = Vec::new();
     let mut digests: Vec<(String, String)> = Vec::new();
@@ -78,10 +78,16 @@ pub async fn receive_job(
             ApiError::runner_unavailable(format!("cannot write upload: {error}"))
         })?;
         drop(file);
-        let part = if project_tool {
-            store_mrc(in_dir, &name, &temp_path, first_bytes, bytes).await?
-        } else {
-            store_nifti(in_dir, &name, &temp_path, &first_bytes, bytes).await?
+        let part = match tool.layout() {
+            Layout::Project(_) => store_mrc(in_dir, &name, &temp_path, first_bytes, bytes).await?,
+            Layout::Files(file_tool) => match file_tool.part_format(&name) {
+                PartFormat::Nifti => {
+                    store_nifti(in_dir, &name, &temp_path, &first_bytes, bytes).await?
+                }
+                PartFormat::Tiff => {
+                    store_tiff(in_dir, &name, &temp_path, first_bytes, bytes).await?
+                }
+            },
         };
         digests.push((name, hex_digest(digest.finish())));
         parts.push(part);
@@ -150,6 +156,28 @@ async fn store_nifti(
         path,
         file_name,
         gzipped,
+        header,
+        bytes,
+    })
+}
+
+/// Stores a TIFF or BigTIFF part as `<part>.tif`, keeping its first bytes;
+/// the tool checks the magic, so a wrong file is `invalid-spec`.
+async fn store_tiff(
+    in_dir: &std::path::Path,
+    name: &str,
+    temp_path: &std::path::Path,
+    header: Vec<u8>,
+    bytes: u64,
+) -> Result<ReceivedPart, ApiError> {
+    let file_name = format!("{name}.tif");
+    let path = in_dir.join(&file_name);
+    rename(temp_path, &path).await?;
+    Ok(ReceivedPart {
+        name: name.to_string(),
+        path,
+        file_name,
+        gzipped: false,
         header,
         bytes,
     })
