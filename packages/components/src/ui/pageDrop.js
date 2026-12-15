@@ -55,7 +55,23 @@ function acceptsExtension(input, name) {
 }
 
 export function routeFiles(files, inputs, primary, occupied = new Set()) {
-  if (primary && files.some(inBidsDwiDataset)) return [[primary, [...files]]];
+  if (primary && files.some(inBidsDwiDataset)) {
+    const metadataInput = inputs.find(candidate => candidate.dataset.neurodeskInput === 'metadata');
+    const isBidsTsv = name => /^(?:participants|sessions|.*_(?:scans|events|channels|electrodes|physio))\.tsv$/i.test(name);
+    const primaryFiles = [];
+    const metadataFiles = [];
+    for (const file of files) {
+      if (metadataInput && /\.(csv|tsv)$/i.test(file.name) && !isBidsTsv(file.name) && acceptsExtension(metadataInput, file.name)) {
+        metadataFiles.push(file);
+      } else {
+        primaryFiles.push(file);
+      }
+    }
+    const routed = [];
+    if (primaryFiles.length) routed.push([primary, primaryFiles]);
+    if (metadataFiles.length) routed.push([metadataInput, metadataFiles]);
+    return routed;
+  }
   const plan = new Map();
   const images = primary?.dataset.neurodeskInput === 'image'
     ? inputs.filter(input => input.dataset.neurodeskInput === 'image')

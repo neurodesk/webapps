@@ -123,7 +123,7 @@ function verifyDefacing(input, image, method) {
           const b = rawB * output.sclSlope + output.sclInter;
           if (a === b || !Number.isFinite(a) || !Number.isFinite(b)) continue;
           changed++;
-          if (rawA !== 0 && (b === 0 || rawB === 0)) zeroed++;
+          if (rawA !== 0 && a !== 0 && (b === 0 || rawB === 0)) zeroed++;
         }
       }
     }
@@ -238,13 +238,13 @@ async function exportStudy(options, sink) {
   const writtenRecords = [];
   const items = plan.items.filter(item => item.include);
   async function write(files, keptDatesByPath = null) {
-    const ledgerSize = ledger.size;
+    const ledgerRevision = ledger.revision;
     for (const file of files) {
       signal?.throwIfAborted();
       await sink.write(file.path, file.bytes);
       written.add(file.path.toLowerCase());
       if (keptDatesByPath) {
-        writtenRecords.push({ path: file.path, keptDates: keptDatesByPath.get(file.path) ?? {}, ledgerSize });
+        writtenRecords.push({ path: file.path, keptDates: keptDatesByPath.get(file.path) ?? {}, ledgerRevision });
       }
     }
   }
@@ -286,12 +286,16 @@ async function exportStudy(options, sink) {
       await write(reportFiles(buildReport(results, policy, { ...context, status: 'incomplete' }), ledger));
     }
   }
-  // If later series added identifiers to the ledger after earlier files were written, re-check those files
-  // against the final ledger before committing so no published output can hold a newly discovered identifier.
-  const finalLedgerSize = ledger.size;
-  if (typeof sink.read === 'function' && writtenRecords.some(rec => rec.ledgerSize < finalLedgerSize)) {
+  // If later series added identifiers or new identifier keys to the ledger after earlier files were
+  // written, re-check those files against the final ledger before committing. Fail closed if the sink
+  // cannot be read back for re-verification.
+  const finalRevision = ledger.revision;
+  if (writtenRecords.some(rec => rec.ledgerRevision < finalRevision)) {
+    if (typeof sink.read !== 'function') {
+      throw new Error('Cannot re-verify written outputs against newly discovered identifiers because the output sink is not readable.');
+    }
     for (const rec of writtenRecords) {
-      if (rec.ledgerSize >= finalLedgerSize) continue;
+      if (rec.ledgerRevision >= finalRevision) continue;
       signal?.throwIfAborted();
       const bytes = await sink.read(rec.path);
       if (scanResidual({ path: rec.path, bytes }, ledger, { policy, keptDates: rec.keptDates }).length) {

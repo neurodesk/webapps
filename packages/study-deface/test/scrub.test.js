@@ -325,7 +325,7 @@ test('date-only AcquisitionDateTime passes residual scan when AcquisitionDate is
 });
 
 test('protected identifier aliases are rejected in keepExtra, prose ImageType is dropped, and redactor catches short embedded names', () => {
-  for (const key of ['MedicalRecordNumber', 'ChartNumber', 'AccountNumber', 'RadiologistCode', 'WardCode']) {
+  for (const key of ['MedicalRecordNumber', 'ChartNumber', 'AccountNumber', 'RadiologistCode', 'WardCode', 'PID', 'NHSNumber', 'NationalID', 'HealthCardNumber', 'MedRecNo']) {
     assert.throws(() => defaultPolicy({ preset: 'selective', keepExtra: [key] }), /Cannot keep/);
   }
   const strict = defaultPolicy('strict');
@@ -333,13 +333,34 @@ test('protected identifier aliases are rejected in keepExtra, prose ImageType is
     Modality: 'MR',
     BidsGuess: ['anat', '_T1w'],
     SequenceVariant: 'SP\\MP',
-    ImageType: ['ORIGINAL', 'PRIMARY', 'Smith Ann'],
+    Manufacturer: 'Patient Alice Smith',
+    ManufacturersModelName: 'Dr John Doe',
+    ConversionSoftware: 'Chart 123456',
+    ImageType: ['ORIGINAL', 'PRIMARY', 'PATIENT_ALICE'],
     ScanningSequence: 'Smith Ann',
   }, strict);
+  assert.equal(sidecar.Manufacturer, undefined);
+  assert.equal(sidecar.ManufacturersModelName, undefined);
+  assert.equal(sidecar.ConversionSoftware, undefined);
   assert.equal(sidecar.ImageType, undefined);
   assert.equal(sidecar.ScanningSequence, undefined);
   assert.equal(sidecar.SequenceVariant, 'SP\\MP');
   assert.equal(sidecar.BidsGuess, undefined);
+  const valid = scrubSidecar({
+    Modality: 'MR',
+    Manufacturer: 'Siemens',
+    ManufacturersModelName: 'MAGNETOM Prisma',
+    ConversionSoftware: 'dcm2niix',
+    ConversionSoftwareVersion: 'v1.0.20240202',
+    ImageType: ['ORIGINAL', 'PRIMARY', 'M', 'ND', 'NORM'],
+    ScanningSequence: 'GR\\IR',
+    SequenceVariant: 'SK\\SP\\MP',
+    ScanOptions: 'IR',
+  }, strict).sidecar;
+  assert.equal(valid.Manufacturer, 'Siemens');
+  assert.equal(valid.ManufacturersModelName, 'MAGNETOM Prisma');
+  assert.equal(valid.ConversionSoftware, 'dcm2niix');
+  assert.deepEqual(valid.ImageType, ['ORIGINAL', 'PRIMARY', 'M', 'ND', 'NORM']);
   const ledger = createLedger([['PatientName', 'Smith^John'], ['Path', 'sub01']]);
   const redact = ledger.redactor();
   assert.equal(redact('patientSmith99'), 'patient[REDACTED]99');

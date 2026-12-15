@@ -178,16 +178,13 @@ export async function createFolderSink(parent, { now = new Date(), signal } = {}
       }
       let cleaned = false;
       try {
-        let owned = true;
+        let owned = false;
         if (parent.getDirectoryHandle) {
           try {
             const current = await parent.getDirectoryHandle(root.name);
             owned = current === root || (typeof root.isSameEntry === 'function' && await root.isSameEntry(current));
           } catch (error) {
-            if (error.name === 'NotFoundError') {
-              owned = false;
-              cleaned = true;
-            }
+            if (error.name === 'NotFoundError') cleaned = true;
           }
         }
         if (owned && parent.removeEntry) {

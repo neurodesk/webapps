@@ -16,7 +16,8 @@ const freeTextKeys = new Set(['StudyDescription', 'SeriesDescription', 'Protocol
   'StudyComments', 'PerformedProcedureStepDescription']);
 const dateKeys = new Set(['StudyDate', 'SeriesDate', 'AcquisitionDate']);
 const institutionKeys = new Set(['InstitutionName', 'StationName', 'InstitutionalDepartmentName', 'DeviceSerialNumber']);
-const idKeys = new Set(['PatientID', 'OtherPatientIDs', 'source_id', 'AccessionNumber']);
+const idKeys = new Set(['PatientID', 'OtherPatientIDs', 'source_id', 'AccessionNumber', 'StudyID']);
+const idKeyPattern = /(?:^|_)(?:id|mrn|urn|ur|pid|uhid|hin|phn|nhs|ssn|sin|nin)$|(?<=[a-z])ID$|medrec|medical.*record|health.*card|national.*id|patient.*id|accession/i;
 const fold = value => String(value).normalize('NFC').toLowerCase();
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -41,6 +42,7 @@ export function idVariants(raw) {
 export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) {
   const records = new Map();
   const phones = new Map();
+  let revision = 0;
   function insert(key, raw) {
     const value = fold(raw).trim();
     if (!value || (key === 'StudyID' && /^\d{1,3}$/.test(value))
@@ -54,7 +56,11 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
       phones.set(value, new RegExp(`(?<![0-9])${[...value].join('[ ()-]*')}(?![0-9])`, 'g'));
     }
     if (!records.has(value)) records.set(value, new Set());
-    records.get(value).add(key);
+    const set = records.get(value);
+    if (!set.has(key)) {
+      set.add(key);
+      revision++;
+    }
   }
 
   function add(key, value) {
@@ -66,7 +72,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
     }
     if (value === null || value === '') return;
     insert(key, value);
-    if (idKeys.has(key)) {
+    if ((idKeys.has(key) || idKeyPattern.test(String(key))) && !(key === 'StudyID' && /^\d{1,3}$/.test(String(value).trim()))) {
       for (const variant of idVariants(value)) insert(key, variant);
     }
     if (/^(?:PatientName|OtherPatientNames|PatientBirthName|PatientMotherBirthName|source_name|name)$|physician|operator/i.test(key)) {
@@ -118,10 +124,13 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
       // An explicitly approved keepExtra key is exempted only when no other key recorded the value.
       if (allowedKeepExtra && [...keys].every(key => key === allowedKeepExtra)) continue;
       if (!phone && /^\d+$/.test(value)) {
+        const target = allowed?.isPath && value.length < 4
+          ? normalized.replace(/_(?:run|echo)-[1-9]\d?(?=[_./]|$)/g, '')
+          : normalized;
         const boundary = value.length < 4
           ? new RegExp(`(?<![\\p{L}\\p{N}])${value}(?![\\p{L}\\p{N}])`, 'u')
           : new RegExp(`(?<![0-9])${value}(?![0-9])`);
-        if (!boundary.test(normalized)) continue;
+        if (!boundary.test(target)) continue;
       } else if (!phone && value.length < 4 && normalized !== value
           && !new RegExp(`(?<![\\p{L}\\p{N}])${escape(value)}(?![\\p{L}\\p{N}])`, 'u').test(normalized)) continue;
       hits.push(value);
@@ -132,6 +141,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
   return {
     add,
     get size() { return records.size; },
+    get revision() { return revision; },
     withoutPatientId(allowedCodes = null) {
       const scoped = allowedCodes
         ? new Set([...allowedCodes].flatMap(id => idVariants(id).map(v => fold(v).trim())))
@@ -192,7 +202,7 @@ export function scanResidual(input, ledger, options = {}) {
   function check(value, location, allowedDate) {
     if (ledger.contains(value, allowedDate)) findings.push({ location });
   }
-  check(path, 'path');
+  check(path, 'path', { isPath: true });
   let data = input;
   if (input?.path && (input.bytes !== undefined || input.text !== undefined)) data = input.bytes ?? input.text;
   else if (input?.sidecar && input.keptDates) data = input.sidecar;
@@ -208,7 +218,8 @@ export function scanResidual(input, ledger, options = {}) {
   if (typeof data === 'string' && path === 'deidentification_report.tsv' && data.startsWith(REPORT_TSV_HEADER + '\n')) {
     // The header, the status and the defaced flag are this package's words; every other cell is scanned.
     for (const line of data.slice(REPORT_TSV_HEADER.length + 1).split('\n')) {
-      for (const cell of reportTableCells(line)) check(cell, 'content');
+      const cells = reportTableCells(line);
+      cells.forEach((cell, idx) => check(cell, 'content', idx === cells.length - 1 ? { isPath: true } : null));
     }
     return findings;
   }
@@ -217,6 +228,7 @@ export function scanResidual(input, ledger, options = {}) {
   const actions = options.policy?.actions ?? {};
   const mode = actions.dates;
   const report = path === 'deidentification_report.json';
+  const datasetDesc = path === 'dataset_description.json';
   function visit(value, depth = 0) {
     if (!value || typeof value !== 'object') {
       check(value, 'content');
@@ -225,8 +237,15 @@ export function scanResidual(input, ledger, options = {}) {
     for (const [key, child] of Object.entries(value)) {
       // A series row sits two levels down, in the `series` array; policy actions one level down.
       const reportKey = report && !Array.isArray(value) && isReportKey(key, depth);
-      if (!Array.isArray(value) && !reportKey) check(key, 'key');
+      const datasetKey = datasetDesc && depth === 0 && !Array.isArray(value)
+        && ((key === 'BIDSVersion' && child === '1.10.0') || (key === 'DatasetType' && child === 'raw') || key === 'Name');
+      if (!Array.isArray(value) && !reportKey && !datasetKey) check(key, 'key');
       if (reportKey && isClosedReportValue(key, child, depth)) continue;
+      if (report && depth === 2 && key === 'outputs' && Array.isArray(child)) {
+        for (const outPath of child) check(outPath, 'content', { isPath: true });
+        continue;
+      }
+      if (datasetDesc && depth === 0 && ((key === 'BIDSVersion' && child === '1.10.0') || (key === 'DatasetType' && child === 'raw'))) continue;
       if (!report && depth === 0) {
         if (isPhysicsValue(key, child)) continue;
         if (actions.uids === 'replace_consistent' && typeof child === 'string'

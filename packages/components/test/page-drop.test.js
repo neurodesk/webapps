@@ -67,6 +67,14 @@ test('a dropped BIDS diffusion dataset stays together at the primary input', () 
   // A session folder holds the DWI images of a longitudinal dataset.
   const session = ['ds/sub-01/ses-1/dwi/sub-01_ses-1_dwi.nii.gz', 'ds/sub-01/ses-2/dwi/sub-01_ses-2_dwi.nii.gz'].map(path => ({ name: path.replace(/^.*\//, ''), _webkitRelativePath: path }));
   assert.deepEqual(routeFiles(session, [scan, mask], scan), [[scan, session]]);
+  // Dropping a naming CSV alongside a BIDS diffusion dataset still routes the CSV to the metadata input.
+  const metadata = { dataset: { neurodeskInput: 'metadata' }, accept: '.csv,.tsv,.txt' };
+  const csv = { name: 'names.csv', _webkitRelativePath: '' };
+  const participants = { name: 'participants.tsv', _webkitRelativePath: 'ds/participants.tsv' };
+  assert.deepEqual(
+    routeFiles([...files, participants, csv], [scan, metadata], scan),
+    [[scan, [...files, participants]], [metadata, [csv]]],
+  );
 });
 
 // jsdom has no DataTransfer; a drop carries file items and the input keeps whatever files it is given.

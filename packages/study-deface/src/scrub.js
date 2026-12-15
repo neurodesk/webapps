@@ -51,7 +51,9 @@ const choices = {
 const canonical = key => key.replace(/[^a-z0-9]/gi, '').toLowerCase();
 const protectedKeys = new Set([...DCM2NIIX_ANONYMIZE_DROPPED_FLOOR, ...categoryOf.keys()].map(canonical));
 const safeKey = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-const dangerous = /mrn|ur|medical|record|chart|account|social|insurance|license|passport|contact|guardian|family|employer|street|city|postal|zip_?code|subject|participant|person|radiologist|technologist|nurse|staff|private|file|path|folder|dir|referrer|referring|surgeon|clinician|doctor|ward|clinic|hospital|history|diagnosis|note|phone|tel|email|dob|ssn|medicare|patient|birth|physician|operator|address|telephone|name|identifier|accession|uid|date|time|comment|description|serial|station|institution|(?:^|_)id$|^constructor$|^prototype$/i;
+const dangerousAcronym = /(?:^|[^A-Za-z])(?:PID|MRN|URN|UR|UHID|HIN|PHN|NHS|SSN|SIN|NIN|DOB|YOB|PHI|PII)(?:$|[^a-z])|[a-z]ID$/;
+const dangerous = /(?:^|_)(?:id|pid|mrn|urn|ur|uhid|hin|phn|nhs|ssn|sin|nin|dob|yob|phi|pii)(?:$|_)|medrec|medical|record|chart|account|national|health|card|social|insurance|medicare|medicaid|license|passport|tax|citizen|driver|student|employee|contact|guardian|family|mother|father|spouse|employer|address|street|city|postal|zip|subject|participant|person|member|donor|patient|birth|age|sex|gender|ethnic|race|radiologist|technologist|nurse|staff|physician|operator|surgeon|clinician|doctor|referrer|referring|performing|attending|ward|clinic|hospital|facility|institution|station|serial|history|diagnosis|indication|note|memo|comment|description|narrative|phone|tel|fax|mobile|email|private|file|path|folder|dir|name|initial|alias|pseudo|identifier|accession|uid|uuid|guid|date|time|stamp|^constructor$|^prototype$/i;
+const isDangerousKey = key => dangerousAcronym.test(key) || dangerous.test(key);
 
 export function defaultPolicy(input = 'strict') {
   const config = typeof input === 'string' ? { preset: input } : input;
@@ -64,7 +66,7 @@ export function defaultPolicy(input = 'strict') {
   const scrubExtra = [...(config.scrubExtra ?? [])];
   const keepExtra = [...(config.keepExtra ?? [])];
   for (const key of keepExtra) {
-    if (!safeKey.test(key) || protectedKeys.has(canonical(key)) || dangerous.test(key)) {
+    if (!safeKey.test(key) || protectedKeys.has(canonical(key)) || isDangerousKey(key)) {
       throw new Error('Cannot keep a protected field or raw identifier.');
     }
   }
@@ -90,8 +92,34 @@ export function createUidMapper(salt = globalThis.crypto.getRandomValues(new Uin
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._+()/:-]{0,63}$/.test(value);
-const csToken = value => typeof value === 'string' && /^[A-Za-z0-9_+-]{1,32}$/.test(value);
-const csList = value => typeof value === 'string' && /^[A-Za-z0-9_+-]{1,16}(?:\\[A-Za-z0-9_+-]{1,16}){0,7}$/.test(value);
+const manufacturer = value => typeof value === 'string' && /^(?:Siemens(?:\s+Healthineers)?|GE\s+(?:MEDICAL\s+SYSTEMS|Healthcare)|Philips(?:\s+(?:Medical\s+Systems|Healthcare))?|Toshiba(?:\s+MEC)?|Canon(?:\s+Medical\s+Systems)?|Bruker(?:\s+BioSpin)?|Hitachi(?:\s+Medical\s+Corporation)?|Fujifilm(?:\s+Healthcare)?|United\s+Imaging(?:\s+Healthcare)?|Esaote|Varian|Agilent|Neusoft|Aspect(?:\s+Imaging)?|Hyperfine|FONAR|Time\s+Medical|Neurodesk)$/i.test(value.trim());
+const modelName = value => typeof value === 'string' && /^(?:MAGNETOM[\s_][A-Za-z0-9.+_-]{1,24}(?:[\s_][A-Za-z0-9.+_-]{1,16})?|(?:Prisma|Skyra|Trio|TrioTim|Avanto|Aera|Vida|Sola|Verio|Espree|Symphony|Sonata|Allegra|Cima|Terra|Altea|Lumina|Free\.Max|Free\.Star|Amira|Sempra|Spectra|Biograph|SIGNA|DISCOVERY|Optima|Brivo|GENESIS|Revolution|LightSpeed|Ingenia|Achieva|Intera|Panorama|Prodiva|Elition|Ambition|Gyroscan|Brilliance|IQon|Vereos|Gemini|Vantage|Excelart|Aquilion|Celesteion|Orian|Galan|Elan|Fortian|uMR|uCT|uMI|uEXPLORER|BioSpec|PharmaScan|Icon|ClinScan|AVANCE|Echelon|Oasis|Aperto|AIRIS|Trillium|Scenaria|Swoop|G-scan|O-scan|Magnifico|S-scan|NeuMR|NeuViz|MR\s*\d{4})(?:[\s_.-][A-Za-z0-9.+_-]{1,20}){0,2})$/i.test(value.trim());
+const conversionSoftware = value => typeof value === 'string' && /^(?:dcm2niix|dcm2nii|dicm2nii|mrconvert|mri_convert|heudiconv|dcmstack|nibabel|SimpleITK|ITK|SPM|FSL|AFNI|FreeSurfer|niimath|StudyDeface)$/i.test(value.trim());
+const softwareVersion = value => typeof value === 'string' && /^v?\d+(?:\.\d+){1,3}(?:[-+.][A-Za-z0-9]+){0,3}(?:\s+\([A-Za-z0-9_ .+-]{1,32}\))?$/.test(value.trim());
+const csEnumList = allowed => value => {
+  if (typeof value !== 'string' || !value || value.length > 64) return false;
+  const parts = value.split('\\');
+  return parts.length <= 8 && parts.every(part => allowed.has(part.toUpperCase()));
+};
+const SCANNING_SEQUENCES = new Set(['SE', 'IR', 'GR', 'EP', 'RM', 'NONE']);
+const SEQUENCE_VARIANTS = new Set(['SK', 'MTC', 'SS', 'TRSS', 'SP', 'MP', 'OSP', 'NONE']);
+const SCAN_OPTIONS = new Set([
+  'PER', 'RG', 'CG', 'PPG', 'FC', 'PFF', 'PFP', 'SP', 'FS', 'IR', 'CT', 'SFS', 'SAT1', 'SAT2', 'SAT3',
+  'NPW', 'VB', 'EDR', 'ZIP', 'ZIP2', 'ZIP4', 'ZIP512', 'ACC', 'ASSET', 'ARC', 'SENSE', 'GRAPPA', 'CS',
+  'CAIPIRINHA', 'SMS', 'MB', 'EPI', 'FAST', 'GEMS', 'FILTERED', 'SEQ', 'TRF', 'MP', 'NONE',
+]);
+const IMAGE_TYPE_TERMS = new Set([
+  'ORIGINAL', 'DERIVED', 'PRIMARY', 'SECONDARY', 'M', 'P', 'R', 'I', 'MAGNITUDE', 'PHASE', 'REAL', 'IMAGINARY',
+  'ND', 'NORM', 'DIS2D', 'DIS3D', 'FM', 'MFSPLIT', 'MOSAIC', 'RETRO', 'PROSPECTIVE', 'DIFFUSION', 'TRACEW',
+  'ADC', 'FA', 'TENSOR', 'B0', 'NONE', 'MIXED', 'OTHER', 'SINGLE', 'MULTI', 'AXIAL', 'LOCALIZER', 'REFORMATTED',
+  'MPR', 'PROJECTION', 'CSA', 'SH', 'S', 'C', 'T1', 'T2', 'FLAIR', 'MPRAGE', 'REST', 'BOLD', 'ASL', 'PERFUSION',
+  'ANGIO', 'TOF', 'MIP', 'SWI', 'QSM', 'GRE', 'SE', 'FSE', 'TSE', 'EPI', 'IR', 'FL2D', 'FL3D', 'NON_PARALLEL',
+  'PARALLEL', 'ADD', 'SUB', 'MEAN', 'STD', 'T1_MAP', 'T2_MAP', 'B1', 'FIELD_MAP', 'UNIFIED', 'WATER', 'FAT',
+  'IN_PHASE', 'OUT_PHASE', 'OPPOSED', 'COMP', 'GADO', 'STILL', 'DYNAMIC', 'CARDIAC', 'CINE', 'TAGGING',
+  'VELOCITY', 'FLOW', 'RESAMPLED', 'DUMMY', 'SPEC', 'MRS', 'FMRI', 'DTI', 'DWI', 'PWI', 'DCE', 'DSC', 'MRA',
+  'MRV', 'MTC', 'CEST', '3D', '2D', 'FFE', 'TFE', 'BTFE', 'SSFP', 'SPGR', 'MP2RAGE', 'INV1', 'INV2', 'UNI',
+  'DEN', 'HE', 'M_FFE', 'M_SE', 'M_IR', 'M_B1', 'P_FFE', 'P_SE', 'T2_STAR', 'B1_MAP',
+]);
 const enumOf = (...values) => value => values.includes(value);
 const vector = size => value => Array.isArray(value) && (size ? value.length === size : value.length <= 65536)
   && value.length > 0 && value.every(finite);
@@ -110,10 +138,10 @@ export const TECHNICAL_FIELDS = Object.freeze({
   PhaseEncodingDirection: enumOf('i', 'i-', 'j', 'j-', 'k', 'k-'),
   SliceEncodingDirection: enumOf('i', 'i-', 'j', 'j-', 'k', 'k-'),
   InPlanePhaseEncodingDirectionDICOM: enumOf('ROW', 'COL'),
-  Manufacturer: token, ManufacturersModelName: token, ManufacturerModelName: token,
-  ScanningSequence: csList, SequenceVariant: csList, ScanOptions: csList,
-  ConversionSoftware: token, ConversionSoftwareVersion: token,
-  ImageType: value => Array.isArray(value) && value.length <= 32 && value.every(csToken),
+  Manufacturer: manufacturer, ManufacturersModelName: modelName, ManufacturerModelName: modelName,
+  ScanningSequence: csEnumList(SCANNING_SEQUENCES), SequenceVariant: csEnumList(SEQUENCE_VARIANTS), ScanOptions: csEnumList(SCAN_OPTIONS),
+  ConversionSoftware: conversionSoftware, ConversionSoftwareVersion: softwareVersion,
+  ImageType: value => Array.isArray(value) && value.length <= 32 && value.every(v => typeof v === 'string' && IMAGE_TYPE_TERMS.has(v.toUpperCase())),
   ImageOrientationPatientDICOM: vector(6), PixelSpacing: vector(2), SliceTiming: vector(), VolumeTiming: vector(),
   NonlinearGradientCorrection: value => typeof value === 'boolean',
 });
@@ -125,9 +153,12 @@ const uidFields = {
 };
 
 export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false, identifiers = null } = {}) {
-  function collect(object, nested = false) {
+  function collect(object, nested = false, parentKey = null) {
     if (!object || typeof object !== 'object') return;
-    for (const [key, value] of Object.entries(object)) {
+    const entries = Array.isArray(object)
+      ? object.map(value => [parentKey ?? 'Identifier', value])
+      : Object.entries(object);
+    for (const [key, value] of entries) {
       if (!nested && key === 'BidsGuess') continue;
       if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key) && TECHNICAL_FIELDS[key](value)) continue;
       if (!nested && key === 'ImageType' && Array.isArray(value)) {
@@ -136,8 +167,10 @@ export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false
         }
         continue;
       }
-      if (value && typeof value === 'object') collect(value, true);
-      else if (value != null) {
+      if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key)) continue;
+      if (value && typeof value === 'object') {
+        collect(value, true, Array.isArray(value) ? key : null);
+      } else if (value != null) {
         const text = String(value).trim();
         if (!text) continue;
         if (key === 'StudyID' && /^\d{1,3}$/.test(text)) continue;
@@ -146,7 +179,7 @@ export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false
         const category = categoryOf.get(effectiveKey);
         const longNumeric = typeof value === 'number' && Number.isFinite(value) && String(Math.trunc(Math.abs(value))).length >= 5;
         if (DIRECT_IDENTIFIERS.has(effectiveKey) || ['patientId', 'accession', 'uids'].includes(category)
-            || (!category && dangerous.test(effectiveKey) && (typeof value === 'string' || longNumeric))) {
+            || (!category && isDangerousKey(effectiveKey) && (typeof value === 'string' || longNumeric))) {
           identifiers?.add(effectiveKey, value);
           ledger?.add(effectiveKey, value);
         } else if (['dates', 'times', 'institution', 'freeText'].includes(category)) {
@@ -155,7 +188,7 @@ export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false
       }
     }
   }
-  collect(json, false);
+  collect(json, false, null);
 }
 
 export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) {
@@ -178,11 +211,15 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
     keptExemptFields.push(key);
   };
   for (const [key, value] of Object.entries(json)) {
-    if (Object.hasOwn(TECHNICAL_FIELDS, key) && TECHNICAL_FIELDS[key](value)) {
-      if (!isPhysicsValue(key, value) && identifiers.contains(value)) throw new ResidualIdentifierError();
-      if (key === 'ImageType' && value.some(v => ledger.contains(v))) continue;
-      sidecar[key] = Array.isArray(value) ? [...value] : value;
-    } else if (keepExtra.includes(key) && !Object.hasOwn(TECHNICAL_FIELDS, key)
+    if (Object.hasOwn(TECHNICAL_FIELDS, key)) {
+      if (TECHNICAL_FIELDS[key](value)) {
+        if (!isPhysicsValue(key, value) && identifiers.contains(value)) throw new ResidualIdentifierError();
+        if (key === 'ImageType' && value.some(v => ledger.contains(v))) continue;
+        sidecar[key] = Array.isArray(value) ? [...value] : value;
+      } else if (!isPhysicsValue(key, value) && typeof value === 'string' && (identifiers.contains(value) || ledger.contains(value))) {
+        throw new ResidualIdentifierError();
+      }
+    } else if (keepExtra.includes(key)
       && !identifiers.contains(value) && !ledger.contains(value, { keepExtraKey: key })
       && (finite(value) || typeof value === 'boolean' || (typeof value === 'string' && /^[A-Za-z0-9._-]{1,40}$/.test(value)))) {
       exempt(key, value);
@@ -195,8 +232,14 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
   if (actions.patientId === 'replace_research_id') {
     const id = context.researchId;
     if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)
-        || identifiers.contains(id) || [json.PatientID, item.patientId].some(raw =>
-          raw && !(allowPatientIdAsCode && id === raw) && id.toLowerCase().includes(String(raw).toLowerCase()))) {
+        || identifiers.contains(id) || [json.PatientID, item.patientId].some(raw => {
+          if (raw == null || raw === '') return false;
+          const text = String(raw).trim();
+          if (!text || (allowPatientIdAsCode && id === text)) return false;
+          return text.length >= 4
+            ? id.toLowerCase().includes(text.toLowerCase())
+            : id.toLowerCase() === text.toLowerCase();
+        })) {
       throw new Error('Missing, unsafe or original research ID.');
     }
     sidecar.PatientID = id;

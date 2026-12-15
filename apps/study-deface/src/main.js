@@ -21,7 +21,7 @@ import {
   clearFieldError,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
-import { decodeNiftiBuffer, parseNiftiHeader } from "@neurodesk/webapp-components/file-io/nifti";
+import { decodeNiftiBuffer, sameNiftiGrid } from "@neurodesk/webapp-components/file-io/nifti";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { parseDicomHeader } from "@neurodesk/mri2vid/readers/dicom.js";
 import {
@@ -516,9 +516,9 @@ function commitMapping(next, file) {
   $("mappingInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [file] } }));
 }
 
-async function loadMapping(file) {
+async function loadMapping(file, expectedSeq = ++mappingSeq) {
   if (busy) throw new Error("Wait for the current task to finish, or cancel it, then retry.");
-  const seq = ++mappingSeq;
+  const seq = expectedSeq;
   let next;
   try {
     next = readMapping(parseDelimited(new Uint8Array(await file.arrayBuffer())));
@@ -589,14 +589,15 @@ async function run({ signal, destination = $("destination").value, report = () =
         report({ message: text, value: total ? done / total : 0 });
         render();
       },
-      onResult: (row, item) => {
+      onResult: (row) => {
         partial.set(row.id, row);
         if (row.status !== "completed") {
           // Never write an unverified output path to the log; the row number and closed reason code explain it.
           log.log(`Series ${runNumbers.get(row.id)} was not saved: ${failureReason(row)}.`, "warning");
         } else if (row.reviewRequired) {
+          // Keep output paths out of live logs until the study-wide final verification completes.
           const kept = row.keptFreeTextTokens?.length ? ` Kept sequence words: ${row.keptFreeTextTokens.join(", ")}.` : "";
-          log.log(`Series ${runNumbers.get(row.id)} (${item?.path ?? "saved"}) needs review before sharing.${kept}${row.defaced ? "" : " It was saved without defacing."}`, "warning");
+          log.log(`Series ${runNumbers.get(row.id)} needs review before sharing.${kept}${row.defaced ? "" : " It was saved without defacing."}`, "warning");
         }
         render();
       },
@@ -664,9 +665,7 @@ async function sameImageGrid(aBytes, bFile) {
       decodeNiftiBuffer(aBytes),
       decodeNiftiBuffer(await bFile.arrayBuffer()),
     ]);
-    const a = parseNiftiHeader(new DataView(aRaw.buffer, aRaw.byteOffset, aRaw.byteLength));
-    const b = parseNiftiHeader(new DataView(bRaw.buffer, bRaw.byteOffset, bRaw.byteLength));
-    return a.dims[0] === b.dims[0] && a.nx === b.nx && a.ny === b.ny && a.nz === b.nz;
+    return sameNiftiGrid(aRaw, bRaw);
   } catch {
     return false;
   }
@@ -747,11 +746,12 @@ $("imageInput").addEventListener("change", (event) => {
     const token = { files, replacing };
     pendingImage = token;
     if (replacing) busy?.abort(cancelled());
-    studyLoad.finally(() => {
+    const resume = () => {
       if (pendingImage !== token || busy) return;
       pendingImage = null;
       apply();
-    });
+    };
+    studyLoad.then(resume, resume);
     return;
   }
   apply();
@@ -761,8 +761,10 @@ $("mappingInput").addEventListener("change", (event) => {
   replacingMapping = false;
   const [file] = event.target.files;
   event.target.value = "";
+  const seq = ++mappingSeq;
   const apply = () => {
-    if (file) return loadMapping(file).catch(fail);
+    if (seq !== mappingSeq) return undefined;
+    if (file) return loadMapping(file, seq).catch(fail);
     if (replacing) {
       clearMapping();
       replan();
@@ -770,10 +772,10 @@ $("mappingInput").addEventListener("change", (event) => {
     return undefined;
   };
   if (studyLoad) {
-    const token = { file, replacing };
+    const token = { file, replacing, seq };
     pendingMapping = token;
     studyLoad.then(() => {
-      if (pendingMapping !== token || busy) return;
+      if (pendingMapping !== token || seq !== mappingSeq || busy) return;
       pendingMapping = null;
       void apply();
     }, () => {

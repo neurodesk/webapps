@@ -507,15 +507,37 @@ test('scaling-only changes on background zeros and 4D single-frame edits fail de
   });
   assert.equal(res4d.report.completed, 0);
   assert.equal(res4d.report.series[0].reasonCode, 'defacing-unchanged');
+
+  // Rescaled volume (slope 1, inter -1024): editing physically zero background voxels (raw 1024 -> 0)
+  // while foreground voxels remain untouched must fail verification.
+  const volRescaled = makeVolume([32, 32, 32]);
+  const vr = new DataView(volRescaled.buffer);
+  vr.setFloat32(112, 1, true);
+  vr.setFloat32(116, -1024, true);
+  for (let i = 0; i < 1000; i++) vr.setInt16(368 + i * 2, 1024, true); // physical 0 background
+  for (let i = 1000; i < 32 * 32 * 32; i++) vr.setInt16(368 + i * 2, 1200, true); // foreground
+  const backgroundOnly = ({ input }) => {
+    const out = input.slice();
+    const view = new DataView(out.buffer);
+    for (let i = 0; i < 60; i++) view.setInt16(368 + i * 2, 0, true);
+    return out;
+  };
+  const resBg = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: volRescaled, json: { Modality: 'MR' } }),
+    deface: backgroundOnly,
+  });
+  assert.equal(resBg.report.completed, 0);
+  assert.equal(resBg.report.series[0].reasonCode, 'defacing-unchanged');
 });
 
 test('late-discovered identifiers in later echoes or later series block previously approved files on ZIP and folder sinks', async () => {
-  // Multi-echo: echo 2 reveals OldName that appeared in echo 1's Manufacturer.
+  // Multi-echo: echo 2 reveals Siemens that appeared in echo 1's valid Manufacturer.
   const multiEcho = await runStudy({
     plan: planOf(1),
     convert: async () => [
-      { suffix: '_e1', nifti: image(), json: { Modality: 'MR', Manufacturer: 'OldName' } },
-      { suffix: '_e2', nifti: image(), json: { Modality: 'MR', PatientName: 'OldName' } },
+      { suffix: '_e1', nifti: image(), json: { Modality: 'MR', Manufacturer: 'Siemens' } },
+      { suffix: '_e2', nifti: image(), json: { Modality: 'MR', PatientName: 'Siemens' } },
     ],
     deface,
   });
@@ -523,19 +545,52 @@ test('late-discovered identifiers in later echoes or later series block previous
   assert.equal(multiEcho.report.blocked, 1);
   assert.equal(multiEcho.report.series[0].reasonCode, 'residual-identifier');
 
-  // Cross-series: series 1 writes Manufacturer: LateName, series 2 reveals PatientName: LateName.
+  // Cross-series with constant ledger.size but incremented ledger.revision:
+  // series 0 keeps InstitutionName: Smith under institution: false, series 1 reveals PatientName: Smith.
+  const crossInstitutionConvert = async item => ({
+    nifti: image(),
+    json: item.id === 's0'
+      ? { Modality: 'MR', InstitutionName: 'Smith' }
+      : { Modality: 'MR', PatientName: 'Smith' },
+  });
+  const keepInst = { preset: 'selective', actions: { institution: false } };
+  await assert.rejects(runStudy({ plan: planOf(2), policy: keepInst, convert: crossInstitutionConvert, deface }), /residual identifier/i);
+
+  // Cross-series on folder sink cleans up partial directory on late discovery.
   const crossSeriesConvert = async item => ({
     nifti: image(),
     json: item.id === 's0'
-      ? { Modality: 'MR', Manufacturer: 'LateName' }
-      : { Modality: 'MR', PatientName: 'LateName' },
+      ? { Modality: 'MR', Manufacturer: 'Siemens' }
+      : { Modality: 'MR', PatientName: 'Siemens' },
   });
-  await assert.rejects(runStudy({ plan: planOf(2), convert: crossSeriesConvert, deface }), /residual identifier/i);
   const parent = new Directory('parent');
   const folderSink = await createFolderSink(parent);
   await assert.rejects(runStudy({ plan: planOf(2), sink: folderSink, convert: crossSeriesConvert, deface }), /residual identifier/i);
   assert.equal(folderSink.cleanup.cleaned, true);
   assert.equal(parent.children.size, 0);
+
+  // A non-readable sink fails closed when ledger.revision grows after earlier files were written.
+  const writeOnlySink = { kind: 'custom', write: async () => {}, close: async () => ({}), abort: async () => {} };
+  await assert.rejects(runStudy({ plan: planOf(2), sink: writeOnlySink, convert: crossSeriesConvert, deface }), /not readable/i);
+});
+
+test('short numeric PatientIDs succeed across BIDS dataset_description, clinical flat export and repeated runs', async () => {
+  for (const shortId of ['0', '1', '10']) {
+    const plan = buildPlan({
+      series: [
+        { id: 's0', patientId: shortId, studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', seriesNumber: 1, defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true, dicomDates: { StudyDate: '2024-06-01' } },
+        { id: 's1', patientId: shortId, studyUid: '1.2.840.2000', seriesUid: '1.2.840.3001', seriesNumber: 2, defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true, dicomDates: { StudyDate: '2024-06-01' } },
+      ],
+    });
+    assert.deepEqual(plan.errors, []);
+    const bidsRes = await runStudy({ plan, convert, deface });
+    assert.equal(bidsRes.report.completed, 2, `BIDS export failed for PatientID ${shortId}`);
+  }
+  const flatPlan = buildPlan({
+    series: [{ id: 's0', patientId: '1', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true, dicomDates: { StudyDate: '2024-06-01' } }],
+  }, null, { layout: 'flat' });
+  const flatRes = await runStudy({ plan: flatPlan, policy: 'clinical_research', convert, deface });
+  assert.equal(flatRes.report.completed, 1);
 });
 
 test('concurrent folder sinks allocate distinct directories, check ownership on abort and count created files on failed writes', async () => {
@@ -556,6 +611,26 @@ test('concurrent folder sinks allocate distinct directories, check ownership on 
   await sinkOwned.abort();
   assert.equal(sinkOwned.cleanup.cleaned, false);
   assert.equal(parent.children.get(sinkOwned.name), intruder);
+
+  // An I/O error during ownership verification fails closed and never deletes the folder.
+  const sinkErr = await createFolderSink(parent, { now });
+  const origGetDir = parent.getDirectoryHandle.bind(parent);
+  parent.getDirectoryHandle = async (name, opts) => {
+    const dir = await origGetDir(name, opts);
+    return name === sinkErr.name ? { ...dir, kind: 'directory', name } : dir;
+  };
+  sinkErr.root.isSameEntry = async () => { throw new Error('I/O failure'); };
+  let removedErr = false;
+  const origRemove = parent.removeEntry.bind(parent);
+  parent.removeEntry = async (name, opts) => {
+    if (name === sinkErr.name) removedErr = true;
+    return origRemove(name, opts);
+  };
+  await sinkErr.abort();
+  assert.equal(removedErr, false);
+  assert.equal(sinkErr.cleanup.cleaned, false);
+  parent.getDirectoryHandle = origGetDir;
+  parent.removeEntry = origRemove;
 
   // A write that fails after file creation counts the created file and reports uncertain swap cleanup.
   const parentFail = new Directory('parentFail');

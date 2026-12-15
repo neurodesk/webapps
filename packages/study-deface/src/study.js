@@ -51,29 +51,30 @@ function extract(fields) {
     const date = normalizeDicomDate(fields[key]);
     if (date) dicomDates[key] = date;
   }
+  const str = value => (value == null ? '' : String(value).trim());
   const comments = ['ImageComments', 'PatientComments', 'StudyComments', 'StudyDescription',
-    'SeriesDescription', 'ProtocolName', 'PerformedProcedureStepDescription'].map(k => fields[k]).filter(Boolean);
+    'SeriesDescription', 'ProtocolName', 'PerformedProcedureStepDescription'].map(k => str(fields[k])).filter(Boolean);
   return {
-    patientId: fields.PatientID ?? '',
-    issuerOfPatientId: fields.IssuerOfPatientID ?? '',
-    patientName: fields.PatientName ?? '',
+    patientId: str(fields.PatientID),
+    issuerOfPatientId: str(fields.IssuerOfPatientID),
+    patientName: str(fields.PatientName),
     patientBirthDate: normalizeDicomDate(fields.PatientBirthDate) ?? '',
-    patientSex: fields.PatientSex ?? '',
-    studyUid: fields.StudyInstanceUID ?? '',
-    seriesUid: fields.SeriesInstanceUID ?? '',
-    sopUid: fields.SOPInstanceUID ?? '',
-    frameOfReferenceUid: fields.FrameOfReferenceUID ?? '',
-    studyId: fields.StudyID ?? '',
-    accessionNumber: fields.AccessionNumber ?? '',
+    patientSex: str(fields.PatientSex),
+    studyUid: str(fields.StudyInstanceUID),
+    seriesUid: str(fields.SeriesInstanceUID),
+    sopUid: str(fields.SOPInstanceUID),
+    frameOfReferenceUid: str(fields.FrameOfReferenceUID),
+    studyId: str(fields.StudyID),
+    accessionNumber: str(fields.AccessionNumber),
     studyDate: dicomDates.StudyDate ?? '',
     dicomDates,
     seriesNumber: fields.SeriesNumber ?? '',
-    description: fields.SeriesDescription ?? '',
-    protocolName: fields.ProtocolName ?? '',
+    description: str(fields.SeriesDescription),
+    protocolName: str(fields.ProtocolName),
     hasFreeTextComments: comments.length > 0,
     commentsPreview: comments.join(' · ').slice(0, 256),
-    imageType: fields.ImageType ?? '',
-    modality: fields.Modality ?? '',
+    imageType: Array.isArray(fields.ImageType) ? fields.ImageType.join('\\') : str(fields.ImageType),
+    modality: str(fields.Modality),
     burnedInAnnotation: fields.BurnedInAnnotation,
     complexImageComponent: fields.ComplexImageComponent,
     mrAcquisitionType: fields.MRAcquisitionType,
@@ -150,8 +151,11 @@ async function readDicom(entry, parse, seed, warnings, signal) {
 }
 
 const tagByName = new Map([...DICOM_TAGS.values()].map(spec => [spec.keyword, spec]));
-function harvestJson(json, seed, nested = false) {
-  for (const [key, value] of Object.entries(json)) {
+function harvestJson(json, seed, nested = false, parentKey = null) {
+  const entries = Array.isArray(json)
+    ? json.map(value => [parentKey ?? 'Identifier', value])
+    : Object.entries(json);
+  for (const [key, value] of entries) {
     if (!nested && key === 'BidsGuess') continue;
     if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key) && TECHNICAL_FIELDS[key](value)) continue;
     if (!nested && key === 'ImageType' && Array.isArray(value)) {
@@ -160,8 +164,9 @@ function harvestJson(json, seed, nested = false) {
       }
       continue;
     }
-    if (value && typeof value === 'object') harvestJson(value, seed, true);
-    else if (tagByName.get(key)?.category !== 'technical') {
+    if (value && typeof value === 'object') {
+      harvestJson(value, seed, !Array.isArray(value) || nested, Array.isArray(value) ? key : null);
+    } else if (tagByName.get(key)?.category !== 'technical') {
       const longNumeric = typeof value === 'number' && Number.isFinite(value) && String(Math.trunc(Math.abs(value))).length >= 5;
       if (tagByName.has(key) || typeof value === 'string' || longNumeric) {
         const seedKey = nested && key === 'PatientID' ? 'OtherPatientIDs' : key;

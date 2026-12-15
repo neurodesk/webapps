@@ -73,9 +73,10 @@ function specificity(row) {
 function identityMatch(row, s) {
   if (row.source_folder && row.source_folder !== s.sourceFolder) return null;
   let normalized = false;
-  if (row.source_id && row.source_id !== s.patientId) {
+  const pid = s.patientId == null ? '' : String(s.patientId);
+  if (row.source_id && row.source_id !== pid) {
     const id = row.source_id.replace(/^0+/, '');
-    if (!id || id !== s.patientId?.replace(/^0+/, '')) return null;
+    if (!id || id !== pid.replace(/^0+/, '')) return null;
     normalized = true;
   }
   if (row.source_name && (s.patientName || !row.source_id) && row.source_name !== s.patientName) {
@@ -144,7 +145,7 @@ function collectRules(rows, items, warnings) {
 
 const seriesOrder = value => (has(value) && Number.isFinite(Number(value)) ? Number(value) : Infinity);
 
-function numberRuns(items, validate) {
+function numberRuns(items, validate, autoRuns) {
   const groups = new Map();
   for (const item of items) {
     if (!item.include || !item.basePath || item.filename || item.run) continue;
@@ -160,6 +161,7 @@ function numberRuns(items, validate) {
       || a.id.localeCompare(b.id));
     group.forEach((item, index) => {
       item.run = String(index + 1);
+      autoRuns.add(item);
       validate(item);
     });
   }
@@ -172,7 +174,7 @@ function matchesForbidden(target, forbidden, { standardSuffix = false } = {}) {
     : text.includes(token)));
 }
 
-function checkTargets(item, forbidden, layout, checkLedger) {
+function checkTargets(item, forbidden, layout, checkLedger, autoRuns) {
   for (const [key, prefix] of [['participant', 'sub-'], ['session', 'ses-']]) {
     if (!item[key]) continue;
     if (item[key].includes('-') && !item[key].startsWith(prefix)) throw new Error('Invalid ' + key + ' prefix.');
@@ -189,8 +191,11 @@ function checkTargets(item, forbidden, layout, checkLedger) {
   if (!item.participant || !item.include) return;
   if (!item.filename && !item.suffix) throw new Error('Select a suffix or filename.');
   const { participant, session, acq, run, suffix, filename } = item;
-  for (const target of [participant, session, acq, run, filename].filter(Boolean)) {
+  for (const target of [participant, session, acq, filename].filter(Boolean)) {
     if (matchesForbidden(target, forbidden) || checkLedger?.contains(target)) throw new Error('Source identifier in output target.');
+  }
+  if (run && !autoRuns?.has(item) && run.length >= 4 && (matchesForbidden(run, forbidden) || checkLedger?.contains(run))) {
+    throw new Error('Source identifier in output target.');
   }
   const standardSuffix = Object.hasOwn(datatypes, suffix);
   if (suffix && (matchesForbidden(suffix, forbidden, { standardSuffix }) || (!standardSuffix && checkLedger?.contains(suffix)))) {
@@ -201,7 +206,7 @@ function checkTargets(item, forbidden, layout, checkLedger) {
   const stem = filename || [subject, visit, acq && 'acq-' + acq, run && 'run-' + run, suffix].filter(Boolean).join('_');
   const directory = layout === 'flat' ? [] : [subject, visit, item.datatype].filter(Boolean);
   const candidate = sanitizePath([...directory, stem].join('/'));
-  if (checkLedger?.contains(candidate)) throw new Error('Source identifier in output target.');
+  if (checkLedger?.contains(candidate, { isPath: true })) throw new Error('Source identifier in output target.');
   item.basePath = candidate;
   item.paths = ['.nii.gz', '.json', '.bval', '.bvec'].map(ext => item.basePath + ext);
   item.path = item.outputPath = item.paths[0];
@@ -216,12 +221,21 @@ export function buildPlan(study, mappingResult, options = {}) {
   const forbidden = new Set();
   const rawSeeds = [...(study.ledgerSeeds ?? [])];
   const extraSeeds = [];
-  function identity(id, name, dob, extra = {}) {
-    if (id) {
-      rawSeeds.push({ key: 'PatientID', value: id });
-      if (!allowPatientIdAsCode) {
-        extraSeeds.push({ key: 'PatientID', value: id });
-        for (const variant of idVariants(id)) forbidden.add(compact(variant));
+  const primaryPatientIds = new Set(study.series.map(series => {
+    const p = study.participants?.find(part => (part.id && part.id === series.participantId) || part.series?.includes(series));
+    const pid = series.patientId ?? p?.patientId;
+    return pid == null || pid === '' ? '' : String(pid).trim();
+  }).filter(Boolean));
+  const primaryFolded = new Set([...primaryPatientIds].flatMap(id => idVariants(id).map(v => fold(v).trim())));
+  function identity(id, name, dob, extra = {}, { fromCsv = false } = {}) {
+    if (id != null && id !== '') {
+      const text = String(id).trim();
+      const waived = allowPatientIdAsCode && primaryFolded.has(fold(text));
+      const key = fromCsv && !waived ? 'source_id' : 'PatientID';
+      rawSeeds.push({ key, value: text });
+      if (!waived) {
+        extraSeeds.push({ key, value: text });
+        for (const variant of idVariants(text)) forbidden.add(compact(variant));
       }
     }
     if (name) {
@@ -243,10 +257,10 @@ export function buildPlan(study, mappingResult, options = {}) {
     if (extra.studyId && !/^\d{1,3}$/.test(String(extra.studyId).trim())) {
       rawSeeds.push({ key: 'StudyID', value: extra.studyId });
       extraSeeds.push({ key: 'StudyID', value: extra.studyId });
-      forbidden.add(compact(extra.studyId));
+      for (const variant of idVariants(extra.studyId)) forbidden.add(compact(variant));
     }
   }
-  for (const row of rows) identity(row.source_id, row.source_name, row.source_dob);
+  for (const row of rows) identity(row.source_id, row.source_name, row.source_dob, {}, { fromCsv: true });
   const items = study.series.map((series, index) => {
     const p = study.participants?.find(p => (p.id && p.id === series.participantId) || p.series?.includes(series));
     const s = { ...series };
@@ -262,8 +276,6 @@ export function buildPlan(study, mappingResult, options = {}) {
       datatype: s.datatype ?? 'anat', participant: '', session: '', acq: '', run: '', filename: '', paths: [],
     };
   });
-  const primaryPatientIds = new Set(items.map(item => item.series.patientId).filter(Boolean));
-  const primaryFolded = new Set([...primaryPatientIds].flatMap(id => idVariants(id).map(v => fold(v).trim())));
   const seeds = allowPatientIdAsCode
     ? [...(study.ledgerSeeds ?? []).filter(seed =>
         !((seed.key === 'PatientID' || seed.key === 'Path') && primaryFolded.has(fold(seed.value).trim()))),
@@ -276,9 +288,10 @@ export function buildPlan(study, mappingResult, options = {}) {
   forbidden.delete('');
   const prohibited = [...forbidden];
   collectRules(rows, items, warnings);
+  const autoRuns = new WeakSet();
   function validate(item) {
     try {
-      checkTargets(item, prohibited, layout, checkLedger);
+      checkTargets(item, prohibited, layout, checkLedger, autoRuns);
     } catch (error) {
       item.errors.push(mappingError(item.rules, error.message));
     }
@@ -294,14 +307,23 @@ export function buildPlan(study, mappingResult, options = {}) {
         if (item.include) item.errors.push('Unmapped participant — map it in the CSV or change "Participants without a CSV row".');
       } else {
         if (!assigned.has(item.source)) {
-          while (true) {
-            const code = String(next).padStart(2, '0');
-            if (!used.has(code) && !forbidden.has(code) && !checkLedger.contains(code) && !checkLedger.contains('sub-' + code)) break;
-            next++;
+          let chosen = null;
+          if (!checkLedger.contains('sub-')) {
+            for (let tries = 0; tries < 10000; tries++) {
+              const code = String(next++).padStart(2, '0');
+              if (!used.has(code) && !forbidden.has(code) && !checkLedger.contains(code) && !checkLedger.contains('sub-' + code)) {
+                chosen = code;
+                break;
+              }
+            }
           }
-          assigned.set(item.source, String(next++).padStart(2, '0'));
+          if (!chosen) {
+            item.errors.push('Automatic participant numbering is blocked because a source identifier collides with the output prefix. Use a naming CSV or Flat names.');
+          } else {
+            assigned.set(item.source, chosen);
+          }
         }
-        item.participant = assigned.get(item.source);
+        if (assigned.has(item.source)) item.participant = assigned.get(item.source);
       }
     }
     if (mappingResult?.format === 'clinical' && /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$/.test(item.participant)) {
@@ -346,7 +368,7 @@ export function buildPlan(study, mappingResult, options = {}) {
     }
     bySource.set(item.source, item.participant);
   }
-  numberRuns(items, validate);
+  numberRuns(items, validate, autoRuns);
   const collisions = detectCollisions(items);
   const heldSeries = items.filter(item => !item.include && item.errors.length);
   if (heldSeries.length) {

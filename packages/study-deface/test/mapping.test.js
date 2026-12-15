@@ -269,3 +269,41 @@ test('auto-numbering avoids source folder collisions, CSV suffix updates datatyp
   assert.equal(normPlan.items[0].normalizedMatch, true);
   assert.ok(normPlan.warnings.some(w => /normalization/i.test(w)));
 });
+
+test('indexed StudyID variants, array OtherPatientIDs, unmatched CSV source_id under code exemption, numeric JSON PatientID and SUB prefix collision are handled safely', async () => {
+  const { indexStudy, filesToEntries, createLedger } = await import('../src/index.js');
+  const { image } = await import('./fixtures.js');
+  // Indexed NIfTI with StudyID 00104822 and array OtherPatientIDs ["ALT55555"] + numeric PatientID 123457.
+  const indexed = await indexStudy(filesToEntries([
+    new File([image()], 'scan.nii'),
+    new File([JSON.stringify({
+      Modality: 'MR',
+      SeriesDescription: 'T1w',
+      PatientID: 123457,
+      StudyID: '00104822',
+      OtherPatientIDs: ['ALT55555'],
+    })], 'scan.json'),
+  ]));
+  const mapNumeric = readMapping(parseDelimited('source_id,participant,include\n123457,R01,yes\n'));
+  const planNumeric = buildPlan(indexed, mapNumeric);
+  assert.deepEqual(planNumeric.errors, []);
+  assert.equal(planNumeric.items[0].participant, 'R01');
+
+  for (const leak of ['104822', '55555']) {
+    const leakMap = readMapping(parseDelimited(`source_id,participant,include\n123457,${leak},yes\n`));
+    const leakPlan = buildPlan(indexed, leakMap);
+    assert.ok(leakPlan.errors.some(e => /Source identifier in output target/.test(e)), `expected ${leak} to be blocked`);
+  }
+
+  // With app-supplied ledger and allowPatientIdAsCode: true, an unmatched CSV source_id stays blocked.
+  const ledger = createLedger(indexed.ledgerSeeds);
+  const unmatchedMap = readMapping(parseDelimited('source_id,participant,include\n123457,SECRET999,yes\nSECRET999,OTHER01,yes\n'));
+  const unmatchedPlan = buildPlan(indexed, unmatchedMap, { allowPatientIdAsCode: true, ledger });
+  assert.ok(unmatchedPlan.errors.some(e => /Source identifier in output target/.test(e)));
+
+  // PatientID "SUB" must terminate cleanly instead of hanging automatic numbering.
+  const subPlan = buildPlan({
+    series: [{ id: 's1', patientId: 'SUB', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }],
+  }, null);
+  assert.ok(subPlan.errors.some(e => /Automatic participant numbering is blocked/.test(e)));
+});

@@ -312,4 +312,20 @@ test('service.validate redacts count-only paths, rejects selections on count-onl
     assert.doesNotMatch(error.message, /participant-A|participant-B|moving/);
     return true;
   });
+
+  // Non-count neuro:dicom-series contracts (dcm2niix, DICOM View, mri2vid, dicompare, reproin)
+  // still allow multi-series DICOM slices sharing basenames like A/IM0001.dcm and B/IM0001.dcm.
+  const nonCount = await fixture(t, { countInput: false });
+  nonCount.appContract.operations.register.inputs.moving.type = 'neuro:dicom-series';
+  nonCount.appContract.operations.register.inputs.moving.formats = ['dicom'];
+  nonCount.appContract.operations.register.inputs.moving.maximum = 2;
+  const dcmA = join(nonCount.root, 'seriesA', 'IM0001.dcm');
+  const dcmB = join(nonCount.root, 'seriesB', 'IM0001.dcm');
+  await mkdir(join(nonCount.root, 'seriesA'));
+  await mkdir(join(nonCount.root, 'seriesB'));
+  await writeFile(dcmA, new Uint8Array([1, 2, 3]));
+  await writeFile(dcmB, new Uint8Array([4, 5, 6]));
+  nonCount.request.inputs.moving = [dcmA, dcmB];
+  const res = await nonCount.run();
+  assert.equal(res.inputs.moving.length, 2);
 });
