@@ -2,10 +2,10 @@
   "schema_version": 1,
   "app": "brainqcnet",
   "repository": "neurodeskorg/webapps",
-  "revision": "fa3365f8d94b0926776644e6ad82442e2da1a370",
-  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fa3365f8d94b0926776644e6ad82442e2da1a370/brainqcnet/",
-  "license": "NOASSERTION",
-  "license_note": "The BrainQCNet code (garciaml/BrainQCNet_CPU, BrainQCNet_GPU) is Apache-2.0; the authors distribute the trained weights from Google Drive without a separate licence.",
+  "revision": "43cf14d8e91cddce96c0a87a1593ba5074d0402d",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/43cf14d8e91cddce96c0a87a1593ba5074d0402d/brainqcnet/",
+  "license": "CC-BY-NC-SA-4.0",
+  "license_note": "The BrainQCNet code (garciaml/BrainQCNet_CPU, BrainQCNet_GPU, and this port) is Apache-2.0. The trained weights — and this ONNX converted copy without retraining — are licensed under CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/; non-commercial use, attribution, ShareAlike; trained on ABIDE I, per garciaml/BrainQCNet#6).",
   "preprocessing_contract": {
     "source": "packages/brainqcnet/src/slices.js",
     "reference": "garciaml/brainqcnetcpu@sha256:d00acfddf4e6d8e594a0c6dff905080e4349250c173736c4248a5be9f697c969",
@@ -25,7 +25,8 @@
       "checkpoint_sha256": "711ce3f251cc9b56869355319ca0db473f25463f7befcc02ed0adcdcda9e6404",
       "source_url": "https://drive.google.com/file/d/1Ik44ZiCRA_MeDDG3nXX0ZUk2lSNwak3e/view",
       "source_sha256": "aa2c7a9dc4fe1ced8b77b81e06e9247cb6b16a7269acfa7e425c5d3f34cba666",
-      "converter": "packages/brainqcnet/validation/export_onnx.py"
+      "converter": "packages/brainqcnet/validation/export_onnx.py",
+      "license": "CC-BY-NC-SA-4.0"
     }
   ]
 }
