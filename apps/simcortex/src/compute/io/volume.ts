@@ -97,6 +97,130 @@ async function gunzipBounded(source: Uint8Array | Blob, maxBytes: number, stopAt
   return readStreamBounded(stream, maxBytes, stopAtLimit);
 }
 
+const GZIP_STAGE_BYTES = 64 * 1024;
+
+/**
+ * Stream-decompress a gzipped volume directly into C-order Float32 voxels.
+ * Skips `voxOffset` bytes without buffering them and stages up to 64 KiB of
+ * payload before allocating `Float32Array(voxels)`, avoiding both a 2× raw-byte
+ * copy on valid high-res volumes and an eager huge allocation on truncated gzips.
+ */
+async function readGzipCOrder(source: Uint8Array, header: ParsedHeader): Promise<Float32Array> {
+  if (typeof DecompressionStream === "undefined") {
+    throw new VolumeFormatError("this browser cannot decompress gzip");
+  }
+  const [ni, nj, nk] = header.dims;
+  const n = header.voxels;
+  const bpv = header.bytesPerVoxel;
+  const totalVoxelBytes = n * bpv;
+  const stageLimit = Math.min(totalVoxelBytes, GZIP_STAGE_BYTES);
+  const get = voxelReader(header.datatype, header.little);
+  const scale = Number.isFinite(header.slope) && header.slope !== 0;
+  const safeInter = Number.isFinite(header.inter) ? header.inter : 0;
+  const toFloat = (raw: number): number => {
+    const val = scale ? raw * header.slope + safeInter : raw;
+    const f = Math.fround(val);
+    return Number.isFinite(f) ? f : 0;
+  };
+
+  const stream = new Blob([source as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const reader = stream.getReader();
+  const carry = new Uint8Array(8);
+  const carryDv = new DataView(carry.buffer);
+  let carryLen = 0;
+  let skipRemaining = header.voxOffset;
+  let out: Float32Array | null = null;
+  const staged: Uint8Array[] = [];
+  let stagedBytes = 0;
+  let i = 0, j = 0, k = 0;
+  let decodedVoxels = 0;
+
+  const emitVoxel = (v: number): void => {
+    out![(i * nj + j) * nk + k] = v;
+    decodedVoxels++;
+    if (++i === ni) {
+      i = 0;
+      if (++j === nj) {
+        j = 0;
+        k++;
+      }
+    }
+  };
+
+  const feedVoxelBytes = (inputSlice: Uint8Array): void => {
+    const maxNeeded = (n - decodedVoxels) * bpv - carryLen;
+    if (maxNeeded <= 0) return;
+    const slice = inputSlice.length > maxNeeded ? inputSlice.subarray(0, maxNeeded) : inputSlice;
+    let off = 0;
+    if (carryLen > 0) {
+      const need = bpv - carryLen;
+      if (slice.length < need) {
+        carry.set(slice, carryLen);
+        carryLen += slice.length;
+        return;
+      }
+      carry.set(slice.subarray(0, need), carryLen);
+      emitVoxel(toFloat(get(carryDv, 0)));
+      carryLen = 0;
+      off = need;
+    }
+    const avail = slice.length - off;
+    const count = Math.floor(avail / bpv);
+    if (count > 0) {
+      const dv = new DataView(slice.buffer, slice.byteOffset + off, count * bpv);
+      for (let v = 0; v < count; v++) {
+        emitVoxel(toFloat(get(dv, v * bpv)));
+      }
+      off += count * bpv;
+    }
+    if (off < slice.length) {
+      carry.set(slice.subarray(off), 0);
+      carryLen = slice.length - off;
+    }
+  };
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.length === 0) continue;
+      let slice = value;
+      if (skipRemaining > 0) {
+        if (slice.length <= skipRemaining) {
+          skipRemaining -= slice.length;
+          continue;
+        }
+        slice = slice.subarray(skipRemaining);
+        skipRemaining = 0;
+      }
+      if (out === null) {
+        const piece = stagedBytes + slice.length > totalVoxelBytes
+          ? slice.subarray(0, totalVoxelBytes - stagedBytes)
+          : slice;
+        staged.push(piece);
+        stagedBytes += piece.length;
+        if (stagedBytes >= stageLimit) {
+          out = new Float32Array(n);
+          for (const chunk of staged) feedVoxelBytes(chunk);
+          staged.length = 0;
+        }
+      } else {
+        feedVoxelBytes(slice);
+      }
+      if (decodedVoxels >= n) {
+        await reader.cancel().catch(() => {});
+        break;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (out === null || decodedVoxels < n) {
+    throw new VolumeFormatError("file is truncated");
+  }
+  return out;
+}
+
 /**
  * Inspect and validate a volume header from a bounded prefix without
  * decompressing or decoding the full voxel payload.
@@ -133,21 +257,27 @@ export async function readVolume(
   maxVoxels = 512 * 512 * 512,
   maxDecodedBytes = Math.min(MAX_DECODED_BYTES_CEILING, maxVoxels * 8 + 1024 * 1024),
 ): Promise<Volume> {
-  let bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (isGzipped(bytes)) {
-    // Validate the header from a bounded prefix before materializing the full stream.
+    // Validate the header from a bounded prefix, then stream-decode voxels straight into C order.
     const prefix = await gunzipBounded(bytes, HEADER_PREFIX_BYTES, true);
-    const preview = parseVolumeHeader(prefix, maxVoxels);
-    const neededBytes = preview.voxOffset + preview.voxels * preview.bytesPerVoxel;
+    const header = parseVolumeHeader(prefix, maxVoxels);
+    const neededBytes = header.voxOffset + header.voxels * header.bytesPerVoxel;
     if (neededBytes > maxDecodedBytes) {
       throw new VolumeFormatError("compressed volume exceeds maximum allowed decoded size");
     }
-    bytes = await gunzipBounded(bytes, neededBytes, true);
+    const data = await readGzipCOrder(bytes, header);
+    return { dims: header.dims, data, affine: header.affine, itk: header.itk, format: header.format };
   }
   const header = parseVolumeHeader(bytes, maxVoxels);
-  const data = toCOrder(
-    readData(bytes, header.voxOffset, header.voxels, header.datatype, header.little, header.slope, header.inter),
+  const data = readDataCOrder(
+    bytes,
+    header.voxOffset,
     header.dims,
+    header.datatype,
+    header.little,
+    header.slope,
+    header.inter,
   );
   return { dims: header.dims, data, affine: header.affine, itk: header.itk, format: header.format };
 }
@@ -299,7 +429,28 @@ function pixdimAffine(dx: number, dy: number, dz: number): Mat4 {
 
 // ---------------------------------------------------------------- NIfTI
 
-function readData(bytes: Uint8Array, offset: number, n: number, datatype: number, little: boolean, slope: number, inter: number): Float32Array {
+function voxelReader(datatype: number, little: boolean): (dv: DataView, byteOffset: number) => number {
+  return datatype === 2 ? (dv, o) => dv.getUint8(o)
+    : datatype === 256 ? (dv, o) => dv.getInt8(o)
+    : datatype === 4 ? (dv, o) => dv.getInt16(o, little)
+    : datatype === 512 ? (dv, o) => dv.getUint16(o, little)
+    : datatype === 8 ? (dv, o) => dv.getInt32(o, little)
+    : datatype === 768 ? (dv, o) => dv.getUint32(o, little)
+    : datatype === 16 ? (dv, o) => dv.getFloat32(o, little)
+    : (dv, o) => dv.getFloat64(o, little);
+}
+
+/** Read voxels from file order (i fastest) directly into C order of (i, j, k). */
+function readDataCOrder(
+  bytes: Uint8Array,
+  offset: number,
+  [ni, nj, nk]: [number, number, number],
+  datatype: number,
+  little: boolean,
+  slope: number,
+  inter: number,
+): Float32Array {
+  const n = ni * nj * nk;
   const bpv = VOXEL_BYTES[datatype];
   if (!bpv) throw new VolumeFormatError(`unsupported voxel type ${datatype}`);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset + n * bpv > bytes.length) {
@@ -307,34 +458,19 @@ function readData(bytes: Uint8Array, offset: number, n: number, datatype: number
   }
   const dv = new DataView(bytes.buffer, bytes.byteOffset + offset, n * bpv);
   const out = new Float32Array(n);
-  const get: (i: number) => number =
-    datatype === 2 ? (i) => dv.getUint8(i)
-    : datatype === 256 ? (i) => dv.getInt8(i)
-    : datatype === 4 ? (i) => dv.getInt16(2 * i, little)
-    : datatype === 512 ? (i) => dv.getUint16(2 * i, little)
-    : datatype === 8 ? (i) => dv.getInt32(4 * i, little)
-    : datatype === 768 ? (i) => dv.getUint32(4 * i, little)
-    : datatype === 16 ? (i) => dv.getFloat32(4 * i, little)
-    : (i) => dv.getFloat64(8 * i, little);
+  const get = voxelReader(datatype, little);
   const scale = Number.isFinite(slope) && slope !== 0;
   const safeInter = Number.isFinite(inter) ? inter : 0;
-  for (let i = 0; i < n; i++) {
-    const raw = get(i);
-    const val = scale ? raw * slope + safeInter : raw;
-    const f = Math.fround(val);
-    out[i] = Number.isFinite(f) ? f : 0;
-  }
-  return out;
-}
-
-/** File order (i fastest) → C order of (i, j, k). */
-function toCOrder(fileOrder: Float32Array, [ni, nj, nk]: [number, number, number]): Float32Array {
-  const out = new Float32Array(fileOrder.length);
-  let s = 0;
+  const step = nj * nk;
+  let byteOff = 0;
   for (let k = 0; k < nk; k++) {
     for (let j = 0; j < nj; j++) {
-      for (let i = 0; i < ni; i++) {
-        out[(i * nj + j) * nk + k] = fileOrder[s++];
+      let dst = j * nk + k;
+      for (let i = 0; i < ni; i++, byteOff += bpv, dst += step) {
+        const raw = get(dv, byteOff);
+        const val = scale ? raw * slope + safeInter : raw;
+        const f = Math.fround(val);
+        out[dst] = Number.isFinite(f) ? f : 0;
       }
     }
   }
