@@ -90,15 +90,14 @@ export async function runBrowserOperation(contents, { contract, operation, reque
       const source = request.inputs[role];
       if (field.source === 'files') {
         // Chromium transfers plain File objects and discards their parent directories.
-        // Reject colliding basenames (and NIfTI/companion stems across different directories)
-        // before flattening can merge unrelated files or mis-pair a sidecar with another image.
-        const acceptsDicom = field.type === 'neuro:dicom-series' || field.formats?.includes('dicom');
+        // Reject colliding basenames on private count-only inputs and NIfTI/BIDS companion files
+        // (and colliding companion stems across directories) before flattening can mis-pair files.
         const names = new Set();
         const stemDirs = new Map();
         for (const path of source ?? []) {
           const base = basename(path).normalize('NFC').toLowerCase();
           const isCompanion = companionPattern.test(base);
-          if (field.record === 'count' || !acceptsDicom || isCompanion) {
+          if (field.record === 'count' || isCompanion) {
             if (names.has(base)) {
               throw Object.assign(new Error('Duplicate input basename. Rename colliding files before browser transfer.'),
                 { code: 'DUPLICATE_BASENAME' });

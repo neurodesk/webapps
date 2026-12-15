@@ -1,5 +1,5 @@
 import { METHODS } from '@neurodesk/deface';
-import { createLedger, idVariants } from './ledger.js';
+import { createLedger, idVariants, matchesPaddedId } from './ledger.js';
 import { identityMatch, normalizeDob, seriesMatches } from './mapping.js';
 import { isSequenceToken } from './metadata.js';
 import { GENERIC_FOLDERS } from './study.js';
@@ -131,9 +131,9 @@ function matchesForbidden(target, forbidden, { standardSuffix = false, exactAllo
 }
 
 function matchesZeroPaddedPid(code, rawPid, exactAllowed) {
-  if (!rawPid || !/^0+\d+$/.test(rawPid) || !/^\d+$/.test(code)) return false;
+  if (!rawPid || !code) return false;
   if (exactAllowed && fold(code) === fold(rawPid)) return false;
-  return (code.replace(/^0+/, '') || '0') === (rawPid.replace(/^0+/, '') || '0');
+  return matchesPaddedId(code, rawPid);
 }
 
 function checkTargets(item, forbidden, layout, checkLedger, autoRuns, exactAllowed) {

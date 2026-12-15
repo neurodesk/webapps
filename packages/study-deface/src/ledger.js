@@ -43,6 +43,35 @@ function addNumericVariants(out, digits) {
   else if (digits.length >= 3) out.add(noZeros.padStart(3, '0'));
 }
 
+export function normalizeNumericPadding(value) {
+  return String(value ?? '').trim().replace(/\d+/g, d => d.replace(/^0+/, '') || '0');
+}
+
+function paddedAlnumPattern(value) {
+  const parts = value.split(/(\d+)/);
+  const body = parts.map((p, i) => (i % 2 === 1
+    ? `0*${p.replace(/^0+/, '') || '0'}`
+    : p.split(/[-_\s]+/).map(escape).join('[-_\\s]*'))).join('');
+  const coreLen = normalizeNumericPadding(value).length;
+  if (coreLen < 4) return `(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`;
+  const left = /^\d/.test(value) ? '(?<![0-9])' : '';
+  const right = /\d$/.test(value) ? '(?![0-9])' : '';
+  return `${left}${body}${right}`;
+}
+
+export function matchesPaddedId(candidate, raw) {
+  const a = fold(String(candidate ?? '')).trim();
+  const b = fold(String(raw ?? '')).trim();
+  if (!a || !b) return false;
+  if (/^0+\d+$/.test(b) && /^\d+$/.test(a)) {
+    return (a.replace(/^0+/, '') || '0') === (b.replace(/^0+/, '') || '0');
+  }
+  if (/\p{L}/u.test(b) && /\d/.test(b)) {
+    return new RegExp(paddedAlnumPattern(b), 'u').test(a);
+  }
+  return false;
+}
+
 export function idVariants(raw) {
   const out = new Set();
   for (const part of String(raw ?? '').split('\\')) {
@@ -54,11 +83,8 @@ export function idVariants(raw) {
     } else {
       const noZeros = trimmed.replace(/^0+/, '');
       if (noZeros && noZeros !== trimmed && noZeros.length >= 4) out.add(noZeros);
-      // Preserve alphabetic/alphanumeric prefixes when stripping leading zeros from embedded numeric IDs (e.g. UR000123 -> UR123, UR0123).
-      const unpadded = trimmed.replace(/(?<![0-9])0+(\d+)/g, '$1');
-      if (unpadded !== trimmed && /[A-Za-z]/.test(unpadded) && unpadded.length >= 2) out.add(unpadded);
-      const singleZero = trimmed.replace(/(?<![0-9])0{2,}(\d+)/g, '0$1');
-      if (singleZero !== trimmed && /[A-Za-z]/.test(singleZero) && singleZero.length >= 3) out.add(singleZero);
+      const unpadded = normalizeNumericPadding(trimmed);
+      if (unpadded !== trimmed && /\p{L}/u.test(unpadded) && unpadded.length >= 2) out.add(unpadded);
     }
     for (const digits of trimmed.matchAll(/\d{4,}/g)) {
       addNumericVariants(out, digits[0]);
@@ -71,6 +97,7 @@ export function idVariants(raw) {
 export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowedPatientCodes = null } = {}) {
   const records = new Map();
   const phones = new Map();
+  const paddedIds = new Map();
   const approvedCodes = allowedPatientCodes
     ? [...new Set([...allowedPatientCodes].map(id => fold(id).trim()).filter(Boolean))].sort((a, b) => b.length - a.length)
     : [];
@@ -118,6 +145,12 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
     } else if (!nonIdVariantKeys.has(keyStr) && !/Time$|Date$|Name$|Physician|Operator|BirthDate|DOB/i.test(keyStr)
         && !(keyStr === 'StudyID' && /^\d{1,3}$/.test(String(value).trim()))) {
       for (const variant of idVariants(value)) insert(key, variant);
+      for (const part of String(value).split('\\')) {
+        const folded = fold(part).trim();
+        if (folded && records.has(folded) && /\p{L}/u.test(folded) && /\d/.test(folded)) {
+          paddedIds.set(folded, new RegExp(paddedAlnumPattern(folded), 'u'));
+        }
+      }
     }
     if (/^(?:PatientName|OtherPatientNames|PatientBirthName|PatientMotherBirthName|source_name|name)$|physician|operator/i.test(key)) {
       const tokens = String(value).split(/[\s^,=\\]+/).filter(Boolean);
@@ -162,9 +195,12 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
         && [...keys].every(k => k === 'PatientID' || k === 'Path');
       const haystack = codeExempt ? strippedApproved : normalized;
       const phone = phones.get(value);
+      const padded = !phone ? paddedIds.get(value) : null;
       if (phone) {
         phone.lastIndex = 0;
         if (!phone.test(haystack)) continue;
+      } else if (padded) {
+        if (!padded.test(haystack) && (value.length < 4 || !haystack.includes(value))) continue;
       } else if (!haystack.includes(value)) continue;
       // ContentDate often repeats an approved date. It never authorizes
       // a field on its own, and a coincident birth date must still block it.
@@ -184,7 +220,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
         if ((allowed?.technicalVersion || allowed?.physicsValue) && maxLen < 4) continue;
         if (allowed?.physicsValue && allowed.isSmallFraction && maxLen <= 4 && value.length <= 4
             && !/^0/.test(value) && !found.some(m => /^0/.test(m[0]))) continue;
-      } else if (!phone && value.length < 4 && haystack !== value
+      } else if (!phone && !padded && value.length < 4 && haystack !== value
           && !new RegExp(`(?<![\\p{L}\\p{N}])${escape(value)}(?![\\p{L}\\p{N}])`, 'u').test(haystack)) continue;
       hits.push(value);
     }
@@ -222,9 +258,11 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
           const onlyPath = keys && [...keys].every(key => key === 'Path');
           const pattern = /^\d+$/.test(hit)
             ? numericBoundaryPattern(hit)
-            : (hit.length < 4 || (onlyPath && hit.length < 6))
-              ? `(?<![\\p{L}\\p{N}])${escape(hit)}(?![\\p{L}\\p{N}])`
-              : escape(hit);
+            : paddedIds.has(hit)
+              ? (hit.length >= 4 ? `${paddedAlnumPattern(hit)}|${escape(hit)}` : paddedAlnumPattern(hit))
+              : (hit.length < 4 || (onlyPath && hit.length < 6))
+                ? `(?<![\\p{L}\\p{N}])${escape(hit)}(?![\\p{L}\\p{N}])`
+                : escape(hit);
           result = result.replace(phones.get(hit) ?? new RegExp(pattern, 'giu'), '[REDACTED]');
         }
         return result;

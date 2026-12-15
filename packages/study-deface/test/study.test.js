@@ -510,3 +510,62 @@ test('single-subject BIDS folders group across modalities and sessions without s
   assert.equal(sameSiteMultiSession.participants.length, 1);
   assert.equal(sameSiteMultiSession.series[0].sourceFolder, 'SiteA/sub-01');
 });
+
+test('Secondary Capture evidence across DICOM file meta, duplicate SOP tags, JSON aliases and hyphenated descriptions holds series by default', async () => {
+  const sc = '1.2.840.10008.5.1.4.1.1.7';
+  const mr = '1.2.840.10008.5.1.4.1.1.4';
+  const explicitEl = (tag, vr, value) => {
+    const raw = Buffer.from(value);
+    const len = raw.length + (raw.length % 2);
+    const bytes = Buffer.alloc(8 + len, vr === 'UI' ? 0 : 32);
+    bytes.writeUInt16LE(tag >>> 16, 0);
+    bytes.writeUInt16LE(tag & 0xffff, 2);
+    bytes.write(vr, 4);
+    bytes.writeUInt16LE(len, 6);
+    raw.copy(bytes, 8);
+    return bytes;
+  };
+  for (const [metaSop, datasetSops] of [[sc, []], [sc, [mr]], [mr, [sc]], [mr, [sc, mr]], [mr, [mr, sc]]]) {
+    const files = Array.from({ length: 32 }, (_, i) => new File([
+      Buffer.alloc(128), 'DICM',
+      explicitEl(0x00020002, 'UI', metaSop),
+      explicitEl(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+      ...datasetSops.map(uid => explicitEl(0x00080016, 'UI', uid)),
+      explicitEl(0x00080018, 'UI', `1.2.3.4.${i}`),
+      explicitEl(0x00080060, 'CS', 'MR'),
+      explicitEl(0x0008103e, 'LO', 'MPRAGE'),
+      explicitEl(0x00100020, 'LO', 'CODE4567'),
+      explicitEl(0x0020000d, 'UI', '1.2.3'),
+      explicitEl(0x0020000e, 'UI', '1.2.3.4'),
+      Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+    ], `i${i}.dcm`));
+    const study = await indexStudy(filesToEntries(files));
+    assert.equal(study.series[0].sliceCount, 32);
+    assert.equal(study.series[0].isDerivedOrScout, true, `meta=${metaSop} dataset=${datasetSops.join(',')}`);
+    assert.equal(study.series[0].defaultInclude, false, `meta=${metaSop} dataset=${datasetSops.join(',')}`);
+  }
+
+  // Direct 32^3 NIfTI with structured DICOM-JSON alias, conflicting MediaStorageSOPClassUID, or hyphenated Screen-Capture description.
+  const nii32 = new Uint8Array(352 + 32 * 32 * 32);
+  const v32 = new DataView(nii32.buffer);
+  v32.setInt32(0, 348, true);
+  for (const [i, n] of [3, 32, 32, 32].entries()) v32.setInt16(40 + 2 * i, n, true);
+  v32.setInt16(70, 2, true);
+  v32.setInt16(72, 8, true);
+  v32.setFloat32(108, 352, true);
+  nii32.set([110, 43, 49, 0], 344);
+  for (const meta of [
+    { SOPClassUID: sc },
+    { '00080016': { vr: 'UI', Value: [sc] } },
+    { SOPClassUID: mr, MediaStorageSOPClassUID: sc },
+    { SeriesDescription: 'MPRAGE SCREENSHOT' },
+    { SeriesDescription: 'MPRAGE Screen-Capture' },
+  ]) {
+    const study = await indexStudy(filesToEntries([
+      new File([nii32], 'T1w.nii'),
+      new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'MPRAGE', ...meta })], 'T1w.json'),
+    ]));
+    assert.equal(study.series[0].isDerivedOrScout, true, JSON.stringify(meta));
+    assert.equal(study.series[0].defaultInclude, false, JSON.stringify(meta));
+  }
+});

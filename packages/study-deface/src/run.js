@@ -175,11 +175,8 @@ function verifyDefacing(input, image, method) {
     const isFloatType = source.datatype === 16 || source.datatype === 64;
     const zeroedHist = new Uint32Array(1024);
     const retainedHist = new Uint32Array(1024);
-    const zeroedCounts = new Map();
-    let zeroedOverflow = false;
+    let zeroedBuf = new Float64Array(Math.min(4096, Math.max(16, frameVoxels)));
     let hasNonIntegerFloat = false;
-    let minZeroed = Infinity;
-    let maxZeroed = -Infinity;
     const maxZeroEps = Math.max(1e-4, maxAbs * 0.005);
     const maxDiffEps = Math.max(1e-4, maxAbs * 1e-4);
     const significantFloor = Math.max(1e-4, maxAbs * 0.01);
@@ -189,26 +186,43 @@ function verifyDefacing(input, image, method) {
     let retained = 0;
     let unchangedNonZero = 0;
     let affineOutliers = 0;
+    const checkSpatial = frameVoxels >= 64 && output.nx >= 4 && output.ny >= 4;
+    const sliceSize = output.nx * output.ny;
+    let prevSlice = checkSpatial ? new Uint8Array(sliceSize) : null;
+    let currSlice = checkSpatial ? new Uint8Array(sliceSize) : null;
+    let sameZero = 0;
+    let sameRetained = 0;
+    let crossEdges = 0;
+    const recordEdge = (u, v) => {
+      if (v === 0) return;
+      if (u === v) {
+        if (u === 1) sameZero++;
+        else sameRetained++;
+      } else {
+        crossEdges++;
+      }
+    };
     const recordRetained = val => {
       retainedHist[binOf(val)]++;
       if (isFloatType && !Number.isInteger(val)) hasNonIntegerFloat = true;
     };
     const recordZeroed = val => {
       zeroedHist[binOf(val)]++;
-      if (val < minZeroed) minZeroed = val;
-      if (val > maxZeroed) maxZeroed = val;
       if (isFloatType && !Number.isInteger(val)) hasNonIntegerFloat = true;
       const key = val === 0 ? 0 : val;
-      const prev = zeroedCounts.get(key);
-      if (prev !== undefined) zeroedCounts.set(key, prev + 1);
-      else if (zeroedCounts.size < 65536) zeroedCounts.set(key, 1);
-      else zeroedOverflow = true;
+      if (zeroed - 1 >= zeroedBuf.length) {
+        const next = new Float64Array(Math.min(frameVoxels, zeroedBuf.length * 2));
+        next.set(zeroedBuf);
+        zeroedBuf = next;
+      }
+      zeroedBuf[zeroed - 1] = key;
     };
     const frameStartDest = dest;
     for (let z = 0; z < output.nz; z++) {
       for (let y = 0; y < output.ny; y++) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
         let src = source.voxOffset + index * stride;
+        const rowOffset = y * output.nx;
         for (let x = 0; x < output.nx; x++, src += stride, dest += stride) {
           const rawA = before[reader](src, source.littleEndian);
           const rawB = after[reader](dest, output.littleEndian);
@@ -220,92 +234,162 @@ function verifyDefacing(input, image, method) {
           const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
           const outZero = physZeroB || (rawB === 0 && sameScaling);
           if (finiteB && !outZero) retained++;
+          let state = 0;
           if (rawA === rawB && sameScaling) {
             if (finiteB && !outZero) {
               unchangedNonZero++;
+              state = 2;
               if (finiteA) recordRetained(a);
             }
-            continue;
-          }
-          if (!finiteA || !finiteB) continue;
-          if (!sameScaling) {
-            const rawDiffEps = 2e-6 * (
-              Math.abs(a) + Math.abs(b)
-              + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)
-            );
-            const diffEps = Math.max(1e-4, Math.min(maxDiffEps, rawDiffEps));
-            if (Math.abs(a - b) <= diffEps) {
+          } else if (finiteA && finiteB) {
+            let isUnchanged = false;
+            if (!sameScaling) {
+              const rawDiffEps = 2e-6 * (
+                Math.abs(a) + Math.abs(b)
+                + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)
+              );
+              const diffEps = Math.max(1e-4, Math.min(maxDiffEps, rawDiffEps));
+              isUnchanged = Math.abs(a - b) <= diffEps;
+            } else {
+              isUnchanged = a === b;
+            }
+            if (isUnchanged) {
               if (!outZero) {
                 unchangedNonZero++;
+                state = 2;
                 recordRetained(a);
               }
-              continue;
+            } else {
+              changed++;
+              if (rawA !== rawB) {
+                rawChanged++;
+                const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, maxZeroEps);
+                const droppedToZero = (rawB === 0 && sameScaling) || (physZeroB && Math.abs(b) <= Math.abs(a) * 0.01);
+                if (!srcZero && droppedToZero && Math.abs(a) >= significantFloor) {
+                  zeroed++;
+                  state = 1;
+                  recordZeroed(a);
+                }
+              }
             }
-          } else if (a === b) {
-            if (!outZero) {
-              unchangedNonZero++;
-              recordRetained(a);
-            }
-            continue;
           }
-          changed++;
-          if (rawA === rawB) continue;
-          rawChanged++;
-          const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, maxZeroEps);
-          const droppedToZero = (rawB === 0 && sameScaling) || (physZeroB && Math.abs(b) <= Math.abs(a) * 0.01);
-          if (!srcZero && droppedToZero && Math.abs(a) >= significantFloor) {
-            zeroed++;
-            recordZeroed(a);
+          if (checkSpatial) {
+            const pos = rowOffset + x;
+            currSlice[pos] = state;
+            if (state !== 0) {
+              if (x > 0) recordEdge(state, currSlice[pos - 1]);
+              if (y > 0) recordEdge(state, currSlice[pos - output.nx]);
+              if (z > 0) recordEdge(state, prevSlice[pos]);
+            }
           }
         }
       }
+      if (checkSpatial) {
+        const tmp = prevSlice;
+        prevSlice = currSlice;
+        currSlice = tmp;
+      }
     }
-    const isContinuousFloat = isFloatType && hasNonIntegerFloat && (zeroedOverflow || zeroedCounts.size * 2 > zeroed);
+    if (retained === 0) throw new SeriesError('defacing-failed');
+    if (rawChanged < minChanged || changed < minChanged || zeroed * 2 < changed || unchangedNonZero * 2 < retained
+        || (hasAffine && Math.abs(alpha) > 1e-6 && affineOutliers < minChanged)) {
+      throw new SeriesError('defacing-unchanged');
+    }
+    // Validate 3D spatial mask evidence independently of intensity overlap:
+    // a genuine spatial defacing mask separates contiguous zeroed and retained regions
+    // rather than scattering isolated voxels or interleaving thin intensity-driven sheets.
+    if (checkSpatial && zeroed >= 8) {
+      const aEdges = 2 * sameZero;
+      const bEdges = 2 * sameRetained;
+      const p11 = (aEdges + crossEdges) > 0 ? aEdges / (aEdges + crossEdges) : 0;
+      const p22 = (bEdges + crossEdges) > 0 ? bEdges / (bEdges + crossEdges) : 0;
+      const assortativity = p11 + p22 - 1;
+      if (assortativity < 0.35 || p11 < 0.35 || p22 < 0.75) {
+        throw new SeriesError('defacing-unchanged');
+      }
+    }
+    const sorted = zeroedBuf.subarray(0, zeroed);
+    sorted.sort();
+    let uniqueLen = 0;
+    for (let i = 0; i < zeroed; i++) {
+      if (i === 0 || sorted[i] !== sorted[i - 1]) uniqueLen++;
+    }
+    const uniqueCounts = new Uint32Array(uniqueLen);
+    let u = -1;
+    for (let i = 0; i < zeroed; i++) {
+      if (i === 0 || sorted[i] !== sorted[u]) {
+        u++;
+        sorted[u] = sorted[i];
+        uniqueCounts[u] = 1;
+      } else {
+        uniqueCounts[u]++;
+      }
+    }
+    const isContinuousFloat = isFloatType && hasNonIntegerFloat && uniqueLen * 2 > zeroed;
     let overlapZeroed = 0;
     if (!isContinuousFloat) {
-      if (zeroedCounts.size > 0 && retained > 0) {
-        const matchedKeys = new Set();
+      if (uniqueLen > 0 && retained > 0) {
+        const matched = new Uint8Array(uniqueLen);
+        let matchedCount = 0;
         let scanDest = frameStartDest;
-        for (let z = 0; z < output.nz && matchedKeys.size < zeroedCounts.size; z++) {
-          for (let y = 0; y < output.ny && matchedKeys.size < zeroedCounts.size; y++) {
+        for (let z = 0; z < output.nz && matchedCount < uniqueLen; z++) {
+          for (let y = 0; y < output.ny && matchedCount < uniqueLen; y++) {
             const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
             let src = source.voxOffset + index * stride;
-            for (let x = 0; x < output.nx && matchedKeys.size < zeroedCounts.size; x++, src += stride, scanDest += stride) {
+            for (let x = 0; x < output.nx && matchedCount < uniqueLen; x++, src += stride, scanDest += stride) {
               const rawA = before[reader](src, source.littleEndian);
               const a = rawA * source.sclSlope + source.sclInter;
+              if (!Number.isFinite(a)) continue;
               const key = a === 0 ? 0 : a;
-              if (!zeroedCounts.has(key) || matchedKeys.has(key)) continue;
+              let lo = 0;
+              let hi = uniqueLen - 1;
+              let found = -1;
+              while (lo <= hi) {
+                const mid = (lo + hi) >>> 1;
+                const v = sorted[mid];
+                if (v === key) { found = mid; break; }
+                if (v < key) lo = mid + 1;
+                else hi = mid - 1;
+              }
+              if (found < 0 || matched[found]) continue;
               const rawB = after[reader](scanDest, output.littleEndian);
-              const b = rawB * output.sclSlope + output.sclInter;
+              const b = rawB * source.sclSlope + source.sclInter;
               if (!Number.isFinite(b)) continue;
               const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
               const outZero = physZeroB || (rawB === 0 && sameScaling);
               if (outZero) continue;
               if ((rawA === rawB && sameScaling) || (sameScaling && a === b)) {
-                matchedKeys.add(key);
+                matched[found] = 1;
+                matchedCount++;
               } else if (!sameScaling) {
                 const rawDiffEps = 2e-6 * (
                   Math.abs(a) + Math.abs(b)
                   + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)
                 );
                 const diffEps = Math.max(1e-4, Math.min(maxDiffEps, rawDiffEps));
-                if (Math.abs(a - b) <= diffEps) matchedKeys.add(key);
+                if (Math.abs(a - b) <= diffEps) {
+                  matched[found] = 1;
+                  matchedCount++;
+                }
               }
             }
           }
         }
-        for (const key of matchedKeys) overlapZeroed += zeroedCounts.get(key);
+        for (let i = 0; i < uniqueLen; i++) {
+          if (matched[i]) overlapZeroed += uniqueCounts[i];
+        }
       }
     } else {
       let binOverlapZeroed = 0;
       for (let i = 0; i < 1024; i++) {
         if (zeroedHist[i] > 0 && retainedHist[i] > 0) binOverlapZeroed += zeroedHist[i];
       }
-      const zoomSpan = maxZeroed > minZeroed ? maxZeroed - minZeroed : 0;
-      if (zoomSpan > 0 && retained > 0) {
-        const zoomZeroedHist = new Uint32Array(1024);
-        const zoomRetainedHist = new Uint32Array(1024);
-        const zoomBinOf = val => Math.min(1023, Math.max(0, Math.floor(((val - minZeroed) / zoomSpan) * 1024)));
+      if (uniqueLen > 0 && retained > 0) {
+        // Scale-invariant rank-order interleaving check: verify that retained intensities lie
+        // directly inside the gaps between sorted zeroed intensities, rejecting arbitrary
+        // single- or multi-band intensity LUTs regardless of bin width.
+        const exactHit = new Uint8Array(uniqueLen);
+        const gapHit = new Uint8Array(uniqueLen + 1);
         let scanDest = frameStartDest;
         for (let z = 0; z < output.nz; z++) {
           for (let y = 0; y < output.ny; y++) {
@@ -314,36 +398,43 @@ function verifyDefacing(input, image, method) {
             for (let x = 0; x < output.nx; x++, src += stride, scanDest += stride) {
               const rawA = before[reader](src, source.littleEndian);
               const a = rawA * source.sclSlope + source.sclInter;
-              if (!Number.isFinite(a) || a < minZeroed || a > maxZeroed) continue;
+              if (!Number.isFinite(a)) continue;
               const rawB = after[reader](scanDest, output.littleEndian);
-              const b = rawB * output.sclSlope + output.sclInter;
+              const b = rawB * source.sclSlope + source.sclInter;
               if (!Number.isFinite(b)) continue;
               const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
               const outZero = physZeroB || (rawB === 0 && sameScaling);
-              const sameVal = (rawA === rawB && sameScaling) || (sameScaling && a === b) || (!sameScaling && Math.abs(a - b) <= Math.max(1e-4, Math.min(maxDiffEps, 2e-6 * (Math.abs(a) + Math.abs(b) + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)))));
-              if (sameVal) {
-                if (!outZero) zoomRetainedHist[zoomBinOf(a)]++;
-              } else if (rawA !== rawB) {
-                const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, maxZeroEps);
-                const droppedToZero = (rawB === 0 && sameScaling) || (physZeroB && Math.abs(b) <= Math.abs(a) * 0.01);
-                if (!srcZero && droppedToZero && Math.abs(a) >= significantFloor) zoomZeroedHist[zoomBinOf(a)]++;
+              if (outZero) continue;
+              const sameVal = (rawA === rawB && sameScaling) || (sameScaling && a === b)
+                || (!sameScaling && Math.abs(a - b) <= Math.max(1e-4, Math.min(maxDiffEps, 2e-6 * (
+                  Math.abs(a) + Math.abs(b) + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)
+                ))));
+              if (!sameVal) continue;
+              const key = a === 0 ? 0 : a;
+              let lo = 0;
+              let hi = uniqueLen;
+              while (lo < hi) {
+                const mid = (lo + hi) >>> 1;
+                if (sorted[mid] < key) lo = mid + 1;
+                else hi = mid;
               }
+              if (lo < uniqueLen && sorted[lo] === key) exactHit[lo] = 1;
+              else gapHit[lo] = 1;
             }
           }
         }
-        let zoomOverlapZeroed = 0;
-        for (let i = 0; i < 1024; i++) {
-          if (zoomZeroedHist[i] > 0 && zoomRetainedHist[i] > 0) zoomOverlapZeroed += zoomZeroedHist[i];
+        let interleavedZeroed = 0;
+        for (let i = 0; i < uniqueLen; i++) {
+          if (exactHit[i] || (i > 0 && gapHit[i]) || (i + 1 < uniqueLen && gapHit[i + 1])) {
+            interleavedZeroed += uniqueCounts[i];
+          }
         }
-        overlapZeroed = Math.min(binOverlapZeroed, zoomOverlapZeroed);
+        overlapZeroed = Math.min(binOverlapZeroed, interleavedZeroed);
       } else {
         overlapZeroed = binOverlapZeroed;
       }
     }
-    if (retained === 0) throw new SeriesError('defacing-failed');
-    if (rawChanged < minChanged || changed < minChanged || zeroed * 2 < changed || unchangedNonZero * 2 < retained
-        || (hasAffine && Math.abs(alpha) > 1e-6 && affineOutliers < minChanged)
-        || overlapZeroed * 2 < changed) {
+    if (overlapZeroed * 2 < changed) {
       throw new SeriesError('defacing-unchanged');
     }
   }

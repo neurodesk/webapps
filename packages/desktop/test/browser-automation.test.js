@@ -328,4 +328,20 @@ test('service.validate redacts count-only paths, rejects selections on count-onl
   nonCount.request.inputs.moving = [dcmA, dcmB];
   const res = await nonCount.run();
   assert.equal(res.inputs.moving.length, 2);
+
+  // Non-count non-companion multi-file inputs (e.g. table-stack CSVs from separate folders)
+  // must not be rejected for sharing a basename.
+  const csvFixture = await fixture(t, { countInput: false });
+  csvFixture.appContract.operations.register.inputs.moving.type = 'file:table';
+  csvFixture.appContract.operations.register.inputs.moving.formats = ['csv', 'tsv'];
+  csvFixture.appContract.operations.register.inputs.moving.maximum = 2;
+  const csvA = join(csvFixture.root, 'table1', 'results.csv');
+  const csvB = join(csvFixture.root, 'table2', 'results.csv');
+  await mkdir(join(csvFixture.root, 'table1'));
+  await mkdir(join(csvFixture.root, 'table2'));
+  await writeFile(csvA, 'index\n1\n');
+  await writeFile(csvB, 'index\n2\n');
+  csvFixture.request.inputs.moving = [csvA, csvB];
+  const csvRes = await csvFixture.run();
+  assert.equal(csvRes.inputs.moving.length, 2);
 });

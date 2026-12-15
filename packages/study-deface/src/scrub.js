@@ -4,7 +4,7 @@ import { parseBval } from '@neurodesk/webapp-components/file-io/gradients';
 import { createSha256 } from '@neurodesk/webapp-components/file-io/hash';
 import { DICOM_TAGS, normalizeDicomDate, resolveDicomTag } from './dicom-tags.js';
 import { isPhysicsValue, isSequenceToken, isValidOrientation, isValidPixelSpacing, isValidSliceTiming, isValidVolumeTiming } from './metadata.js';
-import { createLedger, ResidualIdentifierError, scanResidual } from './ledger.js';
+import { createLedger, matchesPaddedId, ResidualIdentifierError, scanResidual } from './ledger.js';
 
 const categories = {};
 const categoryOf = new Map();
@@ -333,8 +333,7 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
           if (raw == null || raw === '') return false;
           const text = String(raw).trim();
           if (!text || (approvedId && text === approvedId && id === approvedId)) return false;
-          if (/^0+\d+$/.test(text) && /^\d+$/.test(id)
-              && (id.replace(/^0+/, '') || '0') === (text.replace(/^0+/, '') || '0')) return true;
+          if (matchesPaddedId(id, text)) return true;
           return text.length >= 4
             ? id.toLowerCase().includes(text.toLowerCase())
             : id.toLowerCase() === text.toLowerCase();
