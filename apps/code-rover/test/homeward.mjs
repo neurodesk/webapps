@@ -78,20 +78,35 @@ try {
   await expect(display.locator('body')).toContainText('Course set', { timeout: 15000 });
   await host.locator('#liveWeek').selectOption('2');
   await launch('assembly', 'Build a rover');
-  await see(a, 'voyageStage', 'shortcut');
+  await Promise.all(people.map((p) => see(p, 'voyageStage', 'shortcut')));
   await click(host, 'paperLive');
-  await see(a, 'classPauseStatus', 'Switch to paper');
+  await Promise.all(people.map((p) => see(p, 'classPauseStatus', 'Switch to paper')));
   await see(a, 'voyageControl', 'Use paper');
   await expect(display.locator('body')).toContainText('Use paper', { timeout: 15000 });
   await click(host, 'pauseLive');
-  await see(a, 'classPauseStatus', 'resumed');
-  await expect(a.locator('#crewPart')).toBeVisible({ timeout: 15000 });
+  await Promise.all(people.map(async (p) => {
+    await see(p, 'classPauseStatus', 'resumed');
+    await expect(p.locator('#crewPart')).toBeVisible({ timeout: 15000 });
+  }));
   for (let i = 0; i < 4; i++) {
     const p = people[i % 3];
+    const task = component(2, 2, i);
+    const code = task.solution + '\n# LOCAL_ONLY_CODE';
+    const editor = p.locator('#voyageStage textarea');
     await p.locator('#crewPart').selectOption(String(i));
-    await p.locator('#voyageStage textarea').fill(component(2, 2, i).solution + '\n# LOCAL_ONLY_CODE');
+    await expect(p.locator('#crewPart')).toHaveValue(String(i));
+    await see(p, 'voyageStage', task.goal);
+    await editor.fill(code);
+    await expect(editor).toHaveValue(code);
     await click(p, 'runSystem');
-    await expect(p.locator('#sendSystem')).toBeEnabled({ timeout: 100000 });
+    // Check the actual Python result before the submission control. On failure
+    // the report now contains the selected part and visible status.
+    const note = p.locator('#voyagerNote');
+    await expect(note, task.title + ' run started').not.toBeEmpty({ timeout: 12000 });
+    await expect(note, task.title + ' run completed').not.toHaveText(/^(Preparing|Running) Python/, { timeout: 100000 });
+    await expect(note, task.title).toHaveText('Output · ' + task.expected.join(', ') + ' · Ready to submit.');
+    await expect(p.locator('#sendSystem')).toBeEnabled();
+    console.log('Verified rover system', task.title, task.expected);
     await click(p, 'sendSystem');
     await see(p, 'voyagerNote', 'System fitted');
   }
