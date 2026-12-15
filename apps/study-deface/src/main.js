@@ -361,6 +361,7 @@ function setView(id) {
   if (IMAGE_VIEWS.includes(id)) imageView = id;
   const showTable = id === "study";
   $("studyReport").hidden = !study || !showTable;
+  $("gl1").hidden = showTable;
   if (showTable) qc.leave();
   else qc.setView(id);
 }

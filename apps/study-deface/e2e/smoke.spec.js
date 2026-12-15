@@ -89,6 +89,7 @@ test("app boots into the workspace with the run disabled", async ({ page }) => {
   await expect(page.locator("#statusText")).toHaveText("Drag and drop files");
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(page.locator("#studyReport")).toBeHidden();
+  await expect(page.locator("#gl1")).toBeHidden();
   await expect(page.locator("#emptyState")).toBeVisible();
 });
 
@@ -238,11 +239,14 @@ test(`example ${example.id} is converted, defaced, scrubbed and downloaded as on
   expect(readFileSync(await key.path(), "utf8")).toContain("sub-01/anat/sub-01_T1w.nii.gz");
 
   // Quality control: the saved image opens in the viewer, and Study returns to the table.
+  await expect(page.locator("#gl1")).toBeHidden();
   await row.getByRole("button", { name: "View series 1" }).click();
   await expect(page.locator("#location")).toHaveText("sub-01/anat/sub-01_T1w.nii.gz");
   await expect(page.locator("#studyReport")).toBeHidden();
+  await expect(page.locator("#gl1")).toBeVisible();
   await page.getByRole("button", { name: "Study", exact: true }).click();
   await expect(page.locator("#studyReport")).toBeVisible();
+  await expect(page.locator("#gl1")).toBeHidden();
 
   // A setting changed after the run plans again, and the saved result stays until the next run or Clear study.
   await page.locator("#layout").selectOption("flat");
