@@ -42,6 +42,10 @@ packages/shoreline/.wasm-build.lock/
 packages/fastprep/wasm/
 packages/syncro/wasm/
 packages/greedy/.wasm-build.lock/
+packages/topup/wasm/
+packages/topup/LICENCE.FSL
+packages/topup/.wasm-build.lock/
+apps/sdc/public/topup-wasm/
 
 # Vendored shared components (generated from packages/components by each app's vendor script)
 apps/*/web/vendor/

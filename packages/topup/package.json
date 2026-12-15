@@ -1,0 +1,35 @@
+{
+  "name": "@neurodesk/topup",
+  "version": "0.1.20261215",
+  "description": "FSL topup (Rust port) for browsers: susceptibility field from reverse phase-encoding b0s",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./single": "./src/single.js",
+    "./worker": "./src/worker.js",
+    "./wasm-single": "./wasm-single/topup_rs_wasm.js"
+  },
+  "files": [
+    "src",
+    "wasm-single",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "build:wasm-single": "node scripts/build-wasm-single.mjs",
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/index.js && node --check src/single.js && node --check src/worker.js && node --check scripts/build-wasm.mjs && node --check scripts/build-wasm-single.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/topup"
+  }
+}

@@ -1,0 +1,37 @@
+topup-rs
+A Rust port of FSL topup, for native and WebAssembly use.
+
+This is a modified version of part of the FMRIB Software Library (FSL), release
+6.0.7.20 (topup 2203.5). topup is copyright (C) 2012 University of Oxford and
+was written by Jesper Andersson, FMRIB Image Analysis Group. FSL remains the
+property of Oxford University Innovation.
+
+topup-rs is distributed under the FSL licence (LICENSE in this package,
+LICENCE.FSL in exes/topup), solely for
+non-commercial use and with no financial return. The FSL licence passes on to
+everyone who receives topup-rs or anything built from it. Commercial users must
+license FSL from Oxford University Innovation (fsl@innovation.ox.ac.uk,
+quoting Reference Project 9564, FSL).
+
+Each source file names the FSL sources it was translated from:
+
+  core/src/config.rs     topup/topupfns.cpp (topup_clp); configs/b02b0*.cnf are
+                         copied unchanged from $FSLDIR/etc/flirtsch
+  core/src/run.rs        topup/topup.cpp, topup/topupfns.cpp
+  core/src/cost.rs       topup/topup_costfunctions.cpp (TopupCF)
+  core/src/scan.rs       topup/topup_costfunctions.cpp (TopupScan,
+                         TopupScanManager), warpfns/warpfns.h
+  core/src/imgops.rs     topup/topup_costfunctions.cpp, newimage/newimagefns
+  core/src/rigid.rs      topup/topup_matrices.cpp, miscmaths/miscmaths.cc
+  core/src/field.rs      basisfield/splinefield.cpp, basisfield/fsl_splines.h
+  core/src/spline1d.rs   basisfield/fsl_splines.h
+  core/src/splinterp.rs  miscmaths/splinterpolator.h
+  core/src/nonlin.rs     miscmaths/nonlin.cpp, miscmaths/bfmatrix and IML++ CG
+  core/src/nifti.rs, core/src/par.rs, core/src/volume.rs, cli, wasm: new code.
+
+The browser build uses wasm-bindgen, js-sys and wasm-bindgen-rayon (MIT or
+Apache-2.0). Their notices remain in their distributions and generated code.
+
+This package (@neurodesk/topup) wraps the WebAssembly build of exes/topup. The
+source it was built from is exes/topup in https://github.com/neurodesk/webapps,
+and apps that bundle it also stage that source as topup-rs-source.tar.gz.

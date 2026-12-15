@@ -6,6 +6,7 @@ import { WASM_SPEC as fastprep } from '../packages/fastprep/scripts/build-wasm.m
 import { WASM_SPEC as greedy } from '../packages/greedy/scripts/build-wasm.mjs';
 import { WASM_SPEC as shoreline } from '../packages/shoreline/scripts/build-wasm.mjs';
 import { WASM_SPEC as syncro } from '../packages/syncro/scripts/build-wasm.mjs';
+import { WASM_SPEC as topup } from '../packages/topup/scripts/build-wasm.mjs';
 import { WASM_SPEC as qsmbly } from '../apps/qsmbly/scripts/build-wasm.mjs';
 import { combinedWasmCacheKey, isWasmFresh, STAMP_DIR } from './lib/wasm-build-stamp.mjs';
 
@@ -15,6 +16,7 @@ export const WASM_BUILDS = Object.freeze({
   fastprep,
   shoreline,
   qsmbly,
+  topup,
 });
 
 export function selectWasmBuilds(onlyArg) {
