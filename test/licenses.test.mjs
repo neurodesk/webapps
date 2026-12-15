@@ -6,7 +6,7 @@ import { join, relative, sep } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { findApp, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { COPYLEFT_LICENSE_IDS, resolveAppLicenseFiles, stageAppLicenses } from '../scripts/lib/license-staging.mjs';
+import { COPYLEFT_LICENSE_IDS, NODE_ONLY_NPM_EXEMPTIONS, resolveAppLicenseFiles, stageAppLicenses } from '../scripts/lib/license-staging.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -378,9 +378,11 @@ test('every non-MIT workspace dependency and bundled runtime npm dependency is s
     const staged = await resolveAppLicenseFiles({ repoRoot, app });
     const stagedDests = new Set(staged.map((entry) => entry.dest));
 
-    // Check transitive non-MIT workspace dependencies independently of the resolver.
+    // Check transitive non-MIT workspace dependencies and transitive external runtime npm
+    // dependencies independently of the resolver.
     const visited = new Set();
     const queue = Object.keys(appPkg.dependencies ?? {});
+    const transitiveExternalDeps = new Set();
     while (queue.length > 0) {
       const name = queue.shift();
       if (visited.has(name)) continue;
@@ -389,7 +391,11 @@ test('every non-MIT workspace dependency and bundled runtime npm dependency is s
       visited.add(name);
       if (app.id === 'qsmbly' && ws.id === 'qsmbly') continue;
       for (const next of Object.keys(ws.pkg.dependencies ?? {})) {
-        if (!visited.has(next) && workspaceByName.has(next)) queue.push(next);
+        if (workspaceByName.has(next)) {
+          if (!visited.has(next)) queue.push(next);
+        } else if (!Object.hasOwn(NODE_ONLY_NPM_EXEMPTIONS, next)) {
+          transitiveExternalDeps.add(next);
+        }
       }
       if (ws.pkg.license === 'MIT') continue;
       if (ws.id === app.id && app.id !== 'fastprep') {
@@ -413,6 +419,15 @@ test('every non-MIT workspace dependency and bundled runtime npm dependency is s
           `${app.id}: missing NOTICE for non-MIT workspace dependency ${name} (expected licenses/${subdir}/NOTICE)`,
         );
       }
+    }
+
+    for (const depName of transitiveExternalDeps) {
+      const subdir = depName.replace(/^@/, '').replaceAll('/', '-');
+      const hasLicenseForDep = [...stagedDests].some((dest) => dest.startsWith(`licenses/${subdir}/`));
+      assert.ok(
+        hasLicenseForDep,
+        `${app.id}: missing license for transitive external npm dependency ${depName} (expected under licenses/${subdir}/)`,
+      );
     }
 
     // Check key bundled external runtime npm dependencies.
@@ -504,12 +519,26 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
   const tempRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-stage-'));
   t.after(() => rm(tempRoot, { recursive: true, force: true }));
 
+  const componentsLicenses = {
+    'licenses/fflate/LICENSE': 'packages/components/node_modules/fflate/LICENSE',
+    'licenses/geotiff/LICENSE': 'packages/components/node_modules/geotiff/LICENSE',
+    'licenses/zarrita/LICENSE': 'packages/components/node_modules/zarrita/LICENSE',
+    'licenses/zod/LICENSE': 'packages/components/node_modules/zod/LICENSE',
+  };
+  const runtimeSupportLicenses = {
+    'licenses/brainchop-core/LICENSE': 'packages/runtime-support/node_modules/@brainchop/core/LICENSE',
+    'licenses/brainchop-core/THIRD_PARTY_NOTICES.md': 'packages/runtime-support/node_modules/@brainchop/core/THIRD_PARTY_NOTICES.md',
+    'licenses/niivue-dcm2niix/LICENSE': 'packages/runtime-support/node_modules/@niivue/dcm2niix/LICENSE',
+    'licenses/niivue-dcm2niix/NOTICES': 'packages/runtime-support/node_modules/@niivue/dcm2niix/NOTICES',
+  };
+
   const cases = [
     {
       id: 'easy-mp2rage',
       expectedFiles: {
         LICENSE: 'apps/easy-mp2rage/LICENSE',
         NOTICE: 'packages/easy-mp2rage/NOTICE',
+        ...componentsLicenses,
         'licenses/niivue-dcm2niix/LICENSE': 'packages/runtime-support/node_modules/@niivue/dcm2niix/LICENSE',
         'licenses/niivue-dcm2niix/NOTICES': 'packages/runtime-support/node_modules/@niivue/dcm2niix/NOTICES',
       },
@@ -520,6 +549,7 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
       expectedFiles: {
         LICENSE: 'apps/me-ica/LICENSE',
         NOTICE: 'apps/me-ica/NOTICE',
+        ...componentsLicenses,
         'licenses/niivue-meica/LICENSE': 'apps/me-ica/node_modules/@niivue/meica/LICENSE',
         'licenses/niivue-meica/NOTICE': 'apps/me-ica/node_modules/@niivue/meica/NOTICE',
         'licenses/niivue-niivue/LICENSE': 'apps/me-ica/node_modules/@niivue/niivue/LICENSE',
@@ -532,6 +562,7 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
       expectedFiles: {
         LICENSE: 'apps/spinalcordtoolbox/LICENSE',
         NOTICE: 'apps/spinalcordtoolbox/NOTICE',
+        ...componentsLicenses,
         'licenses/niivue-dcm2niix/LICENSE': 'packages/runtime-support/node_modules/@niivue/dcm2niix/LICENSE',
         'licenses/niivue-dcm2niix/NOTICES': 'packages/runtime-support/node_modules/@niivue/dcm2niix/NOTICES',
         'licenses/onnxruntime-web/LICENSE': 'exes/node-cli/licenses/onnxruntime-LICENSE',
@@ -546,19 +577,22 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
       expectedFiles: {
         LICENSE: 'apps/niimath/LICENSE',
         NOTICE: 'packages/niimath/NOTICE',
+        ...componentsLicenses,
+        ...runtimeSupportLicenses,
         'licenses/niimath-package/LICENSE': 'packages/niimath/LICENSE',
-        'licenses/niivue-dcm2niix/LICENSE': 'packages/runtime-support/node_modules/@niivue/dcm2niix/LICENSE',
-        'licenses/niivue-dcm2niix/NOTICES': 'packages/runtime-support/node_modules/@niivue/dcm2niix/NOTICES',
         'licenses/niivue-niimath/LICENSE': 'apps/niimath/node_modules/@niivue/niimath/LICENSE',
         'licenses/niivue-niimath/LICENSE.GPL-2.0.txt': 'apps/niimath/node_modules/@niivue/niimath/LICENSE.GPL-2.0.txt',
+        'licenses/niivue-niivue-1.0.0-rc.26/LICENSE': 'packages/runtime-support/node_modules/@niivue/niivue/LICENSE',
+        'licenses/niivue-niivue-1.0.0-rc.26/LICENSE.fsleyes-plugin-mrs': 'packages/runtime-support/node_modules/@niivue/niivue/LICENSE.fsleyes-plugin-mrs',
       },
-      generated: ['licenses/niivue-niivue/LICENSE'],
+      generated: ['licenses/freebrowse/LICENSE', 'licenses/niivue-niivue/LICENSE'],
     },
     {
       id: 'qsmbly',
       expectedFiles: {
         LICENSE: 'apps/qsmbly/LICENSE',
         'THIRD_PARTY_NOTICES.md': 'apps/qsmbly/THIRD_PARTY_NOTICES.md',
+        ...componentsLicenses,
         'licenses/niivue-dcm2niix/LICENSE': 'packages/runtime-support/node_modules/@niivue/dcm2niix/LICENSE',
         'licenses/niivue-dcm2niix/NOTICES': 'packages/runtime-support/node_modules/@niivue/dcm2niix/NOTICES',
       },
@@ -567,6 +601,7 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
       id: 'zarro',
       expectedFiles: {
         LICENSE: 'apps/zarro/LICENSE',
+        ...componentsLicenses,
         'licenses/niivue-niivue/LICENSE': 'apps/zarro/node_modules/@niivue/niivue/LICENSE',
         'licenses/niivue-niivue/LICENSE.fsleyes-plugin-mrs': 'apps/zarro/node_modules/@niivue/niivue/LICENSE.fsleyes-plugin-mrs',
         'licenses/zarrita/LICENSE': 'apps/zarro/node_modules/zarrita/LICENSE',
@@ -577,21 +612,22 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
       expectedFiles: {
         LICENSE: 'apps/disconnectome/LICENSE',
         NOTICE: 'apps/disconnectome/NOTICE',
+        ...componentsLicenses,
+        ...runtimeSupportLicenses,
         'licenses/nii2tvx/LICENSE': 'packages/nii2tvx/LICENSE',
         'licenses/nii2tvx/NOTICE': 'packages/nii2tvx/NOTICE',
-        'licenses/niivue-dcm2niix/LICENSE': 'packages/runtime-support/node_modules/@niivue/dcm2niix/LICENSE',
-        'licenses/niivue-dcm2niix/NOTICES': 'packages/runtime-support/node_modules/@niivue/dcm2niix/NOTICES',
         'licenses/niivue-niivue/LICENSE': 'apps/disconnectome/node_modules/@niivue/niivue/LICENSE',
         'licenses/niivue-niivue/LICENSE.fsleyes-plugin-mrs': 'apps/disconnectome/node_modules/@niivue/niivue/LICENSE.fsleyes-plugin-mrs',
       },
+      generated: ['licenses/freebrowse/LICENSE'],
     },
     {
       id: 'openads',
       expectedFiles: {
         LICENSE: 'apps/openads/LICENSE',
         NOTICE: 'apps/openads/NOTICE',
-        'licenses/niivue-dcm2niix/LICENSE': 'packages/runtime-support/node_modules/@niivue/dcm2niix/LICENSE',
-        'licenses/niivue-dcm2niix/NOTICES': 'packages/runtime-support/node_modules/@niivue/dcm2niix/NOTICES',
+        ...componentsLicenses,
+        ...runtimeSupportLicenses,
         'licenses/niivue-niivue/LICENSE': 'apps/openads/node_modules/@niivue/niivue/LICENSE',
         'licenses/niivue-niivue/LICENSE.fsleyes-plugin-mrs': 'apps/openads/node_modules/@niivue/niivue/LICENSE.fsleyes-plugin-mrs',
         'licenses/onnxruntime-web/LICENSE': 'exes/node-cli/licenses/onnxruntime-LICENSE',
@@ -600,6 +636,7 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
         'licenses/synthstrip/LICENSE': 'packages/synthstrip/LICENSE',
         'licenses/synthstrip/NOTICE': 'packages/synthstrip/NOTICE',
       },
+      generated: ['licenses/freebrowse/LICENSE'],
     },
   ];
 
@@ -658,6 +695,29 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
   await stageAppLicenses({ repoRoot, app: findApp(registry, 'dicompare'), distDir: dicompareDir });
   const pyodideLicense = normalizeText(await readFile(join(dicompareDir, 'licenses/pyodide/LICENSE'), 'utf8'));
   assert.ok(textMatchesLicenseId(pyodideLicense, 'MPL-2.0'), 'dicompare must stage MPL-2.0 for Pyodide 0.27.0');
+
+  // Spot-check transitive fast-png staging for dental apps that do not declare fast-png directly.
+  for (const dentalId of ['cbct-ios-fuse', 'ceph-ai', 'dental-segmentator']) {
+    const dentalDir = join(tempRoot, dentalId);
+    await stageAppLicenses({ repoRoot, app: findApp(registry, dentalId), distDir: dentalDir });
+    assert.deepEqual(
+      await readFile(join(dentalDir, 'licenses/fast-png/LICENSE')),
+      await readFile(join(repoRoot, 'packages/dental-core/node_modules/fast-png/LICENSE')),
+      `${dentalId} must stage transitive fast-png LICENSE via @neurodesk/dental-core`,
+    );
+  }
+
+  // Spot-check multi-version transitive npm staging preserves distinct copyright texts without colliding.
+  const topofitDir = join(tempRoot, 'topofit');
+  await stageAppLicenses({ repoRoot, app: findApp(registry, 'topofit'), distDir: topofitDir });
+  assert.deepEqual(
+    await readFile(join(topofitDir, 'licenses/fflate/LICENSE')),
+    await readFile(join(repoRoot, 'apps/topofit/node_modules/fflate/LICENSE')),
+  );
+  assert.deepEqual(
+    await readFile(join(topofitDir, 'licenses/fflate-0.8.3/LICENSE')),
+    await readFile(join(repoRoot, 'packages/components/node_modules/fflate/LICENSE')),
+  );
 });
 
 test('scripts/stage-app-licenses.mjs CLI stages licenses into --out', async (t) => {
@@ -668,13 +728,17 @@ test('scripts/stage-app-licenses.mjs CLI stages licenses into --out', async (t) 
     [join(repoRoot, 'scripts/stage-app-licenses.mjs'), '--app', 'easy-mp2rage', '--out', outDir],
     { cwd: repoRoot },
   );
-  assert.match(stdout, /Staged 5 license\/notice file\(s\) for easy-mp2rage/);
+  assert.match(stdout, /Staged 9 license\/notice file\(s\) for easy-mp2rage/);
   assert.deepEqual(await walkFiles(outDir), [
     'CORRESPONDING-SOURCE.txt',
     'LICENSE',
     'NOTICE',
+    'licenses/fflate/LICENSE',
+    'licenses/geotiff/LICENSE',
     'licenses/niivue-dcm2niix/LICENSE',
     'licenses/niivue-dcm2niix/NOTICES',
+    'licenses/zarrita/LICENSE',
+    'licenses/zod/LICENSE',
   ]);
 });
 
@@ -725,6 +789,118 @@ test('resolveAppLicenseFiles fails closed on missing non-MIT license, missing re
   } finally {
     if (savedSha !== undefined) process.env.GITHUB_SHA = savedSha;
   }
+
+  // Transitive external dependency inside a reached workspace package with no LICENSE must fail closed.
+  const transitiveRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-transitive-'));
+  t.after(() => rm(transitiveRoot, { recursive: true, force: true }));
+  await mkdir(join(transitiveRoot, 'apps', 'transitive-missing'), { recursive: true });
+  await mkdir(join(transitiveRoot, 'packages', 'transitive-helper'), { recursive: true });
+  await writeFile(join(transitiveRoot, 'apps', 'transitive-missing', 'LICENSE'), 'MIT License\n');
+  await writeFile(
+    join(transitiveRoot, 'apps', 'transitive-missing', 'package.json'),
+    JSON.stringify({ name: 'transitive-missing', license: 'MIT', dependencies: { '@neurodesk/transitive-helper': 'workspace:*' } }),
+  );
+  await writeFile(
+    join(transitiveRoot, 'packages', 'transitive-helper', 'package.json'),
+    JSON.stringify({ name: '@neurodesk/transitive-helper', license: 'MIT', dependencies: { 'mystery-transitive': '1.0.0' } }),
+  );
+  await assert.rejects(
+    resolveAppLicenseFiles({ repoRoot: transitiveRoot, app: { id: 'transitive-missing', license: 'MIT' } }),
+    /external runtime dependency 'mystery-transitive' resolved no LICENSE\/NOTICE file/,
+  );
+
+  // Same-version byte conflict across two workspace copies must fail closed even when one copy
+  // matches a different primary version's bytes.
+  const sameVerRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-same-ver-'));
+  t.after(() => rm(sameVerRoot, { recursive: true, force: true }));
+  await mkdir(join(sameVerRoot, 'apps', 'same-ver', 'node_modules', 'shared-dep'), { recursive: true });
+  await mkdir(join(sameVerRoot, 'packages', 'ws-a', 'node_modules', 'shared-dep'), { recursive: true });
+  await mkdir(join(sameVerRoot, 'packages', 'ws-b', 'node_modules', 'shared-dep'), { recursive: true });
+  await writeFile(join(sameVerRoot, 'apps', 'same-ver', 'LICENSE'), 'MIT License\n');
+  await writeFile(
+    join(sameVerRoot, 'apps', 'same-ver', 'package.json'),
+    JSON.stringify({
+      name: 'same-ver',
+      license: 'MIT',
+      dependencies: { 'shared-dep': '1.0.0', '@neurodesk/ws-a': 'workspace:*', '@neurodesk/ws-b': 'workspace:*' },
+    }),
+  );
+  await writeFile(join(sameVerRoot, 'apps', 'same-ver', 'node_modules', 'shared-dep', 'package.json'), '{"name":"shared-dep","version":"1.0.0"}\n');
+  await writeFile(join(sameVerRoot, 'apps', 'same-ver', 'node_modules', 'shared-dep', 'LICENSE'), 'License Text A\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-a', 'package.json'), '{"name":"@neurodesk/ws-a","license":"MIT","dependencies":{"shared-dep":"2.0.0"}}\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-a', 'node_modules', 'shared-dep', 'package.json'), '{"name":"shared-dep","version":"2.0.0"}\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-a', 'node_modules', 'shared-dep', 'LICENSE'), 'License Text B\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-b', 'package.json'), '{"name":"@neurodesk/ws-b","license":"MIT","dependencies":{"shared-dep":"2.0.0"}}\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-b', 'node_modules', 'shared-dep', 'package.json'), '{"name":"shared-dep","version":"2.0.0"}\n');
+  await writeFile(join(sameVerRoot, 'packages', 'ws-b', 'node_modules', 'shared-dep', 'LICENSE'), 'License Text A\n');
+  await assert.rejects(
+    resolveAppLicenseFiles({ repoRoot: sameVerRoot, app: { id: 'same-ver', license: 'MIT' } }),
+    /conflicting license\/notice files for shared-dep@2\.0\.0/,
+  );
+
+  // Identical generated inline fallback and file license plus an extra NOTICE must merge cleanly in
+  // both occurrence orders (generated-first and file-first).
+  const fallbackOrderRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-fallback-order-'));
+  t.after(() => rm(fallbackOrderRoot, { recursive: true, force: true }));
+  await mkdir(join(fallbackOrderRoot, 'apps', 'gen-first', 'node_modules', '@niivue', 'niivue'), { recursive: true });
+  await mkdir(join(fallbackOrderRoot, 'apps', 'file-first', 'node_modules', '@niivue', 'niivue'), { recursive: true });
+  await mkdir(join(fallbackOrderRoot, 'packages', 'ws-file', 'node_modules', '@niivue', 'niivue'), { recursive: true });
+  await mkdir(join(fallbackOrderRoot, 'packages', 'ws-gen', 'node_modules', '@niivue', 'niivue'), { recursive: true });
+  await writeFile(join(fallbackOrderRoot, 'apps', 'gen-first', 'LICENSE'), 'MIT License\n');
+  await writeFile(join(fallbackOrderRoot, 'apps', 'file-first', 'LICENSE'), 'MIT License\n');
+  await writeFile(
+    join(fallbackOrderRoot, 'apps', 'gen-first', 'package.json'),
+    JSON.stringify({ name: 'gen-first', license: 'MIT', dependencies: { '@niivue/niivue': '0.62.1', '@neurodesk/ws-file': 'workspace:*' } }),
+  );
+  await writeFile(
+    join(fallbackOrderRoot, 'apps', 'file-first', 'package.json'),
+    JSON.stringify({ name: 'file-first', license: 'MIT', dependencies: { '@niivue/niivue': '1.0.0', '@neurodesk/ws-gen': 'workspace:*' } }),
+  );
+  await writeFile(join(fallbackOrderRoot, 'packages', 'ws-file', 'package.json'), '{"name":"@neurodesk/ws-file","license":"MIT","dependencies":{"@niivue/niivue":"1.0.0"}}\n');
+  await writeFile(join(fallbackOrderRoot, 'packages', 'ws-gen', 'package.json'), '{"name":"@neurodesk/ws-gen","license":"MIT","dependencies":{"@niivue/niivue":"0.62.1"}}\n');
+  await writeFile(join(fallbackOrderRoot, 'apps', 'gen-first', 'node_modules', '@niivue', 'niivue', 'package.json'), '{"name":"@niivue/niivue","version":"0.62.1"}\n');
+  await writeFile(join(fallbackOrderRoot, 'packages', 'ws-gen', 'node_modules', '@niivue', 'niivue', 'package.json'), '{"name":"@niivue/niivue","version":"0.62.1"}\n');
+  const niivueFallback = (await resolveAppLicenseFiles({ repoRoot, app: findApp(await loadAppsRegistry(), 'niimath') }))
+    .find((entry) => entry.dest === 'licenses/niivue-niivue/LICENSE').content;
+  for (const dir of [
+    join(fallbackOrderRoot, 'packages', 'ws-file', 'node_modules', '@niivue', 'niivue'),
+    join(fallbackOrderRoot, 'apps', 'file-first', 'node_modules', '@niivue', 'niivue'),
+  ]) {
+    await writeFile(join(dir, 'package.json'), '{"name":"@niivue/niivue","version":"1.0.0"}\n');
+    await writeFile(join(dir, 'LICENSE'), niivueFallback);
+    await writeFile(join(dir, 'NOTICE'), 'Extra notice\n');
+  }
+  const genFirstFiles = await resolveAppLicenseFiles({ repoRoot: fallbackOrderRoot, app: { id: 'gen-first', license: 'MIT' } });
+  const fileFirstFiles = await resolveAppLicenseFiles({ repoRoot: fallbackOrderRoot, app: { id: 'file-first', license: 'MIT' } });
+  for (const files of [genFirstFiles, fileFirstFiles]) {
+    const dests = files.map((entry) => entry.dest);
+    assert.ok(dests.includes('licenses/niivue-niivue/LICENSE'));
+    assert.ok(dests.includes('licenses/niivue-niivue/NOTICE'));
+  }
+
+  // Conflicting @niivue/meica versions must fail closed.
+  const meicaConflictRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-meica-conflict-'));
+  t.after(() => rm(meicaConflictRoot, { recursive: true, force: true }));
+  await mkdir(join(meicaConflictRoot, 'apps', 'meica-conflict', 'node_modules', '@niivue', 'meica'), { recursive: true });
+  await mkdir(join(meicaConflictRoot, 'packages', 'ws-meica', 'node_modules', '@niivue', 'meica'), { recursive: true });
+  await writeFile(join(meicaConflictRoot, 'apps', 'meica-conflict', 'LICENSE'), 'LGPL\n');
+  await writeFile(
+    join(meicaConflictRoot, 'apps', 'meica-conflict', 'package.json'),
+    JSON.stringify({ name: 'meica-conflict', license: 'LGPL-2.1-only', dependencies: { '@niivue/meica': '0.1.20261018', '@neurodesk/ws-meica': 'workspace:*' } }),
+  );
+  await writeFile(join(meicaConflictRoot, 'packages', 'ws-meica', 'package.json'), '{"name":"@neurodesk/ws-meica","license":"LGPL-2.1-only","dependencies":{"@niivue/meica":"0.1.20261021"}}\n');
+  for (const [dir, ver] of [
+    [join(meicaConflictRoot, 'apps', 'meica-conflict', 'node_modules', '@niivue', 'meica'), '0.1.20261018'],
+    [join(meicaConflictRoot, 'packages', 'ws-meica', 'node_modules', '@niivue', 'meica'), '0.1.20261021'],
+  ]) {
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ name: '@niivue/meica', version: ver }));
+    await writeFile(join(dir, 'LICENSE'), 'LGPL\n');
+    await writeFile(join(dir, 'NOTICE'), 'Notice\n');
+  }
+  await assert.rejects(
+    resolveAppLicenseFiles({ repoRoot: meicaConflictRoot, app: { id: 'meica-conflict', license: 'LGPL-2.1-only' } }),
+    /conflicting @niivue\/meica versions/,
+  );
 
   // Conflicting LICENSE-EXTRA files with differing bytes between apps/ and packages/ must throw.
   await mkdir(join(fakeRoot, 'apps', 'conflict'), { recursive: true });

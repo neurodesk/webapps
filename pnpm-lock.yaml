@@ -209,9 +209,6 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
-      fast-png:
-        specifier: 8.0.0
-        version: 8.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -769,9 +766,6 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
-      fast-png:
-        specifier: 8.0.0
-        version: 8.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -813,9 +807,6 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
-      fast-png:
-        specifier: 8.0.0
-        version: 8.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -895,9 +886,6 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
-      fast-png:
-        specifier: 8.0.0
-        version: 8.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -2392,9 +2380,6 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
-      fast-png:
-        specifier: 8.0.0
-        version: 8.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -3054,9 +3039,6 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
-      fast-png:
-        specifier: 8.0.0
-        version: 8.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -3199,9 +3181,6 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
-      fast-png:
-        specifier: 8.0.0
-        version: 8.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -3411,9 +3390,6 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
-      fast-png:
-        specifier: 8.0.0
-        version: 8.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -3611,9 +3587,6 @@ importers:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
-      fast-png:
-        specifier: 8.0.0
-        version: 8.0.0
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
