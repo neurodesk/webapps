@@ -1,8 +1,7 @@
-import { isPhysicsValue, isSequenceToken } from './metadata.js';
+import { TECHNICAL_FIELDS, isPhysicsValue, isSequenceToken } from './metadata.js';
 import { gunzipSync } from 'fflate';
 import { parseNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
 import { DICOM_TAGS, normalizeDicomDate } from './dicom-tags.js';
-import { TECHNICAL_FIELDS } from './scrub.js';
 import { normalizeDob } from './mapping.js';
 import { REPORT_TSV_HEADER, isClosedReportValue, isReportKey, reportTableCells } from './report-schema.js';
 
@@ -28,7 +27,6 @@ function keptInstitutionSources() {
   return institutionSources;
 }
 let sidecarKeys;
-// Built on first use: scrub.js imports this module too.
 function isSidecarKey(key) {
   sidecarKeys ??= new Set([...Object.keys(TECHNICAL_FIELDS), ...[...DICOM_TAGS.values()].map(spec => spec.keyword),
     'AcquisitionDateTime']);
