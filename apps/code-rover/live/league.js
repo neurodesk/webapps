@@ -1,3 +1,5 @@
+import {challenge} from '../src/class-challenges.js';
+import {startChallenge,playChallenge} from './class-challenges.js';
 import {
   blankSeason,
   combineTables,
@@ -12,6 +14,7 @@ import {
 } from '../src/league.js';
 
 export function startLeague(room, e, m, attendance = 1) {
+  if(challenge(e.kind))return startChallenge(room,e,m,attendance);
   if (competition(e.kind)) {
     e.bases = Array.from({ length: 4 }, origin);
     e.mask = e.kind === 'outbreak' ? 273 : 0;
@@ -61,6 +64,7 @@ function settle(room, e) {
 
 export function leagueAction(room, s, m) {
   const e = room.campaign;
+  if(challenge(e.kind))return playChallenge(room,s,m);
   if (!s) {
     if (m.type !== 'sealCampaign') return false;
     if (competition(e.kind)) settle(room, e);

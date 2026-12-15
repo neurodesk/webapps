@@ -2,6 +2,42 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students edit one Python cell, test a prediction, see the rover move and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Week 8 to Week 14 · Mars Engineering Capstone
+
+Open the [capstone](https://engg1001.sciget.org/?today=capstone&week=8) in Today. Build one Python system per week and launch the rescue in Week 14. Each cell has a mission input and a second behavioural check. Synthetic light, energy, oxygen and travel assumptions are for practice. Change the Week 10 array or redraw the Week 13 storm sample to compare rescue plans.
+
+| Week | Build | Output to the next system |
+| --- | --- | --- |
+| 8 | Decode CSV telemetry | Light readings |
+| 9 | Remove readings outside 0–100% with NumPy | Ordered readings including repeats |
+| 10 | Model the solar array | Whole kWh |
+| 11 | Budget oxygen use | Hours available |
+| 12 | Deploy two independent Rover objects | Remaining hours for each vehicle |
+| 13 | Simulate 40 reproducible dust storm delays | Number of successful returns |
+| 14 | Find the fastest safe route | Animated return or shelter decision |
+
+Students can join in any week. The flight log distinguishes their verified numbers from supplied checkpoints. A changed design replaces incompatible outputs with checkpoints until rechecked. Drafts and earned XP remain. Earlier code never runs automatically. Each verified stage earns 40 XP once. Download a stage as Python or use the Jupyter portfolio for the project drafts. Inspect any restored code before running it.
+
+## Four ways to practise in Today
+
+- [Beginner mode](https://engg1001.sciget.org/?today=beginner&week=1) walks through one line at a time. Returning students can hide the hints or repeat the walkthrough.
+- [Python Detective](https://engg1001.sciget.org/?today=detective&week=5) presents 14 surprising results. Run a second experiment to distinguish three explanations. Each solved case earns 15 XP once.
+- [Exam Simulator Pro](https://engg1001.sciget.org/?today=written&week=9) starts with a blank printable question. Write on paper, transcribe exactly, then explicitly test a working copy. Compare the original with a worked answer, an example and a boundary test. The three self-assessment criteria are unofficial practice only. Save a comparison before clearing the answer.
+- [Weekly revision](https://engg1001.sciget.org/?today=weekly&week=8) uses unresolved error categories and due topics through the selected week. Each local route has up to three stops. Use the same device or restore a private progress backup.
+
+## Live challenges and lecturer practice
+
+In [Live](https://engg1001.sciget.org/?live=1) create a room, set the week and open **Classroom campaign**. Close each activity to settle it. Use the dedicated projector window. Current clients should reload before the first class after an update.
+
+- **Beat the Lecturer** lets the lecturer choose a flawed implementation and parameter. Students can probe the function locally, then lock one counterexample and expected output. Smallest valid input wins. Ties share first place. Up to five winning rover names appear on reveal.
+- **Explain to Win** awards two crew points for identifying the correct explanation and one for predicting the exact printed output. Four challenge crews rotate by seat number. Crew totals appear on close. In small groups these totals can reveal an individual's score.
+- **Classroom Boss** combines 14 shields against one dust storm. Each repair sends six numbers for server checks. The goal is 55% of students online at launch, rounded up, with a minimum of one. The best result for each week carries across rooms through the lecturer's semester record. Repeating a week cannot lower its best score.
+- **Learning transfer check** asks a familiar question, then a different application of the same idea. The first answer stays hidden until the second closes. The dashboard and semester report compare the same seats across both stages with at least three paired responses. A common wrong answer is flagged only from three matching selections. Repeated exposures, task difficulty and participation can affect the comparison. All games are ungraded.
+
+In **Tutor → Lecture authoring**, choose a week and open **Simulated classroom**. Rehearse a coding rally with 12, 24 or 60 virtual students. Disconnect a quarter, discuss the first ballot, reconnect and resolve help requests. This private exercise opens no room and writes no semester data. Still rehearse with real students and devices on campus Wi-Fi.
+
+In **Tutor → Semester analytics and backup**, download or print a study sheet for the latest lecture. It includes explanations, pitfalls and practice links without student names or private drafts. The weakest qualifying question below 70% correct generates a suggested recovery lesson. Below 50%, a trace and visual explanation precede the explanation game and retry. The lecturer starts it explicitly. Export a semester backup before switching devices.
+
 ## Starting from Today
 
 **Continue my adventure**, **Join today’s class**, **Play with friends** and **Prepare for exams** are the four starting points. The Today selector opens individual activities. On a shared device, export your work, clear your progress and sign out of the room before leaving.
@@ -52,7 +88,7 @@ Use the private lecturer dashboard to download a Lecturer remote key. Open [the 
 
 In Lecture theatre pilot enter the expected attendance. While it is open the dashboard samples service health on updates and tracks peak online count, peak slow connections and the first observed Python startup. Use a real 20–30 student rehearsal before a full class. Record back-row scanning, touch, keyboard, zoom, pen and screen-reader checks on real devices. Synthetic sessions do not establish campus network capacity.
 
-Student storage v8 and semester storage v4 read older keys while preserving their prior contents on normal upgrade. Export both before switching devices or rolling back. Earlier releases cannot see newly earned progress or open plans with new activities. When returning from a rollback, reopen the course. It compares the previous release’s saved fields with local fingerprints of the last import. New and changed drafts, accomplishments, sessions and plans carry forward. If both versions edited the same draft or plan, the edit made during rollback takes precedence. Keep both backups for conflicting edits. Explicit clear, replacement and opt-out remove or disable prior records.
+Student storage v9 and semester storage v5 read older keys while preserving their prior contents on normal upgrade. Export both before switching devices or rolling back. Earlier releases cannot see newly earned progress or open plans with new activities. When returning from a rollback, reopen the course. It compares the previous release’s saved fields with local fingerprints of the last import. New and changed drafts, accomplishments, sessions and plans carry forward. If both versions edited the same draft or plan, the edit made during rollback takes precedence. Keep both backups for conflicting edits. Explicit clear, replacement and opt-out remove or disable prior records.
 
 ## Teach with Lecturer Autopilot
 
@@ -338,4 +374,4 @@ Use `node apps/code-rover/test/hall.mjs 800` or `1000` for local admission, ackn
 
 Run `node apps/code-rover/test/autopilot.mjs` for the multi-device Week 8 rehearsal. The release captures the active Cloudflare version before publishing and records the candidate from Wrangler. A failed classroom suite gets one retry in a new room. On a failed or timed-out published site or classroom check the rollback job restores the previous Worker version with its assets, only when the candidate is still current and the previous version immediately precedes it. When publication stops before printing an ID, the recovery job verifies this run’s release marker against the active version first. Split traffic, conflicting deployments or an unverifiable version require manual investigation. The job also handles cancelled checks if GitHub can still schedule it. Ending an entire workflow can prevent recovery. End active rooms before a planned rollback and reopen the page after a version change. The job verifies the active version and homepage. Cloudflare storage, browser data and open tabs are outside this operation.
 
-Export backups before rollback. Student progress v8 and lecturer plans in semester storage v4 migrate from the previous keys. The older app sees the earlier state. Explicit opt-out, clearing or replacing an archive can remove the older copy. Use a separate browser profile for older plans and retain the current backup for reimport after upgrading. For rollback, restore a verified Worker and its matching assets together. Keep the Classroom binding and migration. If offline content must be withdrawn, first publish a compatible worker whose activation deletes only caches with the prefix `engg1001-practice-`. Disconnected devices need to reconnect to receive a replacement. Avoid deleting the classroom migration. Run all public changes between teaching sessions and ask students to reopen the site.
+Export backups before rollback. Student progress v9 and lecturer plans in semester storage v5 migrate from the previous keys. The older app sees the earlier state. Explicit opt-out, clearing or replacing an archive can remove the older copy. Use a separate browser profile for older plans and retain the current backup for reimport after upgrading. For rollback, restore a verified Worker and its matching assets together. Keep the Classroom binding and migration. If offline content must be withdrawn, first publish a compatible worker whose activation deletes only caches with the prefix `engg1001-practice-`. Disconnected devices need to reconnect to receive a replacement. Avoid deleting the classroom migration. Run all public changes between teaching sessions and ask students to reopen the site.

@@ -1,3 +1,4 @@
+import {validStart} from './class-challenges.js';
 import {startLeague,leagueAction,ownLeague,react} from './league.js';
 import {isLeague,validTable} from '../src/league.js';
 import {fleet} from '../src/fleet.js';
@@ -42,7 +43,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
     if (
       !index(week - 1, 14) ||
       !Number.isInteger(week) ||
-      !titleOf(kind) || (m.season!==undefined&&!validTable(m.season)) ||
+      !titleOf(kind) || !validStart(m) || (m.season!==undefined&&!validTable(m.season)) ||
       step >= 500 ||
       !index(m.earlier, 16384)
     )
@@ -152,13 +153,14 @@ export function ownCampaign(r, s) {
   return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...fleetSeat(e,s), ...ownLeague(e,s) } : null };
 }
 export function campaignTerm(r) {
-  return { ...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+  return { ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
   const e = current(room);
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};
+  if(e.kind==='apply'&&e.closed&&e.matched[1]>=3)desk.matched=e.matched;
   if(e.closed&&e.trend?.[1]>=3)desk.trend=e.trend;
   if(e.closed&&e.reactions?.reduce((a,b)=>a+b,0)>=3)desk.reactions=e.reactions;
   if(e.kind==='gallery'&&!e.stage){

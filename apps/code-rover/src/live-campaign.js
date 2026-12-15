@@ -1,3 +1,5 @@
+import {problems} from './class-challenges.js';
+import {transferBoard} from './challenge-ui.js';
 import {competition,isLeague,more,nextLabel} from './league.js';
 import {leagueBoard,playLeague,recordLeague,trendBoard,receipt,reactions} from './league-ui.js';
 import {holdRuns} from './kernel.js';
@@ -25,7 +27,7 @@ import { Notebook } from './kernel.js';
 
 const is = (e, k) => e.kind === k;
 const info = (e) =>
-  is(e, 'demo')
+  e.kind==='tempest'?e.entries+' submitted · '+Math.min(e.target,e.entries)+' / '+e.target+' shield power':is(e, 'demo')
     ? 'Published revision ' + e.version+(e.closed?' · closed':'')
     : is(e, 'relay')
     ? e.entries +
@@ -247,9 +249,9 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
     clearTimeout(sealTimer);
     sealTimer = null;
   }
-  function launch(kind, week, focus) {
+  function launch(kind, week, focus, setup={}) {
     if (sealing()) return false;
-    return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays(), ...(competition(kind)?{season:book.league(state.expires)}:{}) });
+    return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays(), ...setup,...(kind==='tempest'?{shields:book.shields(state.expires)}:{}), ...(competition(kind)?{season:book.league(state.expires)}:{}) });
   }
   function hideDesk() {
     desk.replaceChildren();
@@ -271,10 +273,15 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
     control.replaceChildren();
   }
   function configure() {
-    const go = action('launchCampaign', 'Launch activity', () => launch(selected, Number($('liveWeek').value)));
+    const settings=group(field('duelRule','Lecturer solution',problems.map((p,i)=>[i,p]),0,()=>{}),
+      field('duelLimit','Parameter',Array.from({length:28},(_,i)=>[i+3,i+3]),10,()=>{}));
+    settings.hidden=selected!=='duel';
+    const go = action('launchCampaign', 'Launch activity', () => launch(selected, Number($('liveWeek').value),undefined,
+      selected==='duel'?{rule:+$('duelRule').value,limit:+$('duelLimit').value}:{}));
     controls = disclose(
       'Classroom campaign',
-      field('campaignGame', 'Activity', campaigns, selected, (v) => (selected = v)),
+      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;settings.hidden=v!=='duel';}),
+      settings,
       note('Uses Round mission for the week. Launch between rounds. Starting another activity replaces this one.'),
       go,
     );
@@ -673,6 +680,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player) {
     privateSig = next;
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
+    if(priv.matched)desk.append(transferBoard(priv.matched));
     if(priv.trend)desk.append(trendBoard(priv.trend));
     if(priv.reactions)desk.append(node('strong','Instant feedback'),note(priv.reactions.map((n,i)=>reactions[i]+' '+n).join(' · ')));
     if(e)reviewGallery(desk,e,priv,send);

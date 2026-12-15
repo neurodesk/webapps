@@ -1,3 +1,5 @@
+import {challenge} from './class-challenges.js';
+import {challengeBoard,enterChallenge} from './challenge-ui.js';
 import { box, node, note, group, field, action, codeBlock, disclose } from './study-tools.js';
 import { competition, clubNames, rankings, operate, conditions, jobFor, infected } from './league.js';
 import { lensPanel } from './lenses.js';
@@ -107,6 +109,7 @@ function map(e) {
   ).panel;
 }
 export function leagueBoard(e) {
+  if(challenge(e.kind))return challengeBoard(e);
   if (e.kind === 'clinic') return box(node('strong', e.example), lensPanel(e.lens).root);
   if (!competition(e.kind)) {
     const q = e.question;
@@ -196,6 +199,7 @@ export function recordLeague(player, e, c) {
   }
 }
 export function playLeague({ e, me, entry, area, output, run, stop, submit, contribute, player }) {
+  if(challenge(e.kind))return enterChallenge({e,me,entry,area,output,run,stop,submit,contribute});
   if (e.kind === 'clinic' || (e.stage === 1 && e.kind === 'blackout')) {
     submit.hidden = true;
     return;

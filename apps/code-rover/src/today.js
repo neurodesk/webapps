@@ -1,3 +1,5 @@
+import { capstone } from './rescue-base.js';
+import { beginner, detective, examPro, revisionMission } from './practice-lab.js';
 import { drawWorld, worldCanvas, stations, traverse } from './traverse.js';
 import { animationLab } from './lenses.js';
 import { follow, journey, dueForLater } from './follow-up.js';
@@ -18,6 +20,11 @@ import { watchRecording } from './studio.js';
 
 const modes = [
   ['home', 'My day'],
+  ['beginner', 'Beginner mode'],
+  ['capstone', 'Mars Engineering Capstone'],
+  ['detective', 'Python Detective'],
+  ['written', 'Exam Simulator Pro'],
+  ['weekly', 'Personalised revision mission'],
   ['friends', 'Play with friends'],
   ['valley', 'Drive on Mars'],
   ['visual', 'Visual explanations'],
@@ -46,6 +53,11 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
+  capstone,
+  beginner,
+  detective,
+  written: examPro,
+  weekly: revisionMission,
   friends,
   valley: traverse,
   visual: animationLab,
@@ -151,7 +163,15 @@ function overview(panel, ctx) {
   panel.append(
     controls,
     layout,
-    list('Study and revision', 'examples paper transfer follow readiness revision marker mock recap'),
+    group(
+      action('startSmall', 'Beginner mode', () => open('beginner')),
+      action('startBase', 'Mars Engineering Capstone · W8–14', () => open('capstone', Math.max(8, w))),
+      action('startCases', 'Python Detective', () => open('detective')),
+    ),
+    list(
+      'Study and revision',
+      'weekly written examples paper transfer follow readiness revision marker mock recap',
+    ),
     list('Engineering, projects and portfolio', 'matrix race robots projects datasets tycoon survey showcase'),
     list('Recordings and device setup', 'recording playback ready'),
   );
@@ -218,7 +238,10 @@ export function todayPanel(deps) {
     target.textContent = 'Preparing Python…';
     try {
       const out = await lab.run(
-        { checks: check ? [['example', check]] : [], telemetry: true },
+        {
+          checks: (Array.isArray(check) ? check : check ? [check] : []).map((test) => ['example', test]),
+          telemetry: true,
+        },
         code,
         run.signal,
         () => {
@@ -236,6 +259,7 @@ export function todayPanel(deps) {
     }
   }
   function open(m = 'home', w, i) {
+    if (m === 'capstone') w = Math.max(8, w || preferred || deps.room()?.week || nextWeek(deps.player.data));
     mode = modes.some((a) => a[0] === m) ? m : 'home';
     if (w) preferred = nextWeek(deps.player.data, w);
     if (Number.isInteger(i) && disciplines[i]) index = i;
@@ -246,7 +270,9 @@ export function todayPanel(deps) {
     const week = nextWeek(deps.player.data, preferred || deps.room()?.week);
     const tabs = group(
       field('todayMode', 'Today', modes, mode, (m) => open(m)),
-      field('todayWeek', 'Teaching week', names, week, (v) => open(mode, +v)),
+      field('todayWeek', 'Teaching week', mode === 'capstone' ? names.slice(7) : names, week, (v) =>
+        open(mode, +v),
+      ),
     );
     if (mode !== 'home') tabs.prepend(action('dayHome', '← My day', () => open('home')));
     const panel = node('div', '', 'rover-stack');
@@ -254,8 +280,21 @@ export function todayPanel(deps) {
     cleanup = start[mode](panel, { ...deps, week, index, mode, execute, open, stop });
     if (mode === 'home') panel.firstElementChild.after(tabs);
     $('today').scrollTop = 0;
+    if (mode !== 'home' && matchMedia('(max-width: 780px)').matches)
+      $('viewer').scrollIntoView({ block: 'start' });
     const url = new URL(location.href);
-    for (const key of ['arcade', 'mars', 'learn', 'quiz', 'voyage', 'lab', 'hunt', 'builder', 'live', 'project'])
+    for (const key of [
+      'arcade',
+      'mars',
+      'learn',
+      'quiz',
+      'voyage',
+      'lab',
+      'hunt',
+      'builder',
+      'live',
+      'project',
+    ])
       url.searchParams.delete(key);
     url.searchParams.set('today', mode);
     if (preferred) url.searchParams.set('week', week);

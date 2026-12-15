@@ -1,3 +1,6 @@
+import { projectTask } from '../src/capstone.js';
+import { investigation, application } from '../src/investigations.js';
+import { examTask, revisionCase } from '../src/practice-lab.js';
 import {scene} from '../src/lenses.js';
 import {lectureProblem,jobFor} from '../src/league.js';
 import {programFor,robotModel,stations,drivePath} from '../src/traverse.js';
@@ -35,6 +38,34 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
+for (let week=1;week<=14;week++){
+  const q=investigation(week);
+  assert.equal(run(q.code)[0],q.answer);
+  assert.equal(run(q.experiment)[0],q.evidence);
+  const u=application(week);
+  assert.equal(run(u.code)[0],u.options[u.key]);
+  const exam=examTask(week);
+  assert(run(exam.prefix+exam.code,'bool(('+exam.example.check+') and ('+exam.edge+'))')[1]);
+  for(let index=0;index<10;index++)for(let d=0;d<7;d++){
+    const r=revisionCase(index,week,d);
+    assert.equal(run(r.code)[0],r.answer);
+  }
+}
+for (let route=0;route<3;route++)for(const scenario of [1,42,100000000]){
+  const data={'base-10':{route},'base-13':{scenario}};
+  for(let week=8;week<=14;week++){
+    const q=projectTask(data,week);
+    const result=samples(q.solution+q.suffix);
+    assert(q.correct(result));
+    assert(run(q.solution+q.suffix,'bool('+q.test+')')[1]);
+    let initial;
+    try { initial=samples(q.starter+q.suffix); }
+    catch (error) { assert.equal(error.type,'TypeError'); }
+    assert(!q.correct(initial));
+    (data['base-'+week]??={}).samples=result;
+    assert(projectTask(data,week).model.own[week-8]);
+  }
+}
 for(let id=0;id<5;id++)for(let n=1;n<=3;n++){
  const q=scene(id,n);
  assert.equal(run(q.code)[0],q.answer,'Exact output for visual model '+id+' / '+n);

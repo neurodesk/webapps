@@ -8,12 +8,16 @@ export const score = progress => {
     const entry = progress['bug-' + mission.week];
     return total + (entry?.solved ? 30 : 0) + (entry?.predicted ? 10 : 0);
   }, 0);
+  const capstoneXp = missions.reduce((sum,{week})=>{
+    const r=progress['casebook-'+week];
+    return sum + (week>=8 && progress['base-'+week]?.solved?40:0) + (r?.decoded?15:0) + (r?.guided?5:0) + (r?.practised?10:0);
+  },0);
   const puzzleXp = missions.filter(m => progress[m.id]?.scrambled).length * 20;
   const fieldXp = missions.filter(m => progress[m.id]?.expedition).length * 40;
   const colonyXp = Object.keys(progress).filter(k => /^(mars|lab|project)-/.test(k) && progress[k]?.solved).length * 25
     + missions.filter(m=>progress['log-'+m.week]?.decoded).length*15;
   return {
-    solved, predicted, xp: 50 * solved + 10 * predicted + huntXp + puzzleXp + fieldXp + colonyXp,
+    solved, predicted, xp: 50 * solved + 10 * predicted + huntXp + puzzleXp + fieldXp + colonyXp + capstoneXp,
     rank: ranks[Number(solved >= 3) + Number(solved >= 8) + Number(solved === missions.length)],
   };
 };

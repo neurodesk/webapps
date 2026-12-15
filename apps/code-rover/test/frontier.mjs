@@ -1,6 +1,7 @@
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { stormTask } from '../src/class-challenges.js';
 import { titleOf } from '../src/campaign.js';
 import { lectureProblem, jobFor } from '../src/league.js';
 import { readLecture } from '../src/lesson-bank.js';
@@ -107,7 +108,7 @@ try {
   await respond(lectureProblem(1, 2).answer);
   await close();
   await expect(host.locator('#campaignDesk')).not.toContainText('matched follow-ups');
-  assert(await a.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v8'))['trail-1'].previewed));
+  assert(await a.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v9'))['trail-1'].previewed));
   for (const kind of ['industry', 'outbreak', 'finale']) {
     await start(kind);
     for (let stage = 0; stage < 3; stage++) {
@@ -130,17 +131,70 @@ try {
     await see(host, 'campaignStage', 'Semester championship');
     console.log(kind, 'verified in real Python');
   }
+  const duel = await start('duel');
+  assert(!('podium' in duel));
+  await a.fill('#duelInput', '12');
+  await a.fill('#duelAnswer', '10');
+  await click(a, 'tryLecturer');
+  await see(a, 'campaignFeedback', '11');
+  await click(a, 'sendCampaign');
+  await see(a, 'campaignReceipt', 'recorded');
+  await close();
+  await see(a, 'campaignStage', 'Winning input 12');
+  const explain = await start('reasons');
+  assert(!('key' in explain.card));
+  await a.fill('#defendOutput', '15');
+  await select(a, 'classPick', '1');
+  await click(a, 'sendCampaign');
+  await see(a, 'campaignReceipt', 'recorded');
+  await close();
+  await see(a, 'campaignStage', 'Crew points');
+  const first = await start('apply');
+  assert(!('key' in first.card));
+  for (let stage = 0; stage <= 1; stage++) {
+    await Promise.all(
+      students.map(async (p) => {
+        await select(p, 'classPick', stage ? '1' : '0');
+        await click(p, 'sendCampaign');
+        await see(p, 'campaignReceipt', 'recorded');
+      }),
+    );
+    await see(host, 'campaignStage', '3 submitted');
+    if (!stage) {
+      await click(host, 'sealCampaign');
+      await see(a, 'campaignStage', 'new setting');
+      await expect(display.locator('body')).not.toContainText('matched responses');
+    } else await close();
+  }
+  await see(host, 'campaignDesk', '3 matched responses');
+  for (const p of students) assert(!JSON.stringify(frames.get(p)).includes('"matched"'));
+  await expect(display.locator('body')).not.toContainText('matched responses');
+  const storm = await start('tempest');
+  const q = stormTask(storm);
+  await a.fill('#campaignPython', q.prefix + q.solution);
+  await click(a, 'testStorm');
+  await see(a, 'campaignFeedback', 'Shield ready');
+  await click(a, 'sendCampaign');
+  await see(a, 'campaignReceipt', 'recorded');
+  await see(host, 'campaignStage', '1 submitted');
+  await close();
+  await see(a, 'campaignStage', '50% best');
+  await expect(display.locator('body')).toContainText('50% best', { timeout: 15000 });
   const sample = await host.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:4')).records)[0],
+    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:5')).records)[0],
   );
   assert.equal(sample.league[14][0], 300);
+  assert.equal(sample.shields[0], 50);
+  assert.equal(sample.applications[0][1], 3);
   assert.deepEqual(sample.trends, [[1, 3, 3, 0, -1]]);
   await host.locator('summary').filter({ hasText: 'Tutor co-hosts' }).click();
   const file = host.waitForEvent('download');
   await click(host, 'inviteTutor');
   const key = await readFile(await (await file).path());
   const tutor = await visit('?assist=1');
-  await tutor.locator('#tutorKey').setInputFiles({ name: 'key.json', mimeType: 'application/json', buffer: key });
+  await tutor
+    .locator('#tutorKey')
+    .setInputFiles({ name: 'key.json', mimeType: 'application/json', buffer: key });
   await see(tutor, 'assistStatus', 'Connected');
   await click(host, 'roundControl');
   await a.locator('#voteList button').first().click();
@@ -195,7 +249,9 @@ try {
   assert(recording.some((f) => f.code === 'print(19 + 4)'));
   for (const kind of ['poll', 'code', 'note', 'checkpoint']) assert(recording.some((f) => f.kind === kind));
   assert.deepEqual(errors, []);
-  console.log('Club league, blackout privacy, instant feedback, projector, tutor sharing and recording passed.');
+  console.log(
+    'Club league, blackout privacy, instant feedback, projector, tutor sharing and recording passed.',
+  );
 } finally {
   if (await host.locator('#arena').isVisible())
     await host.evaluate(() => document.querySelector('#endClass').click()).catch(() => {});

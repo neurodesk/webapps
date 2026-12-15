@@ -2,6 +2,7 @@ import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { missions } from './missions.js';
 import { chapters, fields } from './orbit-data.js';
 import { node, group, box, action, note, disclose, printSheet } from './study-tools.js';
+import {projectTask} from './capstone.js';
 import { score } from './flight.js';
 
 import { today } from './study-bank.js';
@@ -69,6 +70,12 @@ export function portfolio(data) {
     add(m.title + ' · engineering playground', r.labCode);
     add(m.title + ' · debugging', data['bug-' + m.week]?.code);
     add(m.title + ' · chapter experiment',data['book-'+m.week]?.code);
+    const stage = data['base-'+m.week];
+    if(m.week>=8 && stage?.code?.trim()){
+      const task=projectTask(data,m.week);
+      add('Mars Engineering Capstone · '+task.name,stage.code+task.suffix);
+    }
+    add(m.title+' · written practice revision',data['paperlab-'+m.week]?.labCode);
     add(m.title + ' · Python to paper',data['flight-'+m.week]?.code);
   }
   ['Biomedical','Civil','Mechanical','Electrical','Environmental'].forEach((label,i)=>{

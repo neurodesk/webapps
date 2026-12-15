@@ -200,7 +200,7 @@ try {
   await a.locator('#lounge:visible').waitFor();
   assert.equal(await a.locator('#campaignCopies pre').count(), 0);
   const record = await teacher.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:4')).records)[0],
+    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:5')).records)[0],
   );
   assert.equal(record.relays, 8192);
   assert.equal(record.surveys[0][1], 3);

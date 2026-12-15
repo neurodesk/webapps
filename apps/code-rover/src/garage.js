@@ -14,6 +14,8 @@ export function badges(data) {
   const records = missions.flatMap(m => [data[m.id], data['bug-' + m.week]]).filter(Boolean);
   return [
     ...completion(data),
+    ['Rescue engineer', 'Verify all seven capstone systems', missions.slice(7).every(m=>data['base-'+m.week]?.solved)],
+    ['Chief detective', 'Close all 14 Python cases', missions.every(m=>data['casebook-'+m.week]?.decoded)],
     ['Puzzle pilot', 'Solve a Scramble', records.some(r => r.scrambled)],
     ['Order restored', 'Solve all 14 Scrambles', records.filter(r => r.scrambled).length === 14],
     ['Back on track', 'Pass after two unsuccessful runs', records.some(r => r.solved && r.misses >= 2)],

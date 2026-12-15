@@ -1,3 +1,4 @@
+import { challenges, challengeView, challenge } from './class-challenges.js';
 import { topics } from './inference.js';
 import { task } from './fleet.js';
 import { sampleAt } from './follow-up.js';
@@ -7,6 +8,7 @@ import { writing } from './study-bank.js';
 
 export const clubNames = ['Aurora', 'Comet', 'Pulsar', 'Eclipse'];
 export const events = [
+  ...challenges,
   ['industry', 'Settlement league · multiplayer tycoon'],
   ['outbreak', 'Debugging outbreak'],
   ['finale', 'Championship final'],
@@ -16,9 +18,12 @@ export const events = [
 ];
 export const isLeague = (k) => events.some(([key]) => key === k);
 export const competition = (k) => ['industry', 'outbreak', 'finale'].includes(k);
-export const more = (e) => e.stage < 2 && (competition(e.kind) || e.kind === 'blackout');
+export const more = (e) =>
+  e.kind === 'apply' ? !e.stage : e.stage < 2 && (competition(e.kind) || e.kind === 'blackout');
 export const nextLabel = (e) =>
-  e.kind === 'blackout'
+  e.kind === 'apply'
+    ? 'Open the application problem'
+    : e.kind === 'blackout'
     ? e.stage === 0
       ? 'Explain the first problem'
       : 'Open the second check'
@@ -28,7 +33,8 @@ export const validTable = (a) =>
   Array.isArray(a) &&
   a.length === 15 &&
   a.every(
-    (row) => Array.isArray(row) && row.length === 4 && row.every((v) => Number.isInteger(v) && v >= 0 && v <= 300),
+    (row) =>
+      Array.isArray(row) && row.length === 4 && row.every((v) => Number.isInteger(v) && v >= 0 && v <= 300),
   );
 export function combineTables(...all) {
   const rows = blankSeason();
@@ -91,6 +97,7 @@ export function lectureProblem(week, part) {
   };
 }
 export function activityView(e) {
+  if (challenge(e.kind)) return challengeView(e);
   const base = {};
   if (competition(e.kind)) {
     Object.assign(base, { seed: e.seed, bases: e.bases, mask: e.mask, shifts: e.shifts, season: e.season });

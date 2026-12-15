@@ -86,8 +86,8 @@ test('Five real datasets run in the notebook, and all new solo pages fit a phone
   expect(errors).toEqual([]);
 });
 test('semester plans merge rollback changes only once and keep later edits', async ({ page }) => {
-  const v3 = 'engg1001:semester:3',
-    v4 = 'engg1001:semester:4';
+  const v3 = 'engg1001:semester:4',
+    v4 = 'engg1001:semester:5';
   const old = { schema: 1, goal: 7, records: {}, plans: { 1: { steps: ['vote'], discipline: 0, when: '' } } };
   const edit = async (value) => {
     await page.goto('./?today=home');

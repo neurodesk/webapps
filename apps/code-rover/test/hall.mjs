@@ -52,6 +52,16 @@ try {
               window.traffic.errors.push('unexpected disclosure');
             }
             if (s.phase === 'lobby') seat.ready = true;
+            if (s.campaign?.kind === 'apply') {
+              const e=s.campaign;
+              if(e.matched||s.campaignDesk||(!e.closed&&('key' in e.card||e.initial)))window.traffic.errors.push('early transfer answer');
+              if(!e.closed&&seat.applied!==e.stage){
+                seat.applied=e.stage;
+                client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:e.stage,pick:i%3});
+              }
+              if(s.me.cadet?.sent)seat['applied'+e.stage]=true;
+              if(e.closed&&e.initial&&e.entries===total)seat.compared=true;
+            }
             if (s.campaign?.kind === 'industry') {
               const e=s.campaign;
               if(s.campaignDesk||s.term||(!e.closed&&e.points)||e.totals)window.traffic.errors.push('private league data');
@@ -148,6 +158,15 @@ try {
   const examples=(await Promise.all(cohorts.map(p=>p.evaluate(()=>window.traffic.examples)))).reduce((n,k)=>n+k,0);
   assert.equal(examples,2*total,'Only opening and revealing the vote should send the excerpts');
   console.log(total,'gallery ballots verified in both categories. Frames with approved excerpts:',examples);
+  await host.locator('#campaignGame').selectOption('apply');
+  await host.locator('#launchCampaign').click();
+  for(let stage=0;stage<2;stage++){
+    await all('applied'+stage);
+    await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+    await host.locator('#sealCampaign').click();
+  }
+  await all('compared');
+  console.log(total,'matched two-stage transfer submissions without early keys');
   await host.locator('#campaignGame').selectOption('industry');
   await host.locator('#launchCampaign').click();
   for(let i=0;i<3;i++){
