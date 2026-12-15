@@ -14,7 +14,15 @@ export async function testAcademy({ a, b, host, display, frames, start, close, c
   await a.click('[data-view="today"]');
   await a.selectOption('#todayMode', 'notes');
   await a.fill('#academyNotes', 'This is my private draft.');
+  await b.check('#followRoom');
+  await b.click('[data-view="today"]');
+  await b.selectOption('#todayMode', 'cup');
+  await b.click('#cupStart');
+  await b.fill('#cupDraft', 'keep on paper');
   await start('spaceport');
+  await expect(b.locator('#cupDraft')).toBeVisible();
+  await expect(b.locator('#cupDraft')).toHaveValue('keep on paper');
+  await see(b, 'followHint', 'exercise stayed open');
   await expect(a.locator('#live')).toBeVisible();
   await a.selectOption('#livePath', '1');
   await check(a, contract(1, 1));
@@ -24,7 +32,27 @@ export async function testAcademy({ a, b, host, display, frames, start, close, c
   await a.click('[data-view="today"]');
   await expect(a.locator('#academyNotes')).toHaveValue('This is my private draft.');
   await a.click('[data-view="live"]');
+  await b.selectOption('#todayMode', 'notes');
+  // Hold this single worker message across the transition to remove timing
+  // dependencies. Release it unchanged and check the real kernel output.
+  await b.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (...args) {
+      if (args[0]?.code !== 'print(731)') return post.apply(this, args);
+      Worker.prototype.postMessage = post;
+      window.resumeRun = () => post.apply(this, args);
+    };
+  });
+  await b.fill('#noteCell', 'print(731)');
+  await click(b, 'runToday');
+  await b.waitForFunction(() => !!window.resumeRun);
   const event = await start('disaster');
+  await expect(b.locator('#noteCell')).toBeVisible();
+  await b.evaluate(() => window.resumeRun());
+  await expect(b.locator('#today pre').filter({ hasText: /^731\s*$/ })).toBeVisible({ timeout: 70000 });
+  await b.click('[data-view="live"]');
+  await b.uncheck('#followRoom');
+  console.log('Follow preserved a timed paper and an in-flight Python notebook cell.');
   for (let i = 0; i < 3; i++) {
     if (i) await see(a, 'campaignStage', 'Shift ' + (i + 1) + '/3');
     const current = frames.get(a).findLast((f) => f.campaign?.id === event.id).campaign;

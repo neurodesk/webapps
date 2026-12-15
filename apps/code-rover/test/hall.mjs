@@ -14,6 +14,10 @@ const source = await build({
   entryPoints: [fileURLToPath(new URL('../src/room-client.js', import.meta.url))],
   format: 'iife', globalName: 'rover', bundle: true, write: false,
 });
+const scenarios = await build({
+  entryPoints: [fileURLToPath(new URL('../src/academy-data.js', import.meta.url))],
+  format: 'iife', globalName: 'games', bundle: true, write: false,
+});
 const browser = await chromium.launch();
 const host = await browser.newPage({ serviceWorkers: 'block' });
 try {
@@ -26,6 +30,7 @@ try {
     const p = await browser.newPage({ serviceWorkers: 'block' });
     await p.goto(base + '404.html');
     await p.addScriptTag({ content: source.outputFiles[0].text });
+    await p.addScriptTag({ content: scenarios.outputFiles[0].text });
     await p.evaluate(({ room, group, total,flightCases }) => {
       const Socket = window.WebSocket;
       window.sockets = new Set();
@@ -73,6 +78,16 @@ try {
               }
               if(s.me.cadet?.sent)seat['applied'+e.stage]=true;
               if(e.closed&&e.initial&&e.entries===total)seat.compared=true;
+            }
+            if (s.campaign?.kind==='disaster'){
+              const e=s.campaign, crew=(s.me.id-1)%4;
+              if(!e.closed && seat.disaster!==e.stage){
+                seat.disaster=e.stage;
+                const values=window.games.incident(e.stage,crew,e.seed,e.damage[crew]).answer;
+                client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:e.stage,values});
+              }
+              if(s.me.cadet?.sent && s.me.cadet.built)seat['fixed'+e.stage]=true;
+              if(e.closed && e.entries===total && e.history.length===3 && e.history.every(n=>n===0))seat.safe=true;
             }
             if (s.campaign?.kind==='spaceport'){
               const e=s.campaign;
@@ -216,6 +231,15 @@ try {
   }
   await all('slideComplete');
   console.log(total,'interactive slide pairs completed with private responses');
+  await host.locator('#campaignGame').selectOption('disaster');
+  await host.locator('#launchCampaign').click();
+  for(let j=0;j<3;j++){
+    await all('fixed'+j);
+    await host.locator('#campaignStage').filter({hasText:total+' repairs'}).waitFor({timeout:45000});
+    await host.locator('#sealCampaign').click();
+  }
+  await all('safe');
+  console.log(total,'Disaster Day students credited through all three shifts, no outstanding damage');
   await host.locator('#liveWeek').selectOption('14');
   await host.locator('#campaignGame').selectOption('spaceport');
   await host.locator('#launchCampaign').click();

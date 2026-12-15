@@ -18,6 +18,15 @@ export function academyLine(e) {
     crews.map((s, i) => s + ' ' + e.repairs[i] + '/' + e.targets[i]).join(' / ')
   );
 }
+function launchSite(levels) {
+  const site = freshWorld();
+  // One construction site for each module. Stack height reflects capacity.
+  const plots = [8, 12, 17, 0, 16, 6, 18, 22, 29, 24, 25, 26, 31, 33];
+  levels.forEach((value, i) => {
+    if (value) site[4 + plots[i]] = 1 + (i % 3) + 3 * Math.floor((value - 1) / 3);
+  });
+  return site;
+}
 export function academyBoard(e) {
   const root = box();
   if (e.kind === 'makers') {
@@ -54,7 +63,7 @@ export function academyBoard(e) {
               systems[e.week - 1] +
               ' for the final flight. Highest capacity per module counts across sessions.',
       ),
-      vista([freshWorld()], e.modules, caption, e.launched).panel,
+      vista([launchSite(e.modules)], e.modules, caption, e.launched).panel,
       disclose(
         'Flight manifest',
         ...systems.map((s, i) => note('W' + (i + 1) + ' · ' + s + ' · ' + (e.modules[i] || 'offline'))),
@@ -172,6 +181,8 @@ function offer({ e, player, workspace, output, contribute, openPractice }) {
       me = c || {};
       refresh();
       if (c?.sent) output.textContent = 'Offer received.';
+      else if (c?.tries && ['Offer received.', 'Waiting for confirmation…'].includes(output.textContent))
+        output.textContent = 'No offer pending.';
     },
     refresh,
   };
@@ -181,7 +192,7 @@ export function academyEntry(args) {
   if (host) {
     if (e.kind === 'makers' && !e.stage)
       workspace.append(
-        note('Open your private dashboard to approve a challenge. Closing now discards pending designs.'),
+        note('Open the private dashboard. Publish one design or decline pending offers before closing.'),
       );
     return {};
   }

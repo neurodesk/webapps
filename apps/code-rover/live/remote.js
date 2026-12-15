@@ -1,4 +1,5 @@
-import {more} from '../src/league.js';
+import { manifest } from './academy.js';
+import { more } from '../src/league.js';
 import { visibleStep } from './seminar.js';
 import { continuing } from '../src/fleet.js';
 
@@ -9,21 +10,34 @@ export function remoteFrame(room, connected) {
   const e = step && room.campaign?.id === step ? room.campaign : null;
   const phase = room.phase,
     round = room.weeks.length;
-  const tag = [round, phase, step, room.pauseId || 0, e?.stage, !!e?.closed].join('/');
+  const workshop = e?.kind === 'makers' && !e.stage && !e.closed;
+  const final = e?.kind === 'spaceport' && e.week === 14 && !e.closed;
+  const blocked = !!((workshop && e.proposals.length) || (final && manifest(room, e).includes(0)));
+  const tag = [round, phase, step, room.pauseId || 0, e?.stage, !!e?.closed, blocked].join('/');
   const next = e && !e.closed ? 'seal' : !['lobby', 'results'].includes(phase) ? 'round' : 'next';
-  const label =
-    next === 'seal'
-      ? more(e) || continuing(e) || (['lecture','relay','disaster'].includes(e.kind) && e.stage < 2) || (!e.stage && ['court', 'auction'].includes(e.kind))
-        ? 'Next stage'
-        : 'Close and reveal'
-      : next === 'next'
-      ? 'Next planned activity'
-      : { vote: 'Advance vote', pair: 'Open second vote', revote: 'Reveal vote', code: 'Finish coding' }[phase];
-  return { remote: true, connected, tag, phase, round, paused: !!room.hold, next, label };
+  const label = workshop
+    ? blocked
+      ? 'Review designs on the lecturer screen'
+      : 'Close without publishing'
+    : final
+    ? blocked
+      ? 'Waiting for flight systems'
+      : 'Launch spacecraft'
+    : next === 'seal'
+    ? more(e) ||
+      continuing(e) ||
+      (['lecture', 'relay', 'disaster'].includes(e.kind) && e.stage < 2) ||
+      (!e.stage && ['court', 'auction'].includes(e.kind))
+      ? 'Next stage'
+      : 'Close and reveal'
+    : next === 'next'
+    ? 'Next planned activity'
+    : { vote: 'Advance vote', pair: 'Open second vote', revote: 'Reveal vote', code: 'Finish coding' }[phase];
+  return { remote: true, connected, tag, phase, round, paused: !!room.hold, blocked, next, label };
 }
 export function remotePress(room, m) {
   const frame = remoteFrame(room, true);
   if (m.type !== 'press' || frame.tag !== m.tag) return null;
-  if (m.button !== 'pause' && (frame.paused || m.button !== frame.next)) return null;
+  if (m.button !== 'pause' && (frame.paused || frame.blocked || m.button !== frame.next)) return null;
   return { remotePress: m.button, tag: frame.tag };
 }

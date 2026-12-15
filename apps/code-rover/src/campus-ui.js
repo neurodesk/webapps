@@ -64,6 +64,17 @@ export function campusBoard(e) {
 }
 export function recordCampus(player, e, me, expires) {
   if (!player || !me || (!me.built && !me.before && !me.after)) return;
+  if(e.kind==='spaceport'){
+    // In the finale, one seat can recover several earlier weeks. The seat
+    // mask is authoritative even when a reconnect skips intermediate patches.
+    let awarded=false;
+    for(let i=0;i<14;i++)if(me.repairs&(1<<i)){
+      const district=player.data['district-'+(i+1)]??={};
+      if(!district.solved){district.solved=true;awarded=true}
+    }
+    if(awarded)player.save();
+    return;
+  }
   const row = (player.data['district-' + e.week] ??= {});
   let changed = false;
   if (me.built && !row.solved) {

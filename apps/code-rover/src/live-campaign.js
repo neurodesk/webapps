@@ -338,7 +338,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       if(e.kind==='gallery'&&!e.stage)workspace.append(note('Open the private dashboard to select at least two solutions before voting.'));
       disable = (latest) => {
         advance.disabled =
-          sealing() || !!state.hold || (latest.kind==='spaceport'&&latest.week===14&&latest.modules.includes(0))|| (second(e)&&!latest.entries)||
+          sealing() || !!state.hold || (latest.kind==='makers'&&!latest.stage&&latest.entries>0) || (latest.kind==='spaceport'&&latest.week===14&&latest.modules.includes(0))|| (second(e)&&!latest.entries)||
           (is(e, 'relay') && (!latest.entries || (e.week === 14 && e.stage === 2 && latest.remaining > 0)));
       };
     }
@@ -631,10 +631,11 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         try{sessionStorage.setItem(storage,JSON.stringify({tag,code:edit.value,system:$('repairSystem')?.value}));}catch{/* memory only */}
       });
     }
-    let lastEntries=e.entries,lastMask=e.mask;
+    let lastEntries=e.entries,lastMask=e.mask,lastModules=e.modules?.join();
     cleanup = dispose;
     return (latest) => {
-      if((['blocks','rescue','signal','disaster','spaceport'].includes(e.kind)&&lastEntries!==latest.entries)||lastMask!==latest.mask){
+      if((['blocks','rescue','signal','disaster'].includes(e.kind)&&lastEntries!==latest.entries)||lastMask!==latest.mask||lastModules!==latest.modules?.join()){
+        lastModules=latest.modules?.join();
         lastMask=latest.mask;
         lastEntries=latest.entries;
         const next=publicCampaign(latest);

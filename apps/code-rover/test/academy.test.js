@@ -10,6 +10,10 @@ import { validated, importProgress, exportProgress, merge } from '../src/journal
 import { paceAdvice, conceptTrends, practicePlan } from '../src/academy-teaching.js';
 import { revisionNotebook } from '../src/academy-paper.js';
 
+import { recordCampus } from '../src/campus-ui.js';
+import { soloLevels } from '../src/weekly.js';
+import { remoteFrame, remotePress } from '../live/remote.js';
+
 function lobby() {
   let room = newRoom('host', 1800000000000),
     seats = [1, 2, 3, 4].map(newSeat);
@@ -29,6 +33,8 @@ function lobby() {
       send(0, { type: 'campaign', kind, week, modules, goal: 3, prior: Array(14).fill(0), earlier: 0 }),
     play: (i, m) => send(i, { type: 'contribute', ...m }),
     send,
+    remote: () => remoteFrame(room, true),
+    press: (tag, button = 'seal') => remotePress(room, { type: 'press', tag, button }),
     close: () => send(0, { type: 'sealCampaign' }),
     view: () => campaignReport(room, seats, online),
     mine: (i) => ownCampaign(room, seats[i - 1]).cadet,
@@ -182,6 +188,8 @@ test('Teaching evidence suppresses small groups, uses a week gap and distinguish
   const rows = conceptTrends({ records });
   assert.equal(rows.length, 1);
   assert.match(rows[0].action, /Recurring/);
+  records.a.insights.push({ level: 1, week: 3, votes: 100, correct: 99, day: 29 });
+  assert.match(conceptTrends({ records })[0].action, /Latest follow-up/);
   assert.match(paceAdvice(4, [1, 0, 2])[0], /Slow/);
   assert.match(paceAdvice(4, null, { counts: [1, 2, 2], key: 0 })[0], /Revisit W3/);
   assert.match(paceAdvice(4, [0, 1, 3], null, 0, { n: 10, correct: 9 })[0], /Stretch/);
@@ -192,4 +200,74 @@ test('Teaching evidence suppresses small groups, uses a week gap and distinguish
     [1000, 1000, 750, 1000, 1000],
   );
   assert(sim.at(-1).correct > practicePlan(plan, 1000, 35, true).at(-1).correct);
+});
+
+test('Returning Mars districts remain visible and multi-week repairs count once against the right systems', () => {
+  const a = lobby();
+  let saved = 0;
+  const player = { data: { 'week-1': { solved: true }, 'bug-2': { solved: true } }, save: () => saved++ };
+  const receive = (i) => recordCampus(player, a.view().public, a.mine(i), 1800000000000);
+  assert(a.launch('spaceport', 14));
+  for (const system of [2, 7]) assert(a.play(1, { system, path: 0, values: contract(system + 1, 0).answer }));
+  a.sleep();
+  assert.equal(a.mine(1).built, true);
+  receive(1);
+  receive(1);
+  receive(2);
+  assert.equal(saved, 1);
+  assert.equal(player.data['district-14'], undefined);
+  assert.deepEqual(soloLevels(player.data).slice(0, 8), [100, 100, 100, 0, 0, 0, 0, 100]);
+  assert(a.launch('disaster', 4));
+  assert(a.play(1, { values: incident(0, 0, 37, 0).answer }));
+  receive(1);
+  assert(player.data['district-4'].solved);
+  assert(a.launch('makers', 5));
+  const t = blueprint({ parts: [2, 3, 0, 2, 4] });
+  assert(a.play(1, { consent: true, parts: t.parts, values: t.answer }));
+  receive(1);
+  assert.equal(player.data['district-5'], undefined);
+  assert(a.send(0, { type: 'curate', n: 1, accept: true }));
+  assert(a.play(2, { values: t.answer }));
+  receive(2);
+  assert(player.data['district-5'].solved);
+  assert.equal(saved, 3);
+});
+test('Remote cannot discard unseen offers or launch incomplete systems, and permits pause during review', () => {
+  const a = lobby();
+  assert(a.launch('makers'));
+  const initial = a.remote();
+  assert.equal(initial.label, 'Close without publishing');
+  assert(a.press(initial.tag));
+  const t = blueprint({ parts: [2, 3, 0, 2, 4] });
+  assert(a.play(1, { consent: true, parts: t.parts, values: t.answer }));
+  const waiting = a.remote();
+  assert.match(waiting.label, /Review designs/);
+  assert(waiting.blocked);
+  assert(!a.press(initial.tag));
+  assert(!a.press(waiting.tag));
+  assert(a.press(waiting.tag, 'pause'));
+  assert(!a.close());
+  assert(!('parts' in waiting || 'designs' in waiting));
+  assert.equal(a.view().desk.designs.length, 1);
+  assert(a.send(0, { type: 'curate', n: 1, accept: true }));
+  assert.equal(a.remote().label, 'Close and reveal');
+  assert(a.press(a.remote().tag));
+  assert(a.close());
+  assert(a.launch('spaceport', 14, [...Array(13).fill(3), 0]));
+  const pending = a.remote();
+  assert.equal(pending.label, 'Waiting for flight systems');
+  assert(pending.blocked);
+  assert(!a.press(pending.tag));
+  assert(a.play(1, { system: 13, path: 0, values: contract(14, 0).answer }));
+  assert(!a.press(pending.tag));
+  assert.equal(a.remote().label, 'Launch spacecraft');
+  assert(a.press(a.remote().tag));
+  assert(a.close());
+});
+test('A concurrent paper edit keeps the better medal without attaching a stale seal', () => {
+  const local = { 'cup-1': { code: 'draft', best: 1, sealed: false } };
+  merge(local, { 'cup-1': { code: 'old', best: 4, sealed: true } }, { 'cup-1': { code: 'old', best: 1 } });
+  assert.deepEqual(local['cup-1'], { code: 'draft', best: 4, sealed: false });
+  merge(local, { 'cup-1': { code: 'next', best: 2 } }, structuredClone(local));
+  assert.deepEqual(local['cup-1'], { code: 'next', best: 4 });
 });

@@ -136,7 +136,7 @@ export function vista(frames, modules, description, launch = false) {
         circle(x + j * 11, y + 2, 2, 2);
       }
       const dx = 606 + (launch ? 36 * t * t : 0),
-        dy = 180 - (launch ? 149 * t * t : 0);
+        dy = 180 - (launch ? 109 * t * t : 0);
       rect(573, 185, 70, 6, 0);
       rect(579, 180, 54, 5, 2);
       if (launch) {

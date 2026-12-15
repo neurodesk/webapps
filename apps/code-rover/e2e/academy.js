@@ -97,3 +97,39 @@ test('Academy rehearses the edited plan, a 1000-seat outage and a tutor consulta
   await expect(p.locator('#planner')).toContainText('2/2 decisions');
   expect(sockets).toEqual([]);
 });
+
+test('Academy shows earned districts alongside new systems and syncs a fresh paper across tabs', async ({
+  page: a,
+  context,
+}) => {
+  await a.goto('./?today=home&week=1');
+  await a.evaluate(() => {
+    localStorage.setItem(
+      'engg1001:rover:v11',
+      JSON.stringify({ 'district-1': { solved: true }, 'week-3': { solved: true }, 'bug-2': { solved: true } }),
+    );
+  });
+  await a.reload();
+  await expect(a.locator('#today')).toContainText('3 / 14 districts');
+  await expect(a.locator('#today')).toContainText('0 / 14 flight systems');
+  const b = await context.newPage();
+  for (const tab of [a, b]) {
+    tab.on('dialog', (d) => d.accept());
+    await tab.goto('./?today=cup&week=3');
+    await tab.locator('#cupStart').waitFor();
+  }
+  await a.click('#cupStart');
+  await a.fill('#cupDraft', 'week 3 drafts');
+  await expect(b.locator('#cupDraft')).toHaveValue('week 3 drafts');
+  await b.click('#cupSeal');
+  await expect(a.locator('#saveMedal')).toBeVisible();
+  await b.check('#rubric2');
+  await b.click('#saveMedal');
+  await b.click('#cupAgain');
+  await expect(a.locator('#cupStart')).toBeVisible();
+  await a.click('#cupStart');
+  await b.fill('#cupDraft', 'new attempt');
+  await a.reload();
+  await expect(a.locator('#cupDraft')).toHaveValue('new attempt');
+  await expect(a.locator('#saveMedal')).toHaveCount(0);
+});

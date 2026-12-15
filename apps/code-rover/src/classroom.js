@@ -320,7 +320,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     if (event && error?.rejectedStep === event.id && error.rejectedStage === event.stage) {
       const result = $('campaignFeedback');
       if (result?.textContent === 'Waiting for confirmation…') {
-        result.textContent = event.kind==='labEscape'?'Check the code, clock and whose turn it is. Try again.':event.kind==='battle'?'Check the invitation and your latest results. Try again.':'Submission declined. Check the latest instructions and try again.';
+        result.textContent = event.kind==='makers'&&!event.stage?'Offer declined. A matching design may already be waiting or the queue may be full. Change a number, retest and offer it again.':event.kind==='labEscape'?'Check the code, clock and whose turn it is. Try again.':event.kind==='battle'?'Check the invitation and your latest results. Try again.':'Submission declined. Check the latest instructions and try again.';
       }
     }
     if (!online) lecture.suspend();

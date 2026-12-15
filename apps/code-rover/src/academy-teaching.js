@@ -299,17 +299,29 @@ export function conceptTrends(data) {
     .map(({ week, stages }) => {
       const measured = stages.map((s) => (s.votes >= 3 ? Math.round((100 * s.correct) / s.votes) : null));
       const [first, second, later] = measured;
-      const weakDays = new Set(
-        records
-          .flatMap((r) => r.insights || [])
-          .filter((s) => s.week === week && s.level === 1 && s.votes >= 3 && s.correct / s.votes < 0.7)
-          .map((s) => s.day),
-      );
-      const repeated = weakDays.size >= 2 && Math.max(...weakDays) - Math.min(...weakDays) >= 7;
+      // Consider the latest streak of weak days only. Pool all classes
+      // for a day to avoid depending on insertion order after an import.
+      const byDay = new Map();
+      for (const r of records)
+        for (const n of r.insights || []) {
+          if (n.level !== 1 || n.week !== week || n.votes < 3) continue;
+          const day = byDay.get(n.day) || { n: 0, correct: 0 };
+          day.n += n.votes;
+          day.correct += n.correct;
+          byDay.set(n.day, day);
+        }
+      const days = [...byDay].sort(([a], [b]) => a - b);
+      const last = days.at(-1);
+      const weak = days.slice(1 + days.findLastIndex(([, d]) => d.correct >= 0.7 * d.n));
+      const repeated = weak.length >= 2 && last[0] - weak[0][0] >= 7;
+      const recovered =
+        last && last[1].correct >= 0.7 * last[1].n && days.some(([, d]) => d.correct < 0.7 * d.n);
       const action = repeated
         ? 'Recurring difficulty · revisit prerequisite W' + prerequisite[week - 1]
         : later != null && later < 70
         ? 'Revisit after the gap'
+        : recovered
+        ? 'Latest follow-up reached 70% · check again after a gap'
         : second != null && second < 70
         ? 'Rehearse one more example'
         : first != null && second != null && second > first
@@ -326,7 +338,7 @@ export function conceptPanel(data) {
   return disclose(
     'Concept trends and flight readiness',
     note(
-      'Aggregate accuracy. Groups may differ across stages. This cannot establish a teaching effect. Recurring flags need follow-ups below 70% on days at least a week apart.',
+      'Aggregate accuracy. Groups may differ across stages. This cannot establish a teaching effect. A recurring flag needs a run of daily follow-ups below 70% spanning at least a week. A day at 70% or above resets it.',
     ),
     ...rows.map(({ week, measured, stages, action }) =>
       box(

@@ -26,7 +26,7 @@ export function remotePage() {
   controls.hidden = true;
   function enable() {
     pause.disabled = guarded || !state?.connected;
-    next.disabled = pause.disabled || state.paused;
+    next.disabled = pause.disabled || state.paused || state.blocked;
   }
   function press(button) {
     if (!state || guarded || !client.send({ type: 'press', button, tag: state.tag })) return;

@@ -3,7 +3,7 @@ import { machine } from './time-machine.js';
 import { championship, notes } from './academy-paper.js';
 import { freshWorld, personal } from './outpost.js';
 import { vista } from './academy-art.js';
-import { weekPlan, chapterLine, interactiveSlides } from './weekly.js';
+import { weekPlan, chapterLine, soloLevels, settlement, interactiveSlides } from './weekly.js';
 import { memoryLab } from './memory-lab.js';
 import { sandbox } from './engineering-sandbox.js';
 import { assignment, arenaExam } from './practice-studio.js';
@@ -152,11 +152,14 @@ function overview(panel, ctx) {
     .filter((k) => k.startsWith('trail-') && dueForLater(data[k]?.recall))
     .map((k) => Number(k.slice(6)))[0];
   const [lecture, practical] = weekPlan(ctx);
+  const districts=soloLevels(data), completed=districts.filter(n=>n===100).length;
   const levels=personal(data);
   const art=vista([data['academy-1']?.world||freshWorld()],levels,'Your Mars settlement');
   art.stop();
   const story=box(node('strong','Mars Academy · '+levels.filter(Boolean).length+' / 14 flight systems'),art.canvas,
-    note(chapterLine(w)),group(action('tryCareer','Engineer a system',()=>open('career')),action('friends','Play with friends',()=>open('friends'))));
+    note(chapterLine(w)),
+    disclose('My original settlement · '+completed+' / 14 districts'+(completed===14?' · Launch!':''),settlement(districts,w),note('Mission passes, repairs and live contributions build your districts. Flight systems are separate engineering contracts.')),
+    group(action('tryCareer','Engineer a system',()=>open('career')),action('friends','Play with friends',()=>open('friends'))));
   const next = box(
     node('strong', 'Week ' + w + ' · ' + topic(w)),
     note(live ? live.label : atHome(data, w)),

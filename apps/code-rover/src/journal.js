@@ -141,11 +141,13 @@ export function merge(progress, incoming, baseline = {}, partial = false) {
       if (/^(cup|maker|paperlab|arena)-/.test(key)) {
         // A seal, original and repair form one attempt. Never attach another tab's
         // seal or solution to an edited draft. Keep the editor's row reference.
-        if (JSON.stringify(progress[key]) === JSON.stringify(baseline[key])) {
-          const current = progress[key] ??= {};
+        const current = progress[key] ??= {};
+        const best = key.startsWith('cup-') ? Math.max(current.best ?? -1, value.best ?? -1) : -1;
+        if (JSON.stringify(current) === JSON.stringify(baseline[key] ?? {})) {
           if (!partial && (!key.startsWith('paperlab-') || Object.hasOwn(value, 'sealed'))) for (const field of Object.keys(current)) delete current[field];
           Object.assign(current, value);
         }
+        if (best >= 0) current.best = best;
         continue;
       }
       const row = progress[key] ??= {};

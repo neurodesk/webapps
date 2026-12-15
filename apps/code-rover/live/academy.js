@@ -13,7 +13,7 @@ export function beginAcademy(e, m, online) {
     e.history = [];
   }
 }
-function manifest(room, e) {
+export function manifest(room, e) {
   return e.prior.map((v, i) => Math.max(v, room.modules?.[i] || 0));
 }
 function manage(room, e, m) {
@@ -30,7 +30,7 @@ function manage(room, e, m) {
     return 'room';
   }
   if (m.type !== 'sealCampaign') return false;
-  if (e.kind === 'makers') e.proposals = [];
+  if (e.kind === 'makers' && e.proposals.length) return false;
   if (e.kind === 'disaster') {
     const missed = e.targets.map((n, i) => Math.max(0, n - e.repairs[i]));
     const loss = missed.reduce((s, n) => s + n, 0);
@@ -113,9 +113,10 @@ export function playAcademy(room, s, m) {
   return 'both';
 }
 export function academySeat(e, s, c) {
-  if (e.kind === 'spaceport') return { repairs: c?.repairs || 0 };
-  if (e.kind === 'disaster') return { crew: (s.id - 1) % 4 };
-  if (e.stage || e.closed) return {};
+  const built = !!c?.built;
+  if (e.kind === 'spaceport') return { built, repairs: c?.repairs || 0 };
+  if (e.kind === 'disaster') return { built, crew: (s.id - 1) % 4 };
+  if (e.stage || e.closed) return { built };
   return { sent: e.proposals.some((p) => p.n === c?.offer), tries: c?.tries || 0 };
 }
 export function academyReport(room, e, view, desk) {

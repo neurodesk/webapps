@@ -163,7 +163,7 @@ export function settlement(levels, w) {
 export function soloLevels(data) {
   return structures.map((_, i) => {
     const w = i + 1;
-    if (['week', 'assignment', 'ai', 'base', 'district'].some((k) => data[k + '-' + w]?.solved)) return 100;
+    if (['week', 'bug', 'assignment', 'ai', 'base', 'district'].some((k) => data[k + '-' + w]?.solved)) return 100;
     return data['week-' + w]?.predicted || data['casebook-' + w]?.decoded ? 50 : 0;
   });
 }
