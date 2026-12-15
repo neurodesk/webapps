@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "bd-c41ecbee",
-  "revision": 2,
+  "revision": 3,
   "stateRevision": 2,
   "title": "Remove unused fast-png dependency from ceph-3d",
   "summary": "Knip flags fast-png; a full-app search finds its only occurrence is the package.json declaration (complete search). Safe to drop after a lockfile refresh.",
@@ -45,10 +45,15 @@
       "at": "2026-12-15T11:20:19.528Z",
       "actor": "antigravity",
       "note": "Claimed until 2026-12-16T11:20:19.528Z"
+    },
+    {
+      "at": "2026-12-15T11:32:00.149Z",
+      "actor": "antigravity",
+      "note": "Opened draft PR #1124 removing unused direct fast-png dependency"
     }
   ],
   "createdAt": "2026-12-15T04:01:18.610Z",
-  "updatedAt": "2026-12-15T11:20:19.528Z",
+  "updatedAt": "2026-12-15T11:32:00.149Z",
   "stateUpdatedAt": "2026-12-15T11:20:19.528Z",
   "lastSeenAt": "2026-12-15T04:01:18.610Z",
   "closedAt": null,
