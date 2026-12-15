@@ -16,6 +16,8 @@ export function filesToEntries(files) {
   }));
 }
 
+const isSecondaryCaptureSop = uid => /^1\.2\.840\.10008\.5\.1\.4\.1\.1\.(?:7(?:\.[1-4])?|11(?:\.\d+)?|88(?:\.\d+)?|104(?:\.\d+)?)$/.test(String(uid ?? '').trim());
+
 export function classifyStudySeries(series) {
   const description = [series.description ?? series.seriesDescription, series.protocolName, series.imageType]
     .join(' ').replace(/[_\\,]/g, ' ');
@@ -23,9 +25,10 @@ export function classifyStudySeries(series) {
   const sliceCount = series.sliceCount ?? series.slices ?? series.files?.length ?? 0;
   const { label, confidence } = classifySeries({ ...series, sliceCount, physics, seriesDescription: description });
   const isBurnedIn = /^YES$/i.test(String(series.burnedInAnnotation ?? series.BurnedInAnnotation ?? '').trim()) || series.isBurnedIn === true;
-  const isDerivedOrScout = isBurnedIn || (series.modality ?? 'MR').toUpperCase() !== 'MR'
+  const isSecondarySop = isSecondaryCaptureSop(series.sopClassUid ?? series.SOPClassUID ?? series.MediaStorageSOPClassUID);
+  const isDerivedOrScout = isBurnedIn || isSecondarySop || (series.modality ?? 'MR').toUpperCase() !== 'MR'
     || ['localizer', 'color'].includes(label) || series.samplesPerPixel > 1
-    || /\b(derived|adc|trace\w*|fa|screen\s*save|secondary|scout|locali[sz]er|survey)\b/i.test(description);
+    || /\b(derived|adc|trace\w*|fa|screen\s*(?:save|shot|cap(?:ture)?)|snapshot|secondary|scout|locali[sz]er|survey)\b/i.test(description);
   const phase = /\b(phase|p|real|imaginary|imag|r|i)\b/i.test([series.complexImageComponent, series.imageType].join(' '))
     || /\bphase\b/i.test(description);
   const dwi = label === 'dwi' || /\b(dwi|dti|diffusion|diff)\b/i.test(description);
@@ -65,6 +68,7 @@ function extract(fields) {
     studyUid: str(fields.StudyInstanceUID),
     seriesUid: str(fields.SeriesInstanceUID),
     sopUid: str(fields.SOPInstanceUID),
+    sopClassUid: str(fields.SOPClassUID) || str(fields.MediaStorageSOPClassUID),
     frameOfReferenceUid: str(fields.FrameOfReferenceUID),
     studyId: str(fields.StudyID),
     accessionNumber: str(fields.AccessionNumber),
@@ -169,8 +173,11 @@ async function readDicom(entry, parse, seed, warnings, signal) {
     signal?.throwIfAborted();
     const { map, complete, meta } = await parse(buffer, { vrOf, probeSequences: true });
     if (!complete && size < limit && size < entry.size) continue;
-    if (meta) harvest(meta, seed, warnings);
+    const metaFields = meta ? harvest(meta, seed, warnings) : null;
     const fields = harvest(map, seed, warnings);
+    if (metaFields?.MediaStorageSOPClassUID && !fields.MediaStorageSOPClassUID) {
+      fields.MediaStorageSOPClassUID = metaFields.MediaStorageSOPClassUID;
+    }
     if (!fields.SeriesInstanceUID && !fields.SOPInstanceUID && !fields.Modality) return null;
     const extracted = extract(fields);
     if (fields._duplicateIdentityConflict) {
@@ -512,6 +519,7 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
     if (existing && !s.isMosaic) s.sliceCount += record.sliceCount;
     s.incompleteHeader ||= record.incompleteHeader;
     if (/^YES$/i.test(String(record.burnedInAnnotation ?? '').trim())) s.burnedInAnnotation = 'YES';
+    if (isSecondaryCaptureSop(record.sopClassUid)) s.sopClassUid = record.sopClassUid;
     for (const [k, v] of Object.entries(record.dicomDates ?? {})) s.dicomDates[k] ||= v;
     if (existing && classifyStudySeries({ ...record, sliceCount: Math.max(4, s.sliceCount) }).isDerivedOrScout) {
       s.imageType = 'DERIVED';

@@ -176,8 +176,10 @@ function verifyDefacing(input, image, method) {
     const zeroedHist = new Uint32Array(1024);
     const retainedHist = new Uint32Array(1024);
     const zeroedCounts = new Map();
-    const retainedValues = new Set();
-    let exactOverflow = false;
+    let zeroedOverflow = false;
+    let hasNonIntegerFloat = false;
+    let minZeroed = Infinity;
+    let maxZeroed = -Infinity;
     const maxZeroEps = Math.max(1e-4, maxAbs * 0.005);
     const maxDiffEps = Math.max(1e-4, maxAbs * 1e-4);
     const significantFloor = Math.max(1e-4, maxAbs * 0.01);
@@ -189,19 +191,20 @@ function verifyDefacing(input, image, method) {
     let affineOutliers = 0;
     const recordRetained = val => {
       retainedHist[binOf(val)]++;
-      const key = val === 0 ? 0 : val;
-      if (retainedValues.has(key)) return;
-      if (retainedValues.size < 65536) retainedValues.add(key);
-      else exactOverflow = true;
+      if (isFloatType && !Number.isInteger(val)) hasNonIntegerFloat = true;
     };
     const recordZeroed = val => {
       zeroedHist[binOf(val)]++;
+      if (val < minZeroed) minZeroed = val;
+      if (val > maxZeroed) maxZeroed = val;
+      if (isFloatType && !Number.isInteger(val)) hasNonIntegerFloat = true;
       const key = val === 0 ? 0 : val;
       const prev = zeroedCounts.get(key);
       if (prev !== undefined) zeroedCounts.set(key, prev + 1);
       else if (zeroedCounts.size < 65536) zeroedCounts.set(key, 1);
-      else exactOverflow = true;
+      else zeroedOverflow = true;
     };
+    const frameStartDest = dest;
     for (let z = 0; z < output.nz; z++) {
       for (let y = 0; y < output.ny; y++) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
@@ -257,17 +260,86 @@ function verifyDefacing(input, image, method) {
         }
       }
     }
-    let exactOverlapZeroed = 0;
-    for (const [val, cnt] of zeroedCounts) {
-      if (retainedValues.has(val)) exactOverlapZeroed += cnt;
+    const isContinuousFloat = isFloatType && hasNonIntegerFloat && (zeroedOverflow || zeroedCounts.size * 2 > zeroed);
+    let overlapZeroed = 0;
+    if (!isContinuousFloat) {
+      if (zeroedCounts.size > 0 && retained > 0) {
+        const matchedKeys = new Set();
+        let scanDest = frameStartDest;
+        for (let z = 0; z < output.nz && matchedKeys.size < zeroedCounts.size; z++) {
+          for (let y = 0; y < output.ny && matchedKeys.size < zeroedCounts.size; y++) {
+            const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
+            let src = source.voxOffset + index * stride;
+            for (let x = 0; x < output.nx && matchedKeys.size < zeroedCounts.size; x++, src += stride, scanDest += stride) {
+              const rawA = before[reader](src, source.littleEndian);
+              const a = rawA * source.sclSlope + source.sclInter;
+              const key = a === 0 ? 0 : a;
+              if (!zeroedCounts.has(key) || matchedKeys.has(key)) continue;
+              const rawB = after[reader](scanDest, output.littleEndian);
+              const b = rawB * output.sclSlope + output.sclInter;
+              if (!Number.isFinite(b)) continue;
+              const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
+              const outZero = physZeroB || (rawB === 0 && sameScaling);
+              if (outZero) continue;
+              if ((rawA === rawB && sameScaling) || (sameScaling && a === b)) {
+                matchedKeys.add(key);
+              } else if (!sameScaling) {
+                const rawDiffEps = 2e-6 * (
+                  Math.abs(a) + Math.abs(b)
+                  + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)
+                );
+                const diffEps = Math.max(1e-4, Math.min(maxDiffEps, rawDiffEps));
+                if (Math.abs(a - b) <= diffEps) matchedKeys.add(key);
+              }
+            }
+          }
+        }
+        for (const key of matchedKeys) overlapZeroed += zeroedCounts.get(key);
+      }
+    } else {
+      let binOverlapZeroed = 0;
+      for (let i = 0; i < 1024; i++) {
+        if (zeroedHist[i] > 0 && retainedHist[i] > 0) binOverlapZeroed += zeroedHist[i];
+      }
+      const zoomSpan = maxZeroed > minZeroed ? maxZeroed - minZeroed : 0;
+      if (zoomSpan > 0 && retained > 0) {
+        const zoomZeroedHist = new Uint32Array(1024);
+        const zoomRetainedHist = new Uint32Array(1024);
+        const zoomBinOf = val => Math.min(1023, Math.max(0, Math.floor(((val - minZeroed) / zoomSpan) * 1024)));
+        let scanDest = frameStartDest;
+        for (let z = 0; z < output.nz; z++) {
+          for (let y = 0; y < output.ny; y++) {
+            const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
+            let src = source.voxOffset + index * stride;
+            for (let x = 0; x < output.nx; x++, src += stride, scanDest += stride) {
+              const rawA = before[reader](src, source.littleEndian);
+              const a = rawA * source.sclSlope + source.sclInter;
+              if (!Number.isFinite(a) || a < minZeroed || a > maxZeroed) continue;
+              const rawB = after[reader](scanDest, output.littleEndian);
+              const b = rawB * output.sclSlope + output.sclInter;
+              if (!Number.isFinite(b)) continue;
+              const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
+              const outZero = physZeroB || (rawB === 0 && sameScaling);
+              const sameVal = (rawA === rawB && sameScaling) || (sameScaling && a === b) || (!sameScaling && Math.abs(a - b) <= Math.max(1e-4, Math.min(maxDiffEps, 2e-6 * (Math.abs(a) + Math.abs(b) + Math.abs(rawA * source.sclSlope) + Math.abs(source.sclInter)))));
+              if (sameVal) {
+                if (!outZero) zoomRetainedHist[zoomBinOf(a)]++;
+              } else if (rawA !== rawB) {
+                const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, maxZeroEps);
+                const droppedToZero = (rawB === 0 && sameScaling) || (physZeroB && Math.abs(b) <= Math.abs(a) * 0.01);
+                if (!srcZero && droppedToZero && Math.abs(a) >= significantFloor) zoomZeroedHist[zoomBinOf(a)]++;
+              }
+            }
+          }
+        }
+        let zoomOverlapZeroed = 0;
+        for (let i = 0; i < 1024; i++) {
+          if (zoomZeroedHist[i] > 0 && zoomRetainedHist[i] > 0) zoomOverlapZeroed += zoomZeroedHist[i];
+        }
+        overlapZeroed = Math.min(binOverlapZeroed, zoomOverlapZeroed);
+      } else {
+        overlapZeroed = binOverlapZeroed;
+      }
     }
-    let binOverlapZeroed = 0;
-    for (let i = 0; i < 1024; i++) {
-      if (zeroedHist[i] > 0 && retainedHist[i] > 0) binOverlapZeroed += zeroedHist[i];
-    }
-    // Require exact input-intensity overlap on all integer and discrete-valued volumes so
-    // neighboring intensities sharing a histogram bin cannot spoof spatial selectivity.
-    const overlapZeroed = (!isFloatType || !exactOverflow) ? exactOverlapZeroed : binOverlapZeroed;
     if (retained === 0) throw new SeriesError('defacing-failed');
     if (rawChanged < minChanged || changed < minChanged || zeroed * 2 < changed || unchangedNonZero * 2 < retained
         || (hasAffine && Math.abs(alpha) > 1e-6 && affineOutliers < minChanged)

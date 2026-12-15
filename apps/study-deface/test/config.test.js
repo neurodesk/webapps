@@ -389,7 +389,7 @@ test("browser converter passes raw sidecar text so malformed echo-1 JSON still h
   }, {
     rows: [
       { source_id: "P0001", participant: "JaneDoe", include: "yes", deface: "default" },
-      { source_id: "P0002", participant: "P02", include: "yes", deface: "default" },
+      { source_id: "P0002", participant: "R02", include: "yes", deface: "default" },
     ],
   });
   await assert.rejects(

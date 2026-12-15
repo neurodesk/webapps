@@ -913,7 +913,7 @@ test('converted unapproved PatientIDs, zero-padded numeric variants, physics IDs
   }, {
     rows: [
       { source_id: 'P0001', participant: 'JaneDoe', include: 'yes', deface: 'default' },
-      { source_id: 'P0002', participant: 'P02', include: 'yes', deface: 'default' },
+      { source_id: 'P0002', participant: 'R02', include: 'yes', deface: 'default' },
     ],
   });
   await assert.rejects(
@@ -1432,17 +1432,23 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
     );
   }
 
-  // Round 11 B3: alphanumeric identifiers with padded numeric fragments (UR000123) block UR0123, Trial0123, 1.2-rc0123 and EchoTime 0.0123.
+  // Round 11 B3 + Round 12 B2: alphanumeric identifiers with padded numeric fragments (UR000123) block UR123, UR0123, Trial0123, 1.2-rc0123 and EchoTime 0.0123.
   const alphaPadLedger = createLedger([['PatientID', 'UR000123']]);
+  assert.equal(alphaPadLedger.contains('UR123'), true);
   assert.equal(alphaPadLedger.contains('UR0123'), true);
   assert.equal(alphaPadLedger.contains('Trial0123'), true);
+  assert.equal(alphaPadLedger.redactor()('sub-UR123'), 'sub-[REDACTED]');
   assert.equal(alphaPadLedger.redactor()('Trial0123'), 'Trial[REDACTED]');
-  for (const target of ['UR0123', 'Trial0123']) {
+  for (const target of ['UR123', 'UR0123', 'Trial0123']) {
     const p = buildPlan({
       series: [{ id: 's0', patientId: 'UR000123', studyUid: '1.2.840.2000', seriesUid: '1.2.840.3000', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
     }, { rows: [{ source_id: 'UR000123', participant: target, include: 'yes', deface: 'default' }] });
     assert.ok(p.items[0].errors.length > 0, `UR000123 -> ${target} should block`);
   }
+  assert.throws(
+    () => scrubSidecar({ Modality: 'MR', PatientID: 'UR000123' }, defaultPolicy('clinical_research'), { researchId: 'UR123', item: { patientId: 'UR000123' } }),
+    /unsafe or original research ID/i,
+  );
   for (const field of [{ ConversionSoftwareVersion: '1.2-rc0123' }, { EchoTime: 0.0123 }]) {
     const r = await runStudy({
       plan: buildPlan({
@@ -1454,4 +1460,79 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
     assert.equal(r.report.completed, 0, JSON.stringify(field));
     assert.equal(r.report.series[0].reasonCode, 'residual-identifier', JSON.stringify(field));
   }
+
+  // Round 12 B1: 64^3 float32 volume with 70,000 integer-valued levels zeroing only intensity 10000 fails exact overlap.
+  const f32Wide = new Uint8Array(352 + n64 * 4);
+  const fwView = new DataView(f32Wide.buffer);
+  fwView.setInt32(0, 348, true);
+  for (const [i, n] of [3, 64, 64, 64].entries()) fwView.setInt16(40 + 2 * i, n, true);
+  fwView.setInt16(70, 16, true);
+  fwView.setInt16(72, 32, true);
+  fwView.setFloat32(108, 352, true);
+  fwView.setFloat32(112, 1, true);
+  fwView.setFloat32(116, 0, true);
+  f32Wide.set([110, 43, 49, 0], 344);
+  const f32WideLut = f32Wide.slice();
+  const fwlView = new DataView(f32WideLut.buffer);
+  for (let i = 0; i < n64; i++) {
+    const val = 1 + (i % 70000);
+    fwView.setFloat32(352 + i * 4, val, true);
+    fwlView.setFloat32(352 + i * 4, val === 10000 ? 0 : val, true);
+  }
+  const f32WideRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: f32Wide, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: f32WideLut }),
+  });
+  assert.equal(f32WideRes.report.completed, 0);
+  assert.equal(f32WideRes.report.series[0].reasonCode, 'defacing-unchanged');
+
+  // Discrete non-integer float32 single-value LUT (1.1 + i % 70000 zeroing 10000.1) also fails exact overlap.
+  const f32FracLutIn = f32Wide.slice();
+  const f32FracLutOut = f32Wide.slice();
+  const fflIn = new DataView(f32FracLutIn.buffer);
+  const fflOut = new DataView(f32FracLutOut.buffer);
+  for (let i = 0; i < n64; i++) {
+    const val = 1.1 + (i % 70000);
+    fflIn.setFloat32(352 + i * 4, val, true);
+    fflOut.setFloat32(352 + i * 4, (i % 70000) === 9999 ? 0 : val, true);
+  }
+  const f32FracLutRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: f32FracLutIn, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: f32FracLutOut }),
+  });
+  assert.equal(f32FracLutRes.report.completed, 0);
+  assert.equal(f32FracLutRes.report.series[0].reasonCode, 'defacing-unchanged');
+
+  // Continuous non-integer float32 narrow-band threshold attack (zeroing [10.000, 10.068] with no retained values in range) fails zoom overlap,
+  // while legitimate spatial defacing of a continuous non-integer float32 volume passes.
+  const f32ContIn = f32Wide.slice();
+  const f32ContBandOut = f32Wide.slice();
+  const f32ContSpatialOut = f32Wide.slice();
+  const fcIn = new DataView(f32ContIn.buffer);
+  const fcBand = new DataView(f32ContBandOut.buffer);
+  const fcSpat = new DataView(f32ContSpatialOut.buffer);
+  for (let i = 0; i < n64; i++) {
+    // Smooth periodic continuous values in [10, 210] so face and brain share the same continuous intensity range
+    const val = 10 + ((i * 0.6180339887) % 1) * 200;
+    fcIn.setFloat32(352 + i * 4, val, true);
+    fcBand.setFloat32(352 + i * 4, val >= 50 && val <= 50.08 ? 0 : val, true);
+    fcSpat.setFloat32(352 + i * 4, i < 1000 ? 0 : val, true);
+  }
+  const f32BandRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: f32ContIn, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: f32ContBandOut }),
+  });
+  assert.equal(f32BandRes.report.completed, 0);
+  assert.equal(f32BandRes.report.series[0].reasonCode, 'defacing-unchanged');
+
+  const f32SpatialRes = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: f32ContIn, json: { Modality: 'MR' } }),
+    deface: async () => ({ bytes: f32ContSpatialOut }),
+  });
+  assert.equal(f32SpatialRes.report.completed, 1);
+  assert.equal(f32SpatialRes.report.series[0].defaced, true);
 });

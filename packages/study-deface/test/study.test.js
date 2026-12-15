@@ -413,6 +413,41 @@ test('NIfTI sidecar whitespace burned-in flags, unknown long numbers, invalid Im
     assert.ok(ordered.series[0].errors.some(e => /Conflicting duplicate DICOM identity/.test(e)), groupBy);
   }
 
+  // Secondary Capture SOP Class UID (1.2.840.10008.5.1.4.1.1.7) and SCREENSHOT descriptions are excluded by default.
+  const scDicoms = Array.from({ length: 32 }, (_, i) => new File([
+    dicomEl(0x00080016, '1.2.840.10008.5.1.4.1.1.7'),
+    dicomEl(0x00080018, `1.2.3.400.${i}`),
+    dicomEl(0x00080060, 'MR'),
+    dicomEl(0x0008103e, 'T1w MPRAGE'),
+    dicomEl(0x00100020, 'SC0001'),
+    dicomEl(0x0020000d, '1.2.3.8'),
+    dicomEl(0x0020000e, '1.2.3.8.1'),
+    dicomEl(0x7fe00010, new Uint8Array(64)),
+  ], `sc_${i}.dcm`));
+  const scStudy = await indexStudy(filesToEntries(scDicoms));
+  assert.equal(scStudy.series[0].isDerivedOrScout, true);
+  assert.equal(scStudy.series[0].defaultInclude, false);
+
+  const vol32 = new Uint8Array(352 + 32 * 32 * 32);
+  const v32 = new DataView(vol32.buffer);
+  v32.setInt32(0, 348, true);
+  for (const [i, n] of [3, 32, 32, 32].entries()) v32.setInt16(40 + 2 * i, n, true);
+  v32.setInt16(70, 2, true);
+  v32.setInt16(72, 8, true);
+  v32.setFloat32(108, 352, true);
+  vol32.set([110, 43, 49, 0], 344);
+  for (const sidecar of [
+    { Modality: 'MR', SeriesDescription: 'MPRAGE SCREENSHOT' },
+    { Modality: 'MR', SeriesDescription: 'T1w MPRAGE', SOPClassUID: '1.2.840.10008.5.1.4.1.1.7' },
+  ]) {
+    const niftiSc = await indexStudy(filesToEntries([
+      new File([vol32], 'shot.nii'),
+      new File([JSON.stringify(sidecar)], 'shot.json'),
+    ]));
+    assert.equal(niftiSc.series[0].isDerivedOrScout, true, JSON.stringify(sidecar));
+    assert.equal(niftiSc.series[0].defaultInclude, false, JSON.stringify(sidecar));
+  }
+
   // Nested DICOM sequence BurnedInAnnotation propagates even if top-level BurnedInAnnotation is NO.
   const nestedDicom = await indexStudy(filesToEntries([new File(['1'], 'nested.dcm')]), {
     parseDicomHeader() {

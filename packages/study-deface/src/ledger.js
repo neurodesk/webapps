@@ -54,6 +54,11 @@ export function idVariants(raw) {
     } else {
       const noZeros = trimmed.replace(/^0+/, '');
       if (noZeros && noZeros !== trimmed && noZeros.length >= 4) out.add(noZeros);
+      // Preserve alphabetic/alphanumeric prefixes when stripping leading zeros from embedded numeric IDs (e.g. UR000123 -> UR123, UR0123).
+      const unpadded = trimmed.replace(/(?<![0-9])0+(\d+)/g, '$1');
+      if (unpadded !== trimmed && /[A-Za-z]/.test(unpadded) && unpadded.length >= 2) out.add(unpadded);
+      const singleZero = trimmed.replace(/(?<![0-9])0{2,}(\d+)/g, '0$1');
+      if (singleZero !== trimmed && /[A-Za-z]/.test(singleZero) && singleZero.length >= 3) out.add(singleZero);
     }
     for (const digits of trimmed.matchAll(/\d{4,}/g)) {
       addNumericVariants(out, digits[0]);
