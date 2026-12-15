@@ -540,6 +540,19 @@ const REQUIRED_METHODS = {
     '10.4086/toc.2012.v008a019',
     '10.5281/zenodo.11061947',
   ],
+  'ivim-dki': [
+    '10.1148/radiology.168.2.3393671',
+    '10.1002/mrm.25765',
+    '10.1002/mrm.20508',
+    '10.1002/mrm.22655',
+    '10.1002/mrm.22932',
+    '10.1016/j.neuroimage.2013.05.028',
+    '10.1002/mrm.24743',
+    '10.1002/mrm.25090',
+    '10.3389/fnhum.2021.675433',
+    'openneuro.org/datasets/ds005134',
+    '10.5281/zenodo.22959607',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

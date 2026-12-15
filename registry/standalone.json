@@ -4620,6 +4620,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "ivim-dki": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

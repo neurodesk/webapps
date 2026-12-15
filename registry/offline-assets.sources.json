@@ -14075,6 +14075,50 @@
         "sha256": "2334f52f5bf12afb4f5c68ae5dce69ed7ab355c90a26df3927f7b4625951d6c0",
         "bytes": 1660
       }
+    ],
+    "ivim-dki": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ce028ecca10e9abe7988f965e03ad51627ca9c52/noddi/examples/sub-01_dir-AP_desc-slab_dwi.nii.gz",
+        "kind": "example",
+        "sha256": "1e7c8461d9bfc3c80633f930dc1df16d892a6bfd5e15db4c5a2be9d021e48d00",
+        "bytes": 8353126
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ce028ecca10e9abe7988f965e03ad51627ca9c52/noddi/examples/sub-01_dir-AP_desc-slab_dwi.bval",
+        "kind": "example",
+        "sha256": "5f990dc6bfeb61653df62e49437d1e71c1a4e4d487c478c7dd7571307566ff19",
+        "bytes": 634
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ce028ecca10e9abe7988f965e03ad51627ca9c52/noddi/examples/sub-01_dir-AP_desc-slab_dwi.bvec",
+        "kind": "example",
+        "sha256": "7141cc17a90f78c29dbdc1218755081d51c93988d139886fcb9871d9e3fdfd6d",
+        "bytes": 3619
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_slab.nii.gz",
+        "kind": "example",
+        "sha256": "260c288fb7e5618a9a297d0d0031efb1e6c55ddde50612daabf93ac658c5f238",
+        "bytes": 4595465
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_slab.bval",
+        "kind": "example",
+        "sha256": "3c7107ec6e76bb64d51b8e34d28c3950bf4cfac0a0a8605d10df808404a9496e",
+        "bytes": 339
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_mask.nii.gz",
+        "kind": "example",
+        "sha256": "07f8c31bc27de3a8ace7fb82cf04a57a4ffd540e97ae71cca7102a0877e8e408",
+        "bytes": 641
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/README.md",
+        "kind": "attribution",
+        "sha256": "4186f2647549ac258df2f5c94362a21939d4233e08911ead8a069c4ed132f70f",
+        "bytes": 1585
+      }
     ]
   },
   "exclusions": [],

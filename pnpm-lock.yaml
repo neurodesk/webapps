@@ -2387,6 +2387,28 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/ivim-dki:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/ivim-dki':
+        specifier: workspace:*
+        version: link:../../packages/ivim-dki
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.3.2
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/k-means:
     dependencies:
       '@neurodesk/datascience-core':
@@ -5273,6 +5295,8 @@ importers:
       '@neurodesk/genomics-core':
         specifier: workspace:*
         version: link:../genomics-core
+
+  packages/ivim-dki: {}
 
   packages/laynii: {}
 

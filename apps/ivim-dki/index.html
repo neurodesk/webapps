@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>IVIM &amp; DKI — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="imageInput">4D DWI volume (NIfTI)</label>
+            <div id="imageSlot"></div>
+            <p class="nd-file-info" id="imageFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="bvalInput">b-values (.bval)</label>
+            <div id="bvalSlot"></div>
+            <p class="nd-file-info" id="bvalFiles" hidden></p>
+            <button id="bvalClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear bval</button>
+          </div>
+          <div class="nd-field">
+            <label for="bvecInput">Gradient directions (.bvec)</label>
+            <div id="bvecSlot"></div>
+            <p class="nd-file-info" id="bvecFiles" hidden></p>
+            <button id="bvecClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear bvec</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional ROI label mask (NIfTI)</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="mode">Diffusion model</label>
+            <select id="mode">
+              <option value="dki" selected>DKI (diffusion kurtosis)</option>
+              <option value="ivim">IVIM (bi-exponential perfusion)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="dkiEstimator">DKI estimator</label>
+            <select id="dkiEstimator">
+              <option value="wls" selected>Two-step WLS (Veraart 2013)</option>
+              <option value="ols">Ordinary least squares (OLS)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="ivimEstimator">IVIM estimator</label>
+            <select id="ivimEstimator">
+              <option value="segmented-nlls" selected>Segmented + bounded NLLS</option>
+              <option value="segmented">Two-stage segmented</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="bSplit">IVIM high-b split (s/mm²)</label>
+            <input id="bSplit" type="number" min="50" max="500" step="any" value="200" />
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="maxBValue">Max b-value (s/mm², 0 = all)</label>
+                <input id="maxBValue" type="number" min="0" max="10000" step="any" value="0" />
+              </div>
+              <div class="nd-field">
+                <label for="maskThresholdPct">Auto mask threshold (%)</label>
+                <input id="maskThresholdPct" type="number" min="0" max="95" step="any" value="5" />
+              </div>
+              <div class="nd-field">
+                <label for="minR2">Min signal R² cutoff</label>
+                <input id="minR2" type="number" min="0" max="0.9999" step="any" value="0" />
+              </div>
+              <div class="nd-field">
+                <label for="maxPerfusionFraction">Max perfusion fraction f</label>
+                <input id="maxPerfusionFraction" type="number" min="0.2" max="0.95" step="any" value="0.8" />
+              </div>
+              <div class="nd-field">
+                <label for="maxDStar">Max D* (×10⁻³ mm²/s)</label>
+                <input id="maxDStar" type="number" min="20" max="1000" step="any" value="300" />
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Fit diffusion model</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All IVIM and DKI diffusion modeling runs locally in your browser inside a Web Worker. No MRI volumes, gradient
+        tables, masks, or parameter maps leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

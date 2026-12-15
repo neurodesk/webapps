@@ -9392,6 +9392,34 @@
       "contentType": "text/plain; charset=utf-8",
       "kind": "attribution",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_slab.nii.gz": {
+      "sha256": "260c288fb7e5618a9a297d0d0031efb1e6c55ddde50612daabf93ac658c5f238",
+      "bytes": 4595465,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_slab.bval": {
+      "sha256": "3c7107ec6e76bb64d51b8e34d28c3950bf4cfac0a0a8605d10df808404a9496e",
+      "bytes": 339,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_mask.nii.gz": {
+      "sha256": "07f8c31bc27de3a8ace7fb82cf04a57a4ffd540e97ae71cca7102a0877e8e408",
+      "bytes": 641,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/README.md": {
+      "sha256": "4186f2647549ac258df2f5c94362a21939d4233e08911ead8a069c4ed132f70f",
+      "bytes": 1585,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
     }
   },
   "apps": {
@@ -12033,6 +12061,15 @@
     "microct-bone": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a56002f3f742c1fbd2ab3de912b6b68c6fd495e1/microct-bone/examples/bmlpl_001_trabecular_17um.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a56002f3f742c1fbd2ab3de912b6b68c6fd495e1/microct-bone/examples/README.md"
+    ],
+    "ivim-dki": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ce028ecca10e9abe7988f965e03ad51627ca9c52/noddi/examples/sub-01_dir-AP_desc-slab_dwi.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ce028ecca10e9abe7988f965e03ad51627ca9c52/noddi/examples/sub-01_dir-AP_desc-slab_dwi.bval",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ce028ecca10e9abe7988f965e03ad51627ca9c52/noddi/examples/sub-01_dir-AP_desc-slab_dwi.bvec",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_slab.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_slab.bval",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/abdomen_ivim_mask.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/dfc5f5816f9fdca1a3ea5e95640d5f3590d0d1a8/ivim-dki/examples/README.md"
     ]
   }
 }

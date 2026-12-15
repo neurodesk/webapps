@@ -1,0 +1,242 @@
+{
+  "schemaVersion": 2,
+  "app": "ivim-dki",
+  "title": "IVIM & DKI",
+  "description": "Map IVIM perfusion and diffusion kurtosis from MRI.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Fit diffusion model",
+      "description": "Fit voxelwise Diffusion Kurtosis Imaging (MD, AD, RD, FA, MK, AK, RK, MKT via OLS or two-step WLS) or Intravoxel Incoherent Motion bi-exponential perfusion-diffusion (f, D, D*, fD* via segmented or multi-start bounded NLLS) to a 4D DWI NIfTI series.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D diffusion-weighted MRI volume (NIfTI)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "bval": {
+          "source": "files",
+          "type": "neuro:gradients",
+          "formats": [
+            "bval",
+            "bvals"
+          ],
+          "description": "Diffusion b-values table (.bval, s/mm²)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "bvec": {
+          "source": "files",
+          "type": "neuro:gradients",
+          "formats": [
+            "bvec",
+            "bvecs"
+          ],
+          "description": "Gradient directions (.bvec, required for DKI)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D ROI label mask (NIfTI)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "dki",
+            "ivim"
+          ],
+          "default": "dki",
+          "description": "Diffusion model (DKI multi-shell kurtosis or IVIM low-b perfusion-diffusion)"
+        },
+        "dkiEstimator": {
+          "type": "string",
+          "enum": [
+            "wls",
+            "ols"
+          ],
+          "default": "wls",
+          "description": "DKI tensor estimator (two-step Veraart WLS or ordinary least squares)"
+        },
+        "ivimEstimator": {
+          "type": "string",
+          "enum": [
+            "segmented-nlls",
+            "segmented"
+          ],
+          "default": "segmented-nlls",
+          "description": "IVIM estimator (segmented-initialized bounded NLLS or two-stage segmented)"
+        },
+        "bSplit": {
+          "type": "number",
+          "default": 200,
+          "minimum": 50,
+          "maximum": 500,
+          "description": "IVIM high-b cutoff separating perfusion and tissue diffusion (s/mm²)"
+        },
+        "maxBValue": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 10000,
+          "description": "Optional maximum b-value to include in s/mm² (0 includes all volumes)"
+        },
+        "maskThresholdPct": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 95,
+          "description": "Auto tissue mask floor (% of 99th-percentile mean b0 signal)"
+        },
+        "minR2": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 0.9999,
+          "description": "Optional minimum signal-space R² cutoff (0 retains all fitted voxels)"
+        },
+        "maxPerfusionFraction": {
+          "type": "number",
+          "default": 0.8,
+          "minimum": 0.2,
+          "maximum": 0.95,
+          "description": "Upper bound on IVIM perfusion fraction f (0.2–0.95)"
+        },
+        "maxDStar": {
+          "type": "number",
+          "default": 300,
+          "minimum": 20,
+          "maximum": 1000,
+          "description": "Upper bound on IVIM pseudo-diffusion D* (×10⁻³ mm²/s)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "curves": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "md": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ad": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "rd": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fa": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mk": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ak": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "rk": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mkt": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ivim_f": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ivim_d": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ivim_dstar": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ivim_fdstar": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "s0": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "r2": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "valid_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
