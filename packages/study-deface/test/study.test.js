@@ -277,4 +277,14 @@ test('NIfTI sidecar whitespace burned-in flags, unknown long numbers, invalid Im
   assert.ok(!waived.contains('UR7731904'));
   assert.ok(waived.contains('NESTED9988'));
   assert.equal(classifyStudySeries({ modality: 'MR', description: 'T1w_phase', imageType: 'ORIGINAL\\PRIMARY\\P\\ND', sliceCount: 160, rows: 256, cols: 256 }).isNonMagnitude, true);
+
+  // Case-mismatched NIfTI sidecar (T1w.nii + t1w.json) is ambiguous and must hold the series (never bypass BurnedInAnnotation).
+  const mismatched = await indexStudy(filesToEntries([
+    new File([image()], 'T1w.nii'),
+    new File([JSON.stringify({ Modality: 'MR', BurnedInAnnotation: 'YES', PatientName: 'Case^Leak' })], 't1w.json'),
+  ]));
+  assert.equal(mismatched.series[0].defaultInclude, false);
+  assert.equal(mismatched.series[0].isBurnedIn, true);
+  assert.ok(mismatched.series[0].errors.some(e => /Ambiguous companion/.test(e)));
+  assert.ok(createLedger(mismatched.ledgerSeeds).contains('Case'));
 });

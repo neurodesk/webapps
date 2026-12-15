@@ -127,6 +127,7 @@ let studyLoad = null;
 let pendingMapping = null;
 let pendingImage = null;
 let mappingSeq = 0;
+let mappingLoads = 0;
 let viewSeq = 0;
 let loggedWarnings = "";
 let runNumbers = new Map();
@@ -299,9 +300,10 @@ function render() {
 
 function updateControls(reasons = blockers()) {
   const idle = !busy;
+  const mappingReady = mappingLoads === 0 && !pendingMapping;
   const ready = Boolean(plan) && !reasons.length && plan.items.some((item) => item.include);
   const destination = $("destination").value !== "folder" || Boolean(folder);
-  $("runButton").disabled = !idle || !ready || !destination;
+  $("runButton").disabled = !idle || !mappingReady || !ready || !destination;
   $("clearButton").disabled = !idle || !study;
   $("studyCsvButton").disabled = !idle || !plan;
   $("imageInput").disabled = !idle;
@@ -444,7 +446,12 @@ function dropStudy({ keepOutcome = false } = {}) {
 }
 
 function loadStudy(filesPromise, signal, { keepOutcome = false } = {}) {
-  const controller = begin(signal, "Reading study…");
+  let controller;
+  try {
+    controller = begin(signal, "Reading study…");
+  } catch (error) {
+    return Promise.reject(error);
+  }
   const task = (async () => {
     try {
       const files = Array.from(await filesPromise);
@@ -519,34 +526,43 @@ function commitMapping(next, file) {
 async function loadMapping(file, expectedSeq = ++mappingSeq) {
   if (busy) throw new Error("Wait for the current task to finish, or cancel it, then retry.");
   const seq = expectedSeq;
+  mappingLoads++;
+  updateControls();
   let next;
   try {
-    next = readMapping(parseDelimited(new Uint8Array(await file.arrayBuffer())));
-  } catch (error) {
+    try {
+      next = readMapping(parseDelimited(new Uint8Array(await file.arrayBuffer())));
+    } catch (error) {
+      if (seq !== mappingSeq) return;
+      throw new Error(`Naming CSV: ${error.message}`, { cause: error });
+    }
     if (seq !== mappingSeq) return;
-    throw new Error(`Naming CSV: ${error.message}`, { cause: error });
+    if (!next.rows.length) throw new Error("Naming CSV: no rows below the header.");
+    // If a study drop started while this CSV was being read, apply it once indexing finishes.
+    if (studyLoad) {
+      const token = { seq };
+      pendingMapping = token;
+      studyLoad.then(() => {
+        if (pendingMapping !== token || seq !== mappingSeq || busy) return;
+        pendingMapping = null;
+        commitMapping(next, file);
+      }, () => {
+        if (pendingMapping === token) pendingMapping = null;
+        updateControls();
+      });
+      return;
+    }
+    if (busy) return;
+    commitMapping(next, file);
+  } finally {
+    mappingLoads = Math.max(0, mappingLoads - 1);
+    updateControls();
   }
-  if (seq !== mappingSeq) return;
-  if (!next.rows.length) throw new Error("Naming CSV: no rows below the header.");
-  // If a study drop started while this CSV was being read, apply it once indexing finishes.
-  if (studyLoad) {
-    const token = { seq };
-    pendingMapping = token;
-    studyLoad.then(() => {
-      if (pendingMapping !== token || seq !== mappingSeq || busy) return;
-      pendingMapping = null;
-      commitMapping(next, file);
-    }, () => {
-      if (pendingMapping === token) pendingMapping = null;
-    });
-    return;
-  }
-  if (busy) return;
-  commitMapping(next, file);
 }
 
 async function run({ signal, destination = $("destination").value, report = () => {} } = {}) {
   if (!plan) throw new Error("Load a study before the run.");
+  if (mappingLoads > 0 || pendingMapping) throw new Error("Wait for the naming CSV to finish loading, then retry.");
   const reasons = blockers();
   if (reasons.length) throw new Error(`Resolve before the run: ${reasons[0]}`);
   const policy = currentPolicy();
@@ -592,18 +608,21 @@ async function run({ signal, destination = $("destination").value, report = () =
       onResult: (row) => {
         partial.set(row.id, row);
         if (row.status !== "completed") {
-          // Never write an unverified output path to the log; the row number and closed reason code explain it.
+          // Never write an unverified output path or source token to the log; use row number and closed reason code.
           log.log(`Series ${runNumbers.get(row.id)} was not saved: ${failureReason(row)}.`, "warning");
-        } else if (row.reviewRequired) {
-          // Keep output paths out of live logs until the study-wide final verification completes.
-          const kept = row.keptFreeTextTokens?.length ? ` Kept sequence words: ${row.keptFreeTextTokens.join(", ")}.` : "";
-          log.log(`Series ${runNumbers.get(row.id)} needs review before sharing.${kept}${row.defaced ? "" : " It was saved without defacing."}`, "warning");
         }
         render();
       },
     });
     // The sink has closed and the export is committed; disable cancellation before reading previews.
     progress.setCancellable(false);
+    // Log verified review notices only after study-wide final verification succeeded.
+    for (const row of result.results ?? []) {
+      if (row.status === "completed" && row.reviewRequired) {
+        const kept = row.keptFreeTextTokens?.length ? ` Kept sequence words: ${row.keptFreeTextTokens.join(", ")}.` : "";
+        log.log(`Series ${runNumbers.get(row.id)} needs review before sharing.${kept}${row.defaced ? "" : " It was saved without defacing."}`, "warning");
+      }
+    }
     const output = result.output;
     const archive = result.archiveFile
       ?? (output instanceof Blob ? new File([output], ARCHIVE_NAME, { type: "application/zip" }) : null);

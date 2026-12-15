@@ -164,35 +164,37 @@ export async function createFolderSink(parent, { now = new Date(), signal } = {}
       if (ended) return cleanup;
       ended = true;
       await active?.abort?.().catch(() => {});
+      let cleaned = false;
+      let owned = false;
       let uncertain = false;
-      for (const dir of directories) {
-        if (!dir.entries) continue;
+      if (parent.getDirectoryHandle) {
         try {
-          for await (const [name, handle] of dir.entries()) {
-            if (handle.kind === 'file' && name.endsWith('.crswap')) await dir.removeEntry(name);
-          }
-        } catch {
-          // A failed swap cleanup must not prevent recursive removal, but counts may be uncertain.
-          uncertain = true;
+          const current = await parent.getDirectoryHandle(root.name);
+          owned = current === root || (typeof root.isSameEntry === 'function' && await root.isSameEntry(current));
+        } catch (error) {
+          if (error.name === 'NotFoundError') cleaned = true;
         }
       }
-      let cleaned = false;
-      try {
-        let owned = false;
-        if (parent.getDirectoryHandle) {
+      if (owned) {
+        for (const dir of directories) {
+          if (!dir.entries) continue;
           try {
-            const current = await parent.getDirectoryHandle(root.name);
-            owned = current === root || (typeof root.isSameEntry === 'function' && await root.isSameEntry(current));
-          } catch (error) {
-            if (error.name === 'NotFoundError') cleaned = true;
+            for await (const [name, handle] of dir.entries()) {
+              if (handle.kind === 'file' && name.endsWith('.crswap')) await dir.removeEntry(name);
+            }
+          } catch {
+            // A failed swap cleanup must not prevent recursive removal, but counts may be uncertain.
+            uncertain = true;
           }
         }
-        if (owned && parent.removeEntry) {
-          await parent.removeEntry(root.name, { recursive: true });
-          cleaned = true;
+        try {
+          if (parent.removeEntry) {
+            await parent.removeEntry(root.name, { recursive: true });
+            cleaned = true;
+          }
+        } catch (error) {
+          cleaned = error.name === 'NotFoundError';
         }
-      } catch (error) {
-        cleaned = error.name === 'NotFoundError';
       }
       if (cleaned) allocatedByParent.get(parent)?.delete(root.name);
       cleanup = { cleaned, folderName: root.name, savedCount: created.size, ...(uncertain && !cleaned ? { uncertain: true } : {}) };

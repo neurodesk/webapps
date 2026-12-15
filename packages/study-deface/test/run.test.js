@@ -529,6 +529,49 @@ test('scaling-only changes on background zeros and 4D single-frame edits fail de
   });
   assert.equal(resBg.report.completed, 0);
   assert.equal(resBg.report.series[0].reasonCode, 'defacing-unchanged');
+
+  // Float32 slope 0.1, intercept -100, raw background 1000 (~0 physical) -> 0 must also fail.
+  const volFloatBg = makeVolume([32, 32, 32]);
+  const vfb = new DataView(volFloatBg.buffer);
+  vfb.setFloat32(112, 0.1, true);
+  vfb.setFloat32(116, -100, true);
+  for (let i = 0; i < 1000; i++) vfb.setInt16(368 + i * 2, 1000, true);
+  for (let i = 1000; i < 32 * 32 * 32; i++) vfb.setInt16(368 + i * 2, 1500, true);
+  const resFloatBg = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: volFloatBg, json: { Modality: 'MR' } }),
+    deface: backgroundOnly,
+  });
+  assert.equal(resFloatBg.report.completed, 0);
+  assert.equal(resFloatBg.report.series[0].reasonCode, 'defacing-unchanged');
+
+  // Entirely blank output fails defacing verification.
+  const resBlank = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: vol3d, json: { Modality: 'MR' } }),
+    deface: ({ input }) => {
+      const out = input.slice();
+      out.fill(0, 368);
+      return out;
+    },
+  });
+  assert.equal(resBlank.report.completed, 0);
+  assert.equal(resBlank.report.series[0].reasonCode, 'defacing-failed');
+
+  // Changing spatial units (xyzt_units) fails geometry verification.
+  const resUnits = await runStudy({
+    plan: planOf(1),
+    convert: async () => ({ nifti: vol3d, json: { Modality: 'MR' } }),
+    deface: ({ input }) => {
+      const out = input.slice();
+      const view = new DataView(out.buffer);
+      for (let i = 17000; i < 17100; i++) view.setInt16(368 + i * 2, 0, true);
+      out[123] = 1; // metres instead of mm/unspecified
+      return out;
+    },
+  });
+  assert.equal(resUnits.report.completed, 0);
+  assert.equal(resUnits.report.series[0].reasonCode, 'defacing-geometry');
 });
 
 test('late-discovered identifiers in later echoes or later series block previously approved files on ZIP and folder sinks', async () => {
@@ -569,12 +612,25 @@ test('late-discovered identifiers in later echoes or later series block previous
   assert.equal(folderSink.cleanup.cleaned, true);
   assert.equal(parent.children.size, 0);
 
-  // A non-readable sink fails closed when ledger.revision grows after earlier files were written.
+  // A non-readable sink or a sink returning null/undefined on read() fails closed.
   const writeOnlySink = { kind: 'custom', write: async () => {}, close: async () => ({}), abort: async () => {} };
   await assert.rejects(runStudy({ plan: planOf(2), sink: writeOnlySink, convert: crossSeriesConvert, deface }), /not readable/i);
+  const nullReadSink = { kind: 'custom', write: async () => {}, read: async () => null, close: async () => ({}), abort: async () => {} };
+  await assert.rejects(runStudy({ plan: planOf(2), sink: nullReadSink, convert: crossSeriesConvert, deface }), /unreadable bytes/i);
 });
 
-test('short numeric PatientIDs succeed across BIDS dataset_description, clinical flat export and repeated runs', async () => {
+test('short numeric PatientIDs succeed across BIDS dataset_description, clinical flat export, physics values, version strings and repeated runs', async () => {
+  const technicalConvert = async () => ({
+    nifti: image(),
+    json: {
+      Modality: 'MR',
+      SeriesNumber: 1,
+      SliceThickness: 1,
+      PixelSpacing: [1, 1],
+      ConversionSoftware: 'dcm2niix',
+      ConversionSoftwareVersion: 'v1.0.20241211',
+    },
+  });
   for (const shortId of ['0', '1', '10']) {
     const plan = buildPlan({
       series: [
@@ -583,7 +639,7 @@ test('short numeric PatientIDs succeed across BIDS dataset_description, clinical
       ],
     });
     assert.deepEqual(plan.errors, []);
-    const bidsRes = await runStudy({ plan, convert, deface });
+    const bidsRes = await runStudy({ plan, convert: technicalConvert, deface });
     assert.equal(bidsRes.report.completed, 2, `BIDS export failed for PatientID ${shortId}`);
   }
   const flatPlan = buildPlan({
@@ -612,8 +668,9 @@ test('concurrent folder sinks allocate distinct directories, check ownership on 
   assert.equal(sinkOwned.cleanup.cleaned, false);
   assert.equal(parent.children.get(sinkOwned.name), intruder);
 
-  // An I/O error during ownership verification fails closed and never deletes the folder.
+  // An I/O error during ownership verification fails closed and deletes neither inner .crswap files nor the folder.
   const sinkErr = await createFolderSink(parent, { now });
+  await sinkErr.root.getFileHandle('foreign.crswap', { create: true });
   const origGetDir = parent.getDirectoryHandle.bind(parent);
   parent.getDirectoryHandle = async (name, opts) => {
     const dir = await origGetDir(name, opts);
@@ -628,6 +685,7 @@ test('concurrent folder sinks allocate distinct directories, check ownership on 
   };
   await sinkErr.abort();
   assert.equal(removedErr, false);
+  assert.equal(sinkErr.root.children.has('foreign.crswap'), true);
   assert.equal(sinkErr.cleanup.cleaned, false);
   parent.getDirectoryHandle = origGetDir;
   parent.removeEntry = origRemove;

@@ -19,7 +19,10 @@ const SCAN_FILE = /\.(nii(?:\.gz)?|mgz|mgh|png|jpe?g|webp|tiff?)$/i;
 // A dropped BIDS diffusion dataset is one input: its runs, gradients and sidecars stay together.
 // Other BIDS images (for example sub-01/anat/*_T1w and *_T2w) still fill the image slots in turn.
 const BIDS_DWI_IMAGE = /(^|\/)sub-[A-Za-z0-9]+\/(ses-[A-Za-z0-9]+\/)?dwi\/[^/]*_dwi\.nii(\.gz)?$/i;
+const BIDS_SUBJECT_FILE = /(^|\/)sub-[A-Za-z0-9]+\/(ses-[A-Za-z0-9]+\/)?(?:anat|dwi|func|fmap|perf|meg|eeg|ieeg|beh|micr)\//i;
+const BIDS_TABLE_TSV = /^(?:participants|sessions|samples|phenotype|.*_(?:sessions|scans|events|channels|electrodes|coordsystem|physio|stim|beh))\.tsv$/i;
 const inBidsDwiDataset = file => BIDS_DWI_IMAGE.test(file.webkitRelativePath || file._webkitRelativePath || '');
+const inBidsDataset = file => BIDS_SUBJECT_FILE.test(file.webkitRelativePath || file._webkitRelativePath || '');
 
 // The automation contract's hidden input (automation/app-automation.js) takes runs, not people's files.
 const AUTOMATION_INPUT = 'neurodesk-input-transfer';
@@ -55,13 +58,13 @@ function acceptsExtension(input, name) {
 }
 
 export function routeFiles(files, inputs, primary, occupied = new Set()) {
+  const hasBidsDataset = files.some(inBidsDataset);
   if (primary && files.some(inBidsDwiDataset)) {
     const metadataInput = inputs.find(candidate => candidate.dataset.neurodeskInput === 'metadata');
-    const isBidsTsv = name => /^(?:participants|sessions|.*_(?:scans|events|channels|electrodes|physio))\.tsv$/i.test(name);
     const primaryFiles = [];
     const metadataFiles = [];
     for (const file of files) {
-      if (metadataInput && /\.(csv|tsv)$/i.test(file.name) && !isBidsTsv(file.name) && acceptsExtension(metadataInput, file.name)) {
+      if (metadataInput && /\.(csv|tsv)$/i.test(file.name) && !BIDS_TABLE_TSV.test(file.name) && acceptsExtension(metadataInput, file.name)) {
         metadataFiles.push(file);
       } else {
         primaryFiles.push(file);
@@ -80,7 +83,8 @@ export function routeFiles(files, inputs, primary, occupied = new Set()) {
   const slots = [...empty, ...images.filter(input => !empty.includes(input))];
   let slotIndex = 0;
   for (const file of files) {
-    const kind = AUXILIARY_KINDS.find(([, pattern]) => pattern.test(file.name))?.[0];
+    const rawKind = AUXILIARY_KINDS.find(([, pattern]) => pattern.test(file.name))?.[0];
+    const kind = rawKind === 'metadata' && hasBidsDataset && BIDS_TABLE_TSV.test(file.name) ? undefined : rawKind;
     let input = (kind && inputs.find(candidate => candidate.dataset.neurodeskInput === kind && acceptsExtension(candidate, file.name))) || primary;
     if (!kind && slots.length > 1 && SCAN_FILE.test(file.name)) {
       input = slots[slotIndex++ % slots.length];

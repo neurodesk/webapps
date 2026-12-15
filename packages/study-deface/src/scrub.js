@@ -3,7 +3,7 @@ import { parseNiftiHeader, clearNiftiText } from '@neurodesk/webapp-components/f
 import { parseBval } from '@neurodesk/webapp-components/file-io/gradients';
 import { createSha256 } from '@neurodesk/webapp-components/file-io/hash';
 import { DICOM_TAGS, normalizeDicomDate } from './dicom-tags.js';
-import { isPhysicsValue, isSequenceToken } from './metadata.js';
+import { isPhysicsValue, isSequenceToken, isValidOrientation, isValidPixelSpacing } from './metadata.js';
 import { createLedger, ResidualIdentifierError, scanResidual } from './ledger.js';
 
 const categories = {};
@@ -51,9 +51,8 @@ const choices = {
 const canonical = key => key.replace(/[^a-z0-9]/gi, '').toLowerCase();
 const protectedKeys = new Set([...DCM2NIIX_ANONYMIZE_DROPPED_FLOOR, ...categoryOf.keys()].map(canonical));
 const safeKey = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-const dangerousAcronym = /(?:^|[^A-Za-z])(?:PID|MRN|URN|UR|UHID|HIN|PHN|NHS|SSN|SIN|NIN|DOB|YOB|PHI|PII)(?:$|[^a-z])|[a-z]ID$/;
-const dangerous = /(?:^|_)(?:id|pid|mrn|urn|ur|uhid|hin|phn|nhs|ssn|sin|nin|dob|yob|phi|pii)(?:$|_)|medrec|medical|record|chart|account|national|health|card|social|insurance|medicare|medicaid|license|passport|tax|citizen|driver|student|employee|contact|guardian|family|mother|father|spouse|employer|address|street|city|postal|zip|subject|participant|person|member|donor|patient|birth|age|sex|gender|ethnic|race|radiologist|technologist|nurse|staff|physician|operator|surgeon|clinician|doctor|referrer|referring|performing|attending|ward|clinic|hospital|facility|institution|station|serial|history|diagnosis|indication|note|memo|comment|description|narrative|phone|tel|fax|mobile|email|private|file|path|folder|dir|name|initial|alias|pseudo|identifier|accession|uid|uuid|guid|date|time|stamp|^constructor$|^prototype$/i;
-const isDangerousKey = key => dangerousAcronym.test(key) || dangerous.test(key);
+const dangerous = /(?:^|_)id$|(?<=[a-z])id$|mrn|urn|uhid|phn|nhs|ssn|medrec|(?:^|_)pid|(?:^|_)ur(?:$|_|num|number|no|code)|(?:^|_)(?:hin|sin|nin|dob|yob|phi|pii)(?:$|_|num|number|no)|medical|record|chart|account|national|health|card|social|insurance|medicare|medicaid|license|passport|tax|citizen|driver|student|employee|contact|guardian|family|mother|father|spouse|employer|address|street|city|postal|zip|subject|participant|person|member|donor|patient|birth|age|sex|gender|ethnic|race|radiologist|technologist|nurse|staff|physician|operator|surgeon|clinician|doctor|referrer|referring|performing|attending|ward|clinic|hospital|facility|institution|station|serial|history|diagnosis|indication|note|memo|comment|description|narrative|phone|tel|fax|mobile|email|private|file|path|folder|dir|name|initial|alias|pseudo|identifier|accession|uid|uuid|guid|date|time|stamp|^constructor$|^prototype$/i;
+const isDangerousKey = key => dangerous.test(key);
 
 export function defaultPolicy(input = 'strict') {
   const config = typeof input === 'string' ? { preset: input } : input;
@@ -93,9 +92,30 @@ export function createUidMapper(salt = globalThis.crypto.getRandomValues(new Uin
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._+()/:-]{0,63}$/.test(value);
 const manufacturer = value => typeof value === 'string' && /^(?:Siemens(?:\s+Healthineers)?|GE\s+(?:MEDICAL\s+SYSTEMS|Healthcare)|Philips(?:\s+(?:Medical\s+Systems|Healthcare))?|Toshiba(?:\s+MEC)?|Canon(?:\s+Medical\s+Systems)?|Bruker(?:\s+BioSpin)?|Hitachi(?:\s+Medical\s+Corporation)?|Fujifilm(?:\s+Healthcare)?|United\s+Imaging(?:\s+Healthcare)?|Esaote|Varian|Agilent|Neusoft|Aspect(?:\s+Imaging)?|Hyperfine|FONAR|Time\s+Medical|Neurodesk)$/i.test(value.trim());
-const modelName = value => typeof value === 'string' && /^(?:MAGNETOM[\s_][A-Za-z0-9.+_-]{1,24}(?:[\s_][A-Za-z0-9.+_-]{1,16})?|(?:Prisma|Skyra|Trio|TrioTim|Avanto|Aera|Vida|Sola|Verio|Espree|Symphony|Sonata|Allegra|Cima|Terra|Altea|Lumina|Free\.Max|Free\.Star|Amira|Sempra|Spectra|Biograph|SIGNA|DISCOVERY|Optima|Brivo|GENESIS|Revolution|LightSpeed|Ingenia|Achieva|Intera|Panorama|Prodiva|Elition|Ambition|Gyroscan|Brilliance|IQon|Vereos|Gemini|Vantage|Excelart|Aquilion|Celesteion|Orian|Galan|Elan|Fortian|uMR|uCT|uMI|uEXPLORER|BioSpec|PharmaScan|Icon|ClinScan|AVANCE|Echelon|Oasis|Aperto|AIRIS|Trillium|Scenaria|Swoop|G-scan|O-scan|Magnifico|S-scan|NeuMR|NeuViz|MR\s*\d{4})(?:[\s_.-][A-Za-z0-9.+_-]{1,20}){0,2})$/i.test(value.trim());
+const KNOWN_MODELS = new Set([
+  'PRISMA', 'PRISMA_FIT', 'PRISMA FIT', 'MAGNETOM PRISMA', 'MAGNETOM PRISMA_FIT', 'MAGNETOM PRISMA FIT',
+  'SKYRA', 'SKYRA_FIT', 'MAGNETOM SKYRA', 'TRIO', 'TRIOTIM', 'MAGNETOM TRIO', 'MAGNETOM TRIOTIM',
+  'AVANTO', 'AVANTO_FIT', 'MAGNETOM AVANTO', 'MAGNETOM AVANTO_FIT', 'AERA', 'MAGNETOM AERA',
+  'VIDA', 'VIDA_FIT', 'MAGNETOM VIDA', 'SOLA', 'SOLA_FIT', 'MAGNETOM SOLA',
+  'VERIO', 'MAGNETOM VERIO', 'ESPREE', 'MAGNETOM ESPREE', 'SYMPHONY', 'MAGNETOM SYMPHONY',
+  'SONATA', 'MAGNETOM SONATA', 'ALLEGRA', 'MAGNETOM ALLEGRA', 'TERRA', 'TERRA.X', 'MAGNETOM TERRA', 'MAGNETOM TERRA.X',
+  'CIMA.X', 'MAGNETOM CIMA.X', 'ALTEA', 'MAGNETOM ALTEA', 'LUMINA', 'MAGNETOM LUMINA',
+  'FREE.MAX', 'MAGNETOM FREE.MAX', 'FREE.STAR', 'MAGNETOM FREE.STAR', 'AMIRA', 'MAGNETOM AMIRA',
+  'SEMPRA', 'MAGNETOM SEMPRA', 'SPECTRA', 'MAGNETOM SPECTRA', 'BIOGRAPH MMR', 'BIOGRAPH_MMR',
+  'SIGNA', 'SIGNA PREMIER', 'SIGNA ARCHITECT', 'SIGNA ARTIST', 'SIGNA EXPLORER', 'SIGNA HDXT', 'SIGNA EXCITE',
+  'SIGNA HERO', 'SIGNA VOYAGER', 'SIGNA PIONEER', 'SIGNA CREATOR', 'SIGNA PET/MR', 'SIGNA 7.0T',
+  'DISCOVERY MR750', 'DISCOVERY MR750W', 'DISCOVERY MR450', 'OPTIMA MR450W', 'OPTIMA MR360', 'BRIVO MR355',
+  'GENESIS_SIGNA', 'GENESIS SIGNA',
+  'INGENIA', 'INGENIA ELITION', 'INGENIA ELITION X', 'INGENIA AMBITION', 'INGENIA AMBITION X', 'INGENIA OMEGA',
+  'INGENIA CX', 'ACHIEVA', 'ACHIEVA DSTREAM', 'INTERA', 'INTERA ACHIEVA', 'PANORAMA HFO', 'PRODIVA 1.5T',
+  'MR 5300', 'MR 7700', 'GYROSCAN INTERA', 'GYROSCAN NT',
+  'VANTAGE GALAN 3T', 'VANTAGE ORIAN', 'VANTAGE TITAN', 'VANTAGE ELAN', 'VANTAGE FORTIAN', 'VANTAGE', 'EXCELART VANTAGE',
+  'UMR 790', 'UMR 890', 'UMR 880', 'UMR 780', 'UMR 680', 'UMR 580', 'UMR 570', 'UMR OMEGA',
+  'BIOSPEC', 'PHARMASCAN', 'CLINSCAN', 'SWOOP', 'ECHELON', 'OASIS', 'APERTO', 'AIRIS', 'G-SCAN', 'O-SCAN',
+]);
+const modelName = value => typeof value === 'string' && KNOWN_MODELS.has(value.trim().replace(/\s+/g, ' ').toUpperCase());
 const conversionSoftware = value => typeof value === 'string' && /^(?:dcm2niix|dcm2nii|dicm2nii|mrconvert|mri_convert|heudiconv|dcmstack|nibabel|SimpleITK|ITK|SPM|FSL|AFNI|FreeSurfer|niimath|StudyDeface)$/i.test(value.trim());
-const softwareVersion = value => typeof value === 'string' && /^v?\d+(?:\.\d+){1,3}(?:[-+.][A-Za-z0-9]+){0,3}(?:\s+\([A-Za-z0-9_ .+-]{1,32}\))?$/.test(value.trim());
+const softwareVersion = value => typeof value === 'string' && /^v?\d+(?:\.\d+){1,3}(?:[-+.][A-Za-z0-9]{1,12}){0,2}$/.test(value.trim());
 const csEnumList = allowed => value => {
   if (typeof value !== 'string' || !value || value.length > 64) return false;
   const parts = value.split('\\');
@@ -124,15 +144,20 @@ const enumOf = (...values) => value => values.includes(value);
 const vector = size => value => Array.isArray(value) && (size ? value.length === size : value.length <= 65536)
   && value.length > 0 && value.every(finite);
 const numericFields = [
-  'MagneticFieldStrength', 'ImagingFrequency', 'EchoTime', 'EchoTime1', 'EchoTime2', 'EchoNumber',
-  'RepetitionTime', 'InversionTime', 'FlipAngle', 'SliceThickness', 'SpacingBetweenSlices', 'SeriesNumber',
-  'NumberOfAverages', 'MultibandAccelerationFactor', 'EffectiveEchoSpacing', 'TotalReadoutTime',
-  'ParallelReductionFactorInPlane', 'PartialFourier', 'BandwidthPerPixelPhaseEncode', 'PixelBandwidth',
+  'ImagingFrequency', 'EffectiveEchoSpacing', 'TotalReadoutTime',
+  'BandwidthPerPixelPhaseEncode', 'PixelBandwidth',
   'AcquisitionMatrixPE', 'ReconMatrixPE', 'BaseResolution', 'PercentPhaseFOV', 'PhaseResolution',
-  'DwellTime', 'DelayTime', 'AcquisitionDuration', 'WaterFatShift', 'SAR', 'EchoTrainLength',
+  'DwellTime', 'DelayTime', 'AcquisitionDuration', 'WaterFatShift', 'SAR',
+];
+const boundedPhysicsFields = [
+  'MagneticFieldStrength', 'EchoTime', 'EchoTime1', 'EchoTime2', 'EchoNumber',
+  'RepetitionTime', 'InversionTime', 'FlipAngle', 'SliceThickness', 'SpacingBetweenSlices',
+  'SeriesNumber', 'NumberOfAverages', 'MultibandAccelerationFactor',
+  'ParallelReductionFactorInPlane', 'PartialFourier', 'EchoTrainLength',
 ];
 export const TECHNICAL_FIELDS = Object.freeze({
   ...Object.fromEntries(numericFields.map(key => [key, finite])),
+  ...Object.fromEntries(boundedPhysicsFields.map(key => [key, value => isPhysicsValue(key, value)])),
   Modality: enumOf('MR', 'CT', 'PT', 'NM'),
   MRAcquisitionType: enumOf('2D', '3D'),
   PhaseEncodingDirection: enumOf('i', 'i-', 'j', 'j-', 'k', 'k-'),
@@ -142,8 +167,17 @@ export const TECHNICAL_FIELDS = Object.freeze({
   ScanningSequence: csEnumList(SCANNING_SEQUENCES), SequenceVariant: csEnumList(SEQUENCE_VARIANTS), ScanOptions: csEnumList(SCAN_OPTIONS),
   ConversionSoftware: conversionSoftware, ConversionSoftwareVersion: softwareVersion,
   ImageType: value => Array.isArray(value) && value.length <= 32 && value.every(v => typeof v === 'string' && IMAGE_TYPE_TERMS.has(v.toUpperCase())),
-  ImageOrientationPatientDICOM: vector(6), PixelSpacing: vector(2), SliceTiming: vector(), VolumeTiming: vector(),
+  ImageOrientationPatientDICOM: isValidOrientation, PixelSpacing: isValidPixelSpacing, SliceTiming: vector(), VolumeTiming: vector(),
   NonlinearGradientCorrection: value => typeof value === 'boolean',
+});
+
+const DEMOGRAPHIC_FIELDS = Object.freeze({
+  PatientSex: value => typeof value === 'string' && /^(?:M|F|O)$/i.test(value.trim()),
+  PatientAge: value => typeof value === 'string' && /^\d{3}[DWMY]$/i.test(value.trim()),
+  PatientWeight: value => finite(value) && value > 0 && value <= 500,
+  PatientSize: value => finite(value) && value > 0 && value <= 3,
+  PatientPosition: value => typeof value === 'string' && /^(?:HFS|HFP|HFDR|HFDL|FFS|FFP|FFDR|FFDL|AFDR|AFDL|PFDR|PFDL)$/i.test(value.trim()),
+  PatientSexNeutered: value => typeof value === 'string' && /^(?:ALTERED|UNALTERED)$/i.test(value.trim()),
 });
 
 const dates = ['StudyDate', 'SeriesDate', 'AcquisitionDate'];
@@ -213,7 +247,8 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
   for (const [key, value] of Object.entries(json)) {
     if (Object.hasOwn(TECHNICAL_FIELDS, key)) {
       if (TECHNICAL_FIELDS[key](value)) {
-        if (!isPhysicsValue(key, value) && identifiers.contains(value)) throw new ResidualIdentifierError();
+        const allowOpts = key === 'ConversionSoftwareVersion' ? { technicalVersion: true } : null;
+        if (!isPhysicsValue(key, value) && identifiers.contains(value, allowOpts)) throw new ResidualIdentifierError();
         if (key === 'ImageType' && value.some(v => ledger.contains(v))) continue;
         sidecar[key] = Array.isArray(value) ? [...value] : value;
       } else if (!isPhysicsValue(key, value) && typeof value === 'string' && (identifiers.contains(value) || ledger.contains(value))) {
@@ -225,7 +260,7 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
       exempt(key, value);
     } else if (!actions.institution && categories.institution.includes(key) && token(value) && !identifiers.contains(value)) {
       exempt(key, value);
-    } else if (!actions.demographics && categories.demographics.includes(key) && (finite(value) || token(value))) {
+    } else if (!actions.demographics && Object.hasOwn(DEMOGRAPHIC_FIELDS, key) && DEMOGRAPHIC_FIELDS[key](value) && !identifiers.contains(value)) {
       exempt(key, value);
     }
   }

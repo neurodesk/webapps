@@ -167,14 +167,15 @@ function numberRuns(items, validate, autoRuns) {
   }
 }
 
-function matchesForbidden(target, forbidden, { standardSuffix = false } = {}) {
+function matchesForbidden(target, forbidden, { standardSuffix = false, exactAllowed = null } = {}) {
+  if (exactAllowed?.has(fold(target).trim())) return false;
   const text = compact(target);
   return forbidden.some(token => (token.length < 4 || /^\d{1,3}$/.test(token)
     ? !standardSuffix && text === token
     : text.includes(token)));
 }
 
-function checkTargets(item, forbidden, layout, checkLedger, autoRuns) {
+function checkTargets(item, forbidden, layout, checkLedger, autoRuns, exactAllowed) {
   for (const [key, prefix] of [['participant', 'sub-'], ['session', 'ses-']]) {
     if (!item[key]) continue;
     if (item[key].includes('-') && !item[key].startsWith(prefix)) throw new Error('Invalid ' + key + ' prefix.');
@@ -192,7 +193,7 @@ function checkTargets(item, forbidden, layout, checkLedger, autoRuns) {
   if (!item.filename && !item.suffix) throw new Error('Select a suffix or filename.');
   const { participant, session, acq, run, suffix, filename } = item;
   for (const target of [participant, session, acq, filename].filter(Boolean)) {
-    if (matchesForbidden(target, forbidden) || checkLedger?.contains(target)) throw new Error('Source identifier in output target.');
+    if (matchesForbidden(target, forbidden, { exactAllowed }) || checkLedger?.contains(target)) throw new Error('Source identifier in output target.');
   }
   if (run && !autoRuns?.has(item) && run.length >= 4 && (matchesForbidden(run, forbidden) || checkLedger?.contains(run))) {
     throw new Error('Source identifier in output target.');
@@ -226,7 +227,8 @@ export function buildPlan(study, mappingResult, options = {}) {
     const pid = series.patientId ?? p?.patientId;
     return pid == null || pid === '' ? '' : String(pid).trim();
   }).filter(Boolean));
-  const primaryFolded = new Set([...primaryPatientIds].flatMap(id => idVariants(id).map(v => fold(v).trim())));
+  // Only exact approved primary PatientIDs are waived by allowPatientIdAsCode, never derived fragments.
+  const primaryFolded = new Set([...primaryPatientIds].map(id => fold(id).trim()).filter(Boolean));
   function identity(id, name, dob, extra = {}, { fromCsv = false } = {}) {
     if (id != null && id !== '') {
       const text = String(id).trim();
@@ -236,6 +238,20 @@ export function buildPlan(study, mappingResult, options = {}) {
       if (!waived) {
         extraSeeds.push({ key, value: text });
         for (const variant of idVariants(text)) forbidden.add(compact(variant));
+      } else {
+        // Allow only the exact approved primary code; derived numeric fragments stay forbidden.
+        for (const variant of idVariants(text)) {
+          if (fold(variant) !== fold(text)) forbidden.add(compact(variant));
+        }
+      }
+    }
+    if (extra.sourceFolder && !/^\d{1,4}$/.test(String(extra.sourceFolder).trim())) {
+      const folderText = String(extra.sourceFolder).trim();
+      const waived = allowPatientIdAsCode && primaryFolded.has(fold(folderText));
+      if (!waived) {
+        rawSeeds.push({ key: 'Path', value: folderText });
+        extraSeeds.push({ key: 'Path', value: folderText });
+        forbidden.add(compact(folderText));
       }
     }
     if (name) {
@@ -260,7 +276,7 @@ export function buildPlan(study, mappingResult, options = {}) {
       for (const variant of idVariants(extra.studyId)) forbidden.add(compact(variant));
     }
   }
-  for (const row of rows) identity(row.source_id, row.source_name, row.source_dob, {}, { fromCsv: true });
+  for (const row of rows) identity(row.source_id, row.source_name, row.source_dob, { sourceFolder: row.source_folder }, { fromCsv: true });
   const items = study.series.map((series, index) => {
     const p = study.participants?.find(p => (p.id && p.id === series.participantId) || p.series?.includes(series));
     const s = { ...series };
@@ -289,9 +305,10 @@ export function buildPlan(study, mappingResult, options = {}) {
   const prohibited = [...forbidden];
   collectRules(rows, items, warnings);
   const autoRuns = new WeakSet();
+  const exactAllowed = allowPatientIdAsCode ? primaryFolded : null;
   function validate(item) {
     try {
-      checkTargets(item, prohibited, layout, checkLedger, autoRuns);
+      checkTargets(item, prohibited, layout, checkLedger, autoRuns, exactAllowed);
     } catch (error) {
       item.errors.push(mappingError(item.rules, error.message));
     }

@@ -16,8 +16,11 @@ const freeTextKeys = new Set(['StudyDescription', 'SeriesDescription', 'Protocol
   'StudyComments', 'PerformedProcedureStepDescription']);
 const dateKeys = new Set(['StudyDate', 'SeriesDate', 'AcquisitionDate']);
 const institutionKeys = new Set(['InstitutionName', 'StationName', 'InstitutionalDepartmentName', 'DeviceSerialNumber']);
-const idKeys = new Set(['PatientID', 'OtherPatientIDs', 'source_id', 'AccessionNumber', 'StudyID']);
-const idKeyPattern = /(?:^|_)(?:id|mrn|urn|ur|pid|uhid|hin|phn|nhs|ssn|sin|nin)$|(?<=[a-z])ID$|medrec|medical.*record|health.*card|national.*id|patient.*id|accession/i;
+const nonIdVariantKeys = new Set([
+  ...freeTextKeys, ...dateKeys, 'ContentDate', 'InstitutionName', 'StationName', 'InstitutionalDepartmentName',
+  'Path', 'Private', 'data_type', 'db_name', 'descrip', 'aux_file', 'intent_name', 'extension',
+]);
+const softwareVersionPattern = /^v?\d+(?:\.\d+){1,3}(?:[-+.][A-Za-z0-9]{1,12}){0,2}$/;
 const fold = value => String(value).normalize('NFC').toLowerCase();
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -72,7 +75,9 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
     }
     if (value === null || value === '') return;
     insert(key, value);
-    if ((idKeys.has(key) || idKeyPattern.test(String(key))) && !(key === 'StudyID' && /^\d{1,3}$/.test(String(value).trim()))) {
+    const keyStr = String(key);
+    if (!nonIdVariantKeys.has(keyStr) && !/Time$|Date$|Name$|Physician|Operator|BirthDate|DOB/i.test(keyStr)
+        && !(keyStr === 'StudyID' && /^\d{1,3}$/.test(String(value).trim()))) {
       for (const variant of idVariants(value)) insert(key, variant);
     }
     if (/^(?:PatientName|OtherPatientNames|PatientBirthName|PatientMotherBirthName|source_name|name)$|physician|operator/i.test(key)) {
@@ -124,6 +129,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
       // An explicitly approved keepExtra key is exempted only when no other key recorded the value.
       if (allowedKeepExtra && [...keys].every(key => key === allowedKeepExtra)) continue;
       if (!phone && /^\d+$/.test(value)) {
+        if (allowed?.technicalVersion && value.length < 4) continue;
         const target = allowed?.isPath && value.length < 4
           ? normalized.replace(/_(?:run|echo)-[1-9]\d?(?=[_./]|$)/g, '')
           : normalized;
@@ -143,16 +149,20 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
     get size() { return records.size; },
     get revision() { return revision; },
     withoutPatientId(allowedCodes = null) {
-      const scoped = allowedCodes
-        ? new Set([...allowedCodes].flatMap(id => idVariants(id).map(v => fold(v).trim())))
+      const exactAllowed = allowedCodes
+        ? new Set([...allowedCodes].map(id => fold(id).trim()).filter(Boolean))
         : null;
-      const copy = createLedger([], { allowPatientIdAsCode: !scoped });
+      const variantAllowed = allowedCodes
+        ? new Set([...allowedCodes].flatMap(id => idVariants(id).map(v => fold(v).trim())).filter(Boolean))
+        : null;
+      const copy = createLedger([], { allowPatientIdAsCode: !exactAllowed });
       for (const [value, keys] of records) {
-        const isApprovedCode = keys.has('PatientID') && (!scoped || scoped.has(value));
-        const onlyCodeOrPath = isApprovedCode && [...keys].every(k => k === 'PatientID' || k === 'Path');
+        const isApprovedVariant = keys.has('PatientID') && (!variantAllowed || variantAllowed.has(value));
+        const isExactApproved = keys.has('PatientID') && (!exactAllowed || exactAllowed.has(value));
+        const onlyExactCodeOrPath = isExactApproved && [...keys].every(k => k === 'PatientID' || k === 'Path');
         for (const key of keys) {
-          if (key === 'PatientID' && isApprovedCode) continue;
-          if (key === 'Path' && onlyCodeOrPath) continue;
+          if (key === 'PatientID' && isApprovedVariant) continue;
+          if (key === 'Path' && onlyExactCodeOrPath) continue;
           copy.add(key, value);
         }
       }
@@ -248,6 +258,10 @@ export function scanResidual(input, ledger, options = {}) {
       if (datasetDesc && depth === 0 && ((key === 'BIDSVersion' && child === '1.10.0') || (key === 'DatasetType' && child === 'raw'))) continue;
       if (!report && depth === 0) {
         if (isPhysicsValue(key, child)) continue;
+        if (key === 'ConversionSoftwareVersion' && typeof child === 'string' && softwareVersionPattern.test(child.trim())) {
+          check(child, 'content', { technicalVersion: true });
+          continue;
+        }
         if (actions.uids === 'replace_consistent' && typeof child === 'string'
             && ((key.endsWith('UID') && /^2\.25\.\d{1,39}$/.test(child))
               || (key === 'StudyID' && /^STUDY-[a-f\d]{8}$/i.test(child)))) continue;

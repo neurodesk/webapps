@@ -97,8 +97,10 @@ function verifyDefacing(input, image, method) {
   const total = h => h.dims.slice(1, h.dims[0] + 1).reduce((a, b) => a * b, 1);
   const valid = (h, data) => h.dims[0] >= 3 && h.dims[0] <= 7 && h.dims.slice(1, h.dims[0] + 1).every(n => n > 0)
     && Number.isInteger(h.voxOffset) && h.voxOffset >= 352 && h.voxOffset + total(h) * stride <= data.byteLength;
+  const spatialUnit = h => (h.xyztUnits & 7) || 2;
   if (!reader || !Number.isInteger(stride) || stride < 1 || !valid(source, before) || !valid(output, after)
       || source.bitpix !== output.bitpix || source.datatype !== output.datatype
+      || spatialUnit(source) !== spatialUnit(output)
       || source.dims.slice(0, source.dims[0] + 1).some((n, i) =>
         !(METHODS[method].robustfov && i >= 1 && i <= 3) && output.dims[i] !== n)) {
     throw new SeriesError('defacing-geometry');
@@ -107,10 +109,13 @@ function verifyDefacing(input, image, method) {
   const frameVoxels = output.nx * output.ny * output.nz;
   const frames = total(output) / frameVoxels;
   const minChanged = Math.min(50, Math.ceil(frameVoxels * 0.0005));
+  const srcZeroEps = Math.max(1e-4, Math.abs(source.sclSlope) * 1e-3);
+  const outZeroEps = Math.max(1e-4, Math.abs(output.sclSlope) * 1e-3);
   let dest = output.voxOffset;
   for (let frame = 0; frame < frames; frame++) {
     let changed = 0;
     let zeroed = 0;
+    let retained = 0;
     for (let z = 0; z < output.nz; z++) {
       for (let y = 0; y < output.ny; y++) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
@@ -118,15 +123,17 @@ function verifyDefacing(input, image, method) {
         for (let x = 0; x < output.nx; x++, src += stride, dest += stride) {
           const rawA = before[reader](src, source.littleEndian);
           const rawB = after[reader](dest, output.littleEndian);
+          const b = rawB * output.sclSlope + output.sclInter;
+          if (rawB !== 0 && Number.isFinite(b) && Math.abs(b) > outZeroEps) retained++;
           if (rawA === rawB) continue;
           const a = rawA * source.sclSlope + source.sclInter;
-          const b = rawB * output.sclSlope + output.sclInter;
           if (a === b || !Number.isFinite(a) || !Number.isFinite(b)) continue;
           changed++;
-          if (rawA !== 0 && a !== 0 && (b === 0 || rawB === 0)) zeroed++;
+          if (rawA !== 0 && Math.abs(a) > srcZeroEps && (rawB === 0 || Math.abs(b) <= outZeroEps)) zeroed++;
         }
       }
     }
+    if (retained === 0) throw new SeriesError('defacing-failed');
     if (changed < minChanged || zeroed * 2 < changed) {
       throw new SeriesError('defacing-unchanged');
     }
@@ -298,6 +305,9 @@ async function exportStudy(options, sink) {
       if (rec.ledgerRevision >= finalRevision) continue;
       signal?.throwIfAborted();
       const bytes = await sink.read(rec.path);
+      if (!(bytes instanceof Uint8Array || bytes instanceof ArrayBuffer)) {
+        throw new Error('Output sink returned unreadable bytes during final verification.');
+      }
       if (scanResidual({ path: rec.path, bytes }, ledger, { policy, keptDates: rec.keptDates }).length) {
         throw new ResidualIdentifierError();
       }

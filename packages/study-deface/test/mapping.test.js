@@ -306,4 +306,30 @@ test('indexed StudyID variants, array OtherPatientIDs, unmatched CSV source_id u
     series: [{ id: 's1', patientId: 'SUB', suffix: 'T1w', datatype: 'anat', defaultInclude: true, defaultDeface: 'default' }],
   }, null);
   assert.ok(subPlan.errors.some(e => /Automatic participant numbering is blocked/.test(e)));
+
+  // Aliased ID keys, 5-digit folders, identifying filenames and derived numeric fragments under code exemption stay blocked.
+  for (const field of ['NHSNumber', 'MRNNumber', 'ChartNumber']) {
+    const aliasIndexed = await indexStudy(filesToEntries([
+      new File([image()], 'scan.nii'),
+      new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', PatientID: 'UR900', [field]: 'ALT55555' })], 'scan.json'),
+    ]));
+    const aliasPlan = buildPlan(aliasIndexed, readMapping(parseDelimited('source_id,participant,include\nUR900,55555,yes\n')));
+    assert.ok(aliasPlan.errors.some(e => /Source identifier in output target/.test(e)), `${field} variant 55555 must block`);
+  }
+  const folderEntry = Object.assign(new File([image()], 'T1w.nii'), { _webkitRelativePath: '12345/T1w.nii' });
+  const folderIndexed = await indexStudy(filesToEntries([folderEntry]));
+  const folderPlan = buildPlan(folderIndexed, readMapping(parseDelimited('source_folder,participant,suffix,include\n12345,12345,T1w,yes\n')));
+  assert.ok(folderPlan.errors.some(e => /Source identifier in output target/.test(e)));
+  const namedIndexed = await indexStudy(filesToEntries([new File([image()], 'AliceSmith_T1w.nii')]));
+  const namedPlan = buildPlan(namedIndexed, readMapping(parseDelimited('series_description,participant,suffix,include\n*,AliceSmith,T1w,yes\n')));
+  assert.ok(namedPlan.errors.some(e => /Source identifier in output target/.test(e)));
+  // Primary PatientID ABC123456 with allowPatientIdAsCode only waives exact ABC123456, not derived fragment 123456.
+  const exactIndexed = await indexStudy(filesToEntries([
+    new File([image()], 'scan.nii'),
+    new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1w', PatientID: 'ABC123456' })], 'scan.json'),
+  ]));
+  const exactLedger = createLedger(exactIndexed.ledgerSeeds);
+  const exactMap = readMapping(parseDelimited('source_id,participant,include,deface\nABC123456,123456,yes,default\n123456,OTHER,yes,default\n'));
+  const exactPlan = buildPlan(exactIndexed, exactMap, { allowPatientIdAsCode: true, ledger: exactLedger });
+  assert.ok(exactPlan.errors.some(e => /Source identifier in output target/.test(e)));
 });

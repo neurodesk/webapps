@@ -325,8 +325,12 @@ test('date-only AcquisitionDateTime passes residual scan when AcquisitionDate is
 });
 
 test('protected identifier aliases are rejected in keepExtra, prose ImageType is dropped, and redactor catches short embedded names', () => {
-  for (const key of ['MedicalRecordNumber', 'ChartNumber', 'AccountNumber', 'RadiologistCode', 'WardCode', 'PID', 'NHSNumber', 'NationalID', 'HealthCardNumber', 'MedRecNo']) {
-    assert.throws(() => defaultPolicy({ preset: 'selective', keepExtra: [key] }), /Cannot keep/);
+  for (const key of [
+    'MedicalRecordNumber', 'ChartNumber', 'AccountNumber', 'RadiologistCode', 'WardCode',
+    'PID', 'NHSNumber', 'NationalID', 'HealthCardNumber', 'MedRecNo',
+    'MrnNumber', 'mrnNumber', 'mrnNo', 'NhsNumber', 'nhsnumber', 'urNumber', 'pidNumber',
+  ]) {
+    assert.throws(() => defaultPolicy({ preset: 'selective', keepExtra: [key] }), /Cannot keep/, `expected ${key} rejected`);
   }
   const strict = defaultPolicy('strict');
   const { sidecar } = scrubSidecar({
@@ -334,18 +338,43 @@ test('protected identifier aliases are rejected in keepExtra, prose ImageType is
     BidsGuess: ['anat', '_T1w'],
     SequenceVariant: 'SP\\MP',
     Manufacturer: 'Patient Alice Smith',
-    ManufacturersModelName: 'Dr John Doe',
+    ManufacturersModelName: 'MAGNETOM Alice Smith',
+    ManufacturerModelName: 'Prisma Chart-123456',
     ConversionSoftware: 'Chart 123456',
+    ConversionSoftwareVersion: '1.2 (Patient Jane Doe)',
     ImageType: ['ORIGINAL', 'PRIMARY', 'PATIENT_ALICE'],
     ScanningSequence: 'Smith Ann',
+    FlipAngle: 123456,
+    EchoTime: 123456,
+    RepetitionTime: 123456,
+    ImageOrientationPatientDICOM: [123456, 0, 0, 0, 1, 0],
   }, strict);
   assert.equal(sidecar.Manufacturer, undefined);
   assert.equal(sidecar.ManufacturersModelName, undefined);
+  assert.equal(sidecar.ManufacturerModelName, undefined);
   assert.equal(sidecar.ConversionSoftware, undefined);
+  assert.equal(sidecar.ConversionSoftwareVersion, undefined);
   assert.equal(sidecar.ImageType, undefined);
   assert.equal(sidecar.ScanningSequence, undefined);
+  assert.equal(sidecar.FlipAngle, undefined);
+  assert.equal(sidecar.EchoTime, undefined);
+  assert.equal(sidecar.RepetitionTime, undefined);
+  assert.equal(sidecar.ImageOrientationPatientDICOM, undefined);
   assert.equal(sidecar.SequenceVariant, 'SP\\MP');
   assert.equal(sidecar.BidsGuess, undefined);
+  // Demographic retention only keeps valid DICOM demographic values, never arbitrary prose.
+  const demoPolicy = defaultPolicy({ preset: 'selective', actions: { demographics: false } });
+  const demoOut = scrubSidecar({
+    Modality: 'MR',
+    PatientAge: 'Alice Smith',
+    PatientWeight: 'Chart 478239',
+    PatientSex: 'F',
+    PatientSize: 1.72,
+  }, demoPolicy).sidecar;
+  assert.equal(demoOut.PatientAge, undefined);
+  assert.equal(demoOut.PatientWeight, undefined);
+  assert.equal(demoOut.PatientSex, 'F');
+  assert.equal(demoOut.PatientSize, 1.72);
   const valid = scrubSidecar({
     Modality: 'MR',
     Manufacturer: 'Siemens',
@@ -360,6 +389,7 @@ test('protected identifier aliases are rejected in keepExtra, prose ImageType is
   assert.equal(valid.Manufacturer, 'Siemens');
   assert.equal(valid.ManufacturersModelName, 'MAGNETOM Prisma');
   assert.equal(valid.ConversionSoftware, 'dcm2niix');
+  assert.equal(valid.ConversionSoftwareVersion, 'v1.0.20240202');
   assert.deepEqual(valid.ImageType, ['ORIGINAL', 'PRIMARY', 'M', 'ND', 'NORM']);
   const ledger = createLedger([['PatientName', 'Smith^John'], ['Path', 'sub01']]);
   const redact = ledger.redactor();

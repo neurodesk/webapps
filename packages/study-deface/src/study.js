@@ -1,4 +1,5 @@
 import { TECHNICAL_FIELDS } from './scrub.js';
+import { isSequenceToken } from './metadata.js';
 import { classifySeries } from '@neurodesk/mri2vid/series.js';
 import { parseDicomHeader as parseHeader } from '@neurodesk/mri2vid/readers/dicom.js';
 import { isGzipped, readNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
@@ -216,19 +217,39 @@ async function seedNiftiText(file, voxOffset, seed) {
 async function readNifti(entry, lookup, seed) {
   const stem = entry.path.replace(/\.nii(?:\.gz)?$/i, '');
   const companions = {};
+  const companionErrors = [];
+  let ambiguousBurnedIn = false;
   for (const extension of ['json', 'bval', 'bvec']) {
     const companion = lookup.get(normalizedPath(stem + '.' + extension));
-    // Collision detection folds case and Unicode. Pair only exact source stems
-    // so differently named directories cannot contribute a companion.
-    if (companion && companion.path.replace(/\.(json|bval|bvec)$/i, '') === stem) companions[extension] = companion;
+    if (!companion) continue;
+    // Collision detection folds case and Unicode. Pair only exact source stems;
+    // a case- or Unicode-mismatched companion is ambiguous and must hold the image.
+    if (companion.path.replace(/\.(json|bval|bvec)$/i, '') === stem) {
+      companions[extension] = companion;
+    } else {
+      companionErrors.push('Ambiguous companion file casing.');
+      if (extension === 'json') {
+        try {
+          const ambiguousJson = JSON.parse(await (await companion.file()).text());
+          harvestJson(ambiguousJson, seed);
+          if (/^YES$/i.test(String(ambiguousJson.BurnedInAnnotation ?? '').trim())) ambiguousBurnedIn = true;
+        } catch {
+          // Hold even if the ambiguous sidecar cannot be parsed.
+        }
+      }
+    }
   }
   const json = companions.json ? JSON.parse(await (await companions.json.file()).text()) : {};
   harvestJson(json, seed);
   const file = await entry.file();
   const { dims, voxOffset } = await readNiftiHeader(file);
   await seedNiftiText(file, voxOffset, seed);
+  const extracted = extract(json);
   return {
-    ...extract(json), kind: 'nifti', companions, sidecar: json,
+    ...extracted,
+    burnedInAnnotation: ambiguousBurnedIn ? 'YES' : extracted.burnedInAnnotation,
+    errors: companionErrors,
+    kind: 'nifti', companions, sidecar: json,
     modality: json.Modality ?? 'MR', description: json.SeriesDescription || stem.split('/').at(-1),
     rows: dims[2], cols: dims[1], sliceCount: dims[3], volumes: dims[0] >= 4 ? dims[4] : 1,
     // Sidecar times are in seconds. classifySeries expects DICOM milliseconds.
@@ -283,9 +304,10 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
   function seed(key, raw) {
     const value = String(raw ?? '').trim();
     if (tagByName.get(key)?.category === 'demographics' || (key === 'StudyID' && /^\d{1,3}$/.test(value))
-        || (key === 'Path' && /^\d{1,5}$/.test(value))) return;
+        || (key === 'Path' && /^\d{1,4}$/.test(value))) return;
     if (value) seeds.set(key + '\0' + value, { key, value });
   }
+  const genericFilenameToken = /^(?:im|img|image|slice|dcm|ima|mr|ct|scan|series|study|sub|ses|run|echo|acq|part|mag|phase|orig|raw|vol|file|data|brain|head|anat|dwi|func|fmap|localizer|scout|derived|i)\d*$/i;
   const participants = new Map();
   const series = new Map();
   const instances = new Map();
@@ -303,6 +325,12 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
       if (!record) return { reason: 'unsupported' };
       for (const folder of parts.slice(0, -1)) {
         if (!genericFolders.has(folder.toLowerCase())) seed('Path', folder);
+      }
+      const fileStem = name.replace(/(?:\.nii(?:\.gz)?|\.(?:dcm|ima))$/i, '');
+      for (const token of fileStem.split(/[^A-Za-z0-9]+/)) {
+        if (token.length < 4 || /^\d{1,4}$/.test(token)) continue;
+        if (genericFolders.has(token.toLowerCase()) || genericFilenameToken.test(token) || isSequenceToken(token)) continue;
+        seed('Path', token);
       }
       record.sourceFolder = roots.size === 1 && parts.length > 2 ? parts[1] : parts.length > 1 ? parts[0] : '';
       return record;
@@ -346,7 +374,7 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
       participant[field] ||= record[field];
     }
     if (!existing) {
-      const s = { ...record, id: 's' + (series.size + 1), participantId: participant.id, files: [], errors: [] };
+      const s = { ...record, id: 's' + (series.size + 1), participantId: participant.id, files: [], errors: [...(record.errors ?? [])] };
       series.set(seriesKey, s);
       participant.series.push(s);
       instances.set(seriesKey, new Map());
