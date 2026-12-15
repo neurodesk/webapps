@@ -5757,3 +5757,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: dixon-fat
+    path: dixon-fat
+    catalog: msk
+    also_in: [neuro]
+    title: Dixon Fat
+    description: Map fat fraction, R2* and off-resonance in Dixon MRI.
+    categories: [quantitative-mri]
+    keywords: [Dixon, PDFF, fat fraction, R2*, multi-echo GRE, water-fat separation, IDEAL, muscle, liver, marrow]
+    anatomy: [whole-body]
+    modalities: [mri]
+    inputs: [nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
