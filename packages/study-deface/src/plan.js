@@ -1,5 +1,6 @@
 import { METHODS } from '@neurodesk/deface';
 import { normalizeDob } from './mapping.js';
+import { isSequenceToken } from './metadata.js';
 
 const datatypes = { T1w: 'anat', T2w: 'anat', FLAIR: 'anat', dwi: 'dwi', bold: 'func', epi: 'fmap' };
 const reserved = ['dataset_description.json', 'participants.tsv', 'deidentification_report.json', 'deidentification_report.tsv'];
@@ -71,10 +72,12 @@ function specificity(row) {
 function identityMatch(row, s) {
   if (row.source_folder && row.source_folder !== s.sourceFolder) return null;
   let normalized = false;
+  let paddedId = false;
   if (row.source_id && row.source_id !== s.patientId) {
     const id = row.source_id.replace(/^0+/, '');
     if (!id || id !== s.patientId?.replace(/^0+/, '')) return null;
     normalized = true;
+    paddedId = true;
   }
   if (row.source_name && (s.patientName || !row.source_id) && row.source_name !== s.patientName) {
     if (!s.patientName || nameKey(row.source_name) !== nameKey(s.patientName)) return row.source_id ? 'mismatch' : null;
@@ -84,6 +87,8 @@ function identityMatch(row, s) {
       && !normalizeDob(row.source_dob).candidates.includes(s.patientBirthDate)) {
     return row.source_id ? 'mismatch' : null;
   }
+  // 123 and 0123 can be two patients: the name or the birth date has to agree as well.
+  if (paddedId && !(row.source_name && s.patientName) && !(row.source_dob && s.patientBirthDate)) return 'unconfirmed';
   return normalized ? 'normalized' : 'exact';
 }
 
@@ -103,6 +108,7 @@ function collectRules(rows, items, warnings) {
       if (!seriesMatches(row, item.series)) continue;
       const match = identityMatch(row, item.series);
       if (match === 'mismatch') item.errors.push(mappingError([row], 'Identity mismatch: UR number conflicts with patient name or DOB.'));
+      else if (match === 'unconfirmed') item.errors.push(mappingError([row], 'UR number differs by leading zeros. Add the patient name or DOB, or write the UR number exactly.'));
       else if (match) candidates.push({ item, match });
     }
     const exact = candidates.filter(c => c.match === 'exact');
@@ -262,7 +268,8 @@ export function buildPlan(study, mappingResult, options = {}) {
       item.datatype = Object.hasOwn(datatypes, item.suffix) ? datatypes[item.suffix] : 'other';
     }
     if (options.descriptionNames && !item.acq && item.series.description) {
-      const acq = item.series.description.replace(/[^A-Za-z0-9]/g, '');
+      // Free text never reaches a file name: only known sequence words do.
+      const acq = item.series.description.split(/[^A-Za-z0-9.]+/).filter(isSequenceToken).join('').replace(/[^A-Za-z0-9]/g, '');
       if (acq && !prohibited.some(token => compact(acq).includes(token))) item.acq = acq;
     }
     validate(item);

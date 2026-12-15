@@ -1,7 +1,8 @@
 import { isPhysicsValue, isSequenceToken } from './metadata.js';
 import { gunzipSync } from 'fflate';
 import { parseNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
-import { normalizeDicomDate } from './dicom-tags.js';
+import { DICOM_TAGS, normalizeDicomDate } from './dicom-tags.js';
+import { TECHNICAL_FIELDS } from './scrub.js';
 import { normalizeDob } from './mapping.js';
 import { REPORT_TSV_HEADER, isClosedReportValue, isReportKey, reportTableCells } from './report-schema.js';
 
@@ -15,6 +16,24 @@ export class ResidualIdentifierError extends Error {
 const freeTextKeys = new Set(['StudyDescription', 'SeriesDescription', 'ProtocolName', 'ImageComments',
   'StudyComments', 'PerformedProcedureStepDescription']);
 const dateKeys = new Set(['StudyDate', 'SeriesDate', 'AcquisitionDate']);
+let institution;
+function institutionKeys() {
+  institution ??= new Set([...DICOM_TAGS.values()].filter(spec => spec.category === 'institution').map(spec => spec.keyword));
+  return institution;
+}
+let institutionSources;
+// A kept institution value may repeat its own field or a private copy of it, nothing else.
+function keptInstitutionSources() {
+  institutionSources ??= new Set([...institutionKeys(), 'Private']);
+  return institutionSources;
+}
+let sidecarKeys;
+// Built on first use: scrub.js imports this module too.
+function isSidecarKey(key) {
+  sidecarKeys ??= new Set([...Object.keys(TECHNICAL_FIELDS), ...[...DICOM_TAGS.values()].map(spec => spec.keyword),
+    'AcquisitionDateTime']);
+  return sidecarKeys.has(key);
+}
 const fold = value => String(value).normalize('NFC').toLowerCase();
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -71,7 +90,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
 
   for (const seed of seeds.ledgerSeeds ?? seeds) add(seed);
 
-  function matches(text, allowedDate = null) {
+  function matches(text, allowedDate = null, ignoredKeys = null) {
     const normalized = fold(text);
     const hits = [];
     for (const [value, keys] of records) {
@@ -80,6 +99,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
         phone.lastIndex = 0;
         if (!phone.test(normalized)) continue;
       } else if (!normalized.includes(value)) continue;
+      if (ignoredKeys && [...keys].every(key => ignoredKeys.has(key))) continue;
       // ContentDate often repeats an approved date. It never authorizes
       // a field on its own, and a coincident birth date must still block it.
       if (value === allowedDate && [...keys].every(key => dateKeys.has(key) || key === 'ContentDate')
@@ -103,7 +123,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false } = {}) 
       }
       return copy;
     },
-    contains: (text, allowedDate) => matches(text, allowedDate).length > 0,
+    contains: (text, allowedDate, ignoredKeys) => matches(text, allowedDate, ignoredKeys).length > 0,
     redactor() {
       return text => {
         let result = String(text).normalize('NFC');
@@ -178,7 +198,10 @@ export function scanResidual(input, ledger, options = {}) {
     for (const [key, child] of Object.entries(value)) {
       // A series row sits two levels down, in the `series` array; policy actions one level down.
       const reportKey = report && !Array.isArray(value) && isReportKey(key, depth);
-      if (!Array.isArray(value) && !reportKey) check(key, 'key');
+      // Vendor private headers spell out field names such as EchoTime; a key this
+      // package writes itself is vocabulary, so only its value is scanned.
+      const ownKey = !report && depth === 0 && isSidecarKey(key);
+      if (!Array.isArray(value) && !reportKey && !ownKey) check(key, 'key');
       if (reportKey && isClosedReportValue(key, child, depth)) continue;
       if (!report && depth === 0) {
         if (isPhysicsValue(key, child)) continue;
@@ -187,6 +210,11 @@ export function scanResidual(input, ledger, options = {}) {
               || (key === 'StudyID' && /^STUDY-[a-f\d]{8}$/i.test(child)))) continue;
         if (actions.accession === 'replace_consistent' && key === 'AccessionNumber'
             && typeof child === 'string' && /^ACC-[a-f\d]{12}$/i.test(child)) continue;
+        // Custom can keep institution fields. Every other source value still blocks them.
+        if (actions.institution === false && institutionKeys().has(key) && typeof child === 'string') {
+          if (ledger.contains(child, null, keptInstitutionSources())) findings.push({ location: 'content' });
+          continue;
+        }
       }
       const permitted = depth === 0 && dateKeys.has(key) && keptDates[key] === child
         && ((mode === 'keep' && child === normalizeDicomDate(child)) || (mode === 'year_only' && /^\d{4}$/.test(child)));

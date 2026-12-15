@@ -316,6 +316,15 @@ function clearOutcome() {
  * run's archive, reports and naming key stay in the Output section until the next run or Clear study:
  * a rerun under the Clinical preset makes new pseudonyms, so the key could not be made again.
  */
+// A plan is rebuilt on every setting change: show each of its warnings once.
+const warned = new Set();
+function warn(warning) {
+  const text = safe(warning);
+  if (warned.has(text)) return;
+  warned.add(text);
+  log.log(text, "warning");
+}
+
 function replan() {
   const becameStale = Boolean(outcome) && !stale;
   if (outcome) stale = true;
@@ -333,6 +342,7 @@ function replan() {
       planFailure = safe(error.message);
     }
   }
+  for (const warning of plan?.warnings ?? []) warn(warning);
   if (plan && mapping) {
     const unused = unusedRows(plan, mapping);
     const count = mapping.rows.length;
@@ -391,6 +401,7 @@ function finish(controller) {
 function dropStudy({ keepOutcome = false } = {}) {
   sourceFiles = [];
   study = null;
+  warned.clear();
   ledger = null;
   plan = null;
   planFailure = "";
@@ -433,7 +444,7 @@ async function loadStudy(filesPromise, signal, { keepOutcome = false } = {}) {
     const skipped = new Map();
     for (const { reason } of next.skipped ?? []) skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
     for (const [reason, count] of skipped) log.log(`Skipped ${count} file${count === 1 ? "" : "s"}: ${skipLabel(reason)}`, "info");
-    for (const warning of next.warnings ?? []) log.log(warning, "warning");
+    for (const warning of next.warnings ?? []) warn(warning);
     progress.end(`Study read · ${counts}`);
     status(`Study read · ${counts}`);
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
@@ -447,6 +458,7 @@ async function loadStudy(filesPromise, signal, { keepOutcome = false } = {}) {
 
 function clearMapping() {
   mapping = null;
+  warned.clear();
   $("mappingInfo").hidden = true;
   $("mappingInfo").textContent = "";
   $("mappingZone").classList.remove("has-files");
@@ -470,7 +482,7 @@ async function loadMapping(file) {
   $("clearMappingButton").hidden = false;
   $("unmatched").value = "stop";
   replan();
-  for (const warning of next.warnings ?? []) log.log(safe(warning), "warning");
+  for (const warning of next.warnings ?? []) warn(warning);
   const unused = plan ? unusedRows(plan, mapping) : [];
   if (unused.length) log.log(`Naming CSV rows without a matching series: ${unused.join(", ")}`, "warning");
   status(`Naming CSV read · ${next.rows.length} row${next.rows.length === 1 ? "" : "s"}`);
@@ -764,7 +776,7 @@ registerAppAutomation({
           preset: result.preset,
           layout: $("layout").value,
           seriesSaved: result.report.completed,
-          seriesNotSaved: result.report.failed,
+          seriesNotSaved: result.report.failed + result.report.blocked,
         },
       };
     },
@@ -777,6 +789,7 @@ window.addEventListener("pagehide", () => {
   tools.dispose();
   dropStudy();
   mapping = null;
+  warned.clear();
 });
 
 applyPreset($("preset").value);

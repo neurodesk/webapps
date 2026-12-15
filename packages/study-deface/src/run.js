@@ -123,7 +123,8 @@ function verifyDefacing(input, image, method) {
       }
     }
   }
-  if (changed < Math.min(50, Math.ceil(totalVoxels * 0.0005)) || zeroed * 2 < changed) {
+  // A removed face is thousands of voxels; a handful of changed ones is a failed run.
+  if (changed < Math.ceil(totalVoxels * 0.0005) || zeroed * 2 < changed) {
     throw new SeriesError('defacing-unchanged');
   }
 }

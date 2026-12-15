@@ -225,3 +225,17 @@ test('short folder words in ledger redact on word boundaries only', () => {
   assert.equal(redactor('Unsupported DICOM character set. Review manually.'), 'Unsupported DICOM character set. Review manually.');
   assert.equal(redactor('folder/char/man/test'), 'folder/[REDACTED]/[REDACTED]/test');
 });
+
+test('an existing BIDS dataset can be processed again: numbered labels stay out of the ledger, names do not', async () => {
+  const files = ['sub-01/ses-02/anat', 'sub-DoeJane/anat'].map((folder, i) =>
+    Object.assign(new File([String(i)], '1-001.dcm'), { _webkitRelativePath: 'ds/' + folder + '/1-001.dcm' }));
+  const result = await indexStudy(filesToEntries(files), { groupBy: 'folder', parseDicomHeader(buffer) {
+    const map = header('', '');
+    map.set(0x0020000e, { str: '1.2.' + new Uint8Array(buffer)[0] });
+    return { map, complete: true };
+  } });
+  assert.deepEqual(result.ledgerSeeds.filter(seed => seed.key === 'Path').map(seed => seed.value), ['ds', 'DoeJane']);
+  const ledger = createLedger(result);
+  assert.equal(ledger.contains('sub-01/ses-02/anat/sub-01_ses-02_T1w.nii.gz'), false);
+  assert.ok(ledger.contains('sub-02/anat/sub-02_acq-doejane_T1w.nii.gz'));
+});

@@ -88,8 +88,9 @@ export async function runBrowserOperation(contents, { contract, operation, reque
       const source = request.inputs[role];
       if (field.source === 'files') {
         // Chromium transfers plain File objects and discards their parent directories.
+        // A count-only study relies on names to pair images with sidecars, so a collision is refused.
         const names = new Set();
-        for (const path of source ?? []) {
+        for (const path of field.record === 'count' ? source ?? [] : []) {
           const name = basename(path).normalize('NFC').toLowerCase();
           if (names.has(name)) {
             throw Object.assign(new Error('Duplicate input basename. Rename colliding files before browser transfer.'),

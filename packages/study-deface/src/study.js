@@ -284,7 +284,10 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
         : await readDicom(entry, parseDicomHeader, seed, warnings, signal);
       if (!record) return { reason: 'unsupported' };
       for (const folder of parts.slice(0, -1)) {
-        if (!genericFolders.has(folder.toLowerCase())) seed('Path', folder);
+        // A BIDS folder carries its label; a short number is a counter, as in this package's own output.
+        const label = /^(?:sub|ses)-(.+)$/i.exec(folder)?.[1] ?? folder;
+        if (label !== folder && /^\d{1,4}$/.test(label)) continue;
+        if (!genericFolders.has(label.toLowerCase())) seed('Path', label);
       }
       record.sourceFolder = roots.size === 1 && parts.length > 2 ? parts[1] : parts.length > 1 ? parts[0] : '';
       return record;

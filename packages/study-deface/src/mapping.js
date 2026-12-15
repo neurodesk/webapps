@@ -54,6 +54,26 @@ export function normalizeDob(value) {
   return { iso: candidates[0] ?? null, candidates, displayVariants: [...variants] };
 }
 
+const slashDate = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4})$/;
+
+// 01/02/1970 is two dates. A row whose day is above 12 settles the order for the
+// whole column; without one, both readings would let a wrong birth date pass.
+function resolveDobOrder(rows, warnings) {
+  const dated = rows.map(row => ({ row, parts: slashDate.exec(row.source_dob ?? '') })).filter(entry => entry.parts);
+  const dayFirst = dated.some(({ parts }) => Number(parts[1]) > 12);
+  const monthFirst = dated.some(({ parts }) => Number(parts[3]) > 12);
+  if (dayFirst && monthFirst) throw new Error('DOB column mixes day/month and month/day dates. Use YYYY-MM-DD.');
+  let ambiguous = false;
+  for (const { row, parts } of dated) {
+    const [first, second] = [parts[1].padStart(2, '0'), parts[3].padStart(2, '0')];
+    if (first === second) continue;
+    if (dayFirst) row.source_dob = `${parts[4]}-${second}-${first}`;
+    else if (monthFirst) row.source_dob = `${parts[4]}-${first}-${second}`;
+    else ambiguous = true;
+  }
+  if (ambiguous) warnings.push('DOB day and month order is ambiguous, so both are accepted. Use YYYY-MM-DD to check birth dates strictly.');
+}
+
 export function readMapping(table) {
   if (!table?.header) table = parseDelimited(table);
   const warnings = [...(table.warnings ?? [])];
@@ -90,6 +110,7 @@ export function readMapping(table) {
     }
     return row;
   });
+  resolveDobOrder(rows, warnings);
   return { rows, rules: rows, columns, format, warnings };
 }
 
