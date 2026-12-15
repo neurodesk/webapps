@@ -49,16 +49,19 @@ export async function seriesOutputs(item, volume, options = {}) {
     { path: base + '.nii.gz', bytes: compressed },
     textFile(base + '.json', JSON.stringify(scrubbed.sidecar, null, 2) + '\n'),
   ];
+  const rawGradientFiles = [];
   if (volume.bval != null || volume.bvec != null) {
     const { dims } = parseNiftiHeader(new DataView(image.buffer, image.byteOffset, image.byteLength));
     const count = dims.slice(4, dims[0] + 1).reduce((a, b) => a * b, 1);
+    if (volume.bval != null) rawGradientFiles.push({ path: base + '.bval', text: String(volume.bval) });
+    if (volume.bvec != null) rawGradientFiles.push({ path: base + '.bvec', text: String(volume.bvec) });
     const { bval, bvec } = sanitizeGradients(volume.bval, volume.bvec, count);
     files.push(textFile(base + '.bval', bval), textFile(base + '.bvec', bvec));
   }
   const scanDates = scrubbed.sidecar.AcquisitionDateTime
     ? { ...scrubbed.keptDates, AcquisitionDateTime: scrubbed.sidecar.AcquisitionDateTime }
     : scrubbed.keptDates;
-  for (const file of files) {
+  for (const file of [...rawGradientFiles, ...files]) {
     const matches = scanResidual(file, ledger, { policy, keptDates: scanDates, uncompressed: image });
     if (matches.length) throw new ResidualIdentifierError();
   }

@@ -1710,4 +1710,44 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
   assert.equal(bvalLeakRes.report.completed, 0);
   assert.equal(bvalLeakRes.report.series[0].reasonCode, 'residual-identifier');
   assert.ok(scanResidual({ path: 'sub-02_dwi.bval', text: '0 0001 1000\n' }, createLedger([['PatientID', 'P0001']])).length > 0);
+
+  // Round 16 B1: multi-token gradient leaks (phone / spaced ID) and pre-normalization padded gradient lexemes block end-to-end.
+  for (const [key, id, bval] of [
+    ['PatientTelephoneNumbers', '2125551234', '212 555 1234'],
+    ['PatientID', '123 456 789', '123 456 789'],
+    ['PatientID', 'P0001', '0 0001 1000'],
+    ['PatientID', '0123', '0 0123 1000'],
+    ['PatientID', 'P0001', '0 0.0001 1000'],
+  ]) {
+    const gradStudy = await indexStudy(filesToEntries([
+      new File([dwi3], 'dwi.nii'),
+      new File([JSON.stringify({ Modality: 'MR', [key]: id })], 'dwi.json'),
+      new File([bval], 'dwi.bval'),
+      new File(['1 0 0\n0 1 0\n0 0 1\n'], 'dwi.bvec'),
+    ]));
+    const gradPlan = buildPlan(gradStudy, null, { allowUndefaced: true, overrides: { s1: { include: true } } });
+    const gradRes = await runStudy({ plan: gradPlan, allowUndefaced: true, policy: defaultPolicy('strict') });
+    assert.equal(gradRes.report.completed, 0, `${key}=${id} bval=${bval} should block`);
+    assert.equal(gradRes.report.series[0].reasonCode, 'residual-identifier', `${key}=${id} bval=${bval}`);
+  }
+
+  // Round 16 B3: compact YYYYMMDD identifiers (PatientID / AccessionNumber) coinciding with a retained ISO date block export.
+  for (const field of ['PatientID', 'AccessionNumber']) {
+    const compactDateLedger = createLedger([[field, '20240601'], ['StudyDate', '20240601']]);
+    assert.ok(
+      scanResidual({ StudyDate: '2024-06-01' }, compactDateLedger, { keptDates: { StudyDate: '2024-06-01' }, policy: defaultPolicy('clinical_research') }).length > 0,
+      `compact ${field} matching StudyDate should block`,
+    );
+    const compactPlan = buildPlan({
+      series: [{ id: 's1', [field === 'PatientID' ? 'patientId' : 'accessionNumber']: '20240601', studyUid: '1.2.840.2300', seriesUid: '1.2.840.3300', defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true }],
+    });
+    const compactRes = await runStudy({
+      plan: compactPlan,
+      policy: defaultPolicy('clinical_research'),
+      convert: async () => ({ nifti: image(), json: { Modality: 'MR', StudyDate: '20240601', [field]: '20240601' } }),
+      deface,
+    });
+    assert.equal(compactRes.report.completed, 0, `${field}=20240601 clinical export should block`);
+    assert.equal(compactRes.report.series[0].reasonCode, 'residual-identifier', `${field}=20240601`);
+  }
 });

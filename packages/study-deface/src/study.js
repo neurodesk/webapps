@@ -69,6 +69,7 @@ export function classifyStudySeries(series) {
   const sidecarSops = collectSopClasses(series.sidecar);
   const isSecondarySop = series.isSecondaryCapture === true
     || series.conflictingSopClass === true
+    || series.unsupportedClassification === true
     || sidecarSops.size > 1
     || [...sidecarSops].some(isSecondaryCaptureSop)
     || containsSecondaryCaptureSop(series.sopClassUid)
@@ -357,6 +358,12 @@ const structuredIdentityKeys = new Set([
   'StudyInstanceUID', 'SeriesInstanceUID', 'SOPInstanceUID', 'FrameOfReferenceUID',
   'StudyID', 'AccessionNumber',
 ]);
+const classificationKeys = new Set([
+  'Modality', 'SeriesDescription', 'ProtocolName', 'ImageType',
+  'ComplexImageComponent', 'MRAcquisitionType', 'SamplesPerPixel',
+  'NumberOfTemporalPositions', 'NumberOfImagesInMosaic', 'NumberOfFrames',
+  'BurnedInAnnotation', 'SOPClassUID', 'MediaStorageSOPClassUID',
+]);
 
 function containsBurnedInTruth(node) {
   if (isBurnedInValue(node)) return true;
@@ -444,6 +451,15 @@ async function readNifti(entry, lookup, seed) {
   if (hasUnsupportedIdentity) {
     companionErrors.push('Unsupported structured identity field in sidecar JSON.');
   }
+  const unsupportedClassification = Object.entries(json).some(([key, val]) => {
+    const resolved = resolveDicomTag(key)?.keyword ?? key;
+    if (!classificationKeys.has(resolved)) return false;
+    if (key !== resolved) return true;
+    if (resolved === 'ImageType') {
+      return val != null && !(typeof val === 'string' || (Array.isArray(val) && val.every(v => typeof v === 'string')));
+    }
+    return val !== null && typeof val === 'object';
+  });
   const file = await entry.file();
   const { dims, voxOffset } = await readNiftiHeader(file);
   await seedNiftiText(file, voxOffset, seed);
@@ -455,6 +471,7 @@ async function readNifti(entry, lookup, seed) {
     burnedInAnnotation: ambiguousBurnedIn ? 'YES' : extracted.burnedInAnnotation,
     isSecondaryCapture: ambiguousSecondaryCapture || extracted.isSecondaryCapture,
     conflictingSopClass: seenSopClasses.size > 1 || extracted.conflictingSopClass,
+    unsupportedClassification,
     errors: companionErrors,
     kind: 'nifti', companions, sidecar: json,
     modality: json.Modality === undefined ? 'MR' : extracted.modality,

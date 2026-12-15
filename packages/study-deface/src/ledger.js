@@ -186,6 +186,15 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
       ? normalized.replace(approvedCodeRegex, '\u0000')
       : null;
     const hits = [];
+    // When an approved ISO date (YYYY-MM-DD) is scanned, also reject if its compact YYYYMMDD
+    // form was recorded under any non-date identifier key (e.g. PatientID or AccessionNumber).
+    if (allowedDate && /^\d{4}-\d{2}-\d{2}$/.test(allowedDate) && normalized === allowedDate) {
+      const compactDate = allowedDate.replaceAll('-', '');
+      const compactKeys = records.get(compactDate);
+      if (compactKeys && [...compactKeys].some(key => !dateKeys.has(key) && key !== 'ContentDate')) {
+        hits.push(compactDate);
+      }
+    }
     for (const [value, keys] of records) {
       const codeExempt = strippedApproved !== null
         && keys.has('PatientID')
@@ -194,6 +203,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
       const phone = phones.get(value);
       const padded = !phone ? paddedIds.get(value) : null;
       const isPureDigits = !phone && /^\d+$/.test(value);
+      if (allowed?.multiTokenOnly && isPureDigits) continue;
       const digitCore = isPureDigits ? (value.replace(/^0+/, '') || '0') : '';
       if (phone) {
         phone.lastIndex = 0;
@@ -319,6 +329,7 @@ export function scanResidual(input, ledger, options = {}) {
     const tokens = data.trim() ? data.trim().split(/\s+/) : [];
     const numeric = tokens.length > 0 && tokens.every(tok => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(tok) && Number.isFinite(Number(tok)));
     if (numeric) {
+      check(data, 'content', { physicsValue: true, multiTokenOnly: true, denyCodeWaiver: true });
       for (const tok of tokens) {
         const num = Number(tok);
         const isSmallFraction = tok.includes('.') && Math.abs(num) < 10;

@@ -603,13 +603,23 @@ test('Secondary Capture evidence across DICOM file meta, duplicate SOP tags, JSO
     assert.equal(study.series[0].defaultInclude, false, `firstMissing=${firstMissing}`);
   }
 
-  // Round 15: structured Modality in a NIfTI sidecar holds that series individually without aborting indexing.
-  const structuredModStudy = await indexStudy(filesToEntries([
-    new File([nii32], 'T1w.nii'),
-    new File([JSON.stringify({ Modality: { vr: 'CS', Value: ['MR'] }, SeriesDescription: 'MPRAGE' })], 'T1w.json'),
-    new File([nii32], 'T2w.nii'),
-  ]));
-  assert.equal(structuredModStudy.series.length, 2);
-  const structSeries = structuredModStudy.series.find(s => s.files[0].name === 'T1w.nii');
-  assert.equal(structSeries.defaultInclude, false);
+  // Round 15 + Round 16 B2: structured classification fields (Modality, SeriesDescription, etc.)
+  // and raw DICOM-JSON classification aliases hold only the affected series individually without aborting indexing.
+  for (const sidecar of [
+    { Modality: { vr: 'CS', Value: ['MR'] }, SeriesDescription: 'MPRAGE' },
+    { Modality: 'MR', SeriesDescription: ['SCREENSHOT'] },
+    { Modality: 'MR', SeriesDescription: ['PHASE'] },
+    { Modality: 'MR', SeriesDescription: ['SCOUT'] },
+    { Modality: 'MR', SeriesDescription: { vr: 'LO', Value: ['SCREENSHOT'] } },
+    { '00080060': { vr: 'CS', Value: ['CT'] }, '0008103E': { vr: 'LO', Value: ['LOCALIZER'] } },
+  ]) {
+    const structuredStudy = await indexStudy(filesToEntries([
+      new File([nii32], 'T1w.nii'),
+      new File([JSON.stringify(sidecar)], 'T1w.json'),
+      new File([nii32], 'T2w.nii'),
+    ]));
+    assert.equal(structuredStudy.series.length, 2, JSON.stringify(sidecar));
+    const structSeries = structuredStudy.series.find(s => s.files[0].name === 'T1w.nii');
+    assert.equal(structSeries.defaultInclude, false, JSON.stringify(sidecar));
+  }
 });
