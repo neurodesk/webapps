@@ -1036,6 +1036,13 @@
       ],
       "containers": []
     },
+    "study-deface": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
     "easy-mp2rage": {
       "desktop": true,
       "profile": "batch",

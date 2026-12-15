@@ -3948,6 +3948,37 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
+  apps/study-deface:
+    dependencies:
+      '@neurodesk/deface':
+        specifier: workspace:*
+        version: link:../../packages/deface
+      '@neurodesk/mri2vid':
+        specifier: workspace:*
+        version: link:../../packages/mri2vid
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/study-deface':
+        specifier: workspace:*
+        version: link:../../packages/study-deface
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@niivue/niivue':
+        specifier: 1.0.0-rc.26
+        version: 1.0.0-rc.26
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+      vite:
+        specifier: ^5.0.0
+        version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
+
   apps/support-vector-machines:
     dependencies:
       '@neurodesk/datascience-core':
@@ -5721,6 +5752,21 @@ importers:
       pngjs:
         specifier: 7.0.0
         version: 7.0.0
+
+  packages/study-deface:
+    dependencies:
+      '@neurodesk/deface':
+        specifier: workspace:*
+        version: link:../deface
+      '@neurodesk/mri2vid':
+        specifier: workspace:*
+        version: link:../mri2vid
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
 
   packages/syncro:
     devDependencies:

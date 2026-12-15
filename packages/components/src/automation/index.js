@@ -1,3 +1,4 @@
+export { projectInputFiles } from './files.js';
 export { createRunState } from './run-state.js';
 export { summarizeLabels } from './label-measurements.js';
 export { registerAppAutomation, registerViewer } from './app-automation.js';

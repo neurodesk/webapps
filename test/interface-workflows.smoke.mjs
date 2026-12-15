@@ -265,6 +265,20 @@ try {
     await pending;
     await expect(page.locator('#statusText')).toHaveText('BIDS dataset ready');
   });
+  await check('study-deface', async page => {
+    const advanced = page.locator('#advancedSettings > summary');
+    await advanced.tap();
+    await page.locator('#datasetName').fill('Research cohort');
+    await page.locator('#descriptionNames').check();
+    await advanced.tap();
+    await expect(page.locator('#datasetName')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#datasetName')).toHaveValue('Research cohort');
+    await expect(page.locator('#descriptionNames')).toBeChecked();
+    await page.locator('#scrubSettings > summary').tap();
+    await page.locator('#preset').selectOption('clinical_research');
+    await expect(page.locator('#actionUids')).toHaveValue('replace_consistent');
+  });
   await check('lcmodel', async page => {
     await page.locator('#waterSection > summary').tap();
     await expect(page.locator('#waterInput')).toBeDisabled();

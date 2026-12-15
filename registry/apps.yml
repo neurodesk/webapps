@@ -499,6 +499,33 @@ apps:
       shared_runtime: false
       browser_test: true
       release: true
+  - id: study-deface
+    path: study-deface
+    catalog: neuro
+    title: Study Deface
+    description: Deface, scrub and rename a whole MRI study for sharing.
+    categories: [privacy]
+    keywords: [defacing, de-identification, anonymisation, anonymization, PHI, DICOM, BIDS, batch, renaming, data sharing, MindGrab]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti, csv]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-webgpu
+    app_scoped_runtime_families: [mindgrab-core-1-0-0]
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: dicom
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
   - id: easy-mp2rage
     path: easy-mp2rage
     catalog: neuro

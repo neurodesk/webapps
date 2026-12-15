@@ -133,7 +133,11 @@ export async function validateOperationLimits(operation, request) {
       // Conversion determines DICOM geometry; the existing browser runtime cap
       // remains authoritative after conversion, as declared by deferredFormats.
       if (!/\.nii(?:\.gz)?$/i.test(path)) continue;
-      const geometry = planSynthsegGeometry(await readNiftiHeader(path));
+      const bytes = await readNiftiHeader(path).catch(error => {
+        if (operation.inputs[role].record === 'count') throw new Error(`${role}: cannot read private input header.`);
+        throw error;
+      });
+      const geometry = planSynthsegGeometry(bytes);
       const requiredBufferBytes = geometry.paddedVoxels * limit.bytesPerPaddedVoxel;
       if (geometry.paddedVoxels <= limit.maxPaddedVoxels && requiredBufferBytes <= limit.maxBufferBytes) continue;
       const error = new Error(`${role}: SynthSeg browser input ${geometry.inputShape.join('×')} becomes ${geometry.resampledShape.join('×')} at 1 mm, padded to ${geometry.paddedShape.join('×')}; it needs a ${(requiredBufferBytes / 2 ** 30).toFixed(2)} GiB GPU buffer, above the validated 2 GiB limit (${limit.maxBufferBytes} bytes). Use engine "native" if available; reducing source resolution alone does not reduce the resampled field of view.`);

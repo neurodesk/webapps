@@ -74,6 +74,7 @@ const operationSchema = z.strictObject({
   mode: z.enum(['batch', 'viewer']),
   inputs: z.record(fieldName, z.strictObject({
     source: z.enum(['files', 'url', 'directory']),
+    record: z.enum(['files', 'count']).optional(),
     type: semanticType,
     formats: z.array(z.string().regex(/^[a-z0-9-]+$/)).min(1).optional(),
     minimum: z.number().int().nonnegative().default(1),
@@ -181,7 +182,7 @@ export function requestSchema(contract, operation) {
       }))).prefault({}),
       parameters: operationParametersSchema(selected.parameters),
       selections: z.strictObject(Object.fromEntries(Object.entries(selected.inputs)
-        .filter(([, field]) => field.formats?.includes('dicom'))
+        .filter(([, field]) => field.formats?.includes('dicom') && field.record !== 'count')
         .map(([role]) => [role, z.string().regex(/^[a-f0-9]{64}$/).optional()]))).prefault({}),
       engine: z.enum(selected.engines).default(selected.engines[0]),
       timeoutMs: z.number().int().min(1).max(86400000).default(1800000),
@@ -204,38 +205,45 @@ export async function validateRequest(contract, value) {
     const selected = operationFor(contract, request.operation);
     for (const [role, source] of Object.entries(request.inputs)) {
       const field = selected.inputs[role];
-      if (field.source === 'url') {
-        const url = new URL(source.url);
-        if (url.username || url.password) throw new Error('Input URLs must not contain credentials');
-        source.url = url.href;
-      } else if (field.source === 'directory') {
-        if (!isAbsolute(source.directory)) throw new Error(`Input path must be absolute: ${source.directory}`);
-        if (!(await stat(source.directory)).isDirectory()) throw new Error(`Input is not a directory: ${source.directory}`);
-        source.directory = await realpath(source.directory);
-      } else {
-        const files = [];
-        for (const path of source) {
-          if (!isAbsolute(path)) throw new Error(`Input path must be absolute: ${path}`);
-          const info = await stat(path);
-          if (info.isDirectory()) {
-            if (!field.formats.includes('dicom')) throw new Error(`${role}: directory input requires DICOM support`);
-            await collectFiles(path, files);
-          } else if (info.isFile()) files.push(path);
-          else throw new Error(`Input is not a regular file: ${path}`);
+      const display = path => field.record === 'count' ? '[private]' : path;
+      try {
+        if (field.source === 'url') {
+          const url = new URL(source.url);
+          if (url.username || url.password) throw new Error('Input URLs must not contain credentials');
+          source.url = url.href;
+        } else if (field.source === 'directory') {
+          if (!isAbsolute(source.directory)) throw new Error(`Input path must be absolute: ${display(source.directory)}`);
+          if (!(await stat(source.directory)).isDirectory()) throw new Error(`Input is not a directory: ${display(source.directory)}`);
+          source.directory = await realpath(source.directory);
+        } else {
+          const files = [];
+          for (const path of source) {
+            if (!isAbsolute(path)) throw new Error(`Input path must be absolute: ${display(path)}`);
+            const info = await stat(path);
+            if (info.isDirectory()) {
+              if (!field.formats.includes('dicom')) throw new Error(`${role}: directory input requires DICOM support`);
+              await collectFiles(path, files);
+            } else if (info.isFile()) files.push(path);
+            else throw new Error(`Input is not a regular file: ${display(path)}`);
+          }
+          if ((!files.length && field.minimum > 0) || files.length > 100000) throw new Error(`${role}: invalid input file count`);
+          const unique = new Set();
+          for (const path of files) {
+            const canonical = await realpath(path);
+            if (unique.has(canonical)) throw new Error(`${role}: duplicate input file ${display(path)}`);
+            unique.add(canonical);
+            if (!acceptsFile(field, path)) throw new Error(`${role}: unsupported input format: ${display(path)}`);
+            if (field.formats.includes('nifti') && /\.nii(?:\.gz)?$/i.test(path)) await validateNiftiEncoding(path);
+          }
+          if (!field.formats.includes('dicom') && (files.length < field.minimum || files.length > (field.maximum ?? Infinity))) {
+            throw new Error(`${role}: input cardinality mismatch`);
+          }
+          request.inputs[role] = files;
         }
-        if ((!files.length && field.minimum > 0) || files.length > 100000) throw new Error(`${role}: invalid input file count`);
-        const unique = new Set();
-        for (const path of files) {
-          const canonical = await realpath(path);
-          if (unique.has(canonical)) throw new Error(`${role}: duplicate input file ${path}`);
-          unique.add(canonical);
-          if (!acceptsFile(field, path)) throw new Error(`${role}: unsupported input format: ${path}`);
-          if (field.formats.includes('nifti') && /\.nii(?:\.gz)?$/i.test(path)) await validateNiftiEncoding(path);
-        }
-        if (!field.formats.includes('dicom') && (files.length < field.minimum || files.length > (field.maximum ?? Infinity))) {
-          throw new Error(`${role}: input cardinality mismatch`);
-        }
-        request.inputs[role] = files;
+      } catch (error) {
+        // stat, realpath, directory traversal and encoding checks can all echo paths.
+        if (field.record === 'count') throw new Error(`${role}: invalid or unreadable private input. Check file paths, formats and duplicates.`);
+        throw error;
       }
     }
     await validateOperationLimits(selected, request);

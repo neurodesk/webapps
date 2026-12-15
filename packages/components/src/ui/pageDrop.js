@@ -19,7 +19,13 @@ const SCAN_FILE = /\.(nii(?:\.gz)?|mgz|mgh|png|jpe?g|webp|tiff?)$/i;
 // A dropped BIDS diffusion dataset is one input: its runs, gradients and sidecars stay together.
 // Other BIDS images (for example sub-01/anat/*_T1w and *_T2w) still fill the image slots in turn.
 const BIDS_DWI_IMAGE = /(^|\/)sub-[A-Za-z0-9]+\/(ses-[A-Za-z0-9]+\/)?dwi\/[^/]*_dwi\.nii(\.gz)?$/i;
-const inBidsDwiDataset = file => BIDS_DWI_IMAGE.test(file.webkitRelativePath || file._webkitRelativePath || '');
+const BIDS_SUBJECT_FILE = /(^|\/)sub-[A-Za-z0-9]+\/(ses-[A-Za-z0-9]+\/)?(?:anat|dwi|func|fmap|perf|meg|eeg|ieeg|beh|micr)\//i;
+const BIDS_TABLE_TSV = /^(?:participants|sessions|samples|phenotype|.*_(?:sessions|scans|events|channels|electrodes|coordsystem|physio|stim|beh))\.tsv$/i;
+const BIDS_TABLE_PATH = /(?:^|\/)(?:phenotype|sourcedata|derivatives)\/[^/]+\.tsv$/i;
+const relativePathOf = file => file.webkitRelativePath || file._webkitRelativePath || '';
+const inBidsDwiDataset = file => BIDS_DWI_IMAGE.test(relativePathOf(file));
+const inBidsDataset = file => BIDS_SUBJECT_FILE.test(relativePathOf(file));
+const topFolder = rel => (rel.includes('/') ? rel.split('/')[0] : '');
 
 // The automation contract's hidden input (automation/app-automation.js) takes runs, not people's files.
 const AUTOMATION_INPUT = 'neurodesk-input-transfer';
@@ -55,7 +61,30 @@ function acceptsExtension(input, name) {
 }
 
 export function routeFiles(files, inputs, primary, occupied = new Set()) {
-  if (primary && files.some(inBidsDwiDataset)) return [[primary, [...files]]];
+  const hasBidsDataset = files.some(inBidsDataset);
+  const bidsRoots = new Set(files.filter(inBidsDataset).map(file => topFolder(relativePathOf(file))).filter(Boolean));
+  const isBidsTable = file => {
+    const rel = relativePathOf(file);
+    return BIDS_TABLE_TSV.test(file.name)
+      || BIDS_TABLE_PATH.test(rel)
+      || (/\.tsv$/i.test(file.name) && bidsRoots.size > 0 && bidsRoots.has(topFolder(rel)));
+  };
+  if (primary && files.some(inBidsDwiDataset)) {
+    const metadataInput = inputs.find(candidate => candidate.dataset.neurodeskInput === 'metadata');
+    const primaryFiles = [];
+    const metadataFiles = [];
+    for (const file of files) {
+      if (metadataInput && /\.(csv|tsv)$/i.test(file.name) && !isBidsTable(file) && acceptsExtension(metadataInput, file.name)) {
+        metadataFiles.push(file);
+      } else {
+        primaryFiles.push(file);
+      }
+    }
+    const routed = [];
+    if (primaryFiles.length) routed.push([primary, primaryFiles]);
+    if (metadataFiles.length) routed.push([metadataInput, metadataFiles]);
+    return routed;
+  }
   const plan = new Map();
   const images = primary?.dataset.neurodeskInput === 'image'
     ? inputs.filter(input => input.dataset.neurodeskInput === 'image')
@@ -64,7 +93,8 @@ export function routeFiles(files, inputs, primary, occupied = new Set()) {
   const slots = [...empty, ...images.filter(input => !empty.includes(input))];
   let slotIndex = 0;
   for (const file of files) {
-    const kind = AUXILIARY_KINDS.find(([, pattern]) => pattern.test(file.name))?.[0];
+    const rawKind = AUXILIARY_KINDS.find(([, pattern]) => pattern.test(file.name))?.[0];
+    const kind = rawKind === 'metadata' && hasBidsDataset && isBidsTable(file) ? undefined : rawKind;
     let input = (kind && inputs.find(candidate => candidate.dataset.neurodeskInput === kind && acceptsExtension(candidate, file.name))) || primary;
     if (!kind && slots.length > 1 && SCAN_FILE.test(file.name)) {
       input = slots[slotIndex++ % slots.length];

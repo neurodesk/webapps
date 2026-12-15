@@ -407,7 +407,10 @@ nd-imaging-brand {
   background-position: right 12px center;
   padding-right: 36px;
 }
-:is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls) :is(select, input, button):disabled, .nd-report-form :is(select, input, button):disabled { opacity: 0.5; cursor: not-allowed; }
+/* Every container sits inside one :is() so each takes the list's highest specificity (0,3,1).
+   The hosted theme resets disabled controls to full opacity at (0,2,1) and loads later, so a
+   bare `.nd-report-form` or `.nd-data-table` branch lost to it and its disabled controls looked enabled. */
+:is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls, .nd-report-form, .nd-data-table) :is(select, input, button):disabled { opacity: 0.5; cursor: not-allowed; }
 :is(.nd-imaging-controls .nd-section-content, .nd-report-controls) input[type="range"], .nd-report-form input[type="range"] { width: 100%; margin: 0; accent-color: var(--nd-color-primary); }
 
 .nd-field { display: grid; gap: 2px; min-width: 0; }

@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Deface, scrub and rename a whole MRI study for sharing." />
+    <title>Study Deface · Neurodesk</title>
+  </head>
+  <body>
+    <!--
+      Built from the shared workspace vocabulary only (docs/architecture/design-system.md).
+      There is no app stylesheet. test/design-system.test.mjs counts the primary button
+      class in this file, comments included: it belongs to #runButton alone.
+    -->
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Study</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose a DICOM or NIfTI study" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>DICOM or NIfTI study folder</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <button id="clearButton" class="nd-btn nd-btn-secondary" type="button" disabled>Clear study</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="namesSection" open>
+        <summary class="nd-section-title">Names</summary>
+        <div class="nd-section-content">
+          <label class="nd-file" id="mappingZone">
+            <input id="mappingInput" type="file" data-neurodesk-input="metadata" accept=".csv,.tsv,.txt" aria-label="Choose a naming CSV" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Naming CSV (4-column or study CSV)</span>
+          </label>
+          <p id="mappingInfo" class="nd-file-info" hidden></p>
+          <div class="nd-row">
+            <button id="templateButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">CSV template</button>
+            <button id="studyCsvButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Study CSV (private)</button>
+          </div>
+          <button id="clearMappingButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove naming CSV</button>
+          <div class="nd-field">
+            <label for="unmatched">Participants without a CSV row
+              <span class="nd-info-icon" tabindex="0" aria-label="About participants without a CSV row">i<span class="nd-info-tooltip">With a naming CSV, the run stops until every included participant has a row, unless you leave the others out or let the app number them. Without a CSV, participants are numbered 01, 02 and so on.</span></span>
+            </label>
+            <select id="unmatched" disabled>
+              <option value="stop">Stop the run</option>
+              <option value="skip">Leave out unmapped</option>
+              <option value="auto" selected>Number automatically</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="layout">Output names</label>
+            <select id="layout">
+              <option value="bids" selected>BIDS folders</option>
+              <option value="flat">Flat names</option>
+            </select>
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">De-identify</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="preset">Metadata policy
+              <span class="nd-info-icon" tabindex="0" aria-label="About the metadata policy">i<span class="nd-info-tooltip">Strict keeps only technical acquisition fields. Clinical research keeps study and series dates, drops times, replaces the patient ID with the research ID and replaces UIDs consistently. Custom starts from your current choices. Names, birth dates, addresses, phone numbers and staff are removed under every policy.</span></span>
+            </label>
+            <select id="preset">
+              <option value="strict" selected>Strict BIDS (technical fields only)</option>
+              <option value="clinical_research">Clinical research (keep dates, replace ID &amp; UIDs)</option>
+              <option value="selective">Custom (choose per field group)</option>
+            </select>
+            <p id="presetHint" class="nd-hint">Keeps technical acquisition fields only; removes IDs, dates, times and UIDs.</p>
+          </div>
+          <details class="nd-sidebar-section" id="scrubSettings">
+            <summary class="nd-section-title">Fields to scrub</summary>
+            <div class="nd-section-content">
+              <label class="nd-check"><input id="scrubDirectFloor" type="checkbox" checked disabled /> Name, DOB, address, phone, physicians, operators</label>
+              <div class="nd-field">
+                <label for="actionPatientId">UR / Patient ID</label>
+                <select id="actionPatientId">
+                  <option value="remove" selected>Remove UR / Patient ID</option>
+                  <option value="replace_research_id">Replace with Research ID</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="actionAccession">Accession number</label>
+                <select id="actionAccession">
+                  <option value="remove" selected>Remove Accession number</option>
+                  <option value="replace_consistent">Replace consistently</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="actionDates">Study and series dates</label>
+                <select id="actionDates">
+                  <option value="remove" selected>Remove study/series dates</option>
+                  <option value="keep">Keep study/series dates</option>
+                  <option value="year_only">Keep year only</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="actionTimes">Study and acquisition times</label>
+                <select id="actionTimes">
+                  <option value="remove" selected>Remove times</option>
+                  <option value="date_only">Date only (strip times)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="actionUids">Study, series and instance UIDs</label>
+                <select id="actionUids">
+                  <option value="remove" selected>Remove DICOM UIDs</option>
+                  <option value="replace_consistent">Replace UIDs consistently</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="actionFreeText">Free-text comments
+                  <span class="nd-info-icon" tabindex="0" aria-label="About free-text comments">i<span class="nd-info-tooltip">Keep safe sequence words drops every comment and description, then keeps only recognised MRI sequence words from the series description and protocol name, for example T1, MPRAGE or FLAIR. Those series are marked Review, and the kept words are listed in the Scrubbed column and the report.</span></span>
+                </label>
+                <select id="actionFreeText">
+                  <option value="remove" selected>Remove comments &amp; descriptions</option>
+                  <option value="clean">Keep safe sequence words</option>
+                </select>
+              </div>
+              <label class="nd-check"><input id="scrubInstitution" type="checkbox" checked /> Remove institution, station and serial</label>
+              <label class="nd-check"><input id="scrubDemographics" type="checkbox" checked /> Remove sex, age and weight</label>
+              <label class="nd-check"><input id="scrubNiftiHeader" type="checkbox" checked disabled /> Clear NIfTI header text and extensions
+                <span class="nd-info-icon" tabindex="0" aria-label="About clearing NIfTI header text and extensions">i<span class="nd-info-tooltip">NIfTI header text fields and extensions can carry unparsed identifiers and are always removed before export.</span></span>
+              </label>
+              <label class="nd-check"><input id="scrubFilenames" type="checkbox" checked disabled /> Scrub file names and timestamps</label>
+              <div class="nd-field">
+                <label for="scrubExtra">Also remove
+                  <span class="nd-info-icon" tabindex="0" aria-label="About also remove">i<span class="nd-info-tooltip">Sidecar field names to drop in addition to the policy, one per line or separated by commas, for example MagneticFieldStrength.</span></span>
+                </label>
+                <textarea id="scrubExtra" rows="2" spellcheck="false" autocomplete="off"></textarea>
+              </div>
+              <div class="nd-field">
+                <label for="keepExtra">Always keep
+                  <span class="nd-info-icon" tabindex="0" aria-label="About always keep">i<span class="nd-info-tooltip">Approved technical sidecar fields to keep (for example CoilString, MatrixCoilMode, TxRefAmp or PercentSampling), one per line or separated by commas. Identifying or unapproved field names are refused. A value is kept only when it is a number, true or false, or one short word. Kept fields are named in the report.</span></span>
+                </label>
+                <textarea id="keepExtra" rows="2" spellcheck="false" autocomplete="off"></textarea>
+              </div>
+            </div>
+          </details>
+          <div class="nd-field">
+            <label for="method">Defacing
+              <span class="nd-info-icon" tabindex="0" aria-label="About defacing">i<span class="nd-info-tooltip">The method for every series that is defaced. Each row of the Study table can override it. The allineate methods remove the face and keep the head; the mindgrab methods keep the brain only. On scans cut tight at the skull base, allineate can clip the inferior cerebellum and brainstem: use mindgrab (8 mm border) or a robustfov method for posterior-fossa, brainstem or upper-cord work. A series whose defacing fails is not saved.</span></span>
+            </label>
+            <select id="method">
+              <option value="allineate" selected>allineate (fast)</option>
+              <option value="allineate_robustfov">allineate (fast, robustfov)</option>
+              <option value="allineate_hel">allineate (Hellinger)</option>
+              <option value="allineate_hel_robustfov">allineate (Hellinger, robustfov)</option>
+              <option value="mindgrab">mindgrab (tight)</option>
+              <option value="mindgrab_robust">mindgrab (robustfov + tight)</option>
+              <option value="mindgrab8">mindgrab (8 mm border)</option>
+              <option value="mindgrab_robust8">mindgrab (robustfov + 8 mm border)</option>
+              <option value="none">No defacing</option>
+            </select>
+            <p id="methodDescription" class="nd-hint">Fast affine fit that removes the face. Can clip the lowest brainstem on tight scans.</p>
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="groupBy">Group participants by
+                  <span class="nd-info-icon" tabindex="0" aria-label="About grouping participants">i<span class="nd-info-tooltip">Auto uses the patient ID with its issuer, then the patient name, then the top-level folder. Changing this reads the study again.</span></span>
+                </label>
+                <select id="groupBy">
+                  <option value="auto" selected>Auto</option>
+                  <option value="patientId">Patient ID</option>
+                  <option value="patientName">Patient name</option>
+                  <option value="folder">Top-level folder</option>
+                </select>
+              </div>
+              <label class="nd-check"><input id="defaceAnatOnly" type="checkbox" checked /> Deface anatomical series only</label>
+              <label class="nd-check"><input id="skipDerived" type="checkbox" checked /> Leave out localizers, derived and screenshots</label>
+              <label class="nd-check"><input id="includeNonAnat" type="checkbox" /> Include diffusion and functional series</label>
+              <label class="nd-check"><input id="descriptionNames" type="checkbox" /> Use series descriptions in names</label>
+              <label class="nd-check"><input id="allowPatientIdAsCode" type="checkbox" /> Patient IDs are already study codes
+                <span class="nd-info-icon" tabindex="0" aria-label="About patient IDs as study codes">i<span class="nd-info-tooltip">Normally an output name that contains an original patient ID stops the run. Tick this only when the patient IDs in the files are research codes already. The choice is recorded in the report, and every series is marked Review.</span></span>
+              </label>
+              <label class="nd-check"><input id="allowUndefaced" type="checkbox" /> Allow exporting without defacing
+                <span class="nd-info-icon" tabindex="0" aria-label="About exporting without defacing">i<span class="nd-info-tooltip">Every included series is defaced unless you tick this. It is needed for No defacing, for a row set to None, for a naming CSV row with deface=none, and for diffusion or functional series, which the defacing methods cannot process. Undefaced series are marked Review in the table and the report.</span></span>
+              </label>
+              <div class="nd-field">
+                <label for="datasetName">Dataset name</label>
+                <input id="datasetName" type="text" value="De-identified MRI study" maxlength="80" autocomplete="off" />
+              </div>
+            </div>
+          </details>
+          <div class="nd-field">
+            <label for="destination">Save to</label>
+            <select id="destination">
+              <option value="zip" selected>ZIP archive</option>
+              <option value="folder">Folder on this computer</option>
+            </select>
+            <p id="destinationHint" class="nd-hint">One ZIP download (recommended under 1 GB). Use a folder for larger studies.</p>
+          </div>
+          <button id="folderButton" class="nd-btn nd-btn-secondary" type="button" hidden>Choose output folder…</button>
+          <p id="folderInfo" class="nd-file-info" hidden></p>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>De-identify study</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+          <button id="keyButton" class="nd-btn nd-btn-secondary" type="button" hidden>Save naming key (private)</button>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Quality-control image viewer" hidden></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a study folder anywhere, or choose an example.</p>
+        <section id="studyReport" class="nd-viewer-report" aria-label="Study series" hidden>
+          <div class="nd-report-controls">
+            <div class="nd-field">
+              <label for="rowFilter">Show</label>
+              <select id="rowFilter">
+                <option value="all" selected>All series</option>
+                <option value="attention">Needs attention</option>
+                <option value="excluded">Left out</option>
+                <option value="failed">Failed</option>
+              </select>
+            </div>
+            <label class="nd-check"><input id="hideOriginals" type="checkbox" /> Hide original identifiers</label>
+          </div>
+          <p id="studySummary" class="nd-report-notes"></p>
+          <p id="planMessage" class="nd-message error" role="alert" hidden></p>
+          <p id="planWarnings" class="nd-message warning" role="status" hidden></p>
+          <div class="nd-table-scroll nd-report-form">
+            <table id="studyTable" class="nd-data-table nd-wrap-words">
+              <caption>Series in this study and the files they will be saved as</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Include</th>
+                  <th scope="col">Original</th>
+                  <th scope="col">Series</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Output path</th>
+                  <th scope="col">Defacing</th>
+                  <th scope="col">Scrubbed</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">QC</th>
+                </tr>
+              </thead>
+              <tbody id="studyRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Study Deface prepares a whole MRI study for sharing in one pass. It reads a folder of DICOM or NIfTI files for any number of participants, converts each series to NIfTI, removes the face from anatomical scans, scrubs identifying metadata, and saves the result under new names.</p>
+      <p><strong>Names.</strong> Load a naming CSV with the four columns <em>patient name, DOB, UR number, research ID</em>, or the full study CSV that the app exports for per-series control. A row matched by UR number is checked against the patient name and date of birth in the files; a mismatch stops that participant. Without a CSV, participants are numbered. Output follows a BIDS-style layout that is not validated against the BIDS specification.</p>
+      <p><strong>Metadata.</strong> Strict keeps only technical acquisition fields. Clinical research replaces the patient ID with the research ID, keeps study and series dates, reduces times to the date, and replaces study, series and instance UIDs consistently within a run. Custom sets each field group. Under every policy the patient name, date of birth, address, telephone number, other patient IDs, physicians and operators are removed.</p>
+      <p><strong>Defacing.</strong> The allineate methods register an MNI template with niimath and remove the voxels under its face mask. The MindGrab methods keep the brain and remove everything else. On scans cut tight at the skull base, allineate can clip the inferior cerebellum and brainstem; choose mindgrab (8 mm border) or a robustfov method for posterior-fossa, brainstem or upper-cord work. A series whose defacing fails is never saved undefaced, and a series is saved without defacing only when you tick "Allow exporting without defacing".</p>
+      <p><strong>Checks.</strong> Before a file is saved, its name, sidecar and NIfTI header are searched for every identifier read from the source files and the naming CSV. A match stops that series from being saved. The run writes a report that lists, for each series, the defacing method, the names of the removed and kept fields, any sequence words kept and whether it needs review, with the policy and the app version, and without any original value.</p>
+      <p><strong>Limits.</strong> Text burned into the image pixels cannot be detected; series marked as screenshots, secondary captures or burned-in annotation are left out by default. Defacing reduces, but does not eliminate, the chance of re-identification. Review the 3D view of each anatomical scan and the report before sharing, and follow your ethics approval.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Study Deface reads, converts, defaces and scrubs your files on this computer. No image, file name or identifier is uploaded. The MNI template, face mask and MindGrab model are downloaded from pinned addresses and cached.</p>
+      <p>Original identifiers are held in memory only while the page is open, to match your naming CSV and to check that none remains in the output. They are not written to the output, the report, the technical log or persistent browser storage. When you open a series from DICOM View via "Open in another webapp", the browser's IndexedDB handoff store temporarily holds the files until Study Deface reads and removes them. The naming key, which links original identifiers to new names, is saved only when you ask for it and is never part of the output.</p>
+      <p>Choosing a folder gives this page permission to write a new subfolder there until you close it. The app cannot promise complete de-identification: inspect the output before sharing it.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

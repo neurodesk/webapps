@@ -80,11 +80,12 @@ export function parseNiftiHeader(headerBuffer) {
  */
 export function clearNiftiText(bufferLike) {
   const bytes = new Uint8Array(toArrayBuffer(bufferLike)).slice();
-  const header = parseNiftiHeader(bytes);
-  const offset = Math.ceil(header.voxOffset);
-  if (!Number.isInteger(header.voxOffset) || offset < 352 || offset > bytes.length) {
+  if (!isValidNifti1(bytes)) throw new Error('Input must be a NIfTI-1 image.');
+  const { voxOffset: offset } = parseNiftiHeader(bytes);
+  if (!Number.isInteger(offset) || offset < 352 || offset > bytes.length) {
     throw new Error('Invalid NIfTI voxel offset.');
   }
+  bytes.fill(0, 4, 39); // Legacy fields end just before dim_info.
   bytes.fill(0, 148, 252);
   bytes.fill(0, 328, 344);
   bytes.fill(0, 348, offset);
