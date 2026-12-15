@@ -1,0 +1,42 @@
+[
+  {
+    "id": "human-knee-3t-megre",
+    "label": "Human knee 3T 6-echo GRE (Rossi 2023)",
+    "description": "In-vivo 3T Siemens Prisma^fit human knee 6-echo monopolar GRE (123.251 MHz, TE 1.34–11.24 ms, FA 20°, 32-slice central slab, Zenodo 10.5281/zenodo.7789414, Rossi et al. 2023, CC BY 4.0). Produces T1-weighted signal fat fraction (%).",
+    "expectedResult": "Separates bone marrow and subcutaneous fat (>70% signal fat fraction) from skeletal muscle and cartilage (<30%), outputting signal fat fraction, water, fat, R2*, off-resonance (Hz), explained signal energy, valid mask, and regional metrics.",
+    "files": [
+      {
+        "role": "image",
+        "name": "knee_megre6_mag.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/knee_megre6_mag.nii.gz",
+        "sha256": "ba7f1b6110162e0e311f6cb3bda460e4385f6941a54b921a8c2d6e482dc424a4",
+        "bytes": 1422410
+      },
+      {
+        "role": "phase",
+        "name": "knee_megre6_phase.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7ea7f8f22082a2bccf074e4431b868bb2cf76f89/dixon-fat/examples/knee_megre6_phase.nii.gz",
+        "sha256": "51d22d87ef81332cad44be039ba2485af3292cc4f137f3f971ef0b7770e5c161",
+        "bytes": 2201001
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "mode": "multi-echo-complex",
+        "echoTimesMs": "1.34, 3.32, 5.30, 7.28, 9.26, 11.24",
+        "imagingFrequencyMHz": 123.251,
+        "fatSpectrum": "ismrm-6peak",
+        "phaseSign": "+1",
+        "phaseUnits": "radians",
+        "complexEstimator": "signed-unbiased",
+        "maxOffResonanceHz": 300,
+        "maxR2Star": 300,
+        "spatialSmoothness": 0.005,
+        "maskThresholdPct": 5,
+        "minExplainedEnergy": 0.9,
+        "minSnr": 5
+      }
+    }
+  }
+]

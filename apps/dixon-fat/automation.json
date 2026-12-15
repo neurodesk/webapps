@@ -1,0 +1,244 @@
+{
+  "schemaVersion": 2,
+  "app": "dixon-fat",
+  "title": "Dixon Fat",
+  "description": "Multi-echo Dixon fat fraction, R2* and off-resonance mapping",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Map fat fraction",
+      "description": "Estimate voxelwise fat fraction, water, fat, R2*, and off-resonance from 4D multi-echo GRE NIfTI volumes (complex or magnitude-only) or a 3D Dixon water/fat pair.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D multi-echo magnitude or 3D water NIfTI",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "phase": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D multi-echo phase NIfTI (complex mode)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fat": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "3D fat NIfTI (Dixon pair mode)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional ROI label mask (NIfTI)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "multi-echo-complex",
+            "multi-echo-mag",
+            "dixon-pair"
+          ],
+          "default": "multi-echo-complex",
+          "description": "Separation mode"
+        },
+        "echoTimesMs": {
+          "type": "string",
+          "default": "",
+          "description": "Echo times in milliseconds, comma-separated (at least 4 strictly increasing values)"
+        },
+        "imagingFrequencyMHz": {
+          "type": "number",
+          "default": 123.251,
+          "minimum": 10,
+          "maximum": 600,
+          "description": "Larmor imaging frequency in MHz (e.g. 63.87 at 1.5T, 123.251 Siemens 3T, 127.74 GE/Philips 3T)"
+        },
+        "fatSpectrum": {
+          "type": "string",
+          "enum": [
+            "ismrm-6peak",
+            "single-peak"
+          ],
+          "default": "ismrm-6peak",
+          "description": "Fat spectral model"
+        },
+        "phaseSign": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "+1",
+            "-1"
+          ],
+          "default": "auto",
+          "description": "Complex phase sign convention (complex mode)"
+        },
+        "phaseUnits": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "radians",
+            "siemens-signed",
+            "siemens-unsigned",
+            "milliradians",
+            "degrees"
+          ],
+          "default": "auto",
+          "description": "Input phase units after NIfTI header scaling (complex mode)"
+        },
+        "complexEstimator": {
+          "type": "string",
+          "enum": [
+            "signed-unbiased",
+            "non-negative"
+          ],
+          "default": "signed-unbiased",
+          "description": "Complex fat fraction estimator (signed phase-constrained [-10, 110]% or non-negative [0, 100]%)"
+        },
+        "fatDominance": {
+          "type": "string",
+          "enum": [
+            "water-dominant",
+            "full-range",
+            "fat-dominant"
+          ],
+          "default": "water-dominant",
+          "description": "Fat dominance search range (magnitude mode)"
+        },
+        "maxOffResonanceHz": {
+          "type": "number",
+          "default": 300,
+          "minimum": 50,
+          "maximum": 2000,
+          "description": "Maximum absolute off-resonance search bound in Hz (complex mode)"
+        },
+        "maxR2Star": {
+          "type": "number",
+          "default": 300,
+          "minimum": 20,
+          "maximum": 2000,
+          "description": "Maximum R2* bound in s^-1 (multi-echo modes)"
+        },
+        "spatialSmoothness": {
+          "type": "number",
+          "default": 0.005,
+          "minimum": 0,
+          "maximum": 10,
+          "description": "Spatial off-resonance regularization weight lambda (0 disables spatial ICM)"
+        },
+        "maskThresholdPct": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 95,
+          "description": "Auto tissue mask threshold (% of 99th-percentile RSS signal)"
+        },
+        "minExplainedEnergy": {
+          "type": "number",
+          "default": 0.9,
+          "minimum": 0,
+          "maximum": 0.9999,
+          "description": "Minimum voxel explained signal energy (1 - SSE / sum(|y|^2))"
+        },
+        "minSnr": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Minimum residual-referenced SNR ((|W|+|F|)/sigma_hat)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "curves": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fat_fraction": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "water": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fat": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "r2star": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "off_resonance_hz": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "explained_energy": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "total_signal": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "valid_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
