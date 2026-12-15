@@ -73,9 +73,11 @@ Download it separately and keep it away from the output dataset.
 The residual scan checks known strings in paths, text files and NIfTI header
 text and extensions. It cannot detect arbitrary information in voxel data.
 In the two report files it skips the report's own closed words (`src/report-schema.js`:
-the keys, statuses, method names, reason codes, policy actions and versions), so a
-sidecar value such as dcm2niix's `InstitutionalDepartmentName: "None"` cannot stop an
-export. Participant, session, series ID, output paths and field lists are still scanned.
+the keys, generated ordinal series IDs (`s0`, `s1`, ...), statuses, method names, reason
+codes, policy actions and versions), so a sidecar value such as dcm2niix's
+`InstitutionalDepartmentName: "None"` or a patient ID such as `S001` cannot stop an
+export. Participant, session, non-ordinal series IDs, output paths and field lists are
+still scanned.
 Review every exported image for facial features and annotations and inspect
 retained metadata before sharing. The BIDS layout supplies naming and dataset
 files. Individual study protocols may need additional BIDS metadata.

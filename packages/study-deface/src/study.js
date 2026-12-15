@@ -74,7 +74,8 @@ export function classifyStudySeries(series) {
     || containsSecondaryCaptureSop(series.sopClassUid)
     || containsSecondaryCaptureSop(series.SOPClassUID)
     || containsSecondaryCaptureSop(series.MediaStorageSOPClassUID);
-  const isDerivedOrScout = isBurnedIn || isSecondarySop || (series.modality ?? 'MR').toUpperCase() !== 'MR'
+  const modality = typeof series.modality === 'string' ? series.modality.trim() : (series.modality == null ? 'MR' : '');
+  const isDerivedOrScout = isBurnedIn || isSecondarySop || modality.toUpperCase() !== 'MR'
     || ['localizer', 'color'].includes(label) || series.samplesPerPixel > 1
     || /\b(derived|adc|trace\w*|fa|screen\s*(?:save|shot|cap(?:ture)?)|snapshot|secondary|scout|locali[sz]er|survey)\b/i.test(description);
   const phase = /\b(phase|p|real|imaginary|imag|r|i)\b/i.test([series.complexImageComponent, series.imageType].join(' '))
@@ -456,7 +457,8 @@ async function readNifti(entry, lookup, seed) {
     conflictingSopClass: seenSopClasses.size > 1 || extracted.conflictingSopClass,
     errors: companionErrors,
     kind: 'nifti', companions, sidecar: json,
-    modality: json.Modality ?? 'MR', description: json.SeriesDescription || stem.split('/').at(-1),
+    modality: json.Modality === undefined ? 'MR' : extracted.modality,
+    description: extracted.description || stem.split('/').at(-1),
     rows: dims[2], cols: dims[1], sliceCount: dims[3], volumes: dims[0] >= 4 ? dims[4] : 1,
     // Sidecar times are in seconds. classifySeries expects DICOM milliseconds.
     repetitionTime: json.RepetitionTime * 1000 || null,

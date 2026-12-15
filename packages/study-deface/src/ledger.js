@@ -194,22 +194,22 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
       const phone = phones.get(value);
       const padded = !phone ? paddedIds.get(value) : null;
       const isPureDigits = !phone && /^\d+$/.test(value);
+      const digitCore = isPureDigits ? (value.replace(/^0+/, '') || '0') : '';
       if (phone) {
         phone.lastIndex = 0;
         if (!phone.test(haystack)) continue;
       } else if (padded) {
         if (!padded.test(haystack) && (value.length < 4 || !haystack.includes(value))) continue;
       } else if (isPureDigits) {
-        const core = value.replace(/^0+/, '') || '0';
-        if (!haystack.includes(value.length >= 4 && core.length < 4 ? value : core)) continue;
+        if (!haystack.includes(value.length >= 4 && digitCore.length < 4 ? value : digitCore)) continue;
       } else if (!haystack.includes(value)) continue;
       // ContentDate often repeats an approved date. It never authorizes
       // a field on its own, and a coincident birth date must still block it.
       if (allowedDate && value === allowedDate && [...keys].every(key => dateKeys.has(key) || key === 'ContentDate')
           && [...keys].some(key => dateKeys.has(key))) continue;
-      // A 1-2 digit numeric ID (e.g. PatientID "1" or "06") coincides with day/month numbers
-      // inside an explicitly kept ISO StudyDate/SeriesDate/AcquisitionDate.
-      if (allowedDate && isPureDigits && value.length <= 2
+      // A short numeric ID whose normalized core is 1-2 digits (e.g. "1", "01", or "001" from "P0001")
+      // coincides with day/month components inside an explicitly kept ISO StudyDate/SeriesDate/AcquisitionDate.
+      if (allowedDate && isPureDigits && digitCore.length <= 2 && value.length <= 3
           && /^\d{4}-\d{2}-\d{2}$/.test(allowedDate) && normalized === allowedDate) continue;
       // Keeping institution fields never waives a coincident patient, staff or address identifier.
       if (allowedInstitution && [...keys].every(key => institutionKeys.has(key))) continue;
@@ -314,6 +314,18 @@ export function scanResidual(input, ledger, options = {}) {
       cells.forEach((cell, idx) => check(cell, 'content', idx === cells.length - 1 ? { isPath: true } : null));
     }
     return findings;
+  }
+  if (typeof data === 'string' && /\.(?:bval|bvec)$/i.test(path)) {
+    const tokens = data.trim() ? data.trim().split(/\s+/) : [];
+    const numeric = tokens.length > 0 && tokens.every(tok => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(tok) && Number.isFinite(Number(tok)));
+    if (numeric) {
+      for (const tok of tokens) {
+        const num = Number(tok);
+        const isSmallFraction = tok.includes('.') && Math.abs(num) < 10;
+        check(tok, 'content', { physicsValue: true, isSmallFraction, denyCodeWaiver: true });
+      }
+      return findings;
+    }
   }
   if (typeof data === 'string' && /\.json$/i.test(path)) data = JSON.parse(data);
   const keptDates = options.keptDates ?? input?.keptDates ?? {};

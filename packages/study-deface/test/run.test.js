@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gunzipSync, unzipSync } from 'fflate';
 import {
-  buildPlan, createFolderSink, createZipSink, runStudy, createLedger, buildPrivateNamingKeyCsv,
+  buildPlan, createFolderSink, createZipSink, runStudy, createLedger, buildPrivateNamingKeyCsv, scanResidual,
 } from '../src/index.js';
 import { image } from './fixtures.js';
 
@@ -1657,4 +1657,57 @@ test('reversible tiny global float32 shift, unsafe integer IDs, duplicate JSON k
   });
   assert.equal(f32PlatRes.report.completed, 0);
   assert.equal(f32PlatRes.report.series[0].reasonCode, 'defacing-unchanged');
+
+  // Round 15 B1: padded IDs (P0001..P0012) succeed across approved clinical ISO dates while coincident DOB still blocks.
+  const monthlySeries = Array.from({ length: 12 }, (_, i) => ({
+    id: `s${i + 1}`, patientId: `P${String(i + 1).padStart(4, '0')}`,
+    studyUid: `1.2.840.2100.${i}`, seriesUid: `1.2.840.3100.${i}`,
+    defaultInclude: true, defaultDeface: 'default', suffix: 'T1w', datatype: 'anat', isAnatomical3D: true,
+  }));
+  const monthlyPlan = buildPlan({ series: monthlySeries });
+  assert.deepEqual(monthlyPlan.errors, []);
+  const monthlyClinical = await runStudy({
+    plan: monthlyPlan,
+    policy: defaultPolicy('clinical_research'),
+    convert: async ({ series: { patientId } }) => ({
+      nifti: image(),
+      json: { Modality: 'MR', PatientID: patientId, StudyDate: `2024${patientId.slice(-2)}27` },
+    }),
+    deface,
+  });
+  assert.equal(monthlyClinical.report.completed, 12);
+  assert.equal(monthlyClinical.report.blocked, 0);
+  const dobCollisionLedger = createLedger([['PatientID', 'P0001'], ['StudyDate', '20240601'], ['PatientBirthDate', '20240601']]);
+  assert.ok(scanResidual({ StudyDate: '2024-06-01' }, dobCollisionLedger, { keptDates: { StudyDate: '2024-06-01' }, policy: defaultPolicy('clinical_research') }).length > 0);
+
+  // Round 15 B2: valid DWI gradients (0/1/1000) succeed for padded short IDs while 4+ digit gradient leaks still block.
+  const dwi3 = image();
+  const dwi3View = new DataView(dwi3.buffer);
+  dwi3View.setInt16(40, 4, true);
+  dwi3View.setInt16(48, 3, true);
+  dwi3.fill(25, 368, 392);
+  for (const pid of ['01', '001', '0001', 'P0001', 'P0002', 'S001']) {
+    const dwiPlan = buildPlan({
+      series: [{ id: 's1', patientId: pid, studyUid: '1.2.840.2200', seriesUid: '1.2.840.3200', defaultInclude: true, defaultDeface: 'none', suffix: 'dwi', datatype: 'dwi' }],
+    }, null, { allowUndefaced: true });
+    const dwiRes = await runStudy({
+      plan: dwiPlan,
+      allowUndefaced: true,
+      policy: defaultPolicy('strict'),
+      convert: async () => ({ nifti: dwi3, json: { Modality: 'MR', PatientID: pid }, bval: '0 1000 1000', bvec: '0 1 0\n0 0 1\n0 0 0\n' }),
+    });
+    assert.equal(dwiRes.report.completed, 1, `DWI unit gradients should pass for PatientID ${pid}`);
+  }
+  const bvalLeakPlan = buildPlan({
+    series: [{ id: 's1', patientId: 'P1234', studyUid: '1.2.840.2201', seriesUid: '1.2.840.3201', defaultInclude: true, defaultDeface: 'none', suffix: 'dwi', datatype: 'dwi' }],
+  }, null, { allowUndefaced: true });
+  const bvalLeakRes = await runStudy({
+    plan: bvalLeakPlan,
+    allowUndefaced: true,
+    policy: defaultPolicy('strict'),
+    convert: async () => ({ nifti: dwi3, json: { Modality: 'MR', PatientID: 'P1234' }, bval: '0 1234 1000', bvec: '0 1 0\n0 0 1\n0 0 0\n' }),
+  });
+  assert.equal(bvalLeakRes.report.completed, 0);
+  assert.equal(bvalLeakRes.report.series[0].reasonCode, 'residual-identifier');
+  assert.ok(scanResidual({ path: 'sub-02_dwi.bval', text: '0 0001 1000\n' }, createLedger([['PatientID', 'P0001']])).length > 0);
 });

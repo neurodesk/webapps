@@ -602,4 +602,14 @@ test('Secondary Capture evidence across DICOM file meta, duplicate SOP tags, JSO
     assert.equal(study.series[0].conflictingSopClass, true, `firstMissing=${firstMissing}`);
     assert.equal(study.series[0].defaultInclude, false, `firstMissing=${firstMissing}`);
   }
+
+  // Round 15: structured Modality in a NIfTI sidecar holds that series individually without aborting indexing.
+  const structuredModStudy = await indexStudy(filesToEntries([
+    new File([nii32], 'T1w.nii'),
+    new File([JSON.stringify({ Modality: { vr: 'CS', Value: ['MR'] }, SeriesDescription: 'MPRAGE' })], 'T1w.json'),
+    new File([nii32], 'T2w.nii'),
+  ]));
+  assert.equal(structuredModStudy.series.length, 2);
+  const structSeries = structuredModStudy.series.find(s => s.files[0].name === 'T1w.nii');
+  assert.equal(structSeries.defaultInclude, false);
 });
