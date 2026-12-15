@@ -1,3 +1,4 @@
+import {isLeague,activityView,events} from './league.js';
 import {activities, fleet, fleetView} from './fleet.js';
 import {tournament,contestView,contests} from './contests.js';
 import { diagnostic } from './voyage-data.js';
@@ -11,6 +12,7 @@ export const campaigns = [
   ...contests,
   ['market', 'Code Trading'],
   ...activities,
+  ...events,
 ];
 export const titleOf = (kind) => campaigns.find(([k]) => k === kind)?.[1];
 export const squads = ['Sensors', 'Modelling', 'Flight control'];
@@ -90,6 +92,7 @@ export const usableDemo = (code) =>
 export function screenCampaign(e) {
   const { id, kind, week, stage, closed, participants, entries } = e;
   const out = { id, kind, week, stage, closed, participants, entries };
+  if(isLeague(kind))return {...out,...activityView(e)};
   if(fleet(kind))return {...out,...fleetView(e)};
   if(tournament(kind))return {...out,...contestView(e)};
   if (kind === 'demo') return { ...out, code: e.code, version: e.version };

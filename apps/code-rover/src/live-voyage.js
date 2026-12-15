@@ -1,3 +1,4 @@
+import {library} from './lecture.js';
 import {
   $,
   node,
@@ -169,13 +170,16 @@ function puzzleForm(send) {
   });
   let key = 0,
     previous;
+  const reuse=node('input'),label=node('label');
+  reuse.type='checkbox';reuse.id='allowReuse';
+  label.append(reuse,node('span',' Allow the lecturer to keep and reuse this challenge in future classes and share it in a library file.'));
   const button = action('submitPuzzle', 'Submit for review', () => {
     const [title, a, b, c, explain] = inputs.map((el) => el.value.trim());
     if (![title, a, b, c, explain].every(Boolean) || new Set([a, b, c]).size !== 3) {
       feedback.textContent = 'Fill in all fields and choose three distinct options.';
       return;
     }
-    const proposal = { type: 'propose', title, options: [a, b, c], key, explain };
+    const proposal = { type: 'propose', title, options: [a, b, c], key, explain, ...(reuse.checked?{reuse:true}:{}) };
     if (JSON.stringify(proposal).length > 450) {
       feedback.textContent = 'Shorten your question or remove repeated quotes.';
       return;
@@ -188,6 +192,7 @@ function puzzleForm(send) {
       'Two per room. Keep it about Python. No names, personal details or links. The lecturer can show your question and explanation to everyone.',
     ),
     ...cells,
+    label,
     field(
       'puzzleKey',
       'Correct answer',
@@ -207,7 +212,7 @@ function puzzleForm(send) {
     update(n) {
       if (previous !== undefined && n > previous) {
         feedback.textContent = 'Sent for review · ' + n + ' / 2.';
-        inputs.forEach((el) => (el.value = ''));
+        inputs.forEach((el) => (el.value = ''));reuse.checked=false;
       }
       previous = n;
       button.disabled = n >= 2;
@@ -369,10 +374,10 @@ function buildStudent(e, initial, run, send, read) {
 }
 
 export function liveVoyage({ send, book, notebook }) {
-  let state, paper, view, student, form, desk, privateKey, job, notice, pilotTest;
+  let state, paper, view, student, form, desk, privateKey, job, notice, pilotTest, bank;
   const read = () => state;
-  function launch(kind, week, number) {
-    return send({ type: 'expedition', week, kind, number, step: state.segment?.id || 0, routes: book.routes() });
+  function launch(kind, week, number, saved) {
+    return send({ type: 'expedition', week, kind, number,library:saved, step: state.segment?.id || 0, routes: book.routes() });
   }
   function actionState(type, args) {
     return send({ type, step: state.segment?.id || 0, pauseId: state.pauseId, ...args });
@@ -405,7 +410,8 @@ export function liveVoyage({ send, book, notebook }) {
     controls.append(ready, status('techWarning'), group(pause, fallback, quiet), chooser);
     desk = node('div', '', 'rover-stack');
     pilotTest = pilot(read);
-    $('privateVoyage').replaceChildren(desk, pilotTest.panel);
+    bank=library(item=>!state.hold&&['lobby','results'].includes(state.phase)&&launch('puzzle',+$('liveWeek').value,undefined,item));
+    $('privateVoyage').replaceChildren(desk,bank.panel,pilotTest.panel);
   }
   function moderator(s) {
     const items = s.puzzles || [],
@@ -458,6 +464,7 @@ export function liveVoyage({ send, book, notebook }) {
           note(item.explain),
           group(
             approve,
+            ...(item.reuse?[action('savePuzzle'+item.number,'Approve and save for future classes',()=>bank.save(item))]:[]),
             action('dismissPuzzle' + item.number, 'Dismiss', () =>
               send({ type: 'dismissPuzzle', number: item.number }),
             ),

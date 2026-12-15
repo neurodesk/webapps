@@ -1,3 +1,6 @@
+import {scene} from '../src/lenses.js';
+import {lectureProblem,jobFor} from '../src/league.js';
+import {programFor,robotModel,stations,drivePath} from '../src/traverse.js';
 // Run after the build so the interpreter, NumPy and Matplotlib use the shipped wheel set.
 import { loadPyodide } from 'pyodide';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +35,23 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
+for(let id=0;id<5;id++)for(let n=1;n<=3;n++){
+ const q=scene(id,n);
+ assert.equal(run(q.code)[0],q.answer,'Exact output for visual model '+id+' / '+n);
+}
+for(let week=1;week<=14;week++){
+  const goal=stations[week-1];
+  assert.deepEqual(drivePath([2,6],samples(programFor([2,6],goal,robotModel))).at(-1),goal);
+  for(let stage=0;stage<3;stage++){
+    const q=lectureProblem(week,stage);
+    assert.equal(run(q.code)[0],q.answer);
+    for(const kind of ['outbreak','finale']){
+      const task=jobFor({kind,week,stage,seed:9876});
+      assert(task.accepts(samples(task.prefix+task.solution)));
+    }
+  }
+}
+console.log('15 animated examples, 14 scout missions, 42 exact predictions and 84 team fixes passed.');
 for(let focus=0;focus<8;focus++)for(const seed of [0,1,2]){
  const q=mystery({focus,seed});
  assert.equal(run(q.code)[0],q.options[q.key]);

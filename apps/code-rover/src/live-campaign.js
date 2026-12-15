@@ -1,3 +1,6 @@
+import {competition,isLeague,more,nextLabel} from './league.js';
+import {leagueBoard,playLeague,recordLeague,trendBoard,receipt,reactions} from './league-ui.js';
+import {holdRuns} from './kernel.js';
 import {continuing,fleet} from './fleet.js';
 import {fleetBoard,playFleet,reviewGallery} from './fleet-ui.js';
 import {tournament,second} from './contests.js';
@@ -23,7 +26,7 @@ import { Notebook } from './kernel.js';
 const is = (e, k) => e.kind === k;
 const info = (e) =>
   is(e, 'demo')
-    ? 'Published revision ' + e.version
+    ? 'Published revision ' + e.version+(e.closed?' · closed':'')
     : is(e, 'relay')
     ? e.entries +
       ' passes on this leg · ' +
@@ -51,7 +54,8 @@ export function publicCampaign(e) {
   counter.dataset.info = '';
   panel.append(counter);
   if(tournament(e.kind)&&!e.goal){panel.append(note('Classroom version changed. Reopen the course and start a new activity.'));return panel;}
-  if(fleet(e.kind))panel.append(fleetBoard(e));
+  if(isLeague(e.kind))panel.append(leagueBoard(e));
+  else if(fleet(e.kind))panel.append(fleetBoard(e));
   else if(tournament(e.kind))arena(panel,e);
   else if (is(e, 'relay')) {
     const q = relayTask(e);
@@ -156,7 +160,7 @@ function area(id, label) {
   return el;
 }
 
-export function liveCampaign(send, book, notebook, refreshPlan) {
+export function liveCampaign(send, book, notebook, refreshPlan,player) {
   let state,
     sealTimer,
     selected = 'diagnose',
@@ -245,13 +249,14 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
   }
   function launch(kind, week, focus) {
     if (sealing()) return false;
-    return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays() });
+    return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays(), ...(competition(kind)?{season:book.league(state.expires)}:{}) });
   }
   function hideDesk() {
     desk.replaceChildren();
     privateSig = null;
   }
   function clear() {
+    holdRuns(false);
     resetSeal();
     try{sessionStorage.removeItem('engg1001:lab-draft');}catch{/* memory only */}
     cleanup?.();
@@ -296,7 +301,7 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
     if (host && !e.closed) {
       const advance = action(
         'sealCampaign',
-        continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
+        more(e)?nextLabel(e):continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
         second(e)?(e.kind==='court'?'Hear arguments and open vote':'Settle auction and start coding'):is(e, 'relay') && e.stage < 2 ? 'Pass to ' + squads[e.stage + 1] : 'Close activity and reveal',
         () => {
           if (sealing() || !transmit('sealCampaign')) return;
@@ -452,9 +457,16 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
         output,
       );
     }
+    if(!host&&e.closed){
+      const panel=box(node('strong','How did that feel?'),note('Optional. Your lecturer sees totals from three replies.'),group(...reactions.map((label,value)=>action('react'+value,label,()=>transmit('react',{value})))));
+      workspace.append(panel);
+      const updateTools=onUpdate;
+      onUpdate=latest=>{updateTools(latest);panel.hidden=!!state.me.cadet?.reacted};
+    }
     if (!host && !e.closed && !is(e, 'demo')) {
       const entry = box();
-      if(fleet(e.kind)){
+      if(isLeague(e.kind))playLeague({e,me:state.me,entry,area,output,run,stop,submit,contribute,player});
+      else if(fleet(e.kind)){
         const refresh=playFleet({e,me:state.me,entry,area,output,run,stop,submit,contribute,transmit});
         onUpdate=latest=>refresh(latest,state.me);
       }
@@ -596,10 +608,11 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
         try{sessionStorage.setItem(storage,JSON.stringify({tag,code:edit.value,system:$('repairSystem')?.value}));}catch{/* memory only */}
       });
     }
-    let lastEntries=e.entries;
+    let lastEntries=e.entries,lastMask=e.mask;
     cleanup = dispose;
     return (latest) => {
-      if(['blocks','rescue','signal'].includes(e.kind)&&lastEntries!==latest.entries){
+      if((['blocks','rescue','signal'].includes(e.kind)&&lastEntries!==latest.entries)||lastMask!==latest.mask){
+        lastMask=latest.mask;
         lastEntries=latest.entries;
         const next=publicCampaign(latest);
         const stations = display.querySelector('details');
@@ -627,7 +640,8 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
         ? latest.full ||
           (state.me?.cadet?.contributed ? 'Offer declined. Revise the expression to try again.' : '')
         : '';
-      if (badge.textContent !== message) badge.textContent = message;
+      const labelText=[message,receipt(state.me?.cadet)].filter(Boolean).join(' · ');
+      if(badge.textContent!==labelText)badge.textContent=labelText;
     };
   }
   function update(s) {
@@ -635,6 +649,8 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
     if (s.host && !controls) configure();
     if (controls) controls.hidden = !!s.hold || !['lobby', 'results'].includes(s.phase);
     const e = s.campaign;
+    holdRuns(!s.host && e && !e.closed && ['blackout','later'].includes(e.kind));
+    if(!s.host&&e&&isLeague(e.kind))recordLeague(player,e,s.me.cadet);
     const key = e ? [e.id, e.stage, e.closed,!!e.goal].join('/') : '';
     if (signature !== key) {
       resetSeal();
@@ -657,6 +673,8 @@ export function liveCampaign(send, book, notebook, refreshPlan) {
     privateSig = next;
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
+    if(priv.trend)desk.append(trendBoard(priv.trend));
+    if(priv.reactions)desk.append(node('strong','Instant feedback'),note(priv.reactions.map((n,i)=>reactions[i]+' '+n).join(' · ')));
     if(e)reviewGallery(desk,e,priv,send);
     if (priv.waiting?.length)
       desk.append(disclose(priv.waiting.length + ' still to contribute · private', note(priv.waiting.join(', '))));

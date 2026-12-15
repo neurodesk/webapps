@@ -20,3 +20,5 @@ Add Today, personalised exam preparation, Python breakpoints, interactive engine
 Add weekly lecture plans and Lecturer Autopilot, private tutor co-hosts, five live crew games, Python-to-paper practice, revision calendars and a 3D Mars survey. Check connections and Python readiness, recover interrupted classroom edits and guard the course release with automated rollback.
 
 Add five cooperative and competitive Python activities, a moderated gallery, weekly feedback, live learning support, personal recaps and a tablet remote. Connect Python checks to paper practice and add an interactive textbook, engineering measurements and a richer Jupyter portfolio.
+
+Explore a 14-station Mars map with a programmable scout, trace Python visually and plan exam revision. Run multiplayer club challenges, a written practice round and a delayed check. Lecturers can replay lessons, reuse approved challenges with permission and let students share a failed check privately with an assigned tutor.

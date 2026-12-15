@@ -1,3 +1,5 @@
+import {validTable,combineTables} from './league.js';
+import {seasonBoard,trendBoard} from './league-ui.js';
 import { previousEdits } from './upgrade.js';
 import {pulseLabels} from './fleet.js';
 import {lectures,route,minutes} from './autopilot.js';
@@ -13,8 +15,9 @@ import { modes, fields } from './orbit-data.js';
 import { games, standings } from '../live/colony.js';
 
 const legacyTerm='engg1001:semester:1';
-const previousTerm='engg1001:semester:2';
-const key = 'engg1001:semester:3';
+const oldTerm='engg1001:semester:2';
+const previousTerm='engg1001:semester:3';
+const key = 'engg1001:semester:4';
 const sourceStamp = key + ':previous';
 const topics = missions.map((m) => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
 export const choices = [
@@ -45,7 +48,7 @@ export function readTerm(text) {
   const data = empty();
   data.goal = input.goal;
   check(Object.keys(input.records).length <= 500);
-  for (const [id, { units, lessons, cups, decisions, insights,covered,relays,surveys,pulses }] of Object.entries(input.records)) {
+  for (const [id, { units, lessons, cups, decisions, insights,covered,relays,surveys,pulses,league,trends }] of Object.entries(input.records)) {
     check(
       /^\d{13}$/.test(id) && Array.isArray(units) && units.length === 14 && units.every((v) => valid(v, 0, 1200)),
     );
@@ -57,7 +60,10 @@ export function readTerm(text) {
     if(relays!==undefined)check(valid(relays,0,16383));
     if(surveys!==undefined)check(Array.isArray(surveys)&&surveys.length<=42&&surveys.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every(n=>valid(n,0,row[1]))));
     if(pulses!==undefined)check(Array.isArray(pulses)&&pulses.length<=42&&pulses.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every(n=>valid(n,row[1],5*row[1]))));
+    if(league!==undefined)check(validTable(league));
+    if(trends!==undefined)check(Array.isArray(trends)&&trends.length<=42&&trends.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every((v,i)=>valid(v,i===2?-1:0,row[1]))));
     data.records[id] = {
+      ...(league?{league}:{}),...(trends?{trends}:{}),
       ...(pulses?{pulses}:{}),
       ...(relays?{relays}:{}),...(surveys?{surveys}:{}),
       ...(covered?{covered}:{}),
@@ -126,7 +132,7 @@ export function semester(start, current, active) {
   let stamp;
   function readStored() {
     const stored = localStorage.getItem(key);
-    const prior = localStorage.getItem(previousTerm) ?? localStorage.getItem(legacyTerm);
+    const prior = localStorage.getItem(previousTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
     const current = stored === null ? empty() : readTerm(stored);
     stamp = undefined;
     try {
@@ -165,7 +171,7 @@ export function semester(start, current, active) {
         data = next;
       }
       localStorage.setItem(key, JSON.stringify(data));
-      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(previousTerm);localStorage.removeItem(legacyTerm);}
+      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
       else if (stamp !== undefined) localStorage.setItem(sourceStamp, stamp);
     } catch {
       available = false;
@@ -201,11 +207,16 @@ export function semester(start, current, active) {
     );
     return plan(Number(dates[0]) || current()?.week || 1);
   }
+  const league=skip=>combineTables(...Object.entries(data.records).filter(([id])=>id!==String(skip)).map(([,r])=>r.league));
   function report() {
     const rows = totals(data);
     const count = Object.keys(data.records).length;
     summary.replaceChildren(node('strong', count + ' sessions · aggregate class progress'));
     summary.append(courseReport(data));
+    const scores=league();
+    if(scores.some(row=>row.some(Boolean)))summary.append(seasonBoard(scores));
+    const comparisons=Object.values(data.records).flatMap(r=>r.trends||[]);
+    if(comparisons.length)summary.append(disclose('Teaching review · matched responses',note('Each sample includes at least three responses. Separate checks can involve different students.'),...comparisons.slice(-42).reverse().map(trendBoard)));
     const ratings=Object.values(data.records).flatMap(r=>r.pulses||[]);
     if(ratings.length){
       const trends=box(node('strong','Weekly feedback · scores out of 5'),note('Each poll needs three responses. Respondents may differ week to week.'));
@@ -480,7 +491,7 @@ export function semester(start, current, active) {
     const sample = {...s.term,covered:[...covered]};
     // A lecturer can rehearse a plan alone. Do not make that empty room the latest class.
     if ((!covered.size || !s.joined) && !sample.lessons.length && !sample.units.some(Boolean) &&
-      !sample.relays && !sample.surveys?.length && !sample.pulses?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
+      !sample.league && !sample.trends?.length && !sample.relays && !sample.surveys?.length && !sample.pulses?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
     const signature = id + JSON.stringify(sample);
     if (signature === last) return;
     last = signature;
@@ -493,6 +504,7 @@ export function semester(start, current, active) {
     receive,
     nearest,
     plan,
+    league,
     relays: () => relaysCompleted(data),
     routes: () => priorDecisions(data),
     goal: () => data.goal,

@@ -1,3 +1,4 @@
+import {studentShare} from './consult.js';
 import {liveSupport} from './pathways.js';
 import {staffTools} from './tutors.js';
 import { classroomTools } from './live-coach.js';
@@ -225,7 +226,8 @@ export function classroom({ player,openPractice,view, select, current, notebook,
   const paths=liveSupport(player,openPractice);
   const lecture = seminar(send, joinField);
   const staff=staffTools(send);
-  const client = roomClient({ tutorFile:staff.file,update, status, exit, pairEvent: pairs.incoming,
+  const share=studentShare(send);
+  const client = roomClient({ consultAck:share.ack,tutorFile:staff.file,update, status, exit, pairEvent: pairs.incoming,
     press(button){
       if(!connected||!state?.host)return;
       const target=$(({pause:'pauseLive',next:'advancePlan',round:'roundControl',seal:'sealCampaign'})[button]);
@@ -234,7 +236,7 @@ export function classroom({ player,openPractice,view, select, current, notebook,
       target.click();
     }
   });
-  const tools = classroomTools({send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
+  const tools = classroomTools({player,send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
     active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
   const matching = () => state?.week && current() === taskFor(state);
@@ -336,6 +338,7 @@ export function classroom({ player,openPractice,view, select, current, notebook,
     if (state?.host && state.term && (state.term.units.some(Boolean) || state.term.lessons.length))
       message += ' Export your semester backup from Tutor before leaving this computer.';
     staff.reset();
+    share.clear();
     tools.clear();
     paths.clear();
     pairs.clear();
@@ -516,6 +519,7 @@ export function classroom({ player,openPractice,view, select, current, notebook,
     $('playRound').textContent = s.hunt ? 'Open Bug Hunt' : 'Open coding mission';
     $('classCode').textContent = 'Room ' + id;
     pairs.update(s, task, reconnect);
+    share.update(s,task);
     lecture.update(s, id);
     if(s.host)staff.update(s,id);
     tools.update(s,id);
@@ -722,7 +726,8 @@ export function classroom({ player,openPractice,view, select, current, notebook,
       const mask = checks.reduce((n, passed, i) => n | (passed ? 1 << i : 0), 0);
       const issue = tools.optIn() && (error || checks.includes(false)) ? classify(error) : undefined;
       const result={type:'run', round:ticket.round, phase:'code', week:ticket.week, hunt:ticket.hunt,
-        custom:ticket.custom,mask,issue,attempt:runNumber+1};
+        custom:ticket.custom,mask,issue,executed:!error,attempt:runNumber+1};
+      share.report(ticket.round,runNumber+1,checks);
       if ((!connected || state.hold) ? client.deferRun(result) : send(result)) runNumber++;
     },
 

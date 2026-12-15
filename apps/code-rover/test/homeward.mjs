@@ -57,7 +57,7 @@ try {
   await launch('council', 'Crew decision');
   assert.equal(
     await host.evaluate(
-      () => Object.keys(JSON.parse(localStorage.getItem('engg1001:semester:3'))?.records || {}).length,
+      () => Object.keys(JSON.parse(localStorage.getItem('engg1001:semester:4'))?.records || {}).length,
     ),
     0,
     'Solo rehearsal does not count as a lecture',
@@ -108,6 +108,7 @@ try {
   for (const [i, text] of ['PENDING_SAMPLE 6 * 3', '9', '18', '63', 'SOLUTION_SAMPLE repeated addition'].entries())
     await a.locator('#puzzleText' + i).fill(text);
   await a.locator('#puzzleKey').selectOption('1');
+  await a.locator('#allowReuse').check();
   await click(a, 'submitPuzzle');
   await see(host, 'privateVoyage', 'PENDING_SAMPLE');
   await host.locator('#publishPuzzle1').focus();
@@ -119,6 +120,9 @@ try {
   await expect(host.locator('#publishPuzzle1')).toBeFocused();
   await accessible(host, '#privateVoyage, #voyageStage, #voyageControl');
   await accessible(a, '#voyageStage, #voyageControl');
+  await expect(host.locator('#savePuzzle2')).toHaveCount(0);
+  await click(host,'savePuzzle1');
+  await see(host,'bankStatus','saved');
   await click(host, 'dismissPuzzle2');
   await expect(host.locator('#dismissPuzzle2')).toHaveCount(0, { timeout: 15000 });
   assert.ok(!JSON.stringify(publicFrames).includes('PENDING_SAMPLE'));
@@ -131,6 +135,12 @@ try {
   await see(b, 'voyageStage', 'SOLUTION_SAMPLE');
   for (const p of people) await click(p, 'ratePuzzle4');
   await see(host, 'voyageStage', '4.0 / 5');
+  await host.locator('#privateVoyage summary').filter({hasText:'PENDING_SAMPLE'}).click();
+  await click(host,'playBank0');
+  await expect(b.locator('#cast0')).toBeVisible({timeout:12000});
+  await expect(b.locator('#voyageStage')).not.toContainText('SOLUTION_SAMPLE');
+  for(const p of people)await click(p,'cast0');
+  await seal();
   await launch('duel', 'Algorithm showdown');
   for (const [i, p] of people.entries()) {
     await p.locator('#voyageStage textarea').fill(i === 0 ? showdown.solution : 'samples = [' + (i + 2) + ']*4');
@@ -175,7 +185,7 @@ try {
   await click(host, 'leaveRoom');
   await click(host, 'endClass');
   await a.locator('#lounge:visible').waitFor();
-  const term = await host.evaluate(() => JSON.parse(localStorage.getItem('engg1001:semester:3')));
+  const term = await host.evaluate(() => JSON.parse(localStorage.getItem('engg1001:semester:4')));
   const [sample] = Object.values(term.records);
   assert.deepEqual(
     sample.insights.map((q) => q.correct),

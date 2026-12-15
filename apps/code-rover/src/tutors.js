@@ -1,3 +1,4 @@
+import {tutorExcerpts} from './consult.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { roomClient, validCode } from './room-client.js';
 import { $, node, note, action, group, field, status, disclose, box } from './study-tools.js';
@@ -94,8 +95,13 @@ export function tutorPage() {
     list,
   );
   let signature;
+  const privateArea=node('div','','rover-stack');
+  list.before(privateArea);
+  const excerpts=tutorExcerpts(privateArea);
   const client = roomClient({
+    consult:excerpts.receive,
     update(s, code) {
+      excerpts.update(s);
       const next = JSON.stringify(s);
       list.inert = s.paused;
       const label = 'Room ' + code + ' · Tutor ' + s.tutor + (s.paused ? ' · Paused' : ' · Connected');
@@ -104,7 +110,7 @@ export function tutorPage() {
       signature = next;
       const focus = document.activeElement?.id;
       const send = (payload) => client.send({ phase: s.phase, round: s.round, ...payload });
-      list.replaceChildren(node('strong', 'Raised hands · first 40'));
+      list.replaceChildren(node('strong', 'Raised hands · 40 at a time, yours first'));
       if (!s.requests.length) list.append(note('No requests waiting.'));
       for (const { name, id, assigned } of s.requests) {
         const mine = s.tutor === assigned;
@@ -137,11 +143,13 @@ export function tutorPage() {
     status(text, online) {
       info.textContent = text;
       list.inert = !online;
+      if(!online)excerpts.update(null);
       if (online) signature = null;
     },
     exit(text) {
       signature = null;
       list.replaceChildren();
+      excerpts.update(null);
       info.textContent = text;
       file.disabled = false;
       leave.hidden = true;

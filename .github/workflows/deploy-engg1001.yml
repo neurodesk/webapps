@@ -48,12 +48,13 @@ jobs:
           curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:49771/ -o /dev/null
           curl -fsS 'http://127.0.0.1:49771/__scheduled?cron=*/15+*+*+*+*'
           curl -fsS http://127.0.0.1:49771/api/health | jq -e '.ok and .last.rooms'
-          CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/voyage.spec.js e2e/launchpad.spec.js e2e/autopilot.spec.js e2e/pathways.spec.js --workers=1
+          CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/voyage.spec.js e2e/launchpad.spec.js e2e/autopilot.spec.js e2e/pathways.spec.js e2e/frontier.spec.js --workers=1
           node apps/code-rover/test/offline-practice.mjs
           node apps/code-rover/test/homeward.mjs
           node apps/code-rover/test/campaign.mjs
           node apps/code-rover/test/autopilot.mjs
           node apps/code-rover/test/fleet.mjs
+          node apps/code-rover/test/frontier.mjs
           node apps/code-rover/test/colony.mjs
           node apps/code-rover/test/seminar.mjs
           node apps/code-rover/test/live.mjs
@@ -144,7 +145,7 @@ jobs:
         run: |
           pnpm --filter neurodesk-webapps --filter code-rover... --filter @neurodesk/desktop... install --frozen-lockfile
           pnpm exec playwright install --with-deps --only-shell chromium
-          for suite in homeward campaign autopilot fleet colony seminar live crew rescue; do
+          for suite in homeward campaign autopilot fleet frontier colony seminar live crew rescue; do
             if ! timeout --kill-after=10s 4m node "apps/code-rover/test/$suite.mjs"; then
               echo "::warning::Retrying $suite in a fresh temporary room"
               sleep 8

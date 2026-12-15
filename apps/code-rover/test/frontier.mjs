@@ -1,0 +1,184 @@
+import { chromium, expect } from '@playwright/test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { titleOf } from '../src/campaign.js';
+import { lectureProblem, jobFor } from '../src/league.js';
+import { readLecture } from '../src/lesson-bank.js';
+const root = process.env.COURSE_TEST_URL || 'http://127.0.0.1:49771/';
+const browser = await chromium.launch(),
+  errors = [],
+  frames = new Map();
+async function visit(query) {
+  const p = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1120, height: 850 } });
+  p.setDefaultTimeout(24000);
+  frames.set(p, []);
+  p.on('pageerror', (err) => {
+    errors.push(err.message);
+    console.error('Page error', err.message);
+  });
+  p.on('websocket', (ws) =>
+    ws.on('framereceived', ({ payload }) => {
+      if (payload !== 'pong') frames.get(p).push(JSON.parse(payload));
+    }),
+  );
+  await p.goto(root + query);
+  return p;
+}
+const click = (p, id) => p.locator('#' + id).click();
+const see = (p, id, text) => expect(p.locator('#' + id)).toContainText(text, { timeout: 25000 });
+const select = (p, id, value) => p.locator('#' + id).selectOption({ value: String(value) });
+const host = await visit('?live=1&week=1');
+try {
+  await click(host, 'createRoom');
+  await see(host, 'classCode', 'Room ');
+  const code = (await host.locator('#classCode').innerText()).split(' ')[1];
+  const started = host.context().waitForEvent('page');
+  await click(host, 'openDisplay');
+  const display = await started;
+  display.on('pageerror', (e) => errors.push(e.message));
+  const students = [];
+  for (let i = 0; i < 3; i++) {
+    const p = await visit('?room=' + code);
+    await p.locator('#lowData').check();
+    await click(p, 'joinRoom');
+    await p.locator('#arena:visible').waitFor();
+    students.push(p);
+  }
+  const [a, b] = students;
+  await click(host, 'deskLabel');
+  await host.locator('summary').filter({ hasText: 'Record a lecture' }).click();
+  await click(host, 'tapeToggle');
+  await host.fill('#tapeNote', 'Try tracing the expression');
+  await click(host, 'tapeAdd');
+  await click(host, 'tapeCheck');
+  await host.click('#campaignSetup summary');
+  await select(host, 'liveWeek', 1);
+  const start = async (kind) => {
+    await select(host, 'campaignGame', kind);
+    await click(host, 'launchCampaign');
+    await Promise.all([host, ...students].map((p) => see(p, 'campaignStage', titleOf(kind))));
+    return frames.get(a).findLast((f) => f.campaign?.kind === kind).campaign;
+  };
+  const close = async () => {
+    await click(host, 'sealCampaign');
+    await host.locator('#sealCampaign').waitFor({ state: 'detached' });
+  };
+  await start('demo');
+  await host.fill('#codeAlong', 'print(19 + 4)');
+  await click(host, 'broadcastDemo');
+  await see(a, 'campaignStage', '19 + 4');
+  await close();
+  await start('clinic');
+  await expect(display.locator('canvas').first()).toBeVisible({ timeout: 15000 });
+  await close();
+  const blind = await start('blackout');
+  assert(!Object.hasOwn(blind.question, 'answer'));
+  await a.locator('[data-view="mission"]').click();
+  await click(a, 'quickRun');
+  await expect(a.locator('#feedback')).toContainText('paused');
+  await a.locator('[data-view="live"]').click();
+  const respond = async (answer) => {
+    await Promise.all(
+      students.map(async (p) => {
+        await p.fill('#campaignPython', 'PRIVATE_WRITTEN');
+        await p.fill('#blindAnswer', answer);
+        await click(p, 'sendCampaign');
+        await see(p, 'campaignReceipt', 'recorded');
+      }),
+    );
+    await see(host, 'campaignStage', '3 submitted');
+  };
+  await respond(lectureProblem(1, 0).answer);
+  await click(host, 'sealCampaign');
+  await see(a, 'campaignReceipt', 'First · Correct');
+  await see(b, 'campaignStage', 'Walk through');
+  await click(host, 'sealCampaign');
+  await see(a, 'campaignStage', 'fresh problem');
+  await respond('no');
+  await close();
+  await see(host, 'campaignDesk', '3 matched attempts');
+  await see(a, 'campaignReceipt', 'Second · Missed');
+  for (const p of students) await click(p, 'react2');
+  await see(host, 'campaignDesk', 'Ready for more 3');
+  assert(!JSON.stringify(frames.get(host)).includes('PRIVATE_WRITTEN'));
+  for (const p of students) assert(!JSON.stringify(frames.get(p)).includes('"trend"'));
+  await start('later');
+  await respond(lectureProblem(1, 2).answer);
+  await close();
+  await expect(host.locator('#campaignDesk')).not.toContainText('matched follow-ups');
+  for (const kind of ['industry', 'outbreak', 'finale']) {
+    await start(kind);
+    for (let stage = 0; stage < 3; stage++) {
+      await see(a, 'campaignStage', 'Shift ' + (stage + 1) + ' of 3');
+      const e = frames.get(a).findLast((f) => f.campaign?.kind === kind).campaign;
+      assert.equal(e.stage, stage);
+      assert(!e.points && !e.totals);
+      if (kind !== 'industry') {
+        const q = jobFor(e);
+        await a.fill('#campaignPython', q.prefix + q.solution);
+      }
+      await click(a, 'testLeague');
+      await expect(a.locator('#sendCampaign')).toBeEnabled({ timeout: 90000 });
+      await click(a, 'sendCampaign');
+      await see(a, 'campaignReceipt', 'recorded');
+      await see(host, 'campaignStage', '1 submitted');
+      await click(host, 'sealCampaign');
+    }
+    await see(a, 'campaignStage', 'Event results');
+    await see(host, 'campaignStage', 'Semester championship');
+    console.log(kind, 'verified in real Python');
+  }
+  const sample = await host.evaluate(
+    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:4')).records)[0],
+  );
+  assert.equal(sample.league[14][0], 300);
+  assert.deepEqual(sample.trends, [[1, 3, 3, 0, -1]]);
+  await host.locator('summary').filter({ hasText: 'Tutor co-hosts' }).click();
+  const file = host.waitForEvent('download');
+  await click(host, 'inviteTutor');
+  const key = await readFile(await (await file).path());
+  const tutor = await visit('?assist=1');
+  await tutor.locator('#tutorKey').setInputFiles({ name: 'key.json', mimeType: 'application/json', buffer: key });
+  await see(tutor, 'assistStatus', 'Connected');
+  await click(host, 'roundControl');
+  await a.locator('#voteList button').first().click();
+  await see(host, 'classGoal', '1 of 3');
+  await click(host, 'roundControl');
+  await see(a, 'roundLabel', 'Coding challenge');
+  await click(a, 'playRound');
+  await click(a, 'quickRun');
+  await expect(a.locator('#meter')).toHaveText('7 / 12 m', { timeout: 90000 });
+  await a.locator('[data-view="live"]').click();
+  await click(a, 'raiseHand');
+  await click(tutor, 'assist1');
+  await see(a, 'askSupport', 'Tutor 1 assigned');
+  await a.locator('summary').filter({ hasText: 'Private help' }).click();
+  await a.fill('#consultText', 'print("TUTOR_ONLY")');
+  await click(a, 'sendConsult');
+  await see(a, 'consultStatus', 'consent');
+  await a.check('#consultConsent');
+  await click(a, 'sendConsult');
+  await see(a, 'consultStatus', 'Sent once');
+  await expect(tutor.locator('[data-consult]')).toContainText('TUTOR_ONLY');
+  for (const p of [host, ...students]) assert(!JSON.stringify(frames.get(p)).includes('TUTOR_ONLY'));
+  await click(a, 'withdrawConsult');
+  await expect(tutor.locator('[data-consult]')).toHaveCount(0);
+  await a.check('#consultConsent');
+  await click(a, 'sendConsult');
+  await expect(tutor.locator('[data-consult]')).toHaveCount(1);
+  await click(tutor, 'assist1');
+  await expect(tutor.locator('[data-consult]')).toHaveCount(0, { timeout: 18000 });
+  const tape = host.waitForEvent('download');
+  await click(host, 'tapeDownload');
+  const raw = await readFile(await (await tape).path(), 'utf8'),
+    recording = readLecture(raw);
+  for (const hidden of ['PRIVATE_WRITTEN', 'TUTOR_ONLY', JSON.parse(key).key]) assert(!raw.includes(hidden));
+  assert(recording.some((f) => f.code === 'print(19 + 4)'));
+  for (const kind of ['poll', 'code', 'note', 'checkpoint']) assert(recording.some((f) => f.kind === kind));
+  assert.deepEqual(errors, []);
+  console.log('Club league, blackout privacy, instant feedback, projector, tutor sharing and recording passed.');
+} finally {
+  if (await host.locator('#arena').isVisible())
+    await host.evaluate(() => document.querySelector('#endClass').click()).catch(() => {});
+  await browser.close();
+}

@@ -1,19 +1,29 @@
-import {recap,transfer,latestWeek} from './pathways.js';
-import {chapter,datasets,showcase} from './chapters.js';
-import {fade,examples,revision} from './teaching.js';
-import {planetWalk} from './red-planet.js';
-import {preflight} from './preflight.js';
-import { node, group, box, note, field, action, $ } from './study-tools.js';
+import { drawWorld, worldCanvas, stations, traverse } from './traverse.js';
+import { animationLab } from './lenses.js';
+import { follow, journey, dueForLater } from './follow-up.js';
+import { playback } from './lecture.js';
+import { recap, transfer, latestWeek } from './pathways.js';
+import { chapter, datasets, showcase } from './chapters.js';
+import { fade, examples, revision } from './teaching.js';
+import { planetWalk } from './red-planet.js';
+import { preflight } from './preflight.js';
+import { node, group, box, note, field, action, disclose, $ } from './study-tools.js';
 import { topic, quizzes } from './study-bank.js';
 import { names, nextWeek, weakest, atHome } from './recall.js';
 import { pendingMock, clearMock, daily, readiness, marking, personalMock } from './exam-lab.js';
-import { initialStores, disciplines } from './engineering.js';
-import { fieldwork, sorting, matrix, outpost } from './engineering-ui.js';
+import { disciplines } from './engineering.js';
+import { fieldwork, sorting, matrix } from './engineering-ui.js';
 import { Notebook } from './kernel.js';
 import { watchRecording } from './studio.js';
 
 const modes = [
   ['home', 'My day'],
+  ['friends', 'Play with friends'],
+  ['valley', 'Drive on Mars'],
+  ['visual', 'Visual explanations'],
+  ['follow', 'Seven-day check'],
+  ['journey', 'My revision journey'],
+  ['playback', 'Lecture replay'],
   ['daily', 'Five-minute check-in'],
   ['readiness', 'My evidence'],
   ['marker', 'Be the marker'],
@@ -24,12 +34,35 @@ const modes = [
   ['projects', 'Engineering projects'],
   ['tycoon', 'Mars Tycoon'],
   ['recording', 'Coding replay'],
-  ['examples','Worked examples'],['paper','Python to paper'],['revision','Revision planner'],['survey','Explore Mars in 3D'],['ready','Check my device'],
-  ['book','Interactive textbook'],['transfer','Python and paper record'],['recap','My lecture recap'],['datasets','Real engineering data'],['showcase','My portfolio'],
+  ['examples', 'Worked examples'],
+  ['paper', 'Python to paper'],
+  ['revision', 'Revision planner'],
+  ['survey', 'Explore Mars in 3D'],
+  ['ready', 'Check my device'],
+  ['book', 'Interactive textbook'],
+  ['transfer', 'Python and paper record'],
+  ['recap', 'My lecture recap'],
+  ['datasets', 'Real engineering data'],
+  ['showcase', 'My portfolio'],
 ];
 const start = {
-  book:chapter,transfer,recap,datasets,showcase,
-  home: overview,examples,paper:fade,revision,survey:planetWalk,ready:preflight,
+  friends,
+  valley: traverse,
+  visual: animationLab,
+  follow,
+  journey,
+  playback,
+  book: chapter,
+  transfer,
+  recap,
+  datasets,
+  showcase,
+  home: overview,
+  examples,
+  paper: fade,
+  revision,
+  survey: planetWalk,
+  ready: preflight,
   daily,
   readiness,
   marker: marking,
@@ -42,72 +75,124 @@ const start = {
   recording: watchRecording,
 };
 function overview(panel, ctx) {
-  const {
-    week: w,
-    player: { data },
-    open,
-    view,
-    mission,
-    room,
-    learn,
-  } = ctx;
-  const live = room();
-  const current = nextWeek(data),
-    due = weakest(data, w, 1, undefined, w)[0],
-    draft = pendingMock();
-  const quiz = quizzes.findIndex((q) => q[0] === w);
+  const { week: w, player, view, open, mission, learn, room } = ctx;
+  const data = player.data,
+    live = room(),
+    draft = pendingMock(),
+    recent = latestWeek(data);
   const solved = data['week-' + w]?.solved;
-  const art = outpost(
-    data['workshop-4']?.settlement || initialStores,
-    names.filter(([k]) => data['week-' + k]?.solved).length,
-  );
+  const current = solved ? nextWeek(data) : w;
   const cta = action(
     'startDay',
-    live
-      ? 'Return to room ' + live.code
-      : draft
-      ? 'Resume my mock'
-      : solved && current !== w
-      ? 'Continue to week ' + current
-      : 'Start week ' + w + ' · ' + topic(w),
-    () => (live ? view('live') : draft ? open('mock') : mission(solved ? current : w)),
+    'Continue my adventure · ' +
+      (live ? 'Return to room ' + live.code : draft ? 'Resume my mock' : 'Start week ' + current),
+    () => (live ? view('live') : draft ? open('mock') : mission(current)),
   );
   cta.className = 'nd-btn nd-btn-primary';
-  cta.textContent='Continue today’s adventure · '+cta.textContent;
-  const recent=latestWeek(data);
-  const thisWeek = group(
+  const controls = group(
+    cta,
+    action('todayJoin', live ? 'Rejoin class' : 'Join today’s class', () => view('live')),
+    action('friends', 'Play with friends', () => open('friends')),
+    action('prepare', 'Prepare for exams', () => open('journey')),
+  );
+  const map = worldCanvas(),
+    row = data['trail-1'] || {},
+    i = row.location ?? 146;
+  drawWorld(
+    map,
+    player,
+    [i % 24, Math.floor(i / 24)],
+    stations[w - 1],
+    stations[w - 1],
+    [],
+    'WEEK ' + w + '    /    CANDOR VALLEY',
+  );
+  const route = node('div', '', 'rover-stack');
+  route.append(
+    map,
+    action('openValley', 'Drive the rover and program your scout', () => open('valley')),
+  );
+  const weekButtons = group(
     action('todayMission', 'Open mission', () => mission(w)),
     action('todayGuide', 'Step-by-step guide', () => learn('guide', w)),
   );
+  const quiz = quizzes.findIndex((q) => q[0] === w);
   if (quiz >= 0)
-    thisWeek.append(
+    weekButtons.append(
       action('todayQuiz', 'Quiz ' + (quiz + 1) + ' · ' + quizzes[quiz][1], () => learn('quiz', w, quiz + 1)),
     );
-  if (w === 5 || w === 14) thisWeek.append(action('todayExam', 'Exam rehearsal', () => open('mock')));
-  const cards = (from, to) =>
-    group(...modes.slice(from, to).map(([id, label]) => action('today-' + id, label, () => open(id))));
-  const layout = node('div', '', 'rover-grid');
-  const lessons = node('div', '', 'rover-stack');
-  lessons.append(
-    box(node('strong', topic(w) + (solved ? ' · completed' : ' · your mission')), thisWeek),
-    box(node('strong', 'Review · ' + topic(due.w)), note(due.state), cards(1, 5)),
+  if (w === 5 || w === 14) weekButtons.append(action('todayExam', 'Exam rehearsal', () => open('mock')));
+  const layout = node('div', '', 'rover-grid'),
+    now = node('div', '', 'rover-stack');
+  const focus = weakest(data, w, 1, undefined, w)[0];
+  const later = Object.keys(data)
+    .filter((k) => k.startsWith('trail-') && dueForLater(data[k]?.recall))
+    .map((k) => Number(k.slice(6)))[0];
+  now.append(
+    box(node('strong', 'Week ' + w + ' · ' + topic(w)), note(live ? live.label : atHome(data, w)), weekButtons),
+    group(
+      action('openVisual', 'Visual explanation', () => open('visual')),
+      action('openBook', 'Interactive textbook', () => open('book')),
+    ),
+    later
+      ? action('dueFollow', 'Seven-day check due · Week ' + later, () => open('follow', later))
+      : action('today-daily', 'Five-minute check-in · W' + focus.w, () => open('daily', focus.w)),
   );
-  layout.append(art.panel, lessons);
+  if (recent)
+    now.append(action('lastLecture', 'My latest lecture recap · Week ' + recent, () => open('recap', recent)));
+  layout.append(route, now);
+  const list = (label, ids) =>
+    disclose(
+      label,
+      group(
+        ...ids.split(' ').map((id) => action('today-' + id, modes.find((m) => m[0] === id)[1], () => open(id))),
+      ),
+    );
   panel.append(
-    node('strong', 'Today · Week ' + w + ' / 14', 'rover-title'),
-    note(live ? live.label : atHome(data, w)),
-    group(cta, ...(!live ? [action('todayJoin', 'Join class', () => view('live'))] : [])),
-    ...(recent?[action('lastLecture','My latest lecture recap · Week '+recent,()=>open('recap',recent))]:[]),
+    controls,
     layout,
-    box(node('strong','From class to independent practice'),cards(16)),
-    box(node('strong','From Python to the exam'),cards(11,14)),
+    list('Study and revision', 'examples paper transfer follow readiness revision marker mock recap'),
+    list('Engineering, projects and portfolio', 'matrix race robots projects datasets tycoon survey showcase'),
+    list('Recordings and device setup', 'recording playback ready'),
+  );
+}
+function friends(panel, { view, open, player }) {
+  const record = (player.data['trail-1'] ??= {});
+  const clubs = field(
+    'clubPicker',
+    'Your championship club',
+    [
+      [0, 'Aurora'],
+      [1, 'Comet'],
+      [2, 'Pulsar'],
+      [3, 'Eclipse'],
+    ],
+    record.club ?? 0,
+    (v) => {
+      record.club = +v;
+      player.save();
+    },
+  );
+  panel.append(
+    node('strong', 'Play with friends', 'rover-title'),
+    clubs,
+    note('Use the same club across sessions. Your first round entry fixes it for the room.'),
+    group(
+      action('friendJoin', 'Join or host a room', () => {
+        record.club = +clubs.querySelector('select').value;
+        player.save();
+        view('live');
+      }),
+      action('friendScout', 'Program a scout together', () => open('valley')),
+    ),
     box(
-      node('strong', 'Engineering workshop'),
-      note('Try a robot rendezvous or run the base in Mars Tycoon. Each weekly mission lights another window.'),
-      cards(5,11),cards(14,16),
+      node('strong', 'Hosting a game'),
+      note('Create a room and share its QR code. Open Classroom campaign and launch a game.'),
+      note(
+        'Try Settlement league, Debugging outbreak or the Championship final. A second device can join as a player.',
+      ),
     ),
   );
-  return art.stop;
 }
 
 export function todayPanel(deps) {
@@ -167,6 +252,7 @@ export function todayPanel(deps) {
     const panel = node('div', '', 'rover-stack');
     host.append(tabs, panel);
     cleanup = start[mode](panel, { ...deps, week, index, mode, execute, open, stop });
+    if (mode === 'home') panel.firstElementChild.after(tabs);
     $('today').scrollTop = 0;
     const url = new URL(location.href);
     for (const key of ['arcade', 'mars', 'learn', 'quiz', 'voyage', 'lab', 'hunt', 'builder', 'live', 'project'])

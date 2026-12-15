@@ -1,3 +1,4 @@
+import {coachPanel} from './lenses.js';
 import { todayPanel } from './today.js';
 import { voyage, companion } from './voyage.js';
 import { noteMistake } from './learning-data.js';
@@ -425,6 +426,8 @@ async function run(trace = false) {
       companion($('pipScene'),current.week,passed?'win':'think',player.data,passed?'We made it!':'Look at the first check that needs work.');
       $('pipScene').append(button('Open my retry notebook'));
       $('pipScene').lastChild.onclick = () => home.open('mistakes',current.week);
+      const clues=coachPanel(current,result,code,(m,w)=>launch.open(m,w));
+      if(clues)$('pipScene').prepend(clues);
     }
     coach.attempted(!result.error && result.checks.every(Boolean));
     live.report(ticket, result.checks || [], result.error);
@@ -444,7 +447,7 @@ async function run(trace = false) {
     } else {
       log.log(error.message, 'error');
       progress.end('Run interrupted', { success: false });
-      $('feedback').textContent = error.message.includes('Time limit') ? error.message : 'Python could not finish. Run again to restart the kernel. Details are in the console.';
+      $('feedback').textContent = (error.message.includes('Time limit') || error.message.includes('Python is paused')) ? error.message : 'Python could not finish. Run again to restart the kernel. Details are in the console.';
     }
   } finally {
     attempt = null;

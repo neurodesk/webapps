@@ -1,3 +1,4 @@
+import {more} from '../src/league.js';
 import { visibleStep } from './seminar.js';
 import { continuing } from '../src/fleet.js';
 
@@ -12,7 +13,7 @@ export function remoteFrame(room, connected) {
   const next = e && !e.closed ? 'seal' : !['lobby', 'results'].includes(phase) ? 'round' : 'next';
   const label =
     next === 'seal'
-      ? continuing(e) || (e.kind === 'relay' && e.stage < 2) || (!e.stage && ['court', 'auction'].includes(e.kind))
+      ? more(e) || continuing(e) || (e.kind === 'relay' && e.stage < 2) || (!e.stage && ['court', 'auction'].includes(e.kind))
         ? 'Next stage'
         : 'Close and reveal'
       : next === 'next'

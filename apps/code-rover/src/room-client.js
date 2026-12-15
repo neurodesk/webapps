@@ -32,7 +32,7 @@ export function waitingForAck(action, s) {
   if (s.voyage.kind === 'return') return !(p.voyager.mask & (1 << action.part));
   return !p.voyager.sent;
 }
-export function roomClient({ update, status, exit, pairEvent, tutorFile, press }) {
+export function roomClient({ update, status, exit, pairEvent, tutorFile, press, consult,consultAck }) {
   let session, ws, retry, heartbeat, tick;
   const pending = new Map();
   let failures = 0;
@@ -94,6 +94,8 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press }
         return;
       }
       const state = JSON.parse(event.data);
+      if(state.consult){if(session.tutor)consult?.(state.consult);return}
+      if(state.consultAck){consultAck?.(state.consultAck);return}
       if(state.remotePress){if(session.host&&state.tag===snapshot?.remoteTag)press?.(state.remotePress);return;}
       if(state.tutorFile){if(session.host)tutorFile?.(state.tutorFile);return;}
       if (state.error) {

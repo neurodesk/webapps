@@ -1,3 +1,5 @@
+import {startLeague,leagueAction,ownLeague,react} from './league.js';
+import {isLeague,validTable} from '../src/league.js';
 import {fleet} from '../src/fleet.js';
 import {fleetAction,initFleet,fleetSeat,galleryRoom} from './fleet.js';
 import {traceCard} from '../src/study-bank.js';
@@ -40,7 +42,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
     if (
       !index(week - 1, 14) ||
       !Number.isInteger(week) ||
-      !titleOf(kind) ||
+      !titleOf(kind) || (m.season!==undefined&&!validTable(m.season)) ||
       step >= 500 ||
       !index(m.earlier, 16384)
     )
@@ -60,6 +62,7 @@ export function campaignAction(room, seat, m, seats, online, random) {
     });
     if (kind === 'market') Object.assign(e, { offers: [], tools: [], next: 1 });
     if(tournament(kind))startContest(e,online?.size||1);
+    if(isLeague(kind))startLeague(room,e,m,online?.size);
     if(fleet(kind))initFleet(e);
     if(kind==='detective'&&index(m.focus,8))e.focus=m.focus;
     if(kind==='demo')Object.assign(e,{code:'# Week '+week+'\n'+traceCard(week,3).code,version:0});
@@ -67,8 +70,10 @@ export function campaignAction(room, seat, m, seats, online, random) {
     return 'room';
   }
   const e = current(room);
+  if(e&&m.type==='react'&&m.stage===e.stage)return react(room,e,seat,m);
   if (!e || e.closed || m.stage !== e.stage) return false;
   const kind = e.kind;
+  if(isLeague(kind))return leagueAction(room,seat,m);
   if(fleet(kind))return fleetAction(room,seat,m);
   if (!seat) {
     if (m.type === 'publishDemo' && kind === 'demo' && m.version === e.version && usableDemo(m.code)) {
@@ -144,16 +149,18 @@ export function campaignAction(room, seat, m, seats, online, random) {
 }
 export function ownCampaign(r, s) {
   const e = current(r);
-  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...fleetSeat(e,s) } : null };
+  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...fleetSeat(e,s), ...ownLeague(e,s) } : null };
 }
 export function campaignTerm(r) {
-  return { ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+  return { ...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
   const e = current(room);
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};
+  if(e.closed&&e.trend?.[1]>=3)desk.trend=e.trend;
+  if(e.closed&&e.reactions?.reduce((a,b)=>a+b,0)>=3)desk.reactions=e.reactions;
   if(e.kind==='gallery'&&!e.stage){
     desk.gallery=[...e.pending.map(({n,code})=>({n,code})),...e.items.map(({n,code})=>({n,code,approved:true}))];
     view.space=galleryRoom(e);

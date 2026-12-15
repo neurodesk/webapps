@@ -1,3 +1,5 @@
+let pausedForPaper=false;
+export function holdRuns(value){pausedForPaper=Boolean(value)}
 export class Notebook {
   worker = null;
 
@@ -26,6 +28,7 @@ export class Notebook {
 
   request(mission, code, signal, onRunning, stdin, preload, trace = false) {
     signal.throwIfAborted();
+    if (!preload && pausedForPaper) throw new Error('Python is paused for the classroom paper exercise. Wait for the reveal or leave the room.');
     if (this.worker?.onmessage) throw new Error('Wait for the current Python run or stop it first.');
     const worker = this.worker ??= new Worker(new URL('./kernel.worker.js', import.meta.url), { type: 'module' });
     return new Promise((resolve, reject) => {

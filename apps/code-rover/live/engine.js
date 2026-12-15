@@ -112,6 +112,7 @@ export function change(room, seat, msg, now, present = []) {
       && (msg.custom ?? false) === Boolean(mode(room).lesson)
       && Number.isInteger(msg.mask) && msg.mask >= 0 && msg.mask <= maskFor(room) && msg.attempt === turn.runs + 1) {
     turn.runs++;
+    turn.totalChecks=count(maskFor(room));
     turn.issue = Number.isInteger(msg.issue) && msg.issue >= 0 && msg.issue <= 8 ? msg.issue : undefined;
     turn.mask = msg.mask;
     turn.passed ||= msg.mask === maskFor(room);
@@ -133,6 +134,7 @@ export function personal(room, seat) {
     choice, voted: choice !== null, runs: turn.runs, checks: count(turn.mask),
     both: turn.first != null && turn.vote !== null,
     passed: turn.passed, won: turn.won, help: turn.help, tries: turn.tries,
+    ...(turn.help&&turn.assignment?{assignment:turn.assignment}:{}),
     assigned: turn.help ? turn.assigned || 0 : 0,
   };
   if (turn.passed && (room.phase === 'code' || room.phase === 'results')) {

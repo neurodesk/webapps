@@ -1,3 +1,4 @@
+import {recorder} from './lecture.js';
 import {navigation} from './autopilot.js';
 import {liveCampaign} from './live-campaign.js';
 import {titleOf} from './campaign.js';
@@ -152,7 +153,7 @@ export function planet(initial, join, finish) {
   }
   return { body, update, step: c.step };
 }
-export function classroomTools({ send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
+export function classroomTools({ player, send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
   let state,
     room,
     pending,
@@ -170,7 +171,8 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     discipline = 0;
   const pilot=navigation(label, suggestion=>advance(suggestion));
   const book = semester(begin, current, active);
-  const campaign = liveCampaign(send, book, notebook, refreshPlan);
+  const campaign = liveCampaign(send, book, notebook, refreshPlan,player);
+  const tape=recorder();
   const voyage = liveVoyage({send,book,notebook});
   function begin(lesson) {
     if (active() || pending) return;
@@ -327,7 +329,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
     parent.append(heat);
     if(s.phase==='results'&&s.week&&!s.custom&&!s.campaign&&!s.voyage&&!s.colony){
       const focus=max>=3&&bins.indexOf(max)<8?bins.indexOf(max):undefined;
-      heat.append(action('launchDetective',focus==null?'Turn this topic into a prediction':'Try a prediction · '+errorKinds[focus],()=>campaign.launch('detective',s.week,focus)),note('A fresh example. No student source or answers are projected.'));
+      heat.append(action('launchClinic',focus==null?'Show a visual explanation':'Explain '+errorKinds[focus],()=>campaign.launch('clinic',s.week,focus)),action('launchDetective',focus==null?'Turn this topic into a prediction':'Try a prediction · '+errorKinds[focus],()=>campaign.launch('detective',s.week,focus)),note('A fresh example. No student source or answers are projected.'));
     }
     if (s.phase !== 'code') return;
     parent.append(
@@ -375,6 +377,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
   function update(s, id) {
     state = s;
     room = id;
+    tape.update(s);
     voyage.update(s);
     campaign.update(s);
     if (first) {
@@ -464,6 +467,7 @@ export function classroomTools({ send, view, joinFlight, endFlight, current, sta
   function clear() {
     pilot.clear();
     guided.clear();
+    tape.clear();
     voyage.clear();
     campaign.clear();
     clearTimeout(unlock);

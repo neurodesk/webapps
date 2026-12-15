@@ -1,5 +1,5 @@
 import {remoteFrame,remotePress} from './remote.js';
-import {tutorFeed,tutorAction} from './tutors.js';
+import {tutorFeed,tutorAction,consult} from './tutors.js';
 import {campaignAction, campaignReport, campaignTerm, ownCampaign} from './campaign.js';
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
 import { teaching, visibleStep, publicLesson, privateLesson, ownLesson } from './seminar.js';
@@ -185,7 +185,7 @@ export class Classroom {
     }
     const [client, socket] = Object.values(new globalThis.WebSocketPair());
     this.ctx.acceptWebSocket(socket, [label]);
-    socket.serializeAttachment({ id, since: now, messages: 0, fresh: true });
+    socket.serializeAttachment({ id, since: now, joinedAt:now, messages: 0, fresh: true });
     this.queue();
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'rover-v1' } });
   }
@@ -333,10 +333,30 @@ export class Classroom {
     let msg;
     try { msg = JSON.parse(text); } catch { return; }
     const gallery = this.room.campaign?.kind==='gallery' && msg?.type==='contribute';
-    if (!msg || typeof msg !== 'object' || (msg.type !== 'duo' && text.length > (auth.id === 0 ? 8192 : gallery ? 4096 : 512))) {
+    if (!msg || typeof msg !== 'object' || (msg.type !== 'duo' && text.length > (auth.id === 0 ? 8192 : gallery || msg.type==='consult' ? 4096 : 512))) {
       return send(ws, { error: 'Check the length of your message.' });
     }
     if (this.advance(now)) this.broadcast();
+    if(msg.type==='consult'&&auth.id>0){
+      const packet=consult(this.room,this.seats.get(auth.id),msg);
+      const recipients=packet?this.ctx.getWebSockets('tutor-'+msg.tutor).filter(s=>{
+        const a=s.deserializeAttachment();
+        return s.readyState===1&&a?.tutor===msg.tutor&&a.key===this.room.tutors[msg.tutor-1];
+      }):[];
+      if(recipients.length){
+        // A claim reaches the student before the batched queue update. Send
+        // the authorised queue first on this same socket so the tutor can
+        // associate the first excerpt with the right rover even on a fast reply.
+        const {queue}=support(this.room,[...this.seats.values()],[]);
+        const feed=tutorFeed(this.room,msg.tutor,queue);
+        if(!feed.requests.some(row=>row.id===packet.id))recipients.length=0;
+        for(const recipient of recipients){
+          send(recipient,feed);
+          send(recipient,{consult:packet});
+        }
+      }
+      return send(ws,{consultAck:{assignment:msg.assignment,text:!recipients.length?'Unavailable. Check assignment, connection and excerpt.':packet.code?'Sent once to Tutor '+msg.tutor+'.':'Removal sent.'}});
+    }
     if(auth.tutor==='remote'){
       if(!this.room.remote||this.room.remote!==auth.key)return;
       const command=remotePress(this.room,msg);
@@ -363,6 +383,14 @@ export class Classroom {
       const i=msg.slot-1;
       if(!Number.isInteger(msg.slot)||i<0||i>=8||typeof msg.enable!=='boolean')return;
       this.closeTutor('tutor-'+msg.slot);
+      for(const s of this.seats.values()){
+        const t=s.turns[this.room.weeks.length-1];
+        if(!t?.help||t.assigned!==msg.slot)continue;
+        t.assigned=0;delete t.assignment;this.save(s.key,s);
+        for(const socket of this.ctx.getWebSockets('seat-'+s.id)){
+          if(socket.deserializeAttachment()?.id===s.id)send(socket,{patch:true,phase:this.room.phase,round:this.room.weeks.length,now,me:personal(this.room,s)});
+        }
+      }
       const keys=this.room.tutors??=Array(8).fill(null);
       keys[i]=msg.enable?crypto.randomUUID():null;
       this.save('room',this.room);
@@ -403,7 +431,7 @@ export class Classroom {
     }
     const seat = auth.id === 0 || auth.tutor ? null : this.seats.get(auth.id);
     if (seat === undefined) return;
-    if(['campaign','contribute','sealCampaign','moderateTool','publishDemo','curate','radio'].includes(msg.type)) {
+    if(['react','campaign','contribute','sealCampaign','moderateTool','publishDemo','curate','radio'].includes(msg.type)) {
       const close=msg.type==='sealCampaign' && !seat;
       const online=close||msg.type==='campaign'?new Set(this.ctx.getWebSockets().filter(s=>s.readyState===1).map(s=>s.deserializeAttachment()?.id).filter(id=>id>0)):null;
       if(!campaignAction(this.room,seat,msg,close?[...this.seats.values()]:[],online,()=>crypto.getRandomValues(new Uint32Array(1))[0])){
@@ -464,6 +492,7 @@ export class Classroom {
       } else if (msg.type==='assist' && !seat) {
         const target=this.seats.get(msg.id);
         if(!dispatch(this.room,target,msg))return reject();
+        target.turns[msg.round-1].assignment=crypto.randomUUID();
         this.save(target.key,target);
         for (const socket of this.ctx.getWebSockets('seat-'+target.id)) {
           if (socket.deserializeAttachment()?.id===target.id) send(socket,{...delta,me:personal(this.room,target)});
@@ -520,6 +549,9 @@ export class Classroom {
       return;
     }
     if (seat) {
+      if(msg.type==='run'&&msg.executed===true&&auth.joinedAt&&!auth.firstRun){
+        auth.firstRun=Math.max(1,Math.ceil((now-auth.joinedAt)/1000));ws.serializeAttachment(auth);
+      }
       this.save(seat.key, seat);
       send(ws, { patch: true, round: msg.round, phase: msg.phase, now, me: personal(this.room, seat) });
       this.queue();

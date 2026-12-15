@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const base = 'http://127.0.0.1:49771/';
 const total = Number(process.argv[2] || 800);
-assert.ok([800, 1000].includes(total));
+assert.ok([24, 800, 1000].includes(total));
 const source = await build({
   entryPoints: [fileURLToPath(new URL('../src/room-client.js', import.meta.url))],
   format: 'iife', globalName: 'rover', bundle: true, write: false,
@@ -20,11 +20,11 @@ try {
   await host.locator('#arena:visible').waitFor();
   const room = (await host.locator('#classCode').textContent()).split(' ')[1];
   const start = Date.now();
-  const cohorts = await Promise.all(Array.from({ length: total / 100 }, async (_, group) => {
+  const cohorts = await Promise.all(Array.from({ length: Math.ceil(total / 100) }, async (_, group) => {
     const p = await browser.newPage({ serviceWorkers: 'block' });
     await p.goto(base + '404.html');
     await p.addScriptTag({ content: source.outputFiles[0].text });
-    await p.evaluate(({ room, group }) => {
+    await p.evaluate(({ room, group, total }) => {
       const Socket = window.WebSocket;
       window.sockets = new Set();
       window.traffic = { bytes: 0, retry: 0, errors: [], examples:0 };
@@ -42,7 +42,7 @@ try {
           });
         }
       };
-      window.students = Array.from({ length: 100 }, (_, i) => {
+      window.students = Array.from({ length: Math.min(100,total - group * 100) }, (_, i) => {
         const seat = { choice: (group * 100 + i) % 3 };
         const client = window.rover.roomClient({
           status() {},
@@ -52,6 +52,16 @@ try {
               window.traffic.errors.push('unexpected disclosure');
             }
             if (s.phase === 'lobby') seat.ready = true;
+            if (s.campaign?.kind === 'industry') {
+              const e=s.campaign;
+              if(s.campaignDesk||s.term||(!e.closed&&e.points)||e.totals)window.traffic.errors.push('private league data');
+              if(!e.closed&&seat.shift!==e.stage){
+                seat.shift=e.stage;
+                client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:e.stage,club:i%4,values:[4,3,3+e.stage]});
+              }
+              if(s.me.cadet?.sent)seat['shift'+e.stage]=true;
+              if(e.closed&&e.shifts.length===3&&e.points.every(n=>n>0))seat.finish=true;
+            }
             if (s.campaign?.kind === 'gallery') {
               const e=s.campaign;
               const send=payload=>client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,...payload});
@@ -107,7 +117,7 @@ try {
         client.join(room);
         return seat;
       });
-    }, { room, group });
+    }, { room, group, total });
     return p;
   }));
   const all = prop => Promise.all(cohorts.map(page => page.waitForFunction(
@@ -138,6 +148,15 @@ try {
   const examples=(await Promise.all(cohorts.map(p=>p.evaluate(()=>window.traffic.examples)))).reduce((n,k)=>n+k,0);
   assert.equal(examples,2*total,'Only opening and revealing the vote should send the excerpts');
   console.log(total,'gallery ballots verified in both categories. Frames with approved excerpts:',examples);
+  await host.locator('#campaignGame').selectOption('industry');
+  await host.locator('#launchCampaign').click();
+  for(let i=0;i<3;i++){
+    await all('shift'+i);
+    await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+    await host.locator('#sealCampaign').click();
+  }
+  await all('finish');
+  console.log(total,'clubs checked over three shifts, no missed submissions');
   await host.locator('#gameSettings summary').click();
   await host.locator('#launchGame').click();
   await all('built');

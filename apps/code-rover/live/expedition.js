@@ -1,3 +1,4 @@
+import {puzzleFields} from '../src/lesson-bank.js';
 import {
   validWeek,
   operations,
@@ -39,31 +40,18 @@ export function termExtras(room) {
     ...(room.insights?.length ? { insights: room.insights } : {}),
   };
 }
-function validText(value, limit) {
-  return (
-    typeof value === 'string' &&
-    value.trim() &&
-    value.length <= limit &&
-    !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value)
-  );
-}
 function propose(room, seat, msg) {
   if (
     (seat.proposals || 0) >= 2 ||
     (room.puzzles || []).length >= 12 ||
-    !validText(msg.title, 105) ||
-    !validText(msg.explain, 96) ||
-    !Array.isArray(msg.options) ||
-    msg.options.length !== 3 ||
-    !msg.options.every((v) => validText(v, 28)) ||
-    new Set(msg.options.map((v) => v.trim())).size !== 3 ||
-    !index(msg.key, 3)
+    !puzzleFields(msg)
   )
     return false;
   seat.proposals = (seat.proposals || 0) + 1;
   room.puzzleCount = (room.puzzleCount || 0) + 1;
   const puzzle = {
     number: room.puzzleCount,
+    ...(msg.reuse===true?{reuse:true}:{}),
     title: msg.title,
     options: msg.options,
     key: msg.key,
@@ -87,14 +75,14 @@ export function expeditionAction(room, seat, msg, seats, random) {
     const { kind, week } = msg;
     if (!validWeek(week) || !(kind === 'puzzle' || operations.some(([id]) => id === kind)) || step >= 500)
       return false;
-    const puzzle = kind === 'puzzle' && room.puzzles?.find((p) => p.number === msg.number);
+    const puzzle = kind === 'puzzle' && (msg.library!==undefined?puzzleFields(msg.library):room.puzzles?.find((p) => p.number === msg.number));
     if (kind === 'puzzle' && !puzzle) return false;
     if (!room.routes) {
       if (!Array.isArray(msg.routes) || msg.routes.length !== 14 || !msg.routes.every((x) => index(x, 3)))
         return false;
       room.routes = [...msg.routes];
     }
-    if (puzzle) room.puzzles = room.puzzles.filter((p) => p !== puzzle);
+    if (puzzle?.number) room.puzzles = room.puzzles.filter((p) => p !== puzzle);
     const route = storyRoute(room.routes, week);
     // Keep payloads with answer keys and hidden seeds out of the public slide.
     room.segment = { id: step + 1, part: 'off', week };
@@ -249,5 +237,7 @@ export function voyageReport(room, seats) {
 export function readiness(connections) {
   const states = { ready: 0, paper: 0, waiting: 0, failed: 0 };
   for (const a of connections) if (a.id) states[a.ready || 'waiting']++;
+  const times=connections.filter(a=>a.id&&a.firstRun).map(a=>a.firstRun).sort((a,b)=>a-b);
+  if(times.length>=3)states.execution={n:times.length,median:times[Math.ceil(times.length/2)-1],p90:times[Math.ceil(times.length*.9)-1]};
   return states;
 }

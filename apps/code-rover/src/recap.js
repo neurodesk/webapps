@@ -233,6 +233,7 @@ export function pilot(read) {
     worst=Math.max(worst,s.slowLinks||0);
     if(start&&r.ready&&!firstReady)firstReady=1+Math.floor((Date.now()-start)/1000);
     history.textContent='Peak attendance '+peak+' · '+worst+' slow or reconnecting at peak disruption · '+(firstReady?'first Python ready within '+firstReady+' s of observation':'waiting for first Python startup');
+    history.textContent+=r.execution?' · Time from connection to first error-free live run (includes teaching time) · median '+r.execution.median+' s · p90 '+r.execution.p90+' s · '+r.execution.n+' current connections.':' · Waiting for three error-free runs on separate student connections.';
     if(history.closest('details')?.open&&Date.now()-previous>60000)check();
     const head = target.valueAsNumber;
     metric.textContent =
