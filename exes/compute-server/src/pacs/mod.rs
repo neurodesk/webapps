@@ -5,4 +5,5 @@
 pub mod adapter;
 pub mod config;
 pub mod dicom;
+pub mod operator;
 pub mod store;

@@ -654,7 +654,7 @@ async fn unknown_receipt_blocks_resend_and_profile_change_pauses_delivery() {
             "family": "derivedMR",
             "method": { "app": "easy-mp2rage", "version": "1" },
             "resultDigest": "res-unknown",
-            "mapping": { "role": "uni" },
+            "mapping": { "spatialReferenceRole": "uni" },
             "objectCount": 2
         }))
         .send()
@@ -672,7 +672,7 @@ async fn unknown_receipt_blocks_resend_and_profile_change_pauses_delivery() {
             series_uid,
             slot["sopInstanceUid"].as_str().unwrap(),
             (idx + 1) as u32,
-            idx as f64,
+            (idx + 1) as f64,
             Some(&source_sops[idx]),
             false,
         );
@@ -856,4 +856,485 @@ async fn mode_switches_pause_deliveries_and_never_restore_shared_owner_eligibili
         .unwrap();
     assert_eq!(info["dicom"]["nodes"][0]["id"], "lab");
     pairing.shutdown().await;
+}
+
+#[tokio::test]
+async fn live_config_reload_no_deadlock_and_operator_socket_enforces_mode_and_revocation() {
+    use compute_server::pacs::operator::{self, OperatorRequest};
+
+    let dir = tempfile::tempdir().unwrap();
+    let cfg_path = dir.path().join("pacs.json");
+    let cfg_v1 = pacs_config("r1", 16 * 1024 * 1024, 64);
+    std::fs::write(&cfg_path, serde_json::to_vec_pretty(&cfg_v1).unwrap()).unwrap();
+
+    let mut sc = serve_config(dir.path().to_path_buf(), false, cfg_v1);
+    sc.pacs_config_path = Some(cfg_path.clone());
+    let running = server::start(sc).await.unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+    let (_study_uid, _, _sops) = seed_study(&mem, 2);
+
+    let client = reqwest::Client::new();
+    let (tok, owner) = pair(&client, &base).await;
+
+    // Grant via live operator.sock!
+    let grant_resp = operator::try_send(
+        dir.path(),
+        &OperatorRequest::Grant {
+            grant: grant_all(&owner, "dr-live"),
+        },
+    )
+    .await
+    .unwrap()
+    .expect("live operator socket must answer");
+    assert!(grant_resp.ok);
+
+    // Search works on r1.
+    let search_resp = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "live-s1")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(search_resp.status(), StatusCode::CREATED);
+
+    // Update pacs.json on disk to revision r2 + new memory adapter name ("lab-v2") -> live reload MUST NOT deadlock!
+    let mut cfg_v2 = pacs_config("r2", 16 * 1024 * 1024, 64);
+    cfg_v2.nodes[0].adapter = AdapterConfig::Memory {
+        name: Some("lab-v2".into()),
+    };
+    std::fs::write(&cfg_path, serde_json::to_vec_pretty(&cfg_v2).unwrap()).unwrap();
+
+    let info: Value = tokio::time::timeout(
+        Duration::from_secs(5),
+        client
+            .get(format!("{base}/api/v1/info"))
+            .bearer_auth(&tok)
+            .send(),
+    )
+    .await
+    .expect("live reload must not deadlock")
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(info["dicom"]["nodes"][0]["profileRevision"], "r2");
+
+    // Rebuilt adapter points at fresh empty "lab-v2" backend, so r2 search returns 0 studies!
+    let search_v2: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "live-s2")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r2", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(search_v2["studies"].as_array().unwrap().len(), 0);
+
+    // Live RevokeOwner over operator.sock immediately invalidates live token AND scrubs PHI from state.json!
+    let rev_resp = operator::try_send(
+        dir.path(),
+        &OperatorRequest::RevokeOwner {
+            owner: owner.clone(),
+            operator: "sec-ops".into(),
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(rev_resp.ok);
+
+    let after_revoke = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "live-s3")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r2", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(after_revoke.status(), StatusCode::UNAUTHORIZED);
+
+    let state_text = std::fs::read_to_string(dir.path().join("pacs/state.json")).unwrap();
+    assert!(
+        !state_text.contains("PAT001") && !state_text.contains("DOE^JANE"),
+        "PHI must be scrubbed from state.json after revocation"
+    );
+
+    running.shutdown().await;
+
+    // Single-owner server MUST refuse live operator.sock Grant!
+    let single_dir = tempfile::tempdir().unwrap();
+    let single = server::start(serve_config(
+        single_dir.path().to_path_buf(),
+        true,
+        pacs_config("r1", 16 * 1024 * 1024, 64),
+    ))
+    .await
+    .unwrap();
+    let (_stok, sowner) = pair(&client, &single.base_url("http")).await;
+    let denied = operator::try_send(
+        single_dir.path(),
+        &OperatorRequest::Grant {
+            grant: grant_all(&sowner, "dr-single"),
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(!denied.ok);
+    single.shutdown().await;
+}
+
+#[tokio::test]
+async fn retry_while_sending_conflicts_and_narrowed_scope_blocks_old_handles_and_strict_derived_mr()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let running = server::start(serve_config(
+        dir.path().to_path_buf(),
+        false,
+        pacs_config("r1", 16 * 1024 * 1024, 64),
+    ))
+    .await
+    .unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+    let (study_uid, _, source_sops) = seed_study(&mem, 2);
+
+    let client = reqwest::Client::new();
+    let (tok, owner) = pair(&client, &base).await;
+    pacs.grant_owner(grant_all(&owner, "dr-alice")).unwrap();
+
+    // Malformed JSON and non-integer slot must return v1 JSON error envelope!
+    let bad_json = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "bad-json")
+        .header("Content-Type", "application/json")
+        .body("{not-json")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_json.status(), StatusCode::BAD_REQUEST);
+    let bad_json_body: Value = bad_json.json().await.unwrap();
+    assert_eq!(bad_json_body["error"]["code"], "invalid-spec");
+
+    let search: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "s1")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let series_id = search["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap();
+    let ret: Value = client
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r1")
+        .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let ret_id = ret["retrievalId"].as_str().unwrap();
+    wait_transfer(&client, &base, &tok, ret["transferId"].as_str().unwrap()).await;
+
+    let ret_detail: Value = client
+        .get(format!("{base}/api/v1/dicom/retrievals/{ret_id}"))
+        .bearer_auth(&tok)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let obj0_id = ret_detail["manifest"]["inputs"][0]["objects"][0]["objectId"]
+        .as_str()
+        .unwrap();
+
+    // Narrow grant study_scope to PAT999 -> existing retrieval manifest & instance bytes MUST return 403!
+    let mut narrowed = grant_all(&owner, "dr-alice");
+    narrowed.study_scope = StudyScope {
+        allow_all_studies: false,
+        patient_ids: vec!["PAT999".into()],
+        study_instance_uids: vec![],
+        modalities: vec![],
+    };
+    pacs.grant_owner(narrowed).unwrap();
+    assert_eq!(
+        client
+            .get(format!("{base}/api/v1/dicom/retrievals/{ret_id}"))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        client
+            .get(format!(
+                "{base}/api/v1/dicom/retrievals/{ret_id}/instances/{obj0_id}"
+            ))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    // Restore grant.
+    pacs.grant_owner(grant_all(&owner, "dr-alice")).unwrap();
+
+    // Reserve export and verify bad slot index returns JSON error envelope.
+    let exp: Value = client
+        .post(format!("{base}/api/v1/dicom/exports"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "e1")
+        .json(&json!({
+            "retrievalId": ret_id,
+            "nodeId": "lab",
+            "profileRevision": "r1",
+            "family": "derivedMR",
+            "method": { "app": "easy-mp2rage", "version": "1" },
+            "resultDigest": "res-strict",
+            "mapping": { "spatialReferenceRole": "uni" },
+            "objectCount": 2
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let export_id = exp["exportId"].as_str().unwrap();
+    let series_uid = exp["seriesInstanceUid"].as_str().unwrap();
+
+    let bad_slot = client
+        .post(format!(
+            "{base}/api/v1/dicom/exports/{export_id}/objects/not-a-number"
+        ))
+        .bearer_auth(&tok)
+        .header("Content-Type", "application/dicom")
+        .body(vec![1u8, 2, 3])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_slot.status(), StatusCode::BAD_REQUEST);
+    let bad_slot_body: Value = bad_slot.json().await.unwrap();
+    assert_eq!(bad_slot_body["error"]["code"], "invalid-spec");
+
+    // Wrong geometry (z_mm = 999.0 instead of 0.0) MUST be rejected!
+    let wrong_geom = make_mr(
+        "PAT001",
+        &study_uid,
+        series_uid,
+        exp["slots"][0]["sopInstanceUid"].as_str().unwrap(),
+        1,
+        999.0,
+        Some(&source_sops[0]),
+        false,
+    );
+    assert_eq!(
+        client
+            .post(format!("{base}/api/v1/dicom/exports/{export_id}/objects/0"))
+            .bearer_auth(&tok)
+            .header("Content-Type", "application/dicom")
+            .body(wrong_geom)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // Upload valid derived objects & seal.
+    for (idx, slot) in exp["slots"].as_array().unwrap().iter().enumerate() {
+        let b = make_mr(
+            "PAT001",
+            &study_uid,
+            series_uid,
+            slot["sopInstanceUid"].as_str().unwrap(),
+            (idx + 1) as u32,
+            (idx + 1) as f64,
+            Some(&source_sops[idx]),
+            false,
+        );
+        assert_eq!(
+            client
+                .post(format!(
+                    "{base}/api/v1/dicom/exports/{export_id}/objects/{idx}"
+                ))
+                .bearer_auth(&tok)
+                .header("Content-Type", "application/dicom")
+                .body(b)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
+    let sealed: Value = client
+        .post(format!("{base}/api/v1/dicom/exports/{export_id}/seal"))
+        .bearer_auth(&tok)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    // Slow down store so transfer stays in `sending`; retry while active MUST return 409 conflict!
+    mem.set_delay_ms(180);
+    let xfer: Value = client
+        .post(format!("{base}/api/v1/dicom/transfers"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "t-active")
+        .json(&json!({
+            "exportId": export_id,
+            "manifestDigest": sealed["manifestDigest"],
+            "profileRevision": "r1"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tid = xfer["transferId"].as_str().unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let retry_active = client
+        .post(format!("{base}/api/v1/dicom/transfers/{tid}/retry"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "retry-while-sending")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(retry_active.status(), StatusCode::CONFLICT);
+
+    let done = wait_transfer(&client, &base, &tok, tid).await;
+    assert_eq!(done["state"], "accepted");
+    assert_eq!(done["counts"]["accepted"], 2);
+    running.shutdown().await;
+}
+
+#[tokio::test]
+async fn concurrent_cleanups_preserve_shared_blobs_and_multinode_quarantine_isolates_peers() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = pacs_config("r1", 16 * 1024 * 1024, 64);
+    let mut node_b = cfg.nodes[0].clone();
+    node_b.id = "lab-b".into();
+    node_b.destination_identity = "orthanc-lab-2".into();
+    // Both nodes share the same local store ("lab").
+    cfg.nodes.push(node_b);
+
+    let running = server::start(serve_config(dir.path().to_path_buf(), false, cfg))
+        .await
+        .unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+    let (_study_uid, _, source_sops) = seed_study(&mem, 1);
+
+    let client = reqwest::Client::new();
+    let (tok_a, owner_a) = pair(&client, &base).await;
+    let (tok_b, owner_b) = pair(&client, &base).await;
+    pacs.grant_owner(grant_all(&owner_a, "dr-a")).unwrap();
+    let mut gb = grant_all(&owner_b, "dr-b");
+    gb.node_id = "lab-b".into();
+    pacs.grant_owner(gb).unwrap();
+
+    // Both owners retrieve the same SOP on two different nodes sharing the same local store.
+    let retrieve_for = |tok: String, node_id: String, k: String| {
+        let client = client.clone();
+        let base = base.clone();
+        async move {
+            let s: Value = client
+                .post(format!("{base}/api/v1/dicom/searches"))
+                .bearer_auth(&tok)
+                .header("Idempotency-Key", format!("s-{k}"))
+                .json(&json!({ "nodeId": node_id, "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            let sid = s["studies"][0]["series"][0]["seriesId"].as_str().unwrap();
+            let r: Value = client
+                .post(format!("{base}/api/v1/dicom/retrievals"))
+                .bearer_auth(&tok)
+                .header("Idempotency-Key", format!("r-{k}"))
+                .json(&json!({ "searchId": s["searchId"], "inputs": [{ "role": "uni", "seriesId": sid }] }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            wait_transfer(&client, &base, &tok, r["transferId"].as_str().unwrap()).await;
+            r["retrievalId"].as_str().unwrap().to_string()
+        }
+    };
+
+    let ret_a = retrieve_for(tok_a.clone(), "lab".into(), "a".into()).await;
+    let ret_b = retrieve_for(tok_b.clone(), "lab-b".into(), "b".into()).await;
+
+    // Owner A deletes its retrieval and triggers two concurrent cleanups -> Owner B's blob MUST survive!
+    assert_eq!(
+        client
+            .delete(format!("{base}/api/v1/dicom/retrievals/{ret_a}"))
+            .bearer_auth(&tok_a)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::ACCEPTED
+    );
+    tokio::join!(pacs.run_cleanups(), pacs.run_cleanups());
+
+    let detail_b: Value = client
+        .get(format!("{base}/api/v1/dicom/retrievals/{ret_b}"))
+        .bearer_auth(&tok_b)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let obj_b = detail_b["manifest"]["inputs"][0]["objects"][0]["objectId"]
+        .as_str()
+        .unwrap();
+    let dl_b = client
+        .get(format!(
+            "{base}/api/v1/dicom/retrievals/{ret_b}/instances/{obj_b}"
+        ))
+        .bearer_auth(&tok_b)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dl_b.status(), StatusCode::OK);
+    let bytes_b = dl_b.bytes().await.unwrap();
+    assert_eq!(
+        bytes_b.as_ref(),
+        mem.remote_bytes(&source_sops[0]).unwrap().as_slice()
+    );
+    assert_eq!(mem.local_copy_count(), 1);
+
+    running.shutdown().await;
 }

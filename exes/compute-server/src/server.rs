@@ -67,6 +67,15 @@ pub fn app_with_pacs(
     store: Arc<JobStore>,
     tools: Vec<Arc<dyn Tool>>,
 ) -> io::Result<(Router, Option<Arc<PacsStore>>)> {
+    let (router, pacs, _sessions) = app_with_pacs_and_sessions(config, store, tools)?;
+    Ok((router, pacs))
+}
+
+fn app_with_pacs_and_sessions(
+    config: Arc<ServeConfig>,
+    store: Arc<JobStore>,
+    tools: Vec<Arc<dyn Tool>>,
+) -> io::Result<(Router, Option<Arc<PacsStore>>, Arc<crate::auth::Sessions>)> {
     let policy = crate::auth::SessionPolicy {
         single_owner: config.single_owner,
         idle: config.session_idle,
@@ -83,7 +92,7 @@ pub fn app_with_pacs(
         None => None,
     };
     let state = AppState {
-        sessions,
+        sessions: sessions.clone(),
         submissions: Arc::new(api::SubmissionLocks::default()),
         config: config.clone(),
         store,
@@ -98,7 +107,7 @@ pub fn app_with_pacs(
         .nest("/api/v1", api::router(state))
         .merge(www_router)
         .layer(tower_http::trace::TraceLayer::new_for_http());
-    Ok((router, pacs))
+    Ok((router, pacs, sessions))
 }
 
 /// Creates the job store for a configuration, recovers it and starts it.
@@ -186,6 +195,7 @@ pub async fn start_with_tools(
         std::fs::set_permissions(&config.data_dir, std::fs::Permissions::from_mode(0o700))?;
     }
     let locks = crate::instance::acquire(&config.data_dir, config.runner == RunnerKind::Slurm)?;
+    crate::pacs::operator::write_runtime_mode(&config.data_dir, config.single_owner)?;
     if let Some(settings) = &config.slurm {
         crate::runner::slurm::checks::startup(settings, &config.data_dir, &config.data_roots)
             .await
@@ -193,8 +203,14 @@ pub async fn start_with_tools(
     }
     let config = Arc::new(config);
     let store = store(&config, tools.clone())?;
-    let (app, pacs) = app_with_pacs(config.clone(), store.clone(), tools)?;
+    let (app, pacs, sessions) = app_with_pacs_and_sessions(config.clone(), store.clone(), tools)?;
     let shutdown = CancellationToken::new();
+    crate::pacs::operator::start_listener(
+        &config.data_dir,
+        sessions,
+        pacs.clone(),
+        shutdown.clone(),
+    )?;
 
     let std_listener = std::net::TcpListener::bind(&config.listen)?;
     std_listener.set_nonblocking(true)?;

@@ -213,7 +213,7 @@ async function runFullOrthancWorkflow({ baseUrl, grantOwner, resultTag }) {
       seriesInstanceUid: exp.seriesInstanceUid,
       sopInstanceUid: sop,
       instanceNumber: i + 1,
-      zMm: i + 1,
+      zMm: objects[i].frames[0].imagePositionPatient[2],
       imageType: 'DERIVED\\PRIMARY',
       derivationDescription: `Derived ${resultTag}`,
       sourceSopInstanceUids: [objects[i].sopInstanceUid],

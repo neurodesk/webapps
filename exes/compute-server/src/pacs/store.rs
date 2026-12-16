@@ -1,6 +1,6 @@
 //! Durable state, authorization grants, dedicated transfer worker queue,
-//! ref-counted staging blobs, protected delivery records, cleanup queue and
-//! audit log for the paired PACS gateway.
+//! serialized ref-counted staging blobs, protected delivery records, cleanup
+//! queue and audit log for the paired PACS gateway.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 
-use crate::api::{hex_digest, new_job_id, ApiError};
+use crate::api::{hex_digest, new_job_id, ApiError, SubmissionLocks};
 use crate::auth::Sessions;
 
 use super::adapter::{
@@ -25,7 +25,8 @@ use super::adapter::{
 };
 use super::config::{PacsConfig, PacsNodeConfig, PacsOperation};
 use super::dicom::{
-    is_allowed_derived_mr_tag, new_dicom_uid, parse_dicom, FrameGeometry, OriginalAttributes,
+    is_allowed_derived_mr_nested_tag, is_allowed_derived_mr_tag, new_dicom_uid, parse_dicom,
+    FrameGeometry, OriginalAttributes, ParsedDicom,
 };
 
 /// Study-level access restriction attached to an operator grant.
@@ -43,27 +44,37 @@ pub struct StudyScope {
 }
 
 impl StudyScope {
-    pub fn allows_study(&self, study: &RemoteStudySummary) -> bool {
+    pub fn allows_identity(
+        &self,
+        patient_id: &str,
+        study_uid: &str,
+        modalities: &[String],
+    ) -> bool {
         if self.allow_all_studies {
             return true;
         }
-        let patient_ok =
-            self.patient_ids.is_empty() || self.patient_ids.iter().any(|p| p == &study.patient_id);
-        let study_ok = self.study_instance_uids.is_empty()
-            || self
-                .study_instance_uids
-                .iter()
-                .any(|u| u == &study.study_instance_uid);
-        let mod_ok = self.modalities.is_empty()
-            || study.series.iter().any(|s| {
-                self.modalities
-                    .iter()
-                    .any(|m| m.eq_ignore_ascii_case(&s.modality))
-            });
-        let has_any_constraint = !self.patient_ids.is_empty()
+        let has_any = !self.patient_ids.is_empty()
             || !self.study_instance_uids.is_empty()
             || !self.modalities.is_empty();
-        has_any_constraint && patient_ok && study_ok && mod_ok
+        if !has_any {
+            return false;
+        }
+        let patient_ok =
+            self.patient_ids.is_empty() || self.patient_ids.iter().any(|p| p == patient_id);
+        let study_ok = self.study_instance_uids.is_empty()
+            || self.study_instance_uids.iter().any(|u| u == study_uid);
+        let mod_ok = self.modalities.is_empty()
+            || modalities.iter().any(|m| {
+                self.modalities
+                    .iter()
+                    .any(|allowed| allowed.eq_ignore_ascii_case(m))
+            });
+        patient_ok && study_ok && mod_ok
+    }
+
+    pub fn allows_study(&self, study: &RemoteStudySummary) -> bool {
+        let mods: Vec<String> = study.series.iter().map(|s| s.modality.clone()).collect();
+        self.allows_identity(&study.patient_id, &study.study_instance_uid, &mods)
     }
 
     pub fn allows_query(&self, filters: &SearchFilters) -> bool {
@@ -96,6 +107,17 @@ impl StudyScope {
                 return false;
             }
         }
+        if let Some(m) = filters
+            .modality
+            .as_deref()
+            .filter(|s| !s.is_empty() && !s.contains('*') && !s.contains('?'))
+        {
+            if !self.modalities.is_empty()
+                && !self.modalities.iter().any(|a| a.eq_ignore_ascii_case(m))
+            {
+                return false;
+            }
+        }
         true
     }
 }
@@ -115,7 +137,6 @@ pub struct OwnerGrant {
     pub granted_by: String,
 }
 
-/// Opaque series handle inside a persisted search result.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchSeriesEntry {
@@ -127,7 +148,6 @@ pub struct SearchSeriesEntry {
     pub instance_count: usize,
 }
 
-/// Opaque study handle inside a persisted search result.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchStudyEntry {
@@ -151,7 +171,6 @@ struct SearchRecord {
     created_at: String,
     expires_at: String,
     studies: Vec<SearchStudyEntry>,
-    deleted: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +205,8 @@ pub struct RetrievedObjectRecord {
 pub struct RetrievalInputRecord {
     pub role: String,
     pub series_instance_uid: String,
+    #[serde(default)]
+    pub modality: String,
     pub expected_sop_instance_uids: Vec<String>,
     pub received_sop_instance_uids: Vec<String>,
     pub objects: Vec<RetrievedObjectRecord>,
@@ -211,7 +232,16 @@ struct RetrievalRecord {
     inputs: Vec<RetrievalInputRecord>,
     manifest_digest: Option<String>,
     error: Option<ErrorDetail>,
-    deleted: bool,
+}
+
+impl RetrievalRecord {
+    fn modalities(&self) -> Vec<String> {
+        self.inputs
+            .iter()
+            .map(|i| i.modality.clone())
+            .filter(|m| !m.is_empty())
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -265,7 +295,6 @@ struct ExportRecord {
     transfer_id: Option<String>,
     created_at: String,
     expires_at: String,
-    deleted: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,6 +332,17 @@ impl TransferState {
                 | TransferState::Cancelled
                 | TransferState::Failed
                 | TransferState::Unknown
+        )
+    }
+
+    pub fn is_active(self) -> bool {
+        matches!(
+            self,
+            TransferState::Queued
+                | TransferState::Receiving
+                | TransferState::Validating
+                | TransferState::Sending
+                | TransferState::Reconciling
         )
     }
 }
@@ -371,7 +411,8 @@ struct TransferRecord {
     warnings: Vec<String>,
     error: Option<ErrorDetail>,
     revision_authorizations: Vec<RevisionAuthorization>,
-    deleted: bool,
+    #[serde(default)]
+    operator_authorized_resume: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -382,6 +423,15 @@ struct IdempotencyBinding {
     expires_at: String,
 }
 
+/// PHI-free tombstone retained ONLY while an expired resource awaits final
+/// purge, so its owner receives `410 expired` until cleanup completes and `404`
+/// afterwards (foreign owners always receive `404`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExpiredTombstone {
+    owner: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PendingCleanup {
@@ -389,6 +439,10 @@ struct PendingCleanup {
     node_id: Option<String>,
     adapter_local_ids: Vec<String>,
     blob_hashes: Vec<String>,
+    #[serde(default)]
+    estimated_bytes: u64,
+    #[serde(default)]
+    tombstone_keys: Vec<String>,
     created_at: String,
 }
 
@@ -423,6 +477,8 @@ struct PersistedState {
     exports: BTreeMap<String, ExportRecord>,
     transfers: BTreeMap<String, TransferRecord>,
     idempotency: BTreeMap<String, IdempotencyBinding>,
+    #[serde(default)]
+    expired_tombstones: BTreeMap<String, ExpiredTombstone>,
     pending_cleanups: Vec<PendingCleanup>,
     blob_refs: BTreeMap<String, u64>,
 }
@@ -438,6 +494,17 @@ enum WorkItem {
     Retrieve { transfer_id: String },
     Deliver { transfer_id: String },
     Cleanup,
+}
+
+struct ActiveTransferGuard {
+    active: Arc<Mutex<BTreeSet<String>>>,
+    id: String,
+}
+
+impl Drop for ActiveTransferGuard {
+    fn drop(&mut self) {
+        self.active.lock().unwrap().remove(&self.id);
+    }
 }
 
 /// Durable paired PACS gateway state and worker runtime.
@@ -456,6 +523,9 @@ pub struct PacsStore {
     grants: Mutex<Vec<OwnerGrant>>,
     protected: Mutex<Vec<ProtectedDeliveryRecord>>,
     channels: Mutex<BTreeMap<String, broadcast::Sender<TransferEvent>>>,
+    active_transfers: Arc<Mutex<BTreeSet<String>>>,
+    idempotency_locks: SubmissionLocks,
+    cleanup_lock: tokio::sync::Mutex<()>,
     work_tx: mpsc::UnboundedSender<WorkItem>,
     shutdown: CancellationToken,
 }
@@ -523,6 +593,10 @@ fn has_meaningful_filter(filters: &SearchFilters) -> bool {
     })
 }
 
+fn approx_eq_slice(a: &[f64], b: &[f64], tol: f64) -> bool {
+    a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| (x - y).abs() <= tol)
+}
+
 impl PacsStore {
     /// Loads durable PACS state, reconciles startup mode/eligibility, and starts
     /// the dedicated PACS transfer worker queue.
@@ -573,40 +647,59 @@ impl PacsStore {
         }
 
         // Startup reconciliation:
-        // 1) In non-pairing mode or for any ineligible owner, pause ALL queued/active transfers.
-        // 2) Interrupted in-flight deliveries move to `paused` (requiring reconciliation/resume,
-        //    never silently re-dispatched blindly if mode/profile changed).
+        // - In non-pairing mode or for any ineligible owner, pause ALL active transfers.
+        // - Interrupted deliveries move to `paused` UNLESS explicitly marked
+        //   `operator_authorized_resume` (authorized offline by operator CLI) in eligible pairing mode.
         let mut state_dirty = false;
+        let mut resume_deliveries: Vec<String> = Vec::new();
         let pairing_mode = sessions.is_pairing_mode();
         for transfer in persisted.transfers.values_mut() {
-            if matches!(
-                transfer.state,
-                TransferState::Queued
-                    | TransferState::Receiving
-                    | TransferState::Validating
-                    | TransferState::Sending
-                    | TransferState::Reconciling
-            ) {
+            if transfer.state.is_active() {
                 let eligible = pairing_mode && sessions.is_archive_eligible(&transfer.owner, None);
-                if !eligible || transfer.direction == TransferDirection::Delivery {
-                    // Pause interrupted deliveries or any active transfer on mode/eligibility loss.
+                if !eligible {
                     for obj in &mut transfer.objects {
                         if obj.dispatch_intent_persisted && obj.status == SlotTransferStatus::Unsent
                         {
                             obj.status = SlotTransferStatus::Unknown;
                             obj.error = Some(
-                                "gateway restarted after persisting dispatch intent; reconcile before retry".into(),
+                                "gateway restarted after persisting dispatch intent; reconcile before retry"
+                                    .into(),
                             );
                         }
                     }
                     transfer.state = TransferState::Paused;
+                    transfer.operator_authorized_resume = false;
                     transfer.sequence += 1;
                     state_dirty = true;
-                } else if transfer.direction == TransferDirection::Retrieval {
+                } else if transfer.direction == TransferDirection::Delivery {
+                    if transfer.operator_authorized_resume {
+                        transfer.operator_authorized_resume = false;
+                        transfer.state = TransferState::Reconciling;
+                        resume_deliveries.push(transfer.transfer_id.clone());
+                        state_dirty = true;
+                    } else {
+                        for obj in &mut transfer.objects {
+                            if obj.dispatch_intent_persisted
+                                && obj.status == SlotTransferStatus::Unsent
+                            {
+                                obj.status = SlotTransferStatus::Unknown;
+                                obj.error = Some(
+                                    "gateway restarted after persisting dispatch intent; reconcile before retry"
+                                        .into(),
+                                );
+                            }
+                        }
+                        transfer.state = TransferState::Paused;
+                        transfer.sequence += 1;
+                        state_dirty = true;
+                    }
+                } else {
                     transfer.state = TransferState::Failed;
                     transfer.error = Some(ErrorDetail {
                         code: "interrupted".into(),
-                        message: "retrieval interrupted by gateway restart; retry to fetch missing objects".into(),
+                        message:
+                            "retrieval interrupted by gateway restart; retry to fetch missing objects"
+                                .into(),
                     });
                     transfer.sequence += 1;
                     if let Some(ret) = persisted.retrievals.get_mut(&transfer.resource_id) {
@@ -638,11 +731,13 @@ impl PacsStore {
             grants: Mutex::new(grants),
             protected: Mutex::new(protected),
             channels: Mutex::new(BTreeMap::new()),
+            active_transfers: Arc::new(Mutex::new(BTreeSet::new())),
+            idempotency_locks: SubmissionLocks::default(),
+            cleanup_lock: tokio::sync::Mutex::new(()),
             work_tx,
             shutdown,
         });
 
-        // Dedicated PACS worker loop (completely independent of JobStore!).
         let worker_store = store.clone();
         let worker_shutdown = store.shutdown.clone();
         tokio::spawn(async move {
@@ -664,7 +759,6 @@ impl PacsStore {
             }
         });
 
-        // Periodic expiry & cleanup sweeper (runs regardless of mode).
         let sweep_store = store.clone();
         let sweep_shutdown = store.shutdown.clone();
         tokio::spawn(async move {
@@ -680,8 +774,10 @@ impl PacsStore {
             }
         });
 
-        // Kick off any pending cleanups recovered from disk.
         let _ = store.work_tx.send(WorkItem::Cleanup);
+        for tid in resume_deliveries {
+            let _ = store.work_tx.send(WorkItem::Deliver { transfer_id: tid });
+        }
         Ok(store)
     }
 
@@ -689,25 +785,30 @@ impl PacsStore {
         self.shutdown.cancel();
     }
 
-    /// Access an in-memory backend by node ID or memory name (for Rust tests).
+    pub fn max_object_upload_bytes(&self) -> usize {
+        let owner_bytes = self.config.lock().unwrap().limits.owner_bytes;
+        usize::try_from(owner_bytes).unwrap_or(usize::MAX)
+    }
+
     pub fn memory_backend(&self, key: &str) -> Option<Arc<MemoryPacs>> {
         self.memory_backends.lock().unwrap().get(key).cloned()
     }
 
-    /// Updates a node's private profile revision at runtime (used in tests and reloads).
+    /// Updates a node's private profile revision at runtime (used in tests).
     pub fn update_node_profile_revision(
         &self,
         node_id: &str,
         new_revision: &str,
     ) -> Result<(), ApiError> {
-        let mut cfg = self.config.lock().unwrap();
-        let node = cfg
-            .nodes
-            .iter_mut()
-            .find(|n| n.id == node_id)
-            .ok_or_else(|| ApiError::not_found("unknown PACS node"))?;
-        node.profile_revision = new_revision.to_string();
-        drop(cfg);
+        {
+            let mut cfg = self.config.lock().unwrap();
+            let node = cfg
+                .nodes
+                .iter_mut()
+                .find(|n| n.id == node_id)
+                .ok_or_else(|| ApiError::not_found("unknown PACS node"))?;
+            node.profile_revision = new_revision.to_string();
+        }
         self.pause_active_deliveries_for_node(node_id, new_revision);
         Ok(())
     }
@@ -721,10 +822,7 @@ impl PacsStore {
                 if transfer.direction == TransferDirection::Delivery
                     && transfer.node_id == node_id
                     && transfer.profile_revision != current_revision
-                    && matches!(
-                        transfer.state,
-                        TransferState::Queued | TransferState::Sending | TransferState::Reconciling
-                    )
+                    && transfer.state.is_active()
                 {
                     transfer.state = TransferState::Paused;
                     transfer.sequence += 1;
@@ -741,23 +839,14 @@ impl PacsStore {
         }
     }
 
-    /// Halts active deliveries for an owner when their session disconnects or is revoked.
+    /// Halts active transfers for an owner when their session disconnects or is revoked.
     pub fn on_owner_disconnected(&self, owner: &str) {
         let mut to_emit = Vec::new();
         {
             let mut st = self.state.lock().unwrap();
             let mut dirty = false;
             for transfer in st.transfers.values_mut() {
-                if transfer.owner == owner
-                    && matches!(
-                        transfer.state,
-                        TransferState::Queued
-                            | TransferState::Receiving
-                            | TransferState::Validating
-                            | TransferState::Sending
-                            | TransferState::Reconciling
-                    )
-                {
+                if transfer.owner == owner && transfer.state.is_active() {
                     transfer.state = TransferState::Paused;
                     transfer.sequence += 1;
                     dirty = true;
@@ -845,6 +934,9 @@ impl PacsStore {
         Ok(())
     }
 
+    /// Reloads external `grants.json` and `--pacs-config` (rebuilding adapters
+    /// when a node's adapter settings change and pausing deliveries when
+    /// `profileRevision` changes). MUST NEVER be called while holding `self.state`!
     fn reload_external_files(&self) {
         if let Ok(bytes) = fs::read(&self.grants_path) {
             if let Ok(disk_grants) = serde_json::from_slice::<Vec<OwnerGrant>>(&bytes) {
@@ -853,28 +945,50 @@ impl PacsStore {
         }
         if let Some(cfg_path) = &self.config_path {
             if let Ok(disk_cfg) = PacsConfig::load(cfg_path) {
-                let mut changed_nodes = Vec::new();
+                let mut changed_revs = Vec::new();
+                let mut rebuild_nodes: Vec<PacsNodeConfig> = Vec::new();
+                let mut valid_node_ids = BTreeSet::new();
                 {
                     let mut cfg = self.config.lock().unwrap();
                     for new_node in &disk_cfg.nodes {
-                        if let Some(old_node) = cfg.node(&new_node.id) {
-                            if old_node.profile_revision != new_node.profile_revision {
-                                changed_nodes
-                                    .push((new_node.id.clone(), new_node.profile_revision.clone()));
+                        valid_node_ids.insert(new_node.id.clone());
+                        match cfg.node(&new_node.id) {
+                            Some(old_node) => {
+                                if old_node.profile_revision != new_node.profile_revision {
+                                    changed_revs.push((
+                                        new_node.id.clone(),
+                                        new_node.profile_revision.clone(),
+                                    ));
+                                }
+                                let old_adapter = serde_json::to_vec(&old_node.adapter).ok();
+                                let new_adapter = serde_json::to_vec(&new_node.adapter).ok();
+                                if old_adapter != new_adapter {
+                                    rebuild_nodes.push(new_node.clone());
+                                }
                             }
+                            None => rebuild_nodes.push(new_node.clone()),
                         }
                     }
                     *cfg = disk_cfg;
                 }
-                for (node_id, new_rev) in changed_nodes {
+                if !rebuild_nodes.is_empty() {
+                    let mut mem_reg = self.memory_backends.lock().unwrap();
+                    let mut adapters = self.adapters.lock().unwrap();
+                    for node in rebuild_nodes {
+                        if let Ok(adapter) = NodeAdapter::from_node(&node, &mut mem_reg) {
+                            adapters.insert(node.id.clone(), adapter);
+                        }
+                    }
+                    adapters.retain(|id, _| valid_node_ids.contains(id));
+                }
+                for (node_id, new_rev) in changed_revs {
                     self.pause_active_deliveries_for_node(&node_id, &new_rev);
                 }
             }
         }
     }
 
-    fn node_config(&self, node_id: &str) -> Option<PacsNodeConfig> {
-        self.reload_external_files();
+    fn node_config_cached(&self, node_id: &str) -> Option<PacsNodeConfig> {
         self.config.lock().unwrap().node(node_id).cloned()
     }
 
@@ -882,8 +996,18 @@ impl PacsStore {
         self.adapters.lock().unwrap().get(node_id).cloned()
     }
 
-    /// Ensures the server is in pairing mode and the caller's credential has
-    /// verified one-to-one isolated pairing provenance. Returns 404 on failure.
+    fn try_acquire_active(&self, transfer_id: &str) -> Option<ActiveTransferGuard> {
+        let mut active = self.active_transfers.lock().unwrap();
+        if active.insert(transfer_id.to_string()) {
+            Some(ActiveTransferGuard {
+                active: self.active_transfers.clone(),
+                id: transfer_id.to_string(),
+            })
+        } else {
+            None
+        }
+    }
+
     pub fn require_eligible(&self, owner: &str, token: &str) -> Result<(), ApiError> {
         if !self.sessions.is_archive_eligible(owner, Some(token)) {
             return Err(ApiError::not_found("no such endpoint"));
@@ -891,8 +1015,6 @@ impl PacsStore {
         Ok(())
     }
 
-    /// Returns the authenticated `dicom` capability block for `GET /api/v1/info`,
-    /// or `None` when ineligible or ungranted.
     pub fn info_for_owner(&self, owner: &str, token: &str) -> Option<Value> {
         if !self.sessions.is_archive_eligible(owner, Some(token)) {
             return None;
@@ -954,40 +1076,36 @@ impl PacsStore {
         }))
     }
 
-    /// Operator action: grant an eligible paired owner access to a node.
     pub fn grant_owner(&self, grant: OwnerGrant) -> Result<(), ApiError> {
         if !self.sessions.is_archive_eligible(&grant.owner, None) {
             return Err(ApiError::forbidden(
                 "owner is ineligible for PACS grants (must be an isolated pairing-mode owner)",
             ));
         }
-        let cfg = self.config.lock().unwrap();
-        let node = cfg
-            .node(&grant.node_id)
-            .ok_or_else(|| ApiError::invalid_spec("unknown PACS node"))?;
-        for op in &grant.operations {
-            if !node.operations.contains(op) {
-                return Err(ApiError::invalid_spec(format!(
-                    "operation '{}' is not enabled on node '{}'",
-                    op.as_str(),
-                    node.id
-                )));
+        self.reload_external_files();
+        {
+            let cfg = self.config.lock().unwrap();
+            let node = cfg
+                .node(&grant.node_id)
+                .ok_or_else(|| ApiError::invalid_spec("unknown PACS node"))?;
+            for op in &grant.operations {
+                if !node.operations.contains(op) {
+                    return Err(ApiError::invalid_spec(format!(
+                        "operation '{}' is not enabled on node '{}'",
+                        op.as_str(),
+                        node.id
+                    )));
+                }
+            }
+            for fam in &grant.output_families {
+                if !node.output_families.contains(fam) {
+                    return Err(ApiError::invalid_spec(format!(
+                        "output family '{fam}' is not validated for node '{}'",
+                        node.id
+                    )));
+                }
             }
         }
-        for fam in &grant.output_families {
-            if !node.output_families.contains(fam) {
-                return Err(ApiError::invalid_spec(format!(
-                    "output family '{fam}' is not validated for node '{}'",
-                    node.id
-                )));
-            }
-        }
-        drop(cfg);
-        let mut grants = self.grants.lock().unwrap();
-        grants.retain(|g| !(g.owner == grant.owner && g.node_id == grant.node_id));
-        grants.push(grant.clone());
-        self.persist_grants(&grants)?;
-        drop(grants);
         self.write_audit(
             &grant.granted_by,
             "grant-created",
@@ -996,11 +1114,13 @@ impl PacsStore {
             "ok",
             None,
         )?;
+        let mut grants = self.grants.lock().unwrap();
+        grants.retain(|g| !(g.owner == grant.owner && g.node_id == grant.node_id));
+        grants.push(grant);
+        self.persist_grants(&grants)?;
         Ok(())
     }
 
-    /// Operator action: revoke an owner's credentials, withdraw all grants,
-    /// halt active transfers, and schedule cleanup of all staged resources.
     pub fn revoke_owner(&self, owner: &str, operator: &str) -> Result<(), ApiError> {
         self.sessions
             .revoke_owner(owner)
@@ -1011,35 +1131,34 @@ impl PacsStore {
             self.persist_grants(&grants)?;
         }
         self.on_owner_disconnected(owner);
-        // Schedule deletion of all searches, retrievals, exports owned by this owner.
         let (search_ids, retrieval_ids, export_ids) = {
             let st = self.state.lock().unwrap();
             (
                 st.searches
                     .values()
-                    .filter(|s| s.owner == owner && !s.deleted)
+                    .filter(|s| s.owner == owner)
                     .map(|s| s.search_id.clone())
                     .collect::<Vec<_>>(),
                 st.retrievals
                     .values()
-                    .filter(|r| r.owner == owner && !r.deleted)
+                    .filter(|r| r.owner == owner)
                     .map(|r| r.retrieval_id.clone())
                     .collect::<Vec<_>>(),
                 st.exports
                     .values()
-                    .filter(|e| e.owner == owner && !e.deleted)
+                    .filter(|e| e.owner == owner)
                     .map(|e| e.export_id.clone())
                     .collect::<Vec<_>>(),
             )
         };
         for id in export_ids {
-            let _ = self.mark_export_deleted(owner, &id, true);
+            let _ = self.purge_export_record(owner, &id, true, false);
         }
         for id in retrieval_ids {
-            let _ = self.mark_retrieval_deleted(owner, &id, true);
+            let _ = self.purge_retrieval_record(owner, &id, true, false);
         }
         for id in search_ids {
-            let _ = self.mark_search_deleted(owner, &id);
+            let _ = self.purge_search_record(owner, &id, true, false);
         }
         let _ = self.work_tx.send(WorkItem::Cleanup);
         self.write_audit(
@@ -1053,36 +1172,30 @@ impl PacsStore {
         Ok(())
     }
 
-    /// Operator console: list all transfers (including orphaned/paused/unknown).
     pub fn list_all_transfers(&self) -> Vec<Value> {
         let st = self.state.lock().unwrap();
-        st.transfers
-            .values()
-            .filter(|t| !t.deleted)
-            .map(transfer_snapshot)
-            .collect()
+        st.transfers.values().map(transfer_snapshot).collect()
     }
 
-    /// Operator console: record an immutable authorization binding a paused
-    /// delivery's manifest digest to the node's new `profileRevision` and resume.
     pub fn authorize_revision(
         &self,
         transfer_id: &str,
         operator: &str,
         reviewed_destination: &str,
     ) -> Result<Value, ApiError> {
+        self.reload_external_files();
         let (node_id, new_rev, owner) = {
             let st = self.state.lock().unwrap();
             let t = st
                 .transfers
                 .get(transfer_id)
-                .filter(|t| !t.deleted && t.direction == TransferDirection::Delivery)
+                .filter(|t| t.direction == TransferDirection::Delivery)
                 .ok_or_else(|| ApiError::not_found("no such delivery transfer"))?;
             if t.state != TransferState::Paused {
                 return Err(ApiError::conflict("transfer is not paused"));
             }
             let node = self
-                .node_config(&t.node_id)
+                .node_config_cached(&t.node_id)
                 .ok_or_else(|| ApiError::not_found("node no longer configured"))?;
             (t.node_id.clone(), node.profile_revision, t.owner.clone())
         };
@@ -1091,6 +1204,14 @@ impl PacsStore {
                 "owner is not eligible in current gateway mode; cannot resume transfer",
             ));
         }
+        self.write_audit(
+            operator,
+            "authorize-revision-resume",
+            Some(&node_id),
+            Some(transfer_id),
+            "resumed",
+            None,
+        )?;
         let snapshot = {
             let mut st = self.state.lock().unwrap();
             let export_id = st
@@ -1126,29 +1247,23 @@ impl PacsStore {
                 authorized_at: iso(now_utc()),
                 reviewed_destination: reviewed_destination.to_string(),
             });
-            t.profile_revision = new_rev.clone();
+            t.profile_revision = new_rev;
             t.state = TransferState::Reconciling;
+            t.operator_authorized_resume = true;
             t.sequence += 1;
             let snap = transfer_snapshot(t);
             self.persist_state(&st)?;
             snap
         };
-        self.write_audit(
-            operator,
-            "authorize-revision-resume",
-            Some(&node_id),
-            Some(transfer_id),
-            "resumed",
-            None,
-        )?;
         let _ = self.work_tx.send(WorkItem::Deliver {
             transfer_id: transfer_id.to_string(),
         });
         Ok(snapshot)
     }
 
-    /// Operator console: record authoritative evidence against a slot (e.g. to
-    /// resolve an `unknown` slot) and recompute the transfer's terminal state.
+    /// Operator console: record authoritative evidence against a slot and
+    /// recompute the transfer's state. If the delivery is `paused`, it stays
+    /// `paused` until an operator explicitly authorizes resumption.
     pub fn record_slot_evidence(
         &self,
         transfer_id: &str,
@@ -1157,12 +1272,20 @@ impl PacsStore {
         operator: &str,
         note: &str,
     ) -> Result<Value, ApiError> {
+        self.write_audit(
+            operator,
+            "record-slot-evidence",
+            None,
+            Some(transfer_id),
+            "reconciled",
+            None,
+        )?;
         let snapshot = {
             let mut st = self.state.lock().unwrap();
             let t = st
                 .transfers
                 .get_mut(transfer_id)
-                .filter(|t| !t.deleted && t.direction == TransferDirection::Delivery)
+                .filter(|t| t.direction == TransferDirection::Delivery)
                 .ok_or_else(|| ApiError::not_found("no such delivery transfer"))?;
             let obj = t
                 .objects
@@ -1175,31 +1298,67 @@ impl PacsStore {
             } else {
                 obj.error = Some(note.to_string());
             }
-            t.state = compute_delivery_outcome(&t.objects, t.cancellation_requested);
+            if t.state != TransferState::Paused {
+                t.state = compute_delivery_outcome(&t.objects, t.cancellation_requested);
+            }
             t.sequence += 1;
             let snap = transfer_snapshot(t);
             self.persist_state(&st)?;
             snap
         };
-        self.write_audit(
-            operator,
-            "record-slot-evidence",
-            None,
-            Some(transfer_id),
-            "reconciled",
-            None,
-        )?;
         Ok(snapshot)
     }
 
-    fn require_grant(
+    /// Operator console: resolve a protected delivery record after remediation.
+    pub fn resolve_protected_delivery(
+        &self,
+        record_id: &str,
+        operator: &str,
+        remediation_status: &str,
+    ) -> Result<Value, ApiError> {
+        if remediation_status.trim().is_empty() {
+            return Err(ApiError::invalid_spec("remediation_status is required"));
+        }
+        self.write_audit(
+            operator,
+            "resolve-protected-delivery",
+            None,
+            Some(record_id),
+            remediation_status,
+            None,
+        )?;
+        let mut prot = self.protected.lock().unwrap();
+        let rec = prot
+            .iter_mut()
+            .find(|r| r.id == record_id)
+            .ok_or_else(|| ApiError::not_found("no such protected delivery record"))?;
+        rec.remediation_status = remediation_status.to_string();
+        if remediation_status == "resolved" || remediation_status == "closed" {
+            let prevention_secs = self
+                .config
+                .lock()
+                .unwrap()
+                .cleanup
+                .duplicate_prevention_seconds;
+            if rec.prevent_until.is_none() {
+                rec.prevent_until = Some(iso(
+                    now_utc() + chrono::Duration::seconds(prevention_secs as i64)
+                ));
+            }
+        }
+        let val = serde_json::to_value(rec.clone()).unwrap_or(Value::Null);
+        self.persist_protected(&prot)?;
+        Ok(val)
+    }
+
+    /// Checks cached grants and node config ONLY (never touches `self.state`).
+    fn require_grant_cached(
         &self,
         owner: &str,
         node_id: &str,
         op: PacsOperation,
         family: Option<&str>,
     ) -> Result<(OwnerGrant, PacsNodeConfig), ApiError> {
-        self.reload_external_files();
         let cfg = self.config.lock().unwrap();
         let node = cfg
             .node(node_id)
@@ -1286,11 +1445,11 @@ impl PacsStore {
         st: &mut PersistedState,
         owner: &str,
         bytes: &[u8],
+        adapter_copy_bytes: u64,
     ) -> Result<String, ApiError> {
         let hash = sha256_bytes(bytes);
         let limits = self.config.lock().unwrap().limits.clone();
-        let add_bytes = bytes.len() as u64;
-        // Compute current owner & installation staged bytes.
+        let add_bytes = (bytes.len() as u64).saturating_add(adapter_copy_bytes);
         let (owner_used, install_used) = self.staged_bytes(st, owner);
         if owner_used.saturating_add(add_bytes) > limits.owner_bytes {
             return Err(ApiError::too_large("owner PACS staging quota exceeded"));
@@ -1323,27 +1482,38 @@ impl PacsStore {
         Ok(hash)
     }
 
+    /// Computes total owner and installation staged bytes across live
+    /// retrievals, exports, adapter local copies AND pending cleanups.
     fn staged_bytes(&self, st: &PersistedState, owner: &str) -> (u64, u64) {
         let mut owner_total = 0u64;
         let mut install_total = 0u64;
-        for r in st.retrievals.values().filter(|r| !r.deleted) {
+        for r in st.retrievals.values() {
             let b: u64 = r
                 .inputs
                 .iter()
                 .flat_map(|i| i.objects.iter())
-                .map(|o| o.bytes)
+                .map(|o| {
+                    if o.adapter_local_id.is_some() {
+                        o.bytes.saturating_mul(2)
+                    } else {
+                        o.bytes
+                    }
+                })
                 .sum();
             install_total = install_total.saturating_add(b);
             if r.owner == owner {
                 owner_total = owner_total.saturating_add(b);
             }
         }
-        for e in st.exports.values().filter(|e| !e.deleted) {
+        for e in st.exports.values() {
             let b: u64 = e.slots.iter().map(|s| s.bytes).sum();
             install_total = install_total.saturating_add(b);
             if e.owner == owner {
                 owner_total = owner_total.saturating_add(b);
             }
+        }
+        for p in &st.pending_cleanups {
+            install_total = install_total.saturating_add(p.estimated_bytes);
         }
         (owner_total, install_total)
     }
@@ -1357,6 +1527,8 @@ impl PacsStore {
         body: &Value,
     ) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
+        self.reload_external_files();
+
         let obj = body
             .as_object()
             .ok_or_else(|| ApiError::invalid_spec("search body must be a JSON object"))?;
@@ -1398,16 +1570,10 @@ impl PacsStore {
                 "unbounded search rejected: supply at least one non-wildcard filter",
             ));
         }
-        let req_digest = sha256_json(body);
-        if let Some(existing_id) = self.check_idempotency(owner, "searches", key, &req_digest)? {
-            let st = self.state.lock().unwrap();
-            if let Some(rec) = st.searches.get(&existing_id) {
-                if !rec.deleted && !is_expired(&rec.expires_at) {
-                    return Ok(search_response(rec));
-                }
-            }
-        }
-        let (grant, node) = self.require_grant(owner, node_id, PacsOperation::Search, None)?;
+
+        // Recheck grant & study scope BEFORE replay or outbound query!
+        let (grant, node) =
+            self.require_grant_cached(owner, node_id, PacsOperation::Search, None)?;
         if node.profile_revision != profile_revision {
             return Err(ApiError::profile_changed(
                 "node profileRevision changed; refresh discovery before searching",
@@ -1418,16 +1584,32 @@ impl PacsStore {
                 "search filters fall outside the owner's authorized study scope",
             ));
         }
+
+        // Serialize concurrent identical requests for (owner, "searches", key).
+        let lock = self
+            .idempotency_locks
+            .for_key(owner, &format!("searches:{key}"));
+        let _guard = lock.lock().await;
+
+        let req_digest = sha256_json(body);
+        if let Some(existing_id) = self.check_idempotency(owner, "searches", key, &req_digest)? {
+            let st = self.state.lock().unwrap();
+            if let Some(rec) = st.searches.get(&existing_id) {
+                if !is_expired(&rec.expires_at) {
+                    return Ok(search_response(rec));
+                }
+            }
+        }
+
+        let limits = self.config.lock().unwrap().limits.clone();
         let adapter = self
             .adapter(node_id)
-            .ok_or_else(|| ApiError::runner_unavailable("adapter unavailable"))?;
+            .ok_or_else(|| ApiError::runner_unavailable("PACS adapter unavailable"))?;
         let raw_studies = adapter
-            .find(&filters)
+            .find(&filters, limits.max_search_results)
             .await
             .map_err(|e| ApiError::runner_unavailable(format!("PACS search failed: {e}")))?;
 
-        let limits = self.config.lock().unwrap().limits.clone();
-        // Re-apply policy to returned studies.
         let authorized: Vec<RemoteStudySummary> = raw_studies
             .into_iter()
             .filter(|s| grant.study_scope.allows_study(s))
@@ -1443,6 +1625,8 @@ impl PacsStore {
         let created = now_utc();
         let expires = created + chrono::Duration::seconds(limits.search_seconds as i64);
         let search_id = new_job_id();
+        self.write_audit(owner, "search", Some(node_id), Some(&search_id), "ok", None)?;
+
         let studies: Vec<SearchStudyEntry> = authorized
             .into_iter()
             .map(|study| SearchStudyEntry {
@@ -1481,7 +1665,6 @@ impl PacsStore {
             created_at: iso(created),
             expires_at: iso(expires),
             studies,
-            deleted: false,
         };
         let resp = search_response(&rec);
         {
@@ -1495,10 +1678,9 @@ impl PacsStore {
                 &search_id,
                 &rec.expires_at,
             );
-            st.searches.insert(search_id.clone(), rec);
+            st.searches.insert(search_id, rec);
             self.persist_state(&st)?;
         }
-        self.write_audit(owner, "search", Some(node_id), Some(&search_id), "ok", None)?;
         Ok(resp)
     }
 
@@ -1511,6 +1693,8 @@ impl PacsStore {
         body: &Value,
     ) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
+        self.reload_external_files();
+
         let obj = body
             .as_object()
             .ok_or_else(|| ApiError::invalid_spec("retrieval body must be a JSON object"))?;
@@ -1549,30 +1733,52 @@ impl PacsStore {
             requested.push((role.to_string(), series_id.to_string()));
         }
 
+        let lock = self
+            .idempotency_locks
+            .for_key(owner, &format!("retrievals:{key}"));
+        let _guard = lock.lock().await;
+
         let req_digest = sha256_json(body);
         if let Some(existing_id) = self.check_idempotency(owner, "retrievals", key, &req_digest)? {
-            let st = self.state.lock().unwrap();
-            if let Some(ret) = st.retrievals.get(&existing_id) {
-                if !ret.deleted {
-                    return Ok(json!({
-                        "retrievalId": ret.retrieval_id,
-                        "transferId": ret.transfer_id,
-                        "nodeId": ret.node_id,
-                        "profileRevision": ret.profile_revision,
-                        "status": ret.status,
-                        "expiresAt": ret.expires_at,
-                    }));
+            let existing = {
+                let st = self.state.lock().unwrap();
+                st.retrievals.get(&existing_id).cloned()
+            };
+            if let Some(ret) = existing {
+                let (grant, _) =
+                    self.require_grant_cached(owner, &ret.node_id, PacsOperation::Retrieve, None)?;
+                if !grant.study_scope.allows_identity(
+                    &ret.patient_id,
+                    &ret.study_instance_uid,
+                    &ret.modalities(),
+                ) {
+                    return Err(ApiError::forbidden(
+                        "study is no longer permitted by current grant scope",
+                    ));
                 }
+                return Ok(json!({
+                    "retrievalId": ret.retrieval_id,
+                    "transferId": ret.transfer_id,
+                    "nodeId": ret.node_id,
+                    "profileRevision": ret.profile_revision,
+                    "status": ret.status,
+                    "expiresAt": ret.expires_at,
+                }));
             }
         }
 
-        // Resolve handles within one unexpired search and one study.
         let search = {
             let st = self.state.lock().unwrap();
+            if let Some(tomb) = st.expired_tombstones.get(&format!("search:{search_id}")) {
+                if tomb.owner == owner {
+                    return Err(ApiError::expired("search handle has expired"));
+                }
+                return Err(ApiError::not_found("no such search"));
+            }
             let s = st
                 .searches
                 .get(search_id)
-                .filter(|s| s.owner == owner && !s.deleted)
+                .filter(|s| s.owner == owner)
                 .ok_or_else(|| ApiError::not_found("no such search"))?;
             if is_expired(&s.expires_at) {
                 return Err(ApiError::expired("search handle has expired"));
@@ -1581,7 +1787,7 @@ impl PacsStore {
         };
 
         let (grant, node) =
-            self.require_grant(owner, &search.node_id, PacsOperation::Retrieve, None)?;
+            self.require_grant_cached(owner, &search.node_id, PacsOperation::Retrieve, None)?;
         if node.profile_revision != search.profile_revision {
             return Err(ApiError::profile_changed(
                 "node profileRevision changed since search; run a new search",
@@ -1589,7 +1795,7 @@ impl PacsStore {
         }
 
         let mut matched_study: Option<&SearchStudyEntry> = None;
-        let mut resolved_series: Vec<(String, String)> = Vec::new();
+        let mut resolved_series: Vec<(String, String, String)> = Vec::new();
         for (role, series_id) in &requested {
             let mut found = None;
             for study in &search.studies {
@@ -1609,18 +1815,34 @@ impl PacsStore {
                 }
                 Some(_) => {}
             }
-            resolved_series.push((role.clone(), series.series_instance_uid.clone()));
+            resolved_series.push((
+                role.clone(),
+                series.series_instance_uid.clone(),
+                series.modality.clone(),
+            ));
         }
         let study = matched_study.unwrap();
 
-        // Freeze the exact expected SOP inventory before retrieval.
+        // Revalidate current grant's study scope against the selected study!
+        let selected_mods: Vec<String> =
+            resolved_series.iter().map(|(_, _, m)| m.clone()).collect();
+        if !grant.study_scope.allows_identity(
+            &study.patient_id,
+            &study.study_instance_uid,
+            &selected_mods,
+        ) {
+            return Err(ApiError::forbidden(
+                "selected study is outside the owner's current authorized study scope",
+            ));
+        }
+
         let adapter = self
             .adapter(&search.node_id)
-            .ok_or_else(|| ApiError::runner_unavailable("adapter unavailable"))?;
+            .ok_or_else(|| ApiError::runner_unavailable("PACS adapter unavailable"))?;
         let limits = self.config.lock().unwrap().limits.clone();
         let mut frozen_inputs = Vec::with_capacity(resolved_series.len());
         let mut total_instances = 0usize;
-        for (role, series_uid) in resolved_series {
+        for (role, series_uid, modality) in resolved_series {
             let expected = adapter
                 .series_inventory(&study.study_instance_uid, &series_uid)
                 .await
@@ -1642,6 +1864,7 @@ impl PacsStore {
             frozen_inputs.push(RetrievalInputRecord {
                 role,
                 series_instance_uid: series_uid,
+                modality,
                 expected_sop_instance_uids: expected,
                 received_sop_instance_uids: Vec::new(),
                 objects: Vec::new(),
@@ -1652,6 +1875,19 @@ impl PacsStore {
         let expires = created + chrono::Duration::seconds(limits.retention_seconds as i64);
         let retrieval_id = new_job_id();
         let transfer_id = new_job_id();
+
+        // Write audit BEFORE persisting and enqueuing!
+        self.write_audit(
+            owner,
+            "retrieval-create",
+            Some(&node.id),
+            Some(&retrieval_id),
+            "queued",
+            Some(json!({
+                "patientId": study.patient_id,
+                "studyInstanceUid": study.study_instance_uid,
+            })),
+        )?;
 
         let mut transfer_objects = Vec::with_capacity(total_instances);
         let mut slot_idx = 0usize;
@@ -1689,7 +1925,6 @@ impl PacsStore {
             inputs: frozen_inputs,
             manifest_digest: None,
             error: None,
-            deleted: false,
         };
         let transfer = TransferRecord {
             transfer_id: transfer_id.clone(),
@@ -1710,7 +1945,7 @@ impl PacsStore {
             warnings: Vec::new(),
             error: None,
             revision_authorizations: Vec::new(),
-            deleted: false,
+            operator_authorized_resume: false,
         };
         let resp = json!({
             "retrievalId": ret.retrieval_id,
@@ -1731,38 +1966,98 @@ impl PacsStore {
                 &retrieval_id,
                 &ret.expires_at,
             );
-            st.retrievals.insert(retrieval_id.clone(), ret);
+            st.retrievals.insert(retrieval_id, ret);
             st.transfers.insert(transfer_id.clone(), transfer);
             self.persist_state(&st)?;
         }
-        self.write_audit(
-            owner,
-            "retrieval-create",
-            Some(&node.id),
-            Some(&retrieval_id),
-            "queued",
-            Some(json!({
-                "patientId": study.patient_id,
-                "studyInstanceUid": study.study_instance_uid,
-            })),
-        )?;
         let _ = self.work_tx.send(WorkItem::Retrieve { transfer_id });
         Ok(resp)
     }
 
+    /// Multi-node-safe, race-free unsolicited C-STORE quarantine for a local
+    /// adapter store (e.g. gateway Orthanc). Lists Orthanc FIRST, then takes
+    /// the allow-list across ALL nodes sharing that store AFTER listing so
+    /// newly started retrievals/deliveries are never deleted.
+    async fn quarantine_unsolicited_for_node(&self, node_id: &str, resource_id: Option<&str>) {
+        let Some(adapter) = self.adapter(node_id) else {
+            return;
+        };
+        let Some(shared_key) = adapter.shared_local_store_key() else {
+            return;
+        };
+        let Ok(local_instances) = adapter.list_local_instances().await else {
+            return;
+        };
+        if local_instances.is_empty() {
+            return;
+        }
+        // Snapshot allowed SOP UIDs AFTER listing across ALL nodes sharing this Orthanc!
+        let allowed = self.all_active_sop_uids_for_store(&shared_key);
+        let to_delete: Vec<String> = local_instances
+            .into_iter()
+            .filter(|(_, sop_uid)| !allowed.contains(sop_uid))
+            .map(|(local_id, _)| local_id)
+            .collect();
+        if !to_delete.is_empty() && adapter.delete_local(&to_delete).await.is_ok() {
+            let _ = self.write_audit(
+                "gateway",
+                "quarantine-unsolicited",
+                Some(node_id),
+                resource_id,
+                &format!("quarantined:{}", to_delete.len()),
+                None,
+            );
+        }
+    }
+
+    fn all_active_sop_uids_for_store(&self, shared_key: &str) -> BTreeSet<String> {
+        let matching_nodes: BTreeSet<String> = {
+            let adapters = self.adapters.lock().unwrap();
+            adapters
+                .iter()
+                .filter(|(_, a)| a.shared_local_store_key().as_deref() == Some(shared_key))
+                .map(|(id, _)| id.clone())
+                .collect()
+        };
+        let st = self.state.lock().unwrap();
+        let mut allowed = BTreeSet::new();
+        for r in st.retrievals.values() {
+            if matching_nodes.contains(&r.node_id) {
+                for inp in &r.inputs {
+                    for u in &inp.expected_sop_instance_uids {
+                        allowed.insert(u.clone());
+                    }
+                }
+            }
+        }
+        for e in st.exports.values() {
+            if matching_nodes.contains(&e.node_id) {
+                for s in &e.slots {
+                    allowed.insert(s.sop_instance_uid.clone());
+                }
+            }
+        }
+        allowed
+    }
+
     async fn run_retrieval(&self, transfer_id: &str) {
-        let (owner, node_id, retrieval_id, study_uid, expected_rev) = {
+        let Some(_active_guard) = self.try_acquire_active(transfer_id) else {
+            return;
+        };
+        self.reload_external_files();
+
+        let (owner, node_id, retrieval_id, study_uid, expected_rev, pat_id, mods) = {
             let st = self.state.lock().unwrap();
             let Some(t) = st.transfers.get(transfer_id) else {
                 return;
             };
-            if t.deleted || t.cancellation_requested || t.state != TransferState::Queued {
+            if t.cancellation_requested || t.state != TransferState::Queued {
                 return;
             }
             let Some(r) = st.retrievals.get(&t.resource_id) else {
                 return;
             };
-            if r.deleted || is_expired(&r.expires_at) {
+            if is_expired(&r.expires_at) {
                 return;
             }
             (
@@ -1771,19 +2066,23 @@ impl PacsStore {
                 r.retrieval_id.clone(),
                 r.study_instance_uid.clone(),
                 t.profile_revision.clone(),
+                r.patient_id.clone(),
+                r.modalities(),
             )
         };
 
-        // Recheck eligibility, grant and profile revision before outbound operation.
         let eligible = self.sessions.is_archive_eligible(&owner, None);
         let grant_ok = self
-            .require_grant(&owner, &node_id, PacsOperation::Retrieve, None)
+            .require_grant_cached(&owner, &node_id, PacsOperation::Retrieve, None)
             .ok()
-            .filter(|(_, node)| node.profile_revision == expected_rev);
-        if !eligible || grant_ok.is_none() {
+            .filter(|(g, node)| {
+                node.profile_revision == expected_rev
+                    && g.study_scope.allows_identity(&pat_id, &study_uid, &mods)
+            });
+        let Some((grant, _)) = grant_ok.filter(|_| eligible) else {
             self.pause_transfer(transfer_id);
             return;
-        }
+        };
         let Some(adapter) = self.adapter(&node_id) else {
             self.fail_retrieval(
                 transfer_id,
@@ -1795,7 +2094,10 @@ impl PacsStore {
         };
         let spool_limit = self.config.lock().unwrap().limits.receiver_spool_bytes;
 
-        // Transition to receiving.
+        // Quarantine unsolicited C-STOREs BEFORE checking spool so they cannot permanently jam retrieval!
+        self.quarantine_unsolicited_for_node(&node_id, Some(&retrieval_id))
+            .await;
+
         self.update_retrieval_state(
             transfer_id,
             &retrieval_id,
@@ -1803,7 +2105,6 @@ impl PacsStore {
             TransferState::Receiving,
         );
 
-        // Determine missing SOP UIDs per input role.
         let plan: Vec<(usize, String, Vec<String>)> = {
             let st = self.state.lock().unwrap();
             let Some(r) = st.retrievals.get(&retrieval_id) else {
@@ -1826,6 +2127,9 @@ impl PacsStore {
         };
 
         let mut received_local_ids: Vec<String> = Vec::new();
+        let mut received_blobs: Vec<String> = Vec::new();
+        let mut established_identity: Option<(String, String, OriginalAttributes)> = None;
+
         for (input_idx, series_uid, missing_uids) in plan {
             if missing_uids.is_empty() {
                 continue;
@@ -1836,6 +2140,7 @@ impl PacsStore {
                     &retrieval_id,
                     &node_id,
                     received_local_ids,
+                    received_blobs,
                 )
                 .await;
                 return;
@@ -1845,18 +2150,10 @@ impl PacsStore {
                 .await
             {
                 Ok(items) => items,
-                Err(err) => {
-                    let code = if err.starts_with("quota-exceeded") {
-                        "quota-exceeded"
-                    } else if err.starts_with("inventory-changed") {
-                        "inventory-changed"
-                    } else {
-                        "retrieve-failed"
-                    };
-                    if code == "quota-exceeded" {
-                        let _ = adapter.delete_local(&received_local_ids).await;
-                    }
-                    self.fail_retrieval(transfer_id, &retrieval_id, code, &err);
+                Err(failure) => {
+                    received_local_ids.extend(failure.partial_local_ids);
+                    self.queue_partial_cleanup(&node_id, received_local_ids, received_blobs);
+                    self.fail_retrieval(transfer_id, &retrieval_id, failure.code, &failure.message);
                     return;
                 }
             };
@@ -1872,12 +2169,12 @@ impl PacsStore {
                     &retrieval_id,
                     &node_id,
                     received_local_ids,
+                    received_blobs,
                 )
                 .await;
                 return;
             }
 
-            // Store and parse each retrieved object (keep MutexGuard strictly scoped before any await).
             let (batch_error, snap) = {
                 let mut st = self.state.lock().unwrap();
                 let mut batch_error: Option<(&'static str, String)> = None;
@@ -1911,14 +2208,51 @@ impl PacsStore {
                         ));
                         break;
                     }
-                    let hash = match self.store_blob(&mut st, &owner, &item.bytes) {
+                    // Derive authoritative source context from the ACTUAL retrieved instances
+                    // and reject any series that mixes patients or identity attributes!
+                    let obj_identity = (
+                        parsed.patient_id.clone(),
+                        parsed.issuer_of_patient_id.clone(),
+                        parsed.original_attributes.clone(),
+                    );
+                    if !grant.study_scope.allows_identity(
+                        &parsed.patient_id,
+                        &parsed.study_instance_uid,
+                        std::slice::from_ref(&parsed.modality),
+                    ) {
+                        batch_error = Some((
+                            "forbidden",
+                            "retrieved instance identity falls outside authorized study scope"
+                                .into(),
+                        ));
+                        break;
+                    }
+                    match &established_identity {
+                        None => established_identity = Some(obj_identity),
+                        Some(prev) if prev != &obj_identity => {
+                            batch_error = Some((
+                                "mixed-identity",
+                                "retrieved series mixes patient/identity attributes across instances"
+                                    .into(),
+                            ));
+                            break;
+                        }
+                        Some(_) => {}
+                    }
+
+                    let adapter_weight = if item.adapter_local_id.is_some() {
+                        item.bytes.len() as u64
+                    } else {
+                        0
+                    };
+                    let hash = match self.store_blob(&mut st, &owner, &item.bytes, adapter_weight) {
                         Ok(h) => h,
                         Err(api_err) => {
                             batch_error = Some(("quota-exceeded", api_err.message));
                             break;
                         }
                     };
-                    // Check for conflicting bytes if already recorded.
+                    received_blobs.push(hash.clone());
                     if let Some(ret) = st.retrievals.get_mut(&retrieval_id) {
                         if let Some(existing_obj) = ret.inputs[input_idx]
                             .objects
@@ -1934,6 +2268,9 @@ impl PacsStore {
                                 break;
                             }
                             continue;
+                        }
+                        if ret.inputs[input_idx].modality.is_empty() {
+                            ret.inputs[input_idx].modality = parsed.modality.clone();
                         }
                         ret.inputs[input_idx]
                             .received_sop_instance_uids
@@ -1963,6 +2300,14 @@ impl PacsStore {
                     }
                 }
                 if batch_error.is_some() {
+                    // Roll back partial objects from the failed retrieval record so they aren't double-freed.
+                    if let Some(ret) = st.retrievals.get_mut(&retrieval_id) {
+                        for inp in &mut ret.inputs {
+                            inp.received_sop_instance_uids.clear();
+                            inp.objects.clear();
+                        }
+                    }
+                    let _ = self.persist_state(&st);
                     (batch_error, None)
                 } else {
                     let snap = st.transfers.get(transfer_id).cloned();
@@ -1971,9 +2316,7 @@ impl PacsStore {
                 }
             };
             if let Some((code, msg)) = batch_error {
-                if code == "quota-exceeded" {
-                    let _ = adapter.delete_local(&received_local_ids).await;
-                }
+                self.queue_partial_cleanup(&node_id, received_local_ids, received_blobs);
                 self.fail_retrieval(transfer_id, &retrieval_id, code, &msg);
                 return;
             }
@@ -1982,22 +2325,10 @@ impl PacsStore {
             }
         }
 
-        // Quarantine any unsolicited instances sitting in gateway Orthanc outside all live inventories.
-        let allowed_sops = self.all_active_sop_uids(&node_id);
-        if let Ok(quarantined) = adapter.quarantine_unsolicited(&allowed_sops).await {
-            if !quarantined.is_empty() {
-                let _ = self.write_audit(
-                    "gateway",
-                    "quarantine-unsolicited",
-                    Some(&node_id),
-                    Some(&retrieval_id),
-                    &format!("quarantined:{}", quarantined.len()),
-                    None,
-                );
-            }
-        }
+        // Quarantine any unsolicited C-STOREs after retrieval too.
+        self.quarantine_unsolicited_for_node(&node_id, Some(&retrieval_id))
+            .await;
 
-        // Validate complete frozen inventory.
         self.update_retrieval_state(
             transfer_id,
             &retrieval_id,
@@ -2029,6 +2360,12 @@ impl PacsStore {
                 );
                 return;
             }
+            // Authoritative source context comes from the validated instances!
+            if let Some((pid, issuer, orig)) = established_identity {
+                ret.patient_id = pid;
+                ret.issuer_of_patient_id = issuer;
+                ret.original_attributes = orig;
+            }
             let digest = sha256_json(&retrieval_manifest_value(ret, None));
             ret.manifest_digest = Some(digest);
             ret.status = RetrievalStatus::Ready;
@@ -2056,30 +2393,29 @@ impl PacsStore {
         );
     }
 
-    fn all_active_sop_uids(&self, node_id: &str) -> BTreeSet<String> {
-        let st = self.state.lock().unwrap();
-        let mut allowed = BTreeSet::new();
-        for r in st
-            .retrievals
-            .values()
-            .filter(|r| !r.deleted && r.node_id == node_id)
-        {
-            for inp in &r.inputs {
-                for u in &inp.expected_sop_instance_uids {
-                    allowed.insert(u.clone());
-                }
-            }
+    fn queue_partial_cleanup(
+        &self,
+        node_id: &str,
+        adapter_local_ids: Vec<String>,
+        blob_hashes: Vec<String>,
+    ) {
+        if adapter_local_ids.is_empty() && blob_hashes.is_empty() {
+            return;
         }
-        for e in st
-            .exports
-            .values()
-            .filter(|e| !e.deleted && e.node_id == node_id)
         {
-            for s in &e.slots {
-                allowed.insert(s.sop_instance_uid.clone());
-            }
+            let mut st = self.state.lock().unwrap();
+            st.pending_cleanups.push(PendingCleanup {
+                id: new_job_id(),
+                node_id: Some(node_id.to_string()),
+                adapter_local_ids,
+                blob_hashes,
+                estimated_bytes: 0,
+                tombstone_keys: Vec::new(),
+                created_at: iso(now_utc()),
+            });
+            let _ = self.persist_state(&st);
         }
-        allowed
+        let _ = self.work_tx.send(WorkItem::Cleanup);
     }
 
     async fn cancel_retrieval_cleanup(
@@ -2088,14 +2424,17 @@ impl PacsStore {
         retrieval_id: &str,
         node_id: &str,
         local_ids: Vec<String>,
+        blob_hashes: Vec<String>,
     ) {
-        if let Some(adapter) = self.adapter(node_id) {
-            let _ = adapter.delete_local(&local_ids).await;
-        }
+        self.queue_partial_cleanup(node_id, local_ids, blob_hashes);
         let snap = {
             let mut st = self.state.lock().unwrap();
             if let Some(ret) = st.retrievals.get_mut(retrieval_id) {
                 ret.status = RetrievalStatus::Cancelled;
+                for inp in &mut ret.inputs {
+                    inp.received_sop_instance_uids.clear();
+                    inp.objects.clear();
+                }
             }
             let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
                 t.state = TransferState::Cancelled;
@@ -2186,26 +2525,48 @@ impl PacsStore {
 
     fn is_transfer_cancelled_or_paused(&self, transfer_id: &str) -> bool {
         let st = self.state.lock().unwrap();
-        st.transfers.get(transfer_id).is_none_or(|t| {
-            t.deleted || t.cancellation_requested || t.state == TransferState::Paused
-        })
+        st.transfers
+            .get(transfer_id)
+            .is_none_or(|t| t.cancellation_requested || t.state == TransferState::Paused)
     }
 
     /// `GET /api/v1/dicom/retrievals/{id}`
     pub fn get_retrieval(&self, owner: &str, token: &str, id: &str) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
-        let st = self.state.lock().unwrap();
-        let ret = st
-            .retrievals
-            .get(id)
-            .filter(|r| r.owner == owner && !r.deleted)
-            .ok_or_else(|| ApiError::not_found("no such retrieval"))?;
-        if is_expired(&ret.expires_at) {
-            return Err(ApiError::expired("retrieval has expired"));
+        self.reload_external_files();
+        let ret = {
+            let st = self.state.lock().unwrap();
+            if let Some(tomb) = st.expired_tombstones.get(&format!("retrieval:{id}")) {
+                if tomb.owner == owner {
+                    return Err(ApiError::expired("retrieval has expired"));
+                }
+                return Err(ApiError::not_found("no such retrieval"));
+            }
+            let r = st
+                .retrievals
+                .get(id)
+                .filter(|r| r.owner == owner)
+                .ok_or_else(|| ApiError::not_found("no such retrieval"))?;
+            if is_expired(&r.expires_at) {
+                return Err(ApiError::expired("retrieval has expired"));
+            }
+            r.clone()
+        };
+        // Recheck live grant and study scope!
+        let (grant, _) =
+            self.require_grant_cached(owner, &ret.node_id, PacsOperation::Retrieve, None)?;
+        if !grant.study_scope.allows_identity(
+            &ret.patient_id,
+            &ret.study_instance_uid,
+            &ret.modalities(),
+        ) {
+            return Err(ApiError::forbidden(
+                "study access is no longer permitted by current grant",
+            ));
         }
         let manifest = if ret.status == RetrievalStatus::Ready {
             Some(retrieval_manifest_value(
-                ret,
+                &ret,
                 ret.manifest_digest.as_deref(),
             ))
         } else {
@@ -2232,33 +2593,58 @@ impl PacsStore {
         object_id: &str,
     ) -> Result<(PathBuf, u64, String), ApiError> {
         self.require_eligible(owner, token)?;
-        let st = self.state.lock().unwrap();
-        let ret = st
-            .retrievals
-            .get(retrieval_id)
-            .filter(|r| r.owner == owner && !r.deleted)
-            .ok_or_else(|| ApiError::not_found("no such retrieval"))?;
-        if is_expired(&ret.expires_at) {
-            return Err(ApiError::expired("retrieval has expired"));
+        self.reload_external_files();
+        let (ret, obj) = {
+            let st = self.state.lock().unwrap();
+            if let Some(tomb) = st
+                .expired_tombstones
+                .get(&format!("retrieval:{retrieval_id}"))
+            {
+                if tomb.owner == owner {
+                    return Err(ApiError::expired("retrieval has expired"));
+                }
+                return Err(ApiError::not_found("no such retrieval"));
+            }
+            let r = st
+                .retrievals
+                .get(retrieval_id)
+                .filter(|r| r.owner == owner)
+                .ok_or_else(|| ApiError::not_found("no such retrieval"))?;
+            if is_expired(&r.expires_at) {
+                return Err(ApiError::expired("retrieval has expired"));
+            }
+            if r.status != RetrievalStatus::Ready {
+                return Err(ApiError::conflict("retrieval is not ready"));
+            }
+            let obj = r
+                .inputs
+                .iter()
+                .flat_map(|i| i.objects.iter())
+                .find(|o| o.object_id == object_id)
+                .cloned()
+                .ok_or_else(|| ApiError::not_found("no such instance"))?;
+            (r.clone(), obj)
+        };
+        let (grant, _) =
+            self.require_grant_cached(owner, &ret.node_id, PacsOperation::Retrieve, None)?;
+        if !grant.study_scope.allows_identity(
+            &ret.patient_id,
+            &ret.study_instance_uid,
+            &ret.modalities(),
+        ) {
+            return Err(ApiError::forbidden(
+                "study access is no longer permitted by current grant",
+            ));
         }
-        if ret.status != RetrievalStatus::Ready {
-            return Err(ApiError::conflict("retrieval is not ready"));
-        }
-        let obj = ret
-            .inputs
-            .iter()
-            .flat_map(|i| i.objects.iter())
-            .find(|o| o.object_id == object_id)
-            .ok_or_else(|| ApiError::not_found("no such instance"))?;
         let path = self.blobs_dir.join(&obj.sha256);
         if !path.exists() {
             return Err(ApiError::not_found("staged instance bytes not found"));
         }
-        Ok((path, obj.bytes, obj.sha256.clone()))
+        Ok((path, obj.bytes, obj.sha256))
     }
 
     /// `POST /api/v1/dicom/exports`
-    pub fn create_export(
+    pub async fn create_export(
         &self,
         owner: &str,
         token: &str,
@@ -2266,6 +2652,8 @@ impl PacsStore {
         body: &Value,
     ) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
+        self.reload_external_files();
+
         let obj = body
             .as_object()
             .ok_or_else(|| ApiError::invalid_spec("export body must be a JSON object"))?;
@@ -2328,40 +2716,97 @@ impl PacsStore {
             )));
         }
 
+        let lock = self
+            .idempotency_locks
+            .for_key(owner, &format!("exports:{key}"));
+        let _guard = lock.lock().await;
+
+        let (grant, node) =
+            self.require_grant_cached(owner, node_id, PacsOperation::Store, Some(family))?;
+
         let req_digest = sha256_json(body);
         if let Some(existing_id) = self.check_idempotency(owner, "exports", key, &req_digest)? {
             let st = self.state.lock().unwrap();
             if let Some(exp) = st.exports.get(&existing_id) {
-                if !exp.deleted && !is_expired(&exp.expires_at) {
+                if !is_expired(&exp.expires_at) {
                     return Ok(export_reservation_response(exp));
                 }
             }
         }
 
-        let (grant, node) =
-            self.require_grant(owner, node_id, PacsOperation::Store, Some(family))?;
         if node.profile_revision != profile_revision {
             return Err(ApiError::profile_changed(
                 "node profileRevision changed; refresh discovery before creating export",
             ));
         }
 
-        let mut st = self.state.lock().unwrap();
-        let ret = st
-            .retrievals
-            .get(retrieval_id)
-            .filter(|r| r.owner == owner && !r.deleted)
-            .ok_or_else(|| ApiError::not_found("no such retrieval"))?
-            .clone();
-        if is_expired(&ret.expires_at) {
-            return Err(ApiError::expired("retrieval has expired"));
-        }
-        if ret.status != RetrievalStatus::Ready {
-            return Err(ApiError::conflict("retrieval is not ready"));
+        // Fetch and validate parent retrieval + destination study scope + mapping contract.
+        let ret = {
+            let st = self.state.lock().unwrap();
+            if let Some(tomb) = st
+                .expired_tombstones
+                .get(&format!("retrieval:{retrieval_id}"))
+            {
+                if tomb.owner == owner {
+                    return Err(ApiError::expired("retrieval has expired"));
+                }
+                return Err(ApiError::not_found("no such retrieval"));
+            }
+            let r = st
+                .retrievals
+                .get(retrieval_id)
+                .filter(|r| r.owner == owner)
+                .ok_or_else(|| ApiError::not_found("no such retrieval"))?;
+            if is_expired(&r.expires_at) {
+                return Err(ApiError::expired("retrieval has expired"));
+            }
+            if r.status != RetrievalStatus::Ready {
+                return Err(ApiError::conflict("retrieval is not ready"));
+            }
+            r.clone()
+        };
+
+        // Check destination node's grant studyScope against the parent retrieval!
+        if !grant.study_scope.allows_identity(
+            &ret.patient_id,
+            &ret.study_instance_uid,
+            &ret.modalities(),
+        ) {
+            return Err(ApiError::forbidden(
+                "destination node grant does not authorize this study",
+            ));
         }
 
-        // Canonical source SOP inventory digest & natural key (independent of search handles,
-        // pairing, slot order and profile revision).
+        // Validate mapping for derivedMR: spatialReferenceRole must match a role in the retrieval.
+        if family == "derivedMR" {
+            let spatial_role = mapping
+                .get("spatialReferenceRole")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    ApiError::invalid_spec("mapping.spatialReferenceRole is required for derivedMR")
+                })?;
+            if !ret.inputs.iter().any(|i| i.role == spatial_role) {
+                return Err(ApiError::invalid_spec(format!(
+                    "mapping.spatialReferenceRole '{spatial_role}' is not in the parent retrieval"
+                )));
+            }
+            if let Some(roles) = mapping.get("contributingRoles").and_then(Value::as_array) {
+                for r in roles {
+                    let Some(name) = r.as_str() else {
+                        return Err(ApiError::invalid_spec(
+                            "mapping.contributingRoles entries must be strings",
+                        ));
+                    };
+                    if !ret.inputs.iter().any(|i| i.role == name) {
+                        return Err(ApiError::invalid_spec(format!(
+                            "mapping.contributingRoles references unknown role '{name}'"
+                        )));
+                    }
+                }
+            }
+        }
+
         let mut canonical_source_inputs: Vec<Value> = ret
             .inputs
             .iter()
@@ -2383,7 +2828,7 @@ impl PacsStore {
             "destinationIdentity": node.destination_identity,
         }));
 
-        // Check protected delivery records first (blocks replay after expiry and rejected-all sends).
+        // Check protected delivery records first!
         {
             let protected = self.protected.lock().unwrap();
             let now = now_utc();
@@ -2401,41 +2846,55 @@ impl PacsStore {
             }
         }
 
-        // Atomic deduplication by canonical natural key.
+        let export_id = new_job_id();
+        self.write_audit(
+            owner,
+            "export-reserve",
+            Some(&node.id),
+            Some(&export_id),
+            "staging",
+            None,
+        )?;
+
+        let mut st = self.state.lock().unwrap();
+        // Check BOTH live AND expired-awaiting-sweep exports to close the expiry-to-sweep gap!
         if let Some(existing) = st
             .exports
             .values()
-            .find(|e| {
-                !e.deleted
-                    && !is_expired(&e.expires_at)
-                    && e.natural_key_digest == natural_key_digest
-            })
+            .find(|e| e.natural_key_digest == natural_key_digest)
             .cloned()
         {
-            if existing.owner != owner {
-                return Err(ApiError::forbidden(
-                    "an existing export reservation for this result belongs to another pairing; operator resolution required",
-                ));
+            if is_expired(&existing.expires_at) {
+                if existing.transfer_id.is_some() {
+                    return Err(ApiError::conflict(
+                        "a previously dispatched export exists for this result and awaits protected archival",
+                    ));
+                }
+            } else {
+                if existing.owner != owner {
+                    return Err(ApiError::forbidden(
+                        "an existing export reservation for this result belongs to another pairing; operator resolution required",
+                    ));
+                }
+                if existing.slots.len() != object_count {
+                    return Err(ApiError::conflict(
+                        "conflicting objectCount for existing natural-key export reservation",
+                    ));
+                }
+                Self::save_idempotency(
+                    &mut st,
+                    owner,
+                    "exports",
+                    key,
+                    &req_digest,
+                    &existing.export_id,
+                    &existing.expires_at,
+                );
+                self.persist_state(&st)?;
+                return Ok(export_reservation_response(&existing));
             }
-            if existing.slots.len() != object_count {
-                return Err(ApiError::conflict(
-                    "conflicting objectCount for existing natural-key export reservation",
-                ));
-            }
-            Self::save_idempotency(
-                &mut st,
-                owner,
-                "exports",
-                key,
-                &req_digest,
-                &existing.export_id,
-                &existing.expires_at,
-            );
-            self.persist_state(&st)?;
-            return Ok(export_reservation_response(&existing));
         }
 
-        // Collect all source UIDs to guarantee zero collision.
         let mut forbidden_uids: BTreeSet<String> = BTreeSet::new();
         forbidden_uids.insert(ret.study_instance_uid.clone());
         for inp in &ret.inputs {
@@ -2470,16 +2929,15 @@ impl PacsStore {
         let default_exp = created + chrono::Duration::seconds(limits.retention_seconds as i64);
         let parent_exp = parse_iso(&ret.expires_at).unwrap_or(default_exp);
         let expires = default_exp.min(parent_exp);
-        let export_id = new_job_id();
 
         let exp = ExportRecord {
             export_id: export_id.clone(),
             retrieval_id: ret.retrieval_id.clone(),
             owner: owner.to_string(),
             principal: grant.principal,
-            node_id: node.id.clone(),
-            profile_revision: node.profile_revision.clone(),
-            destination_identity: node.destination_identity.clone(),
+            node_id: node.id,
+            profile_revision: node.profile_revision,
+            destination_identity: node.destination_identity,
             family: family.to_string(),
             method: method.clone(),
             result_digest: result_digest.to_string(),
@@ -2494,7 +2952,6 @@ impl PacsStore {
             transfer_id: None,
             created_at: iso(created),
             expires_at: iso(expires),
-            deleted: false,
         };
         let resp = export_reservation_response(&exp);
         Self::save_idempotency(
@@ -2506,55 +2963,18 @@ impl PacsStore {
             &export_id,
             &exp.expires_at,
         );
-        st.exports.insert(export_id.clone(), exp);
+        st.exports.insert(export_id, exp);
         self.persist_state(&st)?;
-        drop(st);
-        self.write_audit(
-            owner,
-            "export-reserve",
-            Some(&node.id),
-            Some(&export_id),
-            "staging",
-            None,
-        )?;
         Ok(resp)
     }
 
-    /// `POST /api/v1/dicom/exports/{id}/objects/{slot}`
-    pub fn upload_export_object(
-        &self,
-        owner: &str,
-        token: &str,
-        export_id: &str,
-        slot_index: usize,
-        bytes: &[u8],
-    ) -> Result<Value, ApiError> {
-        self.require_eligible(owner, token)?;
-        if bytes.is_empty() {
-            return Err(ApiError::invalid_spec("empty DICOM object body"));
-        }
-        let parsed = parse_dicom(bytes)
-            .map_err(|e| ApiError::invalid_spec(format!("invalid DICOM object: {e}")))?;
-
-        let mut st = self.state.lock().unwrap();
-        let exp = st
-            .exports
-            .get(export_id)
-            .filter(|e| e.owner == owner && !e.deleted)
-            .ok_or_else(|| ApiError::not_found("no such export"))?
-            .clone();
-        if is_expired(&exp.expires_at) {
-            return Err(ApiError::expired("export has expired"));
-        }
-        if exp.status != ExportStatus::Staging {
-            return Err(ApiError::conflict("export is no longer in staging state"));
-        }
-        let slot = exp
-            .slots
-            .get(slot_index)
-            .ok_or_else(|| ApiError::invalid_spec("slot out of range"))?;
-
-        // Check reservation UIDs and reject source UID reuse.
+    fn validate_derived_mr_object(
+        parsed: &ParsedDicom,
+        exp: &ExportRecord,
+        slot: &ExportSlotRecord,
+        ret: &RetrievalRecord,
+        node: &PacsNodeConfig,
+    ) -> Result<(), ApiError> {
         if parsed.series_instance_uid != exp.series_instance_uid {
             return Err(ApiError::invalid_spec(
                 "SeriesInstanceUID does not match reserved export series UID",
@@ -2570,21 +2990,11 @@ impl PacsStore {
                 "private DICOM tags are not permitted in PACS exports",
             ));
         }
-        if exp.family == "derivedMR" {
-            if let Some(bad) = parsed
-                .top_level_tags
-                .iter()
-                .find(|tag| !is_allowed_derived_mr_tag(**tag))
-            {
-                return Err(ApiError::invalid_spec(format!(
-                    "disallowed DICOM tag ({:04x},{:04x}) for derivedMR export",
-                    bad.0, bad.1
-                )));
-            }
+        if !parsed.has_pixel_data {
+            return Err(ApiError::invalid_spec(
+                "exported DICOM object must contain pixel data",
+            ));
         }
-        let node = self
-            .node_config(&exp.node_id)
-            .ok_or_else(|| ApiError::not_found("destination node removed"))?;
         if !node.accepted_sop_classes.contains(&parsed.sop_class_uid) {
             return Err(ApiError::invalid_spec(format!(
                 "SOPClassUID '{}' is not accepted by destination '{}'",
@@ -2600,12 +3010,6 @@ impl PacsStore {
                 parsed.transfer_syntax_uid, node.id
             )));
         }
-
-        // Verify source context identity against parent retrieval.
-        let ret = st
-            .retrievals
-            .get(&exp.retrieval_id)
-            .ok_or_else(|| ApiError::not_found("parent retrieval missing"))?;
         if parsed.study_instance_uid != ret.study_instance_uid
             || parsed.patient_id != ret.patient_id
             || parsed.issuer_of_patient_id != ret.issuer_of_patient_id
@@ -2627,21 +3031,240 @@ impl PacsStore {
             }
         }
 
+        if exp.family == "derivedMR" {
+            if let Some(bad) = parsed
+                .top_level_tags
+                .iter()
+                .find(|tag| !is_allowed_derived_mr_tag(**tag))
+            {
+                return Err(ApiError::invalid_spec(format!(
+                    "disallowed DICOM tag ({:04x},{:04x}) for derivedMR export",
+                    bad.0, bad.1
+                )));
+            }
+            if let Some((parent, child)) = parsed
+                .nested_tags
+                .iter()
+                .find(|(p, c)| !is_allowed_derived_mr_nested_tag(*p, *c))
+            {
+                return Err(ApiError::invalid_spec(format!(
+                    "disallowed nested DICOM tag ({:04x},{:04x}) inside sequence ({:04x},{:04x})",
+                    child.0, child.1, parent.0, parent.1
+                )));
+            }
+            if parsed.image_type.first().map(String::as_str) != Some("DERIVED") {
+                return Err(ApiError::invalid_spec(
+                    "derivedMR ImageType (0008,0008) must begin with DERIVED",
+                ));
+            }
+            if parsed.derivation_description.trim().is_empty() {
+                return Err(ApiError::invalid_spec(
+                    "derivedMR requires non-empty DerivationDescription (0008,2111)",
+                ));
+            }
+            if parsed.source_image_sop_uids.is_empty() {
+                return Err(ApiError::invalid_spec(
+                    "derivedMR requires SourceImageSequence (0008,2112) referencing retrieved source instances",
+                ));
+            }
+            // Quantitative scaling check.
+            if !parsed
+                .rescale_slope
+                .is_some_and(|s| s.is_finite() && s > 0.0)
+                || !parsed.rescale_intercept.is_some_and(|i| i.is_finite())
+                || parsed.rescale_type.trim().is_empty()
+            {
+                return Err(ApiError::invalid_spec(
+                    "derivedMR requires finite RescaleSlope (>0), RescaleIntercept and non-empty RescaleType",
+                ));
+            }
+
+            // Collect all source objects indexed by SOPInstanceUID and check spatial reference input.
+            let spatial_role = exp
+                .mapping
+                .get("spatialReferenceRole")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let spatial_input = ret
+                .inputs
+                .iter()
+                .find(|i| i.role == spatial_role)
+                .ok_or_else(|| {
+                    ApiError::invalid_spec("spatialReferenceRole missing from parent retrieval")
+                })?;
+            let all_source_objs: BTreeMap<&str, &RetrievedObjectRecord> = ret
+                .inputs
+                .iter()
+                .flat_map(|i| i.objects.iter())
+                .map(|o| (o.sop_instance_uid.as_str(), o))
+                .collect();
+
+            for src_uid in &parsed.source_image_sop_uids {
+                if !all_source_objs.contains_key(src_uid.as_str()) {
+                    return Err(ApiError::invalid_spec(format!(
+                        "SourceImageSequence references unknown SOPInstanceUID '{src_uid}' not in parent retrieval"
+                    )));
+                }
+            }
+            // Frame of Reference UID must match spatial reference input.
+            let expected_for = spatial_input
+                .objects
+                .first()
+                .map(|o| o.frame_of_reference_uid.as_str())
+                .unwrap_or("");
+            if parsed.frame_of_reference_uid.is_empty()
+                || parsed.frame_of_reference_uid != expected_for
+            {
+                return Err(ApiError::invalid_spec(
+                    "derivedMR FrameOfReferenceUID does not match spatial reference series",
+                ));
+            }
+            // Geometry check against the first referenced spatial-reference source frame!
+            let ref_obj = parsed
+                .source_image_sop_uids
+                .iter()
+                .find_map(|u| {
+                    spatial_input
+                        .objects
+                        .iter()
+                        .find(|o| o.sop_instance_uid == *u)
+                })
+                .ok_or_else(|| {
+                    ApiError::invalid_spec(
+                        "derivedMR SourceImageSequence must reference a frame from the spatialReferenceRole series",
+                    )
+                })?;
+            let Some(ref_frame) = ref_obj.frames.first() else {
+                return Err(ApiError::invalid_spec(
+                    "referenced source frame geometry missing",
+                ));
+            };
+            if parsed.rows != ref_frame.rows || parsed.columns != ref_frame.columns {
+                return Err(ApiError::invalid_spec(
+                    "derivedMR dimensions (Rows/Columns) do not match referenced source frame",
+                ));
+            }
+            match (parsed.pixel_spacing, ref_frame.pixel_spacing) {
+                (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => {}
+                _ => {
+                    return Err(ApiError::invalid_spec(
+                        "derivedMR PixelSpacing does not match referenced source frame",
+                    ));
+                }
+            }
+            match (
+                parsed.image_position_patient,
+                ref_frame.image_position_patient,
+            ) {
+                (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-3) => {}
+                _ => {
+                    return Err(ApiError::invalid_spec(
+                        "derivedMR ImagePositionPatient does not match referenced source frame",
+                    ));
+                }
+            }
+            match (
+                parsed.image_orientation_patient,
+                ref_frame.image_orientation_patient,
+            ) {
+                (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => {}
+                _ => {
+                    return Err(ApiError::invalid_spec(
+                        "derivedMR ImageOrientationPatient does not match referenced source frame",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `POST /api/v1/dicom/exports/{id}/objects/{slot}`
+    pub fn upload_export_object(
+        &self,
+        owner: &str,
+        token: &str,
+        export_id: &str,
+        slot_index: usize,
+        bytes: &[u8],
+    ) -> Result<Value, ApiError> {
+        self.require_eligible(owner, token)?;
+        self.reload_external_files();
+
+        if bytes.is_empty() {
+            return Err(ApiError::invalid_spec("empty DICOM object body"));
+        }
+        let parsed = parse_dicom(bytes)
+            .map_err(|e| ApiError::invalid_spec(format!("invalid DICOM object: {e}")))?;
+
+        let (exp, ret) = {
+            let st = self.state.lock().unwrap();
+            if let Some(tomb) = st.expired_tombstones.get(&format!("export:{export_id}")) {
+                if tomb.owner == owner {
+                    return Err(ApiError::expired("export has expired"));
+                }
+                return Err(ApiError::not_found("no such export"));
+            }
+            let e = st
+                .exports
+                .get(export_id)
+                .filter(|e| e.owner == owner)
+                .ok_or_else(|| ApiError::not_found("no such export"))?;
+            if is_expired(&e.expires_at) {
+                return Err(ApiError::expired("export has expired"));
+            }
+            if e.status != ExportStatus::Staging {
+                return Err(ApiError::conflict("export is no longer in staging state"));
+            }
+            let r = st
+                .retrievals
+                .get(&e.retrieval_id)
+                .ok_or_else(|| ApiError::not_found("parent retrieval missing"))?;
+            (e.clone(), r.clone())
+        };
+
+        let (grant, node) = self.require_grant_cached(
+            owner,
+            &exp.node_id,
+            PacsOperation::Store,
+            Some(&exp.family),
+        )?;
+        if !grant.study_scope.allows_identity(
+            &ret.patient_id,
+            &ret.study_instance_uid,
+            &ret.modalities(),
+        ) {
+            return Err(ApiError::forbidden(
+                "destination grant no longer authorizes this study",
+            ));
+        }
+
+        let slot = exp
+            .slots
+            .get(slot_index)
+            .ok_or_else(|| ApiError::invalid_spec("slot out of range"))?;
+        Self::validate_derived_mr_object(&parsed, &exp, slot, &ret, &node)?;
+
         let digest = sha256_bytes(bytes);
-        if let Some(existing_hash) = &slot.sha256 {
+        let mut st = self.state.lock().unwrap();
+        let exp_mut = st
+            .exports
+            .get(export_id)
+            .filter(|e| e.owner == owner && e.status == ExportStatus::Staging)
+            .ok_or_else(|| ApiError::conflict("export is no longer in staging state"))?;
+        if let Some(existing_hash) = &exp_mut.slots[slot_index].sha256 {
             if existing_hash == &digest {
                 return Ok(json!({
-                    "exportId": exp.export_id,
+                    "exportId": exp_mut.export_id,
                     "slot": slot_index,
-                    "bytes": slot.bytes,
+                    "bytes": exp_mut.slots[slot_index].bytes,
                     "sha256": digest,
-                    "sopInstanceUid": slot.sop_instance_uid,
+                    "sopInstanceUid": exp_mut.slots[slot_index].sop_instance_uid,
                 }));
             }
             return Err(ApiError::conflict("slot already contains differing bytes"));
         }
 
-        let stored_hash = self.store_blob(&mut st, owner, bytes)?;
+        let stored_hash = self.store_blob(&mut st, owner, bytes, 0)?;
         let exp_mut = st.exports.get_mut(export_id).unwrap();
         let slot_mut = &mut exp_mut.slots[slot_index];
         slot_mut.sha256 = Some(stored_hash.clone());
@@ -2668,24 +3291,49 @@ impl PacsStore {
         export_id: &str,
     ) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
-        let mut st = self.state.lock().unwrap();
-        let exp = st
-            .exports
-            .get(export_id)
-            .filter(|e| e.owner == owner && !e.deleted)
-            .ok_or_else(|| ApiError::not_found("no such export"))?
-            .clone();
-        if is_expired(&exp.expires_at) {
-            return Err(ApiError::expired("export has expired"));
-        }
-        let ret = st
-            .retrievals
-            .get(&exp.retrieval_id)
-            .ok_or_else(|| ApiError::not_found("parent retrieval missing"))?
-            .clone();
+        self.reload_external_files();
 
-        // Replay of an already-sealed export returns its current state idempotently.
+        let (exp, ret) = {
+            let st = self.state.lock().unwrap();
+            if let Some(tomb) = st.expired_tombstones.get(&format!("export:{export_id}")) {
+                if tomb.owner == owner {
+                    return Err(ApiError::expired("export has expired"));
+                }
+                return Err(ApiError::not_found("no such export"));
+            }
+            let e = st
+                .exports
+                .get(export_id)
+                .filter(|e| e.owner == owner)
+                .ok_or_else(|| ApiError::not_found("no such export"))?;
+            if is_expired(&e.expires_at) {
+                return Err(ApiError::expired("export has expired"));
+            }
+            let r = st
+                .retrievals
+                .get(&e.retrieval_id)
+                .ok_or_else(|| ApiError::not_found("parent retrieval missing"))?;
+            (e.clone(), r.clone())
+        };
+
+        let (grant, node) = self.require_grant_cached(
+            owner,
+            &exp.node_id,
+            PacsOperation::Store,
+            Some(&exp.family),
+        )?;
+        if !grant.study_scope.allows_identity(
+            &ret.patient_id,
+            &ret.study_instance_uid,
+            &ret.modalities(),
+        ) {
+            return Err(ApiError::forbidden(
+                "destination grant no longer authorizes this study",
+            ));
+        }
+
         if exp.status == ExportStatus::Sealed {
+            let st = self.state.lock().unwrap();
             let priors = self.prior_deliveries(&st, &exp);
             return Ok(sealed_export_response(&exp, &ret, priors));
         }
@@ -2696,6 +3344,19 @@ impl PacsStore {
             return Err(ApiError::conflict(
                 "all reserved export slots must be uploaded before sealing",
             ));
+        }
+
+        // Re-verify every sealed slot's actual bytes against the full derivation contract before freezing.
+        for slot in &exp.slots {
+            let hash = slot.sha256.as_deref().unwrap();
+            let raw = fs::read(self.blobs_dir.join(hash))
+                .map_err(|_| ApiError::runner_unavailable("staged export blob missing"))?;
+            if sha256_bytes(&raw) != hash {
+                return Err(ApiError::conflict("staged export blob digest mismatch"));
+            }
+            let parsed = parse_dicom(&raw)
+                .map_err(|e| ApiError::invalid_spec(format!("invalid DICOM at seal: {e}")))?;
+            Self::validate_derived_mr_object(&parsed, &exp, slot, &ret, &node)?;
         }
 
         let manifest_val = json!({
@@ -2716,28 +3377,29 @@ impl PacsStore {
         });
         let manifest_digest = sha256_json(&manifest_val);
 
+        self.write_audit(
+            owner,
+            "export-seal",
+            Some(&exp.node_id),
+            Some(&exp.export_id),
+            "sealed",
+            None,
+        )?;
+
+        let mut st = self.state.lock().unwrap();
         let exp_mut = st.exports.get_mut(export_id).unwrap();
         exp_mut.status = ExportStatus::Sealed;
         exp_mut.manifest_digest = Some(manifest_digest);
         let sealed = exp_mut.clone();
         self.persist_state(&st)?;
         let priors = self.prior_deliveries(&st, &sealed);
-        drop(st);
-        self.write_audit(
-            owner,
-            "export-seal",
-            Some(&sealed.node_id),
-            Some(&sealed.export_id),
-            "sealed",
-            None,
-        )?;
         Ok(sealed_export_response(&sealed, &ret, priors))
     }
 
     fn prior_deliveries(&self, st: &PersistedState, exp: &ExportRecord) -> Vec<Value> {
         let mut out = Vec::new();
         for other in st.exports.values() {
-            if other.export_id == exp.export_id || other.deleted || other.owner != exp.owner {
+            if other.export_id == exp.export_id || other.owner != exp.owner {
                 continue;
             }
             if other.source_inventory_digest == exp.source_inventory_digest
@@ -2776,7 +3438,7 @@ impl PacsStore {
     }
 
     /// `POST /api/v1/dicom/transfers`
-    pub fn create_delivery_transfer(
+    pub async fn create_delivery_transfer(
         &self,
         owner: &str,
         token: &str,
@@ -2784,6 +3446,9 @@ impl PacsStore {
         body: &Value,
     ) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
+        // Reload config/grants BEFORE locking `self.state` -> zero deadlock!
+        self.reload_external_files();
+
         let obj = body
             .as_object()
             .ok_or_else(|| ApiError::invalid_spec("transfer body must be a JSON object"))?;
@@ -2808,45 +3473,73 @@ impl PacsStore {
             .and_then(Value::as_str)
             .ok_or_else(|| ApiError::invalid_spec("profileRevision is required"))?;
 
+        let lock = self
+            .idempotency_locks
+            .for_key(owner, &format!("transfers:{key}"));
+        let _guard = lock.lock().await;
+
         let req_digest = sha256_json(body);
         if let Some(existing_tid) = self.check_idempotency(owner, "transfers", key, &req_digest)? {
             let st = self.state.lock().unwrap();
             if let Some(t) = st.transfers.get(&existing_tid) {
-                if !t.deleted {
-                    if t.state == TransferState::Paused {
-                        return Err(ApiError::transfer_paused(
-                            "delivery transfer is paused pending operator review",
-                        ));
-                    }
-                    return Ok(delivery_created_response(t));
+                if t.state == TransferState::Paused {
+                    return Err(ApiError::transfer_paused(
+                        "delivery transfer is paused pending operator review",
+                    ));
                 }
+                return Ok(delivery_created_response(t));
             }
         }
 
-        let mut st = self.state.lock().unwrap();
-        let exp = st
-            .exports
-            .get(export_id)
-            .filter(|e| e.owner == owner && !e.deleted)
-            .ok_or_else(|| ApiError::not_found("no such export"))?
-            .clone();
-        if is_expired(&exp.expires_at) {
-            return Err(ApiError::expired("export has expired"));
-        }
-        if exp.status != ExportStatus::Sealed {
-            return Err(ApiError::conflict("export must be sealed before transfer"));
-        }
-        if exp.manifest_digest.as_deref() != Some(manifest_digest) {
-            return Err(ApiError::conflict(
-                "manifestDigest does not match sealed export",
+        let (exp, ret) = {
+            let st = self.state.lock().unwrap();
+            if let Some(tomb) = st.expired_tombstones.get(&format!("export:{export_id}")) {
+                if tomb.owner == owner {
+                    return Err(ApiError::expired("export has expired"));
+                }
+                return Err(ApiError::not_found("no such export"));
+            }
+            let e = st
+                .exports
+                .get(export_id)
+                .filter(|e| e.owner == owner)
+                .ok_or_else(|| ApiError::not_found("no such export"))?;
+            if is_expired(&e.expires_at) {
+                return Err(ApiError::expired("export has expired"));
+            }
+            if e.status != ExportStatus::Sealed {
+                return Err(ApiError::conflict("export must be sealed before transfer"));
+            }
+            if e.manifest_digest.as_deref() != Some(manifest_digest) {
+                return Err(ApiError::conflict(
+                    "manifestDigest does not match sealed export",
+                ));
+            }
+            let r = st
+                .retrievals
+                .get(&e.retrieval_id)
+                .ok_or_else(|| ApiError::not_found("parent retrieval missing"))?;
+            (e.clone(), r.clone())
+        };
+
+        let (grant, node) = self.require_grant_cached(
+            owner,
+            &exp.node_id,
+            PacsOperation::Store,
+            Some(&exp.family),
+        )?;
+        if !grant.study_scope.allows_identity(
+            &ret.patient_id,
+            &ret.study_instance_uid,
+            &ret.modalities(),
+        ) {
+            return Err(ApiError::forbidden(
+                "destination grant no longer authorizes this study",
             ));
         }
 
-        let (_, node) =
-            self.require_grant(owner, &exp.node_id, PacsOperation::Store, Some(&exp.family))?;
-
-        // Return the existing transfer ID for the same sealed export even across distinct keys!
         if let Some(existing_tid) = &exp.transfer_id {
+            let mut st = self.state.lock().unwrap();
             if let Some(existing_t) = st.transfers.get(existing_tid).cloned() {
                 if existing_t.state == TransferState::Paused {
                     return Err(ApiError::transfer_paused(
@@ -2877,6 +3570,15 @@ impl PacsStore {
         }
 
         let transfer_id = new_job_id();
+        self.write_audit(
+            owner,
+            "delivery-create",
+            Some(&exp.node_id),
+            Some(&transfer_id),
+            "queued",
+            None,
+        )?;
+
         let created = now_utc();
         let objects: Vec<TransferObjectRecord> = exp
             .slots
@@ -2912,43 +3614,42 @@ impl PacsStore {
             warnings: Vec::new(),
             error: None,
             revision_authorizations: Vec::new(),
-            deleted: false,
+            operator_authorized_resume: false,
         };
         let resp = delivery_created_response(&transfer);
-        if let Some(e) = st.exports.get_mut(export_id) {
-            e.transfer_id = Some(transfer_id.clone());
+        {
+            let mut st = self.state.lock().unwrap();
+            if let Some(e) = st.exports.get_mut(export_id) {
+                e.transfer_id = Some(transfer_id.clone());
+            }
+            Self::save_idempotency(
+                &mut st,
+                owner,
+                "transfers",
+                key,
+                &req_digest,
+                &transfer_id,
+                &transfer.expires_at,
+            );
+            st.transfers.insert(transfer_id.clone(), transfer);
+            self.persist_state(&st)?;
         }
-        Self::save_idempotency(
-            &mut st,
-            owner,
-            "transfers",
-            key,
-            &req_digest,
-            &transfer_id,
-            &transfer.expires_at,
-        );
-        st.transfers.insert(transfer_id.clone(), transfer);
-        self.persist_state(&st)?;
-        drop(st);
-        self.write_audit(
-            owner,
-            "delivery-create",
-            Some(&exp.node_id),
-            Some(&transfer_id),
-            "queued",
-            None,
-        )?;
         let _ = self.work_tx.send(WorkItem::Deliver { transfer_id });
         Ok(resp)
     }
 
     async fn run_delivery(&self, transfer_id: &str) {
-        let (owner, node_id, export_id, expected_rev) = {
+        let Some(_active_guard) = self.try_acquire_active(transfer_id) else {
+            return;
+        };
+        self.reload_external_files();
+
+        let (owner, node_id, export_id, expected_rev, starting_state) = {
             let st = self.state.lock().unwrap();
             let Some(t) = st.transfers.get(transfer_id) else {
                 return;
             };
-            if t.deleted || !matches!(t.state, TransferState::Queued | TransferState::Reconciling) {
+            if !matches!(t.state, TransferState::Queued | TransferState::Reconciling) {
                 return;
             }
             (
@@ -2956,6 +3657,7 @@ impl PacsStore {
                 t.node_id.clone(),
                 t.resource_id.clone(),
                 t.profile_revision.clone(),
+                t.state,
             )
         };
 
@@ -2964,35 +3666,97 @@ impl PacsStore {
             return;
         };
 
-        // Check authorization & profile revision before contacting the adapter.
-        let authorized_ok = {
-            let eligible = self.sessions.is_archive_eligible(&owner, None);
-            let st = self.state.lock().unwrap();
-            let exp = st.exports.get(&export_id);
-            let t = st.transfers.get(transfer_id);
-            match (eligible, exp, t) {
-                (true, Some(e), Some(tr)) if !e.deleted && !is_expired(&e.expires_at) => match self
-                    .require_grant(&owner, &node_id, PacsOperation::Store, Some(&e.family))
-                {
-                    Ok((_, node)) => {
-                        node.profile_revision == expected_rev
-                            || tr.revision_authorizations.iter().any(|a| {
-                                a.profile_revision == node.profile_revision
-                                    && Some(a.manifest_digest.as_str())
-                                        == e.manifest_digest.as_deref()
-                            })
-                    }
-                    Err(_) => false,
-                },
-                _ => false,
+        let check_dispatch_auth = || {
+            if !self.sessions.is_archive_eligible(&owner, None) {
+                return false;
             }
+            let (exp, ret, rev_auths) = {
+                let st = self.state.lock().unwrap();
+                let Some(e) = st.exports.get(&export_id) else {
+                    return false;
+                };
+                let Some(r) = st.retrievals.get(&e.retrieval_id) else {
+                    return false;
+                };
+                let Some(t) = st.transfers.get(transfer_id) else {
+                    return false;
+                };
+                (e.clone(), r.clone(), t.revision_authorizations.clone())
+            };
+            if is_expired(&exp.expires_at) {
+                return false;
+            }
+            let Ok((grant, node)) = self.require_grant_cached(
+                &owner,
+                &node_id,
+                PacsOperation::Store,
+                Some(&exp.family),
+            ) else {
+                return false;
+            };
+            if !grant.study_scope.allows_identity(
+                &ret.patient_id,
+                &ret.study_instance_uid,
+                &ret.modalities(),
+            ) {
+                return false;
+            }
+            node.profile_revision == expected_rev
+                || rev_auths.iter().any(|a| {
+                    a.profile_revision == node.profile_revision
+                        && Some(a.manifest_digest.as_str()) == exp.manifest_digest.as_deref()
+                })
         };
-        if !authorized_ok {
+
+        if !check_dispatch_auth() {
             self.pause_transfer(transfer_id);
             return;
         }
 
-        // Transition to sending.
+        // If reconciling, probe destination for any unknown slots (positive match -> Accepted).
+        if starting_state == TransferState::Reconciling {
+            let (study_uid, series_uid, unknown_slots) = {
+                let st = self.state.lock().unwrap();
+                let Some(exp) = st.exports.get(&export_id) else {
+                    return;
+                };
+                let Some(ret) = st.retrievals.get(&exp.retrieval_id) else {
+                    return;
+                };
+                let Some(t) = st.transfers.get(transfer_id) else {
+                    return;
+                };
+                let list: Vec<(usize, String)> = t
+                    .objects
+                    .iter()
+                    .filter(|o| o.status == SlotTransferStatus::Unknown)
+                    .map(|o| (o.slot, o.sop_instance_uid.clone()))
+                    .collect();
+                (
+                    ret.study_instance_uid.clone(),
+                    exp.series_instance_uid.clone(),
+                    list,
+                )
+            };
+            for (slot, sop) in unknown_slots {
+                if adapter
+                    .verify_query(&study_uid, &series_uid, &sop)
+                    .await
+                    .unwrap_or(false)
+                {
+                    let mut st = self.state.lock().unwrap();
+                    if let Some(t) = st.transfers.get_mut(transfer_id) {
+                        if let Some(o) = t.objects.iter_mut().find(|o| o.slot == slot) {
+                            o.status = SlotTransferStatus::Accepted;
+                            o.error = None;
+                        }
+                        t.sequence += 1;
+                        let _ = self.persist_state(&st);
+                    }
+                }
+            }
+        }
+
         let (slots_to_send, study_uid, series_uid) = {
             let mut st = self.state.lock().unwrap();
             let Some(exp) = st.exports.get(&export_id).cloned() else {
@@ -3006,17 +3770,19 @@ impl PacsStore {
             };
             t.state = TransferState::Sending;
             t.sequence += 1;
-            let pending: Vec<(usize, String, String)> = t
-                .objects
-                .iter()
-                .filter(|o| o.status == SlotTransferStatus::Unsent)
-                .filter_map(|o| {
-                    exp.slots
-                        .get(o.slot)
-                        .and_then(|s| s.sha256.clone())
-                        .map(|h| (o.slot, o.sop_instance_uid.clone(), h))
-                })
-                .collect();
+            // Only send slots that are truly unsent with NO prior persisted dispatch intent!
+            let mut pending = Vec::new();
+            for o in &mut t.objects {
+                if o.status == SlotTransferStatus::Unsent {
+                    if o.dispatch_intent_persisted {
+                        o.status = SlotTransferStatus::Unknown;
+                        o.error = Some("prior dispatch intent unresolved".into());
+                    } else if let Some(hash) = exp.slots.get(o.slot).and_then(|s| s.sha256.clone())
+                    {
+                        pending.push((o.slot, o.sop_instance_uid.clone(), hash));
+                    }
+                }
+            }
             let snap = t.clone();
             let _ = self.persist_state(&st);
             drop(st);
@@ -3026,42 +3792,23 @@ impl PacsStore {
 
         let mut last_op_id: Option<String> = None;
         for (slot, sop_uid, hash) in slots_to_send {
-            // Recheck cancellation, eligibility, grant & profile revision before EVERY slot!
             if self.is_transfer_cancelled_or_paused(transfer_id) {
                 break;
             }
-            let still_ok = {
-                let eligible = self.sessions.is_archive_eligible(&owner, None);
-                let node_rev = self.node_config(&node_id).map(|n| n.profile_revision);
-                let st = self.state.lock().unwrap();
-                let exp = st.exports.get(&export_id);
-                let t = st.transfers.get(transfer_id);
-                eligible
-                    && exp.is_some_and(|e| {
-                        self.require_grant(&owner, &node_id, PacsOperation::Store, Some(&e.family))
-                            .is_ok()
-                            && node_rev.as_deref().is_some_and(|rev| {
-                                rev == e.profile_revision
-                                    || t.is_some_and(|tr| {
-                                        tr.revision_authorizations.iter().any(|a| {
-                                            a.profile_revision == rev
-                                                && Some(a.manifest_digest.as_str())
-                                                    == e.manifest_digest.as_deref()
-                                        })
-                                    })
-                            })
-                    })
-            };
-            if !still_ok {
+            // Reload config outside state lock before every slot!
+            self.reload_external_files();
+            if !check_dispatch_auth() {
                 self.pause_transfer(transfer_id);
                 return;
             }
 
-            // Persist dispatch intent BEFORE contacting the adapter!
             {
                 let mut st = self.state.lock().unwrap();
                 if let Some(t) = st.transfers.get_mut(transfer_id) {
                     if let Some(o) = t.objects.iter_mut().find(|o| o.slot == slot) {
+                        if o.dispatch_intent_persisted || o.status != SlotTransferStatus::Unsent {
+                            continue;
+                        }
                         o.dispatch_intent_persisted = true;
                     }
                     if self.persist_state(&st).is_err() {
@@ -3131,7 +3878,6 @@ impl PacsStore {
             }
         }
 
-        // Optional query verification when destination advertises `query` verification and all accepted.
         let verify_query = {
             let st = self.state.lock().unwrap();
             let all_acc = st.transfers.get(transfer_id).is_some_and(|t| {
@@ -3142,7 +3888,7 @@ impl PacsStore {
                     )
                 })
             });
-            let node_supports = self.node_config(&node_id).is_some_and(|n| {
+            let node_supports = self.node_config_cached(&node_id).is_some_and(|n| {
                 n.verification
                     .contains(&super::config::VerificationMethod::Query)
             });
@@ -3181,7 +3927,6 @@ impl PacsStore {
             }));
         }
 
-        // Assign terminal delivery outcome according to protocol precedence.
         let final_snap = {
             let mut st = self.state.lock().unwrap();
             let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
@@ -3215,11 +3960,18 @@ impl PacsStore {
     /// `GET /api/v1/dicom/transfers/{id}`
     pub fn get_transfer(&self, owner: &str, token: &str, id: &str) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
+        self.reload_external_files();
         let st = self.state.lock().unwrap();
+        if let Some(tomb) = st.expired_tombstones.get(&format!("transfer:{id}")) {
+            if tomb.owner == owner {
+                return Err(ApiError::expired("transfer has expired"));
+            }
+            return Err(ApiError::not_found("no such transfer"));
+        }
         let t = st
             .transfers
             .get(id)
-            .filter(|t| t.owner == owner && !t.deleted)
+            .filter(|t| t.owner == owner)
             .ok_or_else(|| ApiError::not_found("no such transfer"))?;
         if is_expired(&t.expires_at) {
             return Err(ApiError::expired("transfer has expired"));
@@ -3228,6 +3980,7 @@ impl PacsStore {
     }
 
     /// Subscribe to transfer SSE events (`GET /api/v1/dicom/transfers/{id}/events`).
+    /// Subscribes BEFORE reading the snapshot so terminal transitions can never be missed.
     pub fn subscribe_transfer(
         &self,
         owner: &str,
@@ -3235,24 +3988,32 @@ impl PacsStore {
         id: &str,
     ) -> Result<(Vec<TransferEvent>, broadcast::Receiver<TransferEvent>), ApiError> {
         self.require_eligible(owner, token)?;
-        let snapshot = {
-            let st = self.state.lock().unwrap();
-            let t = st
-                .transfers
-                .get(id)
-                .filter(|t| t.owner == owner && !t.deleted)
-                .ok_or_else(|| ApiError::not_found("no such transfer"))?;
-            if is_expired(&t.expires_at) {
-                return Err(ApiError::expired("transfer has expired"));
-            }
-            t.clone()
-        };
+        self.reload_external_files();
+        // Subscribe BEFORE snapshotting so we never miss a `done` event!
         let rx = {
             let mut ch = self.channels.lock().unwrap();
             let tx = ch
                 .entry(id.to_string())
                 .or_insert_with(|| broadcast::channel(64).0);
             tx.subscribe()
+        };
+        let snapshot = {
+            let st = self.state.lock().unwrap();
+            if let Some(tomb) = st.expired_tombstones.get(&format!("transfer:{id}")) {
+                if tomb.owner == owner {
+                    return Err(ApiError::expired("transfer has expired"));
+                }
+                return Err(ApiError::not_found("no such transfer"));
+            }
+            let t = st
+                .transfers
+                .get(id)
+                .filter(|t| t.owner == owner)
+                .ok_or_else(|| ApiError::not_found("no such transfer"))?;
+            if is_expired(&t.expires_at) {
+                return Err(ApiError::expired("transfer has expired"));
+            }
+            t.clone()
         };
         let mut replay = vec![TransferEvent {
             name: "state",
@@ -3289,10 +4050,16 @@ impl PacsStore {
         self.require_eligible(owner, token)?;
         let (snap, emit_done) = {
             let mut st = self.state.lock().unwrap();
+            if let Some(tomb) = st.expired_tombstones.get(&format!("transfer:{id}")) {
+                if tomb.owner == owner {
+                    return Err(ApiError::expired("transfer has expired"));
+                }
+                return Err(ApiError::not_found("no such transfer"));
+            }
             let t = st
                 .transfers
                 .get_mut(id)
-                .filter(|t| t.owner == owner && !t.deleted)
+                .filter(|t| t.owner == owner)
                 .ok_or_else(|| ApiError::not_found("no such transfer"))?;
             if is_expired(&t.expires_at) {
                 return Err(ApiError::expired("transfer has expired"));
@@ -3339,29 +4106,40 @@ impl PacsStore {
         key: &str,
     ) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
+        self.reload_external_files();
+
+        let lock = self
+            .idempotency_locks
+            .for_key(owner, &format!("retry:{id}:{key}"));
+        let _guard = lock.lock().await;
+
         let req_digest = sha256_json(&json!({ "transferId": id }));
         if let Some(existing_id) =
             self.check_idempotency(owner, &format!("retry:{id}"), key, &req_digest)?
         {
             let st = self.state.lock().unwrap();
             if let Some(t) = st.transfers.get(&existing_id) {
-                if !t.deleted {
-                    if t.state == TransferState::Paused {
-                        return Err(ApiError::transfer_paused(
-                            "delivery transfer is paused pending operator review",
-                        ));
-                    }
-                    return Ok(transfer_snapshot(t));
+                if t.state == TransferState::Paused {
+                    return Err(ApiError::transfer_paused(
+                        "delivery transfer is paused pending operator review",
+                    ));
                 }
+                return Ok(transfer_snapshot(t));
             }
         }
 
         let (direction, node_id, resource_id, state, expected_rev) = {
             let st = self.state.lock().unwrap();
+            if let Some(tomb) = st.expired_tombstones.get(&format!("transfer:{id}")) {
+                if tomb.owner == owner {
+                    return Err(ApiError::expired("transfer has expired"));
+                }
+                return Err(ApiError::not_found("no such transfer"));
+            }
             let t = st
                 .transfers
                 .get(id)
-                .filter(|t| t.owner == owner && !t.deleted)
+                .filter(|t| t.owner == owner)
                 .ok_or_else(|| ApiError::not_found("no such transfer"))?;
             if is_expired(&t.expires_at) {
                 return Err(ApiError::expired("transfer has expired"));
@@ -3375,28 +4153,32 @@ impl PacsStore {
             )
         };
 
+        if state.is_active() || self.active_transfers.lock().unwrap().contains(id) {
+            return Err(ApiError::conflict(
+                "transfer is already in progress; wait for it to settle before retrying",
+            ));
+        }
+
         match direction {
             TransferDirection::Retrieval => {
                 if !matches!(state, TransferState::Failed | TransferState::Cancelled) {
                     let st = self.state.lock().unwrap();
                     return Ok(transfer_snapshot(st.transfers.get(id).unwrap()));
                 }
-                let (_, node) =
-                    self.require_grant(owner, &node_id, PacsOperation::Retrieve, None)?;
+                let (grant, node) =
+                    self.require_grant_cached(owner, &node_id, PacsOperation::Retrieve, None)?;
                 if node.profile_revision != expected_rev {
                     return Err(ApiError::profile_changed(
                         "node profileRevision changed; start a fresh search",
                     ));
                 }
-                // Recheck frozen inventory against remote archive before retrying.
-                let adapter = self
-                    .adapter(&node_id)
-                    .ok_or_else(|| ApiError::runner_unavailable("adapter unavailable"))?;
-                let (study_uid, expected_series): (String, Vec<(String, Vec<String>)>) = {
+                let (study_uid, pat_id, mods, expected_series) = {
                     let st = self.state.lock().unwrap();
                     let r = st.retrievals.get(&resource_id).unwrap();
                     (
                         r.study_instance_uid.clone(),
+                        r.patient_id.clone(),
+                        r.modalities(),
                         r.inputs
                             .iter()
                             .map(|i| {
@@ -3405,9 +4187,20 @@ impl PacsStore {
                                     i.expected_sop_instance_uids.clone(),
                                 )
                             })
-                            .collect(),
+                            .collect::<Vec<(String, Vec<String>)>>(),
                     )
                 };
+                if !grant
+                    .study_scope
+                    .allows_identity(&pat_id, &study_uid, &mods)
+                {
+                    return Err(ApiError::forbidden(
+                        "study is no longer permitted by current grant scope",
+                    ));
+                }
+                let adapter = self
+                    .adapter(&node_id)
+                    .ok_or_else(|| ApiError::runner_unavailable("PACS adapter unavailable"))?;
                 for (series_uid, expected_uids) in expected_series {
                     let live = adapter
                         .series_inventory(&study_uid, &series_uid)
@@ -3455,15 +4248,37 @@ impl PacsStore {
                         "delivery transfer is paused; operator authorization is required to resume",
                     ));
                 }
-                let exp_family = {
+                let (exp_family, pat_id, study_uid, mods) = {
                     let st = self.state.lock().unwrap();
-                    st.exports
+                    let e = st
+                        .exports
                         .get(&resource_id)
-                        .map(|e| e.family.clone())
-                        .ok_or_else(|| ApiError::not_found("parent export missing"))?
+                        .ok_or_else(|| ApiError::not_found("parent export missing"))?;
+                    let r = st
+                        .retrievals
+                        .get(&e.retrieval_id)
+                        .ok_or_else(|| ApiError::not_found("parent retrieval missing"))?;
+                    (
+                        e.family.clone(),
+                        r.patient_id.clone(),
+                        r.study_instance_uid.clone(),
+                        r.modalities(),
+                    )
                 };
-                let (_, node) =
-                    self.require_grant(owner, &node_id, PacsOperation::Store, Some(&exp_family))?;
+                let (grant, node) = self.require_grant_cached(
+                    owner,
+                    &node_id,
+                    PacsOperation::Store,
+                    Some(&exp_family),
+                )?;
+                if !grant
+                    .study_scope
+                    .allows_identity(&pat_id, &study_uid, &mods)
+                {
+                    return Err(ApiError::forbidden(
+                        "destination grant no longer authorizes this study",
+                    ));
+                }
                 if node.profile_revision != expected_rev {
                     self.pause_transfer(id);
                     return Err(ApiError::transfer_paused(
@@ -3473,18 +4288,18 @@ impl PacsStore {
                 let snap = {
                     let mut st = self.state.lock().unwrap();
                     let t = st.transfers.get_mut(id).unwrap();
-                    if t.objects
-                        .iter()
-                        .any(|o| o.status == SlotTransferStatus::Unknown)
-                    {
+                    if t.objects.iter().any(|o| {
+                        o.status == SlotTransferStatus::Unknown
+                            || (o.status == SlotTransferStatus::Unsent
+                                && o.dispatch_intent_persisted)
+                    }) {
                         return Err(ApiError::conflict(
-                            "cannot retry delivery while any slot has an unknown outcome; operator reconciliation required",
+                            "cannot retry delivery while any slot has an unknown or unresolved dispatch outcome; operator reconciliation required",
                         ));
                     }
                     if t.state == TransferState::Accepted {
                         return Ok(transfer_snapshot(t));
                     }
-                    // Reset only unsent or definitively rejected slots for retry.
                     for o in &mut t.objects {
                         if o.status == SlotTransferStatus::Rejected {
                             o.status = SlotTransferStatus::Unsent;
@@ -3520,82 +4335,115 @@ impl PacsStore {
     /// `DELETE /api/v1/dicom/searches/{id}` (leaves existing retrievals intact).
     pub fn delete_search(&self, owner: &str, token: &str, id: &str) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
-        self.mark_search_deleted(owner, id)?;
+        self.purge_search_record(owner, id, false, false)?;
         self.write_audit(owner, "delete-search", None, Some(id), "deleted", None)?;
         Ok(json!({ "status": "deleting" }))
     }
 
-    fn mark_search_deleted(&self, owner: &str, id: &str) -> Result<(), ApiError> {
+    fn purge_search_record(
+        &self,
+        owner: &str,
+        id: &str,
+        ignore_missing: bool,
+        from_expiry: bool,
+    ) -> Result<(), ApiError> {
         let mut st = self.state.lock().unwrap();
-        let s = st
-            .searches
-            .get_mut(id)
-            .filter(|s| s.owner == owner && !s.deleted)
-            .ok_or_else(|| ApiError::not_found("no such search"))?;
-        s.deleted = true;
-        s.studies.clear();
+        let Some(rec) = st.searches.get(id).filter(|s| s.owner == owner).cloned() else {
+            if ignore_missing {
+                return Ok(());
+            }
+            return Err(ApiError::not_found("no such search"));
+        };
+        // Remove record completely (zero PHI left in state.json).
+        st.searches.remove(id);
+        st.idempotency.retain(|_, b| b.resource_id != id);
+        if from_expiry {
+            st.expired_tombstones
+                .remove(&format!("search:{}", rec.search_id));
+        }
         self.persist_state(&st)
     }
 
     /// `DELETE /api/v1/dicom/retrievals/{id}`
     pub fn delete_retrieval(&self, owner: &str, token: &str, id: &str) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
-        self.mark_retrieval_deleted(owner, id, false)?;
+        self.purge_retrieval_record(owner, id, false, false)?;
         let _ = self.work_tx.send(WorkItem::Cleanup);
         self.write_audit(owner, "delete-retrieval", None, Some(id), "deleting", None)?;
         Ok(json!({ "status": "deleting" }))
     }
 
-    fn mark_retrieval_deleted(
+    fn purge_retrieval_record(
         &self,
         owner: &str,
         id: &str,
         ignore_missing: bool,
+        from_expiry: bool,
     ) -> Result<(), ApiError> {
         let dependent_exports: Vec<String> = {
             let st = self.state.lock().unwrap();
             st.exports
                 .values()
-                .filter(|e| e.retrieval_id == id && e.owner == owner && !e.deleted)
+                .filter(|e| e.retrieval_id == id && e.owner == owner)
                 .map(|e| e.export_id.clone())
                 .collect()
         };
         for exp_id in dependent_exports {
-            self.mark_export_deleted(owner, &exp_id, true)?;
+            self.purge_export_record(owner, &exp_id, true, from_expiry)?;
         }
         let mut st = self.state.lock().unwrap();
-        let Some(ret) = st
-            .retrievals
-            .get_mut(id)
-            .filter(|r| r.owner == owner && !r.deleted)
-        else {
+        let Some(ret) = st.retrievals.get(id).filter(|r| r.owner == owner).cloned() else {
             if ignore_missing {
                 return Ok(());
             }
             return Err(ApiError::not_found("no such retrieval"));
         };
-        ret.deleted = true;
-        let node_id = ret.node_id.clone();
-        let tid = ret.transfer_id.clone();
         let mut local_ids = Vec::new();
         let mut blob_hashes = Vec::new();
+        let mut estimated_bytes = 0u64;
         for inp in &ret.inputs {
             for obj in &inp.objects {
                 if let Some(lid) = &obj.adapter_local_id {
                     local_ids.push(lid.clone());
+                    estimated_bytes = estimated_bytes.saturating_add(obj.bytes);
                 }
                 blob_hashes.push(obj.sha256.clone());
+                estimated_bytes = estimated_bytes.saturating_add(obj.bytes);
             }
         }
-        if let Some(t) = st.transfers.get_mut(&tid) {
-            t.cancellation_requested = true;
-            t.deleted = true;
+        // Scrub full record & transfer from state.json immediately (zero PHI retained!).
+        st.retrievals.remove(id);
+        st.transfers.remove(&ret.transfer_id);
+        st.idempotency
+            .retain(|_, b| b.resource_id != id && b.resource_id != ret.transfer_id);
+
+        let mut tombstone_keys = Vec::new();
+        if from_expiry && (!local_ids.is_empty() || !blob_hashes.is_empty()) {
+            let rk = format!("retrieval:{id}");
+            let tk = format!("transfer:{}", ret.transfer_id);
+            st.expired_tombstones.insert(
+                rk.clone(),
+                ExpiredTombstone {
+                    owner: owner.to_string(),
+                },
+            );
+            st.expired_tombstones.insert(
+                tk.clone(),
+                ExpiredTombstone {
+                    owner: owner.to_string(),
+                },
+            );
+            tombstone_keys.push(rk);
+            tombstone_keys.push(tk);
         }
+
         st.pending_cleanups.push(PendingCleanup {
             id: new_job_id(),
-            node_id: Some(node_id),
+            node_id: Some(ret.node_id),
             adapter_local_ids: local_ids,
             blob_hashes,
+            estimated_bytes,
+            tombstone_keys,
             created_at: iso(now_utc()),
         });
         self.persist_state(&st)
@@ -3604,32 +4452,27 @@ impl PacsStore {
     /// `DELETE /api/v1/dicom/exports/{id}`
     pub fn delete_export(&self, owner: &str, token: &str, id: &str) -> Result<Value, ApiError> {
         self.require_eligible(owner, token)?;
-        self.mark_export_deleted(owner, id, false)?;
+        self.purge_export_record(owner, id, false, false)?;
         let _ = self.work_tx.send(WorkItem::Cleanup);
         self.write_audit(owner, "delete-export", None, Some(id), "deleting", None)?;
         Ok(json!({ "status": "deleting" }))
     }
 
-    fn mark_export_deleted(
+    fn purge_export_record(
         &self,
         owner: &str,
         id: &str,
         ignore_missing: bool,
+        from_expiry: bool,
     ) -> Result<(), ApiError> {
         let mut st = self.state.lock().unwrap();
-        let Some(exp) = st
-            .exports
-            .get(id)
-            .filter(|e| e.owner == owner && !e.deleted)
-            .cloned()
-        else {
+        let Some(exp) = st.exports.get(id).filter(|e| e.owner == owner).cloned() else {
             if ignore_missing {
                 return Ok(());
             }
             return Err(ApiError::not_found("no such export"));
         };
 
-        // Before purging any dispatched export, persist a separate protected delivery record!
         let mut adapter_local_ids = Vec::new();
         if let Some(tid) = &exp.transfer_id {
             if let Some(t) = st.transfers.get(tid).cloned() {
@@ -3699,72 +4542,108 @@ impl PacsStore {
             }
         }
 
-        let exp_mut = st.exports.get_mut(id).unwrap();
-        exp_mut.deleted = true;
-        let blob_hashes: Vec<String> = exp_mut
-            .slots
-            .iter()
-            .filter_map(|s| s.sha256.clone())
-            .collect();
+        let blob_hashes: Vec<String> = exp.slots.iter().filter_map(|s| s.sha256.clone()).collect();
+        let estimated_bytes: u64 = exp.slots.iter().map(|s| s.bytes).sum();
+
+        st.exports.remove(id);
+        let mut tombstone_keys = Vec::new();
         if let Some(tid) = &exp.transfer_id {
-            if let Some(t) = st.transfers.get_mut(tid) {
-                t.cancellation_requested = true;
-                t.deleted = true;
+            st.transfers.remove(tid);
+            st.idempotency.retain(|_, b| b.resource_id != *tid);
+            if from_expiry && (!adapter_local_ids.is_empty() || !blob_hashes.is_empty()) {
+                let tk = format!("transfer:{tid}");
+                st.expired_tombstones.insert(
+                    tk.clone(),
+                    ExpiredTombstone {
+                        owner: owner.to_string(),
+                    },
+                );
+                tombstone_keys.push(tk);
             }
         }
+        st.idempotency.retain(|_, b| b.resource_id != id);
+        if from_expiry && (!adapter_local_ids.is_empty() || !blob_hashes.is_empty()) {
+            let ek = format!("export:{id}");
+            st.expired_tombstones.insert(
+                ek.clone(),
+                ExpiredTombstone {
+                    owner: owner.to_string(),
+                },
+            );
+            tombstone_keys.push(ek);
+        }
+
         st.pending_cleanups.push(PendingCleanup {
             id: new_job_id(),
             node_id: Some(exp.node_id),
             adapter_local_ids,
             blob_hashes,
+            estimated_bytes,
+            tombstone_keys,
             created_at: iso(now_utc()),
         });
         self.persist_state(&st)
     }
 
-    /// Runs scheduled expiry sweep (accessible in tests too).
+    /// Runs scheduled expiry sweep and unsolicited quarantine across configured stores.
     pub async fn sweep_expired(&self) {
         let (exp_searches, exp_retrievals, exp_exports) = {
             let st = self.state.lock().unwrap();
             (
                 st.searches
                     .values()
-                    .filter(|s| !s.deleted && is_expired(&s.expires_at))
+                    .filter(|s| is_expired(&s.expires_at))
                     .map(|s| (s.owner.clone(), s.search_id.clone()))
                     .collect::<Vec<_>>(),
                 st.retrievals
                     .values()
-                    .filter(|r| !r.deleted && is_expired(&r.expires_at))
+                    .filter(|r| is_expired(&r.expires_at))
                     .map(|r| (r.owner.clone(), r.retrieval_id.clone()))
                     .collect::<Vec<_>>(),
                 st.exports
                     .values()
-                    .filter(|e| !e.deleted && is_expired(&e.expires_at))
+                    .filter(|e| is_expired(&e.expires_at))
                     .map(|e| (e.owner.clone(), e.export_id.clone()))
                     .collect::<Vec<_>>(),
             )
         };
         for (owner, id) in exp_exports {
-            let _ = self.mark_export_deleted(&owner, &id, true);
+            let _ = self.purge_export_record(&owner, &id, true, true);
         }
         for (owner, id) in exp_retrievals {
-            let _ = self.mark_retrieval_deleted(&owner, &id, true);
+            let _ = self.purge_retrieval_record(&owner, &id, true, true);
         }
         for (owner, id) in exp_searches {
-            let _ = self.mark_search_deleted(&owner, &id);
+            let _ = self.purge_search_record(&owner, &id, true, true);
         }
-        // Purge expired idempotency bindings.
-        let mut st = self.state.lock().unwrap();
-        let before = st.idempotency.len();
-        st.idempotency.retain(|_, v| !is_expired(&v.expires_at));
-        if st.idempotency.len() != before {
-            let _ = self.persist_state(&st);
+        {
+            let mut st = self.state.lock().unwrap();
+            let before = st.idempotency.len();
+            st.idempotency.retain(|_, v| !is_expired(&v.expires_at));
+            if st.idempotency.len() != before {
+                let _ = self.persist_state(&st);
+            }
+        }
+        // Quarantine unsolicited C-STOREs across all distinct Orthanc stores.
+        let node_ids: Vec<String> = self.adapters.lock().unwrap().keys().cloned().collect();
+        let mut seen_stores = BTreeSet::new();
+        for node_id in node_ids {
+            if let Some(key) = self
+                .adapter(&node_id)
+                .and_then(|a| a.shared_local_store_key())
+            {
+                if seen_stores.insert(key) {
+                    self.quarantine_unsolicited_for_node(&node_id, None).await;
+                }
+            }
         }
     }
 
-    /// Executes pending durable cleanups across both local ref-counted blob
-    /// storage and private adapter stores (Orthanc). Retries until confirmed.
+    /// Serialized, crash-safe ref-counted cleanup across both local blobs and
+    /// private adapter stores. Persists updated ref-counts BEFORE unlinking
+    /// zero-reference blob files so a crash can never double-decrement.
     pub async fn run_cleanups(&self) {
+        let _cleanup_guard = self.cleanup_lock.lock().await;
         let items = {
             let st = self.state.lock().unwrap();
             st.pending_cleanups.clone()
@@ -3772,47 +4651,58 @@ impl PacsStore {
         if items.is_empty() {
             return;
         }
-        let mut completed_ids = Vec::new();
+        let mut completed = 0usize;
         for item in items {
-            let mut adapter_ok = true;
             if let (Some(node_id), false) = (&item.node_id, item.adapter_local_ids.is_empty()) {
                 if let Some(adapter) = self.adapter(node_id) {
                     if adapter.delete_local(&item.adapter_local_ids).await.is_err() {
-                        adapter_ok = false;
+                        continue;
                     }
                 }
             }
-            if !adapter_ok {
-                continue;
-            }
-            // Decrement ref counts and remove physical blob files only at ref count 0.
-            let mut st = self.state.lock().unwrap();
-            for hash in &item.blob_hashes {
-                if let Some(count) = st.blob_refs.get_mut(hash) {
-                    *count = count.saturating_sub(1);
-                    if *count == 0 {
-                        st.blob_refs.remove(hash);
-                        let _ = fs::remove_file(self.blobs_dir.join(hash));
+            let files_to_unlink = {
+                let mut st = self.state.lock().unwrap();
+                // Verify item is still pending so it can never be processed twice!
+                let Some(pos) = st.pending_cleanups.iter().position(|c| c.id == item.id) else {
+                    continue;
+                };
+                st.pending_cleanups.remove(pos);
+                let mut unlink = Vec::new();
+                for hash in &item.blob_hashes {
+                    if let Some(count) = st.blob_refs.get_mut(hash) {
+                        *count = count.saturating_sub(1);
+                        if *count == 0 {
+                            st.blob_refs.remove(hash);
+                            unlink.push(hash.clone());
+                        }
                     }
                 }
+                for key in &item.tombstone_keys {
+                    st.expired_tombstones.remove(key);
+                }
+                // Persist decremented refcounts & removed pending item FIRST!
+                if self.persist_state(&st).is_err() {
+                    continue;
+                }
+                unlink
+            };
+            for hash in files_to_unlink {
+                let _ = fs::remove_file(self.blobs_dir.join(hash));
             }
-            completed_ids.push(item.id.clone());
-            st.pending_cleanups.retain(|c| c.id != item.id);
-            let _ = self.persist_state(&st);
+            completed += 1;
         }
-        if !completed_ids.is_empty() {
+        if completed > 0 {
             let _ = self.write_audit(
                 "gateway",
                 "cleanup-confirmed",
                 None,
                 None,
-                &format!("purged:{}", completed_ids.len()),
+                &format!("purged:{completed}"),
                 None,
             );
         }
     }
 
-    /// Lists all protected delivery records (for operator inspection and tests).
     pub fn protected_deliveries(&self) -> Vec<ProtectedDeliveryRecord> {
         self.protected.lock().unwrap().clone()
     }
@@ -3822,12 +4712,6 @@ impl PacsStore {
     }
 }
 
-/// Terminal delivery outcome precedence (docs/architecture/pacs-transfer-protocol.md):
-/// 1. Any slot `unknown` -> `unknown` (including alongside rejection)
-/// 2. All slots `accepted` / `accepted_with_warning` -> `accepted`
-/// 3. Some slots `accepted` / `accepted_with_warning` -> `partial`
-/// 4. No acceptance and cancellation requested -> `cancelled`
-/// 5. Otherwise -> `failed`
 pub fn compute_delivery_outcome(
     objects: &[TransferObjectRecord],
     cancellation_requested: bool,

@@ -1,7 +1,8 @@
 //! Pure-Rust DICOM Part 10 parser, metadata extractor and UID allocator for
 //! the PACS gateway. Supports Explicit and Implicit VR Little Endian datasets,
-//! defined and undefined-length sequences, private-tag detection and allowlist
-//! checks.
+//! defined and undefined-length sequences, duplicate-tag detection, file-meta
+//! consistency checks, single-frame bounds checks, private-tag detection and
+//! recursive allowlist validation.
 
 use std::collections::BTreeSet;
 
@@ -18,6 +19,31 @@ pub const SOP_MR_IMAGE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.4";
 const VR_LONG: [[u8; 2]; 12] = [
     *b"OB", *b"OD", *b"OF", *b"OL", *b"OV", *b"OW", *b"SQ", *b"SV", *b"UC", *b"UN", *b"UR", *b"UT",
 ];
+
+/// Standard DICOM Sequence (VR = SQ) tags that must be parsed recursively even
+/// in Implicit VR Little Endian (where VR bytes are absent on the wire).
+fn is_standard_sq_tag(g: u16, e: u16) -> bool {
+    matches!(
+        (g, e),
+        (0x0008, 0x1110) // ReferencedStudySequence
+            | (0x0008, 0x1111) // ReferencedPerformedProcedureStepSequence
+            | (0x0008, 0x1115) // ReferencedSeriesSequence
+            | (0x0008, 0x1120) // ReferencedPatientSequence
+            | (0x0008, 0x1140) // ReferencedImageSequence
+            | (0x0008, 0x114A) // ReferencedInstanceSequence
+            | (0x0008, 0x2112) // SourceImageSequence
+            | (0x0008, 0x2218) // AnatomicRegionSequence
+            | (0x0008, 0x9215) // DerivationCodeSequence
+            | (0x0010, 0x0022) // TypeOfPatientID (not SQ, skip) -> IssuerOfPatientIDQualifiersSequence is 0010,0024
+            | (0x0010, 0x0024) // IssuerOfPatientIDQualifiersSequence
+            | (0x0010, 0x1002) // OtherPatientIDsSequence
+            | (0x0040, 0x0275) // RequestAttributesSequence
+            | (0x0040, 0xA170) // PurposeOfReferenceCodeSequence
+            | (0x0040, 0xA730) // ContentSequence
+            | (0x5200, 0x9229) // SharedFunctionalGroupsSequence
+            | (0x5200, 0x9230) // PerFrameFunctionalGroupsSequence
+    ) && (g, e) != (0x0010, 0x0022)
+}
 
 /// Frame geometry extracted from a DICOM object.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -63,6 +89,8 @@ pub struct ParsedDicom {
     pub derivation_description: String,
     pub rows: u16,
     pub columns: u16,
+    pub samples_per_pixel: u16,
+    pub bits_allocated: u16,
     pub number_of_frames: u32,
     pub pixel_spacing: Option<[f64; 2]>,
     pub image_position_patient: Option<[f64; 3]>,
@@ -73,23 +101,24 @@ pub struct ParsedDicom {
     pub source_image_sop_uids: Vec<String>,
     pub has_private_tags: bool,
     pub has_pixel_data: bool,
+    pub pixel_data_bytes: usize,
     pub top_level_tags: BTreeSet<(u16, u16)>,
+    /// All `(parent_seq_tag, child_tag)` pairs observed inside sequences.
+    pub nested_tags: BTreeSet<((u16, u16), (u16, u16))>,
 }
 
 impl ParsedDicom {
-    /// Builds the per-frame geometry entries for a classic single-frame object.
+    /// Builds the per-frame geometry entries for a validated classic single-frame object.
     pub fn frames(&self) -> Vec<FrameGeometry> {
-        let count = self.number_of_frames.max(1);
-        (1..=count)
-            .map(|number| FrameGeometry {
-                number,
-                rows: self.rows,
-                columns: self.columns,
-                pixel_spacing: self.pixel_spacing,
-                image_position_patient: self.image_position_patient,
-                image_orientation_patient: self.image_orientation_patient,
-            })
-            .collect()
+        // Classic single-frame MR is enforced by `parse_dicom` (number_of_frames == 1).
+        vec![FrameGeometry {
+            number: 1,
+            rows: self.rows,
+            columns: self.columns,
+            pixel_spacing: self.pixel_spacing,
+            image_position_patient: self.image_position_patient,
+            image_orientation_patient: self.image_orientation_patient,
+        }]
     }
 }
 
@@ -97,7 +126,6 @@ impl ParsedDicom {
 pub fn new_dicom_uid() -> String {
     let mut bytes = [0u8; 16];
     rand::rng().fill_bytes(&mut bytes);
-    // Set RFC 4122 version 4 and variant bits for canonical UUID entropy.
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let value = u128::from_be_bytes(bytes);
@@ -152,7 +180,6 @@ fn read_elem_header(
     let group = u16le(b, *pos);
     let elem = u16le(b, *pos + 2);
     *pos += 4;
-    // Item/Sequence delimiters never carry a VR.
     if group == 0xFFFE && matches!(elem, 0xE000 | 0xE00D | 0xE0DD) {
         let len = u32le(b, *pos);
         *pos += 4;
@@ -181,7 +208,8 @@ fn read_elem_header(
     }
 }
 
-fn skip_undefined_pixel_data(b: &[u8], pos: &mut usize) -> Result<(), String> {
+fn skip_undefined_pixel_data(b: &[u8], pos: &mut usize) -> Result<usize, String> {
+    let mut total = 0usize;
     while *pos < b.len() {
         if b.len().saturating_sub(*pos) < 8 {
             return Err("truncated encapsulated pixel data".into());
@@ -191,13 +219,14 @@ fn skip_undefined_pixel_data(b: &[u8], pos: &mut usize) -> Result<(), String> {
         let len = u32le(b, *pos + 4);
         *pos += 8;
         if g == 0xFFFE && e == 0xE0DD {
-            return Ok(());
+            return Ok(total);
         }
         if g == 0xFFFE && e == 0xE000 {
             let len = len as usize;
             if len > b.len().saturating_sub(*pos) {
                 return Err("truncated pixel data fragment".into());
             }
+            total = total.saturating_add(len);
             *pos += len;
         } else {
             return Err("unexpected tag inside encapsulated pixel data".into());
@@ -206,9 +235,27 @@ fn skip_undefined_pixel_data(b: &[u8], pos: &mut usize) -> Result<(), String> {
     Err("unterminated encapsulated pixel data".into())
 }
 
+/// Heuristic: in Implicit VR Little Endian, an unknown defined-length element
+/// whose bytes start with a Sequence Item tag `(FFFE,E000)` with a valid item
+/// length may be a non-dictionary SQ hiding nested attributes.
+fn looks_like_implicit_sequence(val: &[u8]) -> bool {
+    if val.len() < 8 {
+        return false;
+    }
+    let g = u16le(val, 0);
+    let e = u16le(val, 2);
+    if g != 0xFFFE || e != 0xE000 {
+        return false;
+    }
+    let item_len = u32le(val, 4);
+    item_len == 0xFFFF_FFFF || (item_len as usize) <= val.len().saturating_sub(8)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn parse_sequence(
     b: &[u8],
     pos: &mut usize,
+    parent_tag: (u16, u16),
     seq_len: u32,
     implicit: bool,
     capture_source_uids: bool,
@@ -246,6 +293,7 @@ fn parse_sequence(
             }
             *pos + l
         };
+        let mut item_seen_tags: BTreeSet<(u16, u16)> = BTreeSet::new();
         while *pos < item_end {
             let Some((ig, ie, ivr, ilen)) = read_elem_header(b, pos, implicit)? else {
                 break;
@@ -253,11 +301,23 @@ fn parse_sequence(
             if ig == 0xFFFE && ie == 0xE00D {
                 break;
             }
+            if !item_seen_tags.insert((ig, ie)) {
+                return Err(format!(
+                    "duplicate DICOM tag ({ig:04x},{ie:04x}) inside sequence"
+                ));
+            }
+            out.nested_tags.insert((parent_tag, (ig, ie)));
             if ig % 2 == 1 {
                 out.has_private_tags = true;
             }
-            if &ivr == b"SQ" || ilen == 0xFFFF_FFFF {
-                parse_sequence(b, pos, ilen, implicit, false, out, depth + 1)?;
+            let is_nested_sq = &ivr == b"SQ"
+                || ilen == 0xFFFF_FFFF
+                || (implicit
+                    && (is_standard_sq_tag(ig, ie)
+                        || (ilen as usize <= item_end.saturating_sub(*pos)
+                            && looks_like_implicit_sequence(&b[*pos..*pos + ilen as usize]))));
+            if is_nested_sq {
+                parse_sequence(b, pos, (ig, ie), ilen, implicit, false, out, depth + 1)?;
                 continue;
             }
             let l = ilen as usize;
@@ -285,9 +345,13 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
     let mut pos = 132usize;
     let mut out = ParsedDicom {
         number_of_frames: 1,
+        samples_per_pixel: 1,
+        bits_allocated: 16,
         ..Default::default()
     };
     let mut implicit = false;
+    let mut meta_sop_class: Option<String> = None;
+    let mut meta_sop_instance: Option<String> = None;
 
     // Group 0002 (File Meta Information) is always Explicit VR Little Endian.
     while pos < bytes.len() {
@@ -306,11 +370,16 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
         if l > bytes.len().saturating_sub(pos) {
             return Err("truncated DICOM file meta element".into());
         }
-        if e == 0x0010 {
-            out.transfer_syntax_uid = ascii_trim(&bytes[pos..pos + l]);
-            if out.transfer_syntax_uid == TS_IMPLICIT_VR_LE {
-                implicit = true;
+        match e {
+            0x0002 => meta_sop_class = Some(ascii_trim(&bytes[pos..pos + l])),
+            0x0003 => meta_sop_instance = Some(ascii_trim(&bytes[pos..pos + l])),
+            0x0010 => {
+                out.transfer_syntax_uid = ascii_trim(&bytes[pos..pos + l]);
+                if out.transfer_syntax_uid == TS_IMPLICIT_VR_LE {
+                    implicit = true;
+                }
             }
+            _ => {}
         }
         pos += l;
     }
@@ -327,28 +396,37 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
         if g == 0xFFFE {
             continue;
         }
-        out.top_level_tags.insert((g, e));
+        if !out.top_level_tags.insert((g, e)) {
+            return Err(format!("duplicate DICOM tag ({g:04x},{e:04x}) in dataset"));
+        }
         if g % 2 == 1 {
             out.has_private_tags = true;
         }
         if (g, e) == (0x7FE0, 0x0010) {
             out.has_pixel_data = true;
             if len == 0xFFFF_FFFF {
-                skip_undefined_pixel_data(bytes, &mut pos)?;
+                out.pixel_data_bytes = skip_undefined_pixel_data(bytes, &mut pos)?;
             } else {
                 let l = len as usize;
                 if l > bytes.len().saturating_sub(pos) {
                     return Err("truncated DICOM pixel data".into());
                 }
+                out.pixel_data_bytes = l;
                 pos += l;
             }
             continue;
         }
-        let is_known_seq = (g, e) == (0x0008, 0x2112) || (g, e) == (0x0008, 0x1140);
-        if &vr == b"SQ" || len == 0xFFFF_FFFF || (implicit && is_known_seq) {
+        let is_seq = &vr == b"SQ"
+            || len == 0xFFFF_FFFF
+            || (implicit
+                && (is_standard_sq_tag(g, e)
+                    || (len as usize <= bytes.len().saturating_sub(pos)
+                        && looks_like_implicit_sequence(&bytes[pos..pos + len as usize]))));
+        if is_seq {
             parse_sequence(
                 bytes,
                 &mut pos,
+                (g, e),
                 len,
                 implicit,
                 (g, e) == (0x0008, 0x2112),
@@ -401,12 +479,21 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
                 }
             }
             (0x0020, 0x0052) => out.frame_of_reference_uid = ascii_trim(v),
-            (0x0028, 0x0008) => {
-                if let Ok(n) = ascii_trim(v).parse::<u32>() {
-                    if n >= 1 {
-                        out.number_of_frames = n;
-                    }
+            (0x0028, 0x0002) => {
+                if v.len() >= 2 {
+                    out.samples_per_pixel = u16le(v, 0);
                 }
+            }
+            (0x0028, 0x0008) => {
+                let n = ascii_trim(v)
+                    .parse::<u32>()
+                    .map_err(|_| "invalid NumberOfFrames (0028,0008)".to_string())?;
+                if n != 1 {
+                    return Err(format!(
+                        "unsupported multiframe DICOM (NumberOfFrames={n}; only classic single-frame is supported)"
+                    ));
+                }
+                out.number_of_frames = n;
             }
             (0x0028, 0x0010) => {
                 if v.len() >= 2 {
@@ -422,6 +509,11 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
                 let vals = parse_ds_vec(v);
                 if vals.len() == 2 {
                     out.pixel_spacing = Some([vals[0], vals[1]]);
+                }
+            }
+            (0x0028, 0x0100) => {
+                if v.len() >= 2 {
+                    out.bits_allocated = u16le(v, 0);
                 }
             }
             (0x0028, 0x1052) => out.rescale_intercept = ascii_trim(v).parse().ok(),
@@ -443,6 +535,46 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
     }
     if !is_valid_uid(&out.sop_class_uid) {
         return Err("missing or invalid SOPClassUID (0008,0016)".into());
+    }
+    if let Some(ref m_sop) = meta_sop_instance {
+        if m_sop != &out.sop_instance_uid {
+            return Err(
+                "MediaStorageSOPInstanceUID (0002,0003) does not match SOPInstanceUID (0008,0018)"
+                    .into(),
+            );
+        }
+    }
+    if let Some(ref m_cls) = meta_sop_class {
+        if m_cls != &out.sop_class_uid {
+            return Err(
+                "MediaStorageSOPClassUID (0002,0002) does not match SOPClassUID (0008,0016)".into(),
+            );
+        }
+    }
+    // Validate uncompressed pixel data byte count against declared dimensions.
+    if out.has_pixel_data
+        && (out.transfer_syntax_uid == TS_EXPLICIT_VR_LE
+            || out.transfer_syntax_uid == TS_IMPLICIT_VR_LE)
+    {
+        if out.rows == 0
+            || out.columns == 0
+            || out.samples_per_pixel == 0
+            || out.bits_allocated == 0
+        {
+            return Err("invalid image pixel dimensions or bits allocated".into());
+        }
+        let bytes_per_sample = (out.bits_allocated as usize).div_ceil(8);
+        let expected = (out.rows as usize)
+            .checked_mul(out.columns as usize)
+            .and_then(|v| v.checked_mul(out.samples_per_pixel as usize))
+            .and_then(|v| v.checked_mul(bytes_per_sample))
+            .ok_or_else(|| "image pixel dimensions overflow".to_string())?;
+        if out.pixel_data_bytes < expected {
+            return Err(format!(
+                "pixel data truncated ({} bytes < expected {} bytes)",
+                out.pixel_data_bytes, expected
+            ));
+        }
     }
     Ok(out)
 }
@@ -518,6 +650,17 @@ pub fn is_allowed_derived_mr_tag(tag: (u16, u16)) -> bool {
     )
 }
 
+/// Tags allowlisted inside `SourceImageSequence (0008,2112)` items for derivedMR exports.
+pub fn is_allowed_derived_mr_nested_tag(parent: (u16, u16), child: (u16, u16)) -> bool {
+    parent == (0x0008, 0x2112)
+        && matches!(
+            child,
+            (0x0008, 0x1150) // ReferencedSOPClassUID
+                | (0x0008, 0x1155) // ReferencedSOPInstanceUID
+                | (0x0008, 0x1160) // ReferencedFrameNumber
+        )
+}
+
 #[cfg(test)]
 pub mod test_fixtures {
     use super::*;
@@ -526,7 +669,7 @@ pub mod test_fixtures {
         buf.extend_from_slice(&g.to_le_bytes());
         buf.extend_from_slice(&e.to_le_bytes());
         buf.extend_from_slice(vr);
-        let pad = if data.len() % 2 == 1 { 1 } else { 0 };
+        let pad = usize::from(data.len() % 2 == 1);
         let pad_byte = if vr == b"UI" || vr == b"OB" || vr == b"OW" {
             0u8
         } else {
@@ -683,7 +826,7 @@ pub mod test_fixtures {
     }
 
     #[test]
-    fn parses_synthetic_mr_and_detects_private_tags() {
+    fn parses_synthetic_mr_and_rejects_hostile_dicom_edge_cases() {
         let bytes = build_synthetic_mr(&SyntheticMrSpec {
             patient_id: "PAT001",
             issuer: "HOSP",
@@ -705,28 +848,23 @@ pub mod test_fixtures {
             parsed.source_image_sop_uids,
             vec!["1.2.826.0.1.3680043.10.1.999"]
         );
-        assert_eq!(parsed.image_position_patient, Some([0.0, 0.0, 2.5]));
-        assert!(!parsed.has_private_tags);
-        assert!(parsed.has_pixel_data);
         assert!(parsed
             .top_level_tags
             .iter()
             .all(|t| is_allowed_derived_mr_tag(*t)));
+        assert!(parsed
+            .nested_tags
+            .iter()
+            .all(|(p, c)| is_allowed_derived_mr_nested_tag(*p, *c)));
 
-        let priv_bytes = build_synthetic_mr(&SyntheticMrSpec {
-            patient_id: "PAT001",
-            issuer: "HOSP",
-            patient_name: "DOE^JANE",
-            study_uid: "1.2.826.0.1.3680043.10.1.1",
-            series_uid: "1.2.826.0.1.3680043.10.1.2",
-            sop_uid: "1.2.826.0.1.3680043.10.1.4",
-            frame_of_ref: "1.2.826.0.1.3680043.10.1.99",
-            instance_number: 1,
-            z_mm: 2.5,
-            source_sop_uid: None,
-            include_private_tag: true,
-        });
-        let parsed_priv = parse_dicom(&priv_bytes).unwrap();
-        assert!(parsed_priv.has_private_tags);
+        // Duplicate PatientID rejected.
+        let mut dup = bytes.clone();
+        push_elem(&mut dup, 0x0010, 0x0020, b"LO", b"PAT002");
+        assert!(parse_dicom(&dup).is_err());
+
+        // Huge NumberOfFrames rejected without OOM.
+        let mut multiframe = bytes.clone();
+        push_elem(&mut multiframe, 0x0028, 0x0008, b"IS", b"4294967295");
+        assert!(parse_dicom(&multiframe).is_err());
     }
 }

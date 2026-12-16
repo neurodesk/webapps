@@ -137,6 +137,26 @@ enum PacsAction {
         #[arg(long)]
         note: String,
     },
+    /// List protected delivery records retained after expiry or revocation.
+    ListProtected {
+        #[arg(long)]
+        data_dir: PathBuf,
+        #[arg(long)]
+        pacs_config: PathBuf,
+    },
+    /// Record operator remediation status on a protected delivery record.
+    ResolveProtected {
+        #[arg(long)]
+        data_dir: PathBuf,
+        #[arg(long)]
+        pacs_config: PathBuf,
+        #[arg(long)]
+        record_id: String,
+        #[arg(long)]
+        operator: String,
+        #[arg(long)]
+        status: String,
+    },
 }
 
 /// Flags of `cryo-em`.
@@ -1096,8 +1116,45 @@ async fn check_slurm(args: CheckSlurmArgs) -> Result<(), String> {
 async fn pacs_command(args: PacsArgs) -> Result<(), String> {
     use compute_server::auth::{SessionPolicy, Sessions, SESSION_IDLE};
     use compute_server::pacs::config::{PacsConfig, PacsOperation};
+    use compute_server::pacs::operator::{self, OperatorRequest};
     use compute_server::pacs::store::{OwnerGrant, PacsStore, SlotTransferStatus, StudyScope};
     use std::sync::Arc;
+
+    let open_offline = |data_dir: &std::path::Path,
+                        pacs_config: &std::path::Path|
+     -> Result<(instance::Locks, Arc<PacsStore>, bool), String> {
+        std::fs::create_dir_all(data_dir)
+            .map_err(|e| format!("cannot create {}: {e}", data_dir.display()))?;
+        let locks = instance::acquire(data_dir, false).map_err(|e| {
+            format!(
+                "cannot open offline PACS state (a live server holds the lock without a reachable operator socket): {e}"
+            )
+        })?;
+        let single_owner = operator::read_runtime_mode(data_dir)
+            .map(|m| m.single_owner)
+            .unwrap_or(false);
+        let cfg =
+            PacsConfig::load(pacs_config).map_err(|e| format!("{}: {e}", pacs_config.display()))?;
+        let sessions = Arc::new(
+            Sessions::load(
+                data_dir,
+                SessionPolicy {
+                    single_owner,
+                    idle: SESSION_IDLE,
+                },
+            )
+            .map_err(|e| e.to_string())?,
+        );
+        let store = PacsStore::start(
+            data_dir,
+            cfg,
+            Some(pacs_config.to_path_buf()),
+            sessions,
+            Duration::from_secs(30),
+        )
+        .map_err(|e| e.to_string())?;
+        Ok((locks, store, single_owner))
+    };
 
     match args.action {
         PacsAction::RotatePairingCode { data_dir, code } => {
@@ -1131,26 +1188,6 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
             modalities,
             granted_by,
         } => {
-            let cfg = PacsConfig::load(&pacs_config)
-                .map_err(|e| format!("{}: {e}", pacs_config.display()))?;
-            let sessions = Arc::new(
-                Sessions::load(
-                    &data_dir,
-                    SessionPolicy {
-                        single_owner: false,
-                        idle: SESSION_IDLE,
-                    },
-                )
-                .map_err(|e| e.to_string())?,
-            );
-            let store = PacsStore::start(
-                &data_dir,
-                cfg,
-                Some(pacs_config),
-                sessions,
-                Duration::from_secs(30),
-            )
-            .map_err(|e| e.to_string())?;
             let mut ops = Vec::new();
             for op in operations {
                 match op.trim() {
@@ -1175,6 +1212,27 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
                 granted_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                 granted_by,
             };
+            if let Some(resp) = operator::try_send(
+                &data_dir,
+                &OperatorRequest::Grant {
+                    grant: grant.clone(),
+                },
+            )
+            .await?
+            {
+                if resp.ok {
+                    println!("granted");
+                    return Ok(());
+                }
+                return Err(resp.error.unwrap_or_else(|| "grant failed".into()));
+            }
+            let (_locks, store, single_owner) = open_offline(&data_dir, &pacs_config)?;
+            if single_owner {
+                store.shutdown();
+                return Err(
+                    "cannot grant PACS access: data-dir is configured for single-owner mode".into(),
+                );
+            }
             store.grant_owner(grant).map_err(|e| e.message)?;
             store.shutdown();
             println!("granted");
@@ -1184,30 +1242,26 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
             data_dir,
             pacs_config,
             owner,
-            operator,
+            operator: op_name,
         } => {
-            let cfg = PacsConfig::load(&pacs_config)
-                .map_err(|e| format!("{}: {e}", pacs_config.display()))?;
-            let sessions = Arc::new(
-                Sessions::load(
-                    &data_dir,
-                    SessionPolicy {
-                        single_owner: false,
-                        idle: SESSION_IDLE,
-                    },
-                )
-                .map_err(|e| e.to_string())?,
-            );
-            let store = PacsStore::start(
+            if let Some(resp) = operator::try_send(
                 &data_dir,
-                cfg,
-                Some(pacs_config),
-                sessions,
-                Duration::from_secs(30),
+                &OperatorRequest::RevokeOwner {
+                    owner: owner.clone(),
+                    operator: op_name.clone(),
+                },
             )
-            .map_err(|e| e.to_string())?;
+            .await?
+            {
+                if resp.ok {
+                    println!("revoked");
+                    return Ok(());
+                }
+                return Err(resp.error.unwrap_or_else(|| "revoke failed".into()));
+            }
+            let (_locks, store, _single_owner) = open_offline(&data_dir, &pacs_config)?;
             store
-                .revoke_owner(&owner, &operator)
+                .revoke_owner(&owner, &op_name)
                 .map_err(|e| e.message)?;
             store.run_cleanups().await;
             store.shutdown();
@@ -1218,26 +1272,20 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
             data_dir,
             pacs_config,
         } => {
-            let cfg = PacsConfig::load(&pacs_config)
-                .map_err(|e| format!("{}: {e}", pacs_config.display()))?;
-            let sessions = Arc::new(
-                Sessions::load(
-                    &data_dir,
-                    SessionPolicy {
-                        single_owner: false,
-                        idle: SESSION_IDLE,
-                    },
-                )
-                .map_err(|e| e.to_string())?,
-            );
-            let store = PacsStore::start(
-                &data_dir,
-                cfg,
-                Some(pacs_config),
-                sessions,
-                Duration::from_secs(30),
-            )
-            .map_err(|e| e.to_string())?;
+            if let Some(resp) =
+                operator::try_send(&data_dir, &OperatorRequest::ListTransfers).await?
+            {
+                if resp.ok {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp.result.unwrap_or_default())
+                            .map_err(|e| e.to_string())?
+                    );
+                    return Ok(());
+                }
+                return Err(resp.error.unwrap_or_else(|| "list-transfers failed".into()));
+            }
+            let (_locks, store, _single_owner) = open_offline(&data_dir, &pacs_config)?;
             let list = store.list_all_transfers();
             store.shutdown();
             println!(
@@ -1250,31 +1298,41 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
             data_dir,
             pacs_config,
             transfer_id,
-            operator,
+            operator: op_name,
             reviewed_destination,
         } => {
-            let cfg = PacsConfig::load(&pacs_config)
-                .map_err(|e| format!("{}: {e}", pacs_config.display()))?;
-            let sessions = Arc::new(
-                Sessions::load(
-                    &data_dir,
-                    SessionPolicy {
-                        single_owner: false,
-                        idle: SESSION_IDLE,
-                    },
-                )
-                .map_err(|e| e.to_string())?,
-            );
-            let store = PacsStore::start(
+            if let Some(resp) = operator::try_send(
                 &data_dir,
-                cfg,
-                Some(pacs_config),
-                sessions,
-                Duration::from_secs(30),
+                &OperatorRequest::AuthorizeRevision {
+                    transfer_id: transfer_id.clone(),
+                    operator: op_name.clone(),
+                    reviewed_destination: reviewed_destination.clone(),
+                },
             )
-            .map_err(|e| e.to_string())?;
+            .await?
+            {
+                if resp.ok {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp.result.unwrap_or_default())
+                            .map_err(|e| e.to_string())?
+                    );
+                    return Ok(());
+                }
+                return Err(resp
+                    .error
+                    .unwrap_or_else(|| "authorize-revision failed".into()));
+            }
+            let (_locks, store, single_owner) = open_offline(&data_dir, &pacs_config)?;
+            if single_owner {
+                store.shutdown();
+                return Err(
+                    "cannot resume PACS delivery: data-dir is configured for single-owner mode"
+                        .into(),
+                );
+            }
             let snap = store
-                .authorize_revision(&transfer_id, &operator, &reviewed_destination)
+                .authorize_revision(&transfer_id, &op_name, &reviewed_destination)
                 .map_err(|e| e.message)?;
             store.shutdown();
             println!(
@@ -1289,29 +1347,9 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
             transfer_id,
             slot,
             status,
-            operator,
+            operator: op_name,
             note,
         } => {
-            let cfg = PacsConfig::load(&pacs_config)
-                .map_err(|e| format!("{}: {e}", pacs_config.display()))?;
-            let sessions = Arc::new(
-                Sessions::load(
-                    &data_dir,
-                    SessionPolicy {
-                        single_owner: false,
-                        idle: SESSION_IDLE,
-                    },
-                )
-                .map_err(|e| e.to_string())?,
-            );
-            let store = PacsStore::start(
-                &data_dir,
-                cfg,
-                Some(pacs_config),
-                sessions,
-                Duration::from_secs(30),
-            )
-            .map_err(|e| e.to_string())?;
             let outcome = match status.as_str() {
                 "accepted" => SlotTransferStatus::Accepted,
                 "accepted_with_warning" => SlotTransferStatus::AcceptedWithWarning,
@@ -1319,13 +1357,104 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
                 "unknown" => SlotTransferStatus::Unknown,
                 other => return Err(format!("unknown slot status '{other}'")),
             };
+            if let Some(resp) = operator::try_send(
+                &data_dir,
+                &OperatorRequest::RecordSlotEvidence {
+                    transfer_id: transfer_id.clone(),
+                    slot,
+                    status: outcome,
+                    operator: op_name.clone(),
+                    note: note.clone(),
+                },
+            )
+            .await?
+            {
+                if resp.ok {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp.result.unwrap_or_default())
+                            .map_err(|e| e.to_string())?
+                    );
+                    return Ok(());
+                }
+                return Err(resp
+                    .error
+                    .unwrap_or_else(|| "record-slot-evidence failed".into()));
+            }
+            let (_locks, store, _single_owner) = open_offline(&data_dir, &pacs_config)?;
             let snap = store
-                .record_slot_evidence(&transfer_id, slot, outcome, &operator, &note)
+                .record_slot_evidence(&transfer_id, slot, outcome, &op_name, &note)
                 .map_err(|e| e.message)?;
             store.shutdown();
             println!(
                 "{}",
                 serde_json::to_string_pretty(&snap).map_err(|e| e.to_string())?
+            );
+            Ok(())
+        }
+        PacsAction::ListProtected {
+            data_dir,
+            pacs_config,
+        } => {
+            if let Some(resp) =
+                operator::try_send(&data_dir, &OperatorRequest::ListProtected).await?
+            {
+                if resp.ok {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp.result.unwrap_or_default())
+                            .map_err(|e| e.to_string())?
+                    );
+                    return Ok(());
+                }
+                return Err(resp.error.unwrap_or_else(|| "list-protected failed".into()));
+            }
+            let (_locks, store, _single_owner) = open_offline(&data_dir, &pacs_config)?;
+            let list = store.protected_deliveries();
+            store.shutdown();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?
+            );
+            Ok(())
+        }
+        PacsAction::ResolveProtected {
+            data_dir,
+            pacs_config,
+            record_id,
+            operator: op_name,
+            status,
+        } => {
+            if let Some(resp) = operator::try_send(
+                &data_dir,
+                &OperatorRequest::ResolveProtected {
+                    record_id: record_id.clone(),
+                    operator: op_name.clone(),
+                    remediation_status: status.clone(),
+                },
+            )
+            .await?
+            {
+                if resp.ok {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp.result.unwrap_or_default())
+                            .map_err(|e| e.to_string())?
+                    );
+                    return Ok(());
+                }
+                return Err(resp
+                    .error
+                    .unwrap_or_else(|| "resolve-protected failed".into()));
+            }
+            let (_locks, store, _single_owner) = open_offline(&data_dir, &pacs_config)?;
+            let rec = store
+                .resolve_protected_delivery(&record_id, &op_name, &status)
+                .map_err(|e| e.message)?;
+            store.shutdown();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&rec).map_err(|e| e.to_string())?
             );
             Ok(())
         }

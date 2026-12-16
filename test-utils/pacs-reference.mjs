@@ -10,15 +10,21 @@ import {
   SOP_MR_IMAGE_STORAGE,
   TS_EXPLICIT_VR_LE,
   TS_IMPLICIT_VR_LE,
+  isAllowedDerivedMrNestedTag,
   newDicomUid,
   parseDicom,
 } from './pacs-dicom.mjs';
 
 const SINGLE_OWNER = 'single-owner';
 const TERMINAL_OR_PAUSED = new Set(['ready', 'paused', 'accepted', 'partial', 'cancelled', 'failed', 'unknown']);
+const ACTIVE_STATES = new Set(['queued', 'receiving', 'validating', 'sending', 'reconciling']);
 
 function isoNow(clock = Date.now) {
   return new Date(clock()).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+function isoAt(ms) {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 function newId() {
@@ -81,8 +87,16 @@ function studyScopeAllowsStudy(scope, study) {
   if (!pIds.length && !sUids.length && !mods.length) return false;
   if (pIds.length && !pIds.includes(study.patientId)) return false;
   if (sUids.length && !sUids.includes(study.studyInstanceUid)) return false;
-  if (mods.length && !study.series.some(s => mods.some(m => m.toLowerCase() === String(s.modality || '').toLowerCase()))) return false;
+  if (mods.length) {
+    const studyMods = (study.series || []).map(s => String(s.modality || '').toLowerCase());
+    if (!studyMods.some(sm => mods.some(m => m.toLowerCase() === sm))) return false;
+  }
   return true;
+}
+
+function arraysClose(a, b, tol = 1e-3) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.length === 0) return false;
+  return a.every((v, i) => Number.isFinite(v) && Number.isFinite(b[i]) && Math.abs(v - b[i]) <= tol);
 }
 
 export function computeDeliveryOutcome(objects, cancellationRequested) {
@@ -94,6 +108,14 @@ export function computeDeliveryOutcome(objects, cancellationRequested) {
   return 'failed';
 }
 
+class RetrieveFailure extends Error {
+  constructor(code, message, partialLocalIds = []) {
+    super(message);
+    this.code = code;
+    this.partialLocalIds = partialLocalIds;
+  }
+}
+
 export class MemoryPacsBackend {
   constructor() {
     this.remote = new Map();
@@ -101,6 +123,7 @@ export class MemoryPacsBackend {
     this.storeBehavior = { type: 'accept_all' };
     this.delayMs = 0;
     this.nextOp = 0;
+    this.storeCalls = 0;
   }
 
   insertRemote(bytes) {
@@ -135,6 +158,280 @@ export class MemoryPacsBackend {
   }
 }
 
+function dicomJsonValue(obj, tag) {
+  const entry = obj?.[tag];
+  if (!entry || !Array.isArray(entry.Value) || !entry.Value.length) return '';
+  const first = entry.Value[0];
+  if (first && typeof first === 'object' && typeof first.Alphabetic === 'string') return first.Alphabetic.trim();
+  return String(first ?? '').trim();
+}
+
+function dicomJsonNumber(obj, tag) {
+  const entry = obj?.[tag];
+  if (!entry || !Array.isArray(entry.Value) || !entry.Value.length) return null;
+  const n = Number(entry.Value[0]);
+  return Number.isFinite(n) ? n : null;
+}
+
+function extractMultipartDicom(contentType, bodyBuf) {
+  const ct = String(contentType || '');
+  const lower = ct.toLowerCase();
+  if (!lower.includes('multipart/related')) {
+    return bodyBuf;
+  }
+  const m = ct.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+  if (!m) throw new Error('multipart/related response missing boundary parameter');
+  const boundary = m[1] || m[2];
+  const delim = Buffer.from(`--${boundary}`);
+  let pos = bodyBuf.indexOf(delim);
+  while (pos >= 0) {
+    pos += delim.length;
+    if (bodyBuf.subarray(pos, pos + 2).equals(Buffer.from('--'))) break;
+    if (bodyBuf[pos] === 0x0d && bodyBuf[pos + 1] === 0x0a) pos += 2;
+    else if (bodyBuf[pos] === 0x0a) pos += 1;
+    let sep = bodyBuf.indexOf(Buffer.from('\r\n\r\n'), pos);
+    let sepLen = 4;
+    if (sep < 0) {
+      sep = bodyBuf.indexOf(Buffer.from('\n\n'), pos);
+      sepLen = 2;
+    }
+    if (sep < 0) break;
+    const partStart = sep + sepLen;
+    const next = bodyBuf.indexOf(delim, partStart);
+    if (next < 0) break;
+    let partEnd = next;
+    if (partEnd >= 2 && bodyBuf[partEnd - 2] === 0x0d && bodyBuf[partEnd - 1] === 0x0a) partEnd -= 2;
+    else if (partEnd >= 1 && bodyBuf[partEnd - 1] === 0x0a) partEnd -= 1;
+    const part = bodyBuf.subarray(partStart, partEnd);
+    if (part.length > 0) return Buffer.from(part);
+    pos = next;
+  }
+  throw new Error('multipart/related response contained no DICOM part');
+}
+
+function classifyStowResponse(status, bodyText, expectedSopUid) {
+  if (status >= 500 || status === 408 || status === 429) {
+    return {
+      outcome: 'unknown',
+      adapterOperationId: null,
+      adapterLocalId: null,
+      warning: null,
+      error: `STOW-RS returned ambiguous HTTP ${status}`,
+    };
+  }
+  if (status >= 400 && status < 500) {
+    return {
+      outcome: 'rejected',
+      adapterOperationId: null,
+      adapterLocalId: null,
+      warning: null,
+      error: `STOW-RS rejected object with HTTP ${status}`,
+    };
+  }
+  if (status !== 200 && status !== 202) {
+    return {
+      outcome: 'unknown',
+      adapterOperationId: null,
+      adapterLocalId: null,
+      warning: null,
+      error: `STOW-RS returned unexpected HTTP ${status}`,
+    };
+  }
+  let doc;
+  try {
+    doc = JSON.parse(bodyText);
+  } catch {
+    return {
+      outcome: 'unknown',
+      adapterOperationId: null,
+      adapterLocalId: null,
+      warning: null,
+      error: 'STOW-RS returned non-JSON receipt',
+    };
+  }
+  const failedSeq = doc?.['00081198']?.Value || [];
+  for (const item of failedSeq) {
+    const uid = dicomJsonValue(item, '00081155');
+    if (!uid || uid === expectedSopUid) {
+      const reason = dicomJsonNumber(item, '00081197');
+      return {
+        outcome: 'rejected',
+        adapterOperationId: null,
+        adapterLocalId: null,
+        warning: null,
+        error: reason != null ? `STOW-RS failure reason 0x${reason.toString(16)}` : 'STOW-RS failed SOP instance',
+      };
+    }
+  }
+  const refSeq = doc?.['00081199']?.Value || [];
+  for (const item of refSeq) {
+    const uid = dicomJsonValue(item, '00081155');
+    if (uid === expectedSopUid) {
+      const warn = dicomJsonNumber(item, '00081196');
+      if (warn != null) {
+        return {
+          outcome: 'accepted_with_warning',
+          adapterOperationId: null,
+          adapterLocalId: null,
+          warning: `STOW-RS warning reason 0x${warn.toString(16)}`,
+          error: null,
+        };
+      }
+      return {
+        outcome: 'accepted',
+        adapterOperationId: null,
+        adapterLocalId: null,
+        warning: null,
+        error: null,
+      };
+    }
+  }
+  return {
+    outcome: 'unknown',
+    adapterOperationId: null,
+    adapterLocalId: null,
+    warning: null,
+    error: 'STOW-RS receipt omitted expected SOPInstanceUID',
+  };
+}
+
+function createDicomWebAdapter(cfg) {
+  const qidoUrl = String(cfg.qidoUrl || '').replace(/\/+$/, '');
+  const wadoUrl = String(cfg.wadoUrl || qidoUrl).replace(/\/+$/, '');
+  const stowUrl = String(cfg.stowUrl || qidoUrl).replace(/\/+$/, '');
+  const authHeader = cfg.bearerToken
+    ? `Bearer ${cfg.bearerToken}`
+    : (cfg.username ? `Basic ${Buffer.from(`${cfg.username}:${cfg.password || ''}`).toString('base64')}` : null);
+  const headers = extra => ({ ...(authHeader ? { Authorization: authHeader } : {}), ...extra });
+
+  const qidoGet = async (url, query = {}) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) {
+      if (v != null && String(v).trim() !== '') params.set(k, String(v).trim());
+    }
+    const qs = params.toString();
+    const res = await fetch(`${url}${qs ? `?${qs}` : ''}`, {
+      headers: headers({ Accept: 'application/dicom+json' }),
+    });
+    if (res.status === 204) return [];
+    if (!res.ok) throw new Error(`QIDO-RS returned ${res.status}`);
+    const text = await res.text();
+    if (!text.trim()) return [];
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed : [];
+  };
+
+  return {
+    kind: 'dicomweb',
+    sharedLocalStoreKey: null,
+    async find(filters, maxStudies = 50) {
+      const cap = Math.max(1, maxStudies) + 1;
+      const studyDocs = await qidoGet(`${qidoUrl}/studies`, {
+        PatientID: filters.patientId,
+        PatientName: filters.patientName,
+        StudyDate: filters.studyDate,
+        AccessionNumber: filters.accessionNumber,
+        StudyInstanceUID: filters.studyInstanceUid,
+        StudyDescription: filters.studyDescription,
+        ModalitiesInStudy: filters.modality,
+        limit: String(cap),
+      });
+      const studies = [];
+      for (const s of studyDocs.slice(0, cap)) {
+        const studyUid = dicomJsonValue(s, '0020000D');
+        if (!studyUid) continue;
+        const seriesDocs = await qidoGet(`${qidoUrl}/studies/${encodeURIComponent(studyUid)}/series`, {
+          Modality: filters.modality,
+        });
+        const series = seriesDocs
+          .filter(sr => dicomJsonValue(sr, '0020000E'))
+          .map(sr => ({
+            seriesInstanceUid: dicomJsonValue(sr, '0020000E'),
+            modality: dicomJsonValue(sr, '00080060'),
+            seriesDescription: dicomJsonValue(sr, '0008103E'),
+            seriesNumber: dicomJsonNumber(sr, '00200011'),
+            instanceCount: dicomJsonNumber(sr, '00201209') || 0,
+          }));
+        studies.push({
+          studyInstanceUid: studyUid,
+          patientId: dicomJsonValue(s, '00100020'),
+          issuerOfPatientId: dicomJsonValue(s, '00100021'),
+          patientName: dicomJsonValue(s, '00100010'),
+          patientBirthDate: dicomJsonValue(s, '00100030'),
+          patientSex: dicomJsonValue(s, '00100040'),
+          accessionNumber: dicomJsonValue(s, '00080050'),
+          studyDate: dicomJsonValue(s, '00080020'),
+          studyDescription: dicomJsonValue(s, '00081030'),
+          series,
+        });
+      }
+      return studies;
+    },
+    async seriesInventory(studyUid, seriesUid) {
+      const docs = await qidoGet(
+        `${qidoUrl}/studies/${encodeURIComponent(studyUid)}/series/${encodeURIComponent(seriesUid)}/instances`,
+      );
+      return [...new Set(docs.map(d => dicomJsonValue(d, '00080018')).filter(Boolean))].sort();
+    },
+    async retrieveInstances(studyUid, seriesUid, sopUids, spoolLimitBytes) {
+      const out = [];
+      let totalBytes = 0;
+      for (const sopUid of sopUids) {
+        const res = await fetch(
+          `${wadoUrl}/studies/${encodeURIComponent(studyUid)}/series/${encodeURIComponent(seriesUid)}/instances/${encodeURIComponent(sopUid)}`,
+          { headers: headers({ Accept: 'multipart/related; type="application/dicom", application/dicom' }) },
+        );
+        if (res.status === 404) {
+          throw new RetrieveFailure('inventory-changed', `expected instance ${sopUid} missing from WADO-RS`, []);
+        }
+        if (!res.ok) {
+          throw new RetrieveFailure('retrieve-failed', `WADO-RS returned ${res.status}`, []);
+        }
+        const raw = Buffer.from(await res.arrayBuffer());
+        const bytes = extractMultipartDicom(res.headers.get('content-type'), raw);
+        totalBytes += bytes.length;
+        if (totalBytes > spoolLimitBytes) {
+          throw new RetrieveFailure('quota-exceeded', 'gateway WADO-RS receiver spool limit exceeded', []);
+        }
+        out.push({ sopInstanceUid: sopUid, bytes, adapterLocalId: null });
+      }
+      return out;
+    },
+    async storeObject(_slot, sopUid, bytes) {
+      const boundary = `nd-stow-${newId()}`;
+      const head = Buffer.from(`--${boundary}\r\nContent-Type: application/dicom\r\n\r\n`);
+      const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+      const payload = Buffer.concat([head, Buffer.from(bytes), tail]);
+      let res;
+      try {
+        res = await fetch(`${stowUrl}/studies`, {
+          method: 'POST',
+          headers: headers({
+            'Content-Type': `multipart/related; type="application/dicom"; boundary=${boundary}`,
+            Accept: 'application/dicom+json',
+          }),
+          body: payload,
+        });
+      } catch (err) {
+        return { outcome: 'unknown', adapterOperationId: null, adapterLocalId: null, warning: null, error: err?.message || 'STOW-RS transport error' };
+      }
+      const bodyText = await res.text().catch(() => '');
+      return classifyStowResponse(res.status, bodyText, sopUid);
+    },
+    async verifyQuery(studyUid, seriesUid, sopUid) {
+      const docs = await qidoGet(
+        `${qidoUrl}/studies/${encodeURIComponent(studyUid)}/series/${encodeURIComponent(seriesUid)}/instances`,
+        { SOPInstanceUID: sopUid },
+      );
+      return docs.some(d => dicomJsonValue(d, '00080018') === sopUid);
+    },
+    async deleteLocal() {},
+    async listLocalInstances() {
+      return [];
+    },
+  };
+}
+
 function createOrthancAdapter(cfg) {
   const baseUrl = cfg.baseUrl.replace(/\/+$/, '');
   const auth = cfg.username ? `Basic ${Buffer.from(`${cfg.username}:${cfg.password || ''}`).toString('base64')}` : null;
@@ -151,7 +448,7 @@ function createOrthancAdapter(cfg) {
       headers: headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`Orthanc POST ${path} returned ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw new Error(`Orthanc POST ${path} returned ${res.status}`);
     const text = await res.text();
     return text ? JSON.parse(text) : {};
   };
@@ -159,22 +456,28 @@ function createOrthancAdapter(cfg) {
     const res = await fetch(`${baseUrl}${path}`, { method: 'DELETE', headers: headers({}) });
     if (!res.ok && res.status !== 404) throw new Error(`Orthanc DELETE ${path} returned ${res.status}`);
   };
-  const runQuery = async (level, query) => {
+  const runQuery = async (level, query, maxAnswers = Infinity) => {
     const created = await postJson(`/modalities/${cfg.modality}/query`, { Level: level, Query: query });
     const qid = created.ID;
-    const indices = await getJson(`/queries/${qid}/answers`);
-    const out = [];
-    for (const idx of indices) {
-      out.push(await getJson(`/queries/${qid}/answers/${idx}/content?simplify`));
+    try {
+      const indices = await getJson(`/queries/${qid}/answers`);
+      const out = [];
+      for (const idx of indices) {
+        if (out.length >= maxAnswers) break;
+        out.push(await getJson(`/queries/${qid}/answers/${idx}/content?simplify`));
+      }
+      return out;
+    } finally {
+      await del(`/queries/${qid}`).catch(() => {});
     }
-    await del(`/queries/${qid}`).catch(() => {});
-    return out;
   };
   const str = (o, k) => (o?.[k] == null ? '' : String(o[k]).trim());
 
   return {
     kind: 'orthanc',
-    async find(filters) {
+    sharedLocalStoreKey: `orthanc:${baseUrl}`,
+    async find(filters, maxStudies = 50) {
+      const cap = Math.max(1, maxStudies) + 1;
       const studyAnswers = await runQuery('Study', {
         PatientID: filters.patientId || '',
         PatientName: filters.patientName || '',
@@ -186,7 +489,7 @@ function createOrthancAdapter(cfg) {
         StudyInstanceUID: filters.studyInstanceUid || '',
         StudyDescription: filters.studyDescription || '',
         ModalitiesInStudy: filters.modality || '',
-      });
+      }, cap);
       const studies = [];
       for (const ans of studyAnswers) {
         const studyUid = str(ans, 'StudyInstanceUID');
@@ -232,7 +535,7 @@ function createOrthancAdapter(cfg) {
     async retrieveInstances(studyUid, seriesUid, sopUids, spoolLimitBytes) {
       const stats = await getJson('/statistics');
       if (Number(stats.TotalDiskSize || 0) > spoolLimitBytes) {
-        throw new Error('quota-exceeded: gateway Orthanc receiver spool limit exceeded');
+        throw new RetrieveFailure('quota-exceeded', 'gateway Orthanc receiver spool limit exceeded', []);
       }
       const created = await postJson(`/modalities/${cfg.modality}/query`, {
         Level: 'Series',
@@ -249,9 +552,20 @@ function createOrthancAdapter(cfg) {
       } finally {
         await del(`/queries/${qid}`).catch(() => {});
       }
+      const partialLocalIds = [];
+      const collectReceivedIds = async () => {
+        const found = await postJson('/tools/find', {
+          Level: 'Instance',
+          Query: { StudyInstanceUID: studyUid, SeriesInstanceUID: seriesUid },
+        }).catch(() => []);
+        for (const id of found) {
+          if (!partialLocalIds.includes(id)) partialLocalIds.push(id);
+        }
+      };
       const statsAfter = await getJson('/statistics');
       if (Number(statsAfter.TotalDiskSize || 0) > spoolLimitBytes) {
-        throw new Error('quota-exceeded: gateway Orthanc receiver spool limit exceeded');
+        await collectReceivedIds();
+        throw new RetrieveFailure('quota-exceeded', 'gateway Orthanc receiver spool limit exceeded', partialLocalIds);
       }
       const out = [];
       for (const sopUid of sopUids) {
@@ -260,9 +574,15 @@ function createOrthancAdapter(cfg) {
           Query: { StudyInstanceUID: studyUid, SeriesInstanceUID: seriesUid, SOPInstanceUID: sopUid },
         });
         const orthancId = found[0];
-        if (!orthancId) throw new Error(`inventory-changed: expected instance ${sopUid} not received by gateway Orthanc`);
+        if (!orthancId) {
+          await collectReceivedIds();
+          throw new RetrieveFailure('inventory-changed', `expected instance ${sopUid} not received by gateway Orthanc`, partialLocalIds);
+        }
+        partialLocalIds.push(orthancId);
         const resp = await fetch(`${baseUrl}/instances/${orthancId}/file`, { headers: headers({}) });
-        if (!resp.ok) throw new Error(`Orthanc instance download returned ${resp.status}`);
+        if (!resp.ok) {
+          throw new RetrieveFailure('retrieve-failed', `Orthanc instance download returned ${resp.status}`, partialLocalIds);
+        }
         out.push({ sopInstanceUid: sopUid, bytes: Buffer.from(await resp.arrayBuffer()), adapterLocalId: orthancId });
       }
       return out;
@@ -286,7 +606,17 @@ function createOrthancAdapter(cfg) {
       for (let i = 0; i < 600; i += 1) {
         const job = await getJson(`/jobs/${jobId}`);
         if (job.State === 'Success') return { outcome: 'accepted', adapterOperationId: jobId, adapterLocalId: localId, warning: null, error: null };
-        if (job.State === 'Failure') return { outcome: 'rejected', adapterOperationId: jobId, adapterLocalId: localId, warning: null, error: job.ErrorDescription || 'Orthanc C-STORE failed' };
+        // Orthanc C-STORE job Failure may represent a transport timeout or lost C-STORE-RSP
+        // after remote storage; classify conservatively as unknown to prevent blind re-dispatch.
+        if (job.State === 'Failure') {
+          return {
+            outcome: 'unknown',
+            adapterOperationId: jobId,
+            adapterLocalId: localId,
+            warning: null,
+            error: job.ErrorDescription || 'Orthanc C-STORE job failed with ambiguous remote outcome',
+          };
+        }
         await new Promise(r => setTimeout(r, 50));
       }
       return { outcome: 'unknown', adapterOperationId: jobId, adapterLocalId: localId, warning: null, error: 'Orthanc C-STORE timed out' };
@@ -302,27 +632,28 @@ function createOrthancAdapter(cfg) {
     async deleteLocal(localIds) {
       for (const id of localIds) await del(`/instances/${id}`);
     },
-    async quarantineUnsolicited(allowedSopUids) {
+    async listLocalInstances() {
       const ids = await getJson('/instances');
-      const quarantined = [];
+      const out = [];
       for (const id of ids) {
-        let tags;
-        try { tags = await getJson(`/instances/${id}/simplified-tags`); } catch { continue; }
-        const sopUid = str(tags, 'SOPInstanceUID');
-        if (!allowedSopUids.has(sopUid)) {
-          await del(`/instances/${id}`);
-          quarantined.push(sopUid || id);
+        try {
+          const tags = await getJson(`/instances/${id}/simplified-tags`);
+          out.push({ localId: id, sopInstanceUid: str(tags, 'SOPInstanceUID') });
+        } catch {
+          // Instance deleted concurrently.
         }
       }
-      return quarantined;
+      return out;
     },
   };
 }
 
-function createMemoryAdapter(mem) {
+function createMemoryAdapter(mem, key) {
   return {
     kind: 'memory',
-    async find(filters) {
+    sharedLocalStoreKey: `memory:${key}`,
+    async find(filters, maxStudies = 50) {
+      const cap = Math.max(1, maxStudies) + 1;
       const studies = new Map();
       const seriesMap = new Map();
       for (const bytes of mem.remote.values()) {
@@ -336,6 +667,7 @@ function createMemoryAdapter(mem) {
         if (filters.studyDescription && !wildcardMatch(filters.studyDescription, p.studyDescription)) continue;
         if (filters.modality && !wildcardMatch(filters.modality, p.modality)) continue;
         if (!studies.has(p.studyInstanceUid)) {
+          if (studies.size >= cap) continue;
           studies.set(p.studyInstanceUid, {
             studyInstanceUid: p.studyInstanceUid,
             patientId: p.patientId,
@@ -380,19 +712,28 @@ function createMemoryAdapter(mem) {
       let spool = 0;
       for (const b of mem.localCopies.values()) spool += b.length;
       const out = [];
+      const created = [];
       for (const uid of sopUids) {
         const bytes = mem.remote.get(uid);
-        if (!bytes) throw new Error(`inventory-changed: remote instance ${uid} no longer available`);
+        if (!bytes) {
+          for (const id of created) mem.localCopies.delete(id);
+          throw new RetrieveFailure('inventory-changed', `remote instance ${uid} no longer available`, []);
+        }
         spool += bytes.length;
-        if (spool > spoolLimitBytes) throw new Error('quota-exceeded: gateway receiver spool limit exceeded');
+        if (spool > spoolLimitBytes) {
+          for (const id of created) mem.localCopies.delete(id);
+          throw new RetrieveFailure('quota-exceeded', 'gateway receiver spool limit exceeded', []);
+        }
         mem.nextOp += 1;
         const localId = `mem-local-${mem.nextOp}`;
         mem.localCopies.set(localId, bytes);
+        created.push(localId);
         out.push({ sopInstanceUid: uid, bytes, adapterLocalId: localId });
       }
       return out;
     },
     async storeObject(slot, sopUid, bytes) {
+      mem.storeCalls += 1;
       if (mem.delayMs > 0) await new Promise(r => setTimeout(r, mem.delayMs));
       mem.nextOp += 1;
       const opId = `mem-op-${mem.nextOp}`;
@@ -418,8 +759,17 @@ function createMemoryAdapter(mem) {
     async deleteLocal(localIds) {
       for (const id of localIds) mem.localCopies.delete(id);
     },
-    async quarantineUnsolicited() {
-      return [];
+    async listLocalInstances() {
+      const out = [];
+      for (const [localId, bytes] of mem.localCopies.entries()) {
+        try {
+          const parsed = parseDicom(bytes);
+          out.push({ localId, sopInstanceUid: parsed.sopInstanceUid });
+        } catch {
+          out.push({ localId, sopInstanceUid: '' });
+        }
+      }
+      return out;
     },
   };
 }
@@ -432,7 +782,16 @@ class PacsHttpError extends Error {
   }
 }
 
-export function createPacsGateway({ dataPath, config, singleOwner, sessions, owners, clock = Date.now }) {
+export function createPacsGateway({
+  dataPath,
+  config,
+  singleOwner,
+  sessions,
+  owners,
+  persistAuth = null,
+  clock = Date.now,
+  sweepIntervalMs = 30000,
+}) {
   if (!config.audit?.enabled || !(config.audit.retentionDays > 0)) {
     throw new Error('PACS config requires enabled audit policy with retentionDays > 0');
   }
@@ -452,20 +811,27 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
   const auditPath = join(dir, 'audit.jsonl');
 
   const readJson = (p, fallback) => (existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : fallback);
-  const state = readJson(statePath, {
-    searches: {},
-    retrievals: {},
-    exports: {},
-    transfers: {},
-    idempotency: {},
-    pendingCleanups: [],
-    blobRefs: {},
-  });
+  const rawState = readJson(statePath, {});
+  const state = {
+    searches: rawState.searches || {},
+    retrievals: rawState.retrievals || {},
+    exports: rawState.exports || {},
+    transfers: rawState.transfers || {},
+    idempotency: rawState.idempotency || {},
+    pendingCleanups: rawState.pendingCleanups || [],
+    blobRefs: rawState.blobRefs || {},
+    expiredTombstones: rawState.expiredTombstones || {},
+  };
   let grants = readJson(grantsPath, []);
   const protectedDeliveries = readJson(protectedPath, []);
   const listeners = new Map();
   const memoryBackends = new Map();
   const adapters = new Map();
+  const activeTransfers = new Set();
+  const idempotencyLocks = new Map();
+  let cleanupChain = Promise.resolve();
+  let closed = false;
+
   const nodes = config.nodes.map(n => ({
     acceptedSopClasses: [SOP_MR_IMAGE_STORAGE],
     acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
@@ -474,18 +840,18 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
     ...n,
   }));
 
-  for (const node of nodes) {
-    if (node.adapter.type === 'orthanc') {
-      adapters.set(node.id, createOrthancAdapter(node.adapter));
-    } else if (node.adapter.type === 'memory') {
+  const buildAdapter = node => {
+    if (node.adapter.type === 'orthanc') return createOrthancAdapter(node.adapter);
+    if (node.adapter.type === 'dicomweb') return createDicomWebAdapter(node.adapter);
+    if (node.adapter.type === 'memory') {
       const key = node.adapter.name || node.id;
       const mem = node.adapter.backend || memoryBackends.get(key) || new MemoryPacsBackend();
       memoryBackends.set(key, mem);
-      adapters.set(node.id, createMemoryAdapter(mem));
-    } else {
-      throw new Error(`unsupported adapter type ${node.adapter.type}`);
+      return createMemoryAdapter(mem, key);
     }
-  }
+    throw new Error(`unsupported adapter type ${node.adapter.type}`);
+  };
+  for (const node of nodes) adapters.set(node.id, buildAdapter(node));
 
   const persistState = () => durableWrite(statePath, state);
   const persistGrants = () => durableWrite(grantsPath, grants);
@@ -498,7 +864,25 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
     appendFileSync(auditPath, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
   };
 
+  const withIdempotencyLock = (owner, route, key, fn) => {
+    const lockKey = `${owner}:${route}:${key}`;
+    const prev = idempotencyLocks.get(lockKey) || Promise.resolve();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const chain = prev.then(() => gate);
+    idempotencyLocks.set(lockKey, chain);
+    return prev.then(async () => {
+      try {
+        return await fn();
+      } finally {
+        release();
+        if (idempotencyLocks.get(lockKey) === chain) idempotencyLocks.delete(lockKey);
+      }
+    });
+  };
+
   const isExpired = ts => clock() >= Date.parse(ts);
+  const maxObjectUploadBytes = () => config.limits.maxObjectUploadBytes ?? Math.min(config.limits.ownerBytes, 64 * 1024 * 1024);
 
   const isArchiveEligible = (owner, presentedToken = null) => {
     if (singleOwner || !owner || owner === SINGLE_OWNER) return false;
@@ -511,10 +895,31 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
     return true;
   };
 
+  const recordExpiredTombstone = (kind, id, owner, expiresAt) => {
+    const keepSeconds = Math.max(60, config.limits.retentionSeconds || 3600);
+    state.expiredTombstones[`${kind}:${id}`] = {
+      kind,
+      owner,
+      expiresAt,
+      purgeAt: isoAt(clock() + keepSeconds * 1000),
+    };
+  };
+
+  const checkExpiredTombstone = (kind, id, owner) => {
+    const key = `${kind}:${id}`;
+    const t = state.expiredTombstones[key];
+    if (!t || t.owner !== owner) return false;
+    if (clock() >= Date.parse(t.purgeAt)) {
+      delete state.expiredTombstones[key];
+      return false;
+    }
+    return true;
+  };
+
   // Startup reconciliation: pause queued/active transfers on mode/eligibility loss or restart.
   let dirty = false;
   for (const t of Object.values(state.transfers)) {
-    if (['queued', 'receiving', 'validating', 'sending', 'reconciling'].includes(t.state)) {
+    if (ACTIVE_STATES.has(t.state)) {
       const eligible = isArchiveEligible(t.owner, null);
       if (!eligible || t.direction === 'delivery') {
         for (const obj of t.objects) {
@@ -539,17 +944,6 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
     }
   }
   if (dirty) persistState();
-
-  const emitTransfer = (t, isDone) => {
-    const snap = transferSnapshot(t);
-    const set = listeners.get(t.transferId);
-    if (!set) return;
-    for (const fn of set) {
-      fn('state', snap);
-      if (isDone) fn('done', snap);
-    }
-    if (isDone) set.clear();
-  };
 
   const transferSnapshot = t => {
     const counts = { total: t.objects.length, unsent: 0, accepted: 0, acceptedWithWarning: 0, rejected: 0, unknown: 0 };
@@ -579,11 +973,21 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
     };
   };
 
+  const emitTransfer = (t, isDone) => {
+    const snap = transferSnapshot(t);
+    const set = listeners.get(t.transferId);
+    if (!set) return;
+    for (const fn of [...set]) {
+      fn('state', snap);
+      if (isDone) fn('done', snap);
+    }
+    if (isDone) set.clear();
+  };
+
   const stagedBytes = owner => {
     let ownerBytes = 0;
     let installBytes = 0;
     for (const r of Object.values(state.retrievals)) {
-      if (r.deleted) continue;
       for (const inp of r.inputs) {
         for (const o of inp.objects) {
           installBytes += o.bytes;
@@ -592,11 +996,15 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
       }
     }
     for (const e of Object.values(state.exports)) {
-      if (e.deleted) continue;
       for (const s of e.slots) {
         installBytes += s.bytes;
         if (e.owner === owner) ownerBytes += s.bytes;
       }
+    }
+    for (const c of state.pendingCleanups) {
+      const b = Number(c.bytes || 0);
+      installBytes += b;
+      if (c.owner === owner) ownerBytes += b;
     }
     return { ownerBytes, installBytes };
   };
@@ -636,6 +1044,12 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
     return { grant, node };
   };
 
+  const studyDescriptorForRetrieval = ret => ({
+    studyInstanceUid: ret.studyInstanceUid,
+    patientId: ret.patientId,
+    series: ret.inputs.map(inp => ({ modality: inp.modality || '' })),
+  });
+
   const checkIdempotency = (owner, route, key, reqDigest) => {
     const k = `${owner}:${route}:${key}`;
     const b = state.idempotency[k];
@@ -648,214 +1062,566 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
     state.idempotency[`${owner}:${route}:${key}`] = { requestDigest, resourceId, expiresAt };
   };
 
-  const runCleanups = async () => {
-    const remaining = [];
-    for (const item of state.pendingCleanups) {
-      if (item.nodeId && item.adapterLocalIds.length) {
-        const adapter = adapters.get(item.nodeId);
-        if (adapter) {
-          try {
-            await adapter.deleteLocal(item.adapterLocalIds);
-          } catch {
-            remaining.push(item);
-            continue;
+  const runCleanups = () => {
+    cleanupChain = cleanupChain.then(async () => {
+      const snapshot = [...state.pendingCleanups];
+      for (const item of snapshot) {
+        const stillIndex = state.pendingCleanups.findIndex(c => c.id === item.id);
+        if (stillIndex < 0) continue;
+        if (item.nodeId && item.adapterLocalIds.length) {
+          const adapter = adapters.get(item.nodeId);
+          if (adapter) {
+            try {
+              await adapter.deleteLocal(item.adapterLocalIds);
+            } catch {
+              continue;
+            }
           }
         }
-      }
-      for (const hash of item.blobHashes) {
-        if (state.blobRefs[hash]) {
-          state.blobRefs[hash] -= 1;
-          if (state.blobRefs[hash] <= 0) {
-            delete state.blobRefs[hash];
-            rmSync(join(blobsDir, hash), { force: true });
+        const idx = state.pendingCleanups.findIndex(c => c.id === item.id);
+        if (idx < 0) continue;
+        state.pendingCleanups.splice(idx, 1);
+        const unlinkHashes = [];
+        for (const hash of item.blobHashes) {
+          if (state.blobRefs[hash]) {
+            state.blobRefs[hash] -= 1;
+            if (state.blobRefs[hash] <= 0) {
+              delete state.blobRefs[hash];
+              unlinkHashes.push(hash);
+            }
           }
         }
+        // Persist updated refcounts BEFORE unlinking files (crash-safe ordering).
+        persistState();
+        for (const hash of unlinkHashes) {
+          rmSync(join(blobsDir, hash), { force: true });
+        }
       }
-    }
-    state.pendingCleanups = remaining;
-    persistState();
+    }).catch(() => {});
+    return cleanupChain;
   };
 
-  const allActiveSopUids = nodeId => {
+  const allActiveSopUidsForStore = storeKey => {
     const allowed = new Set();
+    const matchingNodeIds = new Set();
+    for (const [nodeId, adapter] of adapters.entries()) {
+      if (adapter.sharedLocalStoreKey === storeKey) matchingNodeIds.add(nodeId);
+    }
     for (const r of Object.values(state.retrievals)) {
-      if (r.deleted || r.nodeId !== nodeId) continue;
+      if (!matchingNodeIds.has(r.nodeId)) continue;
       for (const inp of r.inputs) for (const u of inp.expectedSopInstanceUids) allowed.add(u);
     }
     for (const e of Object.values(state.exports)) {
-      if (e.deleted || e.nodeId !== nodeId) continue;
+      if (!matchingNodeIds.has(e.nodeId)) continue;
       for (const s of e.slots) allowed.add(s.sopInstanceUid);
     }
     return allowed;
   };
 
-  const runRetrieval = async transferId => {
-    const t = state.transfers[transferId];
-    if (!t || t.deleted || t.cancellationRequested || t.state !== 'queued') return;
-    const r = state.retrievals[t.resourceId];
-    if (!r || r.deleted || isExpired(r.expiresAt)) return;
-    const node = nodes.find(n => n.id === r.nodeId);
-    if (!isArchiveEligible(r.owner, null) || !node || node.profileRevision !== t.profileRevision) {
-      t.state = 'paused';
-      t.sequence += 1;
-      persistState();
-      emitTransfer(t, true);
-      return;
+  // Race-free multi-node quarantine: list instances FIRST, then snapshot allowed
+  // SOPs across ALL nodes sharing the adapter store AFTER listing so concurrent
+  // retrievals or exports registered during the list call are never quarantined.
+  const quarantineUnsolicitedForNode = async nodeId => {
+    const adapter = adapters.get(nodeId);
+    if (!adapter || !adapter.sharedLocalStoreKey) return [];
+    const listed = await adapter.listLocalInstances();
+    if (!listed.length) return [];
+    const allowed = allActiveSopUidsForStore(adapter.sharedLocalStoreKey);
+    const toDelete = [];
+    const quarantined = [];
+    for (const item of listed) {
+      if (!item.sopInstanceUid || !allowed.has(item.sopInstanceUid)) {
+        toDelete.push(item.localId);
+        quarantined.push(item.sopInstanceUid || item.localId);
+      }
     }
-    try {
-      requireGrant(r.owner, r.nodeId, 'retrieve');
-    } catch {
-      t.state = 'paused';
-      t.sequence += 1;
-      persistState();
-      emitTransfer(t, true);
-      return;
+    if (toDelete.length) {
+      await adapter.deleteLocal(toDelete);
+      writeAudit('gateway', 'quarantine-unsolicited', nodeId, null, `deleted:${toDelete.length}`);
     }
+    return quarantined;
+  };
 
-    const adapter = adapters.get(r.nodeId);
-    r.status = 'receiving';
-    t.state = 'receiving';
-    t.sequence += 1;
+  const recordProtectedDeliveryIfNeeded = exp => {
+    if (!exp.transferId || !state.transfers[exp.transferId]) return;
+    const t = state.transfers[exp.transferId];
+    const dispatched = t.objects.some(o => o.dispatchIntentPersisted) || t.state !== 'queued';
+    if (!dispatched) return;
+    const already = protectedDeliveries.some(rec => rec.exportId === exp.exportId && rec.transferId === t.transferId);
+    if (already) return;
+    const unresolved = ['unknown', 'partial', 'paused', 'sending', 'reconciling'].includes(t.state);
+    const preventionMs = (config.cleanup.duplicatePreventionSeconds ?? 86400) * 1000;
+    protectedDeliveries.push({
+      id: newId(),
+      exportId: exp.exportId,
+      transferId: t.transferId,
+      owner: exp.owner,
+      principal: exp.principal,
+      naturalKeyDigest: exp.naturalKeyDigest,
+      sourceInventoryDigest: exp.sourceInventoryDigest,
+      requestKeyDigest: exp.requestKeyDigest,
+      destinationIdentity: exp.destinationIdentity,
+      family: exp.family,
+      seriesInstanceUid: exp.seriesInstanceUid,
+      sopInstanceUids: exp.slots.map(s => s.sopInstanceUid),
+      operationIds: t.objects.map(o => o.adapterOperationId).filter(Boolean),
+      slots: t.objects.map(({ adapterLocalId: _omit, ...rest }) => rest),
+      outcome: t.state,
+      remediationStatus: unresolved ? 'requires-operator-review' : 'closed',
+      createdAt: isoNow(clock),
+      preventUntil: unresolved ? null : isoAt(clock() + preventionMs),
+    });
+    persistProtected();
+  };
+
+  const scrubExport = (owner, id, { ignoreMissing = false, expired = false } = {}) => {
+    const exp = state.exports[id];
+    if (!exp || exp.owner !== owner) {
+      if (ignoreMissing) return;
+      throw new PacsHttpError(404, 'not-found', 'no such export');
+    }
+    const localIds = [];
+    if (exp.transferId && state.transfers[exp.transferId]) {
+      const t = state.transfers[exp.transferId];
+      for (const o of t.objects) if (o.adapterLocalId) localIds.push(o.adapterLocalId);
+      recordProtectedDeliveryIfNeeded(exp);
+      t.cancellationRequested = true;
+      if (expired) recordExpiredTombstone('transfer', t.transferId, t.owner, t.expiresAt);
+      listeners.delete(t.transferId);
+      delete state.transfers[exp.transferId];
+    }
+    const blobHashes = exp.slots.map(s => s.sha256).filter(Boolean);
+    const totalBytes = exp.slots.reduce((acc, s) => acc + (s.bytes || 0), 0);
+    if (expired) recordExpiredTombstone('export', exp.exportId, exp.owner, exp.expiresAt);
+    delete state.exports[id];
+    if (localIds.length || blobHashes.length) {
+      state.pendingCleanups.push({
+        id: newId(),
+        owner,
+        nodeId: exp.nodeId,
+        adapterLocalIds: localIds,
+        blobHashes,
+        bytes: totalBytes,
+        createdAt: isoNow(clock),
+      });
+    }
     persistState();
-    emitTransfer(t, false);
+  };
 
-    const receivedLocalIds = [];
+  const scrubRetrieval = (owner, id, { ignoreMissing = false, expired = false } = {}) => {
+    for (const exp of Object.values(state.exports)) {
+      if (exp.retrievalId === id && exp.owner === owner) {
+        scrubExport(owner, exp.exportId, { ignoreMissing: true, expired });
+      }
+    }
+    const r = state.retrievals[id];
+    if (!r || r.owner !== owner) {
+      if (ignoreMissing) return;
+      throw new PacsHttpError(404, 'not-found', 'no such retrieval');
+    }
+    const localIds = [];
+    const blobHashes = [];
+    let totalBytes = 0;
     for (const inp of r.inputs) {
-      const have = new Set(inp.receivedSopInstanceUids);
-      const missing = inp.expectedSopInstanceUids.filter(u => !have.has(u));
-      if (!missing.length) continue;
-      if (t.deleted || t.cancellationRequested || t.state === 'paused') {
-        await adapter.deleteLocal(receivedLocalIds).catch(() => {});
-        r.status = 'cancelled';
-        t.state = 'cancelled';
+      for (const o of inp.objects) {
+        if (o.adapterLocalId) localIds.push(o.adapterLocalId);
+        blobHashes.push(o.sha256);
+        totalBytes += o.bytes || 0;
+      }
+    }
+    if (state.transfers[r.transferId]) {
+      state.transfers[r.transferId].cancellationRequested = true;
+      if (expired) recordExpiredTombstone('transfer', r.transferId, r.owner, r.expiresAt);
+      listeners.delete(r.transferId);
+      delete state.transfers[r.transferId];
+    }
+    if (expired) recordExpiredTombstone('retrieval', r.retrievalId, r.owner, r.expiresAt);
+    delete state.retrievals[id];
+    if (localIds.length || blobHashes.length) {
+      state.pendingCleanups.push({
+        id: newId(),
+        owner,
+        nodeId: r.nodeId,
+        adapterLocalIds: localIds,
+        blobHashes,
+        bytes: totalBytes,
+        createdAt: isoNow(clock),
+      });
+    }
+    persistState();
+  };
+
+  const scrubSearch = (owner, id, { ignoreMissing = false, expired = false } = {}) => {
+    const s = state.searches[id];
+    if (!s || s.owner !== owner) {
+      if (ignoreMissing) return;
+      throw new PacsHttpError(404, 'not-found', 'no such search');
+    }
+    if (expired) recordExpiredTombstone('search', s.searchId, s.owner, s.expiresAt);
+    delete state.searches[id];
+    persistState();
+  };
+
+  const sweepExpired = async () => {
+    let changed = false;
+    for (const [id, s] of Object.entries(state.searches)) {
+      if (isExpired(s.expiresAt)) {
+        scrubSearch(s.owner, id, { ignoreMissing: true, expired: true });
+        changed = true;
+      }
+    }
+    for (const [id, e] of Object.entries(state.exports)) {
+      if (isExpired(e.expiresAt)) {
+        scrubExport(e.owner, id, { ignoreMissing: true, expired: true });
+        changed = true;
+      }
+    }
+    for (const [id, r] of Object.entries(state.retrievals)) {
+      if (isExpired(r.expiresAt)) {
+        scrubRetrieval(r.owner, id, { ignoreMissing: true, expired: true });
+        changed = true;
+      }
+    }
+    for (const [k, b] of Object.entries(state.idempotency)) {
+      if (isExpired(b.expiresAt)) {
+        delete state.idempotency[k];
+        changed = true;
+      }
+    }
+    for (const [k, t] of Object.entries(state.expiredTombstones)) {
+      if (clock() >= Date.parse(t.purgeAt)) {
+        delete state.expiredTombstones[k];
+        changed = true;
+      }
+    }
+    if (changed) persistState();
+    await runCleanups();
+    const visitedKeys = new Set();
+    for (const node of nodes) {
+      const adapter = adapters.get(node.id);
+      if (adapter?.sharedLocalStoreKey && !visitedKeys.has(adapter.sharedLocalStoreKey)) {
+        visitedKeys.add(adapter.sharedLocalStoreKey);
+        await quarantineUnsolicitedForNode(node.id).catch(() => {});
+      }
+    }
+  };
+
+  const sweeper = sweepIntervalMs > 0
+    ? setInterval(() => { if (!closed) void sweepExpired(); }, sweepIntervalMs)
+    : null;
+  sweeper?.unref?.();
+
+  const validateDerivedMrObject = (parsed, exp, ret) => {
+    if (parsed.hasPrivateTags) {
+      throw new PacsHttpError(400, 'invalid-spec', 'private DICOM tags are forbidden');
+    }
+    for (const tag of parsed.topLevelTags) {
+      if (!ALLOWED_DERIVED_MR_TAGS.has(tag)) {
+        throw new PacsHttpError(400, 'invalid-spec', `disallowed DICOM tag (${tag})`);
+      }
+    }
+    for (const [parent, child] of parsed.nestedTags || []) {
+      if (!isAllowedDerivedMrNestedTag(parent, child)) {
+        throw new PacsHttpError(400, 'invalid-spec', `disallowed nested DICOM tag (${child}) inside (${parent})`);
+      }
+    }
+    const imageTypeParts = Array.isArray(parsed.imageType)
+      ? parsed.imageType.map(s => String(s).toUpperCase().trim())
+      : String(parsed.imageType || '').toUpperCase().split('\\').map(s => s.trim());
+    if (imageTypeParts[0] !== 'DERIVED') {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object ImageType must begin with DERIVED');
+    }
+    if (!String(parsed.derivationDescription || '').trim()) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object requires non-empty DerivationDescription');
+    }
+    if (!parsed.hasPixelData) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object requires PixelData');
+    }
+    if (!(typeof parsed.rescaleSlope === 'number' && Number.isFinite(parsed.rescaleSlope) && parsed.rescaleSlope > 0)) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR requires finite RescaleSlope > 0');
+    }
+    if (!(typeof parsed.rescaleIntercept === 'number' && Number.isFinite(parsed.rescaleIntercept))) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR requires finite RescaleIntercept');
+    }
+    if (!String(parsed.rescaleType || '').trim()) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR requires non-empty RescaleType');
+    }
+    const allSourceSops = new Set();
+    for (const inp of ret.inputs) {
+      for (const u of inp.expectedSopInstanceUids) allSourceSops.add(u);
+    }
+    if (!parsed.sourceImageSopUids.length) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object requires SourceImageSequence referencing retrieved inputs');
+    }
+    for (const refUid of parsed.sourceImageSopUids) {
+      if (!allSourceSops.has(refUid)) {
+        throw new PacsHttpError(400, 'invalid-spec', `SourceImageSequence references SOPInstanceUID not in retrieval: ${refUid}`);
+      }
+    }
+    const refRole = typeof exp.mapping?.spatialReferenceRole === 'string' ? exp.mapping.spatialReferenceRole : '';
+    const refInput = ret.inputs.find(i => i.role === refRole);
+    if (!refInput || !refInput.objects.length) {
+      throw new PacsHttpError(400, 'invalid-spec', 'spatialReferenceRole does not match a retrieved input');
+    }
+    const expectedFor = refInput.objects[0]?.frameOfReferenceUid || '';
+    if (!parsed.frameOfReferenceUid || parsed.frameOfReferenceUid !== expectedFor) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR FrameOfReferenceUID does not match spatial reference');
+    }
+    const refObj = parsed.sourceImageSopUids
+      .map(u => refInput.objects.find(o => o.sopInstanceUid === u))
+      .find(Boolean);
+    if (!refObj) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR SourceImageSequence must reference a frame from spatialReferenceRole');
+    }
+    const refFrame = refObj.frames?.[0];
+    if (!refFrame) {
+      throw new PacsHttpError(400, 'invalid-spec', 'referenced source frame geometry missing');
+    }
+    if (parsed.rows !== refFrame.rows || parsed.columns !== refFrame.columns) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR Rows/Columns do not match referenced source frame');
+    }
+    if (!arraysClose(parsed.pixelSpacing, refFrame.pixelSpacing, 1e-4)) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR PixelSpacing does not match referenced source frame');
+    }
+    if (!arraysClose(parsed.imagePositionPatient, refFrame.imagePositionPatient, 1e-3)) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR ImagePositionPatient does not match referenced source frame');
+    }
+    if (!arraysClose(parsed.imageOrientationPatient, refFrame.imageOrientationPatient, 1e-4)) {
+      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR ImageOrientationPatient does not match referenced source frame');
+    }
+  };
+
+  const runRetrieval = async transferId => {
+    if (activeTransfers.has(transferId)) return;
+    activeTransfers.add(transferId);
+    try {
+      const t = state.transfers[transferId];
+      if (!t || t.cancellationRequested || t.state !== 'queued') return;
+      const r = state.retrievals[t.resourceId];
+      if (!r || isExpired(r.expiresAt)) return;
+      const node = nodes.find(n => n.id === r.nodeId);
+      if (!isArchiveEligible(r.owner, null) || !node || node.profileRevision !== t.profileRevision) {
+        t.state = 'paused';
         t.sequence += 1;
         persistState();
         emitTransfer(t, true);
         return;
       }
-      let items;
+      let grant;
       try {
-        items = await adapter.retrieveInstances(r.studyInstanceUid, inp.seriesInstanceUid, missing, config.limits.receiverSpoolBytes);
-      } catch (err) {
-        const code = err.message.startsWith('quota-exceeded')
-          ? 'quota-exceeded'
-          : (err.message.startsWith('inventory-changed') ? 'inventory-changed' : 'retrieve-failed');
-        if (code === 'quota-exceeded') await adapter.deleteLocal(receivedLocalIds).catch(() => {});
-        r.status = 'failed';
-        r.error = { code, message: err.message };
-        t.state = 'failed';
-        t.error = r.error;
+        ({ grant } = requireGrant(r.owner, r.nodeId, 'retrieve'));
+      } catch {
+        t.state = 'paused';
         t.sequence += 1;
         persistState();
         emitTransfer(t, true);
         return;
       }
-      if (t.deleted || t.cancellationRequested || t.state === 'paused') {
-        for (const it of items) if (it.adapterLocalId) receivedLocalIds.push(it.adapterLocalId);
-        await adapter.deleteLocal(receivedLocalIds).catch(() => {});
-        r.status = 'cancelled';
-        t.state = 'cancelled';
+      if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(r))) {
+        t.state = 'paused';
         t.sequence += 1;
         persistState();
         emitTransfer(t, true);
         return;
       }
-      for (const item of items) {
-        if (item.adapterLocalId) receivedLocalIds.push(item.adapterLocalId);
-        let parsed;
+
+      const adapter = adapters.get(r.nodeId);
+      await quarantineUnsolicitedForNode(r.nodeId).catch(() => {});
+
+      r.status = 'receiving';
+      t.state = 'receiving';
+      t.sequence += 1;
+      persistState();
+      emitTransfer(t, false);
+
+      const receivedLocalIds = [];
+      const queuePartialCleanup = (localIds, blobHashes = [], bytes = 0) => {
+        if (!localIds.length && !blobHashes.length) return;
+        state.pendingCleanups.push({
+          id: newId(),
+          owner: r.owner,
+          nodeId: r.nodeId,
+          adapterLocalIds: [...new Set(localIds)],
+          blobHashes,
+          bytes,
+          createdAt: isoNow(clock),
+        });
+      };
+
+      let authoritativeIdentity = null;
+      for (const inp of r.inputs) {
+        const have = new Set(inp.receivedSopInstanceUids);
+        const missing = inp.expectedSopInstanceUids.filter(u => !have.has(u));
+        if (!missing.length) continue;
+        if (!state.transfers[transferId] || t.cancellationRequested || t.state === 'paused') {
+          queuePartialCleanup(receivedLocalIds);
+          r.status = 'cancelled';
+          t.state = 'cancelled';
+          t.sequence += 1;
+          persistState();
+          emitTransfer(t, true);
+          void runCleanups();
+          return;
+        }
+        let items;
         try {
-          parsed = parseDicom(item.bytes);
+          items = await adapter.retrieveInstances(r.studyInstanceUid, inp.seriesInstanceUid, missing, config.limits.receiverSpoolBytes);
         } catch (err) {
+          const code = err instanceof RetrieveFailure ? err.code : 'retrieve-failed';
+          const partial = err instanceof RetrieveFailure ? err.partialLocalIds : [];
+          queuePartialCleanup([...receivedLocalIds, ...partial]);
           r.status = 'failed';
-          r.error = { code: 'invalid-dicom', message: err.message };
+          r.error = { code, message: code === 'quota-exceeded' ? 'gateway receiver spool limit exceeded' : (code === 'inventory-changed' ? 'remote series inventory changed' : 'retrieval failed') };
           t.state = 'failed';
           t.error = r.error;
           t.sequence += 1;
           persistState();
           emitTransfer(t, true);
+          void runCleanups();
           return;
         }
-        if (parsed.sopInstanceUid !== item.sopInstanceUid || parsed.studyInstanceUid !== r.studyInstanceUid || parsed.seriesInstanceUid !== inp.seriesInstanceUid) {
-          r.status = 'failed';
-          r.error = { code: 'mixed-identity', message: 'retrieved object identity mismatch' };
-          t.state = 'failed';
-          t.error = r.error;
+        if (!state.transfers[transferId] || t.cancellationRequested || t.state === 'paused') {
+          for (const it of items) if (it.adapterLocalId) receivedLocalIds.push(it.adapterLocalId);
+          queuePartialCleanup(receivedLocalIds);
+          r.status = 'cancelled';
+          t.state = 'cancelled';
           t.sequence += 1;
           persistState();
           emitTransfer(t, true);
+          void runCleanups();
           return;
         }
-        let hash;
-        try {
-          hash = storeBlob(r.owner, item.bytes);
-        } catch (err) {
-          await adapter.deleteLocal(receivedLocalIds).catch(() => {});
-          r.status = 'failed';
-          r.error = { code: 'quota-exceeded', message: err.message };
-          t.state = 'failed';
-          t.error = r.error;
-          t.sequence += 1;
-          persistState();
-          emitTransfer(t, true);
-          return;
-        }
-        const existing = inp.objects.find(o => o.sopInstanceUid === parsed.sopInstanceUid);
-        if (existing) {
-          if (existing.sha256 !== hash) {
+        for (const item of items) {
+          if (item.adapterLocalId) receivedLocalIds.push(item.adapterLocalId);
+          let parsed;
+          try {
+            parsed = parseDicom(item.bytes);
+          } catch (err) {
+            queuePartialCleanup(receivedLocalIds);
             r.status = 'failed';
-            r.error = { code: 'conflict', message: 'conflicting bytes for recorded SOPInstanceUID' };
+            r.error = { code: 'invalid-dicom', message: err.message };
             t.state = 'failed';
             t.error = r.error;
             t.sequence += 1;
             persistState();
             emitTransfer(t, true);
+            void runCleanups();
             return;
           }
-          continue;
+          if (parsed.sopInstanceUid !== item.sopInstanceUid || parsed.studyInstanceUid !== r.studyInstanceUid || parsed.seriesInstanceUid !== inp.seriesInstanceUid) {
+            queuePartialCleanup(receivedLocalIds);
+            r.status = 'failed';
+            r.error = { code: 'mixed-identity', message: 'retrieved object identity mismatch' };
+            t.state = 'failed';
+            t.error = r.error;
+            t.sequence += 1;
+            persistState();
+            emitTransfer(t, true);
+            void runCleanups();
+            return;
+          }
+          // Authoritative patient identity derived from actual retrieved DICOM objects;
+          // reject mixed-patient series rather than trusting QIDO/C-FIND metadata.
+          if (!authoritativeIdentity) {
+            authoritativeIdentity = {
+              patientId: parsed.patientId,
+              issuerOfPatientId: parsed.issuerOfPatientId,
+              originalAttributes: parsed.originalAttributes,
+            };
+          } else if (
+            authoritativeIdentity.patientId !== parsed.patientId
+            || authoritativeIdentity.issuerOfPatientId !== parsed.issuerOfPatientId
+            || JSON.stringify(authoritativeIdentity.originalAttributes) !== JSON.stringify(parsed.originalAttributes)
+          ) {
+            queuePartialCleanup(receivedLocalIds);
+            r.status = 'failed';
+            r.error = { code: 'mixed-identity', message: 'retrieved series contains conflicting patient attributes' };
+            t.state = 'failed';
+            t.error = r.error;
+            t.sequence += 1;
+            persistState();
+            emitTransfer(t, true);
+            void runCleanups();
+            return;
+          }
+          if (!inp.modality && parsed.modality) inp.modality = parsed.modality;
+          let hash;
+          try {
+            hash = storeBlob(r.owner, item.bytes);
+          } catch (err) {
+            queuePartialCleanup(receivedLocalIds);
+            r.status = 'failed';
+            r.error = { code: 'quota-exceeded', message: err.message };
+            t.state = 'failed';
+            t.error = r.error;
+            t.sequence += 1;
+            persistState();
+            emitTransfer(t, true);
+            void runCleanups();
+            return;
+          }
+          const existing = inp.objects.find(o => o.sopInstanceUid === parsed.sopInstanceUid);
+          if (existing) {
+            if (existing.sha256 !== hash) {
+              queuePartialCleanup(receivedLocalIds, [hash], item.bytes.length);
+              r.status = 'failed';
+              r.error = { code: 'conflict', message: 'conflicting bytes for recorded SOPInstanceUID' };
+              t.state = 'failed';
+              t.error = r.error;
+              t.sequence += 1;
+              persistState();
+              emitTransfer(t, true);
+              void runCleanups();
+              return;
+            }
+            // Release extra refcount from duplicate storeBlob call.
+            state.blobRefs[hash] -= 1;
+            continue;
+          }
+          inp.receivedSopInstanceUids.push(parsed.sopInstanceUid);
+          const frames = Array.from({ length: Math.max(1, parsed.numberOfFrames) }, (_, idx) => ({
+            number: idx + 1,
+            rows: parsed.rows,
+            columns: parsed.columns,
+            pixelSpacing: parsed.pixelSpacing,
+            imagePositionPatient: parsed.imagePositionPatient,
+            imageOrientationPatient: parsed.imageOrientationPatient,
+          }));
+          inp.objects.push({
+            objectId: newId(),
+            bytes: item.bytes.length,
+            sha256: hash,
+            seriesInstanceUid: parsed.seriesInstanceUid,
+            sopClassUid: parsed.sopClassUid,
+            sopInstanceUid: parsed.sopInstanceUid,
+            frameOfReferenceUid: parsed.frameOfReferenceUid,
+            transferSyntaxUid: parsed.transferSyntaxUid,
+            frames,
+            adapterLocalId: item.adapterLocalId || null,
+          });
+          const slotObj = t.objects.find(o => o.sopInstanceUid === parsed.sopInstanceUid);
+          if (slotObj) slotObj.status = 'accepted';
+          t.sequence += 1;
         }
-        inp.receivedSopInstanceUids.push(parsed.sopInstanceUid);
-        const frames = Array.from({ length: Math.max(1, parsed.numberOfFrames) }, (_, idx) => ({
-          number: idx + 1,
-          rows: parsed.rows,
-          columns: parsed.columns,
-          pixelSpacing: parsed.pixelSpacing,
-          imagePositionPatient: parsed.imagePositionPatient,
-          imageOrientationPatient: parsed.imageOrientationPatient,
-        }));
-        inp.objects.push({
-          objectId: newId(),
-          bytes: item.bytes.length,
-          sha256: hash,
-          seriesInstanceUid: parsed.seriesInstanceUid,
-          sopClassUid: parsed.sopClassUid,
-          sopInstanceUid: parsed.sopInstanceUid,
-          frameOfReferenceUid: parsed.frameOfReferenceUid,
-          transferSyntaxUid: parsed.transferSyntaxUid,
-          frames,
-          adapterLocalId: item.adapterLocalId || null,
-        });
-        const slotObj = t.objects.find(o => o.sopInstanceUid === parsed.sopInstanceUid);
-        if (slotObj) slotObj.status = 'accepted';
-        t.sequence += 1;
+        persistState();
+        emitTransfer(t, false);
       }
-      persistState();
-      emitTransfer(t, false);
-    }
 
-    await adapter.quarantineUnsolicited(allActiveSopUids(r.nodeId)).catch(() => {});
+      if (authoritativeIdentity) {
+        r.patientId = authoritativeIdentity.patientId;
+        r.issuerOfPatientId = authoritativeIdentity.issuerOfPatientId;
+        r.originalAttributes = authoritativeIdentity.originalAttributes;
+      }
 
-    r.status = 'validating';
-    t.state = 'validating';
-    t.sequence += 1;
-    persistState();
-    emitTransfer(t, false);
-
-    for (const inp of r.inputs) {
-      inp.receivedSopInstanceUids.sort();
-      inp.objects.sort((a, b) => a.sopInstanceUid.localeCompare(b.sopInstanceUid));
-      if (JSON.stringify(inp.receivedSopInstanceUids) !== JSON.stringify(inp.expectedSopInstanceUids)) {
+      // Re-verify live grant & studyScope against authoritative retrieved patient metadata.
+      try {
+        const { grant: liveGrant } = requireGrant(r.owner, r.nodeId, 'retrieve');
+        if (!studyScopeAllowsStudy(liveGrant.studyScope, studyDescriptorForRetrieval(r))) {
+          throw new Error('outside scope');
+        }
+      } catch {
         r.status = 'failed';
-        r.error = { code: 'incomplete-inventory', message: 'received inventory does not match frozen inventory' };
+        r.error = { code: 'forbidden', message: 'retrieved study outside authorized scope' };
         t.state = 'failed';
         t.error = r.error;
         t.sequence += 1;
@@ -863,57 +1629,69 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
         emitTransfer(t, true);
         return;
       }
+
+      await quarantineUnsolicitedForNode(r.nodeId).catch(() => {});
+
+      r.status = 'validating';
+      t.state = 'validating';
+      t.sequence += 1;
+      persistState();
+      emitTransfer(t, false);
+
+      for (const inp of r.inputs) {
+        inp.receivedSopInstanceUids.sort();
+        inp.objects.sort((a, b) => a.sopInstanceUid.localeCompare(b.sopInstanceUid));
+        if (JSON.stringify(inp.receivedSopInstanceUids) !== JSON.stringify(inp.expectedSopInstanceUids)) {
+          r.status = 'failed';
+          r.error = { code: 'incomplete-inventory', message: 'received inventory does not match frozen inventory' };
+          t.state = 'failed';
+          t.error = r.error;
+          t.sequence += 1;
+          persistState();
+          emitTransfer(t, true);
+          return;
+        }
+      }
+      r.manifestDigest = sha256Json(retrievalManifest(r, null));
+      r.status = 'ready';
+      r.error = null;
+      t.state = 'ready';
+      t.sequence += 1;
+      persistState();
+      emitTransfer(t, true);
+      writeAudit(r.owner, 'retrieval-ready', r.nodeId, r.retrievalId, 'ready');
+    } finally {
+      activeTransfers.delete(transferId);
     }
-    r.manifestDigest = sha256Json(retrievalManifest(r, null));
-    r.status = 'ready';
-    r.error = null;
-    t.state = 'ready';
-    t.sequence += 1;
-    persistState();
-    emitTransfer(t, true);
-    writeAudit(r.owner, 'retrieval-ready', r.nodeId, r.retrievalId, 'ready');
   };
 
   const runDelivery = async transferId => {
-    const t = state.transfers[transferId];
-    if (!t || t.deleted || !['queued', 'reconciling'].includes(t.state)) return;
-    const exp = state.exports[t.resourceId];
-    const ret = exp ? state.retrievals[exp.retrievalId] : null;
-    if (!exp || !ret || exp.deleted || isExpired(exp.expiresAt)) {
-      t.state = 'paused';
-      t.sequence += 1;
-      persistState();
-      emitTransfer(t, true);
-      return;
-    }
-    const adapter = adapters.get(t.nodeId);
-    const checkDispatchAuth = () => {
-      if (!isArchiveEligible(t.owner, null)) return false;
-      try {
-        const { node } = requireGrant(t.owner, t.nodeId, 'store', exp.family);
-        if (node.profileRevision === exp.profileRevision) return true;
-        return t.revisionAuthorizations.some(a => a.profileRevision === node.profileRevision && a.manifestDigest === exp.manifestDigest);
-      } catch {
-        return false;
+    if (activeTransfers.has(transferId)) return;
+    activeTransfers.add(transferId);
+    try {
+      const t = state.transfers[transferId];
+      if (!t || !['queued', 'reconciling'].includes(t.state)) return;
+      const exp = state.exports[t.resourceId];
+      const ret = exp ? state.retrievals[exp.retrievalId] : null;
+      if (!exp || !ret || isExpired(exp.expiresAt)) {
+        t.state = 'paused';
+        t.sequence += 1;
+        persistState();
+        emitTransfer(t, true);
+        return;
       }
-    };
-    if (!checkDispatchAuth()) {
-      t.state = 'paused';
-      t.sequence += 1;
-      persistState();
-      emitTransfer(t, true);
-      return;
-    }
-
-    t.state = 'sending';
-    t.sequence += 1;
-    persistState();
-    emitTransfer(t, false);
-
-    let lastOpId = null;
-    for (const obj of t.objects) {
-      if (obj.status !== 'unsent') continue;
-      if (t.deleted || t.cancellationRequested || t.state === 'paused') break;
+      const adapter = adapters.get(t.nodeId);
+      const checkDispatchAuth = () => {
+        if (!isArchiveEligible(t.owner, null)) return false;
+        try {
+          const { grant, node } = requireGrant(t.owner, t.nodeId, 'store', exp.family);
+          if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) return false;
+          if (node.profileRevision === exp.profileRevision) return true;
+          return t.revisionAuthorizations.some(a => a.profileRevision === node.profileRevision && a.manifestDigest === exp.manifestDigest);
+        } catch {
+          return false;
+        }
+      };
       if (!checkDispatchAuth()) {
         t.state = 'paused';
         t.sequence += 1;
@@ -921,53 +1699,99 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
         emitTransfer(t, true);
         return;
       }
-      obj.dispatchIntentPersisted = true;
-      persistState();
 
-      const slotRec = exp.slots[obj.slot];
-      const bytes = readFileSync(join(blobsDir, slotRec.sha256));
-      let receipt;
-      try {
-        receipt = await adapter.storeObject(obj.slot, obj.sopInstanceUid, bytes);
-      } catch (err) {
-        receipt = { outcome: 'unknown', adapterOperationId: null, adapterLocalId: null, warning: null, error: err.message };
+      // If reconciling, probe destination query for any unknown slots before dispatching.
+      if (t.state === 'reconciling') {
+        const node = nodes.find(n => n.id === t.nodeId);
+        if (node?.verification?.includes('query')) {
+          for (const obj of t.objects) {
+            if (obj.status === 'unknown') {
+              const found = await adapter.verifyQuery(ret.studyInstanceUid, exp.seriesInstanceUid, obj.sopInstanceUid).catch(() => false);
+              if (found) {
+                obj.status = 'accepted';
+                obj.error = null;
+                t.sequence += 1;
+                persistState();
+                emitTransfer(t, false);
+              }
+            }
+          }
+        }
+        if (t.objects.some(o => o.status === 'unknown')) {
+          t.state = 'unknown';
+          t.sequence += 1;
+          persistState();
+          emitTransfer(t, true);
+          return;
+        }
       }
-      if (receipt.adapterOperationId) lastOpId = receipt.adapterOperationId;
-      obj.status = receipt.outcome;
-      obj.adapterOperationId = receipt.adapterOperationId || null;
-      obj.adapterLocalId = receipt.adapterLocalId || null;
-      obj.warning = receipt.warning || null;
-      obj.error = receipt.error || null;
-      if (receipt.warning) t.warnings.push(`slot ${obj.slot}: ${receipt.warning}`);
-      t.aggregateReceipt = { granularity: 'per-object', adapter: adapter.kind, operationId: lastOpId };
+
+      t.state = 'sending';
       t.sequence += 1;
       persistState();
       emitTransfer(t, false);
-    }
 
-    const node = nodes.find(n => n.id === t.nodeId);
-    const allAccepted = t.objects.every(o => o.status === 'accepted' || o.status === 'accepted_with_warning');
-    if (allAccepted && node?.verification?.includes('query')) {
-      let found = 0;
-      for (const o of t.objects) {
-        if (await adapter.verifyQuery(ret.studyInstanceUid, exp.seriesInstanceUid, o.sopInstanceUid).catch(() => false)) found += 1;
+      let lastOpId = null;
+      for (const obj of t.objects) {
+        if (obj.status !== 'unsent') continue;
+        if (!state.transfers[transferId] || t.cancellationRequested || t.state === 'paused') break;
+        if (!checkDispatchAuth()) {
+          t.state = 'paused';
+          t.sequence += 1;
+          persistState();
+          emitTransfer(t, true);
+          return;
+        }
+        obj.dispatchIntentPersisted = true;
+        persistState();
+
+        const slotRec = exp.slots[obj.slot];
+        const bytes = readFileSync(join(blobsDir, slotRec.sha256));
+        let receipt;
+        try {
+          receipt = await adapter.storeObject(obj.slot, obj.sopInstanceUid, bytes);
+        } catch (err) {
+          receipt = { outcome: 'unknown', adapterOperationId: null, adapterLocalId: null, warning: null, error: err?.message || 'store failed' };
+        }
+        if (receipt.adapterOperationId) lastOpId = receipt.adapterOperationId;
+        obj.status = receipt.outcome;
+        obj.adapterOperationId = receipt.adapterOperationId || null;
+        obj.adapterLocalId = receipt.adapterLocalId || null;
+        obj.warning = receipt.warning || null;
+        obj.error = receipt.error || null;
+        if (receipt.warning) t.warnings.push(`slot ${obj.slot}: ${receipt.warning}`);
+        t.aggregateReceipt = { granularity: 'per-object', adapter: adapter.kind, operationId: lastOpId };
+        t.sequence += 1;
+        persistState();
+        emitTransfer(t, false);
       }
-      t.verification.query = {
-        verifiedAt: isoNow(clock),
-        source: adapter.kind,
-        expected: t.objects.length,
-        found,
-        complete: found === t.objects.length,
-      };
-    }
 
-    if (t.state !== 'paused') {
-      t.state = computeDeliveryOutcome(t.objects, t.cancellationRequested);
+      const node = nodes.find(n => n.id === t.nodeId);
+      const allAccepted = t.objects.every(o => o.status === 'accepted' || o.status === 'accepted_with_warning');
+      if (allAccepted && node?.verification?.includes('query')) {
+        let found = 0;
+        for (const o of t.objects) {
+          if (await adapter.verifyQuery(ret.studyInstanceUid, exp.seriesInstanceUid, o.sopInstanceUid).catch(() => false)) found += 1;
+        }
+        t.verification.query = {
+          verifiedAt: isoNow(clock),
+          source: adapter.kind,
+          expected: t.objects.length,
+          found,
+          complete: found === t.objects.length,
+        };
+      }
+
+      if (t.state !== 'paused') {
+        t.state = computeDeliveryOutcome(t.objects, t.cancellationRequested);
+      }
+      t.sequence += 1;
+      persistState();
+      emitTransfer(t, true);
+      writeAudit(t.owner, 'delivery-complete', t.nodeId, t.transferId, t.state);
+    } finally {
+      activeTransfers.delete(transferId);
     }
-    t.sequence += 1;
-    persistState();
-    emitTransfer(t, true);
-    writeAudit(t.owner, 'delivery-complete', t.nodeId, t.transferId, t.state);
   };
 
   const retrievalManifest = (r, digest) => ({
@@ -1026,7 +1850,7 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
   const priorDeliveriesFor = exp => {
     const out = [];
     for (const other of Object.values(state.exports)) {
-      if (other.exportId === exp.exportId || other.deleted || other.owner !== exp.owner) continue;
+      if (other.exportId === exp.exportId || other.owner !== exp.owner) continue;
       if (other.sourceInventoryDigest === exp.sourceInventoryDigest && other.family === exp.family && other.destinationIdentity === exp.destinationIdentity && other.transferId) {
         const t = state.transfers[other.transferId];
         if (t) out.push({ exportId: other.exportId, transferId: t.transferId, seriesInstanceUid: other.seriesInstanceUid, state: t.state, createdAt: t.createdAt });
@@ -1062,97 +1886,6 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
     expiresAt: exp.expiresAt,
   });
 
-  const markExportDeleted = (owner, id, ignoreMissing = false) => {
-    const exp = state.exports[id];
-    if (!exp || exp.owner !== owner || exp.deleted) {
-      if (ignoreMissing) return;
-      throw new PacsHttpError(404, 'not-found', 'no such export');
-    }
-    const localIds = [];
-    if (exp.transferId && state.transfers[exp.transferId]) {
-      const t = state.transfers[exp.transferId];
-      for (const o of t.objects) if (o.adapterLocalId) localIds.push(o.adapterLocalId);
-      const dispatched = t.objects.some(o => o.dispatchIntentPersisted) || t.state !== 'queued';
-      if (dispatched) {
-        const unresolved = ['unknown', 'partial', 'paused', 'sending', 'reconciling'].includes(t.state);
-        const preventionMs = (config.cleanup.duplicatePreventionSeconds ?? 86400) * 1000;
-        protectedDeliveries.push({
-          id: newId(),
-          owner: exp.owner,
-          principal: exp.principal,
-          naturalKeyDigest: exp.naturalKeyDigest,
-          sourceInventoryDigest: exp.sourceInventoryDigest,
-          requestKeyDigest: exp.requestKeyDigest,
-          destinationIdentity: exp.destinationIdentity,
-          family: exp.family,
-          seriesInstanceUid: exp.seriesInstanceUid,
-          sopInstanceUids: exp.slots.map(s => s.sopInstanceUid),
-          operationIds: t.objects.map(o => o.adapterOperationId).filter(Boolean),
-          slots: t.objects.map(({ adapterLocalId: _omit, ...rest }) => rest),
-          outcome: t.state,
-          remediationStatus: unresolved ? 'requires-operator-review' : 'closed',
-          createdAt: isoNow(clock),
-          preventUntil: unresolved ? null : new Date(clock() + preventionMs).toISOString().replace(/\.\d{3}Z$/, 'Z'),
-        });
-        persistProtected();
-      }
-      t.cancellationRequested = true;
-      t.deleted = true;
-    }
-    exp.deleted = true;
-    state.pendingCleanups.push({
-      id: newId(),
-      nodeId: exp.nodeId,
-      adapterLocalIds: localIds,
-      blobHashes: exp.slots.map(s => s.sha256).filter(Boolean),
-      createdAt: isoNow(clock),
-    });
-    persistState();
-  };
-
-  const markRetrievalDeleted = (owner, id, ignoreMissing = false) => {
-    for (const exp of Object.values(state.exports)) {
-      if (exp.retrievalId === id && exp.owner === owner && !exp.deleted) markExportDeleted(owner, exp.exportId, true);
-    }
-    const r = state.retrievals[id];
-    if (!r || r.owner !== owner || r.deleted) {
-      if (ignoreMissing) return;
-      throw new PacsHttpError(404, 'not-found', 'no such retrieval');
-    }
-    r.deleted = true;
-    const localIds = [];
-    const blobHashes = [];
-    for (const inp of r.inputs) {
-      for (const o of inp.objects) {
-        if (o.adapterLocalId) localIds.push(o.adapterLocalId);
-        blobHashes.push(o.sha256);
-      }
-    }
-    if (state.transfers[r.transferId]) {
-      state.transfers[r.transferId].cancellationRequested = true;
-      state.transfers[r.transferId].deleted = true;
-    }
-    state.pendingCleanups.push({
-      id: newId(),
-      nodeId: r.nodeId,
-      adapterLocalIds: localIds,
-      blobHashes,
-      createdAt: isoNow(clock),
-    });
-    persistState();
-  };
-
-  const markSearchDeleted = (owner, id, ignoreMissing = false) => {
-    const s = state.searches[id];
-    if (!s || s.owner !== owner || s.deleted) {
-      if (ignoreMissing) return;
-      throw new PacsHttpError(404, 'not-found', 'no such search');
-    }
-    s.deleted = true;
-    s.studies = [];
-    persistState();
-  };
-
   const requireKey = request => {
     const key = request.headers['idempotency-key'];
     if (typeof key !== 'string' || !key.length || key.length > 128) {
@@ -1162,6 +1895,10 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
   };
 
   const readJsonBody = async request => {
+    const ct = String(request.headers['content-type'] || '').toLowerCase();
+    if (ct && !ct.includes('application/json')) {
+      throw new PacsHttpError(400, 'invalid-spec', 'Expected application/json Content-Type');
+    }
     try {
       return await new Response(Readable.toWeb(request)).json();
     } catch {
@@ -1169,10 +1906,25 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
     }
   };
 
-  const readBytesBody = async request => Buffer.from(await new Response(Readable.toWeb(request)).arrayBuffer());
+  const readBytesBody = async (request, maxBytes) => {
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of request) {
+      total += chunk.length;
+      if (total > maxBytes) throw new PacsHttpError(413, 'too-large', 'uploaded DICOM object exceeds maximum allowed size');
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  };
 
-  // Public API exposed to compute-reference-server & tests.
   const api = {
+    close() {
+      closed = true;
+      if (sweeper) clearInterval(sweeper);
+    },
+
+    sweepExpired,
+
     infoForOwner(owner, token) {
       if (!isArchiveEligible(owner, token)) return null;
       const ownerGrants = grants.filter(g => g.owner === owner);
@@ -1225,19 +1977,26 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
       for (const [tok, s] of [...sessions.entries()]) {
         if (s.owner === owner) sessions.delete(tok);
       }
+      persistAuth?.();
       grants = grants.filter(g => g.owner !== owner);
       persistGrants();
       api.onOwnerDisconnected(owner);
-      for (const e of Object.values(state.exports)) if (e.owner === owner && !e.deleted) markExportDeleted(owner, e.exportId, true);
-      for (const r of Object.values(state.retrievals)) if (r.owner === owner && !r.deleted) markRetrievalDeleted(owner, r.retrievalId, true);
-      for (const s of Object.values(state.searches)) if (s.owner === owner && !s.deleted) markSearchDeleted(owner, s.searchId, true);
+      for (const id of Object.keys(state.exports)) {
+        if (state.exports[id]?.owner === owner) scrubExport(owner, id, { ignoreMissing: true });
+      }
+      for (const id of Object.keys(state.retrievals)) {
+        if (state.retrievals[id]?.owner === owner) scrubRetrieval(owner, id, { ignoreMissing: true });
+      }
+      for (const id of Object.keys(state.searches)) {
+        if (state.searches[id]?.owner === owner) scrubSearch(owner, id, { ignoreMissing: true });
+      }
       writeAudit(operator, 'operator-revoke-owner', null, owner, 'ok');
       return runCleanups();
     },
 
     onOwnerDisconnected(owner) {
       for (const t of Object.values(state.transfers)) {
-        if (t.owner === owner && ['queued', 'receiving', 'validating', 'sending', 'reconciling'].includes(t.state)) {
+        if (t.owner === owner && ACTIVE_STATES.has(t.state)) {
           t.state = 'paused';
           t.sequence += 1;
           emitTransfer(t, true);
@@ -1248,10 +2007,14 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
       writeAudit(owner, 'session-disconnect-halt', null, null, 'paused');
     },
 
-    updateNodeProfileRevision(nodeId, newRevision) {
+    updateNodeProfileRevision(nodeId, newRevision, newAdapterConfig = null) {
       const node = nodes.find(n => n.id === nodeId);
       if (!node) throw new Error('unknown node');
       node.profileRevision = newRevision;
+      if (newAdapterConfig) {
+        node.adapter = newAdapterConfig;
+        adapters.set(node.id, buildAdapter(node));
+      }
       for (const t of Object.values(state.transfers)) {
         if (t.direction === 'delivery' && t.nodeId === nodeId && t.profileRevision !== newRevision && ['queued', 'sending', 'reconciling'].includes(t.state)) {
           t.state = 'paused';
@@ -1264,7 +2027,7 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
 
     authorizeRevision(transferId, operator, reviewedDestination) {
       const t = state.transfers[transferId];
-      if (!t || t.deleted || t.direction !== 'delivery') throw new PacsHttpError(404, 'not-found', 'no such delivery transfer');
+      if (!t || t.direction !== 'delivery') throw new PacsHttpError(404, 'not-found', 'no such delivery transfer');
       if (t.state !== 'paused') throw new PacsHttpError(409, 'conflict', 'transfer is not paused');
       if (!isArchiveEligible(t.owner, null)) throw new PacsHttpError(403, 'forbidden', 'owner ineligible in current mode');
       const node = nodes.find(n => n.id === t.nodeId);
@@ -1297,20 +2060,35 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
 
     recordSlotEvidence(transferId, slot, status, operator, note) {
       const t = state.transfers[transferId];
-      if (!t || t.deleted || t.direction !== 'delivery') throw new PacsHttpError(404, 'not-found', 'no such delivery transfer');
+      if (!t || t.direction !== 'delivery') throw new PacsHttpError(404, 'not-found', 'no such delivery transfer');
       const obj = t.objects.find(o => o.slot === slot);
       if (!obj) throw new PacsHttpError(400, 'invalid-spec', 'unknown slot');
       obj.status = status;
       obj.error = status === 'accepted' ? null : note;
-      t.state = computeDeliveryOutcome(t.objects, t.cancellationRequested);
+      // Preserve Paused state until an operator explicitly authorizes revision/resume.
+      if (t.state !== 'paused') {
+        t.state = computeDeliveryOutcome(t.objects, t.cancellationRequested);
+      }
       t.sequence += 1;
       persistState();
       writeAudit(operator, 'record-slot-evidence', t.nodeId, transferId, 'reconciled');
       return transferSnapshot(t);
     },
 
+    resolveProtectedDelivery(recordId, operator, remediationStatus) {
+      const rec = protectedDeliveries.find(r => r.id === recordId);
+      if (!rec) throw new PacsHttpError(404, 'not-found', 'no such protected delivery record');
+      rec.remediationStatus = remediationStatus;
+      if (remediationStatus === 'cleared' || remediationStatus === 'closed') {
+        rec.preventUntil = isoNow(clock);
+      }
+      persistProtected();
+      writeAudit(operator, 'resolve-protected-delivery', null, recordId, remediationStatus);
+      return { ...rec };
+    },
+
     listAllTransfers() {
-      return Object.values(state.transfers).filter(t => !t.deleted).map(transferSnapshot);
+      return Object.values(state.transfers).map(transferSnapshot);
     },
 
     protectedDeliveries() {
@@ -1326,66 +2104,70 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
     async handleRoute(request, response, route, owner, token, json, fail) {
       try {
         requireEligible(owner, token);
-        // route[0] === 'dicom'
         const resource = route[1];
+
         if (resource === 'searches' && route.length === 2 && request.method === 'POST') {
           const key = requireKey(request);
           const body = await readJsonBody(request);
           if (!body || typeof body !== 'object' || Array.isArray(body)) throw new PacsHttpError(400, 'invalid-spec', 'body must be an object');
           for (const k of Object.keys(body)) if (!['nodeId', 'profileRevision', 'filters'].includes(k)) throw new PacsHttpError(400, 'invalid-spec', `unknown field '${k}'`);
-          if (typeof body.nodeId !== 'string' || typeof body.profileRevision !== 'string' || !body.filters || typeof body.filters !== 'object') {
+          if (typeof body.nodeId !== 'string' || typeof body.profileRevision !== 'string' || !body.filters || typeof body.filters !== 'object' || Array.isArray(body.filters)) {
             throw new PacsHttpError(400, 'invalid-spec', 'nodeId, profileRevision and filters are required');
           }
           const allowedFilterKeys = new Set(['patientId', 'patientName', 'studyDate', 'accessionNumber', 'studyInstanceUid', 'studyDescription', 'modality']);
           for (const fk of Object.keys(body.filters)) if (!allowedFilterKeys.has(fk)) throw new PacsHttpError(400, 'invalid-spec', `unknown filter '${fk}'`);
           if (!hasMeaningfulFilter(body.filters)) throw new PacsHttpError(400, 'invalid-spec', 'unbounded search rejected');
           const reqDigest = sha256Json(body);
-          const existingId = checkIdempotency(owner, 'searches', key, reqDigest);
-          if (existingId && state.searches[existingId] && !state.searches[existingId].deleted && !isExpired(state.searches[existingId].expiresAt)) {
-            return json(response, 201, searchResponse(state.searches[existingId]));
-          }
-          const { grant, node } = requireGrant(owner, body.nodeId, 'search');
-          if (node.profileRevision !== body.profileRevision) throw new PacsHttpError(409, 'profile-changed', 'node profileRevision changed');
-          if (!studyScopeAllowsQuery(grant.studyScope, body.filters)) throw new PacsHttpError(403, 'forbidden', 'filters outside authorized study scope');
-          const rawStudies = await adapters.get(body.nodeId).find(body.filters);
-          const authorized = rawStudies.filter(s => studyScopeAllowsStudy(grant.studyScope, s));
-          const maxResults = config.limits.maxSearchResults ?? 50;
-          if (authorized.length > maxResults) throw new PacsHttpError(400, 'too-many-results', `search returned ${authorized.length} studies (limit ${maxResults})`);
-          const searchId = newId();
-          const expiresAt = new Date(clock() + config.limits.searchSeconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-          const rec = {
-            searchId,
-            owner,
-            nodeId: node.id,
-            profileRevision: node.profileRevision,
-            createdAt: isoNow(clock),
-            expiresAt,
-            studies: authorized.map(s => ({
-              studyHandle: newId(),
-              studyInstanceUid: s.studyInstanceUid,
-              patientId: s.patientId,
-              issuerOfPatientId: s.issuerOfPatientId,
-              originalAttributes: {
-                patientName: s.patientName,
-                patientBirthDate: s.patientBirthDate,
-                patientSex: s.patientSex,
-                accessionNumber: s.accessionNumber,
-              },
-              studyDate: s.studyDate,
-              studyDescription: s.studyDescription,
-              series: s.series.map(sr => ({ seriesId: newId(), ...sr })),
-            })),
-            deleted: false,
-          };
-          saveIdempotency(owner, 'searches', key, reqDigest, searchId, expiresAt);
-          state.searches[searchId] = rec;
-          persistState();
-          writeAudit(owner, 'search', node.id, searchId, 'ok');
-          return json(response, 201, searchResponse(rec));
+          return await withIdempotencyLock(owner, 'searches', key, async () => {
+            const { grant, node } = requireGrant(owner, body.nodeId, 'search');
+            const existingId = checkIdempotency(owner, 'searches', key, reqDigest);
+            if (existingId && state.searches[existingId] && !isExpired(state.searches[existingId].expiresAt)) {
+              if (!studyScopeAllowsQuery(grant.studyScope, body.filters)) {
+                throw new PacsHttpError(403, 'forbidden', 'filters outside authorized study scope');
+              }
+              return json(response, 201, searchResponse(state.searches[existingId]));
+            }
+            if (node.profileRevision !== body.profileRevision) throw new PacsHttpError(409, 'profile-changed', 'node profileRevision changed');
+            if (!studyScopeAllowsQuery(grant.studyScope, body.filters)) throw new PacsHttpError(403, 'forbidden', 'filters outside authorized study scope');
+            const maxResults = config.limits.maxSearchResults ?? 50;
+            const rawStudies = await adapters.get(body.nodeId).find(body.filters, maxResults);
+            const authorized = rawStudies.filter(s => studyScopeAllowsStudy(grant.studyScope, s));
+            if (authorized.length > maxResults) throw new PacsHttpError(400, 'too-many-results', `search returned ${authorized.length} studies (limit ${maxResults})`);
+            const searchId = newId();
+            const expiresAt = isoAt(clock() + config.limits.searchSeconds * 1000);
+            const rec = {
+              searchId,
+              owner,
+              nodeId: node.id,
+              profileRevision: node.profileRevision,
+              createdAt: isoNow(clock),
+              expiresAt,
+              studies: authorized.map(s => ({
+                studyHandle: newId(),
+                studyInstanceUid: s.studyInstanceUid,
+                patientId: s.patientId,
+                issuerOfPatientId: s.issuerOfPatientId,
+                originalAttributes: {
+                  patientName: s.patientName,
+                  patientBirthDate: s.patientBirthDate,
+                  patientSex: s.patientSex,
+                  accessionNumber: s.accessionNumber,
+                },
+                studyDate: s.studyDate,
+                studyDescription: s.studyDescription,
+                series: s.series.map(sr => ({ seriesId: newId(), ...sr })),
+              })),
+            };
+            saveIdempotency(owner, 'searches', key, reqDigest, searchId, expiresAt);
+            state.searches[searchId] = rec;
+            persistState();
+            writeAudit(owner, 'search', node.id, searchId, 'ok');
+            return json(response, 201, searchResponse(rec));
+          });
         }
 
         if (resource === 'searches' && route.length === 3 && request.method === 'DELETE') {
-          markSearchDeleted(owner, route[2]);
+          scrubSearch(owner, route[2]);
           writeAudit(owner, 'delete-search', null, route[2], 'deleted');
           return json(response, 202, { status: 'deleting' });
         }
@@ -1393,8 +2175,9 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
         if (resource === 'retrievals' && route.length === 2 && request.method === 'POST') {
           const key = requireKey(request);
           const body = await readJsonBody(request);
-          for (const k of Object.keys(body || {})) if (!['searchId', 'inputs'].includes(k)) throw new PacsHttpError(400, 'invalid-spec', `unknown field '${k}'`);
-          if (typeof body?.searchId !== 'string' || !Array.isArray(body?.inputs) || !body.inputs.length) {
+          if (!body || typeof body !== 'object' || Array.isArray(body)) throw new PacsHttpError(400, 'invalid-spec', 'body must be an object');
+          for (const k of Object.keys(body)) if (!['searchId', 'inputs'].includes(k)) throw new PacsHttpError(400, 'invalid-spec', `unknown field '${k}'`);
+          if (typeof body.searchId !== 'string' || !Array.isArray(body.inputs) || !body.inputs.length) {
             throw new PacsHttpError(400, 'invalid-spec', 'searchId and non-empty inputs are required');
           }
           const seenRoles = new Set();
@@ -1404,119 +2187,146 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
             seenRoles.add(inp.role);
           }
           const reqDigest = sha256Json(body);
-          const existingId = checkIdempotency(owner, 'retrievals', key, reqDigest);
-          if (existingId && state.retrievals[existingId] && !state.retrievals[existingId].deleted) {
-            const ret = state.retrievals[existingId];
-            return json(response, 202, {
-              retrievalId: ret.retrievalId,
-              transferId: ret.transferId,
-              nodeId: ret.nodeId,
-              profileRevision: ret.profileRevision,
-              status: ret.status,
-              expiresAt: ret.expiresAt,
-            });
-          }
-          const search = state.searches[body.searchId];
-          if (!search || search.owner !== owner || search.deleted) throw new PacsHttpError(404, 'not-found', 'no such search');
-          if (isExpired(search.expiresAt)) throw new PacsHttpError(410, 'expired', 'search handle has expired');
-          const { grant, node } = requireGrant(owner, search.nodeId, 'retrieve');
-          if (node.profileRevision !== search.profileRevision) throw new PacsHttpError(409, 'profile-changed', 'node profileRevision changed since search');
-
-          let study = null;
-          const resolvedSeries = [];
-          for (const inp of body.inputs) {
-            let match = null;
-            for (const st of search.studies) {
-              const sr = st.series.find(s => s.seriesId === inp.seriesId);
-              if (sr) { match = { st, sr }; break; }
+          return await withIdempotencyLock(owner, 'retrievals', key, async () => {
+            const existingId = checkIdempotency(owner, 'retrievals', key, reqDigest);
+            if (existingId && state.retrievals[existingId]) {
+              const ret = state.retrievals[existingId];
+              const { grant } = requireGrant(owner, ret.nodeId, 'retrieve');
+              if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+                throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+              }
+              return json(response, 202, {
+                retrievalId: ret.retrievalId,
+                transferId: ret.transferId,
+                nodeId: ret.nodeId,
+                profileRevision: ret.profileRevision,
+                status: ret.status,
+                expiresAt: ret.expiresAt,
+              });
             }
-            if (!match) throw new PacsHttpError(400, 'invalid-spec', `unknown seriesId '${inp.seriesId}'`);
-            if (study && study.studyHandle !== match.st.studyHandle) throw new PacsHttpError(400, 'invalid-spec', 'all retrieval inputs must belong to one study');
-            study = match.st;
-            resolvedSeries.push({ role: inp.role, seriesInstanceUid: match.sr.seriesInstanceUid });
-          }
-
-          const adapter = adapters.get(node.id);
-          const frozenInputs = [];
-          let totalInstances = 0;
-          for (const item of resolvedSeries) {
-            const expected = await adapter.seriesInventory(study.studyInstanceUid, item.seriesInstanceUid);
-            if (!expected.length) throw new PacsHttpError(400, 'invalid-spec', 'series has no instances');
-            totalInstances += expected.length;
-            if (totalInstances > config.limits.maxInstances) throw new PacsHttpError(413, 'too-large', 'maxInstances exceeded');
-            frozenInputs.push({
-              role: item.role,
-              seriesInstanceUid: item.seriesInstanceUid,
-              expectedSopInstanceUids: expected,
-              receivedSopInstanceUids: [],
-              objects: [],
-            });
-          }
-
-          const retrievalId = newId();
-          const transferId = newId();
-          const expiresAt = new Date(clock() + config.limits.retentionSeconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-          const objects = [];
-          let slotIdx = 0;
-          for (const inp of frozenInputs) {
-            for (const uid of inp.expectedSopInstanceUids) {
-              objects.push({ slot: slotIdx++, sopInstanceUid: uid, status: 'unsent', dispatchIntentPersisted: false, adapterOperationId: null, adapterLocalId: null, warning: null, error: null });
+            const search = state.searches[body.searchId];
+            if (!search || search.owner !== owner) {
+              if (checkExpiredTombstone('search', body.searchId, owner)) {
+                throw new PacsHttpError(410, 'expired', 'search handle has expired');
+              }
+              throw new PacsHttpError(404, 'not-found', 'no such search');
             }
-          }
-          const ret = {
-            retrievalId,
-            transferId,
-            owner,
-            principal: grant.principal,
-            nodeId: node.id,
-            profileRevision: node.profileRevision,
-            destinationIdentity: node.destinationIdentity,
-            patientId: study.patientId,
-            issuerOfPatientId: study.issuerOfPatientId,
-            studyInstanceUid: study.studyInstanceUid,
-            originalAttributes: study.originalAttributes,
-            status: 'queued',
-            createdAt: isoNow(clock),
-            expiresAt,
-            inputs: frozenInputs,
-            manifestDigest: null,
-            error: null,
-            deleted: false,
-          };
-          const transfer = {
-            transferId,
-            owner,
-            principal: grant.principal,
-            direction: 'retrieval',
-            resourceId: retrievalId,
-            nodeId: node.id,
-            profileRevision: node.profileRevision,
-            state: 'queued',
-            sequence: 1,
-            createdAt: isoNow(clock),
-            expiresAt,
-            cancellationRequested: false,
-            objects,
-            aggregateReceipt: null,
-            verification: { query: null, readBack: null, commitment: null, viewer: null },
-            warnings: [],
-            error: null,
-            revisionAuthorizations: [],
-            deleted: false,
-          };
-          saveIdempotency(owner, 'retrievals', key, reqDigest, retrievalId, expiresAt);
-          state.retrievals[retrievalId] = ret;
-          state.transfers[transferId] = transfer;
-          persistState();
-          writeAudit(owner, 'retrieval-create', node.id, retrievalId, 'queued', { patientId: study.patientId, studyInstanceUid: study.studyInstanceUid });
-          queueMicrotask(() => { void runRetrieval(transferId); });
-          return json(response, 202, { retrievalId, transferId, nodeId: node.id, profileRevision: node.profileRevision, status: 'queued', expiresAt });
+            if (isExpired(search.expiresAt)) {
+              scrubSearch(owner, search.searchId, { ignoreMissing: true, expired: true });
+              throw new PacsHttpError(410, 'expired', 'search handle has expired');
+            }
+            const { grant, node } = requireGrant(owner, search.nodeId, 'retrieve');
+            if (node.profileRevision !== search.profileRevision) throw new PacsHttpError(409, 'profile-changed', 'node profileRevision changed since search');
+
+            let study = null;
+            const resolvedSeries = [];
+            for (const inp of body.inputs) {
+              let match = null;
+              for (const st of search.studies) {
+                const sr = st.series.find(s => s.seriesId === inp.seriesId);
+                if (sr) { match = { st, sr }; break; }
+              }
+              if (!match) throw new PacsHttpError(400, 'invalid-spec', `unknown seriesId '${inp.seriesId}'`);
+              if (study && study.studyHandle !== match.st.studyHandle) throw new PacsHttpError(400, 'invalid-spec', 'all retrieval inputs must belong to one study');
+              study = match.st;
+              resolvedSeries.push({ role: inp.role, seriesInstanceUid: match.sr.seriesInstanceUid, modality: match.sr.modality || '' });
+            }
+            if (!studyScopeAllowsStudy(grant.studyScope, study)) {
+              throw new PacsHttpError(403, 'forbidden', 'study outside authorized study scope');
+            }
+
+            const adapter = adapters.get(node.id);
+            const frozenInputs = [];
+            let totalInstances = 0;
+            for (const item of resolvedSeries) {
+              const expected = await adapter.seriesInventory(study.studyInstanceUid, item.seriesInstanceUid);
+              if (!expected.length) throw new PacsHttpError(400, 'invalid-spec', 'series has no instances');
+              totalInstances += expected.length;
+              if (totalInstances > config.limits.maxInstances) throw new PacsHttpError(413, 'too-large', 'maxInstances exceeded');
+              frozenInputs.push({
+                role: item.role,
+                modality: item.modality,
+                seriesInstanceUid: item.seriesInstanceUid,
+                expectedSopInstanceUids: expected,
+                receivedSopInstanceUids: [],
+                objects: [],
+              });
+            }
+
+            const retrievalId = newId();
+            const transferId = newId();
+            const expiresAt = isoAt(clock() + config.limits.retentionSeconds * 1000);
+            const objects = [];
+            let slotIdx = 0;
+            for (const inp of frozenInputs) {
+              for (const uid of inp.expectedSopInstanceUids) {
+                objects.push({ slot: slotIdx++, sopInstanceUid: uid, status: 'unsent', dispatchIntentPersisted: false, adapterOperationId: null, adapterLocalId: null, warning: null, error: null });
+              }
+            }
+            const ret = {
+              retrievalId,
+              transferId,
+              owner,
+              principal: grant.principal,
+              nodeId: node.id,
+              profileRevision: node.profileRevision,
+              destinationIdentity: node.destinationIdentity,
+              patientId: study.patientId,
+              issuerOfPatientId: study.issuerOfPatientId,
+              studyInstanceUid: study.studyInstanceUid,
+              originalAttributes: study.originalAttributes,
+              status: 'queued',
+              createdAt: isoNow(clock),
+              expiresAt,
+              inputs: frozenInputs,
+              manifestDigest: null,
+              error: null,
+            };
+            const transfer = {
+              transferId,
+              owner,
+              principal: grant.principal,
+              direction: 'retrieval',
+              resourceId: retrievalId,
+              nodeId: node.id,
+              profileRevision: node.profileRevision,
+              state: 'queued',
+              sequence: 1,
+              createdAt: isoNow(clock),
+              expiresAt,
+              cancellationRequested: false,
+              objects,
+              aggregateReceipt: null,
+              verification: { query: null, readBack: null, commitment: null, viewer: null },
+              warnings: [],
+              error: null,
+              revisionAuthorizations: [],
+            };
+            saveIdempotency(owner, 'retrievals', key, reqDigest, retrievalId, expiresAt);
+            state.retrievals[retrievalId] = ret;
+            state.transfers[transferId] = transfer;
+            persistState();
+            writeAudit(owner, 'retrieval-create', node.id, retrievalId, 'queued', { patientId: study.patientId, studyInstanceUid: study.studyInstanceUid });
+            queueMicrotask(() => { void runRetrieval(transferId); });
+            return json(response, 202, { retrievalId, transferId, nodeId: node.id, profileRevision: node.profileRevision, status: 'queued', expiresAt });
+          });
         }
 
         if (resource === 'retrievals' && route.length === 3 && request.method === 'GET') {
           const ret = state.retrievals[route[2]];
-          if (!ret || ret.owner !== owner || ret.deleted) throw new PacsHttpError(404, 'not-found', 'no such retrieval');
-          if (isExpired(ret.expiresAt)) throw new PacsHttpError(410, 'expired', 'retrieval has expired');
+          if (!ret || ret.owner !== owner) {
+            if (checkExpiredTombstone('retrieval', route[2], owner)) throw new PacsHttpError(410, 'expired', 'retrieval has expired');
+            throw new PacsHttpError(404, 'not-found', 'no such retrieval');
+          }
+          if (isExpired(ret.expiresAt)) {
+            scrubRetrieval(owner, ret.retrievalId, { ignoreMissing: true, expired: true });
+            void runCleanups();
+            throw new PacsHttpError(410, 'expired', 'retrieval has expired');
+          }
+          const { grant } = requireGrant(owner, ret.nodeId, 'retrieve');
+          if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+            throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+          }
           return json(response, 200, {
             retrievalId: ret.retrievalId,
             transferId: ret.transferId,
@@ -1530,7 +2340,7 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
         }
 
         if (resource === 'retrievals' && route.length === 3 && request.method === 'DELETE') {
-          markRetrievalDeleted(owner, route[2]);
+          scrubRetrieval(owner, route[2]);
           writeAudit(owner, 'delete-retrieval', null, route[2], 'deleting');
           queueMicrotask(() => { void runCleanups(); });
           return json(response, 202, { status: 'deleting' });
@@ -1538,8 +2348,19 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
 
         if (resource === 'retrievals' && route.length === 5 && route[3] === 'instances' && request.method === 'GET') {
           const ret = state.retrievals[route[2]];
-          if (!ret || ret.owner !== owner || ret.deleted) throw new PacsHttpError(404, 'not-found', 'no such retrieval');
-          if (isExpired(ret.expiresAt)) throw new PacsHttpError(410, 'expired', 'retrieval has expired');
+          if (!ret || ret.owner !== owner) {
+            if (checkExpiredTombstone('retrieval', route[2], owner)) throw new PacsHttpError(410, 'expired', 'retrieval has expired');
+            throw new PacsHttpError(404, 'not-found', 'no such retrieval');
+          }
+          if (isExpired(ret.expiresAt)) {
+            scrubRetrieval(owner, ret.retrievalId, { ignoreMissing: true, expired: true });
+            void runCleanups();
+            throw new PacsHttpError(410, 'expired', 'retrieval has expired');
+          }
+          const { grant } = requireGrant(owner, ret.nodeId, 'retrieve');
+          if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+            throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+          }
           if (ret.status !== 'ready') throw new PacsHttpError(409, 'conflict', 'retrieval is not ready');
           let obj = null;
           for (const inp of ret.inputs) {
@@ -1561,118 +2382,170 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
         if (resource === 'exports' && route.length === 2 && request.method === 'POST') {
           const key = requireKey(request);
           const body = await readJsonBody(request);
+          if (!body || typeof body !== 'object' || Array.isArray(body)) throw new PacsHttpError(400, 'invalid-spec', 'body must be an object');
           const allowed = new Set(['retrievalId', 'nodeId', 'profileRevision', 'family', 'method', 'resultDigest', 'mapping', 'objectCount']);
-          for (const k of Object.keys(body || {})) if (!allowed.has(k)) throw new PacsHttpError(400, 'invalid-spec', `unknown field '${k}'`);
-          if (!body?.retrievalId || !body?.nodeId || !body?.profileRevision || !body?.family || !body?.method || !body?.resultDigest || !body?.mapping || !Number.isInteger(body?.objectCount)) {
+          for (const k of Object.keys(body)) if (!allowed.has(k)) throw new PacsHttpError(400, 'invalid-spec', `unknown field '${k}'`);
+          if (!body.retrievalId || !body.nodeId || !body.profileRevision || !body.family || !body.method || !body.resultDigest || !body.mapping || !Number.isInteger(body.objectCount)) {
             throw new PacsHttpError(400, 'invalid-spec', 'missing required export reservation field');
           }
           if (body.objectCount < 1) throw new PacsHttpError(400, 'invalid-spec', 'objectCount must be >= 1');
           if (body.objectCount > config.limits.maxInstances) throw new PacsHttpError(413, 'too-large', 'objectCount exceeds maxInstances');
           const reqDigest = sha256Json(body);
-          const existingId = checkIdempotency(owner, 'exports', key, reqDigest);
-          if (existingId && state.exports[existingId] && !state.exports[existingId].deleted && !isExpired(state.exports[existingId].expiresAt)) {
-            return json(response, 201, exportReservationResponse(state.exports[existingId]));
-          }
-          const { grant, node } = requireGrant(owner, body.nodeId, 'store', body.family);
-          if (node.profileRevision !== body.profileRevision) throw new PacsHttpError(409, 'profile-changed', 'node profileRevision changed');
-          const ret = state.retrievals[body.retrievalId];
-          if (!ret || ret.owner !== owner || ret.deleted) throw new PacsHttpError(404, 'not-found', 'no such retrieval');
-          if (isExpired(ret.expiresAt)) throw new PacsHttpError(410, 'expired', 'retrieval has expired');
-          if (ret.status !== 'ready') throw new PacsHttpError(409, 'conflict', 'retrieval is not ready');
+          return await withIdempotencyLock(owner, 'exports', key, async () => {
+            const { grant, node } = requireGrant(owner, body.nodeId, 'store', body.family);
+            const existingId = checkIdempotency(owner, 'exports', key, reqDigest);
+            if (existingId && state.exports[existingId] && !isExpired(state.exports[existingId].expiresAt)) {
+              const existingExp = state.exports[existingId];
+              const ret = state.retrievals[existingExp.retrievalId];
+              if (!ret || !studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+                throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+              }
+              return json(response, 201, exportReservationResponse(existingExp));
+            }
+            if (node.profileRevision !== body.profileRevision) throw new PacsHttpError(409, 'profile-changed', 'node profileRevision changed');
+            const ret = state.retrievals[body.retrievalId];
+            if (!ret || ret.owner !== owner) {
+              if (checkExpiredTombstone('retrieval', body.retrievalId, owner)) throw new PacsHttpError(410, 'expired', 'retrieval has expired');
+              throw new PacsHttpError(404, 'not-found', 'no such retrieval');
+            }
+            if (isExpired(ret.expiresAt)) {
+              scrubRetrieval(owner, ret.retrievalId, { ignoreMissing: true, expired: true });
+              void runCleanups();
+              throw new PacsHttpError(410, 'expired', 'retrieval has expired');
+            }
+            if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+              throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+            }
+            if (ret.status !== 'ready') throw new PacsHttpError(409, 'conflict', 'retrieval is not ready');
+            if (body.family === 'derivedMR') {
+              const spatialRole = typeof body.mapping?.spatialReferenceRole === 'string' ? body.mapping.spatialReferenceRole : '';
+              if (!spatialRole) throw new PacsHttpError(400, 'invalid-spec', 'mapping.spatialReferenceRole is required for derivedMR');
+              if (!ret.inputs.some(i => i.role === spatialRole)) {
+                throw new PacsHttpError(400, 'invalid-spec', `mapping.spatialReferenceRole '${spatialRole}' is not in the parent retrieval`);
+              }
+              if (Array.isArray(body.mapping?.contributingRoles)) {
+                for (const r of body.mapping.contributingRoles) {
+                  if (typeof r !== 'string' || !ret.inputs.some(i => i.role === r)) {
+                    throw new PacsHttpError(400, 'invalid-spec', `mapping.contributingRoles references unknown role '${r}'`);
+                  }
+                }
+              }
+            }
 
-          const canonicalSource = ret.inputs
-            .map(i => ({ role: i.role, sopInstanceUids: [...i.expectedSopInstanceUids].sort() }))
-            .sort((a, b) => a.role.localeCompare(b.role));
-          const sourceInventoryDigest = sha256Json(canonicalSource);
-          const naturalKeyDigest = sha256Json({
-            principal: grant.principal,
-            sourceInventory: canonicalSource,
-            mapping: body.mapping,
-            method: body.method,
-            resultDigest: body.resultDigest,
-            family: body.family,
-            destinationIdentity: node.destinationIdentity,
-          });
+            const canonicalSource = ret.inputs
+              .map(i => ({ role: i.role, sopInstanceUids: [...i.expectedSopInstanceUids].sort() }))
+              .sort((a, b) => a.role.localeCompare(b.role));
+            const sourceInventoryDigest = sha256Json(canonicalSource);
+            const naturalKeyDigest = sha256Json({
+              principal: grant.principal,
+              sourceInventory: canonicalSource,
+              mapping: body.mapping,
+              method: body.method,
+              resultDigest: body.resultDigest,
+              family: body.family,
+              destinationIdentity: node.destinationIdentity,
+            });
 
-          if (protectedDeliveries.some(rec => rec.naturalKeyDigest === naturalKeyDigest && (!rec.preventUntil || clock() < Date.parse(rec.preventUntil)))) {
-            throw new PacsHttpError(409, 'conflict', 'protected delivery record already exists for this result');
-          }
+            // Close expiry-to-sweep gap: promote any expired dispatched export before checking duplicates.
+            for (const other of Object.values(state.exports)) {
+              if (other.naturalKeyDigest === naturalKeyDigest && isExpired(other.expiresAt)) {
+                scrubExport(other.owner, other.exportId, { ignoreMissing: true, expired: true });
+              }
+            }
 
-          const dup = Object.values(state.exports).find(e => !e.deleted && !isExpired(e.expiresAt) && e.naturalKeyDigest === naturalKeyDigest);
-          if (dup) {
-            if (dup.owner !== owner) throw new PacsHttpError(403, 'forbidden', 'existing reservation belongs to another pairing; operator resolution required');
-            if (dup.slots.length !== body.objectCount) throw new PacsHttpError(409, 'conflict', 'conflicting objectCount for existing reservation');
-            saveIdempotency(owner, 'exports', key, reqDigest, dup.exportId, dup.expiresAt);
+            if (protectedDeliveries.some(rec => rec.naturalKeyDigest === naturalKeyDigest && (!rec.preventUntil || clock() < Date.parse(rec.preventUntil)))) {
+              throw new PacsHttpError(409, 'conflict', 'protected delivery record already exists for this result');
+            }
+
+            const dup = Object.values(state.exports).find(e => !isExpired(e.expiresAt) && e.naturalKeyDigest === naturalKeyDigest);
+            if (dup) {
+              if (dup.owner !== owner) throw new PacsHttpError(403, 'forbidden', 'existing reservation belongs to another pairing; operator resolution required');
+              if (dup.slots.length !== body.objectCount) throw new PacsHttpError(409, 'conflict', 'conflicting objectCount for existing reservation');
+              saveIdempotency(owner, 'exports', key, reqDigest, dup.exportId, dup.expiresAt);
+              persistState();
+              return json(response, 201, exportReservationResponse(dup));
+            }
+
+            const forbiddenUids = new Set([ret.studyInstanceUid]);
+            for (const inp of ret.inputs) {
+              forbiddenUids.add(inp.seriesInstanceUid);
+              for (const u of inp.expectedSopInstanceUids) forbiddenUids.add(u);
+            }
+            const allocUid = () => {
+              let u = newDicomUid();
+              while (forbiddenUids.has(u)) u = newDicomUid();
+              forbiddenUids.add(u);
+              return u;
+            };
+
+            const exportId = newId();
+            const seriesInstanceUid = allocUid();
+            const slots = Array.from({ length: body.objectCount }, (_, slot) => ({
+              slot,
+              sopInstanceUid: allocUid(),
+              sha256: null,
+              bytes: 0,
+              sopClassUid: null,
+              transferSyntaxUid: null,
+              sourceImageSopUids: [],
+            }));
+            const expiresMs = Math.min(clock() + config.limits.retentionSeconds * 1000, Date.parse(ret.expiresAt));
+            const expiresAt = isoAt(expiresMs);
+            const exp = {
+              exportId,
+              retrievalId: ret.retrievalId,
+              owner,
+              principal: grant.principal,
+              nodeId: node.id,
+              profileRevision: node.profileRevision,
+              destinationIdentity: node.destinationIdentity,
+              family: body.family,
+              method: body.method,
+              resultDigest: body.resultDigest,
+              mapping: body.mapping,
+              naturalKeyDigest,
+              sourceInventoryDigest,
+              requestKeyDigest: sha256Bytes(Buffer.from(key)),
+              seriesInstanceUid,
+              status: 'staging',
+              slots,
+              manifestDigest: null,
+              transferId: null,
+              createdAt: isoNow(clock),
+              expiresAt,
+            };
+            saveIdempotency(owner, 'exports', key, reqDigest, exportId, expiresAt);
+            state.exports[exportId] = exp;
             persistState();
-            return json(response, 201, exportReservationResponse(dup));
-          }
-
-          const forbiddenUids = new Set([ret.studyInstanceUid]);
-          for (const inp of ret.inputs) {
-            forbiddenUids.add(inp.seriesInstanceUid);
-            for (const u of inp.expectedSopInstanceUids) forbiddenUids.add(u);
-          }
-          const allocUid = () => {
-            let u = newDicomUid();
-            while (forbiddenUids.has(u)) u = newDicomUid();
-            forbiddenUids.add(u);
-            return u;
-          };
-
-          const exportId = newId();
-          const seriesInstanceUid = allocUid();
-          const slots = Array.from({ length: body.objectCount }, (_, slot) => ({
-            slot,
-            sopInstanceUid: allocUid(),
-            sha256: null,
-            bytes: 0,
-            sopClassUid: null,
-            transferSyntaxUid: null,
-            sourceImageSopUids: [],
-          }));
-          const expiresMs = Math.min(clock() + config.limits.retentionSeconds * 1000, Date.parse(ret.expiresAt));
-          const expiresAt = new Date(expiresMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
-          const exp = {
-            exportId,
-            retrievalId: ret.retrievalId,
-            owner,
-            principal: grant.principal,
-            nodeId: node.id,
-            profileRevision: node.profileRevision,
-            destinationIdentity: node.destinationIdentity,
-            family: body.family,
-            method: body.method,
-            resultDigest: body.resultDigest,
-            mapping: body.mapping,
-            naturalKeyDigest,
-            sourceInventoryDigest,
-            requestKeyDigest: sha256Bytes(Buffer.from(key)),
-            seriesInstanceUid,
-            status: 'staging',
-            slots,
-            manifestDigest: null,
-            transferId: null,
-            createdAt: isoNow(clock),
-            expiresAt,
-            deleted: false,
-          };
-          saveIdempotency(owner, 'exports', key, reqDigest, exportId, expiresAt);
-          state.exports[exportId] = exp;
-          persistState();
-          writeAudit(owner, 'export-reserve', node.id, exportId, 'staging');
-          return json(response, 201, exportReservationResponse(exp));
+            writeAudit(owner, 'export-reserve', node.id, exportId, 'staging');
+            return json(response, 201, exportReservationResponse(exp));
+          });
         }
 
         if (resource === 'exports' && route.length === 5 && route[3] === 'objects' && request.method === 'POST') {
           const exp = state.exports[route[2]];
-          if (!exp || exp.owner !== owner || exp.deleted) throw new PacsHttpError(404, 'not-found', 'no such export');
-          if (isExpired(exp.expiresAt)) throw new PacsHttpError(410, 'expired', 'export has expired');
+          if (!exp || exp.owner !== owner) {
+            if (checkExpiredTombstone('export', route[2], owner)) throw new PacsHttpError(410, 'expired', 'export has expired');
+            throw new PacsHttpError(404, 'not-found', 'no such export');
+          }
+          if (isExpired(exp.expiresAt)) {
+            scrubExport(owner, exp.exportId, { ignoreMissing: true, expired: true });
+            void runCleanups();
+            throw new PacsHttpError(410, 'expired', 'export has expired');
+          }
+          const { grant, node } = requireGrant(owner, exp.nodeId, 'store', exp.family);
+          const ret = state.retrievals[exp.retrievalId];
+          if (!ret || isExpired(ret.expiresAt)) throw new PacsHttpError(410, 'expired', 'parent retrieval has expired');
+          if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+            throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+          }
           if (exp.status !== 'staging') throw new PacsHttpError(409, 'conflict', 'export is not in staging state');
+          if (!/^\d+$/.test(route[4])) throw new PacsHttpError(400, 'invalid-spec', 'invalid slot index');
           const slotIndex = Number(route[4]);
           if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= exp.slots.length) {
             throw new PacsHttpError(400, 'invalid-spec', 'slot out of range');
           }
-          const bytes = await readBytesBody(request);
+          const bytes = await readBytesBody(request, maxObjectUploadBytes());
           if (!bytes.length) throw new PacsHttpError(400, 'invalid-spec', 'empty DICOM object');
           let parsed;
           try { parsed = parseDicom(bytes); } catch (err) { throw new PacsHttpError(400, 'invalid-spec', `invalid DICOM: ${err.message}`); }
@@ -1680,16 +2553,13 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
           if (parsed.seriesInstanceUid !== exp.seriesInstanceUid || parsed.sopInstanceUid !== slot.sopInstanceUid) {
             throw new PacsHttpError(400, 'invalid-spec', 'DICOM UIDs do not match reserved export slot');
           }
-          if (parsed.hasPrivateTags) throw new PacsHttpError(400, 'invalid-spec', 'private DICOM tags are forbidden');
           if (exp.family === 'derivedMR') {
-            for (const tag of parsed.topLevelTags) {
-              if (!ALLOWED_DERIVED_MR_TAGS.has(tag)) throw new PacsHttpError(400, 'invalid-spec', `disallowed DICOM tag (${tag})`);
-            }
+            validateDerivedMrObject(parsed, exp, ret);
+          } else if (parsed.hasPrivateTags) {
+            throw new PacsHttpError(400, 'invalid-spec', 'private DICOM tags are forbidden');
           }
-          const node = nodes.find(n => n.id === exp.nodeId);
           if (!node.acceptedSopClasses.includes(parsed.sopClassUid)) throw new PacsHttpError(400, 'invalid-spec', 'SOPClassUID not accepted by destination');
           if (!node.acceptedTransferSyntaxes.includes(parsed.transferSyntaxUid)) throw new PacsHttpError(400, 'invalid-spec', 'TransferSyntaxUID not accepted by destination');
-          const ret = state.retrievals[exp.retrievalId];
           if (
             parsed.studyInstanceUid !== ret.studyInstanceUid
             || parsed.patientId !== ret.patientId
@@ -1722,12 +2592,33 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
 
         if (resource === 'exports' && route.length === 4 && route[3] === 'seal' && request.method === 'POST') {
           const exp = state.exports[route[2]];
-          if (!exp || exp.owner !== owner || exp.deleted) throw new PacsHttpError(404, 'not-found', 'no such export');
-          if (isExpired(exp.expiresAt)) throw new PacsHttpError(410, 'expired', 'export has expired');
+          if (!exp || exp.owner !== owner) {
+            if (checkExpiredTombstone('export', route[2], owner)) throw new PacsHttpError(410, 'expired', 'export has expired');
+            throw new PacsHttpError(404, 'not-found', 'no such export');
+          }
+          if (isExpired(exp.expiresAt)) {
+            scrubExport(owner, exp.exportId, { ignoreMissing: true, expired: true });
+            void runCleanups();
+            throw new PacsHttpError(410, 'expired', 'export has expired');
+          }
+          const { grant, node } = requireGrant(owner, exp.nodeId, 'store', exp.family);
           const ret = state.retrievals[exp.retrievalId];
+          if (!ret || isExpired(ret.expiresAt)) throw new PacsHttpError(410, 'expired', 'parent retrieval has expired');
+          if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+            throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+          }
           if (exp.status === 'sealed') return json(response, 200, sealedExportResponse(exp, ret));
           if (exp.status !== 'staging') throw new PacsHttpError(409, 'conflict', 'export cannot be sealed');
           if (exp.slots.some(s => !s.sha256)) throw new PacsHttpError(409, 'conflict', 'all reserved slots must be uploaded before sealing');
+          // Re-verify staged objects at seal time.
+          for (const slot of exp.slots) {
+            const bytes = readFileSync(join(blobsDir, slot.sha256));
+            const parsed = parseDicom(bytes);
+            if (!node.acceptedSopClasses.includes(parsed.sopClassUid) || !node.acceptedTransferSyntaxes.includes(parsed.transferSyntaxUid)) {
+              throw new PacsHttpError(409, 'profile-changed', 'destination acceptance profile no longer matches staged object');
+            }
+            if (exp.family === 'derivedMR') validateDerivedMrObject(parsed, exp, ret);
+          }
           const manifestVal = {
             sourceContextDigest: ret.manifestDigest,
             mapping: exp.mapping,
@@ -1752,7 +2643,7 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
         }
 
         if (resource === 'exports' && route.length === 3 && request.method === 'DELETE') {
-          markExportDeleted(owner, route[2]);
+          scrubExport(owner, route[2]);
           writeAudit(owner, 'delete-export', null, route[2], 'deleting');
           queueMicrotask(() => { void runCleanups(); });
           return json(response, 202, { status: 'deleting' });
@@ -1761,116 +2652,152 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
         if (resource === 'transfers' && route.length === 2 && request.method === 'POST') {
           const key = requireKey(request);
           const body = await readJsonBody(request);
-          for (const k of Object.keys(body || {})) if (!['exportId', 'manifestDigest', 'profileRevision'].includes(k)) throw new PacsHttpError(400, 'invalid-spec', `unknown field '${k}'`);
-          if (!body?.exportId || !body?.manifestDigest || !body?.profileRevision) throw new PacsHttpError(400, 'invalid-spec', 'exportId, manifestDigest and profileRevision are required');
+          if (!body || typeof body !== 'object' || Array.isArray(body)) throw new PacsHttpError(400, 'invalid-spec', 'body must be an object');
+          for (const k of Object.keys(body)) if (!['exportId', 'manifestDigest', 'profileRevision'].includes(k)) throw new PacsHttpError(400, 'invalid-spec', `unknown field '${k}'`);
+          if (!body.exportId || !body.manifestDigest || !body.profileRevision) throw new PacsHttpError(400, 'invalid-spec', 'exportId, manifestDigest and profileRevision are required');
           const reqDigest = sha256Json(body);
-          const existingTid = checkIdempotency(owner, 'transfers', key, reqDigest);
-          if (existingTid && state.transfers[existingTid] && !state.transfers[existingTid].deleted) {
-            const existingT = state.transfers[existingTid];
-            if (existingT.state === 'paused') throw new PacsHttpError(409, 'transfer-paused', 'delivery transfer is paused');
-            return json(response, 202, {
-              transferId: existingT.transferId,
-              exportId: existingT.resourceId,
-              direction: existingT.direction,
-              state: existingT.state,
-              sequence: existingT.sequence,
-              expiresAt: existingT.expiresAt,
-            });
-          }
-          const exp = state.exports[body.exportId];
-          if (!exp || exp.owner !== owner || exp.deleted) throw new PacsHttpError(404, 'not-found', 'no such export');
-          if (isExpired(exp.expiresAt)) throw new PacsHttpError(410, 'expired', 'export has expired');
-          if (exp.status !== 'sealed') throw new PacsHttpError(409, 'conflict', 'export must be sealed');
-          if (exp.manifestDigest !== body.manifestDigest) throw new PacsHttpError(409, 'conflict', 'manifestDigest mismatch');
-          const { node } = requireGrant(owner, exp.nodeId, 'store', exp.family);
+          return await withIdempotencyLock(owner, 'transfers', key, async () => {
+            const existingTid = checkIdempotency(owner, 'transfers', key, reqDigest);
+            if (existingTid && state.transfers[existingTid]) {
+              const existingT = state.transfers[existingTid];
+              const exp = state.exports[existingT.resourceId];
+              const ret = exp ? state.retrievals[exp.retrievalId] : null;
+              if (exp) {
+                const { grant } = requireGrant(owner, exp.nodeId, 'store', exp.family);
+                if (ret && !studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+                  throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+                }
+              }
+              if (existingT.state === 'paused') throw new PacsHttpError(409, 'transfer-paused', 'delivery transfer is paused');
+              return json(response, 202, {
+                transferId: existingT.transferId,
+                exportId: existingT.resourceId,
+                direction: existingT.direction,
+                state: existingT.state,
+                sequence: existingT.sequence,
+                expiresAt: existingT.expiresAt,
+              });
+            }
+            const exp = state.exports[body.exportId];
+            if (!exp || exp.owner !== owner) {
+              if (checkExpiredTombstone('export', body.exportId, owner)) throw new PacsHttpError(410, 'expired', 'export has expired');
+              throw new PacsHttpError(404, 'not-found', 'no such export');
+            }
+            if (isExpired(exp.expiresAt)) {
+              scrubExport(owner, exp.exportId, { ignoreMissing: true, expired: true });
+              void runCleanups();
+              throw new PacsHttpError(410, 'expired', 'export has expired');
+            }
+            if (exp.status !== 'sealed') throw new PacsHttpError(409, 'conflict', 'export must be sealed');
+            if (exp.manifestDigest !== body.manifestDigest) throw new PacsHttpError(409, 'conflict', 'manifestDigest mismatch');
+            const { grant, node } = requireGrant(owner, exp.nodeId, 'store', exp.family);
+            const ret = state.retrievals[exp.retrievalId];
+            if (!ret || isExpired(ret.expiresAt)) throw new PacsHttpError(410, 'expired', 'parent retrieval has expired');
+            if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+              throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+            }
 
-          if (exp.transferId && state.transfers[exp.transferId]) {
-            const existingT = state.transfers[exp.transferId];
-            if (existingT.state === 'paused') throw new PacsHttpError(409, 'transfer-paused', 'delivery transfer is paused pending operator authorization');
-            saveIdempotency(owner, 'transfers', key, reqDigest, existingT.transferId, existingT.expiresAt);
+            if (exp.transferId && state.transfers[exp.transferId]) {
+              const existingT = state.transfers[exp.transferId];
+              if (existingT.state === 'paused') throw new PacsHttpError(409, 'transfer-paused', 'delivery transfer is paused pending operator authorization');
+              saveIdempotency(owner, 'transfers', key, reqDigest, existingT.transferId, existingT.expiresAt);
+              persistState();
+              return json(response, 202, {
+                transferId: existingT.transferId,
+                exportId: existingT.resourceId,
+                direction: existingT.direction,
+                state: existingT.state,
+                sequence: existingT.sequence,
+                expiresAt: existingT.expiresAt,
+              });
+            }
+            if (node.profileRevision !== body.profileRevision || node.profileRevision !== exp.profileRevision) {
+              throw new PacsHttpError(409, 'profile-changed', 'destination profileRevision changed');
+            }
+            const transferId = newId();
+            const transfer = {
+              transferId,
+              owner,
+              principal: exp.principal,
+              direction: 'delivery',
+              resourceId: exp.exportId,
+              nodeId: exp.nodeId,
+              profileRevision: exp.profileRevision,
+              state: 'queued',
+              sequence: 1,
+              createdAt: isoNow(clock),
+              expiresAt: exp.expiresAt,
+              cancellationRequested: false,
+              objects: exp.slots.map(s => ({ slot: s.slot, sopInstanceUid: s.sopInstanceUid, status: 'unsent', dispatchIntentPersisted: false, adapterOperationId: null, adapterLocalId: null, warning: null, error: null })),
+              aggregateReceipt: null,
+              verification: { query: null, readBack: null, commitment: null, viewer: null },
+              warnings: [],
+              error: null,
+              revisionAuthorizations: [],
+            };
+            exp.transferId = transferId;
+            saveIdempotency(owner, 'transfers', key, reqDigest, transferId, transfer.expiresAt);
+            state.transfers[transferId] = transfer;
             persistState();
+            writeAudit(owner, 'delivery-create', exp.nodeId, transferId, 'queued');
+            queueMicrotask(() => { void runDelivery(transferId); });
             return json(response, 202, {
-              transferId: existingT.transferId,
-              exportId: existingT.resourceId,
-              direction: existingT.direction,
-              state: existingT.state,
-              sequence: existingT.sequence,
-              expiresAt: existingT.expiresAt,
+              transferId,
+              exportId: exp.exportId,
+              direction: 'delivery',
+              state: 'queued',
+              sequence: 1,
+              expiresAt: transfer.expiresAt,
             });
-          }
-          if (node.profileRevision !== body.profileRevision || node.profileRevision !== exp.profileRevision) {
-            throw new PacsHttpError(409, 'profile-changed', 'destination profileRevision changed');
-          }
-          const transferId = newId();
-          const transfer = {
-            transferId,
-            owner,
-            principal: exp.principal,
-            direction: 'delivery',
-            resourceId: exp.exportId,
-            nodeId: exp.nodeId,
-            profileRevision: exp.profileRevision,
-            state: 'queued',
-            sequence: 1,
-            createdAt: isoNow(clock),
-            expiresAt: exp.expiresAt,
-            cancellationRequested: false,
-            objects: exp.slots.map(s => ({ slot: s.slot, sopInstanceUid: s.sopInstanceUid, status: 'unsent', dispatchIntentPersisted: false, adapterOperationId: null, adapterLocalId: null, warning: null, error: null })),
-            aggregateReceipt: null,
-            verification: { query: null, readBack: null, commitment: null, viewer: null },
-            warnings: [],
-            error: null,
-            revisionAuthorizations: [],
-            deleted: false,
-          };
-          exp.transferId = transferId;
-          saveIdempotency(owner, 'transfers', key, reqDigest, transferId, transfer.expiresAt);
-          state.transfers[transferId] = transfer;
-          persistState();
-          writeAudit(owner, 'delivery-create', exp.nodeId, transferId, 'queued');
-          queueMicrotask(() => { void runDelivery(transferId); });
-          return json(response, 202, {
-            transferId,
-            exportId: exp.exportId,
-            direction: 'delivery',
-            state: 'queued',
-            sequence: 1,
-            expiresAt: transfer.expiresAt,
           });
         }
 
         if (resource === 'transfers' && route.length === 3 && request.method === 'GET') {
           const t = state.transfers[route[2]];
-          if (!t || t.owner !== owner || t.deleted) throw new PacsHttpError(404, 'not-found', 'no such transfer');
+          if (!t || t.owner !== owner) {
+            if (checkExpiredTombstone('transfer', route[2], owner)) throw new PacsHttpError(410, 'expired', 'transfer has expired');
+            throw new PacsHttpError(404, 'not-found', 'no such transfer');
+          }
           if (isExpired(t.expiresAt)) throw new PacsHttpError(410, 'expired', 'transfer has expired');
           return json(response, 200, transferSnapshot(t));
         }
 
         if (resource === 'transfers' && route.length === 4 && route[3] === 'events' && request.method === 'GET') {
           const t = state.transfers[route[2]];
-          if (!t || t.owner !== owner || t.deleted) throw new PacsHttpError(404, 'not-found', 'no such transfer');
+          if (!t || t.owner !== owner) {
+            if (checkExpiredTombstone('transfer', route[2], owner)) throw new PacsHttpError(410, 'expired', 'transfer has expired');
+            throw new PacsHttpError(404, 'not-found', 'no such transfer');
+          }
           if (isExpired(t.expiresAt)) throw new PacsHttpError(410, 'expired', 'transfer has expired');
           response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
           const send = (name, data) => response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
-          const snap = transferSnapshot(t);
-          send('state', snap);
-          if (TERMINAL_OR_PAUSED.has(t.state)) {
-            send('done', snap);
-            response.end();
-            return null;
-          }
+          // Subscribe BEFORE snapshotting to avoid losing transitions between snapshot and subscribe.
           if (!listeners.has(t.transferId)) listeners.set(t.transferId, new Set());
+          let lastSeq = 0;
+          let keepalive = null;
           const listener = (name, data) => {
+            if (name === 'state' && data.sequence <= lastSeq) return;
+            if (data.sequence > lastSeq) lastSeq = data.sequence;
             send(name, data);
             if (name === 'done') {
-              clearInterval(keepalive);
+              if (keepalive) clearInterval(keepalive);
+              listeners.get(t.transferId)?.delete(listener);
               response.end();
             }
           };
           listeners.get(t.transferId).add(listener);
-          const keepalive = setInterval(() => response.write(': keepalive\n\n'), 15000);
+          const snap = transferSnapshot(t);
+          lastSeq = snap.sequence;
+          send('state', snap);
+          if (TERMINAL_OR_PAUSED.has(t.state)) {
+            listeners.get(t.transferId)?.delete(listener);
+            send('done', snap);
+            response.end();
+            return null;
+          }
+          keepalive = setInterval(() => response.write(': keepalive\n\n'), 15000);
           request.on('close', () => {
-            clearInterval(keepalive);
+            if (keepalive) clearInterval(keepalive);
             listeners.get(t.transferId)?.delete(listener);
           });
           return null;
@@ -1878,7 +2805,10 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
 
         if (resource === 'transfers' && route.length === 4 && route[3] === 'cancel' && request.method === 'POST') {
           const t = state.transfers[route[2]];
-          if (!t || t.owner !== owner || t.deleted) throw new PacsHttpError(404, 'not-found', 'no such transfer');
+          if (!t || t.owner !== owner) {
+            if (checkExpiredTombstone('transfer', route[2], owner)) throw new PacsHttpError(410, 'expired', 'transfer has expired');
+            throw new PacsHttpError(404, 'not-found', 'no such transfer');
+          }
           if (isExpired(t.expiresAt)) throw new PacsHttpError(410, 'expired', 'transfer has expired');
           let emitDone = false;
           if (!t.cancellationRequested) {
@@ -1900,73 +2830,97 @@ export function createPacsGateway({ dataPath, config, singleOwner, sessions, own
           const key = requireKey(request);
           const id = route[2];
           const reqDigest = sha256Json({ transferId: id });
-          const existingId = checkIdempotency(owner, `retry:${id}`, key, reqDigest);
-          if (existingId && state.transfers[existingId] && !state.transfers[existingId].deleted) {
-            if (state.transfers[existingId].state === 'paused') throw new PacsHttpError(409, 'transfer-paused', 'transfer is paused');
-            return json(response, 202, transferSnapshot(state.transfers[existingId]));
-          }
-          const t = state.transfers[id];
-          if (!t || t.owner !== owner || t.deleted) throw new PacsHttpError(404, 'not-found', 'no such transfer');
-          if (isExpired(t.expiresAt)) throw new PacsHttpError(410, 'expired', 'transfer has expired');
+          return await withIdempotencyLock(owner, `retry:${id}`, key, async () => {
+            const existingId = checkIdempotency(owner, `retry:${id}`, key, reqDigest);
+            if (existingId && state.transfers[existingId]) {
+              if (state.transfers[existingId].state === 'paused') throw new PacsHttpError(409, 'transfer-paused', 'transfer is paused');
+              return json(response, 202, transferSnapshot(state.transfers[existingId]));
+            }
+            const t = state.transfers[id];
+            if (!t || t.owner !== owner) {
+              if (checkExpiredTombstone('transfer', id, owner)) throw new PacsHttpError(410, 'expired', 'transfer has expired');
+              throw new PacsHttpError(404, 'not-found', 'no such transfer');
+            }
+            if (isExpired(t.expiresAt)) throw new PacsHttpError(410, 'expired', 'transfer has expired');
 
-          if (t.direction === 'retrieval') {
-            if (!['failed', 'cancelled'].includes(t.state)) return json(response, 202, transferSnapshot(t));
-            const { node } = requireGrant(owner, t.nodeId, 'retrieve');
-            if (node.profileRevision !== t.profileRevision) throw new PacsHttpError(409, 'profile-changed', 'node profileRevision changed');
-            const ret = state.retrievals[t.resourceId];
-            const adapter = adapters.get(t.nodeId);
-            for (const inp of ret.inputs) {
-              const live = await adapter.seriesInventory(ret.studyInstanceUid, inp.seriesInstanceUid);
-              if (JSON.stringify(live) !== JSON.stringify(inp.expectedSopInstanceUids)) {
-                throw new PacsHttpError(409, 'conflict', 'remote series inventory changed; start a fresh search');
+            if (t.direction === 'retrieval') {
+              if (ACTIVE_STATES.has(t.state) || activeTransfers.has(id)) {
+                throw new PacsHttpError(409, 'conflict', 'retrieval transfer is already active');
+              }
+              if (!['failed', 'cancelled'].includes(t.state)) return json(response, 202, transferSnapshot(t));
+              const { grant, node } = requireGrant(owner, t.nodeId, 'retrieve');
+              if (node.profileRevision !== t.profileRevision) throw new PacsHttpError(409, 'profile-changed', 'node profileRevision changed');
+              const ret = state.retrievals[t.resourceId];
+              if (!ret || !studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+                throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+              }
+              const adapter = adapters.get(t.nodeId);
+              for (const inp of ret.inputs) {
+                const live = await adapter.seriesInventory(ret.studyInstanceUid, inp.seriesInstanceUid);
+                if (JSON.stringify(live) !== JSON.stringify(inp.expectedSopInstanceUids)) {
+                  throw new PacsHttpError(409, 'conflict', 'remote series inventory changed; start a fresh search');
+                }
+              }
+              ret.status = 'queued';
+              ret.error = null;
+              t.state = 'queued';
+              t.cancellationRequested = false;
+              t.error = null;
+              t.sequence += 1;
+              saveIdempotency(owner, `retry:${id}`, key, reqDigest, id, t.expiresAt);
+              persistState();
+              writeAudit(owner, 'retrieval-retry', t.nodeId, id, 'queued');
+              queueMicrotask(() => { void runRetrieval(id); });
+              return json(response, 202, transferSnapshot(t));
+            }
+
+            if (t.state === 'paused') throw new PacsHttpError(409, 'transfer-paused', 'delivery transfer is paused; operator authorization required');
+            if (ACTIVE_STATES.has(t.state) || activeTransfers.has(id)) {
+              throw new PacsHttpError(409, 'conflict', 'delivery transfer is currently active; wait for it to finish before retrying');
+            }
+            const exp = state.exports[t.resourceId];
+            const ret = exp ? state.retrievals[exp.retrievalId] : null;
+            if (!exp || !ret) throw new PacsHttpError(404, 'not-found', 'no such export');
+            const { grant, node } = requireGrant(owner, t.nodeId, 'store', exp.family);
+            if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
+              throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
+            }
+            if (node.profileRevision !== t.profileRevision) {
+              t.state = 'paused';
+              t.sequence += 1;
+              persistState();
+              emitTransfer(t, true);
+              throw new PacsHttpError(409, 'transfer-paused', 'destination profileRevision changed; delivery paused');
+            }
+            if (t.objects.some(o => o.status === 'unknown')) {
+              throw new PacsHttpError(409, 'conflict', 'cannot retry delivery while any slot has an unknown outcome');
+            }
+            if (t.objects.some(o => o.status === 'unsent' && o.dispatchIntentPersisted)) {
+              throw new PacsHttpError(409, 'conflict', 'cannot retry delivery while a slot has persisted dispatch intent without confirmed outcome');
+            }
+            if (t.state === 'accepted') return json(response, 202, transferSnapshot(t));
+            for (const o of t.objects) {
+              if (o.status === 'rejected') {
+                o.status = 'unsent';
+                o.dispatchIntentPersisted = false;
+                o.error = null;
               }
             }
-            ret.status = 'queued';
-            ret.error = null;
             t.state = 'queued';
             t.cancellationRequested = false;
-            t.error = null;
             t.sequence += 1;
             saveIdempotency(owner, `retry:${id}`, key, reqDigest, id, t.expiresAt);
             persistState();
-            queueMicrotask(() => { void runRetrieval(id); });
+            writeAudit(owner, 'delivery-retry', t.nodeId, id, 'queued');
+            queueMicrotask(() => { void runDelivery(id); });
             return json(response, 202, transferSnapshot(t));
-          }
-
-          if (t.state === 'paused') throw new PacsHttpError(409, 'transfer-paused', 'delivery transfer is paused; operator authorization required');
-          const exp = state.exports[t.resourceId];
-          const { node } = requireGrant(owner, t.nodeId, 'store', exp.family);
-          if (node.profileRevision !== t.profileRevision) {
-            t.state = 'paused';
-            t.sequence += 1;
-            persistState();
-            emitTransfer(t, true);
-            throw new PacsHttpError(409, 'transfer-paused', 'destination profileRevision changed; delivery paused');
-          }
-          if (t.objects.some(o => o.status === 'unknown')) {
-            throw new PacsHttpError(409, 'conflict', 'cannot retry delivery while any slot has an unknown outcome');
-          }
-          if (t.state === 'accepted') return json(response, 202, transferSnapshot(t));
-          for (const o of t.objects) {
-            if (o.status === 'rejected') {
-              o.status = 'unsent';
-              o.dispatchIntentPersisted = false;
-              o.error = null;
-            }
-          }
-          t.state = 'queued';
-          t.cancellationRequested = false;
-          t.sequence += 1;
-          saveIdempotency(owner, `retry:${id}`, key, reqDigest, id, t.expiresAt);
-          persistState();
-          queueMicrotask(() => { void runDelivery(id); });
-          return json(response, 202, transferSnapshot(t));
+          });
         }
 
         throw new PacsHttpError(404, 'not-found', 'no such endpoint');
       } catch (err) {
         if (err instanceof PacsHttpError) return fail(response, err.status, err.code, err.message);
-        return fail(response, 503, 'runner-unavailable', err?.message || 'PACS gateway error');
+        return fail(response, 503, 'runner-unavailable', 'PACS gateway upstream unavailable');
       }
     },
   };

@@ -1,9 +1,12 @@
 //! `/api/v1/dicom/*` HTTP and SSE route handlers.
+//!
+//! Every request validation failure (malformed JSON, wrong Content-Type,
+//! invalid slot index, oversized upload) returns the v1 JSON error envelope
+//! `{ "error": { "code": string, "message": string } }`.
 
 use std::convert::Infallible;
 use std::time::Duration;
 
-use axum::body::Bytes;
 use axum::extract::{Extension, Path, Request, State};
 use axum::http::header::{HeaderName, HeaderValue, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::StatusCode;
@@ -18,6 +21,9 @@ use crate::auth::{Credential, Owner};
 use crate::pacs::store::TransferEvent;
 
 use super::{ApiError, AppState};
+
+const MAX_JSON_BODY_BYTES: usize = 2 * 1024 * 1024;
+const MAX_DICOM_OBJECT_BYTES: usize = 64 * 1024 * 1024;
 
 fn require_pacs(
     state: &AppState,
@@ -37,15 +43,39 @@ fn require_idempotency_key(headers: &axum::http::HeaderMap) -> Result<String, Ap
         .ok_or_else(|| ApiError::invalid_spec("Idempotency-Key is required (1 to 128 characters)"))
 }
 
+async fn read_json_body(request: Request) -> Result<(axum::http::HeaderMap, Value), ApiError> {
+    let (parts, body) = request.into_parts();
+    let content_type = parts
+        .headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !content_type.is_empty()
+        && !content_type
+            .to_ascii_lowercase()
+            .starts_with("application/json")
+    {
+        return Err(ApiError::invalid_spec(
+            "Content-Type must be application/json",
+        ));
+    }
+    let bytes = axum::body::to_bytes(body, MAX_JSON_BODY_BYTES)
+        .await
+        .map_err(|_| ApiError::too_large("JSON request body exceeds limit"))?;
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|e| ApiError::invalid_spec(format!("malformed JSON body: {e}")))?;
+    Ok((parts.headers, value))
+}
+
 pub async fn create_search(
     State(state): State<AppState>,
     Extension(Owner(owner)): Extension<Owner>,
     Extension(Credential(token)): Extension<Credential>,
-    headers: axum::http::HeaderMap,
-    Json(body): Json<Value>,
+    request: Request,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let pacs = require_pacs(&state)?;
     pacs.require_eligible(&owner, &token)?;
+    let (headers, body) = read_json_body(request).await?;
     let key = require_idempotency_key(&headers)?;
     let res = pacs.create_search(&owner, &token, &key, &body).await?;
     Ok((StatusCode::CREATED, Json(res)))
@@ -55,11 +85,11 @@ pub async fn create_retrieval(
     State(state): State<AppState>,
     Extension(Owner(owner)): Extension<Owner>,
     Extension(Credential(token)): Extension<Credential>,
-    headers: axum::http::HeaderMap,
-    Json(body): Json<Value>,
+    request: Request,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let pacs = require_pacs(&state)?;
     pacs.require_eligible(&owner, &token)?;
+    let (headers, body) = read_json_body(request).await?;
     let key = require_idempotency_key(&headers)?;
     let res = pacs.create_retrieval(&owner, &token, &key, &body).await?;
     Ok((StatusCode::ACCEPTED, Json(res)))
@@ -106,25 +136,48 @@ pub async fn create_export(
     State(state): State<AppState>,
     Extension(Owner(owner)): Extension<Owner>,
     Extension(Credential(token)): Extension<Credential>,
-    headers: axum::http::HeaderMap,
-    Json(body): Json<Value>,
+    request: Request,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let pacs = require_pacs(&state)?;
     pacs.require_eligible(&owner, &token)?;
+    let (headers, body) = read_json_body(request).await?;
     let key = require_idempotency_key(&headers)?;
-    let res = pacs.create_export(&owner, &token, &key, &body)?;
+    let res = pacs.create_export(&owner, &token, &key, &body).await?;
     Ok((StatusCode::CREATED, Json(res)))
 }
 
 pub async fn upload_export_object(
     State(state): State<AppState>,
-    Path((id, slot)): Path<(String, usize)>,
+    Path((id, raw_slot)): Path<(String, String)>,
     Extension(Owner(owner)): Extension<Owner>,
     Extension(Credential(token)): Extension<Credential>,
-    body: Bytes,
+    request: Request,
 ) -> Result<Json<Value>, ApiError> {
     let pacs = require_pacs(&state)?;
-    let res = pacs.upload_export_object(&owner, &token, &id, slot, &body)?;
+    pacs.require_eligible(&owner, &token)?;
+    let slot: usize = raw_slot
+        .parse()
+        .map_err(|_| ApiError::invalid_spec("slot must be a non-negative integer"))?;
+    let (parts, body) = request.into_parts();
+    let content_type = parts
+        .headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !content_type.is_empty()
+        && !content_type
+            .to_ascii_lowercase()
+            .starts_with("application/dicom")
+    {
+        return Err(ApiError::invalid_spec(
+            "Content-Type must be application/dicom",
+        ));
+    }
+    let limit = pacs.max_object_upload_bytes().min(MAX_DICOM_OBJECT_BYTES);
+    let bytes = axum::body::to_bytes(body, limit)
+        .await
+        .map_err(|_| ApiError::too_large("DICOM object exceeds allowed upload/quota size"))?;
+    let res = pacs.upload_export_object(&owner, &token, &id, slot, &bytes)?;
     Ok(Json(res))
 }
 
@@ -142,13 +195,15 @@ pub async fn create_transfer(
     State(state): State<AppState>,
     Extension(Owner(owner)): Extension<Owner>,
     Extension(Credential(token)): Extension<Credential>,
-    headers: axum::http::HeaderMap,
-    Json(body): Json<Value>,
+    request: Request,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let pacs = require_pacs(&state)?;
     pacs.require_eligible(&owner, &token)?;
+    let (headers, body) = read_json_body(request).await?;
     let key = require_idempotency_key(&headers)?;
-    let res = pacs.create_delivery_transfer(&owner, &token, &key, &body)?;
+    let res = pacs
+        .create_delivery_transfer(&owner, &token, &key, &body)
+        .await?;
     Ok((StatusCode::ACCEPTED, Json(res)))
 }
 

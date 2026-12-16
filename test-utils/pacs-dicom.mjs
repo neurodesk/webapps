@@ -1,5 +1,5 @@
-// Pure-JS deterministic DICOM Part 10 generator and reader for PACS protocol
-// conformance and two-Orthanc integration tests. Zero external dependencies.
+// Pure-JS deterministic DICOM Part 10 generator and strict reader for PACS
+// protocol conformance and two-Orthanc integration tests. Zero external deps.
 import { randomBytes } from 'node:crypto';
 
 export const TS_IMPLICIT_VR_LE = '1.2.840.10008.1.2';
@@ -7,6 +7,12 @@ export const TS_EXPLICIT_VR_LE = '1.2.840.10008.1.2.1';
 export const SOP_MR_IMAGE_STORAGE = '1.2.840.10008.5.1.4.1.1.4';
 
 const VR_LONG = new Set(['OB', 'OD', 'OF', 'OL', 'OV', 'OW', 'SQ', 'SV', 'UC', 'UN', 'UR', 'UT']);
+
+const STANDARD_SQ_TAGS = new Set([
+  '0008,1110', '0008,1111', '0008,1115', '0008,1120', '0008,1140', '0008,114a',
+  '0008,2112', '0008,2218', '0008,9215', '0010,0024', '0010,1002',
+  '0040,0275', '0040,a170', '0040,a730', '5200,9229', '5200,9230',
+]);
 
 export const ALLOWED_DERIVED_MR_TAGS = new Set([
   '0008,0005', '0008,0008', '0008,0016', '0008,0018', '0008,0020', '0008,0021', '0008,0022', '0008,0023',
@@ -21,6 +27,12 @@ export const ALLOWED_DERIVED_MR_TAGS = new Set([
   '0028,0103', '0028,1050', '0028,1051', '0028,1052', '0028,1053', '0028,1054',
   '7fe0,0010',
 ]);
+
+export const ALLOWED_SOURCE_IMAGE_SEQ_TAGS = new Set(['0008,1150', '0008,1155', '0008,1160']);
+
+export function isAllowedDerivedMrNestedTag(parentTag, childTag) {
+  return parentTag === '0008,2112' && ALLOWED_SOURCE_IMAGE_SEQ_TAGS.has(childTag);
+}
 
 export function newDicomUid() {
   const bytes = randomBytes(16);
@@ -41,7 +53,7 @@ export function isValidUid(uid) {
     && /^[0-9.]+$/.test(uid);
 }
 
-function encodeElement(group, elem, vr, raw) {
+export function encodeElement(group, elem, vr, raw) {
   const data = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
   const pad = data.length % 2 === 1 ? 1 : 0;
   const padByte = (vr === 'UI' || vr === 'OB' || vr === 'OW') ? 0 : 0x20;
@@ -91,23 +103,31 @@ export function buildSyntheticMrDicom({
   studyInstanceUid = '1.2.826.0.1.3680043.10.511.1',
   seriesInstanceUid = '1.2.826.0.1.3680043.10.511.2',
   sopInstanceUid = '1.2.826.0.1.3680043.10.511.3',
+  metaSopInstanceUid = null,
   sopClassUid = SOP_MR_IMAGE_STORAGE,
   transferSyntaxUid = TS_EXPLICIT_VR_LE,
   frameOfReferenceUid = '1.2.826.0.1.3680043.10.511.99',
   imageType = 'ORIGINAL\\PRIMARY',
   derivationDescription = null,
   sourceSopInstanceUids = [],
+  nestedDisallowedTag = false,
   rows = 4,
   columns = 4,
   zMm = 0,
+  pixelSpacing = '1\\1',
+  imageOrientation = '1\\0\\0\\0\\1\\0',
+  rescaleIntercept = '0',
+  rescaleSlope = '1',
+  rescaleType = 'ms',
   pixelValueOffset = 100,
   includePrivateTag = false,
   disallowedTag = false,
+  extraElements = [],
 } = {}) {
   const metaParts = [
     encodeElement(0x0002, 0x0001, 'OB', Buffer.from([0x00, 0x01])),
     encodeElement(0x0002, 0x0002, 'UI', sopClassUid),
-    encodeElement(0x0002, 0x0003, 'UI', sopInstanceUid),
+    encodeElement(0x0002, 0x0003, 'UI', metaSopInstanceUid || sopInstanceUid),
     encodeElement(0x0002, 0x0010, 'UI', transferSyntaxUid),
     encodeElement(0x0002, 0x0012, 'UI', '1.2.826.0.1.3680043.10.511'),
   ];
@@ -132,10 +152,12 @@ export function buildSyntheticMrDicom({
   }
   if (sourceSopInstanceUids.length) {
     const items = sourceSopInstanceUids.map(uid => {
-      const body = Buffer.concat([
+      const inner = [
         encodeElement(0x0008, 0x1150, 'UI', SOP_MR_IMAGE_STORAGE),
         encodeElement(0x0008, 0x1155, 'UI', uid),
-      ]);
+      ];
+      if (nestedDisallowedTag) inner.push(encodeElement(0x0010, 0x0010, 'PN', 'SNEAKY^NAME'));
+      const body = Buffer.concat(inner);
       const itemHdr = Buffer.alloc(8);
       itemHdr.writeUInt16LE(0xFFFE, 0);
       itemHdr.writeUInt16LE(0xE000, 2);
@@ -163,21 +185,22 @@ export function buildSyntheticMrDicom({
     encodeElement(0x0020, 0x0011, 'IS', String(seriesNumber)),
     encodeElement(0x0020, 0x0013, 'IS', String(instanceNumber)),
     encodeElement(0x0020, 0x0032, 'DS', `0\\0\\${Number(zMm).toFixed(3)}`),
-    encodeElement(0x0020, 0x0037, 'DS', '1\\0\\0\\0\\1\\0'),
+    encodeElement(0x0020, 0x0037, 'DS', imageOrientation),
     encodeElement(0x0020, 0x0052, 'UI', frameOfReferenceUid),
     encodeElement(0x0028, 0x0002, 'US', u16Buf(1)),
     encodeElement(0x0028, 0x0004, 'CS', 'MONOCHROME2'),
     encodeElement(0x0028, 0x0010, 'US', u16Buf(rows)),
     encodeElement(0x0028, 0x0011, 'US', u16Buf(columns)),
-    encodeElement(0x0028, 0x0030, 'DS', '1\\1'),
+    encodeElement(0x0028, 0x0030, 'DS', pixelSpacing),
     encodeElement(0x0028, 0x0100, 'US', u16Buf(16)),
     encodeElement(0x0028, 0x0101, 'US', u16Buf(16)),
     encodeElement(0x0028, 0x0102, 'US', u16Buf(15)),
     encodeElement(0x0028, 0x0103, 'US', u16Buf(0)),
-    encodeElement(0x0028, 0x1052, 'DS', '0'),
-    encodeElement(0x0028, 0x1053, 'DS', '1'),
-    encodeElement(0x0028, 0x1054, 'LO', 'ms'),
   );
+  if (rescaleIntercept !== null) parts.push(encodeElement(0x0028, 0x1052, 'DS', String(rescaleIntercept)));
+  if (rescaleSlope !== null) parts.push(encodeElement(0x0028, 0x1053, 'DS', String(rescaleSlope)));
+  if (rescaleType !== null) parts.push(encodeElement(0x0028, 0x1054, 'LO', String(rescaleType)));
+  for (const el of extraElements) parts.push(el);
   const px = Buffer.alloc(rows * columns * 2);
   for (let i = 0; i < rows * columns; i += 1) {
     px.writeUInt16LE((pixelValueOffset + instanceNumber + i) & 0xffff, i * 2);
@@ -198,6 +221,13 @@ function tagKey(g, e) {
   return `${g.toString(16).padStart(4, '0')},${e.toString(16).padStart(4, '0')}`;
 }
 
+function looksLikeImplicitSequence(val) {
+  if (val.length < 8) return false;
+  if (val.readUInt16LE(0) !== 0xFFFE || val.readUInt16LE(2) !== 0xE000) return false;
+  const itemLen = val.readUInt32LE(4);
+  return itemLen === 0xFFFFFFFF || itemLen <= val.length - 8;
+}
+
 /**
  * Parse a DICOM Part 10 buffer (Explicit or Implicit VR Little Endian).
  */
@@ -208,6 +238,8 @@ export function parseDicom(input) {
   }
   let pos = 132;
   let implicit = false;
+  let metaSopClass = null;
+  let metaSopInstance = null;
   const out = {
     transferSyntaxUid: TS_EXPLICIT_VR_LE,
     sopClassUid: '',
@@ -233,14 +265,21 @@ export function parseDicom(input) {
     derivationDescription: '',
     rows: 0,
     columns: 0,
+    samplesPerPixel: 1,
+    bitsAllocated: 16,
     numberOfFrames: 1,
     pixelSpacing: null,
     imagePositionPatient: null,
     imageOrientationPatient: null,
+    rescaleIntercept: null,
+    rescaleSlope: null,
+    rescaleType: '',
     sourceImageSopUids: [],
     hasPrivateTags: false,
     hasPixelData: false,
+    pixelDataBytes: 0,
     topLevelTags: new Set(),
+    nestedTags: [],
   };
 
   const readHeader = isImplicit => {
@@ -273,7 +312,7 @@ export function parseDicom(input) {
     return { g, e, vr, len };
   };
 
-  const parseSeq = (seqLen, captureSource, depth = 0) => {
+  const parseSeq = (parentTag, seqLen, captureSource, depth = 0) => {
     if (depth > 16) throw new Error('DICOM sequence nesting exceeds limit');
     const end = seqLen === 0xFFFFFFFF ? buf.length : pos + seqLen;
     if (end > buf.length) throw new Error('truncated DICOM sequence');
@@ -284,13 +323,21 @@ export function parseDicom(input) {
       if (hdr.g !== 0xFFFE || hdr.e !== 0xE000) throw new Error('expected sequence item tag');
       const itemEnd = hdr.len === 0xFFFFFFFF ? end : pos + hdr.len;
       if (itemEnd > end) throw new Error('truncated sequence item');
+      const seenItemTags = new Set();
       while (pos < itemEnd) {
         const inner = readHeader(implicit);
         if (!inner) break;
         if (inner.g === 0xFFFE && inner.e === 0xE00D) break;
+        const innerKey = tagKey(inner.g, inner.e);
+        if (seenItemTags.has(innerKey)) throw new Error(`duplicate DICOM tag (${innerKey}) inside sequence`);
+        seenItemTags.add(innerKey);
+        out.nestedTags.push([parentTag, innerKey]);
         if (inner.g % 2 === 1) out.hasPrivateTags = true;
-        if (inner.vr === 'SQ' || inner.len === 0xFFFFFFFF) {
-          parseSeq(inner.len, false, depth + 1);
+        const isNestedSq = inner.vr === 'SQ'
+          || inner.len === 0xFFFFFFFF
+          || (implicit && (STANDARD_SQ_TAGS.has(innerKey) || (pos + inner.len <= itemEnd && looksLikeImplicitSequence(buf.subarray(pos, pos + inner.len)))));
+        if (isNestedSq) {
+          parseSeq(innerKey, inner.len, false, depth + 1);
           continue;
         }
         if (pos + inner.len > itemEnd) throw new Error('truncated sequence element');
@@ -314,7 +361,9 @@ export function parseDicom(input) {
       break;
     }
     if (hdr.len === 0xFFFFFFFF || pos + hdr.len > buf.length) throw new Error('invalid file meta element');
-    if (hdr.e === 0x0010) {
+    if (hdr.e === 0x0002) metaSopClass = asciiTrim(buf.subarray(pos, pos + hdr.len));
+    else if (hdr.e === 0x0003) metaSopInstance = asciiTrim(buf.subarray(pos, pos + hdr.len));
+    else if (hdr.e === 0x0010) {
       out.transferSyntaxUid = asciiTrim(buf.subarray(pos, pos + hdr.len));
       if (out.transferSyntaxUid === TS_IMPLICIT_VR_LE) implicit = true;
     }
@@ -326,11 +375,14 @@ export function parseDicom(input) {
     const hdr = readHeader(implicit);
     if (!hdr) break;
     if (hdr.g === 0xFFFE) continue;
-    out.topLevelTags.add(tagKey(hdr.g, hdr.e));
+    const key = tagKey(hdr.g, hdr.e);
+    if (out.topLevelTags.has(key)) throw new Error(`duplicate DICOM tag (${key}) in dataset`);
+    out.topLevelTags.add(key);
     if (hdr.g % 2 === 1) out.hasPrivateTags = true;
     if (hdr.g === 0x7FE0 && hdr.e === 0x0010) {
       out.hasPixelData = true;
       if (hdr.len === 0xFFFFFFFF) {
+        let total = 0;
         while (pos < buf.length) {
           const frag = readHeader(true);
           if (!frag) throw new Error('unterminated encapsulated pixel data');
@@ -338,22 +390,26 @@ export function parseDicom(input) {
           if (frag.g !== 0xFFFE || frag.e !== 0xE000 || pos + frag.len > buf.length) {
             throw new Error('invalid encapsulated pixel fragment');
           }
+          total += frag.len;
           pos += frag.len;
         }
+        out.pixelDataBytes = total;
       } else {
         if (pos + hdr.len > buf.length) throw new Error('truncated pixel data');
+        out.pixelDataBytes = hdr.len;
         pos += hdr.len;
       }
       continue;
     }
-    const isKnownSeq = (hdr.g === 0x0008 && (hdr.e === 0x2112 || hdr.e === 0x1140));
-    if (hdr.vr === 'SQ' || hdr.len === 0xFFFFFFFF || (implicit && isKnownSeq)) {
-      parseSeq(hdr.len, hdr.g === 0x0008 && hdr.e === 0x2112);
+    const isSeq = hdr.vr === 'SQ'
+      || hdr.len === 0xFFFFFFFF
+      || (implicit && (STANDARD_SQ_TAGS.has(key) || (pos + hdr.len <= buf.length && looksLikeImplicitSequence(buf.subarray(pos, pos + hdr.len)))));
+    if (isSeq) {
+      parseSeq(key, hdr.len, key === '0008,2112');
       continue;
     }
-    if (pos + hdr.len > buf.length) throw new Error(`truncated DICOM element ${tagKey(hdr.g, hdr.e)}`);
+    if (pos + hdr.len > buf.length) throw new Error(`truncated DICOM element ${key}`);
     const v = buf.subarray(pos, pos + hdr.len);
-    const key = tagKey(hdr.g, hdr.e);
     if (key === '0008,0008') out.imageType = asciiTrim(v).split('\\').map(s => s.trim()).filter(Boolean);
     else if (key === '0008,0016') out.sopClassUid = asciiTrim(v);
     else if (key === '0008,0018') out.sopInstanceUid = asciiTrim(v);
@@ -383,15 +439,26 @@ export function parseDicom(input) {
       const a = parseDs(v);
       if (a.length === 6) out.imageOrientationPatient = a;
     } else if (key === '0020,0052') out.frameOfReferenceUid = asciiTrim(v);
+    else if (key === '0028,0002' && v.length >= 2) out.samplesPerPixel = v.readUInt16LE(0);
     else if (key === '0028,0008') {
-      const n = Number.parseInt(asciiTrim(v), 10);
-      if (n >= 1) out.numberOfFrames = n;
+      const n = Number(asciiTrim(v));
+      if (!Number.isInteger(n) || n !== 1) {
+        throw new Error(`unsupported multiframe DICOM (NumberOfFrames=${asciiTrim(v)}; only classic single-frame is supported)`);
+      }
+      out.numberOfFrames = 1;
     } else if (key === '0028,0010' && v.length >= 2) out.rows = v.readUInt16LE(0);
     else if (key === '0028,0011' && v.length >= 2) out.columns = v.readUInt16LE(0);
     else if (key === '0028,0030') {
       const a = parseDs(v);
       if (a.length === 2) out.pixelSpacing = a;
-    }
+    } else if (key === '0028,0100' && v.length >= 2) out.bitsAllocated = v.readUInt16LE(0);
+    else if (key === '0028,1052') {
+      const n = Number(asciiTrim(v));
+      if (Number.isFinite(n)) out.rescaleIntercept = n;
+    } else if (key === '0028,1053') {
+      const n = Number(asciiTrim(v));
+      if (Number.isFinite(n)) out.rescaleSlope = n;
+    } else if (key === '0028,1054') out.rescaleType = asciiTrim(v);
     pos += hdr.len;
   }
 
@@ -399,5 +466,20 @@ export function parseDicom(input) {
   if (!isValidUid(out.seriesInstanceUid)) throw new Error('missing or invalid SeriesInstanceUID');
   if (!isValidUid(out.studyInstanceUid)) throw new Error('missing or invalid StudyInstanceUID');
   if (!isValidUid(out.sopClassUid)) throw new Error('missing or invalid SOPClassUID');
+  if (metaSopInstance !== null && metaSopInstance !== out.sopInstanceUid) {
+    throw new Error('MediaStorageSOPInstanceUID does not match SOPInstanceUID');
+  }
+  if (metaSopClass !== null && metaSopClass !== out.sopClassUid) {
+    throw new Error('MediaStorageSOPClassUID does not match SOPClassUID');
+  }
+  if (out.hasPixelData && (out.transferSyntaxUid === TS_EXPLICIT_VR_LE || out.transferSyntaxUid === TS_IMPLICIT_VR_LE)) {
+    if (!out.rows || !out.columns || !out.samplesPerPixel || !out.bitsAllocated) {
+      throw new Error('invalid image pixel dimensions or bits allocated');
+    }
+    const expected = out.rows * out.columns * out.samplesPerPixel * Math.ceil(out.bitsAllocated / 8);
+    if (out.pixelDataBytes < expected) {
+      throw new Error(`pixel data truncated (${out.pixelDataBytes} < ${expected})`);
+    }
+  }
   return out;
 }

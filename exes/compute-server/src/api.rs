@@ -186,7 +186,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/dicom/exports/{id}/objects/{slot}",
-            post(pacs::upload_export_object).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+            post(pacs::upload_export_object).layer(DefaultBodyLimit::disable()),
         )
         .route("/dicom/exports/{id}/seal", post(pacs::seal_export))
         .route("/dicom/transfers", post(pacs::create_transfer))
@@ -609,7 +609,7 @@ pub struct SubmissionLocks {
 }
 
 impl SubmissionLocks {
-    fn for_key(&self, owner: &str, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn for_key(&self, owner: &str, key: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut entries = self.entries.lock().unwrap();
         entries.retain(|_, value| value.strong_count() > 0);
         let entry = entries

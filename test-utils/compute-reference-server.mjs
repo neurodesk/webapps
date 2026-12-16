@@ -203,7 +203,7 @@ export function startReferenceServer({
       owners.set(id, existing);
     }
   }
-  const pacsGateway = pacs ? createPacsGateway({ dataPath, config: pacs, singleOwner, sessions, owners, clock }) : null;
+  const pacsGateway = pacs ? createPacsGateway({ dataPath, config: pacs, singleOwner, sessions, owners, persistAuth, clock }) : null;
   let failNext = null;
   let running = null;
   let runningJob = Promise.resolve();
@@ -892,6 +892,7 @@ export function startReferenceServer({
         pacs: pacsGateway,
         close: async () => {
           closed = true;
+          pacsGateway?.close();
           await new Promise(done => {
             for (const job of jobs.values()) {
               job.cancelled = true;
