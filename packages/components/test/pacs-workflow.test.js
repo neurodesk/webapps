@@ -1310,3 +1310,233 @@ test('nd-pacs-panel Round 2 lifecycle: replacement preserves active retrieval on
   await new Promise(r => setTimeout(r, 30));
   assert.equal(panel.busy, false);
 });
+
+test('nd-pacs-panel Round 3 recovery: 502+403/409 unresolved preservation, cancel across Check status, different-export block, discard confirmation, and no stray replay after reset', async () => {
+  const { window } = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/' });
+  const { document } = window;
+  window.HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+  window.HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+
+  const sliceBytes = [
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.900.3.1', ipp: [0, 0, 0], instanceNumber: 1, rows: 4, cols: 4 }),
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.900.3.2', ipp: [0, 0, 1], instanceNumber: 2, rows: 4, cols: 4 }),
+  ];
+  const hashes = await Promise.all(sliceBytes.map(b => sha256Hex(b)));
+
+  let exportIdNext = 'exp-a';
+  let createCalls = 0;
+  let createScript = [];
+  let cancelIds = [];
+  let deleteCalls = 0;
+  let confirmCalls = 0;
+  let confirmAnswer = false;
+  window.confirm = () => { confirmCalls += 1; return confirmAnswer; };
+
+  const client = {
+    baseUrl: 'http://127.0.0.1:9999',
+    token: 'tok-1',
+    async pair() { return { token: 'tok-1', clientId: 'owner-1' }; },
+    async disconnect() {},
+    async info() {
+      return {
+        service: 'neurodesk-compute',
+        ownership: 'pairing',
+        tools: [],
+        dicom: {
+          version: 1,
+          nodes: [{ id: 'lab', profileRevision: 'r1', operations: ['search', 'retrieve', 'store'], outputFamilies: ['derivedMR'], verification: ['query'] }],
+          limits: { ownerBytes: 1e8, maxInstances: 512, retentionSeconds: 3600, searchSeconds: 300 },
+        },
+      };
+    },
+    async dicomSearch() {
+      return {
+        searchId: 's-r3',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        studies: [{
+          studyHandle: 'st-1',
+          studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+          reviewMetadata: { patientId: 'PAT001', patientName: 'DOE^JANE', studyDate: '20260101', studyDescription: 'Brain' },
+          series: [{ seriesId: 'ser-1', seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2', modality: 'MR', seriesDescription: 'MP2RAGE_UNI', instanceCount: 2 }],
+        }],
+      };
+    },
+    async dicomRetrieve() { return { retrievalId: 'ret-r3', transferId: 'tr-ret-r3', status: 'queued' }; },
+    async dicomWatchTransfer(id, handlers) {
+      const snap = id === 'tr-ret-r3'
+        ? { transferId: id, state: 'ready', counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 } }
+        : { transferId: id, state: cancelIds.includes(id) ? 'cancelled' : 'accepted', counts: { total: 2, accepted: 1, rejected: 0, unknown: 0 } };
+      handlers.onState?.(snap);
+      return snap;
+    },
+    async dicomRetrieval() {
+      return {
+        retrievalId: 'ret-r3',
+        status: 'ready',
+        expiresAt: '2099-01-01T00:00:00Z',
+        manifest: {
+          retrievalId: 'ret-r3',
+          manifestDigest: 'md-r3',
+          nodeId: 'lab',
+          profileRevision: 'r1',
+          destinationIdentity: 'lab',
+          patientId: 'PAT001',
+          issuerOfPatientId: 'HOSP',
+          studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+          originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+          inputs: [{
+            role: 'uni',
+            seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+            expectedSopInstanceUids: ['1.2.826.0.1.3680043.10.900.3.1', '1.2.826.0.1.3680043.10.900.3.2'],
+            objects: [
+              { objectId: 'o0', sopInstanceUid: '1.2.826.0.1.3680043.10.900.3.1', sha256: hashes[0] },
+              { objectId: 'o1', sopInstanceUid: '1.2.826.0.1.3680043.10.900.3.2', sha256: hashes[1] },
+            ],
+          }],
+        },
+      };
+    },
+    async dicomInstance(_rid, oid) {
+      const idx = oid === 'o0' ? 0 : 1;
+      return { async arrayBuffer() { return sliceBytes[idx].buffer.slice(sliceBytes[idx].byteOffset, sliceBytes[idx].byteOffset + sliceBytes[idx].byteLength); } };
+    },
+    async dicomDeleteRetrieval() { deleteCalls += 1; return { deleted: true }; },
+    async dicomCreateExport() {
+      return {
+        exportId: exportIdNext,
+        status: 'sealed',
+        seriesInstanceUid: '2.25.222222222222222222222222222220001',
+        slots: [
+          { slot: 0, sopInstanceUid: '2.25.222222222222222222222222222220101' },
+          { slot: 1, sopInstanceUid: '2.25.222222222222222222222222222220102' },
+        ],
+      };
+    },
+    async dicomSealExport() {
+      return {
+        exportId: exportIdNext,
+        retrievalId: 'ret-r3',
+        status: 'sealed',
+        manifestDigest: `md-${exportIdNext}`,
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        seriesInstanceUid: '2.25.222222222222222222222222222220001',
+        objectCount: 2,
+        reviewMetadata: { patientId: 'PAT001', issuerOfPatientId: 'HOSP', patientName: 'DOE^JANE', patientBirthDate: '', patientSex: '', accessionNumber: '', studyInstanceUid: '1.2.826.0.1.3680043.10.200.1' },
+        priorDeliveries: [],
+      };
+    },
+    async dicomCreateTransfer() {
+      createCalls += 1;
+      const step = createScript.shift();
+      return step ? step() : { transferId: `tr-${createCalls}`, state: 'queued', sequence: 1 };
+    },
+    async dicomCancelTransfer(id) {
+      cancelIds.push(id);
+      return { transferId: id, state: 'cancelled' };
+    },
+  };
+
+  let activeCancelFn = null;
+  const panel = createPacsPanel({
+    id: 'testPacsR4',
+    storageKey: 'test.pacs.r4',
+    createClient: () => client,
+    onCancelHandler: fn => { activeCancelFn = fn; },
+  }, document);
+  document.body.append(panel);
+  panel.connection.address = 'http://127.0.0.1:9999';
+  panel.connection.token = 'pair-code';
+  await panel.connection.connect();
+
+  panel.querySelector('input[placeholder="e.g. PAT001"]').value = 'PAT001';
+  const searchBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Search PACS');
+  const loadBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Load from PACS');
+  const discardBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Discard staged copy');
+  const checkBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Check delivery status');
+  searchBtn.click();
+  await new Promise(r => setTimeout(r, 25));
+  loadBtn.click();
+  await new Promise(r => setTimeout(r, 60));
+
+  const ctx = panel.activeRetrieval.sourceContext;
+  const t1Data = Float32Array.from({ length: 4 * 4 * 2 }, (_, idx) => 1100 + idx);
+
+  // 1. First POST returns 502 (proxy timeout), replay returns 403 (revoked): MUST remain unresolved!
+  const httpErr = status => Object.assign(new Error(`HTTP ${status}`), { status });
+  createScript = [
+    async () => { throw httpErr(502); },
+    async () => { throw httpErr(403); },
+  ];
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(createCalls, 2, '502 on first POST must trigger idempotent replay');
+  assert.equal(panel.hasUnresolvedDelivery, true, '403 on replay after 502 must preserve unresolved state');
+  assert.equal(checkBtn.hidden, false);
+
+  // Sending a DIFFERENT export while unresolved must be blocked!
+  exportIdNext = 'exp-b';
+  await assert.rejects(
+    panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' }),
+    /earlier PACS delivery is still in progress or unresolved/i,
+  );
+
+  // Discarding while unresolved must prompt and respect cancellation!
+  discardBtn.click();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(confirmCalls, 1, 'discard while unresolved must confirm');
+  assert.equal(deleteCalls, 0, 'declining discard confirmation must not delete retrieval');
+
+  // 2. Click Check delivery status, click Stop BEFORE transferId arrives -> cancel must fire once ID arrives!
+  let resolveCheckPost = null;
+  createScript = [
+    () => new Promise(resolve => {
+      resolveCheckPost = () => resolve({ transferId: 'tr-check-cancel', state: 'queued', sequence: 1 });
+    }),
+  ];
+  checkBtn.click();
+  await new Promise(r => setTimeout(r, 15));
+  await activeCancelFn();
+  resolveCheckPost();
+  await new Promise(r => setTimeout(r, 40));
+  assert.deepEqual(cancelIds, ['tr-check-cancel'], 'Stop during Check status recovery must cancel once transferId arrives');
+  assert.equal(panel.activeDelivery?.state, 'cancelled');
+
+  // 3. Stop during first POST + double drop -> Check status MUST still carry cancelRequested and cancel!
+  exportIdNext = 'exp-c';
+  cancelIds = [];
+  let rejectFirstDrop = null;
+  createScript = [
+    () => new Promise((_res, rej) => { rejectFirstDrop = () => rej(new TypeError('Failed to fetch')); }),
+    async () => { throw new TypeError('Failed to fetch'); },
+    async () => ({ transferId: 'tr-carried-cancel', state: 'queued', sequence: 1 }),
+  ];
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 15));
+  await activeCancelFn();
+  rejectFirstDrop();
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(panel.hasUnresolvedDelivery, true);
+  checkBtn.click();
+  await new Promise(r => setTimeout(r, 40));
+  assert.deepEqual(cancelIds, ['tr-carried-cancel'], 'Check status must honor cancelRequested from original send');
+  assert.equal(panel.activeDelivery?.state, 'cancelled');
+
+  // 4. Reset during first POST (without cancel) -> must NOT send a second POST on network drop!
+  exportIdNext = 'exp-d';
+  const callsBeforeReset = createCalls;
+  let rejectAfterReset = null;
+  createScript = [
+    () => new Promise((_res, rej) => { rejectAfterReset = () => rej(new TypeError('Failed to fetch')); }),
+  ];
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 15));
+  panel.clearSessionState();
+  rejectAfterReset();
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(createCalls, callsBeforeReset + 1, 'must not replay POST after session reset when no cancel was requested');
+});

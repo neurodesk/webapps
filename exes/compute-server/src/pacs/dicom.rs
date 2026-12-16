@@ -411,6 +411,9 @@ fn parse_sequence(
             return Err("unterminated undefined-length DICOM sequence item".into());
         }
     }
+    if seq_len == 0xFFFF_FFFF {
+        return Err("unterminated undefined-length DICOM sequence".into());
+    }
     Ok(())
 }
 
@@ -1036,5 +1039,20 @@ pub mod test_fixtures {
         raw_item.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
         push_elem(&mut bad_seq, 0x0008, 0x2112, b"SQ", &raw_item);
         assert!(parse_dicom(&bad_seq).is_err());
+
+        // Unterminated undefined-length sequences (empty and with a complete item) rejected.
+        let mut empty_undef_seq = make_with_cs(b"ISO_IR 6", b"DOE^JANE");
+        empty_undef_seq.extend_from_slice(&0x0008u16.to_le_bytes());
+        empty_undef_seq.extend_from_slice(&0x2112u16.to_le_bytes());
+        empty_undef_seq.extend_from_slice(b"SQ");
+        empty_undef_seq.extend_from_slice(&0u16.to_le_bytes());
+        empty_undef_seq.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        assert!(parse_dicom(&empty_undef_seq).is_err());
+
+        let mut item_no_seq_delim = empty_undef_seq.clone();
+        item_no_seq_delim.extend_from_slice(&0xFFFEu16.to_le_bytes());
+        item_no_seq_delim.extend_from_slice(&0xE000u16.to_le_bytes());
+        item_no_seq_delim.extend_from_slice(&0u32.to_le_bytes());
+        assert!(parse_dicom(&item_no_seq_delim).is_err());
     }
 }
