@@ -2519,7 +2519,12 @@ impl PacsStore {
                         let hash = match self.store_blob(&mut st, &owner, &bytes, adapter_weight) {
                             Ok(h) => h,
                             Err(api_err) => {
-                                commit_error = Some((api_err.code, api_err.message));
+                                let code = if api_err.code == "too-large" {
+                                    "quota-exceeded"
+                                } else {
+                                    "storage-error"
+                                };
+                                commit_error = Some((code, api_err.message));
                                 break;
                             }
                         };

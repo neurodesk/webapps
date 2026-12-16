@@ -1650,7 +1650,7 @@ export function createPacsGateway({
           } catch (err) {
             clearRetrievalAndQueueCleanup(batchLocalIds);
             r.status = 'failed';
-            r.error = { code: 'quota-exceeded', message: err.message };
+            r.error = { code: err instanceof PacsHttpError && err.code === 'too-large' ? 'quota-exceeded' : 'storage-error', message: err.message };
             t.state = 'failed';
             t.error = r.error;
             t.sequence += 1;

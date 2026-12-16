@@ -2498,7 +2498,7 @@ async fn r3_cancel_paused_delivery_then_authorize_settles_partial() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn r3_quota_exceeded_and_mixed_identity_leave_zero_orphan_blobs() {
     // Part A: Tiny 1-byte owner quota (with generous spool limit so store_blob itself rejects)
-    // must fail with `too-large` and write ZERO blob files to disk!
+    // must fail with `quota-exceeded` and write ZERO blob files to disk!
     {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = pacs_config("r1", 1, 64);
@@ -2543,7 +2543,7 @@ async fn r3_quota_exceeded_and_mixed_identity_leave_zero_orphan_blobs() {
         let settled =
             wait_transfer(&client, &base, &tok, ret["transferId"].as_str().unwrap()).await;
         assert_eq!(settled["state"], "failed");
-        assert_eq!(settled["error"]["code"], "too-large");
+        assert_eq!(settled["error"]["code"], "quota-exceeded");
         pacs.run_cleanups().await;
 
         let st: Value =

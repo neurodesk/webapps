@@ -210,7 +210,7 @@ export function buildSyntheticMrDicom({
   return Buffer.concat(parts);
 }
 
-const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 function asciiTrim(buf) {
   let decoded;
