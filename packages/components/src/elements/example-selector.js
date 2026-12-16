@@ -158,7 +158,11 @@ export function defineExampleSelector(view = globalThis.window) {
 
     #renderOptions() {
       this.#releaseInput();
-      this.#select.replaceChildren(this.#option(this.#fileActions ? 'Load data or example…' : 'Choose an example…'));
+      const uploadOnly = this.#examples.length === 0;
+      this.toggleAttribute('data-upload-only', uploadOnly);
+      this.hidden = uploadOnly && !this.#fileActions;
+      const prompt = this.#fileActions ? 'Load data or example…' : 'Choose an example…';
+      this.#select.replaceChildren(this.#option(uploadOnly ? 'Load data…' : prompt));
       for (const example of this.#examples) this.#select.append(this.#option(example.label, example.id));
       this.#renderActions();
     }
@@ -186,7 +190,8 @@ export function defineExampleSelector(view = globalThis.window) {
       const hint = field?.querySelector(':scope > span')?.textContent.trim() ?? '';
       this.#guidance.textContent = hint.length <= 90 ? hint : '';
       this.#guidance.hidden = !this.#guidance.textContent;
-      this.#select.append(this.ownerDocument.createElement('hr'), this.#option('Load files…', '', 'files'));
+      if (this.#examples.length) this.#select.append(this.ownerDocument.createElement('hr'));
+      this.#select.append(this.#option('Load files…', '', 'files'));
       // Scans offer a folder; another input opts in with data-neurodesk-folder.
       if (input.dataset.neurodeskInput === 'image' || input.hasAttribute('data-neurodesk-folder')) this.#select.append(this.#option('Load folder…', '', 'folder'));
       field?.classList.add('nd-file-merged');

@@ -3948,7 +3948,7 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(lightningcss@1.32.0)
 
-  apps/study-deface:
+  apps/study-deidentify:
     dependencies:
       '@neurodesk/deface':
         specifier: workspace:*
@@ -3959,9 +3959,9 @@ importers:
       '@neurodesk/runtime-support':
         specifier: workspace:*
         version: link:../../packages/runtime-support
-      '@neurodesk/study-deface':
+      '@neurodesk/study-deidentify':
         specifier: workspace:*
-        version: link:../../packages/study-deface
+        version: link:../../packages/study-deidentify
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -5753,7 +5753,7 @@ importers:
         specifier: 7.0.0
         version: 7.0.0
 
-  packages/study-deface:
+  packages/study-deidentify:
     dependencies:
       '@neurodesk/deface':
         specifier: workspace:*

@@ -59,7 +59,7 @@
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
         <canvas id="canvas" tabindex="0" width="760" height="520" aria-label="CBCT QA phantom slice and presampled MTF curve viewer"></canvas>
-        <p id="emptyState" class="nd-viewer-empty">Drop a dental CBCT QA phantom volume, or choose the example.</p>
+        <p id="emptyState" class="nd-viewer-empty">Drop a CBCT phantom scan or choose the Catphan example.</p>
         <section id="reportView" class="nd-viewer-report" aria-label="CBCT physics QA report" hidden></section>
       </div>
     </main>
@@ -78,7 +78,7 @@
     </template>
 
     <template id="privacyContent">
-      <p>All CBCT phantom decoding, MTF/CNR/uniformity/geometry computations, and PNG/JSON/CSV exports run strictly locally in your browser. No scans are uploaded.</p>
+      <p>All CBCT phantom decoding, MTF/CNR/uniformity/geometry computations, and PNG/JSON/CSV exports run strictly locally in your browser. No scans are uploaded. The optional Catphan scan downloads from the Neurodesk dataset on Hugging Face.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

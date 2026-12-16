@@ -20,8 +20,8 @@ server: [exes/compute-server](../../exes/compute-server).
   The Node reference server (`test-utils/compute-reference-server.mjs`) imports
   this module so both sides validate identically.
 - `src/stacks.js` — NIfTI header inspection, thickness defaults, mask pairing.
-- `examples.json` — SVRTK's simulated fetal stacks (Apache-2.0), mirrored on the
-  Neurodesk Hugging Face dataset.
+- The public interface accepts local uploads. The regression suite uses SVRTK’s
+  simulated stacks (Apache-2.0) from `test/example-fixtures/nesvor.json`.
 
 ## Tests
 

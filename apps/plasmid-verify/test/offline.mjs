@@ -10,10 +10,14 @@ export function syntheticPlasmidVerifyUpload() {
   };
 }
 
-export async function verifyOffline(page, { download }) {
+export async function uploadFixture(page) {
   const fx = syntheticPlasmidVerifyUpload();
   await page.locator("#datasetInput").setInputFiles(fx.reads);
   await page.locator("#maskInput").setInputFiles(fx.reference);
+}
+
+export async function verifyOffline(page, { download }) {
+  await uploadFixture(page);
   await expect(page.locator("#fileInfo")).toContainText("pSYN-verify-reads.fastq", { timeout: 30000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Verified pSYN_Verify:", { timeout: 60000 });

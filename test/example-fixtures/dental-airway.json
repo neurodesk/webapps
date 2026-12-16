@@ -1,0 +1,25 @@
+[
+  {
+    "id": "synthetic-cbct-airway-sinus",
+    "label": "Synthetic CBCT airway & maxillary sinus phantom",
+    "description": "Synthetic 3D CBCT phantom (88×88×72, 1.0 mm isotropic) containing an hourglass pharyngeal airway (known analytic MCA 120.95 mm² at Z = 36 mm) and bilateral maxillary sinuses (7.74 cm³ each). Synthetic data only — not a patient CBCT scan.",
+    "expectedResult": "Segments the pharyngeal airway or maxillary sinus in a Web Worker, computes MCA, cross-sectional area profile, or virtual sinus-floor graft fill volume, and exports binary NIfTI mask, watertight STL mesh, annotated PNG, profile CSV, and summary JSON.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-cbct-airway-sinus.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-airway-sinus.nii.gz",
+        "sha256": "9c5c7d5a4432dbc283be1caa1f07cc78c9b7c44a46370fbf5b25f57332e7d574",
+        "bytes": 629581
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "mode": "airway",
+        "maxIntensity": -450,
+        "zMinMm": 10,
+        "zMaxMm": 62
+      }
+    }
+  }
+]

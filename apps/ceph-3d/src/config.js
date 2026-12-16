@@ -1,6 +1,5 @@
 // DOM-independent configuration and 3D cephalometric landmark catalog for Ceph 3D.
 import automation from "../automation.json" with { type: "json" };
-import examples from "../examples.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 import { DENTAL_DISCLAIMER } from "@neurodesk/dental-core/report";
 
@@ -11,10 +10,9 @@ export const APP = Object.freeze({
   disclaimer: DENTAL_DISCLAIMER,
 });
 
-const cbctAsset = examples[0]?.files?.find((f) => f.role === "cbct");
 export const PHANTOM_GUARD = Object.freeze({
-  name: cbctAsset?.name ?? "synthetic-ceph3d-cbct.nii.gz",
-  sha256: cbctAsset?.sha256 ?? "",
+  name: "synthetic-ceph3d-cbct.nii.gz",
+  sha256: "7a1fb8ace67f95243068532e48988e473a3d06f7bad517b59ab7646b536e5f03",
 });
 
 export const LANDMARK_DEFS = Object.freeze([

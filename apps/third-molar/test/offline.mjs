@@ -1,18 +1,28 @@
-// Offline desktop verification for Third Molar Risk: loads the bundled
+import { uploadFiles } from '../../../test-utils/upload-only.mjs';
+import { generateThirdMolarCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
+// Offline desktop verification for Third Molar Risk: uploads a generated
 // synthetic impacted third molar CBCT phantom through the UI and validates exports.
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { decode } from "fast-png";
-import examples from "../examples.json" with { type: "json" };
+import examples from "../../../test/example-fixtures/third-molar.json" with { type: "json" };
+
+export async function syntheticThirdMolar() {
+  const phantom = await generateThirdMolarCbctPhantom();
+  return {
+    name: examples[0].files[0].name,
+    mimeType: "application/gzip",
+    buffer: Buffer.from(phantom.niiGz),
+  };
+}
+
+export async function uploadFixture(page) {
+  await uploadFiles(page, [["#imageInput", await syntheticThirdMolar()]]);
+}
 
 export async function verifyOffline(page, { download }) {
-  const [example] = examples;
-  // Reference landmarks require the pinned file's exact compressed bytes.
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 120000,
-  });
-  await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
+  await uploadFixture(page);
+  await expect(page.locator("#fileInfo")).toContainText(examples[0].files[0].name, {
     timeout: 60000,
   });
   await expect(page.locator("#landmarkStatus")).toContainText("9 / 9 landmarks · 4 canal pts", {

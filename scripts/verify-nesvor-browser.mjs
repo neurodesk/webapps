@@ -50,13 +50,12 @@ export async function runBrowserValidation({ url, reportDirectory, thicknesses, 
       return { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description, fallback: info.isFallbackAdapter ?? adapter.isFallbackAdapter ?? false };
     });
     requireHardwareAdapter(adapter);
-    const [example] = JSON.parse(await readFile(join(root, 'apps/nesvor/examples.json')));
-    const lock = JSON.parse(await readFile(join(root, 'registry/offline-assets.lock.json')));
+    const [example] = JSON.parse(await readFile(join(root, 'test/example-fixtures/nesvor.json')));
     const inputs = [];
     const cache = join(process.env.TMPDIR, 'nesvor-real-example-cache');
     await mkdir(cache, { recursive: true });
     for (const entry of example.files.filter(entry => entry.role === 'stack')) {
-      const bytes = await cachedAsset(entry, lock.assets[entry.url], cache);
+      const bytes = await cachedAsset(entry, cache);
       inputs.push({ name: entry.name, mimeType: 'application/octet-stream', buffer: bytes });
     }
     if (inputs.length !== 6) throw new Error('The full six-stack pinned acquisition is required.');
@@ -89,7 +88,7 @@ export async function runBrowserValidation({ url, reportDirectory, thicknesses, 
     if (uploads.length) throw new Error('Browser processing made an unexpected upload request.');
     await expect(page.locator('#viewerError')).toBeHidden();
     await page.screenshot({ path: join(reportPath, 'browser-reconstruction.png'), fullPage: true });
-    const report = { completed: true, adapter, browser: browser.version(), elapsedSeconds: (Date.now() - started) / 1000, sourceExample: example.id, inputDigests: example.files.map(file => lock.assets[file.url].sha256), thicknesses, output, provenance, cudaParity: false, clinicalValidation: false };
+    const report = { completed: true, adapter, browser: browser.version(), elapsedSeconds: (Date.now() - started) / 1000, sourceExample: example.id, inputDigests: example.files.map(file => file.sha256), thicknesses, output, provenance, cudaParity: false, clinicalValidation: false };
     await writeFile(join(reportPath, 'browser-report.json'), JSON.stringify(report, null, 2));
     return report;
   } finally {

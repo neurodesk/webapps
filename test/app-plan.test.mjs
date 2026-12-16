@@ -961,6 +961,7 @@ const SITE_HELPERS = {
   findCatalog: { reads: ['site.catalogs[].id'], entry: true },
   primaryCatalog: { reads: ['site.domain', 'site.catalogs[].host'], entry: true },
   suiteCatalog: { reads: ['site.domain', 'site.catalogs[].id', 'site.catalogs[].host'], entry: true },
+  selectSuiteCatalogs: { reads: ['site.catalogs[].id'], entry: true },
   appUrl: { reads: ['site.catalogs[].id', 'site.catalogs[].host'], entry: false },
 };
 const SITE_KEYS = Object.keys(SITE_KEY_READERS);
@@ -2565,7 +2566,7 @@ test('removing lint reason edges preserves the diffusion and Node driver consume
     ['packages/node-drivers/src/niimath.js', [
       ...diffusion,
       'aria-report', 'brain-extraction', 'brain2print', 'brainchomp', 'brainchop', 'browserqc', 'dcm2niix', 'deface',
-      'dicomview', 'edgereg', 'lcmodel', 'mri2vid', 'niimath', 'study-deface', 'syncro', 'tumour-report',
+      'dicomview', 'edgereg', 'lcmodel', 'mri2vid', 'niimath', 'study-deidentify', 'syncro', 'tumour-report',
     ]],
   ];
   for (const [path, consumers] of cases) {

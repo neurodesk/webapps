@@ -39,15 +39,15 @@ test('locked example cache rejects corruption and only returns verified bytes', 
   try {
     const bytes = Buffer.from('public fixture');
     const lock = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
-    const entry = { name: 'fixture', url: 'https://example.invalid/pinned' };
-    await assert.rejects(cachedAsset(entry, lock, cache, { fetch: async () => new Response('corrupt') }), /checksum/);
+    const entry = { ...lock, name: 'fixture', url: 'https://example.invalid/pinned' };
+    await assert.rejects(cachedAsset(entry, cache, { fetch: async () => new Response('corrupt') }), /checksum/);
     let downloads = 0;
     const fetch = async () => { downloads++; return new Response(bytes); };
-    assert.deepEqual(await cachedAsset(entry, lock, cache, { fetch }), bytes);
-    assert.deepEqual(await cachedAsset(entry, lock, cache, { fetch }), bytes);
+    assert.deepEqual(await cachedAsset(entry, cache, { fetch }), bytes);
+    assert.deepEqual(await cachedAsset(entry, cache, { fetch }), bytes);
     assert.equal(downloads, 1);
     await writeFile(join(cache, lock.sha256), 'corrupt cached content');
-    assert.deepEqual(await cachedAsset(entry, lock, cache, { fetch }), bytes);
+    assert.deepEqual(await cachedAsset(entry, cache, { fetch }), bytes);
     assert.equal(downloads, 2);
   } finally { await rm(cache, { recursive: true, force: true }); }
 });

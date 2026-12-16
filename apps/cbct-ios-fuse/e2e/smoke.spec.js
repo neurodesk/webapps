@@ -1,7 +1,8 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 import { expect, test } from '@playwright/test';
 import { dentalFileDropTests, checkReportReplacement } from '../../../test-utils/dental-file-drop.mjs';
-import { routeExampleAssets } from '../test/offline.mjs';
-import examples from '../examples.json' with { type: 'json' };
+import { routeExampleAssets, uploadFixture } from '../test/offline.mjs';
+import examples from '../../../test/example-fixtures/cbct-ios-fuse.json' with { type: 'json' };
 
 dentalFileDropTests(test, routeExampleAssets, examples[0].files, ['#cbctField', '#iosField']);
 
@@ -10,7 +11,7 @@ test('loads example CBCT + IOS, runs worker registration, renders report and dow
   await page.goto('./');
 
   await expect(page.locator('#statusText')).toHaveText('Drag and drop files');
-  await page.locator('select[data-neurodesk-example]').selectOption('synthetic-cbct-ios-arch');
+  await uploadFixture(page);
   await expect(page.locator('#runBtn')).toBeEnabled({ timeout: 15000 });
 
   await page.locator('#runBtn').click();
@@ -35,6 +36,7 @@ test('cancels in-flight example download via footer cancel button', async ({ pag
   });
 
   await page.goto('./');
+  await installTestExample(page, examples[0]);
   await page.locator('select[data-neurodesk-example]').selectOption('synthetic-cbct-ios-arch');
   await expect(page.locator('#cancelButton')).toBeVisible({ timeout: 5000 });
   await page.locator('#cancelButton').click();

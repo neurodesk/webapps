@@ -1,21 +1,21 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 import { test, expect } from "@playwright/test";
 import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { syntheticCeph3dFile } from "../test/offline.mjs";
+import { syntheticCeph3dFile, uploadFixture } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = JSON.parse(readFileSync(new URL("../../../test/example-fixtures/ceph-3d.json", import.meta.url), "utf8"));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 test("boots cleanly, runs pinned synthetic 3D CBCT cephalometry, and renders 3 artifacts", async ({ page }) => {
   test.setTimeout(120000);
-  const example = examples[0];
   await page.goto("./");
   expect(await page.evaluate(() => self.crossOriginIsolated === true)).toBe(true);
   await expect(page.locator("#statusText")).toHaveText("Drag and drop files");
   await expect(page.locator("#runButton")).toBeDisabled();
 
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await uploadFixture(page);
   await expect(page.locator("#cbctFileInfo")).toContainText("synthetic-ceph3d-cbct.nii.gz", { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 
@@ -45,6 +45,7 @@ test("example retry, cancellation, and neurodeskAutomation download checksum ver
   });
 
   await page.goto("./");
+  await installTestExample(page, example);
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
@@ -75,6 +76,7 @@ test("example loading can be cancelled cleanly from footer cancel control", asyn
     await route.abort();
   });
   await page.goto("./");
+  await installTestExample(page, example);
   await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
   await expect(page.locator("#cancelButton")).toBeVisible();
   await page.locator("#cancelButton").click();

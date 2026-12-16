@@ -1,6 +1,6 @@
 {
   "dcm2niix": "interactive BIDS curation: acquisition labels and fieldmap associations are user decisions; upstream dcm2niix supplies the converter command line",
-  "study-deface": "interactive study curation: names, inclusion and per-series defacing are user decisions; the deface and dcm2niix command lines cover its batch steps",
+  "study-deidentify": "interactive study curation: names, inclusion and per-series defacing are user decisions; the deface and dcm2niix command lines cover its batch steps",
   "surfannotate": "interactive surface annotation: every result is a manual choice in the viewer",
   "zarro": "interactive OME-Zarr viewer: it has no batch output",
   "nesvor": "needs CUDA; its standalone form is the neurodesk-compute server",

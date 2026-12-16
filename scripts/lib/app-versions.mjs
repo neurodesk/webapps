@@ -141,8 +141,145 @@ export async function workspacePackages(root = repoRoot) {
   return packages;
 }
 
+const BUMP_RANK = Object.freeze({ none: 0, patch: 1, minor: 2, major: 3 });
+
+function bumpSemver(version, type) {
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
+  if (!match) return version;
+  let [major, minor, patch] = match.slice(1).map(Number);
+  if (type === 'major') { major += 1; minor = 0; patch = 0; }
+  else if (type === 'minor') { minor += 1; patch = 0; }
+  else if (type === 'patch') { patch += 1; }
+  return `${major}.${minor}.${patch}`;
+}
+
+function resolveOnlyTargets(only, packages) {
+  const items = (Array.isArray(only) ? only : String(only).split(','))
+    .map((item) => String(item).trim())
+    .filter(Boolean);
+  const scope = new Set();
+  const byAppId = new Map();
+  for (const pkg of packages.values()) {
+    if (pkg.group === 'apps') byAppId.set(pkg.id, pkg.name);
+  }
+  const reverseLinked = new Map();
+  for (const [linked, appId] of Object.entries(LINKED_PACKAGES)) {
+    const appName = byAppId.get(appId);
+    if (appName && packages.has(linked)) {
+      reverseLinked.set(appName, [...(reverseLinked.get(appName) ?? []), linked]);
+    }
+  }
+  for (const item of items) {
+    const name = packages.has(item) ? item : byAppId.get(item);
+    if (!name) throw new Error(`Unknown release target: ${item}`);
+    scope.add(name);
+    if (Object.hasOwn(LINKED_PACKAGES, name)) {
+      const appName = byAppId.get(LINKED_PACKAGES[name]);
+      if (appName) scope.add(appName);
+    }
+    for (const linked of reverseLinked.get(name) ?? []) scope.add(linked);
+  }
+  return scope;
+}
+
+function scopeDisplayTargets(names, packages) {
+  const labels = new Set();
+  for (const name of names) {
+    if (Object.hasOwn(LINKED_PACKAGES, name)) {
+      labels.add(LINKED_PACKAGES[name]);
+    } else {
+      const pkg = packages.get(name);
+      labels.add(pkg?.group === 'apps' ? pkg.id : name);
+    }
+  }
+  return [...labels].sort();
+}
+
+function buildScopedPlan(fullPlan, scope, workspace, config, packages) {
+  const selected = fullPlan.changesets.filter((cs) => cs.releases.some((r) => scope.has(r.name)));
+  const mixed = selected.filter((cs) => cs.releases.some((r) => !scope.has(r.name)));
+  if (mixed.length) {
+    const outside = new Set();
+    for (const cs of mixed) {
+      for (const r of cs.releases) {
+        if (!scope.has(r.name)) outside.add(r.name);
+      }
+    }
+    const widened = scopeDisplayTargets(new Set([...scope, ...outside]), packages);
+    const ids = mixed.map((cs) => cs.id).join(', ');
+    throw new Error(`Changeset(s) ${ids} also name packages outside --only (${[...outside].sort().join(', ')}). Re-run with --only ${widened.join(',')}`);
+  }
+  if (!selected.length) return { changesets: [], releases: [], preState: fullPlan.preState };
+
+  const unselectedPackages = new Set(
+    fullPlan.changesets
+      .filter((cs) => !selected.includes(cs))
+      .flatMap((cs) => cs.releases.map((r) => r.name)),
+  );
+  const byName = new Map(workspace.packages.map((pkg) => [pkg.packageJson.name, pkg]));
+  const bumps = new Map();
+  const changesetIds = new Map();
+  const raise = (name, type) => {
+    if ((BUMP_RANK[type] ?? 0) > (BUMP_RANK[bumps.get(name) ?? 'none'] ?? 0)) bumps.set(name, type);
+  };
+  for (const cs of selected) {
+    for (const r of cs.releases) {
+      raise(r.name, r.type);
+      changesetIds.set(r.name, [...(changesetIds.get(r.name) ?? []), cs.id]);
+    }
+  }
+  const propagateFixed = () => {
+    let changed = false;
+    for (const group of config.fixed ?? []) {
+      let maxType = 'none';
+      for (const name of group) {
+        const type = bumps.get(name) ?? 'none';
+        if (BUMP_RANK[type] > BUMP_RANK[maxType]) maxType = type;
+      }
+      if (maxType === 'none') continue;
+      for (const name of group) {
+        if (byName.has(name) && (BUMP_RANK[bumps.get(name) ?? 'none'] < BUMP_RANK[maxType])) {
+          bumps.set(name, maxType);
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  };
+  const depFields = ['dependencies', 'peerDependencies', 'optionalDependencies'];
+  let changed = true;
+  while (changed) {
+    changed = propagateFixed();
+    for (const pkg of workspace.packages) {
+      const name = pkg.packageJson.name;
+      if (bumps.has(name)) continue;
+      const dependsOnBumped = depFields.some((field) =>
+        Object.keys(pkg.packageJson[field] ?? {}).some((dep) => bumps.has(dep)),
+      );
+      if (!dependsOnBumped) continue;
+      if (unselectedPackages.has(name)) {
+        const widened = scopeDisplayTargets(new Set([...scope, name]), packages);
+        throw new Error(`Dependent package ${name} has pending changesets outside --only. Re-run with --only ${widened.join(',')}`);
+      }
+      bumps.set(name, 'patch');
+      changed = true;
+    }
+  }
+  const releases = [...bumps.entries()].map(([name, type]) => {
+    const oldVersion = byName.get(name)?.packageJson.version ?? packages.get(name)?.manifest.version;
+    return {
+      name,
+      type,
+      oldVersion,
+      newVersion: bumpSemver(oldVersion, type),
+      changesets: changesetIds.get(name) ?? [],
+    };
+  });
+  return { changesets: selected, releases, preState: fullPlan.preState };
+}
+
 /** Plan all explicit and dependent releases before writing anything. */
-export async function planRelease(root = repoRoot, { date = releaseDate(), sameDay = false } = {}) {
+export async function planRelease(root = repoRoot, { date = releaseDate(), sameDay = false, only = [] } = {}) {
   validateReleaseDate(date);
   const workspace = await getPackages(root);
   const packages = await workspacePackages(root);
@@ -151,8 +288,10 @@ export async function planRelease(root = repoRoot, { date = releaseDate(), sameD
     .filter(([linked, app]) => packages.has(linked) && packages.has(app))
     .map(([linked, app]) => [app, linked]);
   config.fixed = [...config.fixed, ...linkedGroups];
-  const plan = await getReleasePlan(root, undefined, config);
-  if (plan.preState) throw new Error('Date releases do not support Changesets prerelease mode.');
+  const fullPlan = await getReleasePlan(root, undefined, config);
+  if (fullPlan.preState) throw new Error('Date releases do not support Changesets prerelease mode.');
+  const scope = resolveOnlyTargets(only, packages);
+  const plan = scope.size ? buildScopedPlan(fullPlan, scope, workspace, config, packages) : fullPlan;
   const desktopName = '@neurodesk/desktop';
   for (const release of plan.releases) {
     if (release.type === 'none') continue;

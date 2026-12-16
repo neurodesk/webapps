@@ -1,5 +1,6 @@
+import { uploadFixture } from "../test/offline.mjs";
 // End-to-end workflow tests for Third Molar Risk against the production build:
-// pinned synthetic CBCT phantom loading from Hugging Face, full 3D analysis,
+// local CBCT fixture upload, full 3D analysis,
 // Oblique/MPR/Report views, toggling Rood & Shehab signs, downloading verified
 // PNG + CSV + JSON artifacts, non-example missing-landmark rejection, and WebMCP run.
 import { test, expect } from "@playwright/test";
@@ -9,7 +10,7 @@ import { decode } from "fast-png";
 import { generateThirdMolarCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
 
 const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../test/example-fixtures/third-molar.json", import.meta.url), "utf8"),
 );
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -29,12 +30,12 @@ async function downloadRow(page, label) {
   };
 }
 
-test("pinned example runs full 3D analysis, updates on Rood & Shehab toggle, and exports verified PNG + CSV + JSON", async ({ page }) => {
+test("uploaded fixture runs full 3D analysis, updates on Rood & Shehab toggle, and exports verified PNG + CSV + JSON", async ({ page }) => {
   test.setTimeout(120000);
   const example = examples[0];
   await page.goto("./");
 
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await uploadFixture(page);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });

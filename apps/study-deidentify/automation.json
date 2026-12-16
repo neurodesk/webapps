@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 2,
+  "app": "study-deidentify",
+  "title": "Study De-identify",
+  "description": "Deface, scrub and rename a whole MRI study, and export it as a ZIP archive.",
+  "defaultOperation": "deidentify-study",
+  "operations": {
+    "deidentify-study": {
+      "title": "De-identify a study",
+      "description": "Convert every included series to NIfTI, deface anatomical scans, scrub identifying metadata, rename the files and return one ZIP archive with a report. A series that fails defacing or still holds an identifier is left out of the archive, and the report gives its reason code. Every run starts from the documented defaults.",
+      "mode": "batch",
+      "inputs": {
+        "study": {
+          "source": "files",
+          "record": "count",
+          "type": "neuro:dicom-series",
+          "formats": ["dicom", "nifti"],
+          "description": "A study as DICOM or NIfTI files, for one or more participants.",
+          "minimum": 1
+        },
+        "mapping": {
+          "source": "files",
+          "record": "count",
+          "type": "file:table",
+          "formats": ["table"],
+          "description": "Optional naming CSV: patient name, DOB, UR number, research ID, or the app's study CSV.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "preset": {
+          "type": "string",
+          "enum": ["strict", "clinical_research", "selective"],
+          "default": "strict",
+          "description": "Metadata policy: technical fields only, the clinical research policy (keep dates, replace the patient ID and UIDs), or strict with the action parameters applied."
+        },
+        "method": {
+          "type": "string",
+          "enum": ["allineate", "allineate_robustfov", "allineate_hel", "allineate_hel_robustfov", "mindgrab", "mindgrab_robust", "mindgrab8", "mindgrab_robust8", "none"],
+          "default": "allineate",
+          "description": "Defacing method for every series that can show a face; none scrubs and renames only and needs allowUndefaced."
+        },
+        "layout": {
+          "type": "string",
+          "enum": ["bids", "flat"],
+          "default": "bids",
+          "description": "BIDS-style folders or flat file names."
+        },
+        "allowUndefaced": {
+          "type": "boolean",
+          "default": false,
+          "description": "Explicitly allow exporting series without defacing."
+        },
+        "unmatched": {
+          "type": "string",
+          "enum": ["stop", "skip", "auto"],
+          "description": "Participants without a mapping row: stop the run, leave them out, or number them. Defaults to stop with a mapping and auto without."
+        },
+        "actionPatientId": {
+          "type": "string",
+          "enum": ["remove", "replace_research_id"],
+          "description": "Patient ID in sidecars: remove it or replace it with the research ID. Sets the selective policy."
+        },
+        "actionAccession": {
+          "type": "string",
+          "enum": ["remove", "replace_consistent"],
+          "description": "Accession number: remove it or replace it with a per-run pseudonym. Sets the selective policy."
+        },
+        "actionDates": {
+          "type": "string",
+          "enum": ["remove", "keep", "year_only"],
+          "description": "Study, series and acquisition dates: remove, keep, or keep the year only. Sets the selective policy."
+        },
+        "actionTimes": {
+          "type": "string",
+          "enum": ["remove", "date_only"],
+          "description": "Study and acquisition times: remove them, or reduce date-times to the date. Sets the selective policy."
+        },
+        "actionUids": {
+          "type": "string",
+          "enum": ["remove", "replace_consistent"],
+          "description": "Study, series and instance UIDs: remove them or replace them consistently within the run. Sets the selective policy."
+        },
+        "actionFreeText": {
+          "type": "string",
+          "enum": ["remove", "clean"],
+          "description": "Descriptions and comments: remove them, or keep only allowlisted MRI sequence words (such as T1, MPRAGE, FLAIR) and mark those series for review. Sets the selective policy."
+        }
+      },
+      "artifacts": {
+        "archive": {
+          "type": "neuro:archive",
+          "mediaType": "application/zip",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

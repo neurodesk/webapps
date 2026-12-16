@@ -499,11 +499,12 @@ apps:
       shared_runtime: false
       browser_test: true
       release: true
-  - id: study-deface
-    path: study-deface
+  - id: study-deidentify
+    path: study-deidentify
+    former_paths: [study-deface]
     catalog: neuro
-    title: Study Deface
-    description: Deface, scrub and rename a whole MRI study for sharing.
+    title: Study De-identify
+    description: De-identify, deface and rename an MRI study for sharing.
     categories: [privacy]
     keywords: [defacing, de-identification, anonymisation, anonymization, PHI, DICOM, BIDS, batch, renaming, data sharing, MindGrab]
     anatomy: [brain]

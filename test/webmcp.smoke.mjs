@@ -19,6 +19,7 @@
 //
 //   pnpm build && node test/webmcp.smoke.mjs
 //   SMOKE_APPS=brain-extraction,n4 WEBMCP_RUNS=1 WEBMCP_REPORT=report.json WEBMCP_SHOTS=shots node test/webmcp.smoke.mjs
+import uploadOnly from '../registry/upload-only.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -328,7 +329,12 @@ try {
         const loadable = entry.describe.examples;
         delete entry.describe;
         entry.runs = [];
-        if (!loadable.length) entry.runs.push({ outcome: 'no loadable example', reasons: entry.unavailableExamples });
+        if (Object.hasOwn(uploadOnly, app.id)) {
+          assert.equal(loadable.length, 0);
+          assert.ok(entry.pageInputs?.checked > 0, `${app.id}: no local input verified`);
+        } else if (!loadable.length) {
+          entry.runs.push({ outcome: 'no loadable example', reasons: entry.unavailableExamples });
+        }
         for (const example of ALL_EXAMPLES ? loadable : loadable.slice(0, 1)) entry.runs.push(await runInPage(app, example));
         const unexpected = entry.runs.filter(run => run.outcome !== 'completed' && !expected(app, run));
         if (unexpected.length) throw new Error(`example runs ${unexpected.map(run => `${run.example ?? ''} ${run.outcome}: ${JSON.stringify(run.error ?? run.reasons ?? '')}`).join('; ')}`);

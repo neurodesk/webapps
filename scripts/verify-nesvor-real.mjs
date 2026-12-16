@@ -58,17 +58,17 @@ export function validateScientificOutput(bytes, provenance, log, options) {
   return { dims: volume.dims, affine: volume.affine, spacingMm: spacing, extentMm: volume.dims.map((value, i) => value * spacing[i]), minimum, maximum, mean: sum / volume.data.length, voxels: volume.data.length };
 }
 
-export async function cachedAsset(entry, lock, cache, { fetch = globalThis.fetch, signal } = {}) {
-  if (!lock || !/^[a-f0-9]{64}$/.test(lock.sha256) || !Number.isSafeInteger(lock.bytes)) throw new Error(`Example asset has no valid lock: ${entry.name}`);
-  const path = join(cache, lock.sha256);
+export async function cachedAsset(entry, cache, { fetch = globalThis.fetch, signal } = {}) {
+  if (!/^[a-f0-9]{64}$/.test(entry.sha256) || !Number.isSafeInteger(entry.bytes) || entry.bytes <= 0) throw new Error(`Example asset has no valid lock: ${entry.name}`);
+  const path = join(cache, entry.sha256);
   try {
     const bytes = await readFile(path);
-    if (bytes.length === lock.bytes && digest(bytes) === lock.sha256) return bytes;
+    if (bytes.length === entry.bytes && digest(bytes) === entry.sha256) return bytes;
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const response = await fetch(entry.url, { signal });
   if (!response.ok) throw new Error(`Example download failed for ${entry.name}: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length !== lock.bytes || digest(bytes) !== lock.sha256) throw new Error(`Example checksum or byte count mismatch: ${entry.name}`);
+  if (bytes.length !== entry.bytes || digest(bytes) !== entry.sha256) throw new Error(`Example checksum or byte count mismatch: ${entry.name}`);
   const temporary = `${path}.${randomUUID()}.partial`;
   await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 });
   await rename(temporary, path);
@@ -98,10 +98,9 @@ export async function runScientificValidation({ baseUrl, credential, pairingCode
     if (!path.startsWith('..') && !path.startsWith('/')) throw new Error('Scientific reports, volumes and cached data must stay outside the source repository.');
   }
   if ((await readdir(reportDirectory)).length) throw new Error('Use a new empty report directory for each scientific validation run.');
-  const examples = JSON.parse(await readFile(join(root, 'apps/nesvor/examples.json'), 'utf8'));
+  const examples = JSON.parse(await readFile(join(root, 'test/example-fixtures/nesvor.json'), 'utf8'));
   const example = examples.find(example => example.id === 'svrtk-simulated-fetal');
   if (example.files.length !== 6 || example.files.some(file => file.role !== 'stack')) throw new Error('Expected the pinned six-stack example.');
-  const lock = JSON.parse(await readFile(join(root, 'registry/offline-assets.lock.json'), 'utf8'));
   const expectedImage = JSON.parse(await readFile(join(root, 'registry/neurocontainers.json'), 'utf8')).containers.nesvor.image;
   const client = createComputeClient({ baseUrl, token: credential, fetch });
   if (!credential) await client.pair(pairingCode, { signal });
@@ -111,14 +110,13 @@ export async function runScientificValidation({ baseUrl, credential, pairingCode
   for (let i = 0; i < example.files.length; i++) {
     signal?.throwIfAborted();
     const entry = example.files[i];
-    const pinned = lock.assets[entry.url];
-    const bytes = await cachedAsset(entry, pinned, cacheDirectory, { fetch, signal });
+    const bytes = await cachedAsset(entry, cacheDirectory, { fetch, signal });
     readVolume(arrayBuffer(bytes));
     const file = `stack-${i}`;
     const thickness = thicknesses.length === 1 ? thicknesses[0] : thicknesses[i];
     files[file] = new Blob([bytes]);
     stacks.push({ file, thickness });
-    inputs.push({ name: entry.name, url: entry.url, sha256: pinned.sha256, bytes: pinned.bytes, thicknessMm: thickness });
+    inputs.push({ name: entry.name, url: entry.url, sha256: entry.sha256, bytes: entry.bytes, thicknessMm: thickness });
   }
   const options = presetOptions('fetal-brain');
   const startedAt = new Date().toISOString();

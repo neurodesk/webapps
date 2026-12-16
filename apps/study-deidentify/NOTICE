@@ -1,0 +1,25 @@
+Study De-identify
+Copyright (c) 2026 Neurodesk
+MIT
+
+Third-party components
+
+@neurodesk/deface, BSD-2-Clause, packages/deface
+  The defacing pipeline. It runs niimath (BSD-2-Clause, https://github.com/rordenlab/niimath)
+  and MindGrab from @brainchop/core (MIT, https://github.com/neuroneural/brainchop-core).
+  See packages/deface/NOTICE.
+@niivue/dcm2niix, BSD-2-Clause, https://github.com/rordenlab/dcm2niix
+  DICOM to NIfTI conversion in WebAssembly. The package's NOTICES file lists the parts of
+  dcm2niix under other terms.
+fflate, MIT, https://github.com/101arrowz/fflate
+  gzip and ZIP output, through @neurodesk/study-deidentify.
+NiiVue, BSD-2-Clause, https://github.com/niivue/niivue
+  The quality-control image viewer.
+MNI152 average template avg152T1 and its face mask, downloaded once from the Hugging Face
+  revisions pinned in packages/deface/model.manifest.json and checked by SHA-256. The template
+  carries the ICBM152 copyright notice of the Montreal Neurological Institute.
+
+Example data
+
+Vestibular-Schwannoma-SEG (Shapey et al., The Cancer Imaging Archive, 2021), CC BY 4.0,
+  https://doi.org/10.7937/TCIA.9YTJ-5Q73: one T1-weighted DICOM series, pinned in examples.json.

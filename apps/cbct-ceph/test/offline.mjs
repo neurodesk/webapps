@@ -20,7 +20,7 @@ export async function syntheticSkullCbct() {
   return cachedSample;
 }
 
-export async function verifyOffline(page, { download }) {
+export async function uploadFixture(page) {
   const sample = await syntheticSkullCbct();
   await page.locator("#imageInput").setInputFiles({
     name: sample.name,
@@ -30,6 +30,10 @@ export async function verifyOffline(page, { download }) {
   await expect(page.locator("#fileInfo")).toContainText("synthetic-cbct-skull.nii.gz", {
     timeout: 60000,
   });
+}
+
+export async function verifyOffline(page, { download }) {
+  await uploadFixture(page);
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Cephalogram ready · /, {
