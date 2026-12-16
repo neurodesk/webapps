@@ -490,6 +490,10 @@ export function definePacsPanel(view = globalThis.window) {
         try {
           await client.dicomCancelTransfer(id);
           cancelAccepted = true;
+          cancelRequested = false;
+          if (this.#activeDelivery && this.#activeDelivery.exportId === sealed.exportId) {
+            this.#activeDelivery.cancelRequested = false;
+          }
         } catch (err) {
           if (gen === this.#sessionGen) {
             this.#onStatus?.(`PACS cancel request failed (${err.message}) — click Stop to retry.`);
@@ -557,8 +561,8 @@ export function definePacsPanel(view = globalThis.window) {
               recordUnresolved();
               throw retryErr;
             }
-          } else if (createErr?.status === 409) {
-            // A transfer for this export already exists (e.g. paused); keep unresolved guard.
+          } else if (createErr?.status === 409 && createErr?.code === 'transfer-paused') {
+            // A paused transfer for this export already exists; keep unresolved guard.
             recordUnresolved();
             throw createErr;
           } else {
@@ -579,7 +583,7 @@ export function definePacsPanel(view = globalThis.window) {
           nodeId: sealed.nodeId,
           idempotencyKey,
           createSpec,
-          cancelRequested,
+          cancelRequested: cancelRequested && !cancelAccepted,
           state: created.state,
           snapshot: created,
         };
@@ -603,22 +607,30 @@ export function definePacsPanel(view = globalThis.window) {
       if (!this.archiveEnabled || !this.#activeDelivery?.transferId || this.#busy) return;
       const gen = this.#sessionGen;
       const client = this.#client;
-      const transferId = this.#activeDelivery.transferId;
+      const delivery = this.#activeDelivery;
+      const transferId = delivery.transferId;
+      // An explicit retry begins a fresh delivery attempt; clear any prior attempt's cancel flag.
+      delivery.cancelRequested = false;
       const watchController = new AbortController();
       this.#deliveryInFlight = true;
       this.#setBusy(true, watchController);
+      let retryAcked = false;
+      let cancelRequested = false;
       let cancelInFlight = false;
       let cancelAccepted = false;
-      this.#onCancelHandler?.(async () => {
-        if (cancelInFlight || cancelAccepted) return;
+
+      const sendServerCancel = async id => {
+        if (!id || cancelInFlight || cancelAccepted) return;
         cancelInFlight = true;
         if (gen === this.#sessionGen) {
           this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
-          this.#onLog?.(`PACS: requesting cancellation for delivery ${transferId}`);
+          this.#onLog?.(`PACS: requesting cancellation for delivery ${id}`);
         }
         try {
-          await client.dicomCancelTransfer(transferId);
+          await client.dicomCancelTransfer(id);
           cancelAccepted = true;
+          cancelRequested = false;
+          delivery.cancelRequested = false;
         } catch (err) {
           if (gen === this.#sessionGen) {
             this.#onStatus?.(`PACS cancel request failed (${err.message}) — click Stop to retry.`);
@@ -627,11 +639,25 @@ export function definePacsPanel(view = globalThis.window) {
         } finally {
           cancelInFlight = false;
         }
+      };
+
+      this.#onCancelHandler?.(async () => {
+        cancelRequested = true;
+        delivery.cancelRequested = true;
+        if (retryAcked) {
+          await sendServerCancel(transferId);
+        } else if (gen === this.#sessionGen) {
+          this.#onStatus?.('Cancellation queued — waiting for retry acknowledgement…');
+        }
       });
       this.#onStatus?.('Retrying unsent/rejected PACS slices…');
       this.#onProgress?.(0.05);
       try {
         await client.dicomRetryTransfer(transferId);
+        retryAcked = true;
+        if (cancelRequested) {
+          await sendServerCancel(transferId);
+        }
         if (gen !== this.#sessionGen || watchController.signal.aborted) return;
         this.#onLog?.(`PACS: retrying delivery transfer ${transferId}`);
         await this.#watchDelivery(transferId, watchController.signal, gen, client);
@@ -672,6 +698,8 @@ export function definePacsPanel(view = globalThis.window) {
         try {
           await client.dicomCancelTransfer(id);
           cancelAccepted = true;
+          cancelRequested = false;
+          delivery.cancelRequested = false;
         } catch (err) {
           if (gen === this.#sessionGen) {
             this.#onStatus?.(`PACS cancel request failed (${err.message}) — click Stop to retry.`);
@@ -695,9 +723,22 @@ export function definePacsPanel(view = globalThis.window) {
       this.#onProgress?.(0.05);
       try {
         if (!transferId && delivery.createSpec) {
-          const recovered = await client.dicomCreateTransfer(delivery.createSpec, {
-            idempotencyKey: delivery.idempotencyKey,
-          });
+          let recovered;
+          try {
+            recovered = await client.dicomCreateTransfer(delivery.createSpec, {
+              idempotencyKey: delivery.idempotencyKey,
+            });
+          } catch (recoverErr) {
+            if (
+              (recoverErr?.code === 'profile-changed' || recoverErr?.code === 'not-found' || recoverErr?.code === 'expired')
+              && gen === this.#sessionGen
+              && this.#activeDelivery === delivery
+            ) {
+              // Gateway proved no active transfer exists for this unresolved placeholder.
+              this.#activeDelivery = null;
+            }
+            throw recoverErr;
+          }
           transferId = recovered.transferId;
           if (cancelRequested) {
             await sendServerCancel(transferId);

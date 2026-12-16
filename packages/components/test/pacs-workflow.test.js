@@ -1540,3 +1540,189 @@ test('nd-pacs-panel Round 3 recovery: 502+403/409 unresolved preservation, cance
   await new Promise(r => setTimeout(r, 40));
   assert.equal(createCalls, callsBeforeReset + 1, 'must not replay POST after session reset when no cancel was requested');
 });
+
+test('nd-pacs-panel Round 4: retry clears cancelRequested, Stop queues during retry ack, and 409 profile-changed is not stuck unresolved', async () => {
+  const { window } = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/' });
+  const { document } = window;
+  window.HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+  window.HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+
+  const sliceBytes = [
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.950.3.1', ipp: [0, 0, 0], instanceNumber: 1, rows: 4, cols: 4 }),
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.950.3.2', ipp: [0, 0, 1], instanceNumber: 2, rows: 4, cols: 4 }),
+  ];
+  const hashes = await Promise.all(sliceBytes.map(b => sha256Hex(b)));
+
+  const events = [];
+  let watchStep = 0;
+  let createScript = [];
+  let retryScript = [];
+
+  const client = {
+    baseUrl: 'http://127.0.0.1:9999',
+    token: 'tok-1',
+    async pair() { return { token: 'tok-1', clientId: 'owner-1' }; },
+    async disconnect() {},
+    async info() {
+      return {
+        service: 'neurodesk-compute',
+        ownership: 'pairing',
+        tools: [],
+        dicom: {
+          version: 1,
+          nodes: [{ id: 'lab', profileRevision: 'r1', operations: ['search', 'retrieve', 'store'], outputFamilies: ['derivedMR'], verification: ['query'] }],
+          limits: { ownerBytes: 1e8, maxInstances: 512, retentionSeconds: 3600, searchSeconds: 300 },
+        },
+      };
+    },
+    async dicomCreateExport() {
+      return {
+        exportId: 'exp-r4',
+        status: 'sealed',
+        seriesInstanceUid: '2.25.333333333333333333333333333330001',
+        slots: [
+          { slot: 0, sopInstanceUid: '2.25.333333333333333333333333333330101' },
+          { slot: 1, sopInstanceUid: '2.25.333333333333333333333333333330102' },
+        ],
+      };
+    },
+    async dicomSealExport() {
+      return {
+        exportId: 'exp-r4',
+        retrievalId: 'ret-r4',
+        status: 'sealed',
+        manifestDigest: 'md-exp-r4',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        seriesInstanceUid: '2.25.333333333333333333333333333330001',
+        objectCount: 2,
+        reviewMetadata: { patientId: 'PAT001', issuerOfPatientId: 'HOSP', patientName: 'DOE^JANE', patientBirthDate: '', patientSex: '', accessionNumber: '', studyInstanceUid: '1.2.826.0.1.3680043.10.200.1' },
+        priorDeliveries: [],
+      };
+    },
+    async dicomCreateTransfer() {
+      const fn = createScript.shift();
+      return fn ? fn() : { transferId: 'tr-r4', state: 'queued', sequence: 1 };
+    },
+    async dicomRetryTransfer(id) {
+      const fn = retryScript.shift();
+      if (fn) await fn();
+      events.push(`retry:${id}`);
+      return { transferId: id, state: 'queued' };
+    },
+    async dicomCancelTransfer(id) {
+      events.push(`cancel:${id}`);
+      return { transferId: id, state: 'cancelled' };
+    },
+    async dicomWatchTransfer(id, handlers) {
+      watchStep += 1;
+      if (watchStep === 1) {
+        // First send -> wait slightly so Stop fires, then settle cancelled.
+        await new Promise(r => setTimeout(r, 30));
+        const snap = { transferId: id, state: 'cancelled', counts: { total: 2, accepted: 1, rejected: 0, unknown: 0 } };
+        handlers.onState?.(snap);
+        return snap;
+      }
+      if (watchStep === 2) {
+        // Retry -> reports sending, then drops!
+        handlers.onState?.({ transferId: id, state: 'sending', counts: { total: 2, accepted: 1, rejected: 0, unknown: 0 } });
+        throw new Error('SSE dropped');
+      }
+      if (watchStep === 3) {
+        // Check status -> settles accepted (MUST NOT have received a cancel!).
+        const snap = { transferId: id, state: 'accepted', counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 } };
+        handlers.onState?.(snap);
+        return snap;
+      }
+      const snap = { transferId: id, state: 'cancelled', counts: { total: 2, accepted: 1, rejected: 0, unknown: 0 } };
+      handlers.onState?.(snap);
+      return snap;
+    },
+  };
+
+  let activeCancelFn = null;
+  const panel = createPacsPanel({
+    id: 'testPacsR5',
+    storageKey: 'test.pacs.r5',
+    createClient: () => client,
+    onCancelHandler: fn => { activeCancelFn = fn; },
+  }, document);
+  document.body.append(panel);
+  panel.connection.address = 'http://127.0.0.1:9999';
+  panel.connection.token = 'pair-code';
+  await panel.connection.connect();
+
+  const ctx = await buildSourceContext({
+    retrieval: {
+      retrievalId: 'ret-r4',
+      status: 'ready',
+      expiresAt: '2099-01-01T00:00:00Z',
+      manifest: {
+        retrievalId: 'ret-r4',
+        manifestDigest: 'md-r4',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        destinationIdentity: 'lab',
+        patientId: 'PAT001',
+        issuerOfPatientId: 'HOSP',
+        studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+        originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+        inputs: [{
+          role: 'uni',
+          seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+          expectedSopInstanceUids: ['1.2.826.0.1.3680043.10.950.3.1', '1.2.826.0.1.3680043.10.950.3.2'],
+          objects: [
+            { objectId: 'o0', sopInstanceUid: '1.2.826.0.1.3680043.10.950.3.1', sha256: hashes[0] },
+            { objectId: 'o1', sopInstanceUid: '1.2.826.0.1.3680043.10.950.3.2', sha256: hashes[1] },
+          ],
+        }],
+      },
+    },
+    roleSeriesBytes: { uni: sliceBytes },
+  });
+  const t1Data = Float32Array.from({ length: 4 * 4 * 2 }, (_, idx) => 1100 + idx);
+  const retryBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Retry PACS delivery');
+  const checkBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Check delivery status');
+
+  // 1. First-attempt 409 profile-changed MUST NOT stick unresolved!
+  createScript = [async () => { throw Object.assign(new Error('profile changed'), { status: 409, code: 'profile-changed' }); }];
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(panel.hasUnresolvedDelivery, false, '409 profile-changed on first POST creates no transfer');
+  assert.equal(checkBtn.hidden, true);
+
+  // 2. Stop -> cancelled -> Retry -> watch drop -> Check status MUST NOT resend cancel!
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 10));
+  await activeCancelFn();
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(panel.activeDelivery?.state, 'cancelled');
+  assert.deepEqual(events, ['cancel:tr-r4']);
+
+  retryBtn.click();
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(panel.hasUnresolvedDelivery, true);
+  assert.equal(checkBtn.hidden, false);
+
+  checkBtn.click();
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(panel.activeDelivery?.state, 'accepted');
+  assert.deepEqual(events, ['cancel:tr-r4', 'retry:tr-r4'], 'Check after explicit retry must NOT resend old cancel');
+
+  // 3. Stop clicked while retry POST is in flight queues until retry resolves, then cancels AFTER retry!
+  panel.activeDelivery.state = 'partial';
+  panel.activeDelivery.snapshot = { state: 'partial', counts: { total: 2, accepted: 1, rejected: 1, unknown: 0 } };
+  retryBtn.hidden = false;
+  events.length = 0;
+  let resolveRetry = null;
+  retryScript = [() => new Promise(r => { resolveRetry = r; })];
+  retryBtn.click();
+  await new Promise(r => setTimeout(r, 10));
+  await activeCancelFn();
+  assert.deepEqual(events, [], 'cancel must wait until retry ack completes');
+  resolveRetry();
+  await new Promise(r => setTimeout(r, 40));
+  assert.deepEqual(events, ['retry:tr-r4', 'cancel:tr-r4'], 'queued cancel must fire immediately AFTER retry ack');
+});
