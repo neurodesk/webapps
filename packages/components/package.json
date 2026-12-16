@@ -140,6 +140,10 @@
       "types": "./src/handoff/index.d.ts",
       "default": "./src/handoff/index.js"
     },
+    "./local-mounts": {
+      "types": "./src/local-mounts/index.d.ts",
+      "default": "./src/local-mounts/index.js"
+    },
     "./elements/compute-connection": {
       "types": "./src/elements/compute-connection.d.ts",
       "default": "./src/elements/compute-connection.js"

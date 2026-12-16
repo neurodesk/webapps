@@ -18,9 +18,12 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     brandName: shellScript.dataset.brandName || 'Neurodesk',
     moreAppsLabel: shellScript.dataset.moreAppsLabel || 'More Neurodesk web apps',
     shell: shellScript.dataset.appShell,
+    localMounts: shellScript.dataset.localMounts || document.documentElement.getAttribute('data-neurodesk-local-mounts') || 'enabled',
     standaloneHref: new URL(shellScript.dataset.standaloneHref || 'standalone.json', shellScript.src).href,
     componentsHref: new URL(shellScript.dataset.componentsHref || 'shell-adapters/components/', shellScript.src).href,
   };
+  const localMountsDisabled = () => metadata.localMounts === 'disabled'
+    || document.documentElement.getAttribute('data-neurodesk-local-mounts') === 'disabled';
   let standaloneStylesReady;
 
   // Local to this catalogue origin. Never retain a path, query, file or run.
@@ -79,6 +82,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     cite: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h12a2 2 0 0 1 2 2V21H7a2 2 0 0 1-2-2V3.5Z"/><path d="M7 17h12M9 7h6"/></svg>',
     privacy: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s8-3.8 8-10V5l-8-3-8 3v6c0 6.2 8 10 8 10Z"/></svg>',
     standalone: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>',
+    folders: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>',
     support: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/><path d="m5.6 5.6 3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/></svg>',
     theme: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     apps: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>',
@@ -240,17 +244,30 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
       + `</section>`;
   }
 
+  function localMountsPrivacyHtml() {
+    if (localMountsDisabled()) return '';
+    return '<h3>Local folders</h3><p>Mounting a folder keeps files on your device and never uploads them. Folders open read-only unless you explicitly save results to them. Remembering a folder across reloads is opt-in and stores a browser handle on this catalogue origin for its apps; use Forget to remove it. Apps that use a compute server still follow their own execution policy for files you open.</p>';
+  }
+
   // What a browser AI agent can read through the app's WebMCP tools: shared, so it closes every
   // Privacy dialog, the app's own included.
   function agentPrivacyHtml() {
-    if (!information?.shared?.agents) return '';
-    const resultPrivacy = information.resultTargets?.length
+    const localMountsPrivacy = localMountsPrivacyHtml();
+    const agents = information?.shared?.agents;
+    if (!agents && !localMountsPrivacy) return '';
+    const resultPrivacy = information?.resultTargets?.length
       ? '<h3>Opening a result in another webapp</h3><p>Only the file you choose passes to the other app on this site. Your browser stores it locally during the transfer. The receiving app removes the stored copy after reading it. An unclaimed transfer expires after two minutes and is cleared on a later visit.</p>'
       : '';
+    const recentPrivacy = agents
+      ? '<h3>Recently used apps</h3><p>This catalogue stores up to five recent app IDs in this browser. The list contains no file names or data. Use Clear history in the catalogue to remove it.</p>'
+      : '';
+    const agentBlock = agents ? `<h3>AI agents in your browser</h3><p>${escapeHtml(agents)}</p>` : '';
     return `<section class="nd-app-info" data-neurodesk-app-info="privacy">`
-      + `<h3>Recently used apps</h3><p>This catalogue stores up to five recent app IDs in this browser. The list contains no file names or data. Use Clear history in the catalogue to remove it.</p>`
+      + recentPrivacy
       + resultPrivacy
-      + `<h3>AI agents in your browser</h3><p>${escapeHtml(information.shared.agents)}</p></section>`;
+      + localMountsPrivacy
+      + agentBlock
+      + `</section>`;
   }
 
   function citationHtml(item) {
@@ -349,32 +366,64 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     if (section.firstElementChild) body.append(section.firstElementChild);
   }
 
+  function ensureWorkspaceStyles() {
+    if (!standaloneStylesReady) {
+      const existing = document.querySelector('[data-standalone-styles]');
+      const styles = existing || element('link');
+      standaloneStylesReady = styles.sheet ? Promise.resolve() : new Promise((resolve, reject) => {
+        styles.addEventListener('load', resolve, { once: true });
+        styles.addEventListener('error', () => {
+          styles.remove();
+          standaloneStylesReady = null;
+          reject(new Error('Workspace stylesheet could not be loaded'));
+        }, { once: true });
+      });
+      if (!existing) {
+        styles.rel = 'stylesheet';
+        styles.href = new URL('styles/imaging-workspace.css', metadata.componentsHref).href;
+        styles.dataset.standaloneStyles = '';
+        document.head.append(styles);
+      }
+    }
+    return standaloneStylesReady;
+  }
+
+  async function openLocalFolders(options = {}) {
+    if (localMountsDisabled()) return;
+    try {
+      const [{ openShellLocalFolders }] = await Promise.all([
+        import(/* @vite-ignore */ new URL('local-mounts/shell.js', metadata.componentsHref).href),
+        ensureWorkspaceStyles(),
+      ]);
+      await openShellLocalFolders({ ...options, document });
+    } catch (error) {
+      console.error('Local folders dialog could not be loaded', error);
+      window.alert('Local folders could not be opened. Please try again.');
+    }
+  }
+
+  document.addEventListener('nd-open-local-folders', (event) => {
+    if (localMountsDisabled()) return;
+    void openLocalFolders({
+      target: event.detail?.target ?? null,
+      trigger: event.detail?.trigger ?? document.activeElement,
+      onOpen: event.detail?.onOpen,
+      title: event.detail?.title,
+    });
+  });
+
   async function openAppInformation(kind) {
+    if (kind === 'folders') {
+      await openLocalFolders({ trigger: document.activeElement });
+      return;
+    }
     if (kind === 'standalone') {
       try {
         const response = await fetch(metadata.standaloneHref);
         if (!response.ok) throw new Error(`Standalone catalog: HTTP ${response.status}`);
         const catalog = await response.json();
         const { openStandalone } = await import(/* @vite-ignore */ new URL('ui/renderStandalone.js', metadata.componentsHref).href);
-        if (!standaloneStylesReady) {
-          const existing = document.querySelector('[data-standalone-styles]');
-          const styles = existing || element('link');
-          standaloneStylesReady = styles.sheet ? Promise.resolve() : new Promise((resolve, reject) => {
-            styles.addEventListener('load', resolve, { once: true });
-            styles.addEventListener('error', () => {
-              styles.remove();
-              standaloneStylesReady = null;
-              reject(new Error('Standalone stylesheet could not be loaded'));
-            }, { once: true });
-          });
-          if (!existing) {
-            styles.rel = 'stylesheet';
-            styles.href = new URL('styles/imaging-workspace.css', metadata.componentsHref).href;
-            styles.dataset.standaloneStyles = '';
-            document.head.append(styles);
-          }
-        }
-        await standaloneStylesReady;
+        await ensureWorkspaceStyles();
         openStandalone({ title: metadata.title, app: catalog.apps[metadata.id], installed: document.documentElement.hasAttribute('data-neurodesk-offline') });
       } catch (error) {
         console.error('Standalone information could not be loaded', error);
@@ -406,6 +455,9 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
       createControlAction('cite', 'Cite', 'cite'),
     ];
     informationActions.push(createControlAction('standalone', 'Standalone', 'standalone'));
+    if (!localMountsDisabled()) {
+      informationActions.push(createControlAction('folders', 'Folders', 'folders'));
+    }
     const privacy = createControlAction('privacy', 'Privacy', 'privacy');
     const execution = information?.execution || information?.shared?.execution;
     if (execution) privacy.setAttribute('aria-description', execution);
@@ -442,7 +494,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
         panel.hidePopover();
         menu.focus({ preventScroll: true });
       }, true);
-      const narrow = window.matchMedia('(max-width: 1100px)');
+      const narrow = window.matchMedia('(max-width: 1240px)');
       function arrange() {
         if (narrow.matches === navigation.contains(menu)) return;
         if (narrow.matches) {

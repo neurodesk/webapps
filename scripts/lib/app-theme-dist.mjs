@@ -25,6 +25,7 @@ export async function applyAppTheme({
     moreAppsHref: '../',
     iconHref: './neurodesk-logo.svg',
     information,
+    localMounts: app.local_mounts,
   });
   await writeFile(indexPath, themed);
   await cp(themeFile, join(distDir, 'app-theme.css'));

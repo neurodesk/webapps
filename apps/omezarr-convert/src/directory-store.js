@@ -4,10 +4,14 @@
 // cancelled or fails calls discard(), which aborts any open file and removes that subfolder,
 // so the same folder can take a retry.
 export async function directoryStore(parent, name) {
+  const lower = name.toLowerCase();
   for await (const entry of parent.keys()) {
-    if (entry === name) throw new Error(`${parent.name} already holds ${name}; choose another folder or remove it.`);
+    if (entry.toLowerCase() === lower) {
+      throw new Error(`${parent.name} already holds ${entry}; choose another folder or remove it.`);
+    }
   }
   const root = await parent.getDirectoryHandle(name, { create: true });
+  let owned = true;
   const created = new Map();
   const open = new Set();
   const folder = (path, create) => {
@@ -54,6 +58,8 @@ export async function directoryStore(parent, name) {
     async discard() {
       await Promise.all([...open].map((writable) => writable.abort().catch(() => {})));
       open.clear();
+      if (!owned) return;
+      owned = false;
       await parent.removeEntry(name, { recursive: true });
     },
   };

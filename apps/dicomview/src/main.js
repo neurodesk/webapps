@@ -14,6 +14,7 @@ import {
 import { downloadBlob, downloadFile } from '@neurodesk/webapp-components/file-io';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { handoffTargets, sendHandoff } from '@neurodesk/webapp-components/handoff';
+import { getSharedLocalMounts, saveFilesToDirectory } from '@neurodesk/webapp-components/local-mounts';
 import { readImageSeries } from '@neurodesk/runtime-support/dcm2niix-client';
 import { mountViewer } from '@neurodesk/runtime-support/freebrowse-viewer';
 import { SHOW_RENDER } from '@niivue/niivue';
@@ -87,9 +88,14 @@ const state = {
 const jobs = new Map();
 let shown = null;
 
+const localMounts = getSharedLocalMounts(window);
+const supportsLocalExport = typeof window.showDirectoryPicker === 'function';
+if (supportsLocalExport) $('saveFolderButton').hidden = false;
+
 function syncButtons() {
   $('protocolButton').disabled = !state.index || jobs.has('index') || jobs.has('protocol');
   $('convertAllButton').disabled = !state.index || jobs.has('index') || jobs.has('batch');
+  $('saveFolderButton').disabled = !supportsLocalExport || !state.index || !currentSeries() || jobs.has('index') || jobs.has('local-export');
 }
 
 function assertGeneration(generation) {
@@ -198,6 +204,7 @@ const seriesList = createResultList({
   onView: (uid) => selectSeries(uid),
   onDownload: (uid) => { void downloadSeries(uid); },
 });
+seriesList.localSave = false;
 
 function renderSeriesList() {
   if (!state.index) return;
@@ -538,6 +545,52 @@ async function convertAll() {
 }
 
 $('convertAllButton').addEventListener('click', () => { void convertAll(); });
+
+async function saveCurrentSeriesToFolder(dirHandle) {
+  const { generation } = state;
+  const series = currentSeries();
+  if (!series) return;
+  const controller = begin('local-export', `Saving ${describeSeries(series)} to folder…`);
+  let lease = null;
+  try {
+    const outputs = await Promise.race([conversions.request(series), untilAborted(controller.signal)]);
+    assertGeneration(generation);
+    const items = [];
+    for (const { image, sidecar } of downloadFiles(series, outputs, state.index.series)) {
+      items.push({ name: image.name, blob: image });
+      if (sidecar) items.push({ name: sidecar.name, blob: sidecar });
+    }
+    lease = await localMounts.acquireExportLease(dirHandle, {
+      signal: controller.signal,
+      onWait: () => report('local-export', 0, 'Waiting for another tab to finish writing…'),
+    });
+    const outcome = await saveFilesToDirectory(lease.handle, items, {
+      overwrite: false,
+      signal: controller.signal,
+      onProgress: ({ index, total, name }) => report('local-export', (index + 0.5) / total, `Saving ${name}…`),
+    });
+    assertGeneration(generation);
+    await localMounts.mountHandle(dirHandle, { remember: false }).catch(() => {});
+    finish('local-export', controller, `Saved ${outcome.saved.length} file${outcome.saved.length === 1 ? '' : 's'} to ${dirHandle.name}`);
+  } catch (error) {
+    finish('local-export', controller, 'Save to folder', { error });
+  } finally {
+    lease?.release();
+  }
+}
+
+$('saveFolderButton').addEventListener('click', async () => {
+  if (!supportsLocalExport || !currentSeries() || jobs.has('local-export')) return;
+  let dirHandle;
+  try {
+    // Open the readwrite picker synchronously inside the click gesture.
+    dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+  } catch (error) {
+    if (error?.name !== 'AbortError') notify(`Could not access folder: ${error.message}`, true);
+    return;
+  }
+  void saveCurrentSeriesToFolder(dirHandle);
+});
 
 $('forgetButton').addEventListener('click', async () => {
   try {

@@ -96,6 +96,7 @@ export const HARDWARE = new Map([
 // image by default, the DICOM files it came from, or nothing for an app that cannot use a
 // single series (a URL-streaming viewer, a surface editor, a BIDS dataset pipeline).
 export const HANDOFF_FORMS = new Set(['nifti', 'dicom', 'none']);
+export const LOCAL_MOUNTS_POLICIES = new Set(['enabled', 'disabled']);
 const TOOLCHAINS = new Set(['node', 'rust-wasm', 'python-reference']);
 const ASSET_MANIFEST_SCHEMAS = new Set(['scientific-assets-v1', 'pipeline-assets-v1']);
 const PINNED_SOURCE = /^[^/\s]+\/[^@\s]+@[0-9a-f]{40}$/;
@@ -277,6 +278,9 @@ export function parseAppsRegistry(text) {
     }
     if (app.handoff !== undefined && !HANDOFF_FORMS.has(app.handoff)) {
       errors.push(`handoff for ${app.id} must be one of ${[...HANDOFF_FORMS].join(', ')}`);
+    }
+    if (app.local_mounts !== undefined && !LOCAL_MOUNTS_POLICIES.has(app.local_mounts)) {
+      errors.push(`local_mounts for ${app.id} must be one of ${[...LOCAL_MOUNTS_POLICIES].join(', ')}`);
     }
     // A result is a single file. An app can advertise other formats for
     // discovery that need companions or belong to a secondary input.

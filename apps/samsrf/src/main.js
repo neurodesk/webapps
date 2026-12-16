@@ -12,6 +12,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { sha256 } from "@neurodesk/webapp-components/file-io/hash";
+import { getSharedLocalMounts, requestHandlePermission } from "@neurodesk/webapp-components/local-mounts";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { zipSync } from "fflate";
 import { APP } from "./config.js";
@@ -282,7 +283,9 @@ let batchFolderState = null;
 let batchDataFallback = emptyInputs();
 let batchJobs = [];
 let batchHasSessions = false;
+const localMounts = getSharedLocalMounts(window);
 let batchSink = createZipSink();
+let batchOutputDirHandle = null;
 let batchOutputDirName = null;
 let batchStudyModelError = null;
 let batchRunMeta = null;
@@ -1016,9 +1019,11 @@ $("addCurrentToBatch").addEventListener("click", () => {
 $("chooseBatchOutputBtn").addEventListener("click", () => {
   if (busy || typeof window.showDirectoryPicker !== "function") return;
   void window.showDirectoryPicker({ mode: "readwrite" })
-    .then((handle) => {
+    .then(async (handle) => {
+      batchOutputDirHandle = handle;
       batchSink = createFolderSink(handle);
       batchOutputDirName = handle.name || "selected folder";
+      await localMounts.mountHandle(handle, { remember: false }).catch(() => {});
       renderBatchQueue();
       status(`Batch outputs will save to ${batchOutputDirName}/`, { channel: "analysis" });
     })
@@ -1062,6 +1067,7 @@ $("clearBatchBtn").addEventListener("click", () => {
   batchJobs = [];
   batchHasSessions = false;
   batchSink = createZipSink();
+  batchOutputDirHandle = null;
   batchOutputDirName = null;
   batchStudyModelError = null;
   batchRunMeta = null;
@@ -3018,17 +3024,45 @@ async function runBatchSelected() {
   const runnable = batchJobs.filter((job) => job.status === "queued" || job.status === "cancelled" || job.status === "failed");
   if (!runnable.length) throw new Error("No queued batch jobs to run.");
 
-  inputGeneration += 1;
-  exampleControl.cancel();
+  // Reserve busy synchronously BEFORE awaiting permission so another run or queue
+  // edit cannot re-enter while the permission prompt is open.
+  const targetHandle = batchOutputDirHandle;
+  const targetDirName = batchOutputDirName;
+  const targetSink = batchSink;
+  const targetJobs = [...batchJobs];
   const controller = new AbortController();
   setBusy(controller);
+
+  try {
+    // Revalidate write permission synchronously inside the click gesture before locking.
+    if (targetHandle) {
+      await requestHandlePermission(targetHandle, "readwrite", targetDirName || "batch output folder");
+    }
+  } catch (error) {
+    setBusy(null);
+    throw error;
+  }
+  if (controller.signal.aborted) {
+    setBusy(null);
+    throw new DOMException("Cancelled", "AbortError");
+  }
+
+  inputGeneration += 1;
+  exampleControl.cancel();
   progress.begin(`Batch (${runnable.length} job${runnable.length === 1 ? "" : "s"})…`);
   progress.setCancellable(true);
   log.log(`Batch started: ${runnable.length} job${runnable.length === 1 ? "" : "s"}, ${ANALYSES[kind].label}, model ${submittedModel.Name}`, "info", "analysis");
   log.log(`${ENGINE.name} on ${workerCount()} workers`, "info", "technical");
+  let exportLease = null;
   try {
-    const outcome = await runBatch(batchJobs, {
-      sink: batchSink,
+    if (targetHandle) {
+      exportLease = await localMounts.acquireExportLease(targetHandle, {
+        signal: controller.signal,
+        onWait: () => progress.setProgress(0, "Waiting for another tab to finish writing…"),
+      });
+    }
+    const outcome = await runBatch(targetJobs, {
+      sink: targetSink,
       signal: controller.signal,
       summaryMeta: {
         appVersion: APP.version,
@@ -3101,6 +3135,7 @@ async function runBatchSelected() {
     progress.reset();
     throw error;
   } finally {
+    exportLease?.release();
     setBusy(null);
   }
 }

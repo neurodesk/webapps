@@ -303,3 +303,14 @@ test('an imaging workspace page carries its region classes, so it is laid out be
   const partial = page.replace(' id="viewer"', ' id="canvas"');
   assert.doesNotMatch(injectCompositeTheme(partial, { ...metadata, shell: 'imaging-workspace' }), /nd-imaging-/, 'a page without all three regions is left to its app');
 });
+
+test('localMounts disabled policy stamps both the shell script and html root and clears on re-theme', () => {
+  const disabled = injectCompositeTheme(document, { ...metadata, localMounts: 'disabled' });
+  assert.match(disabled, /<html [^>]*data-neurodesk-local-mounts="disabled"/);
+  assert.match(disabled, /data-neurodesk-app-shell[^>]*data-local-mounts="disabled"/);
+  assert.equal(injectCompositeTheme(disabled, { ...metadata, localMounts: 'disabled' }), disabled);
+
+  const enabled = injectCompositeTheme(disabled, metadata);
+  assert.doesNotMatch(enabled, /data-neurodesk-local-mounts/);
+  assert.doesNotMatch(enabled, /data-local-mounts="disabled"/);
+});

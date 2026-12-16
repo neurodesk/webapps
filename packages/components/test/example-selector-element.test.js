@@ -487,7 +487,7 @@ test('resolved upload scope exposes misplaced selectors to the interface audit',
 });
 
 test('a non-scan input offers Load folder only when it opts in', () => {
-  for (const [attributes, expected] of [['', ['Load files…']], [' data-neurodesk-folder', ['Load files…', 'Load folder…']]]) {
+  for (const [attributes, expected] of [['', ['Load files…', 'Local folders…']], [' data-neurodesk-folder', ['Load files…', 'Load folder…', 'Local folders…']]]) {
     const { window } = new JSDOM(`<body><div id="scope"><label class="nd-file"><input type="file" data-neurodesk-input="dataset"${attributes}></label></div></body>`);
     const scope = window.document.getElementById('scope');
     const control = createExampleSelector({ examples, onLoad: async () => {}, scope }, window.document);
@@ -508,7 +508,7 @@ test('the menu ends with file actions that open the scope input and hide its dro
   input.click = () => { opened++; };
   const actions = [...control.select.options].filter(option => option.dataset.action);
   assert.equal(control.select.options[0].textContent, 'Load data or example…');
-  assert.deepEqual(actions.map(option => option.textContent), ['Load files…', 'Load folder…']);
+  assert.deepEqual(actions.map(option => option.textContent), ['Load files…', 'Load folder…', 'Local folders…']);
   assert.deepEqual([...control.select.options].map(option => option.value).filter(Boolean), ['brain'], 'only examples carry values');
   assert.ok(scope.querySelector('.nd-file').classList.contains('nd-file-merged'));
   actions[0].selected = true;
@@ -516,7 +516,24 @@ test('the menu ends with file actions that open the scope input and hide its dro
   assert.equal(opened, 1);
   assert.equal(control.select.value, '');
   assert.equal(control.dataset.exampleState, 'idle', 'a file action never loads an example');
+  let localFoldersEvent = null;
+  window.document.addEventListener('nd-open-local-folders', event => { localFoldersEvent = event.detail; });
+  actions[2].selected = true;
+  control.select.dispatchEvent(new window.Event('change'));
+  assert.equal(localFoldersEvent?.target, input);
+  assert.equal(localFoldersEvent?.trigger, control.select);
   control.destroy();
+});
+
+test('pages with data-neurodesk-local-mounts="disabled" omit the Local folders menu action', () => {
+  const { window } = new JSDOM('<html data-neurodesk-local-mounts="disabled"><body><div id="scope"><label class="nd-file"><input type="file" data-neurodesk-input="image"></label></div></body></html>');
+  const scope = window.document.getElementById('scope');
+  const control = createExampleSelector({ examples, onLoad: async () => {}, scope }, window.document);
+  scope.prepend(control);
+  const actions = [...control.select.options].filter(option => option.dataset.action).map(option => option.textContent);
+  assert.deepEqual(actions, ['Load files…', 'Load folder…']);
+  control.destroy();
+  window.close();
 });
 
 // A browser with File System Access: the pickers and handles are stubs, and
@@ -630,7 +647,7 @@ test('the menu releases its file box and removes stale actions while the input i
   assert.equal(box.classList.contains('nd-file-merged'), false);
   input.disabled = false;
   control.select.dispatchEvent(new window.Event('focus'));
-  assert.equal(control.select.querySelectorAll('option[data-action]').length, 2);
+  assert.equal(control.select.querySelectorAll('option[data-action]').length, 3);
   assert.equal(box.classList.contains('nd-file-merged'), true);
   control.destroy();
   assert.equal(box.classList.contains('nd-file-merged'), false);
@@ -840,7 +857,7 @@ test('upload-only inputs retain file and folder actions without advertising exam
   scope.prepend(control);
   assert.equal(control.hasAttribute('data-upload-only'), true);
   assert.equal(control.select.disabled, false);
-  assert.deepEqual([...control.select.options].map(option => option.textContent), ['Load data…', 'Load files…', 'Load folder…']);
+  assert.deepEqual([...control.select.options].map(option => option.textContent), ['Load data…', 'Load files…', 'Load folder…', 'Local folders…']);
   assert.equal(control.querySelector('hr'), null);
   control.fileActions = false;
   assert.equal(control.hidden, true);

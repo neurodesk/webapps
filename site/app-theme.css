@@ -975,7 +975,7 @@
   display: none !important;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1240px) {
   .nd-app-bar {
     gap: 12px !important;
     padding-inline: 16px !important;

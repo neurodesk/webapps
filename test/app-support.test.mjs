@@ -19,7 +19,7 @@ test('the shared bar offers Support alongside the other application actions', as
   const window = await mountAppShell({ appId: 'zarro', title: 'ZARRo' });
   const actions = [...window.document.querySelectorAll('.nd-app-bar__navigation .nd-app-bar__action span')]
     .map((span) => span.textContent);
-  assert.deepEqual(actions, ['About', 'Cite', 'Standalone', 'Privacy', 'Support', 'Light', 'More Apps', 'GitHub']);
+  assert.deepEqual(actions, ['About', 'Cite', 'Standalone', 'Folders', 'Privacy', 'Support', 'Light', 'More Apps', 'GitHub']);
   const link = supportLink(window);
   assert.equal(link.target, '_blank');
   assert.equal(link.rel, 'noopener noreferrer');
