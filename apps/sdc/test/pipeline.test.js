@@ -34,6 +34,8 @@ test("both images need finite positive and equal readout times", () => {
   second.sidecar.TotalReadoutTime = 0.04;
   first.sidecar.TotalReadoutTime = undefined;
   assert.throws(() => selectPair([first, second]), /sub-01_dir-AP_dwi.nii.gz.*finite positive TotalReadoutTime/);
+  // topup also accepts a missing one (topup.js readoutTimes fills it in).
+  assert.equal(selectPair([first, second], { equalReadout: false, requireReadout: false }).length, 2);
 });
 
 test("b = 0 volumes come from the bval, or are all volumes without one", () => {

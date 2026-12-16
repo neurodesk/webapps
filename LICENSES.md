@@ -170,8 +170,8 @@ canonical source commit and declared licence for each app are recorded in
   `exes/topup/LICENCE.FSL`, `exes/topup/NOTICE`), solely for non-commercial use. topup-rs is a Rust
   port of FSL topup (FSL 6.0.7.20, © University of Oxford, by Jesper Andersson). The licence requires
   the source to accompany every copy: `apps/sdc` stages it as `topup-wasm/topup-rs-source.tar.gz`
-  next to the WebAssembly, with `topup-wasm/LICENCE.FSL.txt`, and asks users to agree to the licence
-  before the first run.
+  next to the WebAssembly, with `topup-wasm/LICENCE.FSL.txt`, and states the licence in its About
+  panel, as `apps/openads` does.
 - `apps/openads`, `packages/openads`: JHU Non-Profit Research Software License Agreement (`apps/openads/LICENSE`, `packages/openads/LICENSE`, `© The Johns Hopkins University`); derived from OpenADS (ADSWeb) and StrokeView by Andreia V. Faria, Chin-Fu Liu, and the Faria Lab (Johns Hopkins University School of Medicine). Non-commercial academic and non-profit research use only; attribution and third-party notices are in `apps/openads/NOTICE` and `packages/openads/NOTICE`.
 - `apps/dwi2trx`: BSD-2-Clause AND BSD-3-Clause (`packages/dwi2trx/LICENSE`,
   `apps/dwi2trx/NOTICE`, and vendored `@dipy/gpu-streamlines` under BSD-3-Clause

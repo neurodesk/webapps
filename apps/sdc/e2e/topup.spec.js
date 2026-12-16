@@ -1,6 +1,6 @@
 // Browser tests of the topup method (packages/topup, threaded WebAssembly) against `vite preview`:
-// the FSL licence gate, a synthetic pair whose field must agree in sign with PyHySCO's, the
-// automation operation and its licence parameter, and (when TOPUP_E2E_PAIR is set) a real pair against
+// the served licence and source, a pair without TotalReadoutTime, a synthetic pair whose field must
+// agree in sign with PyHySCO's, the automation operation, and (when TOPUP_E2E_PAIR is set) a real pair against
 // the native topup-rs command line's field.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -14,13 +14,9 @@ async function fieldOf(page) {
   return readNiftiFrames(gunzipSync(readFileSync(await (await event).path()))).data;
 }
 
-async function chooseTopup(page, answer = "I agree") {
+async function chooseTopup(page) {
   await page.locator("#method").selectOption("topup");
-  const dialog = page.locator("#fslLicenceDialog");
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("solely for non-commercial purposes");
-  await dialog.getByRole("button", { name: answer }).click();
-  await expect(dialog).toBeHidden();
+  await expect(page.locator("#pairHint")).toContainText("every b = 0 volume goes to topup");
 }
 
 function correlation(a, b) {
@@ -31,21 +27,27 @@ function correlation(a, b) {
   return (sab - sa * sb / n) / Math.sqrt((saa - sa * sa / n) * (sbb - sb * sb / n));
 }
 
-test("topup asks for the FSL licence once; declining keeps the previous method", async ({ page }) => {
+test("topup has no licence prompt, and its licence and source are served beside the WebAssembly", async ({ page }) => {
   await page.goto("/");
-  await chooseTopup(page, "Cancel");
-  await expect(page.locator("#method")).toHaveValue("pyhysco");
   await chooseTopup(page);
-  await expect(page.locator("#method")).toHaveValue("topup");
-  await expect(page.locator("#pairHint")).toContainText("non-commercial");
-  await page.reload();
-  await page.locator("#method").selectOption("topup");
-  await expect(page.locator("#fslLicenceDialog")).toBeHidden();
-  await expect(page.locator("#method")).toHaveValue("topup");
-  // The licence and the source the dialog links to are served beside the WebAssembly.
+  await expect(page.locator("dialog:visible")).toHaveCount(0);
   for (const path of ["topup-wasm/LICENCE.FSL.txt", "topup-wasm/topup-rs-source.tar.gz", "topup-wasm/topup_rs_wasm_bg.wasm"]) {
     expect((await page.request.get(new URL(path, page.url()).href)).ok(), path).toBe(true);
   }
+});
+
+test("topup runs without TotalReadoutTime and records the 0.05 s default", async ({ page }) => {
+  await page.goto("/");
+  await chooseTopup(page);
+  await page.locator("#imageInput").setInputFiles(syntheticPair({ readout: null }));
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Field estimated with topup", { timeout: 120000 });
+  await expect(page.locator("#resultList")).toContainText("topup acqparams");
+  const event = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "topup acqparams" }).getByRole("button", { name: "Download" }).click();
+  const acqparams = readFileSync(await (await event).path(), "utf8");
+  expect(acqparams.trim().split("\n").every((row) => row.trim().endsWith("0.05"))).toBe(true);
 });
 
 test("topup estimates a field on a synthetic pair with PyHySCO's sign", async ({ page }) => {
@@ -71,16 +73,12 @@ test("topup estimates a field on a synthetic pair with PyHySCO's sign", async ({
   expect(r, `topup vs PyHySCO field correlation ${r.toFixed(3)}`).toBeGreaterThan(0.5);
 });
 
-test("the topup automation operation needs acceptFslLicence, then estimates the field", async ({ page }) => {
+test("the topup automation operation estimates the field", async ({ page }) => {
   const snapshot = () => page.evaluate(() => globalThis.neurodeskAutomation.dispatch("snapshot"));
   const start = (parameters) => page.evaluate((parameters) => globalThis.neurodeskAutomation.dispatch("start", { operation: "topup", parameters }), parameters);
   await page.goto("/");
   await adoptPair(page);
   await start({});
-  await expect.poll(async () => (await snapshot()).state, { timeout: 30000 }).toBe("failed");
-  expect(JSON.stringify((await snapshot()).error)).toMatch(/acceptFslLicence/);
-  await adoptPair(page);
-  await start({ acceptFslLicence: true });
   await expect.poll(async () => (await snapshot()).state, { timeout: 120000 }).toBe("succeeded");
   const { report } = await snapshot();
   expect(report.provenance).toMatchObject({ method: "topup-rs-2203.5-port", config: "b02b0.cnf", reference: "image1_sub-01_dir-AP_dwi.nii.gz" });

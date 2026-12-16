@@ -32,7 +32,7 @@ import { APP } from "./config.js";
 import { fieldSummaryText, missingAcquisition, selectBidsSyn, selectSynSeries, stageProgress } from "./syn.js";
 import { b0Frames, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, selectBidsPair, selectPair, voxelSizes } from "./pipeline.js";
 import { estimateField } from "./estimate.js";
-import { FSL_LICENCE_KEY, TOPUP_LEVELS, cropOutput, meanVolumes, topupInput, topupOutputNames, topupProgress, topupProvenance, topupSidecar } from "./topup.js";
+import { TOPUP_LEVELS, cropOutput, meanVolumes, topupInput, topupOutputNames, topupProgress, topupProvenance, topupSidecar } from "./topup.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -178,9 +178,10 @@ async function loadFiles(filesPromise, signal, { ordered = false } = {}) {
   try {
     const files = await filesPromise;
     // topup models each series' own readout time; PyHySCO needs one.
-    const equalReadout = !isTopup();
-    const bidsPair = ordered ? null : await selectBidsPair(files, { equalReadout });
-    const chosen = bidsPair ?? selectPair(await readDiffusionSeries(files, { signal: controller.signal, anonymizeSidecar: true }), { ordered, equalReadout });
+    // topup models each series' readout and defaults a missing one (topup.js readoutTimes).
+    const readoutRules = isTopup() ? { equalReadout: false, requireReadout: false } : {};
+    const bidsPair = ordered ? null : await selectBidsPair(files, readoutRules);
+    const chosen = bidsPair ?? selectPair(await readDiffusionSeries(files, { signal: controller.signal, anonymizeSidecar: true }), { ordered, ...readoutRules });
     controller.signal.throwIfAborted();
     const inputs = [];
     for (const entry of chosen) inputs.push(await readInput(entry, controller.signal, { keepVolumes: isTopup() }));
@@ -282,21 +283,6 @@ async function estimate(signal) {
 
 const TOPUP_THREADS = Math.min(8, navigator.hardwareConcurrency || 1);
 
-/** Asks once (per browser) for agreement to the FSL licence; resolves true when agreed. */
-function acceptFslLicence() {
-  if (localStorage.getItem(FSL_LICENCE_KEY) === "yes") return Promise.resolve(true);
-  const dialog = $("fslLicenceDialog");
-  return new Promise((resolve) => {
-    dialog.addEventListener("close", () => {
-      const agreed = dialog.returnValue === "agree";
-      if (agreed) localStorage.setItem(FSL_LICENCE_KEY, "yes");
-      resolve(agreed);
-    }, { once: true });
-    dialog.returnValue = "";
-    dialog.showModal();
-  });
-}
-
 /** Runs topup in a new worker (packages/topup); cancelling terminates it and its thread pool. */
 function runTopupWorker(message, signal, onLog) {
   const base = new URL(import.meta.env.BASE_URL, location.href).href;
@@ -328,7 +314,6 @@ function runTopupWorker(message, signal, onLog) {
 
 async function estimateTopup(signal) {
   if (!pair || loading || running) throw new Error("Load an image pair before estimating the field.");
-  if (localStorage.getItem(FSL_LICENCE_KEY) !== "yes") throw new Error("topup runs only after you agree to the FSL licence.");
   signal?.throwIfAborted();
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -338,7 +323,6 @@ async function estimateTopup(signal) {
   clearOutputs();
   const [first, second] = pair;
   const phaseEncodingDirection = first.sidecar.PhaseEncodingDirection;
-  const totalReadoutTime = Number(first.sidecar.TotalReadoutTime);
   progress.begin("Estimating the field…");
   progress.setCancellable(true);
   status(`Estimating the field with topup (${TOPUP_THREADS} threads), reference ${first.name}`);
@@ -346,6 +330,9 @@ async function estimateTopup(signal) {
     const input = topupInput(pair);
     if (input.pad.some(Boolean)) log.log(`topup: padded ${input.pad.join("×")} voxels at the end of the axes for b02b0's subsampling by 2`);
     log.log(`topup: ${input.frames[0]} + ${input.frames[1]} b = 0 volumes`);
+    input.readouts.forEach((r, k) => {
+      if (r.source !== "sidecar") log.log(`topup: ${pair[k].name} has no TotalReadoutTime; using ${r.readout} s (${r.source})`, "warning");
+    });
     const image = new Uint8Array(createNiftiFromData(input.data, first.buffer, { dims: input.dims }));
     let levels = 0;
     const started = performance.now();
@@ -372,7 +359,7 @@ async function estimateTopup(signal) {
     const fieldcoef = await gzipFile(out.fieldcoef, names.fieldcoef);
     controller.signal.throwIfAborted();
     const volumes = input.frames;
-    const meta = topupSidecar({ image1: first.name, image2: second.name, phaseEncodingDirection, totalReadoutTime, volumes, pad: input.pad });
+    const meta = topupSidecar({ image1: first.name, image2: second.name, phaseEncodingDirection, readouts: input.readouts, volumes, pad: input.pad });
     const text = (body, name, type) => new File([body], name, { type });
     const rows = {
       field: { description: "Field map (Hz)", file: field },
@@ -392,7 +379,7 @@ async function estimateTopup(signal) {
     status(`Field estimated with topup in ${seconds.toFixed(1)} s`);
     return {
       artifacts: Object.entries(rows).map(([role, row]) => ({ role, file: row.file })),
-      provenance: topupProvenance({ reference: first.name, volumes, pad: input.pad, threads: TOPUP_THREADS, phaseEncodingDirection, totalReadoutTime }),
+      provenance: topupProvenance({ reference: first.name, volumes, pad: input.pad, threads: TOPUP_THREADS, phaseEncodingDirection, readouts: input.readouts }),
     };
   } catch (error) {
     progress.reset();
@@ -460,7 +447,7 @@ function showMethod() {
   $("pyhyscoFields").hidden = synMethod;
   $("synFields").hidden = !synMethod;
   $("pairHint").textContent = isTopup()
-    ? "Both images in one space; every b = 0 volume goes to topup. FSL licence: non-commercial use only."
+    ? "Both images in one space; every b = 0 volume goes to topup."
     : "Both images in one space; their b = 0 volumes are averaged.";
   $("dropText").textContent = synMethod ? "Drop a DWI series and a T1w, NIfTI, DICOM or BIDS" : "Drop an AP/PA pair with sidecars, NIfTI or DICOM";
   $("imageInput").setAttribute("aria-label", synMethod
@@ -484,16 +471,9 @@ function clearInputs() {
   setBusy(false);
 }
 
-/** The method before the current change, restored when the FSL licence is declined. */
-let lastMethod = $("method").value;
-$("method").addEventListener("change", async () => {
-  if (isTopup() && !(await acceptFslLicence())) {
-    $("method").value = lastMethod;
-    status("topup needs agreement to the FSL licence; staying with the previous method");
-    return;
-  }
-  // PyHySCO and topup read the pair differently (means against volumes, readout-time rule).
-  lastMethod = $("method").value;
+// PyHySCO and topup read the pair differently (means against volumes, readout-time rules), so a
+// change of method drops the loaded inputs.
+$("method").addEventListener("change", () => {
   if (pair || syn) {
     clearInputs();
     void showVolume(null).catch((error) => status(error.message, true));
@@ -726,7 +706,7 @@ const exampleControl = createExampleSelector({
     // The reverse phase-encoding examples serve PyHySCO and topup alike.
     const method = example.method === "pyhysco" && isTopup() ? "topup" : example.method;
     if ($("method").value !== method) {
-      $("method").value = lastMethod = method;
+      $("method").value = method;
       clearInputs();
     }
     await (isSyn() ? loadSynFiles : loadFiles)(Promise.resolve(files), signal);
@@ -746,7 +726,7 @@ registerAppAutomation({
   operations: {
     pyhysco: async ({ inputs, inputDetails, signal }) => {
       if ($("method").value !== "pyhysco") {
-        $("method").value = lastMethod = "pyhysco";
+        $("method").value = "pyhysco";
         clearInputs();
       }
       const files = [1, 2].flatMap(index => imageFiles(inputs, inputDetails, {
@@ -756,13 +736,9 @@ registerAppAutomation({
       await loadFiles(Promise.resolve(files), signal, { ordered: true });
       return estimate(signal);
     },
-    topup: async ({ inputs, inputDetails, parameters, signal }) => {
-      if (parameters.acceptFslLicence !== true) {
-        throw new Error("topup is distributed under the FSL licence for non-commercial use only: set acceptFslLicence to true to agree to it.");
-      }
-      localStorage.setItem(FSL_LICENCE_KEY, "yes");
+    topup: async ({ inputs, inputDetails, signal }) => {
       if (!isTopup()) {
-        $("method").value = lastMethod = "topup";
+        $("method").value = "topup";
         clearInputs();
       }
       const files = [1, 2].flatMap(index => imageFiles(inputs, inputDetails, {

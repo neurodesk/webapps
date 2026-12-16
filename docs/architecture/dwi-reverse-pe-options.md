@@ -408,7 +408,7 @@ Oxford, under three conditions:
 This rules out a GPL port, but not a port that stays under the FSL licence. `exes/topup` (topup-rs)
 is a Rust translation of topup 2203.5 (FSL 6.0.7.20), and `packages/topup` is its WebAssembly
 build. Both are under the FSL licence. The `sdc` app offers topup as a separate method:
-- users agree to the licence before the first run;
+- its About panel states the licence, as openads does for its non-commercial licence;
 - the app ships the port's source next to the WebAssembly;
 - the registry declares the app `GPL-3.0-or-later AND FSL`.
 

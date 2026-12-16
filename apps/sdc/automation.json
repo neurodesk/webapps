@@ -179,13 +179,7 @@
           "description": "Optional b-values for image 2; use only b \u2264 50 volumes"
         }
       },
-      "parameters": {
-        "acceptFslLicence": {
-          "type": "boolean",
-          "default": false,
-          "description": "Agree to the FSL licence (non-commercial use only); topup does not run without it"
-        }
-      },
+      "parameters": {},
       "artifacts": {
         "field": {
           "type": "neuro:volume",
