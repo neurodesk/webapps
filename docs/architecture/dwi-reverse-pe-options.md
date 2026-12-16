@@ -51,7 +51,7 @@ ANTs restricted SyN and 3dQwarp fail the gate on every subject.
 | AFNI `3dQwarp -plusminus` | AFNI 26.3.04, [afni/afni](https://github.com/afni/afni) `1dc9b75` | public domain (`LICENSE.txt`), CC-BY-4.0 for MCW parts since 12 May 2026 (`doc/README/README.copyright`) | port possible, large | run |
 | TORTOISE DR-BUDDI | [QMICodeBase/TORTOISEV4](https://github.com/QMICodeBase/TORTOISEV4) `1ffb8f3`, 4.1.0, in QSIPrep 26.1.1 | GPL-3.0 (`LICENSE`); the repository also has a prebuilt BET-derived library (`external_libraries/bet/`) | port the solver only, never the bundled library; large | run |
 | FD-Net | [icon-lab/FD-Net](https://github.com/icon-lab/FD-Net) `2f5c37e` | MIT (`LICENSE`) for code and weights; the weights come from HCP data, whose data-use terms must allow publication | ship only after the HCP terms are checked | run |
-| Clean-room topup | Andersson, Skare and Ashburner 2003 | re-implementation from the paper | large separate project | not run |
+| Clean-room B-spline PE-polar (`dwi-pepolar`) | Andersson, Skare and Ashburner 2003 | Apache-2.0 (with `dwi-pe-field` BSD-3-Clause) | implemented in `exes/dwi/pepolar` (December 2026 update below) | run (mean b0 pairs) |
 | ACID HySCO | [ACID](https://bitbucket.org/siawoosh/acid-artefact-correction-in-diffusion-mri) `2eaff7c` | GPL-2.0-or-later (`README.txt`; the `LICENCE.txt` it names is missing at that commit) | PyHySCO is the same model | not run: needs a MATLAB licence |
 | S-Net, TS-Net | [soanduong/S-Net-and-TS-Net-pytorch](https://github.com/soanduong/S-Net-and-TS-Net-pytorch) `c7a92cd` | MIT | no trained weights published | not run |
 | sudistoc | [CIG-UCL/sudistoc](https://github.com/CIG-UCL/sudistoc) `90e5109` | Apache-2.0 | no trained weights published | not run |
@@ -396,3 +396,23 @@ These published pins do not complete issue #471's original-environment evidence,
 
 The runs used `epic` (32 cores, 123 GB, RTX 5080), with every method limited to 8 threads.
 The prepared inputs, every method's field and the metrics are on Hugging Face ("Pinned results").
+
+## Update, December 2026: clean-room B-spline PE-polar (`dwi-pepolar`)
+
+A clean-room Rust and WebAssembly implementation of Andersson, Skare and Ashburner (2003) (*NeuroImage* 20(2):870–888) has been added in `exes/dwi/pepolar` (`exes/dwi/pepolar-wasm`, `@neurodesk/pepolar`) under **Apache-2.0** (with `dwi-pe-field` under Apache-2.0 / BSD-3-Clause). No FSL code was read, linked or shipped, so `apps/sdc` stays GPL-3.0-or-later with no non-commercial licence restrictions.
+
+It jointly estimates a 3D cubic B-spline susceptibility field (with exact 3D bending-energy regularization) and 6-DOF head movement (in `apps/sdc`, on the pair of `b ≤ 50` mean images—the configuration benchmarked below; the CLI also accepts multi-volume series), supports unequal `TotalReadoutTime` and odd spatial dimensions directly, uses Unser (1999) cubic B-spline interpolation, runs deterministically across thread counts, and writes intent-2016 cubic B-spline coefficients in the format read by `dwi-pe-field` and `shoreline`.
+
+Measured on the six pinned CC0 subjects above (`prep/ap_mean.nii.gz` + `prep/pa_mean_reg.nii.gz`, 8 threads, evaluated with `evaluate.py` against the pinned FSL 6.0.7 `topup` fields and `ds005134` GRE field map):
+
+| Subject | AP-PA MAD | AP-PA / topup | Demeaned Δfield vs topup (Hz) | r vs topup | Wall (s) | Peak RSS (MB) |
+| --- | --- | --- | --- | --- | --- | --- |
+| ds005134 sub-01 | 0.0668 | 0.912 | 0.97 | 0.9957 | 9.1 | 84 |
+| ds004146 sub-0001 | 0.0490 | 0.971 | 0.61 | 0.9965 | 10.1 | 97 |
+| ds004146 sub-0002 | 0.0517 | 0.877 | 0.67 | 0.9979 | 8.3 | 109 |
+| ds004146 sub-0003 | 0.0663 | 1.025 | 1.27 | 0.9971 | 8.7 | 98 |
+| ds004146 sub-0004 | 0.0670 | 0.861 | 0.95 | 0.9968 | 8.3 | 103 |
+| ds004146 sub-0005 | 0.0468 | 0.992 | 0.65 | 0.9964 | 8.1 | 106 |
+| **Mean** | **0.0579** | **0.940** | **0.85** | **0.9967** | **8.8** | **99** |
+
+Against the independent `ds005134` GRE field map, the median demeaned difference is **2.73 Hz** (topup: 2.74 Hz; DR-BUDDI: 3.29 Hz; PyHySCO: 3.60 Hz). See `exes/dwi/pepolar/README.md`.

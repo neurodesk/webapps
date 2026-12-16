@@ -1,5 +1,6 @@
 // SDC: susceptibility distortion correction in this browser, from a reverse phase-encoding b = 0
-// pair (PyHySCO port) or from a DWI series and a T1w (sdcflows' SyN-SDC, packages/sdc).
+// pair (PyHySCO port, or clean-room B-spline PE-polar) or from a DWI series and a T1w (sdcflows'
+// SyN-SDC, packages/sdc).
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVueGPU, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
@@ -23,6 +24,8 @@ import { PRIOR_FILES, acquisition } from "@neurodesk/sdc/syn";
 import registrationWorker from "@neurodesk/hmc-registration/worker?worker&url";
 import denoiseWorker from "@neurodesk/ants-denoise/worker?worker&url";
 import n4Worker from "@neurodesk/sdc/syn/n4-worker?worker&url";
+import { threadCount } from "@neurodesk/pepolar";
+import pepolarWorker from "@neurodesk/pepolar/worker?worker&url";
 import greedyWorker from "@neurodesk/greedy/worker?worker&url";
 import fieldFitUrl from "@neurodesk/sdc/field-fit.wasm?url";
 import priorManifest from "../../../models/sdc.manifest.json";
@@ -30,6 +33,7 @@ import { APP } from "./config.js";
 import { fieldSummaryText, missingAcquisition, selectBidsSyn, selectSynSeries, stageProgress } from "./syn.js";
 import { b0Frames, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, selectBidsPair, selectPair, voxelSizes } from "./pipeline.js";
 import { estimateField } from "./estimate.js";
+import { parsePepolarProgress, pepolarInput, pepolarOutputNames, pepolarProvenance, pepolarSidecar } from "./pepolar.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -108,6 +112,7 @@ function clearOutputs() {
 }
 
 const isSyn = () => $("method").value === "syn";
+const isPepolar = () => $("method").value === "pepolar";
 
 function setBusy(busy) {
   $("imageInput").disabled = busy;
@@ -166,8 +171,9 @@ async function loadFiles(filesPromise, signal, { ordered = false } = {}) {
   status("Reading images…");
   try {
     const files = await filesPromise;
-    const bidsPair = ordered ? null : await selectBidsPair(files);
-    const chosen = bidsPair ?? selectPair(await readDiffusionSeries(files, { signal: controller.signal, anonymizeSidecar: true }), { ordered });
+    const equalReadout = !isPepolar();
+    const bidsPair = ordered ? null : await selectBidsPair(files, { equalReadout });
+    const chosen = bidsPair ?? selectPair(await readDiffusionSeries(files, { signal: controller.signal, anonymizeSidecar: true }), { ordered, equalReadout });
     controller.signal.throwIfAborted();
     const inputs = [];
     for (const entry of chosen) inputs.push(await readInput(entry, controller.signal));
@@ -197,6 +203,7 @@ async function loadFiles(filesPromise, signal, { ordered = false } = {}) {
 }
 
 async function estimate(signal) {
+  if (isPepolar()) return estimatePepolar(signal);
   if (!pair || loading || running) throw new Error("Load an image pair before estimating the field.");
   signal?.throwIfAborted();
   const controller = new AbortController();
@@ -264,6 +271,122 @@ async function estimate(signal) {
 }
 
 
+// ---- B-spline PE-polar (clean-room, Apache-2.0) ----------------------------------------------
+
+/** Runs @neurodesk/pepolar in a dedicated worker; cancelling terminates it and its thread pool. */
+function runPepolarWorker(message, signal, onLog) {
+  const base = new URL(import.meta.env.BASE_URL, location.href).href;
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const worker = new Worker(new URL(pepolarWorker, location.href).href, { type: "module" });
+    const finish = () => {
+      worker.terminate();
+      signal.removeEventListener("abort", abort);
+    };
+    const abort = () => {
+      finish();
+      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    worker.onmessage = ({ data }) => {
+      if (data.log !== undefined) return onLog(data.log);
+      finish();
+      if (data.error !== undefined) reject(new Error(data.error));
+      else resolve(data);
+    };
+    worker.onerror = (event) => {
+      finish();
+      reject(new Error(event.message || "The B-spline PE-polar worker failed."));
+    };
+    worker.postMessage({
+      threadsUrl: `${base}pepolar-wasm/threads/pepolar_wasm.js`,
+      singleUrl: `${base}pepolar-wasm/single/pepolar_wasm.js`,
+      threads: threadCount(),
+      ...message,
+    }, [message.image.buffer]);
+  });
+}
+
+async function estimatePepolar(signal) {
+  if (!pair || loading || running) throw new Error("Load an image pair before estimating the field.");
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  running = controller;
+  setBusy(true);
+  clearOutputs();
+  const [first, second] = pair;
+  const phaseEncodingDirection = first.sidecar.PhaseEncodingDirection;
+  const totalReadoutTime = Number(first.sidecar.TotalReadoutTime);
+  const requestedThreads = threadCount();
+  progress.begin("Estimating the field…");
+  progress.setCancellable(true);
+  status(`Estimating the field with B-spline PE-polar (${requestedThreads} ${requestedThreads === 1 ? "thread" : "threads"}), reference ${first.name}`);
+  try {
+    const input = pepolarInput(pair);
+    log.log(`B-spline PE-polar: mean pair (averaged from ${input.averaged[0]} and ${input.averaged[1]} b = 0 volumes)`);
+    const image = new Uint8Array(createNiftiFromData(input.data, first.buffer, { dims: input.dims }));
+    const started = performance.now();
+    let totalLevels = 0;
+    const { result: out, threads } = await runPepolarWorker({ image, acqparams: input.acqparams }, controller.signal, (line) => {
+      const step = parsePepolarProgress(line);
+      if (step) {
+        totalLevels = step.total;
+        progress.setProgress(step.fraction);
+        $("statusText").textContent = step.message;
+        $("statusText").classList.remove("error");
+      }
+      log.log(`pepolar: ${line}`);
+    });
+    const seconds = (performance.now() - started) / 1000;
+    log.log(`B-spline PE-polar: ${totalLevels} resolution levels in ${seconds.toFixed(1)} s on ${threads} ${threads === 1 ? "thread" : "threads"}`);
+    const dims = first.dims.slice(0, 3);
+    const voxels = dims[0] * dims[1] * dims[2];
+    const fieldData = readNiftiFrames(await decodeNiftiBuffer(out.field.buffer)).data;
+    const corrected = readNiftiFrames(await decodeNiftiBuffer(out.corrected.buffer)).data;
+    controller.signal.throwIfAborted();
+    const names = pepolarOutputNames(first.name, second.name);
+    const volume = (data, name) => gzipFile(createNiftiFromData(data, first.buffer, { dims, range: "auto", clampCalMax: false }), name);
+    const field = await volume(fieldData, names.field);
+    const corrected1 = await volume(corrected.subarray(0, voxels), names.corrected1);
+    const corrected2 = await volume(corrected.subarray(voxels, 2 * voxels), names.corrected2);
+    const fieldcoef = await gzipFile(out.fieldcoef, names.fieldcoef);
+    controller.signal.throwIfAborted();
+    const averaged = input.averaged;
+    const meta = pepolarSidecar({ image1: first.name, image2: second.name, phaseEncodingDirection, totalReadoutTime, averaged });
+    const text = (body, name, type) => new File([body], name, { type });
+    const rows = {
+      field: { description: "Field map (Hz)", file: field },
+      sidecar: { description: "Field map sidecar", file: text(`${JSON.stringify(meta, null, 2)}\n`, names.sidecar, "application/json"), viewable: false },
+      corrected1: { description: "Corrected image 1 (QC)", file: corrected1 },
+      corrected2: { description: "Corrected image 2 (QC)", file: corrected2 },
+      fieldcoef: { description: "B-spline field coefficients", file: fieldcoef, viewable: false },
+      movpar: { description: "Head movement parameters", file: text(out.movpar, names.movpar, "text/plain"), viewable: false },
+      acqparams: { description: "Acquisition parameters", file: text(input.acqparams, names.acqparams, "text/plain"), viewable: false },
+    };
+    await showVolume({ file: field }, { signal: controller.signal });
+    controller.signal.throwIfAborted();
+    outputs = rows;
+    results.render(rows);
+    $("outputSection").open = true;
+    progress.end("Field estimated");
+    status(`Field estimated with B-spline PE-polar in ${seconds.toFixed(1)} s`);
+    return {
+      artifacts: Object.entries(rows).map(([role, row]) => ({ role, file: row.file })),
+      provenance: pepolarProvenance({ reference: first.name, averaged, threads, phaseEncodingDirection, totalReadoutTime }),
+    };
+  } catch (error) {
+    progress.reset();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    running = null;
+    setBusy(false);
+  }
+}
+
+
 // ---- SyN-SDC ---------------------------------------------------------------------------------
 
 // Kind `mask`: the shell's page drop never fills these, so a dropped DWI and its T1w stay
@@ -319,6 +442,9 @@ function showMethod() {
   const synMethod = isSyn();
   $("pyhyscoFields").hidden = synMethod;
   $("synFields").hidden = !synMethod;
+  $("pairHint").textContent = isPepolar()
+    ? "Both images in one space; their b = 0 means are jointly aligned and unwarped."
+    : "Both images in one space; their b = 0 volumes are averaged.";
   $("dropText").textContent = synMethod ? "Drop a DWI series and a T1w, NIfTI, DICOM or BIDS" : "Drop an AP/PA pair with sidecars, NIfTI or DICOM";
   $("imageInput").setAttribute("aria-label", synMethod
     ? "Choose a DWI series with its bval, bvec and JSON sidecar, and a T1-weighted image"
@@ -571,8 +697,9 @@ const exampleControl = createExampleSelector({
   onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const files = await fetchFiles();
     assertCurrent();
-    if ($("method").value !== example.method) {
-      $("method").value = example.method;
+    const method = example.method === "pyhysco" && isPepolar() ? "pepolar" : example.method;
+    if ($("method").value !== method) {
+      $("method").value = method;
       clearInputs();
     }
     await (isSyn() ? loadSynFiles : loadFiles)(Promise.resolve(files), signal);
@@ -591,8 +718,20 @@ registerAppAutomation({
   convertDicom: runDcm2niix,
   operations: {
     pyhysco: async ({ inputs, inputDetails, signal }) => {
-      if (isSyn()) {
+      if ($("method").value !== "pyhysco") {
         $("method").value = "pyhysco";
+        clearInputs();
+      }
+      const files = [1, 2].flatMap(index => imageFiles(inputs, inputDetails, {
+        image: `image${index}`, sidecar: `sidecar${index}`, bval: `bval${index}`, bvec: null,
+        name: `image${index}_${inputs[`image${index}`][0].name}`,
+      }));
+      await loadFiles(Promise.resolve(files), signal, { ordered: true });
+      return estimate(signal);
+    },
+    pepolar: async ({ inputs, inputDetails, signal }) => {
+      if (!isPepolar()) {
+        $("method").value = "pepolar";
         clearInputs();
       }
       const files = [1, 2].flatMap(index => imageFiles(inputs, inputDetails, {

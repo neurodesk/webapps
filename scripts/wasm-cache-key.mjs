@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WASM_SPEC as fastprep } from '../packages/fastprep/scripts/build-wasm.mjs';
 import { WASM_SPEC as greedy } from '../packages/greedy/scripts/build-wasm.mjs';
+import { WASM_SPEC as pepolar } from '../packages/pepolar/scripts/build-wasm.mjs';
 import { WASM_SPEC as shoreline } from '../packages/shoreline/scripts/build-wasm.mjs';
 import { WASM_SPEC as syncro } from '../packages/syncro/scripts/build-wasm.mjs';
 import { WASM_SPEC as qsmbly } from '../apps/qsmbly/scripts/build-wasm.mjs';
@@ -14,6 +15,7 @@ export const WASM_BUILDS = Object.freeze({
   syncro,
   fastprep,
   shoreline,
+  pepolar,
   qsmbly,
 });
 
