@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { requireScientificBackend, validateScientificOutput, cachedAsset, runScientificValidation, cleanupScientificJob } from '../scripts/verify-nesvor-real.mjs';
+import { reconstructionExample, requireScientificBackend, validateScientificOutput, cachedAsset, runScientificValidation, cleanupScientificJob } from '../scripts/verify-nesvor-real.mjs';
 import { writeVolume } from '../packages/synthsr/src/volume.js';
 import { presetOptions } from '../apps/nesvor/src/spec.js';
 
@@ -83,4 +83,13 @@ test('failure cleanup waits for runner termination before deleting patient files
   client.job = async () => ({ status: 'cancelling' });
   await assert.rejects(cleanupScientificJob(client, 'job'), /Runner has not stopped/);
   assert.ok(!calls.includes('remove'));
+});
+
+test('both reconstruction gates require the public PVR acquisition and confirmed thicknesses', () => {
+  for (const invalid of [undefined, [], [0], [2, 2], [2, 2, 2, NaN], Array(6).fill(2)]) {
+    assert.throws(() => reconstructionExample(invalid), /confirmed physical thicknesses/);
+  }
+  const example = reconstructionExample([3]);
+  assert.equal(example, reconstructionExample([3, 3, 3, 3]));
+  assert.deepEqual(example.files.map(file => file.name), ['14', '10', '21', '23'].map(id => id + '_3T_nody_001.nii.gz'));
 });

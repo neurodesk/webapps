@@ -3,7 +3,7 @@ import { chromium, expect } from '@playwright/test';
 import { readFile, mkdir, writeFile, realpath } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { cachedAsset } from './verify-nesvor-real.mjs';
+import { cachedAsset, reconstructionExample } from './verify-nesvor-real.mjs';
 import { readVolume } from '../packages/synthsr/src/volume.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -36,7 +36,7 @@ export async function runBrowserValidation({ url, reportDirectory, thicknesses, 
   await mkdir(resolve(reportDirectory), { recursive: true });
   const reportPath = await realpath(resolve(reportDirectory));
   if (!relative(await realpath(root), reportPath).startsWith('..')) throw new Error('Validation artifacts belong outside the source repository.');
-  if (![1,6].includes(thicknesses?.length) || thicknesses.some(value => !Number.isFinite(value) || value <= 0 || value > 20)) throw new Error('Set NESVOR_EXAMPLE_THICKNESSES_MM to one or six confirmed physical thicknesses.');
+  const example = reconstructionExample(thicknesses);
   await mkdir(reportPath, { recursive: true });
   const browser = await chromium.launch({ args: ['--no-sandbox', '--enable-unsafe-webgpu'] });
   const started = Date.now();
@@ -50,24 +50,22 @@ export async function runBrowserValidation({ url, reportDirectory, thicknesses, 
       return { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description, fallback: info.isFallbackAdapter ?? adapter.isFallbackAdapter ?? false };
     });
     requireHardwareAdapter(adapter);
-    const [example] = JSON.parse(await readFile(join(root, 'test/example-fixtures/nesvor.json')));
     const inputs = [];
     const cache = join(process.env.TMPDIR, 'nesvor-real-example-cache');
     await mkdir(cache, { recursive: true });
-    for (const entry of example.files.filter(entry => entry.role === 'stack')) {
+    for (const entry of example.files) {
       const bytes = await cachedAsset(entry, cache);
       inputs.push({ name: entry.name, mimeType: 'application/octet-stream', buffer: bytes });
     }
-    if (inputs.length !== 6) throw new Error('The full six-stack pinned acquisition is required.');
     const uploads = [];
     page.on('request', request => {
       if (['POST','PUT','PATCH'].includes(request.method()) && !new URL(request.url()).hostname.endsWith('google-analytics.com')) uploads.push(request.url());
     });
     await page.locator('#executionMode').selectOption('browser-webgpu');
     await page.locator('#imageInput').setInputFiles(inputs);
-    await expect(page.locator('#stackRows [data-stack]')).toHaveCount(6);
+    await expect(page.locator('#stackRows [data-stack]')).toHaveCount(example.files.length);
     await page.locator('#protocol').selectOption('fetal-brain');
-    for (let i = 0; i < 6; i++) await page.locator(`#thickness-${i}`).fill(String(thicknesses[thicknesses.length === 1 ? 0 : i]));
+    for (let i = 0; i < example.files.length; i++) await page.locator(`#thickness-${i}`).fill(String(thicknesses[thicknesses.length === 1 ? 0 : i]));
     await page.locator('#runButton').click();
     await page.waitForFunction(() => {
       const status = document.querySelector('#statusText');

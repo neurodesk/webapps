@@ -13,6 +13,7 @@ import { gpuBrowser } from '../test-utils/hardware-gpu.mjs';
 import uploadOnly from '../registry/upload-only.json' with { type: 'json' };
 import { verifyUploadPicker } from '../test-utils/upload-only.mjs';
 import { publicDentalApps, verifyPublicDental } from '../test-utils/public-dental.mjs';
+import { verifyPublicStacks } from '../test-utils/public-nesvor.mjs';
 import { verifyThighReconstruction } from '../test-utils/public-limb.mjs';
 import { genomicsStudies, verifyGenomicsStudy } from '../test-utils/public-genomics.mjs';
 import { penguinResults, studyResults } from '../test-utils/public-tables.mjs';
@@ -23,7 +24,7 @@ import { siteUnderTest } from '../test-utils/site-catalog.mjs';
 const { apps, siteDir } = await siteUnderTest();
 const covered = new Set([
   ...Object.keys(uploadOnly), ...analysisApps, ...publicDentalApps, ...Object.keys(genomicsStudies), ...Object.keys(penguinResults), ...Object.keys(studyResults),
-  'agreement-analysis', 'limbstack', 'seedseg', 'volcano',
+  'agreement-analysis', 'limbstack', 'nesvor', 'seedseg', 'volcano',
 ]);
 const selected = smokeApps(apps).apps.filter(app => covered.has(app.id));
 assert.ok(selected.length, 'No real example checks for this catalogue.');
@@ -86,7 +87,9 @@ async function verify({ id, path, ...app }) {
     } else {
       await picker.selectOption(example.id);
       await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
-      if (id === 'limbstack') {
+      if (id === 'nesvor') {
+        await verifyPublicStacks(page, example);
+      } else if (id === 'limbstack') {
         await verifyThighReconstruction(page, download);
       } else if (id === 'seedseg') {
         const digest = await page.evaluate(async () => {

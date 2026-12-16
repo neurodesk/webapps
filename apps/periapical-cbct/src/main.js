@@ -369,6 +369,43 @@ async function loadCbct(slot, files, signal = null) {
   else status(t1State || t2State ? `Cleared ${slot.toUpperCase()}.` : 'Drag and drop files');
 }
 
+function applyAnalysisSettings(parameters) {
+  if (parameters.seedRasMm) {
+    const parsed = JSON.parse(parameters.seedRasMm);
+    if (!Array.isArray(parsed) || parsed.length !== 3 || !parsed.every(Number.isFinite)) {
+      throw new Error('seedRasMm must be a JSON array of 3 finite numbers [x, y, z].');
+    }
+    seedRasMm = parsed;
+  }
+  if (parameters.t2SeedRasMm) {
+    const parsed = JSON.parse(parameters.t2SeedRasMm);
+    if (!Array.isArray(parsed) || parsed.length !== 3 || !parsed.every(Number.isFinite)) {
+      throw new Error('t2SeedRasMm must be a JSON array of 3 finite numbers [x, y, z].');
+    }
+    t2SeedRasMm = parsed;
+  }
+  updateSeedReadout();
+  updateRunButton();
+  const opts = validatePeriapicalOptions({
+    lowerHu: parameters.lowerHu ?? DEFAULTS.lowerHu,
+    upperHu: parameters.upperHu ?? DEFAULTS.upperHu,
+    maxRadiusMm: parameters.maxRadiusMm ?? DEFAULTS.maxRadiusMm,
+    detachCanal: parameters.detachCanal ?? DEFAULTS.detachCanal,
+  });
+  $('lowerHu').value = String(opts.lowerHu);
+  $('upperHu').value = String(opts.upperHu);
+  $('maxRadiusMm').value = String(opts.maxRadiusMm);
+  $('detachCanal').checked = opts.detachCanal;
+  return opts;
+}
+
+function focusBaseline(point) {
+  const vox = worldToVoxel(t1State.vol.invAffine, ...point);
+  const plane = $('slicePlane').value;
+  const ax = plane === 'axial' ? 2 : plane === 'coronal' ? 1 : 0;
+  $('sliceIndex').value = String(Math.max(0, Math.min(t1State.vol.dims[ax] - 1, Math.round(vox[ax]))));
+}
+
 function readOptionsFromUi() {
   return validatePeriapicalOptions({
     lowerHu: Number($('lowerHu').value),
@@ -448,16 +485,14 @@ async function runAnalysis(overrideOptions = null, signal = null) {
       progress.reset('Analysis superseded');
       return null;
     }
+    if (examples.some(example => example.files.some(file => file.sha256 === snapT1.meta.sha256))) {
+      result.warnings.push('Published preoperative scan. The initial seed and thresholds are estimates. The segmented volume depends on these choices.');
+    }
     lastRun = { result };
 
     // Jump slice index to lesion centroid on baseline T1
     const c = result.t1.centroidRasMm;
-    if (c && c.every(Number.isFinite)) {
-      const vox = worldToVoxel(snapT1.vol.invAffine, c[0], c[1], c[2]);
-      const plane = $('slicePlane').value;
-      const ax = plane === 'axial' ? 2 : plane === 'coronal' ? 1 : 0;
-      $('sliceIndex').value = String(Math.max(0, Math.min(snapT1.vol.dims[ax] - 1, Math.round(vox[ax]))));
-    }
+    if (c && c.every(Number.isFinite)) focusBaseline(c);
 
     viewMode = 't1';
     toolbar.setActive('t1');
@@ -468,7 +503,7 @@ async function runAnalysis(overrideOptions = null, signal = null) {
     const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
 
     const stlBytes = result.t1.voxelCount > 0
-      ? maskToBinaryStl(result.t1.mask, snapT1.vol, { headerText: 'NeuroDesk Periapical Lesion T1 (RAS mm)' })
+      ? maskToBinaryStl(result.t1.mask, snapT1.vol, { headerText: 'NeuroDesk Periapical Lesion T1 (RAS mm)' }).stlBytes
       : new Uint8Array(84);
 
     const jsonText = buildPeriapicalReportJson(result, {
@@ -565,6 +600,11 @@ const exampleSelector = createExampleSelector({
       assertCurrent();
       await loadCbct('t2', t2File ? [t2File] : [], signal);
       assertCurrent();
+      if (example.automation?.parameters) {
+        applyAnalysisSettings(example.automation.parameters);
+        if (seedRasMm) focusBaseline(seedRasMm);
+        updateViewMode();
+      }
       progress.end(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
     } catch (err) {
@@ -599,31 +639,7 @@ registerAppAutomation({
       await loadCbct('t1', imageFiles(inputs, inputDetails, { image: 'baseline' }), signal);
       const followup = inputs.followup?.length ? imageFiles(inputs, inputDetails, { image: 'followup' }) : [];
       await loadCbct('t2', followup, signal);
-      if (parameters.seedRasMm) {
-        const parsed = JSON.parse(parameters.seedRasMm);
-        if (!Array.isArray(parsed) || parsed.length !== 3 || !parsed.every(Number.isFinite)) {
-          throw new Error('seedRasMm must be a JSON array of 3 finite numbers [x, y, z].');
-        }
-        seedRasMm = parsed;
-      }
-      if (parameters.t2SeedRasMm) {
-        const parsed = JSON.parse(parameters.t2SeedRasMm);
-        if (!Array.isArray(parsed) || parsed.length !== 3 || !parsed.every(Number.isFinite)) {
-          throw new Error('t2SeedRasMm must be a JSON array of 3 finite numbers [x, y, z].');
-        }
-        t2SeedRasMm = parsed;
-      }
-      updateSeedReadout();
-      const opts = validatePeriapicalOptions({
-        lowerHu: parameters.lowerHu ?? DEFAULTS.lowerHu,
-        upperHu: parameters.upperHu ?? DEFAULTS.upperHu,
-        maxRadiusMm: parameters.maxRadiusMm ?? DEFAULTS.maxRadiusMm,
-        detachCanal: parameters.detachCanal ?? DEFAULTS.detachCanal,
-      });
-      $('lowerHu').value = String(opts.lowerHu);
-      $('upperHu').value = String(opts.upperHu);
-      $('maxRadiusMm').value = String(opts.maxRadiusMm);
-      $('detachCanal').checked = opts.detachCanal;
+      const opts = applyAnalysisSettings(parameters);
       const out = await runAnalysis(opts, signal);
       if (!out) return { artifacts: [], provenance: { cancelled: true } };
       return { artifacts: out.artifacts, provenance: out.provenance };

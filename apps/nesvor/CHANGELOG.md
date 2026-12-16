@@ -1,5 +1,12 @@
 # nesvor
 
+## 0.3.20261216
+
+### Patch Changes
+
+- Add a verified online example from the original publisher. Keep measured inputs separate from editable estimates and offline bundles.
+  - @neurodesk/nesvor@0.3.20261216
+
 ## 0.3.20261215
 
 ### Patch Changes

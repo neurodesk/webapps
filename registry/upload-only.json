@@ -1,9 +1,3 @@
 {
-  "ceph-superimpose": "Needs calibrated lateral radiographs from two visits.",
-  "nesvor": "Needs redistributable stacks from one examination with known slice thickness.",
-  "periapical-cbct": "Needs two dated CBCT examinations of the same tooth.",
-  "plasmid-verify": "Needs a public example with verified provenance and redistribution terms.",
-  "prep-checker": "Needs a scaled prepared-tooth surface.",
-  "root-resorption": "Needs two calibrated periapical images of the same tooth.",
-  "tmj-space": "Needs a scan with documented jaw position and visible joint anatomy."
+  "plasmid-verify": "Needs a public example with verified provenance and redistribution terms."
 }

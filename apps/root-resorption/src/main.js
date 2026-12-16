@@ -266,8 +266,29 @@ $('canvas').addEventListener('click', (e) => {
   status(`Placed ${isT1 ? 'T1' : 'T2'} tooth ${toothId} ${role} at (${ix.toFixed(1)}, ${iy.toFixed(1)}) px.`);
 });
 
-function maybeLoadVerifiedPhantomLandmarks() {
+function applyLandmarks(json) {
+  const parsed = JSON.parse(json);
+  if (parsed.t1) t1Landmarks = parsed.t1;
+  if (parsed.t2) t2Landmarks = parsed.t2;
+  populateToothSelect();
+}
+
+function publishedPair() {
   if (!t1State || !t2State) return;
+  return examples.find(({ files }) =>
+    files.some(file => file.role === 'baseline' && file.sha256 === t1State.meta.sha256)
+    && files.some(file => file.role === 'followup' && file.sha256 === t2State.meta.sha256));
+}
+
+function loadPairGuides() {
+  if (!t1State || !t2State) return;
+  const pair = publishedPair();
+  if (pair?.automation?.parameters.landmarksJson) {
+    applyLandmarks(pair.automation.parameters.landmarksJson);
+    $('activeTooth').value = Object.keys(t1Landmarks)[0];
+    $('t1MmPerPx').value = '';
+    return;
+  }
   if (isVerifiedRootResorptionPair(t1State.meta, t2State.meta)) {
     const phantom = generateRootResorptionPhantom();
     t1Landmarks = structuredClone(phantom.t1Landmarks);
@@ -315,7 +336,7 @@ async function loadRadiograph(file, slot, signal) {
   lastRun = null;
   results.render({});
   $('reportView').replaceChildren();
-  maybeLoadVerifiedPhantomLandmarks();
+  loadPairGuides();
   populateToothSelect();
   updateRunButton();
   viewMode = 'compare';
@@ -337,6 +358,10 @@ function runAnalysis(overrideOptions = null) {
   progress.begin('Computing Linge & Linge root resorption...');
   try {
     const result = computeRootResorption(t1Landmarks, t2Landmarks, { t1MmPerPx });
+    const example = publishedPair();
+    if (example) {
+      result.warnings.unshift('The starting landmarks are estimates on published figures. Projection and landmark placement affect the apparent shortening. The article does not validate this measurement.');
+    }
     lastRun = { result };
 
     renderCompareCanvas();
@@ -368,7 +393,9 @@ function runAnalysis(overrideOptions = null) {
     results.render(files);
     $('outputSection').open = true;
     renderRootResorptionReport($('reportView'), result);
-    const msg = result.measuredCount > 0
+    const msg = example && result.measuredCount > 0
+      ? `Example · Apparent shortening ${result.summary.maxShorteningPct}% · Review projection and landmarks`
+      : result.measuredCount > 0
       ? `Measured ${result.measuredCount} tooth/teeth · Max shortening ${result.summary.maxShorteningPct}%${result.summary.maxShorteningMm !== null ? ` (${result.summary.maxShorteningMm} mm)` : ''}`
       : 'Not measured · Place T1 & T2 landmarks for at least one tooth';
     progress.end(msg);
@@ -461,12 +488,7 @@ registerAppAutomation({
       const f2 = inputs.followup ?? [];
       if (f1.length) await loadRadiograph(f1[0], 't1');
       if (f2.length) await loadRadiograph(f2[0], 't2');
-      if (parameters.landmarksJson) {
-        const parsed = JSON.parse(parameters.landmarksJson);
-        if (parsed.t1) t1Landmarks = parsed.t1;
-        if (parsed.t2) t2Landmarks = parsed.t2;
-        populateToothSelect();
-      }
+      if (parameters.landmarksJson) applyLandmarks(parameters.landmarksJson);
       if (parameters.t1MmPerPx !== undefined) {
         $('t1MmPerPx').value = String(parameters.t1MmPerPx);
       }
