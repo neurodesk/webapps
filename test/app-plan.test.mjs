@@ -961,6 +961,7 @@ const SITE_HELPERS = {
   findCatalog: { reads: ['site.catalogs[].id'], entry: true },
   primaryCatalog: { reads: ['site.domain', 'site.catalogs[].host'], entry: true },
   suiteCatalog: { reads: ['site.domain', 'site.catalogs[].id', 'site.catalogs[].host'], entry: true },
+  selectSuiteCatalogs: { reads: ['site.catalogs[].id'], entry: true },
   appUrl: { reads: ['site.catalogs[].id', 'site.catalogs[].host'], entry: false },
 };
 const SITE_KEYS = Object.keys(SITE_KEY_READERS);
