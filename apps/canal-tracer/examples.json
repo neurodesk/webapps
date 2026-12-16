@@ -1,1 +1,28 @@
-[]
+[
+  {
+    "id": "dentvoxel-canal",
+    "label": "Left mandibular canal · DentVoxel (88 MB online)",
+    "description": "Case 1, 0.6 mm. The two editable endpoints come from the published canal mask. Your browser extracts this region from DentVoxel v4 by You Zhou, Yan Xu and Mihai-Adrian Tarce (CC BY 4.0, https://doi.org/10.6084/m9.figshare.31239889.v4).",
+    "expectedResult": "Trace the canal and export the path. Review the endpoints and line before interpreting them.",
+    "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "left-canal.nii",
+        "url": "https://ndownloader.figshare.com/files/71291560",
+        "sha256": "035b956d039bdb6b2dc4471023864edf3c52343a1933c6cc3f7a58c209f20d51",
+        "bytes": 958744,
+        "publisher": "canal-tracer"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "side": "left",
+        "targetIntensity": 320,
+        "startMmJson": "[-43.5, -12.0, 1.5]",
+        "endMmJson": "[-23.1, 35.4, -30.3]"
+      }
+    }
+  }
+]

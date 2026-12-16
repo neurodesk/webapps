@@ -4,7 +4,11 @@ Contract for [#988](https://github.com/neurodesk/webapps/issues/988).
 Stage 1 (protocol, gateway transport, Orthanc/DICOMweb adapters, shared client
 and conformance tests) is implemented in `exes/compute-server` and
 `test-utils/compute-reference-server.mjs` behind explicit opt-in gateway
-configuration (`--pacs-config` / `pacs`). Both servers omit the `dicom`
+configuration (`--pacs-config` / `pacs`). Stage 2 (shared `SourceContext`,
+per-frame affine-to-source-plane validator, pure `derivedMR` serializer with
+decoded pixel self-check, shared `nd-pacs-panel` review UI, and Easy-MP2RAGE
+T1 integration) is implemented in `@neurodesk/webapp-components` (`pacs`,
+`elements/pacs-panel`) and `apps/easy-mp2rage`. Both servers omit the `dicom`
 capability unless explicitly configured and granted. A client must keep archive
 operations disabled when discovery omits it. Existing compute jobs and local
 downloads remain unchanged.

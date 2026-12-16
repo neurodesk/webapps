@@ -1,5 +1,15 @@
 # Interface consistency audit
 
+## Acquired examples, 16 December 2026
+
+The eight workflows restored in the [example review](../quality/verified-example-review.md)
+passed the picker audit at 390 and 1440 px, the phone layout checks and browser
+tests through report download. Reviewing PA Ceph revealed landmarks on a blank
+canvas even though the exported measurements were correct. The detector image
+now supplies both intensity and display pixels. Its test checks visible greyscale
+coverage before running the analysis. Smile Design starts on a visible lip corner
+and clears old downloads when a guide or the scale changes.
+
 ## Public examples and local file inputs, 15 December 2026
 
 The 16 apps covered by the [example review](../quality/verified-example-review.md)

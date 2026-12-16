@@ -1,11 +1,13 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...regressionFixtures('expression-de'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
 test("pinned synthetic RNA-seq cohort finds 10 up and 10 down genes and downloads DE CSV", async ({ page }) => {
   const example = examples[0];
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-de-counts.tsv", { timeout: 60000 });
   await expect(page.locator("#designInfo")).toContainText("synthetic-de-design.tsv");
@@ -44,6 +46,7 @@ test("real GSE52778 airway dexamethasone RNA-seq example recovers SPARCL1, DUSP1
 test("canvas hover inspects plotted genes and handoff button dispatches DE CSV to Volcano Plot", async ({ page }) => {
   const example = examples[0];
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-de-counts.tsv", { timeout: 60000 });
   await page.locator("#runButton").click();

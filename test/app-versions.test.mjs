@@ -17,7 +17,7 @@ const packages = await workspacePackages();
 const run = promisify(execFile);
 
 test('pending changesets resolve against the current workspace', async () => {
-  await planRelease(repoRoot, { sameDay: true });
+  await assert.doesNotReject(planRelease(repoRoot, { sameDay: true }));
 });
 
 test('every app is versioned MAJOR.MINOR.YYYYMMDD with a valid past date', () => {

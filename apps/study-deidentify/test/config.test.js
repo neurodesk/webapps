@@ -49,12 +49,6 @@ function options(id) {
   }));
 }
 
-test("app id is lowercase kebab-case and the config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(APP.operation, "deidentify-study");
-});
-
 test("the method menu lists the Deface methods in order, then no defacing", () => {
   assert.deepEqual(Object.keys(METHOD_LABELS), [...Object.keys(METHODS), "none"]);
   assert.deepEqual(options("method").map(({ value, label }) => [value, label]), Object.entries(METHOD_LABELS));

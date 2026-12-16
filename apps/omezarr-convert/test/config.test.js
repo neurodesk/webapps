@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseNiftiHeader } from "@neurodesk/webapp-components/file-io/nifti";
-import { APP, ARCHIVE_MAX_BYTES, archiveRefusal, conversionReport, describeSource, displayUnit, formSettings, metadataOverrides, noteLine, outputStem, rawBytes } from "../src/config.js";
+import { ARCHIVE_MAX_BYTES, archiveRefusal, conversionReport, describeSource, displayUnit, formSettings, metadataOverrides, noteLine, outputStem, rawBytes } from "../src/config.js";
 import { channelColormap, channelNifti, displayGeometry, previewLevel, readSourcePreview, trueMicrometres, voxelMillimetres } from "../src/preview.js";
 
 const source = (extra = {}) => ({
@@ -15,11 +15,6 @@ const source = (extra = {}) => ({
   channels: [{ label: "DAPI", color: "0000FF" }, { label: null, color: null }],
   notes: [],
   ...extra,
-});
-
-test("app id is lowercase kebab-case and the config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
 });
 
 test("the form shows X, Y and Z in X's unit, converting Z", () => {

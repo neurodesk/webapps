@@ -245,12 +245,20 @@ async function loadCbctFiles(rawFiles, signal) {
     if (seq !== loadSeq) return;
 
     const verified = isVerifiedCeph3dPhantom(primaryFile.name, digest);
-    volState = { file: primaryFile, vol, sha256: digest, verified };
+    const skull = examples.find(({ id, files }) =>
+      id === "halle-skull-bone" && primaryFile.name === files[0].name && digest === files[0].sha256
+    );
+    volState = { file: primaryFile, vol, sha256: digest, verified, skull };
     landmarks = verified ? structuredClone((await generateCeph3dPhantom()).landmarks) : {};
     landmarkSource = verified ? "example-reference" : "user-placed";
+    if (skull) {
+      landmarks = JSON.parse(skull.automation.parameters.landmarksJson);
+      landmarkSource = "example-estimated";
+    }
 
     $("cbctFileInfo").hidden = false;
     $("cbctFileInfo").textContent = `${primaryFile.name} (${vol.dims.join("×")})`;
+    if (skull) $("cbctFileInfo").textContent += " · estimated guides · no mandible";
     $("cbctDropZone").classList.add("has-files");
     emitNdFiles(fileList);
 
@@ -260,7 +268,8 @@ async function loadCbctFiles(rawFiles, signal) {
     $("emptyState").hidden = true;
     renderSliceCanvas();
     progress.setProgress(0);
-    status(
+    if (skull) status("Review the estimated cranial guides. The specimen has no mandible.");
+    else status(
       verified
         ? `${primaryFile.name} loaded with verified example 3D landmarks`
         : `${primaryFile.name} loaded — click MPR slices to place 3D landmarks`,
@@ -339,7 +348,7 @@ $("canvas").addEventListener("click", (e) => {
   const ras = voxelToWorld(volState.vol.affine, vi, vj, vk).map((v) => Number(v.toFixed(2)));
   const id = $("activeLandmark").value;
   landmarks[id] = ras;
-  landmarkSource = volState.verified ? "example-modified" : "user-placed";
+  landmarkSource = volState.verified || volState.skull ? "example-modified" : "user-placed";
   clearRunOutput();
   populateLandmarkSelect();
   renderSliceCanvas();
@@ -438,7 +447,9 @@ registerAppAutomation({
         }
         if (Object.keys(validated).length > 0) {
           landmarks = volState.verified ? { ...landmarks, ...validated } : validated;
-          landmarkSource = volState.verified ? "example-modified" : "user-placed";
+          const preset = volState.skull?.automation.parameters.landmarksJson;
+          landmarkSource = preset === parameters.landmarksJson ? "example-estimated"
+            : volState.verified ? "example-modified" : "user-placed";
         }
         populateLandmarkSelect();
         renderSliceCanvas();

@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // End-to-end workflow tests for CBCT Panorama against the production build:
 // - Loading the real pinned synthetic-cbct-mandible.nii.gz example
 // - Auto-applying verified reference mandible arch spline
@@ -13,9 +14,7 @@ import { decode as decodePng } from "fast-png";
 import { decodeNiftiVolume } from "@neurodesk/dental-core/volume3d";
 import { generateMandibleCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
 
-const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
-);
+const examples = regressionFixtures('cbct-panorama');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadRow(page, label) {
@@ -39,6 +38,7 @@ test("real pinned mandible CBCT example reconstructs panorama and cross-sections
   const example = examples[0];
   await page.goto("./");
 
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,

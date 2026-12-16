@@ -11,6 +11,10 @@ import { loadTemplateCatalogue } from '../scripts/lib/templates.mjs';
 // nightly build the day its host redeploys. Each pattern names an address that
 // cannot serve different bytes later.
 const IMMUTABLE = [
+  // Version-specific Zenodo record, verified against the published file checksum.
+  /^https:\/\/zenodo\.org\/api\/records\/6108435\/files\/halle_skull_(?:segmented\.nrrd|2D_projections\.zip)\/content$/,
+  // DentVoxel v4 and paired CBCT–IOS v3 release assets. Downloads also pin the member and final region by SHA-256.
+  /^https:\/\/ndownloader\.figshare\.com\/files\/(?:71291560|49083148)$/,
   // Hugging Face file at a commit.
   /^https:\/\/huggingface\.co\/(?:datasets\/)?[^/]+\/[^/]+\/resolve\/[0-9a-f]{40}\//,
   // npm CDNs at an exact version.

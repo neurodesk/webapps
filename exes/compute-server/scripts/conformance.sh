@@ -66,6 +66,8 @@ COMPUTE_SERVER_HPC_URL="$hpc_url" COMPUTE_SERVER_HPC_TOKEN="$hpc_token" COMPUTE_
   node --test test/remote-compute-hpc.test.mjs || status=1
 echo "== PACS gateway protocol (Node reference server + Rust neurodesk-compute binary)"
 COMPUTE_SERVER_BINARY="$binary" node --test test/remote-compute-pacs.test.mjs || status=1
+echo "== PACS Stage 2 Easy-MP2RAGE workflow (Node reference server + Rust neurodesk-compute binary)"
+COMPUTE_SERVER_BINARY="$binary" node --test test/pacs-stage2-easy-mp2rage.test.mjs || status=1
 if [ "$status" -ne 0 ]; then
   echo "== server logs" >&2
   tail -n 50 "$work/pairing.log" "$work/hpc.log" >&2

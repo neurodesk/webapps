@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/expression-de",
-  "version": "0.1.20261213",
+  "version": "0.1.20261216",
   "description": "Raw-count RNA-seq differential expression with median-of-ratios normalization and empirical Bayes moderation portable command line",
   "type": "module",
   "license": "MIT",

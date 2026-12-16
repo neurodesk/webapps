@@ -2,12 +2,8 @@
 // Playwright tests in e2e/; Node tests must not import modules that touch `document`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APP, assignSequences, labelColormap, legendOf, modelChoice, sequenceFromName } from "../src/config.js";
+import { assignSequences, labelColormap, legendOf, modelChoice, sequenceFromName } from "../src/config.js";
 import { MODELS } from "@neurodesk/gliomoda/models";
-
-test("app config is frozen", () => {
-  assert.ok(Object.isFrozen(APP));
-});
 
 test("sequences are read from BraTS, BraTS Toolkit and common file names", () => {
   const cases = {

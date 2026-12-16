@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // End-to-end browser verification for CVM Staging against the production build (`vite preview`):
 //   - Workspace boot, 13 landmarks, collapsed technical console, shared app bar (About/Privacy/theme)
 //   - Cross-origin isolation (COOP/COEP)
@@ -19,9 +20,9 @@ import { syntheticCvmPng } from "../test/offline.mjs";
 const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
 );
-const examples = JSON.parse(
+const examples = [...regressionFixtures('cvm-staging'), ...JSON.parse(
   readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
-);
+)];
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadRow(page, label) {
@@ -167,6 +168,7 @@ for (const failure of ["download", "corrupt image"]) {
 
     await page.goto("./");
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
+    await addRegressionFixture(page, example);
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
       "data-example-state",
@@ -175,6 +177,7 @@ for (const failure of ["download", "corrupt image"]) {
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
 
+    await addRegressionFixture(page, example);
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
       "data-example-state",
@@ -227,6 +230,7 @@ test("real pinned synthetic example stages CS3, shows Mito disclaimer, supports 
   const example = examples[0];
   await page.goto("./");
 
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,

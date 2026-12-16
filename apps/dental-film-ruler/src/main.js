@@ -37,7 +37,7 @@ import { renderMeasurementReport } from "./display.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
+const PHANTOM_SHA256 = "91dee92dd0ed7d515ade4c596bdeceeee1a1fba5a67c53a1de92ecd25ad0d498";
 const ADVANCED_FIELDS = new Set(["referencePlane", "manualPixelsPerMm", "magnificationFactor"]);
 
 const workspace = mountImagingWorkspace({

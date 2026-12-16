@@ -1,10 +1,11 @@
+import { regressionFixtures } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
 import { proxyAssets } from "./tissue-runtime.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8")), ...regressionFixtures('lcmodel')];
 async function spectroscopyFiles(id = "philips-press-t1") {
   const example = examples.find((e) => e.id === id);
   return Promise.all(example.files.filter((file) => file.role !== "t1").map(async (file) => {

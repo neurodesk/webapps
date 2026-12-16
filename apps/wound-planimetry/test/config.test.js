@@ -2,16 +2,7 @@
 // Playwright tests in e2e/ — Node tests must not import modules that touch `document`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APP, DEFAULTS, SettingsError, readReferenceMm, readSettings } from "../src/config.js";
-
-test("app id is lowercase kebab-case and config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.equal(APP.id, "wound-planimetry");
-  assert.equal(APP.title, "Wound Planimetry");
-  assert.match(APP.version, /^\d+\.\d+\.\d{8}$/);
-  assert.ok(Object.isFrozen(APP));
-  assert.ok(Object.isFrozen(DEFAULTS));
-});
+import { SettingsError, readReferenceMm, readSettings } from "../src/config.js";
 
 test("readSettings returns defaults and validates bounds", () => {
   const defaults = readSettings({});

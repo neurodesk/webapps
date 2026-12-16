@@ -1,3 +1,4 @@
+import { addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // StarDist on the pinned 2D and 3D examples, end to end in the production build: the label
 // images must match Python StarDist 0.9.1 (validation/reference.json) pixel/voxel for
 // pixel/voxel across all four models (2D_versatile_fluo, 2D_versatile_he, 2D_paper_dsb2018,
@@ -17,6 +18,7 @@ const expectedCount = reference.example["1x1"].count;
 
 async function loadExample(page, example = fluoExample) {
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
 }
@@ -259,7 +261,7 @@ test("the automation operation returns the labels and the table", async ({ page 
   expect(Math.abs(snapshot.report.provenance.nuclei - expectedCount)).toBeLessThanOrEqual(1);
 });
 
-test("the desktop offline check passes on its synthetic nuclei", async ({ page }) => {
+test("the desktop offline check reproduces the public microscopy result", async ({ page }) => {
   test.setTimeout(240000);
   const { verifyOffline } = await import("../test/offline.mjs");
   await page.goto("./");
@@ -270,5 +272,5 @@ test("the desktop offline check passes on its synthetic nuclei", async ({ page }
     return { filename: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
   };
   const result = await verifyOffline(page, { download });
-  expect(result.nuclei).toBe(9);
+  expect(result.nuclei).toBe(expectedCount);
 });

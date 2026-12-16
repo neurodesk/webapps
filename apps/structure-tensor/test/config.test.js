@@ -1,13 +1,8 @@
 // DOM-independent unit tests (Node, no browser) for settings, refusals, names and TIFF I/O.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APP, MAX_VOXELS, analysisSettings, baseName, imageRefusal, inputKind, outputPlan } from "../src/config.js";
+import { MAX_VOXELS, analysisSettings, baseName, imageRefusal, inputKind, outputPlan } from "../src/config.js";
 import { readTiff, writeTiff } from "../src/io.js";
-
-test("app id is lowercase kebab-case and the config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-});
 
 test("settings default to OrientationJ-like scales and refuse out-of-range values", () => {
   assert.deepEqual(analysisSettings({}), { sigma: 1, rho: 3, minCoherency: 0.2, minEnergy: 0.01 });

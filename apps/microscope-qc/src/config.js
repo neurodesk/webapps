@@ -19,7 +19,7 @@ export {
 export const APP = Object.freeze({
   id: "microscope-qc",
   title: automation.title,
-  version: "0.1.20261124",
+  version: "0.1.20261216",
 });
 
 export function provenance(args) {

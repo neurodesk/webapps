@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { validationExample } from "../../../test-utils/example-fixtures.mjs";
 
 const { values } = parseArgs({ options: { executable: { type: "string" } } });
 const command = values.executable
@@ -31,7 +32,7 @@ function runCli(args) {
 }
 
 async function prefetch(id, workDir) {
-  const example = examples.find((entry) => entry.id === id);
+  const example = validationExample("variant-effects", examples, id);
   const file = example.files[0];
   const response = await fetch(file.url);
   if (!response.ok) throw new Error(`Failed to fetch ${file.url}: HTTP ${response.status}`);

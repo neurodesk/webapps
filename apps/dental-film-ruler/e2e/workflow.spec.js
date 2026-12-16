@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // End-to-end workflow tests for Dental Film Ruler against the production build:
 // real pinned synthetic example loading, 3-4-5 right triangle oracle verification,
 // Report view & all 3 downloads (CSV, annotated PNG, provenance JSON),
@@ -9,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { syntheticFilmRulerPng } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('dental-film-ruler');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadRow(page, label) {
@@ -42,6 +43,7 @@ test("pinned synthetic calibration phantom verifies 30-40-50 mm & 90 deg oracle 
   const example = examples[0];
   await page.goto("./");
 
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#calibrationBadge")).toContainText("5.00 px/mm");

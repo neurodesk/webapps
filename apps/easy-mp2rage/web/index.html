@@ -265,8 +265,20 @@
         <div class="nd-section-content">
           <div id="resultList"></div>
           <div id="downloads" class="nd-field"></div>
+          <button
+            id="sendPacsBtn"
+            class="nd-btn nd-btn-secondary"
+            type="button"
+            hidden
+          >
+            Review &amp; send to PACS
+          </button>
           <select id="viewSel" hidden aria-label="Displayed image"></select>
         </div>
+      </details>
+      <details class="nd-sidebar-section" id="pacsSection">
+        <summary class="nd-section-title">PACS archive</summary>
+        <div class="nd-section-content" id="pacsPanelHost"></div>
       </details>
       <button id="privacyButton" type="button" hidden>Privacy</button>
     </aside>
@@ -355,6 +367,7 @@
         aria-live="polite"
         >Drag and drop files</span
       >
+      <span id="elapsed" class="nd-status-elapsed"></span>
       <progress
         id="progress"
         max="100"
@@ -404,8 +417,15 @@
     >
     <template id="privacyContent"
       ><p>
-        Images and results remain in this browser. The hosted site records
-        anonymous page views, without image data.
+        Images and results remain in this browser during local processing. The
+        hosted site records anonymous page views, without image data.
+      </p>
+      <p>
+        If you connect an optional user-operated local
+        <code>neurodesk-compute</code> PACS gateway, retrieved studies and
+        explicitly confirmed derived T1 series travel only between this browser
+        and that local gateway; patient data never traverses the public
+        Neurodesk host.
       </p></template
     >
     <script type="module" src="./js/app.js"></script>

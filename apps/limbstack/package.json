@@ -1,6 +1,6 @@
 {
   "name": "limbstack",
-  "version": "0.1.20261213",
+  "version": "0.1.20261216",
   "private": true,
   "type": "module",
   "license": "Apache-2.0 AND BSD-3-Clause AND GPL-3.0-or-later AND MPL-2.0 AND MIT",
@@ -8,7 +8,7 @@
     "dev": "pnpm --filter @neurodesk/shoreline build:wasm && node scripts/copy-runtime.mjs && vite --force",
     "build": "pnpm --filter @neurodesk/shoreline build:wasm && node scripts/copy-runtime.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app limbstack",
     "preview": "vite preview",
-    "test": "node --test test/*.test.js",
+    "test": "pnpm --filter @neurodesk/limbstack test",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },

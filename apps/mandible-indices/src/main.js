@@ -46,7 +46,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
+const PHANTOM_SHA256 = "905284549795aafdec2fcd7e9263b371e8e9ae3e99bd111f48027ad53c7302f8";
 const CALIBRATION_FIELDS = new Set(["pixelsPerMm"]);
 
 const workspace = mountImagingWorkspace({

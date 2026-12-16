@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/variant-effects",
-  "version": "0.1.20261212",
+  "version": "0.1.20261216",
   "description": "Ensembl VEP (CSQ) and SnpEff (ANN) Sequence Ontology variant consequence summary portable command line",
   "type": "module",
   "license": "MIT",

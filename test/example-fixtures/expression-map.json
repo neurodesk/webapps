@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-expression-counts",
+    "label": "Synthetic RNA-seq count matrix (60 genes × 8 samples + sample sheet)",
+    "description": "Synthetic 60-gene × 8-sample count table across Control and Treated groups with 20 planted differentially expressed genes; synthetic fixture, not real patient data.",
+    "expectedResult": "Normalizes counts via log2(CPM+1), clusters samples cleanly into Control vs Treated, separates groups on PC1 (>70% variance), and exports PCA CSV, clustered TSV, and PNG.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-counts.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-counts.tsv",
+        "sha256": "970b4a89ed60f96e578d16f4c02a303401f3a0c1bd5cd08ab88d4da6fea824a7",
+        "bytes": 2398
+      },
+      {
+        "role": "metadata",
+        "name": "synthetic-samples.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-samples.tsv",
+        "sha256": "b9d6e32325f5422bc606a8299244e55a9e0fd919020e6705973b076743396627",
+        "bytes": 171
+      }
+    ]
+  }
+]

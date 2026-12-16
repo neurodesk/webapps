@@ -126,7 +126,11 @@ export function synthesizeCephFromVolume(volume, rawOptions = {}) {
     frankfortApplied = true;
   }
 
+  // The pinned skull holds bone counts per 1,000 source voxels. With a zero
+  // baseline the projector integrates the fractional occupancy directly.
+  const boneFraction = rawOptions.boneFraction === true;
   const drr = synthesizeCbctCephalogram(volume, {
+    airBaselineHu: boneFraction ? 0 : -1000,
     view: settings.view,
     geometry: settings.geometry,
     mode: settings.mode,
@@ -150,6 +154,7 @@ export function synthesizeCephFromVolume(volume, rawOptions = {}) {
 
   return {
     ...drr,
+    boneFraction,
     viewLabel: VIEW_LABELS[drr.view] || drr.view,
     geometryLabel: GEOMETRY_LABELS[drr.geometry] || drr.geometry,
     modeLabel: MODE_LABELS[drr.mode] || drr.mode,
@@ -284,6 +289,11 @@ export function buildCephReportJson(
     input: {
       ...base.input,
       sha256: inputSha256,
+      ...(synthesis.boneFraction ? {
+        source: "https://doi.org/10.5281/zenodo.6108435",
+        quantity: "bone fraction per mille",
+        coverage: "Ex vivo skull without mandible",
+      } : {}),
       dims: synthesis.volumeInfo.dims,
       spacingMm: synthesis.volumeInfo.spacingMm,
       affineSource: synthesis.volumeInfo.affineSource,
@@ -297,6 +307,7 @@ export function buildCephReportJson(
  */
 export function buildCephMetricsCsv(synthesis, { inputName = "" } = {}) {
   const headers = ["metric", "value", "unit", "notes"];
+  const quantity = synthesis.boneFraction ? "bone fraction" : "attenuation";
   const rows = [
     ["input_file", inputName, "", "Source 3D CBCT volume"],
     ["view", synthesis.view, "", synthesis.viewLabel],
@@ -349,10 +360,10 @@ export function buildCephMetricsCsv(synthesis, { inputName = "" } = {}) {
     ["orientation_right", synthesis.orientationLabels.right, "", "Image right anatomical label"],
     ["orientation_top", synthesis.orientationLabels.top, "", "Image top anatomical label"],
     ["orientation_bottom", synthesis.orientationLabels.bottom, "", "Image bottom anatomical label"],
-    ["dynamic_range_min", synthesis.dynamicRange.min, "attenuation", "Minimum raw integral"],
-    ["dynamic_range_max", synthesis.dynamicRange.max, "attenuation", "Maximum raw integral"],
-    ["window_min", synthesis.dynamicRange.windowMin, "attenuation", "Display window lower percentile"],
-    ["window_max", synthesis.dynamicRange.windowMax, "attenuation", "Display window upper percentile"],
+    ["dynamic_range_min", synthesis.dynamicRange.min, quantity, "Minimum raw integral"],
+    ["dynamic_range_max", synthesis.dynamicRange.max, quantity, "Maximum raw integral"],
+    ["window_min", synthesis.dynamicRange.windowMin, quantity, "Display window lower percentile"],
+    ["window_max", synthesis.dynamicRange.windowMax, quantity, "Display window upper percentile"],
     ["volume_dims", synthesis.volumeInfo.dims.join("x"), "voxels", "Input CBCT dimensions"],
     [
       "volume_spacing_mm",

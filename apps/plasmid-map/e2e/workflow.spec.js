@@ -1,11 +1,13 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...regressionFixtures('plasmid-map'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
 test("pinned synthetic pSYN19 plasmid maps features, switches views, and downloads GenBank", async ({ page }) => {
   const example = examples[0];
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("pSYN19.gb", { timeout: 60000 });
   await page.locator("#runButton").click();

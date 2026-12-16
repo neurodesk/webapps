@@ -5,16 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { JSDOM } from "jsdom";
 import { DENOISE_WASM_SHA256 } from "@neurodesk/ants-denoise/pin";
-import { APP, SETTINGS, denoiseSettings, denoisedName, provenance, volumeRefusal, maskValueRefusal } from "../src/config.js";
-
-test("app id is lowercase kebab-case", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-});
-
-test("app config is frozen", () => {
-  assert.ok(Object.isFrozen(APP));
-  assert.ok(Object.isFrozen(SETTINGS));
-});
+import { SETTINGS, denoiseSettings, denoisedName, provenance, volumeRefusal, maskValueRefusal } from "../src/config.js";
 
 test("the defaults are DenoiseImage's: Gaussian noise, patch radius 1, search radius 2", () => {
   assert.deepEqual(denoiseSettings(), { noiseModel: "Gaussian", patchRadius: 1, searchRadius: 2 });

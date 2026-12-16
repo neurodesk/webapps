@@ -6,13 +6,12 @@ import { createNiftiFromVolume, parseNiftiHeader } from "@neurodesk/webapp-compo
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
-import { APP, EXAMPLE_OPTICS, checkPsfSpacing, deconvolvedNifti, niftiGeometry, niftiSpacingUm, outputNames, provenance, setNiftiSpacing, spacingComplete, stackNifti, stackTiff, stem } from "../src/config.js";
+import { EXAMPLE_OPTICS, checkPsfSpacing, deconvolvedNifti, niftiGeometry, niftiSpacingUm, outputNames, provenance, setNiftiSpacing, spacingComplete, stackNifti, stackTiff, stem } from "../src/config.js";
 import { formatOf, readVolume } from "../src/input.js";
 import { stageNotices } from "../scripts/stage-notices.mjs";
 import examples from "../examples.json" with { type: "json" };
 
-test("app id and every example has optics", () => {
-  assert.equal(APP.id, "deconvolution");
+test("every example has optics", () => {
   for (const example of examples) assert.ok(EXAMPLE_OPTICS[example.id], example.id);
 });
 

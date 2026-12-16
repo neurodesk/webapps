@@ -350,15 +350,17 @@ test('Wave 2 review regressions: Primer IUPAC rejection, exact Tm pin, circular 
   await assert.rejects(() => analyzePrimers('not a fasta file\n', { forwardPrimer: fwd, reversePrimer: rev }), /No valid FASTA/);
 });
 
-test('Wave 2 review regressions: drawMsaAlignment handles short 5-col alignments and near-end windows without crashing', () => {
+test('Wave 2 review regressions: drawMsaAlignment renders finite coordinates for short 5-col alignments and clamped near-end windows', () => {
+  const texts = [];
+  const rects = [];
   const mockCanvas = {
     width: 600,
     height: 300,
     getContext: () => ({
       setTransform() {},
-      fillRect() {},
+      fillRect(x, y, w, h) { rects.push([x, y, w, h]); },
       strokeRect() {},
-      fillText() {},
+      fillText(text, x, y) { texts.push({ text: String(text), x, y }); },
       beginPath() {},
       moveTo() {},
       lineTo() {},
@@ -367,12 +369,21 @@ test('Wave 2 review regressions: drawMsaAlignment handles short 5-col alignments
       restore() {},
     }),
   };
+
   const shortMsa = analyzeMsaText('>s1\nACGTA\n>s2\nACGTT\n');
   drawMsaAlignment(mockCanvas, shortMsa, { windowStart: 1, windowWidth: 60 });
+  assert.ok(texts.some((t) => t.text.includes('cols 1–5')), 'short alignment header reports cols 1–5');
+  assert.ok(rects.length > 1 && rects.every((r) => r.every(Number.isFinite)), 'all drawn rects have finite geometry');
+  assert.ok(texts.every((t) => Number.isFinite(t.x) && Number.isFinite(t.y)), 'all drawn labels have finite coordinates');
 
+  texts.length = 0;
+  rects.length = 0;
   const fx = generateSyntheticMsa();
   const fullMsa = analyzeMsaText(fx.alignment.text);
-  drawMsaAlignment(mockCanvas, fullMsa, { windowStart: 59, windowWidth: 60 });
+  drawMsaAlignment(mockCanvas, fullMsa, { windowStart: fullMsa.columnCount - 1, windowWidth: 60 });
+  assert.ok(texts.some((t) => t.text.includes(`cols ${fullMsa.columnCount - 1}–${fullMsa.columnCount}`)), 'near-end window clamps to alignment length');
+  assert.ok(rects.length > 1 && rects.every((r) => r.every(Number.isFinite)), 'clamped near-end rects have finite geometry');
+  assert.ok(texts.every((t) => Number.isFinite(t.x) && Number.isFinite(t.y)), 'clamped near-end labels have finite coordinates');
 });
 
 test('Wave 2 Round 2 regressions: exact large Jaccard, strict genome bounds + complement clamp, MessageChannel ladder transfer, lossless Newick, quoted/trailing TSV, and best-K PCR', async () => {

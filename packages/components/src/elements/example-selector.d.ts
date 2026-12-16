@@ -2,6 +2,7 @@ export interface ExampleFile {
   role: string;
   name: string;
   url: string;
+  publisher?: string;
   sha256?: string;
   bytes?: number;
 }

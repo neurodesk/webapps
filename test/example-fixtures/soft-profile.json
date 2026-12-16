@@ -1,0 +1,22 @@
+[
+  {
+    "id": "synthetic-soft-profile",
+    "label": "Synthetic soft-tissue lateral profile phantom (50 mm ruler)",
+    "description": "Synthetic lateral soft-tissue cephalogram phantom (640×640 px, 3.0 px/mm) with a 50 mm calibration bar and 16 analytic reference landmarks. Synthetic data only — not a patient radiograph or photograph and does not reproduce clinical soft-tissue variability or projection magnification.",
+    "expectedResult": "Loads the synthetic lateral profile with pre-placed reference landmarks and 3.0 px/mm scale, computes Ricketts E-line, Steiner S-line, Holdaway H-angle and sulcus depths, Merrifield Z-angle, facial profile angles and vertical proportions, and exports tracing PNG, report JSON, and measurements CSV.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-soft-profile.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-soft-profile.png",
+        "sha256": "098cc3427256cb86fb03cd411ff0276856372b41f6fcdc4b86e6a9a053294e3f",
+        "bytes": 358113
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "pixelsPerMm": 3
+      }
+    }
+  }
+]

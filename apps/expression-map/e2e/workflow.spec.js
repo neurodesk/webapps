@@ -1,11 +1,13 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('expression-map');
 
 test("pinned synthetic expression matrix clusters samples, shows PCA, and downloads CSV", async ({ page }) => {
   const example = examples[0];
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-counts.tsv", { timeout: 60000 });
   await page.locator("#runButton").click();
@@ -27,6 +29,7 @@ test("pinned synthetic expression matrix clusters samples, shows PCA, and downlo
 test("dropping a .tsv count matrix on the page routes to the primary dataset input and Undo restores paired example files", async ({ page }) => {
   const example = examples[0];
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-counts.tsv", { timeout: 60000 });
   await expect(page.locator("#metaInfo")).toContainText("synthetic-samples.tsv");

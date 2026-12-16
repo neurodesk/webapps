@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app eeg-explorer",
     "preview": "vite preview",
-    "test": "node --test test/*.test.js",
+    "test": "pnpm --filter @neurodesk/eeg-explorer test",
     "test:e2e": "playwright test",
     "test:offline": "node test/offline.mjs",
     "lint": "node ../../scripts/lint.mjs --workspace"

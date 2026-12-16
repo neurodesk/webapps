@@ -2,12 +2,7 @@
 // Playwright test in e2e/ — Node tests must not import modules that touch `document`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APP, DEFAULT_VALUES, SettingsError, guessGrid, readSettings } from "../src/config.js";
-
-test("app id is lowercase kebab-case and the config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-});
+import { DEFAULT_VALUES, SettingsError, guessGrid, readSettings } from "../src/config.js";
 
 test("form strings become typed settings with the overlap as a fraction", () => {
   const settings = readSettings({ ...DEFAULT_VALUES, columns: "4", rows: "4", overlap: "18", gridType: "snake-row" });

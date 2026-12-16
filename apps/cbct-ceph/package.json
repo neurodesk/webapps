@@ -1,6 +1,6 @@
 {
   "name": "cbct-ceph",
-  "version": "0.0.20261215",
+  "version": "0.0.20261216",
   "private": true,
   "type": "module",
   "license": "MIT",

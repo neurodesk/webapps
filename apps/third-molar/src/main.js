@@ -261,6 +261,7 @@ function applyFormSettings(settings) {
     setSelectedRoodSignIds(settings.roodSignOverrides);
   }
   const resolved = resolveLandmarksForToothFdi({
+    presetToothFdi: input?.presetToothFdi,
     landmarks,
     toothFdi: settings.toothFdi,
     fromPinnedPreset,
@@ -484,11 +485,17 @@ async function loadFiles(
     );
     assertCurrentLoad();
 
+    const demo = examples.find(({ files }) => files[0].name === file.name && files[0].sha256 === digest);
+    const preset = demo && readSettings(demo.automation.parameters);
     const pinned = isPinnedSyntheticExample(file.name, digest);
-    input = { file, sourceFiles: chosen, volume, sha256: digest, isPinnedExample: pinned };
+    input = { file, sourceFiles: chosen, volume, sha256: digest, isPinnedExample: pinned, presetToothFdi: preset?.toothFdi ?? DEFAULTS.toothFdi };
 
-    // Auto-apply reference landmarks ONLY when BOTH filename and SHA-256 match the pinned phantom.
-    if (pinned) {
+    if (preset) {
+      landmarks = cloneLandmarks(preset.landmarkOverrides);
+      fromPinnedPreset = true;
+      $("toothFdi").value = preset.toothFdi;
+      $("canalRadiusMm").value = String(preset.canalRadiusMm);
+    } else if (pinned) {
       landmarks = cloneLandmarks(SYNTHETIC_EXAMPLE_LANDMARKS);
       fromPinnedPreset = true;
       if (!preserveUiParameters) {
@@ -508,7 +515,7 @@ async function loadFiles(
 
     const initialSlices = configureSliceSliders(
       volume,
-      pinned ? SYNTHETIC_EXAMPLE_LANDMARKS.m3ApexMm : null,
+      landmarks.m3ApexMm,
     );
     viewer.setWindowLevel({
       width: Number($("windowWidth").value) || DEFAULTS.windowWidth,
@@ -526,7 +533,9 @@ async function loadFiles(
     $("dropZone").classList.add("has-files");
     progress.setProgress(0);
 
-    const readyMsg = pinned
+    const readyMsg = preset
+      ? "DentVoxel loaded · review the illustrative FDI #38 landmarks"
+      : pinned
       ? `${file.name} loaded with reference FDI #48 landmarks · ready to analyze`
       : `${file.name} loaded · place M2, M3, ramus, and canal landmarks to analyze`;
     status(readyMsg);
@@ -692,6 +701,7 @@ $("imageInput").addEventListener("change", (event) => {
 
 $("toothFdi").addEventListener("change", () => {
   const resolved = resolveLandmarksForToothFdi({
+    presetToothFdi: input?.presetToothFdi,
     landmarks,
     toothFdi: $("toothFdi").value,
     fromPinnedPreset,
@@ -706,7 +716,7 @@ $("toothFdi").addEventListener("change", () => {
     updateControls();
     viewer.render();
     status(
-      `Switched to FDI #${$("toothFdi").value} — cleared reference #48 landmarks; place landmarks for #${$("toothFdi").value}`,
+      `Switched to FDI #${$("toothFdi").value} — cleared reference #${input.presetToothFdi} landmarks; place landmarks for #${$("toothFdi").value}`,
       false,
       "analysis",
     );

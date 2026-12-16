@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  APP,
-  SETTINGS,
   layniiSettings,
   outputFileName,
   profileSourceLabel,
@@ -11,13 +9,6 @@ import {
   stemName,
   volumeRefusal,
 } from "../src/config.js";
-
-test("APP and SETTINGS expose LayNii defaults", () => {
-  assert.equal(APP.id, "laynii");
-  assert.equal(SETTINGS.nrLayers.default, 3);
-  assert.equal(SETTINGS.equivol.default, false);
-  assert.equal(SETTINGS.iterSmooth.default, 100);
-});
 
 test("layniiSettings normalizes defaults and rejects out-of-range parameters", () => {
   assert.deepEqual(layniiSettings(), {

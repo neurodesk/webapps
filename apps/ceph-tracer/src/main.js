@@ -43,7 +43,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
+const PHANTOM_SHA256 = "79d6db09e4875e0a54865a174203b379ac453abc75268bd94f9acae92b972400";
 const CLINICAL_AARIZ_FILE = examples.find((e) => e.id.startsWith("aariz-clinical-"))?.files?.[0] ?? null;
 const CLINICAL_AARIZ_PX_PER_MM = 10;
 const ADVANCED_FIELDS = new Set(["pixelsPerMm", "knownMm"]);

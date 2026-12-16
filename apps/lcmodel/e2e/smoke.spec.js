@@ -1,9 +1,10 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // Browser tests against `vite preview` of the built app: the shared shell, and
 // the examples through the real workflow (download, FID-A, LCModel, results).
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8")), ...regressionFixtures('lcmodel')];
 const byId = Object.fromEntries(examples.map((e) => [e.id, e]));
 
 test("app boots on the workspace", async ({ page }) => {
@@ -32,6 +33,7 @@ test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
 });
 
 async function selectExample(page, id) {
+  await addRegressionFixture(page, byId[id]);
   await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(id);
   await expect(page.locator("#fileInfo")).toContainText(byId[id].files[0].name, { timeout: 300000 });
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -295,9 +297,11 @@ test("a failed download can retry the same example", async ({ page }) => {
   });
   await page.goto("/");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await expect(page.locator("#runButton")).toBeDisabled();
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();

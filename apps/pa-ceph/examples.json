@@ -1,1 +1,28 @@
-[]
+[
+  {
+    "id": "halle-skull-pa",
+    "label": "Ex vivo skull · frontal exposure (6 MB online)",
+    "description": "Thomas Kirchner, A micro-CT of a human skull, CC BY 4.0 (https://doi.org/10.5281/zenodo.6108435). Detector exposure 1251 from the published scan. The 0.2 mm detector pitch and source distances give 8.00017 pixels/mm at isocenter.",
+    "expectedResult": "Check the six estimated upper facial guides and export the projected facial width. Magnification varies with depth. The specimen lacks the mandible.",
+    "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.5281/zenodo.6108435",
+    "files": [
+      {
+        "publisher": "pa-ceph",
+        "role": "image",
+        "name": "halle_skull_1251.tif",
+        "url": "https://zenodo.org/api/records/6108435/files/halle_skull_2D_projections.zip/content",
+        "bytes": 7000126,
+        "sha256": "282062ae09e184706c33665d93c5ac4925f5bf646140bf2b55cab1faebe5e803"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "viewerLeftIsPatientRight": true,
+        "calibrationMode": "manual",
+        "pixelsPerMm": 8.000168840282209,
+        "landmarksJson": "{\"ZR\": {\"x\": 520, \"y\": 982}, \"ZL\": {\"x\": 1169, \"y\": 994}, \"Cg\": {\"x\": 845, \"y\": 998}, \"ANS\": {\"x\": 829, \"y\": 1351}, \"ZA_R\": {\"x\": 357, \"y\": 1254}, \"ZA_L\": {\"x\": 1318, \"y\": 1261}}"
+      }
+    }
+  }
+]

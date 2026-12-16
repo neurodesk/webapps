@@ -1,1 +1,27 @@
-[]
+[
+  {
+    "id": "dentvoxel-molars",
+    "label": "Left third molar (FDI 38) · DentVoxel (88 MB online)",
+    "description": "Case 1, 0.3 mm. Editable landmarks illustrate the method using the tooth and canal masks. They have no clinical adjudication. Your browser extracts this region from DentVoxel v4 by You Zhou, Yan Xu and Mihai-Adrian Tarce (CC BY 4.0, https://doi.org/10.6084/m9.figshare.31239889.v4).",
+    "expectedResult": "Review FDI 38 and its landmarks, run the analysis and download its geometry.",
+    "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "left-molars.nii",
+        "url": "https://ndownloader.figshare.com/files/71291560",
+        "sha256": "7865867423f90442df999498b5f80287ee527c7cd5d5d9030c4f5ee06dad7b6b",
+        "bytes": 2312704,
+        "publisher": "third-molar"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "toothFdi": "38",
+        "canalRadiusMm": 1.16,
+        "landmarksJson": "{\"m2OcclusalMm\":[-25.2,17.1,-3.9],\"m2CejMm\":[-26.4,15.0,-8.7],\"m2ApexMm\":[-27.3,12.9,-18.0],\"m2DistalMm\":[-26.7,10.2,-7.2],\"ramusAnteriorMm\":[-36.3,6.9,-7.5],\"m3CrownCenterMm\":[-31.8,10.2,-15.9],\"m3CrownMesialMm\":[-31.5,12.9,-12.6],\"m3CrownDistalMm\":[-33.9,8.4,-19.8],\"m3ApexMm\":[-37.8,-0.3,-10.8],\"canalPointsMm\":[[-42.6,-8.1,-4.2],[-42.3,-7.2,-5.4],[-42.3,-6.6,-6.6],[-42.0,-6.0,-7.8],[-42.0,-5.1,-9.0],[-41.4,-4.2,-10.2],[-41.1,-3.3,-11.4],[-40.5,-2.4,-12.6],[-40.2,-1.5,-13.8],[-39.6,-0.3,-15.0],[-39.3,0.6,-16.2],[-38.7,1.8,-17.4],[-38.1,3.0,-18.6],[-37.5,4.2,-19.8],[-36.6,5.4,-21.0],[-36.3,6.6,-21.9],[-35.4,7.8,-23.1],[-34.8,9.0,-24.0],[-34.2,10.2,-24.9],[-33.3,11.4,-25.8],[-32.7,12.6,-26.4],[-32.1,13.8,-27.3],[-31.2,15.0,-27.9],[-30.3,16.2,-28.8]]}"
+      }
+    }
+  }
+]

@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/structure-tensor",
-  "version": "0.1.20261124",
+  "version": "0.1.20261216",
   "description": "2D and 3D Gaussian structure-tensor fibre orientation, coherency and energy analysis (OrientationJ method) and portable command line",
   "type": "module",
   "license": "Apache-2.0",

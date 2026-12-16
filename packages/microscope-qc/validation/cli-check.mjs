@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { regressionFixtures } from '../../../test-utils/example-fixtures.mjs';
 // Portable release validation for @neurodesk/microscope-qc.
 // Prefetches both pinned examples (EVOS TetraSpeck bead stack + synthetic field illumination)
 // into tmpdir() BEFORE running any CLI invocation, runs offline under `unshare -rn`, and
@@ -16,7 +17,7 @@ const command = values.executable
   ? [resolve(values.executable)]
   : [process.execPath, fileURLToPath(new URL("../bin/microscope-qc.js", import.meta.url))];
 
-const examples = JSON.parse(await readFile(new URL("../../../apps/microscope-qc/examples.json", import.meta.url), "utf8"));
+const examples = [...JSON.parse(await readFile(new URL("../../../apps/microscope-qc/examples.json", import.meta.url), "utf8")), ...regressionFixtures('microscope-qc')];
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const failures = [];

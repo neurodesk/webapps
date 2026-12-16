@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { verifyUploadPicker } from '../test-utils/upload-only.mjs';
+import { exampleMenuOrder } from '../packages/components/src/elements/example-order.js';
 import { loadAppExamples } from './lib/app-examples.mjs';
 import { absentZarrKey, auditedExampleFiles, auditedOfflineFiles, loadVerifiedExampleCache, pythonIndexAnswers, pythonIndexProject } from './lib/example-asset-cache.mjs';
 import { refuseOtherHostWebSockets, trackExternalRequests } from './lib/external-requests.mjs';
@@ -26,9 +27,10 @@ if (output) await mkdir(output, { recursive: true });
 const results = [];
 try {
   for (const app of selected) {
-    const examples = await loadAppExamples(app);
+    const manifest = await loadAppExamples(app);
     // With the cache, what a page loads comes from it too and nothing may leave for another host.
     const offline = Boolean(cacheDirectory);
+    const examples = exampleMenuOrder(manifest, offline);
     const offlineFiles = offline ? auditedOfflineFiles(app, assetLock) : [];
     const indexAnswers = pythonIndexAnswers(offlineFiles, assetLock?.assets);
     const cachedExamples = cacheDirectory
@@ -42,6 +44,8 @@ try {
     }
     for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
       const context = await browser.newContext({ viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600 });
+      // Exercise the same picker as a disconnected desktop installation.
+      if (offline && manifest.some(example => example.files.some(file => file.publisher))) await context.addInitScript(() => Object.defineProperty(navigator, 'onLine', { value: false }));
       const page = await context.newPage();
       page.setDefaultTimeout(10000);
       // A failure names what the app was still waiting for: a stalled download leaves no other trace.

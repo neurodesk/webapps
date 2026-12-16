@@ -1,41 +1,5 @@
 [
   {
-    "id": "synthetic-aria",
-    "label": "Synthetic: longitudinal ARIA-E & ARIA-H demo",
-    "description": "Synthetic longitudinal pair built from CC0 brain anatomy (OpenNeuro ds007522) with known rigid motion, 2 injected ARIA-E foci (1 chronic WMH), 1 persistent + 2 new microbleeds, and 1 focal cortical siderosis candidate. Demonstrates software workflow only; does not establish clinical accuracy.",
-    "expectedResult": "Moderate ARIA-E (2 new sites, chronic WMH excluded), Mild ARIA-H microhemorrhages (2 incident, 3 total), and a cortical superficial siderosis candidate awaiting reviewer confirmation.",
-    "files": [
-      {
-        "role": "flair",
-        "name": "synthetic_followup_FLAIR.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_followup_FLAIR.nii.gz",
-        "sha256": "ebc5e8ef726cdb3da8add78959a14759eb0937b4755725b920c3436a501bb41c",
-        "bytes": 5419859
-      },
-      {
-        "role": "baseline-flair",
-        "name": "synthetic_baseline_FLAIR.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_baseline_FLAIR.nii.gz",
-        "sha256": "45afe4d17b8f571e63a549b9dad5e19977621a617bad32527f9bdbdecd623b93",
-        "bytes": 5210605
-      },
-      {
-        "role": "hemo",
-        "name": "synthetic_followup_T2starw.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_followup_T2starw.nii.gz",
-        "sha256": "9a12b00b36f00b39b3b968c48e3bda37dd4b7a86d99e933ade3a3b68211ebb1d",
-        "bytes": 5062829
-      },
-      {
-        "role": "baseline-hemo",
-        "name": "synthetic_baseline_T2starw.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/af8a31737588a1b4e5faa89c44a04084c94d98f7/aria-report/examples/synthetic_baseline_T2starw.nii.gz",
-        "sha256": "5ed733b883aa9e538df254eccdec1c0378f8574b881c27dcfd700d93293f75c1",
-        "bytes": 5165989
-      }
-    ]
-  },
-  {
     "id": "real-longitudinal-t2star",
     "label": "Healthy aging longitudinal T2* & baseline FLAIR (ds007522)",
     "description": "Real de-identified 3T longitudinal T2*-GRE (echo 4, TE 18.4 ms, ses-01 & ses-02) plus ses-01 FLAIR (single-timepoint anatomical context) from OpenNeuro ds007522 (sub-HML0096, CC0).",

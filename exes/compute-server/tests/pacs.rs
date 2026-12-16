@@ -2644,21 +2644,76 @@ async fn r3_quota_exceeded_and_mixed_identity_leave_zero_orphan_blobs() {
 
 #[test]
 fn r3_utf8_and_latin1_patient_names_preserved() {
-    let mut utf8_bytes = make_mr("PAT001", "1.2", "1.3", "1.4", 1, 1.0, None, false);
-    let pos = utf8_bytes
-        .windows(8)
-        .position(|w| w == b"DOE^JANE")
-        .unwrap();
-    utf8_bytes[pos..pos + 8].copy_from_slice("MÜL^JAN".as_bytes());
+    let build_with_cs = |cs: Option<&[u8]>, name: &[u8]| -> Vec<u8> {
+        let mut out = vec![0u8; 128];
+        out.extend_from_slice(b"DICM");
+        let push = |buf: &mut Vec<u8>, g: u16, e: u16, vr: &[u8; 2], data: &[u8]| {
+            buf.extend_from_slice(&g.to_le_bytes());
+            buf.extend_from_slice(&e.to_le_bytes());
+            buf.extend_from_slice(vr);
+            let pad = usize::from(data.len() % 2 == 1);
+            let pad_byte = if vr == b"UI" || vr == b"OB" || vr == b"OW" {
+                0
+            } else {
+                b' '
+            };
+            let total = data.len() + pad;
+            if matches!(vr, b"OB" | b"OW" | b"SQ" | b"UN" | b"UT") {
+                buf.extend_from_slice(&0u16.to_le_bytes());
+                buf.extend_from_slice(&(total as u32).to_le_bytes());
+            } else {
+                buf.extend_from_slice(&(total as u16).to_le_bytes());
+            }
+            buf.extend_from_slice(data);
+            if pad == 1 {
+                buf.push(pad_byte);
+            }
+        };
+        let mut meta = Vec::new();
+        push(&mut meta, 0x0002, 0x0001, b"OB", &[0x00, 0x01]);
+        push(
+            &mut meta,
+            0x0002,
+            0x0002,
+            b"UI",
+            b"1.2.840.10008.5.1.4.1.1.4",
+        );
+        push(&mut meta, 0x0002, 0x0003, b"UI", b"1.4");
+        push(&mut meta, 0x0002, 0x0010, b"UI", b"1.2.840.10008.1.2.1");
+        push(
+            &mut out,
+            0x0002,
+            0x0000,
+            b"UL",
+            &(meta.len() as u32).to_le_bytes(),
+        );
+        out.extend_from_slice(&meta);
+        if let Some(c) = cs {
+            push(&mut out, 0x0008, 0x0005, b"CS", c);
+        }
+        push(
+            &mut out,
+            0x0008,
+            0x0016,
+            b"UI",
+            b"1.2.840.10008.5.1.4.1.1.4",
+        );
+        push(&mut out, 0x0008, 0x0018, b"UI", b"1.4");
+        push(&mut out, 0x0010, 0x0010, b"PN", name);
+        push(&mut out, 0x0010, 0x0020, b"LO", b"PAT001");
+        push(&mut out, 0x0020, 0x000D, b"UI", b"1.2");
+        push(&mut out, 0x0020, 0x000E, b"UI", b"1.3");
+        out
+    };
+
+    // Declared ISO_IR 192 UTF-8 patient name preserved.
+    let utf8_bytes = build_with_cs(Some(b"ISO_IR 192"), "MÜL^JAN".as_bytes());
     let parsed_utf8 = compute_server::pacs::dicom::parse_dicom(&utf8_bytes).unwrap();
     assert_eq!(parsed_utf8.original_attributes.patient_name, "MÜL^JAN");
 
-    let mut latin1_a = make_mr("PAT001", "1.2", "1.3", "1.4", 1, 1.0, None, false);
-    let pos_a = latin1_a.windows(8).position(|w| w == b"DOE^JANE").unwrap();
-    latin1_a[pos_a..pos_a + 8].copy_from_slice(b"M\xFCLLER^A");
-    let mut latin1_b = make_mr("PAT001", "1.2", "1.3", "1.4", 1, 1.0, None, false);
-    let pos_b = latin1_b.windows(8).position(|w| w == b"DOE^JANE").unwrap();
-    latin1_b[pos_b..pos_b + 8].copy_from_slice(b"M\xF6LLER^A");
+    // Declared ISO_IR 100 Latin-1 patient names preserved distinctly without UTF-8 guessing.
+    let latin1_a = build_with_cs(Some(b"ISO_IR 100"), b"M\xFCLLER^A");
+    let latin1_b = build_with_cs(Some(b"ISO_IR 100"), b"M\xF6LLER^A");
     let name_a = compute_server::pacs::dicom::parse_dicom(&latin1_a)
         .unwrap()
         .original_attributes
@@ -2670,4 +2725,8 @@ fn r3_utf8_and_latin1_patient_names_preserved() {
     assert_eq!(name_a, "M\u{00fc}LLER^A");
     assert_eq!(name_b, "M\u{00f6}LLER^A");
     assert_ne!(name_a, name_b);
+
+    // Charsetless non-ASCII bytes are rejected under strict ASCII default.
+    let no_cs_non_ascii = build_with_cs(None, b"M\xE9LLER^A");
+    assert!(compute_server::pacs::dicom::parse_dicom(&no_cs_non_ascii).is_err());
 }

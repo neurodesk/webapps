@@ -1,1 +1,28 @@
-[]
+[
+  {
+    "id": "dentvoxel-sinus",
+    "label": "Left maxillary sinus · DentVoxel (88 MB online)",
+    "description": "Case 37, 0.3 mm. The seed is inside the annotated left sinus. The upper limit excludes part of its superior extent. Your browser extracts this region from DentVoxel v4 by You Zhou, Yan Xu and Mihai-Adrian Tarce (CC BY 4.0, https://doi.org/10.6084/m9.figshare.31239889.v4).",
+    "expectedResult": "Export the connected air pocket within the bounds. The result excludes tissue and does not represent the entire sinus.",
+    "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "left-sinus.nii",
+        "url": "https://ndownloader.figshare.com/files/71291560",
+        "sha256": "8dcac1977abb3b4c29e0c55371fea08af46b17248a9b5fa831a903020f2713d2",
+        "bytes": 4318368,
+        "publisher": "dental-airway"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "mode": "sinus",
+        "maxIntensity": -800,
+        "zMaxMm": 51,
+        "seedMmJson": "[-26.4,10.8,34.8]"
+      }
+    }
+  }
+]

@@ -1,3 +1,4 @@
+import { regressionFixtures } from '../../../test-utils/example-fixtures.mjs';
 // The web app's results on its examples, which the command line must reproduce
 // byte for byte. apps/lcmodel/e2e/reference.spec.js runs each case through the
 // built app (automation, worker, served WebAssembly and basis sets) and records
@@ -9,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const examples = JSON.parse(await readFile(new URL("../../../apps/lcmodel/examples.json", import.meta.url), "utf8"));
+const fixtures = regressionFixtures("lcmodel");
 const lock = JSON.parse(await readFile(new URL("../../../registry/offline-assets.lock.json", import.meta.url), "utf8"));
 const referenceUrl = new URL("./browser-reference.json", import.meta.url);
 
@@ -52,16 +54,16 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 /**
  * The example's files a case uses, including its T1 for segmentation cases,
  * downloaded once into the system temporary directory and
- * checked against registry/offline-assets.lock.json.
+ * checked against the offline lock or the test-only fixture manifest.
  * @returns {Promise<{role: string, name: string, path: string}[]>}
  */
 export async function exampleFiles(exampleId, { includeT1 = false } = {}) {
-  const example = examples.find((e) => e.id === exampleId);
+  const example = [...examples, ...fixtures].find((e) => e.id === exampleId);
   if (!example) throw new Error(`No example ${exampleId} in apps/lcmodel/examples.json`);
   const files = [];
   for (const file of example.files.filter((f) => includeT1 || f.role !== "t1")) {
-    const pin = lock.assets[file.url];
-    if (!pin) throw new Error(`${file.url} is not in registry/offline-assets.lock.json`);
+    const pin = fixtures.includes(example) ? file : lock.assets[file.url];
+    if (!pin?.sha256) throw new Error(`Missing validation checksum for ${file.name}`);
     const path = join(tmpdir(), "neurodesk-lcmodel-validation", pin.sha256, file.name);
     const cached = await readFile(path).catch(() => null);
     if (!cached || sha256(cached) !== pin.sha256) {

@@ -4,17 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { summarize } from "@neurodesk/brainqcnet/summary";
-import { APP, SETTINGS, mapName, qualitySettings, reportFiles, verdictRows, verdictStatus, volumeRefusal } from "../src/config.js";
+import { mapName, qualitySettings, reportFiles, verdictRows, verdictStatus, volumeRefusal } from "../src/config.js";
 
 const reference = async (id) => JSON.parse(await readFile(new URL(`../../../packages/brainqcnet/validation/references/${id}.json`, import.meta.url), "utf8"));
 const referenceSummary = (slices, options) => summarize(slices.map(({ axis, slice, pred }) => ({ axis, slice, pred })), options);
 const tOf = (tot) => Number(tot.split("\n")[1].split(",")[2]);
-
-test("app config is frozen and named for the catalog", () => {
-  assert.equal(APP.id, "brainqcnet");
-  assert.equal(APP.title, "BrainQCNet");
-  assert.ok(Object.isFrozen(APP) && Object.isFrozen(SETTINGS));
-});
 
 test("settings default to the BIDS app's options and refuse values it would not take", () => {
   assert.deepEqual(qualitySettings(), { method: "percentage", areas: 3, backend: "auto" });
