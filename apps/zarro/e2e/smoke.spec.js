@@ -293,6 +293,7 @@ test("app boots", async ({ page }) => {
     "DANDI Archive",
     "NextBrain human hemisphere",
     "OME-Zarr URL",
+    "Local folder (OME-Zarr)",
   ]);
   await expect(page.getByText("DANDI LEC SPIM example", { exact: true })).toHaveCount(0);
   await expect(page.locator("#dandiArchiveControl")).toBeHidden();
