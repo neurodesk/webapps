@@ -152,7 +152,6 @@ fn u32le(b: &[u8], o: usize) -> u32 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DicomCharset {
-    DefaultUnset,
     Ascii,
     Latin1,
     Utf8,
@@ -196,10 +195,6 @@ fn decode_text(b: &[u8], charset: DicomCharset) -> Result<String, String> {
         DicomCharset::Utf8 => std::str::from_utf8(b)
             .map_err(|_| "invalid UTF-8 bytes in ISO_IR 192 DICOM text".to_string())?
             .to_string(),
-        DicomCharset::DefaultUnset => match std::str::from_utf8(b) {
-            Ok(s) => s.to_string(),
-            Err(_) => b.iter().map(|&byte| byte as char).collect(),
-        },
     };
     Ok(decoded
         .trim_matches(|c: char| c == '\0' || c == ' ')
@@ -345,7 +340,8 @@ fn parse_sequence(
         if g != 0xFFFE || e != 0xE000 {
             return Err("expected sequence item tag (FFFE,E000)".into());
         }
-        let item_end = if item_len == 0xFFFF_FFFF {
+        let undefined_item = item_len == 0xFFFF_FFFF;
+        let item_end = if undefined_item {
             end
         } else {
             let l = item_len as usize;
@@ -355,12 +351,19 @@ fn parse_sequence(
             *pos + l
         };
         let mut item_seen_tags: BTreeSet<(u16, u16)> = BTreeSet::new();
+        let mut saw_item_delim = false;
         while *pos < item_end {
             let Some((ig, ie, ivr, ilen)) = read_elem_header(b, pos, implicit)? else {
                 break;
             };
             if ig == 0xFFFE && ie == 0xE00D {
-                break;
+                if undefined_item {
+                    saw_item_delim = true;
+                    break;
+                }
+                return Err(
+                    "unexpected Item Delimitation Item inside defined-length sequence item".into(),
+                );
             }
             if !item_seen_tags.insert((ig, ie)) {
                 return Err(format!(
@@ -403,6 +406,9 @@ fn parse_sequence(
                 }
             }
             *pos += l;
+        }
+        if undefined_item && !saw_item_delim {
+            return Err("unterminated undefined-length DICOM sequence item".into());
         }
     }
     Ok(())
@@ -462,7 +468,7 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
         out.transfer_syntax_uid = TS_EXPLICIT_VR_LE.to_string();
     }
 
-    let mut charset = DicomCharset::DefaultUnset;
+    let mut charset = DicomCharset::Ascii;
 
     // Main dataset.
     while pos < bytes.len() {
@@ -1021,5 +1027,14 @@ pub mod test_fixtures {
         // Unsupported charsets rejected explicitly.
         assert!(parse_dicom(&make_with_cs(b"ISO_IR 144", &[0xB8, 0xD2])).is_err());
         assert!(parse_dicom(&make_with_cs(b"ISO 2022 IR 87", &[0x1B, 0x24, 0x42])).is_err());
+
+        // Unterminated undefined-length sequence item rejected.
+        let mut bad_seq = make_with_cs(b"ISO_IR 6", b"DOE^JANE");
+        let mut raw_item = Vec::new();
+        raw_item.extend_from_slice(&0xFFFEu16.to_le_bytes());
+        raw_item.extend_from_slice(&0xE000u16.to_le_bytes());
+        raw_item.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        push_elem(&mut bad_seq, 0x0008, 0x2112, b"SQ", &raw_item);
+        assert!(parse_dicom(&bad_seq).is_err());
     }
 }

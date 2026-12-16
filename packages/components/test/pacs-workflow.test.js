@@ -761,6 +761,15 @@ test('SourceContext rejects inconsistent echo inventories, uniform slice gaps, 4
     /SpacingBetweenSlices/i,
   );
 
+  // Single-volume (nt === 1) mixed EchoNumber across slices (echo 1 at z=0, echo 2 at z=1) rejected!
+  await assert.rejects(
+    assembleValidatedSeries([
+      mkEchoSlice('1.2.600.21', 0, 1, 1),
+      mkEchoSlice('1.2.600.22', 1, 2, 1),
+    ], { maxVolumes: 1 }),
+    /EchoNumber/i,
+  );
+
   // Valid 2-echo SA2RAGE: verify second-echo manifest SHA-256 tamper is caught AND 4D UNI is rejected.
   const saEchoes = [
     mkEchoSlice('1.2.600.10', 0, 1, 1),
@@ -1055,4 +1064,249 @@ test('nd-pacs-panel handles sealed re-review, in-flight create cancel, watch-err
   resolveSlowRetrieval?.();
   await new Promise(r => setTimeout(r, 30));
   assert.equal(lateRetrievedCalled, false, 'clearSessionState must abort retrieval and prevent late commits');
+});
+
+test('nd-pacs-panel Round 2 lifecycle: replacement preserves active retrieval on failure, unconditional POST recovery + Check status, generation-safe cleanup, repeatable cancel', async () => {
+  const { window } = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/' });
+  const { document } = window;
+  window.HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+  window.HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+
+  const sliceBytes = [
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.800.3.1', ipp: [0, 0, 0], instanceNumber: 1, rows: 4, cols: 4 }),
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.800.3.2', ipp: [0, 0, 1], instanceNumber: 2, rows: 4, cols: 4 }),
+  ];
+  const hashes = await Promise.all(sliceBytes.map(b => sha256Hex(b)));
+
+  const deletedRetrievals = [];
+  let retrieveCall = 0;
+  let createCalls = [];
+  let createBehavior = 'double-drop'; // 'double-drop' | 'recover' | 'manual'
+  let cancelAttempts = 0;
+  let resolveManualCreate = null;
+  let resolveSlowSearch = null;
+
+  const client = {
+    baseUrl: 'http://127.0.0.1:9999',
+    token: 'tok-1',
+    async pair() { return { token: 'tok-1', clientId: 'owner-1' }; },
+    async disconnect() {},
+    async info() {
+      return {
+        service: 'neurodesk-compute',
+        ownership: 'pairing',
+        tools: [],
+        dicom: {
+          version: 1,
+          nodes: [{ id: 'lab', profileRevision: 'r1', operations: ['search', 'retrieve', 'store'], outputFamilies: ['derivedMR'], verification: ['query'] }],
+          limits: { ownerBytes: 1e8, maxInstances: 512, retentionSeconds: 3600, searchSeconds: 300 },
+        },
+      };
+    },
+    async dicomSearch() {
+      if (resolveSlowSearch === 'arm') {
+        return new Promise(resolve => {
+          resolveSlowSearch = () => resolve({ searchId: 's-new', nodeId: 'lab', profileRevision: 'r1', studies: [] });
+        });
+      }
+      return {
+        searchId: 's-r2',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        studies: [{
+          studyHandle: 'st-1',
+          studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+          reviewMetadata: { patientId: 'PAT001', patientName: 'DOE^JANE', studyDate: '20260101', studyDescription: 'Brain' },
+          series: [{ seriesId: 'ser-1', seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2', modality: 'MR', seriesDescription: 'MP2RAGE_UNI', instanceCount: 2 }],
+        }],
+      };
+    },
+    async dicomRetrieve() {
+      retrieveCall += 1;
+      if (retrieveCall === 1) return { retrievalId: 'ret-keep', transferId: 'tr-keep', status: 'queued' };
+      return { retrievalId: 'ret-fail', transferId: 'tr-fail', status: 'queued' };
+    },
+    async dicomWatchTransfer(id, handlers) {
+      if (id === 'tr-keep') {
+        const snap = { transferId: id, state: 'ready', counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 } };
+        handlers.onState?.(snap);
+        return snap;
+      }
+      if (id === 'tr-fail') {
+        const snap = { transferId: id, state: 'failed', error: { message: 'C-MOVE failed' }, counts: { total: 2, accepted: 0, rejected: 2, unknown: 0 } };
+        handlers.onState?.(snap);
+        return snap;
+      }
+      if (id === 'tr-cancel-retry') {
+        return new Promise(resolve => {
+          setTimeout(() => {
+            const snap = { transferId: id, state: 'cancelled', counts: { total: 2, accepted: 1, rejected: 0, unknown: 0 } };
+            handlers.onState?.(snap);
+            resolve(snap);
+          }, 80);
+        });
+      }
+      const snap = { transferId: id, state: 'accepted', counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 } };
+      handlers.onState?.(snap);
+      return snap;
+    },
+    async dicomRetrieval() {
+      return {
+        retrievalId: 'ret-keep',
+        status: 'ready',
+        expiresAt: '2099-01-01T00:00:00Z',
+        manifest: {
+          retrievalId: 'ret-keep',
+          manifestDigest: 'md-keep',
+          nodeId: 'lab',
+          profileRevision: 'r1',
+          destinationIdentity: 'lab',
+          patientId: 'PAT001',
+          issuerOfPatientId: 'HOSP',
+          studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+          originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+          inputs: [{
+            role: 'uni',
+            seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+            expectedSopInstanceUids: ['1.2.826.0.1.3680043.10.800.3.1', '1.2.826.0.1.3680043.10.800.3.2'],
+            objects: [
+              { objectId: 'o0', sopInstanceUid: '1.2.826.0.1.3680043.10.800.3.1', sha256: hashes[0] },
+              { objectId: 'o1', sopInstanceUid: '1.2.826.0.1.3680043.10.800.3.2', sha256: hashes[1] },
+            ],
+          }],
+        },
+      };
+    },
+    async dicomInstance(_rid, oid) {
+      const idx = oid === 'o0' ? 0 : 1;
+      return { async arrayBuffer() { return sliceBytes[idx].buffer.slice(sliceBytes[idx].byteOffset, sliceBytes[idx].byteOffset + sliceBytes[idx].byteLength); } };
+    },
+    async dicomDeleteRetrieval(rid) {
+      deletedRetrievals.push(rid);
+      return { deleted: true };
+    },
+    async dicomCreateExport() {
+      return {
+        exportId: 'exp-r3',
+        status: 'sealed',
+        seriesInstanceUid: '2.25.111111111111111111111111111110001',
+        slots: [
+          { slot: 0, sopInstanceUid: '2.25.111111111111111111111111111110101' },
+          { slot: 1, sopInstanceUid: '2.25.111111111111111111111111111110102' },
+        ],
+      };
+    },
+    async dicomSealExport() {
+      return {
+        exportId: 'exp-r3',
+        retrievalId: 'ret-keep',
+        status: 'sealed',
+        manifestDigest: 'md-exp-r3',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        seriesInstanceUid: '2.25.111111111111111111111111111110001',
+        objectCount: 2,
+        reviewMetadata: { patientId: 'PAT001', issuerOfPatientId: 'HOSP', patientName: 'DOE^JANE', patientBirthDate: '', patientSex: '', accessionNumber: '', studyInstanceUid: '1.2.826.0.1.3680043.10.200.1' },
+        priorDeliveries: [],
+      };
+    },
+    async dicomCreateTransfer(spec, opts) {
+      createCalls.push({ spec, key: opts?.idempotencyKey });
+      if (createBehavior === 'double-drop') {
+        throw new TypeError('Failed to fetch');
+      }
+      if (createBehavior === 'recover') {
+        return { transferId: 'tr-recovered', state: 'queued', sequence: 1 };
+      }
+      if (createBehavior === 'cancel-retry') {
+        return { transferId: 'tr-cancel-retry', state: 'sending', sequence: 1 };
+      }
+      return new Promise(resolve => {
+        resolveManualCreate = () => resolve({ transferId: 'tr-late-gen', state: 'queued', sequence: 1 });
+      });
+    },
+    async dicomCancelTransfer() {
+      cancelAttempts += 1;
+      if (cancelAttempts === 1) throw new Error('transient cancel error');
+      return { state: 'cancelled' };
+    },
+  };
+
+  let activeCancelFn = null;
+  const panel = createPacsPanel({
+    id: 'testPacsR3',
+    storageKey: 'test.pacs.r3',
+    createClient: () => client,
+    onCancelHandler: fn => { activeCancelFn = fn; },
+  }, document);
+  document.body.append(panel);
+  panel.connection.address = 'http://127.0.0.1:9999';
+  panel.connection.token = 'pair-code';
+  await panel.connection.connect();
+
+  // 1. Load ret-keep, then fail a second load (ret-fail): ret-keep MUST stay active and NOT be deleted!
+  panel.querySelector('input[placeholder="e.g. PAT001"]').value = 'PAT001';
+  const searchBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Search PACS');
+  const loadBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Load from PACS');
+  const checkBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Check delivery status');
+  searchBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  loadBtn.click();
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(panel.activeRetrieval?.retrievalId, 'ret-keep');
+
+  loadBtn.click();
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(panel.activeRetrieval?.retrievalId, 'ret-keep', 'failed replacement must preserve existing retrieval');
+  assert.deepEqual(deletedRetrievals, ['ret-fail'], 'only the failed uncommitted retrieval may be deleted');
+
+  // 2. Unconditional POST /transfers recovery on lost response (without cancel), plus Check status button!
+  const ctx = panel.activeRetrieval.sourceContext;
+  const t1Data = Float32Array.from({ length: 4 * 4 * 2 }, (_, idx) => 1100 + idx);
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(createCalls.length, 2, 'must retry POST /transfers once with the same idempotency key even without cancel');
+  assert.equal(createCalls[0].key, createCalls[1].key);
+  assert.equal(panel.hasUnresolvedDelivery, true, 'double-dropped POST must preserve unresolved delivery state');
+  assert.equal(checkBtn.hidden, false, 'Check delivery status button must appear for unresolved delivery');
+
+  // Clicking Check delivery status recovers the transfer using the same idempotency key and settles accepted!
+  createBehavior = 'recover';
+  checkBtn.click();
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(createCalls.length, 3);
+  assert.equal(createCalls[2].key, createCalls[0].key);
+  assert.equal(panel.activeDelivery?.state, 'accepted');
+  assert.equal(panel.hasUnresolvedDelivery, false);
+  assert.equal(checkBtn.hidden, true);
+
+  // 3. Failed cancel click can be retried!
+  createBehavior = 'cancel-retry';
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 20));
+  await activeCancelFn(); // first attempt throws
+  await activeCancelFn(); // second attempt MUST execute!
+  assert.equal(cancelAttempts, 2, 'failed cancel must be repeatable');
+  await new Promise(r => setTimeout(r, 90));
+
+  // 4. clearSessionState() during POST /transfers: late POST neither restores activeDelivery nor clobbers new search!
+  createBehavior = 'manual';
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 15));
+  panel.clearSessionState();
+  resolveSlowSearch = 'arm';
+  searchBtn.click();
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(panel.busy, true, 'new search must be busy');
+  resolveManualCreate();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(panel.activeDelivery, null, 'late POST from old generation must not restore activeDelivery');
+  assert.equal(panel.busy, true, 'old generation finally must not clear new search busy state');
+  assert.equal(typeof activeCancelFn, 'function', 'old generation finally must not clear new search cancel handler');
+  resolveSlowSearch();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(panel.busy, false);
 });

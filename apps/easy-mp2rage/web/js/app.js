@@ -670,6 +670,13 @@ $("#stop").onclick = () => {
 // Full reset: clear all inputs, parameters, results and logs back to defaults.
 function resetAll() {
   if (
+    pacsPanel?.hasUnresolvedDelivery &&
+    !confirm(
+      "A PACS delivery is in progress or unresolved. Resetting stops monitoring and clears this session while the gateway may still be writing to PACS. Reset anyway?"
+    )
+  )
+    return;
+  if (
     (state.files.length || state.jsons.length) &&
     !confirm(
       "Reset everything? This clears all loaded images, JSON sidecars, parameters and results."
@@ -2699,6 +2706,14 @@ async function setupExamples() {
     onLoad: async (example, { fetchFiles, assertCurrent }) => {
       if (running)
         throw new Error("Stop processing before loading an example.");
+      if (
+        typeof pacsPanel !== "undefined" &&
+        pacsPanel?.hasUnresolvedDelivery &&
+        !confirm(
+          "A PACS delivery is in progress or unresolved. Loading an example clears this PACS session and stops monitoring. Continue?"
+        )
+      )
+        throw new Error("Cancelled example load to keep the active PACS delivery.");
       const files = await fetchFiles();
       assertCurrent();
       const records = await Promise.all(
@@ -2709,6 +2724,14 @@ async function setupExamples() {
       assertCurrent();
       if (running)
         throw new Error("Stop processing before loading an example.");
+      if (
+        typeof pacsPanel !== "undefined" &&
+        pacsPanel?.hasUnresolvedDelivery &&
+        !confirm(
+          "A PACS delivery is in progress or unresolved. Loading an example clears this PACS session and stops monitoring. Continue?"
+        )
+      )
+        throw new Error("Cancelled example load to keep the active PACS delivery.");
       setAppMode("single");
       clearOutputs();
       revokeDownloadUrls();

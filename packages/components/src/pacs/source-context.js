@@ -228,6 +228,7 @@ export async function assembleValidatedSeries(rawInstances, {
       : null
   );
   let refEchoInventory = null;
+  let refSingleEcho = undefined;
   for (const key of sortedKeys) {
     const grp = groups.get(key);
     if (grp.length !== nt) {
@@ -246,6 +247,15 @@ export async function assembleValidatedSeries(rawInstances, {
         refEchoInventory = sig;
       } else if (sig !== refEchoInventory) {
         throw new Error(`Inconsistent echo/acquisition inventory across slice positions ('${sig}' vs '${refEchoInventory}')`);
+      }
+    } else {
+      const echoNum = grp[0].parsed.echoNumber;
+      if (refSingleEcho === undefined) {
+        refSingleEcho = echoNum;
+      } else if (echoNum !== refSingleEcho) {
+        throw new Error(
+          `Inconsistent EchoNumber across single-volume slices (${echoNum ?? 'unset'} vs ${refSingleEcho ?? 'unset'})`,
+        );
       }
     }
   }

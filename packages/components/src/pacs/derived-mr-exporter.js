@@ -368,27 +368,45 @@ export async function serializeDerivedMrSeries({
       ]);
     };
 
+    const sliceCenterOf = s => {
+      const iop = s.imageOrientationPatient;
+      const halfCol = ((s.columns - 1) / 2) * s.pixelSpacing[1];
+      const halfRow = ((s.rows - 1) / 2) * s.pixelSpacing[0];
+      return [
+        s.imagePositionPatient[0] + iop[0] * halfCol + iop[3] * halfRow,
+        s.imagePositionPatient[1] + iop[1] * halfCol + iop[4] * halfRow,
+        s.imagePositionPatient[2] + iop[2] * halfCol + iop[5] * halfRow,
+      ];
+    };
+    const srcCenter = sliceCenterOf(src);
+    const refSlabHalf = 0.5 * Math.max(refSeries.sliceSpacing || 0, src.sliceThickness || 0);
+
     for (const cRole of contribList) {
       const cSeries = sourceContext.roles[cRole];
       if (!cSeries?.slices?.length) continue;
-      // Find the geometrically closest slice along the contributing series' slice normal.
+      // Match along the contributing series' slice normal using slice centers (accurate for oblique planes)
+      // and enforce a physical slab-overlap distance limit so out-of-slab slices are not falsely referenced.
       const cNorm = sliceNormalOf(cSeries.slices[0].imageOrientationPatient);
-      const targetProj = dot3(src.imagePositionPatient, cNorm);
+      const targetProj = dot3(srcCenter, cNorm);
       let bestSlice = cSeries.slices[0];
-      let bestDist = Math.abs(dot3(bestSlice.imagePositionPatient, cNorm) - targetProj);
+      let bestDist = Math.abs(dot3(sliceCenterOf(bestSlice), cNorm) - targetProj);
       for (let cs = 1; cs < cSeries.slices.length; cs += 1) {
         const cand = cSeries.slices[cs];
-        const dist = Math.abs(dot3(cand.imagePositionPatient, cNorm) - targetProj);
+        const dist = Math.abs(dot3(sliceCenterOf(cand), cNorm) - targetProj);
         if (dist < bestDist) {
           bestDist = dist;
           bestSlice = cand;
         }
       }
-      const framesAtSlice = Array.isArray(bestSlice.frames) && bestSlice.frames.length
-        ? bestSlice.frames
-        : [bestSlice];
-      for (const frameObj of framesAtSlice) {
-        pushRef(frameObj);
+      const cSlabHalf = 0.5 * Math.max(cSeries.sliceSpacing || 0, bestSlice.sliceThickness || 0);
+      const maxOverlapDist = refSlabHalf + cSlabHalf + geometryToleranceMm;
+      if (bestDist <= maxOverlapDist) {
+        const framesAtSlice = Array.isArray(bestSlice.frames) && bestSlice.frames.length
+          ? bestSlice.frames
+          : [bestSlice];
+        for (const frameObj of framesAtSlice) {
+          pushRef(frameObj);
+        }
       }
     }
 

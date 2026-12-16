@@ -51,6 +51,7 @@ export function definePacsPanel(view = globalThis.window) {
     #discardBtn;
     #deliveryStatus;
     #retryDeliveryBtn;
+    #checkDeliveryBtn;
     #reviewDialog;
 
     #client = null;
@@ -325,17 +326,19 @@ export function definePacsPanel(view = globalThis.window) {
         this.#showReviewModal({ sealed, serialized, sourceContext, node, rescaleType });
         return sealed;
       } catch (error) {
-        this.#setBusy(false, null);
-        this.#onCancelHandler?.(null);
-        this.#onProgress?.(0);
         if (gen === this.#sessionGen) {
+          this.#setBusy(false, null);
+          this.#onCancelHandler?.(null);
+          this.#onProgress?.(0);
           const msg = error?.name === 'AbortError' ? 'PACS export preparation cancelled.' : `PACS export preparation failed: ${error.message}`;
           this.#onStatus?.(msg);
           this.#onLog?.(`PACS: ${msg}`);
         }
         throw error;
       } finally {
-        this.#onCancelHandler?.(null);
+        if (gen === this.#sessionGen) {
+          this.#onCancelHandler?.(null);
+        }
       }
     }
 
@@ -443,25 +446,36 @@ export function definePacsPanel(view = globalThis.window) {
     async #startDelivery(sealed) {
       if (!this.archiveEnabled || this.#busy) return;
       const gen = this.#sessionGen;
+      const client = this.#client;
+      const retrievalId = sealed.retrievalId || this.#activeRetrieval?.retrievalId || null;
       const watchController = new AbortController();
       this.#deliveryInFlight = true;
       this.#setBusy(true, watchController);
       let transferId = null;
       let cancelRequested = false;
-      let cancelSent = false;
+      let cancelInFlight = false;
+      let cancelAccepted = false;
       const idempotencyKey = globalThis.crypto?.randomUUID
         ? globalThis.crypto.randomUUID()
         : `tx-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
       const sendServerCancel = async id => {
-        if (!id || cancelSent) return;
-        cancelSent = true;
-        this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
-        this.#onLog?.(`PACS: requesting cancellation for delivery ${id}`);
+        if (!id || cancelInFlight || cancelAccepted) return;
+        cancelInFlight = true;
+        if (gen === this.#sessionGen) {
+          this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
+          this.#onLog?.(`PACS: requesting cancellation for delivery ${id}`);
+        }
         try {
-          await this.#client.dicomCancelTransfer(id);
+          await client.dicomCancelTransfer(id);
+          cancelAccepted = true;
         } catch (err) {
-          this.#onLog?.(`PACS: cancel request warning: ${err.message}`);
+          if (gen === this.#sessionGen) {
+            this.#onStatus?.(`PACS cancel request failed (${err.message}) — click Stop to retry.`);
+            this.#onLog?.(`PACS: cancel request failed: ${err.message}`);
+          }
+        } finally {
+          cancelInFlight = false;
         }
       };
 
@@ -469,7 +483,7 @@ export function definePacsPanel(view = globalThis.window) {
         cancelRequested = true;
         if (transferId) {
           await sendServerCancel(transferId);
-        } else {
+        } else if (gen === this.#sessionGen) {
           this.#onStatus?.('Cancellation queued — waiting for transfer ID from gateway…');
         }
       });
@@ -485,85 +499,183 @@ export function definePacsPanel(view = globalThis.window) {
         let created;
         try {
           // Never abort POST /transfers on user cancel; wait for the authoritative
-          // transferId so we can cancel it cleanly on the gateway.
-          created = await this.#client.dicomCreateTransfer(createSpec, { idempotencyKey });
+          // transferId so we can track or cancel it cleanly on the gateway.
+          created = await client.dicomCreateTransfer(createSpec, { idempotencyKey });
         } catch (createErr) {
-          if (cancelRequested && createErr?.status == null) {
+          if (createErr?.status == null) {
             // Response may have been lost after creation; retry idempotently once to recover ID.
-            created = await this.#client.dicomCreateTransfer(createSpec, { idempotencyKey });
+            try {
+              created = await client.dicomCreateTransfer(createSpec, { idempotencyKey });
+            } catch (retryErr) {
+              if ((retryErr?.status == null || retryErr.status >= 500) && gen === this.#sessionGen) {
+                this.#activeDelivery = {
+                  exportId: sealed.exportId,
+                  retrievalId,
+                  transferId: null,
+                  manifestDigest: sealed.manifestDigest,
+                  profileRevision: sealed.profileRevision,
+                  nodeId: sealed.nodeId,
+                  idempotencyKey,
+                  createSpec,
+                  state: 'unresolved',
+                  snapshot: null,
+                };
+              }
+              throw retryErr;
+            }
           } else {
             throw createErr;
           }
         }
         transferId = created.transferId;
-        this.#activeDelivery = {
-          exportId: sealed.exportId,
-          transferId,
-          manifestDigest: sealed.manifestDigest,
-          profileRevision: sealed.profileRevision,
-          nodeId: sealed.nodeId,
-          state: created.state,
-          snapshot: created,
-        };
-        this.#onLog?.(`PACS: delivery transfer ${transferId} created (${created.state})`);
         if (cancelRequested) {
           await sendServerCancel(transferId);
         }
         if (gen !== this.#sessionGen || watchController.signal.aborted) return;
-        await this.#watchDelivery(transferId, watchController.signal);
+        this.#activeDelivery = {
+          exportId: sealed.exportId,
+          retrievalId,
+          transferId,
+          manifestDigest: sealed.manifestDigest,
+          profileRevision: sealed.profileRevision,
+          nodeId: sealed.nodeId,
+          idempotencyKey,
+          createSpec,
+          state: created.state,
+          snapshot: created,
+        };
+        this.#onLog?.(`PACS: delivery transfer ${transferId} created (${created.state})`);
+        await this.#watchDelivery(transferId, watchController.signal, gen, client);
       } catch (error) {
         if (gen === this.#sessionGen) {
           this.#handleDeliveryError(error);
         }
       } finally {
-        this.#deliveryInFlight = false;
-        this.#onCancelHandler?.(null);
-        this.#setBusy(false, null);
-        this.#sync();
+        if (gen === this.#sessionGen) {
+          this.#deliveryInFlight = false;
+          this.#onCancelHandler?.(null);
+          this.#setBusy(false, null);
+          this.#sync();
+        }
       }
     }
 
     async #retryDelivery() {
       if (!this.archiveEnabled || !this.#activeDelivery?.transferId || this.#busy) return;
       const gen = this.#sessionGen;
+      const client = this.#client;
       const transferId = this.#activeDelivery.transferId;
       const watchController = new AbortController();
       this.#deliveryInFlight = true;
       this.#setBusy(true, watchController);
-      let cancelSent = false;
+      let cancelInFlight = false;
+      let cancelAccepted = false;
       this.#onCancelHandler?.(async () => {
-        if (cancelSent) return;
-        cancelSent = true;
-        this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
-        this.#onLog?.(`PACS: requesting cancellation for delivery ${transferId}`);
+        if (cancelInFlight || cancelAccepted) return;
+        cancelInFlight = true;
+        if (gen === this.#sessionGen) {
+          this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
+          this.#onLog?.(`PACS: requesting cancellation for delivery ${transferId}`);
+        }
         try {
-          await this.#client.dicomCancelTransfer(transferId);
+          await client.dicomCancelTransfer(transferId);
+          cancelAccepted = true;
         } catch (err) {
-          this.#onLog?.(`PACS: cancel request warning: ${err.message}`);
+          if (gen === this.#sessionGen) {
+            this.#onStatus?.(`PACS cancel request failed (${err.message}) — click Stop to retry.`);
+            this.#onLog?.(`PACS: cancel request failed: ${err.message}`);
+          }
+        } finally {
+          cancelInFlight = false;
         }
       });
       this.#onStatus?.('Retrying unsent/rejected PACS slices…');
       this.#onProgress?.(0.05);
       try {
-        await this.#client.dicomRetryTransfer(transferId);
-        this.#onLog?.(`PACS: retrying delivery transfer ${transferId}`);
+        await client.dicomRetryTransfer(transferId);
         if (gen !== this.#sessionGen || watchController.signal.aborted) return;
-        await this.#watchDelivery(transferId, watchController.signal);
+        this.#onLog?.(`PACS: retrying delivery transfer ${transferId}`);
+        await this.#watchDelivery(transferId, watchController.signal, gen, client);
       } catch (error) {
         if (gen === this.#sessionGen) {
           this.#handleDeliveryError(error);
         }
       } finally {
-        this.#deliveryInFlight = false;
-        this.#onCancelHandler?.(null);
-        this.#setBusy(false, null);
-        this.#sync();
+        if (gen === this.#sessionGen) {
+          this.#deliveryInFlight = false;
+          this.#onCancelHandler?.(null);
+          this.#setBusy(false, null);
+          this.#sync();
+        }
       }
     }
 
-    async #watchDelivery(transferId, signal) {
-      const done = await this.#client.dicomWatchTransfer(transferId, {
+    async #checkDeliveryStatus() {
+      if (!this.archiveEnabled || !this.#activeDelivery || this.#busy) return;
+      const gen = this.#sessionGen;
+      const client = this.#client;
+      const delivery = this.#activeDelivery;
+      const watchController = new AbortController();
+      this.#deliveryInFlight = true;
+      this.#setBusy(true, watchController);
+      let transferId = delivery.transferId || null;
+      let cancelInFlight = false;
+      let cancelAccepted = false;
+      this.#onCancelHandler?.(async () => {
+        if (!transferId || cancelInFlight || cancelAccepted) return;
+        cancelInFlight = true;
+        if (gen === this.#sessionGen) {
+          this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
+          this.#onLog?.(`PACS: requesting cancellation for delivery ${transferId}`);
+        }
+        try {
+          await client.dicomCancelTransfer(transferId);
+          cancelAccepted = true;
+        } catch (err) {
+          if (gen === this.#sessionGen) {
+            this.#onStatus?.(`PACS cancel request failed (${err.message}) — click Stop to retry.`);
+            this.#onLog?.(`PACS: cancel request failed: ${err.message}`);
+          }
+        } finally {
+          cancelInFlight = false;
+        }
+      });
+      this.#onStatus?.('Checking PACS delivery status…');
+      this.#onProgress?.(0.05);
+      try {
+        if (!transferId && delivery.createSpec) {
+          const recovered = await client.dicomCreateTransfer(delivery.createSpec, {
+            idempotencyKey: delivery.idempotencyKey,
+          });
+          if (gen !== this.#sessionGen || watchController.signal.aborted) return;
+          transferId = recovered.transferId;
+          delivery.transferId = transferId;
+          delivery.state = recovered.state;
+          delivery.snapshot = recovered;
+          this.#onLog?.(`PACS: recovered delivery transfer ${transferId} (${recovered.state})`);
+        }
+        if (!transferId) {
+          throw new Error('Delivery transfer ID is unavailable.');
+        }
+        await this.#watchDelivery(transferId, watchController.signal, gen, client);
+      } catch (error) {
+        if (gen === this.#sessionGen) {
+          this.#handleDeliveryError(error);
+        }
+      } finally {
+        if (gen === this.#sessionGen) {
+          this.#deliveryInFlight = false;
+          this.#onCancelHandler?.(null);
+          this.#setBusy(false, null);
+          this.#sync();
+        }
+      }
+    }
+
+    async #watchDelivery(transferId, signal, gen = this.#sessionGen, client = this.#client) {
+      const done = await client.dicomWatchTransfer(transferId, {
         onState: snap => {
+          if (gen !== this.#sessionGen) return;
           const total = snap.counts?.total || 1;
           const settled = (snap.counts?.accepted || 0)
             + (snap.counts?.acceptedWithWarning || 0)
@@ -580,6 +692,7 @@ export function definePacsPanel(view = globalThis.window) {
         },
       }, { signal });
 
+      if (gen !== this.#sessionGen) return;
       if (this.#activeDelivery) {
         this.#activeDelivery.state = done.state;
         this.#activeDelivery.snapshot = done;
@@ -683,9 +796,11 @@ export function definePacsPanel(view = globalThis.window) {
           this.#onLog?.(`PACS: search failed: ${error.message}`);
         }
       } finally {
-        this.#onCancelHandler?.(null);
-        this.#onProgress?.(0);
-        this.#setBusy(false, null);
+        if (gen === this.#sessionGen) {
+          this.#onCancelHandler?.(null);
+          this.#onProgress?.(0);
+          this.#setBusy(false, null);
+        }
       }
     }
 
@@ -780,6 +895,14 @@ export function definePacsPanel(view = globalThis.window) {
       }
 
       const gen = this.#sessionGen;
+      const client = this.#client;
+      const prevRetrievalId = this.#activeRetrieval?.retrievalId || null;
+      const keepPrevRetrieval = Boolean(
+        prevRetrievalId
+        && this.#activeDelivery
+        && this.#activeDelivery.state !== 'accepted'
+        && (!this.#activeDelivery.retrievalId || this.#activeDelivery.retrievalId === prevRetrievalId),
+      );
       const controller = new AbortController();
       this.#setBusy(true, controller);
       let transferId = null;
@@ -789,7 +912,7 @@ export function definePacsPanel(view = globalThis.window) {
         controller.abort();
         if (transferId) {
           try {
-            await this.#client.dicomCancelTransfer(transferId);
+            await client.dicomCancelTransfer(transferId);
           } catch {
             // Best-effort cancellation.
           }
@@ -800,27 +923,19 @@ export function definePacsPanel(view = globalThis.window) {
       this.#onProgress?.(0.05);
 
       try {
-        // Best-effort discard a prior staged retrieval before replacing it (unless an active delivery uses it).
-        const prevRetrievalId = this.#activeRetrieval?.retrievalId || null;
-        if (prevRetrievalId && !this.#hasUnresolvedDelivery()) {
-          try {
-            await this.#client.dicomDeleteRetrieval(prevRetrievalId);
-          } catch {
-            // Best-effort cleanup of superseded retrieval.
-          }
-          if (gen === this.#sessionGen) this.#activeRetrieval = null;
-        }
-
-        const ret = await this.#client.dicomRetrieve({
+        const ret = await client.dicomRetrieve({
           searchId: this.#lastSearch.searchId,
           inputs,
         }, { signal: controller.signal });
         transferId = ret.transferId;
         stagedRetrievalId = ret.retrievalId;
-        this.#onLog?.(`PACS: retrieval ${ret.retrievalId} started (${inputs.length} series)`);
+        if (gen === this.#sessionGen) {
+          this.#onLog?.(`PACS: retrieval ${ret.retrievalId} started (${inputs.length} series)`);
+        }
 
-        const done = await this.#client.dicomWatchTransfer(transferId, {
+        const done = await client.dicomWatchTransfer(transferId, {
           onState: snap => {
+            if (gen !== this.#sessionGen) return;
             const total = snap.counts?.total || 1;
             const acc = (snap.counts?.accepted || 0) + (snap.counts?.acceptedWithWarning || 0);
             this.#onProgress?.(0.08 + 0.45 * (acc / total));
@@ -832,7 +947,7 @@ export function definePacsPanel(view = globalThis.window) {
           throw new Error(done.error?.message || `PACS retrieval ended in state '${done.state}'`);
         }
 
-        const detail = await this.#client.dicomRetrieval(ret.retrievalId, { signal: controller.signal });
+        const detail = await client.dicomRetrieval(ret.retrievalId, { signal: controller.signal });
         const roleSeriesBytes = {};
         const totalObjs = detail.manifest.inputs.reduce((sum, inp) => sum + inp.objects.length, 0) || 1;
         let fetched = 0;
@@ -840,17 +955,21 @@ export function definePacsPanel(view = globalThis.window) {
         for (const inp of detail.manifest.inputs) {
           const list = [];
           for (const obj of inp.objects) {
-            const blob = await this.#client.dicomInstance(ret.retrievalId, obj.objectId, { signal: controller.signal });
+            const blob = await client.dicomInstance(ret.retrievalId, obj.objectId, { signal: controller.signal });
             list.push(new Uint8Array(await blob.arrayBuffer()));
             fetched += 1;
-            this.#onProgress?.(0.55 + 0.35 * (fetched / totalObjs));
-            this.#onStatus?.(`Loading DICOM instances (${fetched}/${totalObjs})…`);
+            if (gen === this.#sessionGen) {
+              this.#onProgress?.(0.55 + 0.35 * (fetched / totalObjs));
+              this.#onStatus?.(`Loading DICOM instances (${fetched}/${totalObjs})…`);
+            }
           }
           roleSeriesBytes[inp.role] = list;
         }
 
-        this.#onStatus?.('Validating DICOM source context and geometry…');
-        this.#onProgress?.(0.95);
+        if (gen === this.#sessionGen) {
+          this.#onStatus?.('Validating DICOM source context and geometry…');
+          this.#onProgress?.(0.95);
+        }
         const sourceContext = await buildSourceContext({
           retrieval: detail,
           roleSeriesBytes,
@@ -860,18 +979,34 @@ export function definePacsPanel(view = globalThis.window) {
           throw new DOMException('PACS retrieval cancelled', 'AbortError');
         }
 
+        const prevActive = this.#activeRetrieval;
         this.#activeRetrieval = {
           retrievalId: ret.retrievalId,
           transferId,
           sourceContext,
         };
-        const node = this.#info.dicom.nodes.find(n => n.id === sourceContext.nodeId);
-        await this.#onRetrieved?.({ sourceContext, node, client: this.#client });
+        const node = this.#info?.dicom?.nodes?.find(n => n.id === sourceContext.nodeId);
+        try {
+          await this.#onRetrieved?.({ sourceContext, node, client });
+        } catch (hookErr) {
+          if (gen === this.#sessionGen) this.#activeRetrieval = prevActive;
+          throw hookErr;
+        }
         if (gen !== this.#sessionGen || controller.signal.aborted) {
-          this.#activeRetrieval = null;
           throw new DOMException('PACS retrieval cancelled', 'AbortError');
         }
         committed = true;
+
+        // Only discard the superseded retrieval AFTER the replacement commits, and never while
+        // a delivery referencing it is active, retryable, paused, or unknown.
+        if (prevRetrievalId && prevRetrievalId !== ret.retrievalId && !keepPrevRetrieval) {
+          try {
+            await client.dicomDeleteRetrieval(prevRetrievalId);
+          } catch {
+            // Best-effort cleanup of superseded retrieval.
+          }
+        }
+
         this.#capabilityNote.hidden = false;
         this.#capabilityNote.className = 'nd-message success';
         this.#capabilityNote.textContent = `Loaded ${inputs.length} validated series from ${sourceContext.nodeId}.`;
@@ -880,9 +1015,9 @@ export function definePacsPanel(view = globalThis.window) {
         this.#onLog?.(`PACS: validated SourceContext for retrieval ${ret.retrievalId}`);
       } catch (error) {
         // Clean up any uncommitted staged retrieval on validation failure or cancellation.
-        if (stagedRetrievalId && !committed && this.#client) {
+        if (stagedRetrievalId && !committed && client) {
           try {
-            await this.#client.dicomDeleteRetrieval(stagedRetrievalId);
+            await client.dicomDeleteRetrieval(stagedRetrievalId);
           } catch {
             // Best-effort cleanup.
           }
@@ -896,10 +1031,12 @@ export function definePacsPanel(view = globalThis.window) {
           this.#onLog?.(`PACS: ${msg}`);
         }
       } finally {
-        this.#onCancelHandler?.(null);
-        if (!committed) this.#onProgress?.(0);
-        this.#setBusy(false, null);
-        this.#sync();
+        if (gen === this.#sessionGen) {
+          this.#onCancelHandler?.(null);
+          if (!committed) this.#onProgress?.(0);
+          this.#setBusy(false, null);
+          this.#sync();
+        }
       }
     }
 
@@ -931,6 +1068,15 @@ export function definePacsPanel(view = globalThis.window) {
 
     #onConnectionChange = event => {
       const { client, info } = event.detail || {};
+      this.#sessionGen += 1;
+      this.#abortController?.abort();
+      this.#abortController = null;
+      this.#busy = false;
+      this.#deliveryInFlight = false;
+      this.#reviewDialog?.close?.();
+      this.#onCancelHandler?.(null);
+      this.#onProgress?.(0);
+      this.#onBusyChange?.(false);
       this.#client = client || null;
       this.#info = info || null;
       this.#lastSearch = null;
@@ -967,10 +1113,13 @@ export function definePacsPanel(view = globalThis.window) {
 
     async refreshCapabilities() {
       if (!this.#client || this.#busy) return this.archiveEnabled;
+      const gen = this.#sessionGen;
+      const client = this.#client;
       const controller = new AbortController();
       this.#setBusy(true, controller);
       try {
-        const nextInfo = await this.#client.info({ signal: controller.signal });
+        const nextInfo = await client.info({ signal: controller.signal });
+        if (gen !== this.#sessionGen || controller.signal.aborted) return false;
         this.#info = nextInfo;
         this.#populateNodes();
         this.#onCapabilityChange?.({
@@ -980,13 +1129,17 @@ export function definePacsPanel(view = globalThis.window) {
         });
         return this.archiveEnabled;
       } catch (error) {
-        this.#capabilityNote.hidden = false;
-        this.#capabilityNote.className = 'nd-message error';
-        this.#capabilityNote.textContent = error.message;
+        if (gen === this.#sessionGen) {
+          this.#capabilityNote.hidden = false;
+          this.#capabilityNote.className = 'nd-message error';
+          this.#capabilityNote.textContent = error.message;
+        }
         return false;
       } finally {
-        this.#setBusy(false, null);
-        this.#sync();
+        if (gen === this.#sessionGen) {
+          this.#setBusy(false, null);
+          this.#sync();
+        }
       }
     }
 
@@ -1018,6 +1171,13 @@ export function definePacsPanel(view = globalThis.window) {
       this.#discardBtn.hidden = !this.#activeRetrieval;
       this.#discardBtn.disabled = lock;
       this.#retryDeliveryBtn.disabled = lock;
+      const canCheckStatus = Boolean(
+        this.#activeDelivery
+        && !TERMINAL_DELIVERY_STATES.has(this.#activeDelivery.state)
+        && !this.#busy,
+      );
+      this.#checkDeliveryBtn.hidden = !canCheckStatus;
+      this.#checkDeliveryBtn.disabled = lock;
     }
 
     #initialize() {
@@ -1128,6 +1288,17 @@ export function definePacsPanel(view = globalThis.window) {
       this.#retryDeliveryBtn.hidden = true;
       this.#retryDeliveryBtn.addEventListener('click', () => void this.#retryDelivery());
 
+      this.#checkDeliveryBtn = doc.createElement('button');
+      this.#checkDeliveryBtn.type = 'button';
+      this.#checkDeliveryBtn.className = 'nd-btn nd-btn-secondary';
+      this.#checkDeliveryBtn.textContent = 'Check delivery status';
+      this.#checkDeliveryBtn.hidden = true;
+      this.#checkDeliveryBtn.addEventListener('click', () => void this.#checkDeliveryStatus());
+
+      const deliveryActions = doc.createElement('div');
+      deliveryActions.className = 'nd-row';
+      deliveryActions.append(this.#retryDeliveryBtn, this.#checkDeliveryBtn);
+
       const filterRow1 = doc.createElement('div');
       filterRow1.className = 'nd-row';
       filterRow1.append(
@@ -1150,7 +1321,7 @@ export function definePacsPanel(view = globalThis.window) {
         this.#resultsWrap,
         actionRow,
         this.#deliveryStatus,
-        this.#retryDeliveryBtn,
+        deliveryActions,
       );
 
       this.append(this.#connection, this.#capabilityNote, this.#refreshPermsBtn, this.#workspace);

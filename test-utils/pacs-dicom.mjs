@@ -243,11 +243,7 @@ function decodeTextByCharset(buf, charset) {
       throw new Error('invalid UTF-8 bytes in ISO_IR 192 DICOM text');
     }
   } else {
-    try {
-      decoded = UTF8_STRICT.decode(buf);
-    } catch {
-      decoded = buf.toString('latin1');
-    }
+    throw new Error(`unsupported DICOM charset mode '${charset}'`);
   }
   return decoded.replace(/[\0 ]+$/g, '').replace(/^[\0 ]+/g, '');
 }
@@ -370,13 +366,21 @@ export function parseDicom(input) {
       if (!hdr) break;
       if (hdr.g === 0xFFFE && hdr.e === 0xE0DD) return;
       if (hdr.g !== 0xFFFE || hdr.e !== 0xE000) throw new Error('expected sequence item tag');
-      const itemEnd = hdr.len === 0xFFFFFFFF ? end : pos + hdr.len;
+      const undefinedItem = hdr.len === 0xFFFFFFFF;
+      const itemEnd = undefinedItem ? end : pos + hdr.len;
       if (itemEnd > end) throw new Error('truncated sequence item');
       const seenItemTags = new Set();
+      let sawItemDelim = false;
       while (pos < itemEnd) {
         const inner = readHeader(seqImplicit);
         if (!inner) break;
-        if (inner.g === 0xFFFE && inner.e === 0xE00D) break;
+        if (inner.g === 0xFFFE && inner.e === 0xE00D) {
+          if (undefinedItem) {
+            sawItemDelim = true;
+            break;
+          }
+          throw new Error('unexpected Item Delimitation Item inside defined-length sequence item');
+        }
         const innerKey = tagKey(inner.g, inner.e);
         if (seenItemTags.has(innerKey)) throw new Error(`duplicate DICOM tag (${innerKey}) inside sequence`);
         seenItemTags.add(innerKey);
@@ -398,6 +402,12 @@ export function parseDicom(input) {
         }
         pos += inner.len;
       }
+      if (undefinedItem && !sawItemDelim) {
+        throw new Error('unterminated undefined-length DICOM sequence item');
+      }
+    }
+    if (seqLen === 0xFFFFFFFF) {
+      throw new Error('unterminated undefined-length DICOM sequence');
     }
   };
 
@@ -424,7 +434,7 @@ export function parseDicom(input) {
   }
 
   // Dataset.
-  let charset = 'default';
+  let charset = 'ascii';
   while (pos < buf.length) {
     const hdr = readHeader(implicit);
     if (!hdr) break;
