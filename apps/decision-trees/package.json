@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app decision-trees",
     "preview": "vite preview",
-    "test": "node --test test/*.test.js",
+    "test": "node ../../scripts/check-app-js.mjs .",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },

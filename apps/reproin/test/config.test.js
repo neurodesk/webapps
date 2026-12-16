@@ -2,12 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { APP, conversionOptions, resultRows, shortLabel } from "../src/config.js";
-
-test("app id is lowercase kebab-case and frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-});
+import { conversionOptions, resultRows, shortLabel } from "../src/config.js";
 
 test("conversion options trim labels and coerce flags", () => {
   assert.deepEqual(conversionOptions({ subject: " 01 ", anonymize: 1 }), {

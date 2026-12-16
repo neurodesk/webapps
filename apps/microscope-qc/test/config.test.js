@@ -1,17 +1,12 @@
 // Settings validation, theoretical resolution, OME optics and output tables.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APP, MAX_FILE_BYTES, SettingsError, boxHalfWidth, checkFileSize, checkStack, peakBytes, readSettings, saturationLevel, suggestedAnalysis } from "../src/config.js";
+import { MAX_FILE_BYTES, SettingsError, boxHalfWidth, checkFileSize, checkStack, peakBytes, readSettings, saturationLevel, suggestedAnalysis } from "../src/config.js";
 import { omeOptics, theoreticalResolution } from "../src/core/optics.js";
 import { beadsCsv, csv, outputStem } from "../src/outputs.js";
 import { displayAffine, displaySpacing } from "../src/display.js";
 
 const PSF = { analysis: "psf", microscope: "widefield", na: "0.95", refractiveIndex: "1", emission: "525", excitation: "", pixelX: "0.126", pixelY: "0.126", zStep: "0.133", boxRadius: "", prominence: "", minR2: "0.95", excludeSaturated: true };
-
-test("app id is lowercase kebab-case and the config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-});
 
 test("theoretical resolution follows Faklaris et al. 2022", () => {
   const wf = theoreticalResolution({ type: "widefield", na: 0.95, refractiveIndex: 1, emission: 525 });

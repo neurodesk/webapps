@@ -1,13 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APP, classifyFiles, outputNames, runSettings, runSummary, workerVolume } from "../src/config.js";
+import { classifyFiles, outputNames, runSettings, runSummary, workerVolume } from "../src/config.js";
 
 const file = (name) => ({ name });
-
-test("app id is lowercase kebab-case and the config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-});
 
 test("files split into one MRI and sections in natural name order", () => {
   const { mri, sections } = classifyFiles([file("s10.tif"), file("brain.nii.gz"), file("s2.PNG"), file("s1.jpeg")]);

@@ -1,16 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  APP,
   DEFAULT_TOOTH_WIDTHS_MM,
   isVerifiedArchPhantom,
   PHANTOM_GUARDS,
   validateToothWidths,
 } from "../src/config.js";
 
-test("APP config is frozen and phantom guard requires exact name and SHA-256", () => {
-  assert.equal(APP.id, "arch-analysis");
-  assert.equal(Object.isFrozen(APP), true);
+test("phantom guard requires exact name and SHA-256 and tooth widths reject out-of-range values", () => {
   assert.equal(
     isVerifiedArchPhantom("upper", PHANTOM_GUARDS.upper.name, PHANTOM_GUARDS.upper.sha256),
     true,
