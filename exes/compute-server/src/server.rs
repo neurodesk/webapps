@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 use crate::api::{self, AppState};
 use crate::config::{RunnerKind, ServeConfig, TlsMode};
 use crate::jobs::{JobStore, StoreOptions};
+use crate::pacs::store::PacsStore;
 use crate::tools::{Layout, Tool};
 use crate::{runner, tools, www};
 
@@ -20,6 +21,8 @@ pub struct Running {
     pub addr: SocketAddr,
     /// The job store (for tests and shutdown).
     pub store: Arc<JobStore>,
+    /// Opt-in PACS gateway store (for tests and shutdown).
+    pub pacs: Option<Arc<PacsStore>>,
     handle: JoinHandle<io::Result<()>>,
     shutdown: CancellationToken,
     _locks: crate::instance::Locks,
@@ -35,6 +38,9 @@ impl Running {
     /// detaches); retains finished results.
     pub async fn shutdown(mut self) {
         self.shutdown.cancel();
+        if let Some(pacs) = &self.pacs {
+            pacs.shutdown();
+        }
         self.store.shutdown().await;
         if tokio::time::timeout(std::time::Duration::from_secs(2), &mut self.handle)
             .await
@@ -51,25 +57,48 @@ pub fn app(
     store: Arc<JobStore>,
     tools: Vec<Arc<dyn Tool>>,
 ) -> io::Result<Router> {
+    let (router, _) = app_with_pacs(config, store, tools)?;
+    Ok(router)
+}
+
+/// Builds the complete application router and returns the opt-in [`PacsStore`].
+pub fn app_with_pacs(
+    config: Arc<ServeConfig>,
+    store: Arc<JobStore>,
+    tools: Vec<Arc<dyn Tool>>,
+) -> io::Result<(Router, Option<Arc<PacsStore>>)> {
     let policy = crate::auth::SessionPolicy {
         single_owner: config.single_owner,
         idle: config.session_idle,
     };
+    let sessions = Arc::new(crate::auth::Sessions::load(&config.data_dir, policy)?);
+    let pacs = match &config.pacs {
+        Some(pacs_config) => Some(PacsStore::start(
+            &config.data_dir,
+            pacs_config.clone(),
+            config.pacs_config_path.clone(),
+            sessions.clone(),
+            config.sweep_interval,
+        )?),
+        None => None,
+    };
     let state = AppState {
-        sessions: Arc::new(crate::auth::Sessions::load(&config.data_dir, policy)?),
+        sessions,
         submissions: Arc::new(api::SubmissionLocks::default()),
         config: config.clone(),
         store,
         tools: Arc::new(tools),
+        pacs: pacs.clone(),
     };
     let www_router = match &config.www {
         Some(dir) => www::router(dir),
         None => www::placeholder_router(),
     };
-    Ok(Router::new()
+    let router = Router::new()
         .nest("/api/v1", api::router(state))
         .merge(www_router)
-        .layer(tower_http::trace::TraceLayer::new_for_http()))
+        .layer(tower_http::trace::TraceLayer::new_for_http());
+    Ok((router, pacs))
 }
 
 /// Creates the job store for a configuration, recovers it and starts it.
@@ -164,7 +193,7 @@ pub async fn start_with_tools(
     }
     let config = Arc::new(config);
     let store = store(&config, tools.clone())?;
-    let app = app(config.clone(), store.clone(), tools)?;
+    let (app, pacs) = app_with_pacs(config.clone(), store.clone(), tools)?;
     let shutdown = CancellationToken::new();
 
     let std_listener = std::net::TcpListener::bind(&config.listen)?;
@@ -208,6 +237,7 @@ pub async fn start_with_tools(
     Ok(Running {
         addr,
         store,
+        pacs,
         handle,
         shutdown,
         _locks: locks,

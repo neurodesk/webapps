@@ -1,0 +1,256 @@
+//! Private PACS gateway configuration (`--pacs-config`).
+//!
+//! Destination URLs, AE titles, credentials and adapter details stay private to
+//! the gateway and are never returned to browsers.
+
+use std::collections::BTreeSet;
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use super::dicom::{SOP_MR_IMAGE_STORAGE, TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE};
+
+/// Allowed PACS operations for a destination or grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PacsOperation {
+    Search,
+    Retrieve,
+    Store,
+}
+
+impl PacsOperation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PacsOperation::Search => "search",
+            PacsOperation::Retrieve => "retrieve",
+            PacsOperation::Store => "store",
+        }
+    }
+}
+
+/// Supported verification methods advertised by a node profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VerificationMethod {
+    Query,
+    ReadBack,
+    Commitment,
+}
+
+/// Retrieval method used by an Orthanc gateway adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RetrieveMethod {
+    CMove,
+    CGet,
+}
+
+fn default_retrieve_method() -> RetrieveMethod {
+    RetrieveMethod::CMove
+}
+
+/// Private adapter backend for one destination node.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum AdapterConfig {
+    /// Gateway-managed private Orthanc instance talking DIMSE to a configured modality.
+    Orthanc {
+        /// Private HTTP base URL of the gateway's own Orthanc administration API.
+        #[serde(rename = "baseUrl")]
+        base_url: String,
+        #[serde(default)]
+        username: Option<String>,
+        #[serde(default)]
+        password: Option<String>,
+        /// Name of the remote PACS modality configured in the gateway's Orthanc.
+        modality: String,
+        #[serde(rename = "retrieveMethod", default = "default_retrieve_method")]
+        retrieve_method: RetrieveMethod,
+        /// Target AET for C-MOVE (defaults to the gateway Orthanc's own AET).
+        #[serde(rename = "moveTargetAet", default)]
+        move_target_aet: Option<String>,
+    },
+    /// Gateway-side DICOMweb client (QIDO-RS, WADO-RS, STOW-RS).
+    DicomWeb {
+        #[serde(rename = "qidoUrl")]
+        qido_url: String,
+        #[serde(rename = "wadoUrl")]
+        wado_url: String,
+        #[serde(rename = "stowUrl")]
+        stow_url: String,
+        #[serde(default)]
+        username: Option<String>,
+        #[serde(default)]
+        password: Option<String>,
+        #[serde(rename = "bearerToken", default)]
+        bearer_token: Option<String>,
+    },
+    /// Deterministic in-memory test backend (used in conformance & unit tests).
+    Memory {
+        #[serde(default)]
+        name: Option<String>,
+    },
+}
+
+fn default_accepted_sop_classes() -> Vec<String> {
+    vec![SOP_MR_IMAGE_STORAGE.to_string()]
+}
+
+fn default_accepted_transfer_syntaxes() -> Vec<String> {
+    vec![TS_EXPLICIT_VR_LE.to_string(), TS_IMPLICIT_VR_LE.to_string()]
+}
+
+/// Private configuration of one PACS destination profile.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PacsNodeConfig {
+    pub id: String,
+    pub profile_revision: String,
+    /// Stable destination archive identity (independent of `profile_revision`).
+    pub destination_identity: String,
+    pub operations: Vec<PacsOperation>,
+    #[serde(default)]
+    pub output_families: Vec<String>,
+    #[serde(default)]
+    pub verification: Vec<VerificationMethod>,
+    #[serde(default = "default_accepted_sop_classes")]
+    pub accepted_sop_classes: Vec<String>,
+    #[serde(default = "default_accepted_transfer_syntaxes")]
+    pub accepted_transfer_syntaxes: Vec<String>,
+    #[serde(default)]
+    pub duplicate_policy: String,
+    #[serde(default)]
+    pub coercion_policy: String,
+    pub adapter: AdapterConfig,
+}
+
+/// Site-wide storage, search and retention limits independent of compute jobs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PacsLimits {
+    pub owner_bytes: u64,
+    pub installation_bytes: u64,
+    pub max_instances: usize,
+    pub retention_seconds: u64,
+    pub search_seconds: u64,
+    #[serde(default = "default_max_search_results")]
+    pub max_search_results: usize,
+    pub receiver_spool_bytes: u64,
+}
+
+fn default_max_search_results() -> usize {
+    50
+}
+
+/// Explicit audit policy required before enabling PACS discovery.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditPolicy {
+    pub enabled: bool,
+    pub retention_days: u64,
+    #[serde(default)]
+    pub include_protected_identifiers: bool,
+}
+
+/// Explicit cleanup and duplicate-prevention policy required before enabling PACS discovery.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupPolicy {
+    pub enabled: bool,
+    pub duplicate_prevention_seconds: u64,
+    /// If false, send is disabled because protected delivery records cannot be retained.
+    #[serde(default = "default_true")]
+    pub allow_protected_delivery_records: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Top-level JSON structure of `--pacs-config`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PacsConfig {
+    pub limits: PacsLimits,
+    pub audit: AuditPolicy,
+    pub cleanup: CleanupPolicy,
+    pub nodes: Vec<PacsNodeConfig>,
+}
+
+impl PacsConfig {
+    /// Loads and validates a PACS configuration file.
+    pub fn load(path: &Path) -> io::Result<Self> {
+        let bytes = std::fs::read(path)?;
+        let config: Self = serde_json::from_slice(&bytes)
+            .map_err(|error| io::Error::other(format!("invalid PACS config: {error}")))?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Enforces required bounded limits, explicit audit/cleanup policies and unique node IDs.
+    pub fn validate(&self) -> io::Result<()> {
+        let refuse = |msg: &str| Err(io::Error::other(msg.to_string()));
+        if !self.audit.enabled || self.audit.retention_days == 0 {
+            return refuse("PACS config requires an enabled audit policy with retentionDays > 0");
+        }
+        if !self.cleanup.enabled {
+            return refuse("PACS config requires an enabled cleanup policy");
+        }
+        if self.limits.owner_bytes == 0
+            || self.limits.installation_bytes == 0
+            || self.limits.owner_bytes > self.limits.installation_bytes
+        {
+            return refuse("PACS limits require 0 < ownerBytes <= installationBytes");
+        }
+        if self.limits.max_instances == 0
+            || self.limits.retention_seconds == 0
+            || self.limits.search_seconds == 0
+            || self.limits.max_search_results == 0
+        {
+            return refuse("PACS limits maxInstances, retentionSeconds, searchSeconds and maxSearchResults must be > 0");
+        }
+        if self.limits.receiver_spool_bytes == 0 {
+            return refuse("PACS limits require receiverSpoolBytes > 0 (inbound transfers disabled without a bounded receiver)");
+        }
+        let mut seen = BTreeSet::new();
+        for node in &self.nodes {
+            if node.id.is_empty()
+                || !node
+                    .id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return refuse("PACS node id must be non-empty alphanumeric/hyphen/underscore");
+            }
+            if !seen.insert(node.id.as_str()) {
+                return refuse("PACS node ids must be unique");
+            }
+            if node.profile_revision.trim().is_empty()
+                || node.destination_identity.trim().is_empty()
+            {
+                return refuse(
+                    "PACS node requires non-empty profileRevision and destinationIdentity",
+                );
+            }
+            if !self.cleanup.allow_protected_delivery_records
+                && node.operations.contains(&PacsOperation::Store)
+            {
+                return refuse(
+                    "PACS send cannot be enabled when cleanup.allowProtectedDeliveryRecords is false",
+                );
+            }
+            for family in &node.output_families {
+                if !matches!(family.as_str(), "derivedMR" | "seg" | "sr") {
+                    return refuse("unknown PACS outputFamily");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn node(&self, id: &str) -> Option<&PacsNodeConfig> {
+        self.nodes.iter().find(|n| n.id == id)
+    }
+}

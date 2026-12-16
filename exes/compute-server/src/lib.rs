@@ -14,6 +14,7 @@ pub mod detect;
 pub mod examples;
 pub mod instance;
 pub mod jobs;
+pub mod pacs;
 pub mod profiles;
 pub mod projects;
 pub mod roots;

@@ -1,9 +1,13 @@
 # PACS transfers for a paired gateway
 
-Proposed contract for [#988](https://github.com/neurodesk/webapps/issues/988).
-No server advertises this capability yet. A client must keep archive operations
-disabled when discovery omits it. Existing compute jobs and local downloads
-remain unchanged.
+Contract for [#988](https://github.com/neurodesk/webapps/issues/988).
+Stage 1 (protocol, gateway transport, Orthanc/DICOMweb adapters, shared client
+and conformance tests) is implemented in `exes/compute-server` and
+`test-utils/compute-reference-server.mjs` behind explicit opt-in gateway
+configuration (`--pacs-config` / `pacs`). Both servers omit the `dicom`
+capability unless explicitly configured and granted. A client must keep archive
+operations disabled when discovery omits it. Existing compute jobs and local
+downloads remain unchanged.
 
 ## Discovery and authorization
 
@@ -255,6 +259,69 @@ opaque resource ID and outcome in a separately protected audit store with
 site-defined retention. Include protected patient and study identifiers there
 when required for audit after staging expires. Require explicit audit and cleanup policies before
 enabling discovery.
+
+## Wire schemas and error codes
+
+Every `/api/v1/dicom/*` error uses the v1 envelope
+`{ "error": { "code": string, "message": string } }`:
+
+| HTTP | Code | Meaning |
+| --- | --- | --- |
+| 400 | `invalid-spec` | Malformed body, unbounded filters, unknown fields, missing `Idempotency-Key`, invalid DICOM or unreserved UIDs, source UID reuse, private tags or disallowed attributes |
+| 400 | `too-many-results` | Matching studies exceed the site's `maxSearchResults` cap; narrow filters |
+| 401 | `unauthorized` | Missing, invalid or revoked bearer credential |
+| 403 | `forbidden` | Eligible owner lacks a node/operation/family/study grant, or natural-key reservation belongs to another pairing |
+| 404 | `not-found` | Server not in pairing mode, ineligible owner provenance, unknown/foreign handle or finally purged resource |
+| 409 | `conflict` | Idempotency key reused with different body, slot upload byte mismatch, seal on incomplete export, slot-count conflict on natural-key reuse, protected delivery record conflict, retrieval retry on changed inventory, or delivery retry while any slot is `unknown` |
+| 409 | `profile-changed` | Supplied `profileRevision` does not match the node's current profile revision |
+| 409 | `transfer-paused` | Client retry or repeated `POST /transfers` while delivery is `paused` |
+| 410 | `expired` | Known owner handle past `expiresAt` awaiting final purge |
+| 413 | `too-large` | `ownerBytes`, `installationBytes`, `maxInstances` or `receiverSpoolBytes` exceeded |
+| 503 | `runner-unavailable` | Adapter/Orthanc unreachable or recovery/audit persistence failed |
+
+### Search filters and study handles
+
+`POST /api/v1/dicom/searches` accepts `{ "nodeId", "profileRevision", "filters" }`
+where `filters` is an object containing a subset of `patientId`, `patientName`,
+`studyDate`, `accessionNumber`, `studyInstanceUid`, `studyDescription` and
+`modality`. At least one filter must contain a non-wildcard character (not empty
+and not solely `*`, `?` or whitespace). Responses return `201` with
+`{ searchId, nodeId, profileRevision, expiresAt, studies }`, where each study
+exposes `{ studyHandle, studyInstanceUid, reviewMetadata, series }` and each
+series exposes `{ seriesId, seriesInstanceUid, modality, seriesDescription, seriesNumber, instanceCount }`.
+
+### Retrieval and source manifest
+
+`POST /api/v1/dicom/retrievals` accepts `{ "searchId", "inputs": [{ "role", "seriesId" }] }`
+and returns `202` with `{ retrievalId, transferId, nodeId, profileRevision, status, expiresAt }`.
+`GET /api/v1/dicom/retrievals/{id}` returns `{ retrievalId, transferId, nodeId, profileRevision, status, expiresAt, error, manifest }`,
+with `manifest: null` until `status === "ready"`.
+
+### Export reservation, upload and seal
+
+`POST /api/v1/dicom/exports` accepts
+`{ retrievalId, nodeId, profileRevision, family, method, resultDigest, mapping, objectCount }`
+and returns `201` with `{ exportId, retrievalId, nodeId, profileRevision, family, status, seriesInstanceUid, slots: [{ slot, sopInstanceUid }], expiresAt }`.
+`POST /api/v1/dicom/exports/{id}/objects/{slot}` accepts `application/dicom` bytes
+and returns `200` with `{ exportId, slot, bytes, sha256, sopInstanceUid }`.
+`POST /api/v1/dicom/exports/{id}/seal` returns `200` with
+`{ exportId, status, manifestDigest, nodeId, profileRevision, family, seriesInstanceUid, objectCount, reviewMetadata, priorDeliveries, expiresAt }`.
+
+### Transfers and events
+
+`POST /api/v1/dicom/transfers` accepts `{ exportId, manifestDigest, profileRevision }`
+and returns `202` with `{ transferId, exportId, direction: "delivery", state, sequence, expiresAt }`.
+`GET /api/v1/dicom/transfers/{id}` returns
+`{ transferId, direction, resourceId, nodeId, profileRevision, state, sequence, expiresAt, cancellationRequested, counts, objects, aggregateReceipt, verification, warnings, error }`.
+`GET /api/v1/dicom/transfers/{id}/events` streams SSE frames (`state`, `progress`,
+`done` and `: keepalive`) carrying `{ transferId, sequence, ... }` with no patient
+identifiers or credentials.
+
+### Pinned integration test Orthanc image
+
+Two-Orthanc integration tests pin the multi-architecture image
+`orthancteam/orthanc:25.6.3@sha256:b58aab778e06b5965d99d9ff0b2a7c5d5cca269a85813fbbd1010f4222d21404`
+(linux/amd64 and linux/arm64).
 
 ## Acceptance gates
 

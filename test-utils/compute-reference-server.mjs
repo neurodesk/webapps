@@ -5,7 +5,7 @@
 // See docs/architecture/remote-compute-protocol.md.
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -16,6 +16,7 @@ import { checkReferences, isMrc, launchLines, missingOutputs, syntheticLog, writ
 import { isNifti1, readVolume, writeFloat32Volume } from './nifti-fixture.mjs';
 import { validateSctSpec, sctArgv, SCT_IMAGE, SCT_VERSION, SCT_COMMANDS } from '../apps/spinalcordtoolbox/web/js/app/analysis-spec.js';
 import { validateNesvorSpec, nesvorArgv } from '../apps/nesvor/src/spec.js';
+import { createPacsGateway } from './pacs-reference.mjs';
 
 export const REFERENCE_VERSION = '0.1.20260921';
 export const NESVOR_IMAGE = 'vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64';
@@ -134,9 +135,11 @@ export function startReferenceServer({
   maxDownloadBytes = 2 * 1024 * 1024 * 1024,
   localProfile = { cpus: availableParallelism(), gpus: 0 },
   clock = Date.now,
+  pacs = null,
 } = {}) {
   const jobs = new Map();
   const sessions = new Map();
+  const owners = new Map();
   const submissions = new Map();
   const projects = new Map();
   const roots = canonicalRoots(dataRoots);
@@ -145,6 +148,62 @@ export function startReferenceServer({
   const dataPath = realpathSync(dataDir ?? mkdtempSync(join(tmpdir(), 'nd-compute-reference-')));
   const projectsDir = join(dataPath, 'projects');
   mkdirSync(projectsDir, { recursive: true });
+
+  // Persist sessions + owner provenance in dataPath so restarts and mode
+  // switches follow the exact same provenance contract as exes/compute-server.
+  const sessionsPath = join(dataPath, 'sessions.json');
+  const ownersPath = join(dataPath, 'owners.json');
+  const persistAuth = () => {
+    writeFileSync(sessionsPath, JSON.stringify([...sessions.entries()].map(([tok, s]) => ({
+      token: tok,
+      client_id: s.owner,
+      last_used: s.lastUsed,
+      created_mode: s.createdMode,
+    }))), { mode: 0o600 });
+    const ownerObj = {};
+    for (const [id, prov] of owners.entries()) {
+      ownerObj[id] = {
+        created_mode: prov.createdMode,
+        shared_ever: prov.sharedEver,
+        issued_credentials: prov.issuedCredentials,
+      };
+    }
+    writeFileSync(ownersPath, JSON.stringify(ownerObj), { mode: 0o600 });
+  };
+  if (existsSync(ownersPath)) {
+    const rawOwners = JSON.parse(readFileSync(ownersPath, 'utf8'));
+    for (const [id, p] of Object.entries(rawOwners)) {
+      owners.set(id, {
+        createdMode: p.created_mode || 'unknown',
+        sharedEver: Boolean(p.shared_ever),
+        issuedCredentials: Number(p.issued_credentials || 0),
+      });
+    }
+  }
+  if (existsSync(sessionsPath)) {
+    const rawSessions = JSON.parse(readFileSync(sessionsPath, 'utf8'));
+    const liveCounts = new Map();
+    for (const r of rawSessions) {
+      liveCounts.set(r.client_id, (liveCounts.get(r.client_id) || 0) + 1);
+      sessions.set(r.token, {
+        owner: r.client_id,
+        lastUsed: r.last_used ?? clock(),
+        createdMode: r.created_mode || (r.client_id === SINGLE_OWNER ? 'single' : 'unknown'),
+      });
+    }
+    for (const [id, count] of liveCounts.entries()) {
+      const existing = owners.get(id) || {
+        createdMode: id === SINGLE_OWNER ? 'single' : 'unknown',
+        sharedEver: count > 1 || id === SINGLE_OWNER,
+        issuedCredentials: count,
+      };
+      if (id === SINGLE_OWNER) { existing.createdMode = 'single'; existing.sharedEver = true; }
+      if (count > 1) existing.sharedEver = true;
+      if (count > existing.issuedCredentials) existing.issuedCredentials = count;
+      owners.set(id, existing);
+    }
+  }
+  const pacsGateway = pacs ? createPacsGateway({ dataPath, config: pacs, singleOwner, sessions, owners, clock }) : null;
   let failNext = null;
   let running = null;
   let runningJob = Promise.resolve();
@@ -698,9 +757,25 @@ export function startReferenceServer({
       if (body.code !== token) return fail(response, 401, 'unauthorized', 'Invalid pairing code');
       const clientId = singleOwner ? SINGLE_OWNER : randomBytes(16).toString('hex');
       const credential = randomBytes(32).toString('hex');
-      sessions.set(credential, { owner: clientId, lastUsed: clock() });
+      const mode = singleOwner ? 'single' : 'pairing';
+      sessions.set(credential, { owner: clientId, lastUsed: clock(), createdMode: mode });
+      const prev = owners.get(clientId);
+      if (prev) {
+        prev.issuedCredentials += 1;
+        if (prev.issuedCredentials > 1 || clientId === SINGLE_OWNER) prev.sharedEver = true;
+      } else {
+        owners.set(clientId, {
+          createdMode: mode,
+          sharedEver: mode !== 'pairing' || clientId === SINGLE_OWNER,
+          issuedCredentials: 1,
+        });
+      }
+      persistAuth();
       return json(response, 200, { token: credential, clientId });
     }
+    const presentedToken = (request.headers.authorization || '').startsWith('Bearer ')
+      ? request.headers.authorization.slice(7)
+      : null;
     const owner = ownerOf(request);
     const isAuthorized = Boolean(owner);
     if (route[0] === 'info' && route.length === 1 && request.method === 'GET') {
@@ -720,15 +795,27 @@ export function startReferenceServer({
           info.dataRoots = [...roots.keys()].map(id => ({ id, label: id }));
           info.profiles = [{ name: LOCAL_PROFILE, summary: `${localProfile.gpus} GPUs, ${localProfile.cpus} CPUs` }];
         }
+        if (pacsGateway && presentedToken) {
+          const dicom = pacsGateway.infoForOwner(owner, presentedToken);
+          if (dicom) info.dicom = dicom;
+        }
       }
       return json(response, 200, info);
     }
     if (!isAuthorized) return fail(response, 401, 'unauthorized', 'A valid bearer token is required');
     if (route[0] === 'session' && route.length === 1 && request.method === 'DELETE') {
-      sessions.delete(request.headers.authorization.slice(7));
+      const tok = request.headers.authorization.slice(7);
+      const removed = sessions.get(tok);
+      sessions.delete(tok);
+      persistAuth();
+      if (pacsGateway && removed) pacsGateway.onOwnerDisconnected(removed.owner);
       response.writeHead(204);
       response.end();
       return;
+    }
+    if (route[0] === 'dicom') {
+      if (!pacsGateway) return fail(response, 404, 'not-found', 'Not found');
+      return pacsGateway.handleRoute(request, response, route, owner, presentedToken, json, fail);
     }
     if (route[0] === 'projects' || route[0] === 'roots') {
       if (!singleOwner) return fail(response, 404, 'not-found', 'Not found');
@@ -802,6 +889,7 @@ export function startReferenceServer({
         port: address.port,
         token,
         dataDir: dataPath,
+        pacs: pacsGateway,
         close: async () => {
           closed = true;
           await new Promise(done => {
