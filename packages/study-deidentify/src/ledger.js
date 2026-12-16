@@ -15,12 +15,22 @@ export class ResidualIdentifierError extends Error {
 const freeTextKeys = new Set(['StudyDescription', 'SeriesDescription', 'ProtocolName', 'ImageComments',
   'StudyComments', 'PerformedProcedureStepDescription']);
 const dateKeys = new Set(['StudyDate', 'SeriesDate', 'AcquisitionDate']);
+const auxiliaryDateKeys = new Set([
+  'ContentDate',
+  'InstanceCreationDate',
+  'OverlayDate',
+  'CurveDate',
+  'ScheduledProcedureStepStartDate',
+  'ScheduledProcedureStepEndDate',
+  'PerformedProcedureStepStartDate',
+  'PerformedProcedureStepEndDate',
+]);
 const incidentalUidKeys = new Set([
   'StudyInstanceUID', 'SeriesInstanceUID', 'SOPInstanceUID', 'FrameOfReferenceUID',
   'MediaStorageSOPInstanceUID', 'ReferencedSOPInstanceUID',
 ]);
 const incidentalDateKeys = new Set([
-  ...dateKeys, 'ContentDate', 'AcquisitionDateTime', 'Path', ...incidentalUidKeys,
+  ...dateKeys, ...auxiliaryDateKeys, 'AcquisitionDateTime', 'Path', ...incidentalUidKeys,
 ]);
 let institution;
 function institutionKeys() {
@@ -40,7 +50,7 @@ function isSidecarKey(key) {
   return sidecarKeys.has(key);
 }
 const nonIdVariantKeys = new Set([
-  ...freeTextKeys, ...dateKeys, 'ContentDate', 'InstitutionName', 'StationName', 'InstitutionalDepartmentName',
+  ...freeTextKeys, ...dateKeys, ...auxiliaryDateKeys, 'InstitutionName', 'StationName', 'InstitutionalDepartmentName',
   'Path', 'Private', 'data_type', 'db_name', 'descrip', 'aux_file', 'intent_name', 'extension',
 ]);
 const softwareVersionPattern = /^v?\d+(?:\.\d+){1,3}(?:-(?:rc|alpha|beta|dev)\.?\d{1,4})?$/i;
@@ -181,7 +191,7 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
     if (/birthdate|dob/i.test(key)) {
       for (const variant of normalizeDob(value).displayVariants) insert(key, variant);
     }
-    if (dateKeys.has(key) || key === 'ContentDate') {
+    if (dateKeys.has(key) || auxiliaryDateKeys.has(key)) {
       const date = normalizeDicomDate(value);
       if (date) {
         insert(key, date);
@@ -238,10 +248,11 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
         if (!haystack.includes(value.length >= 4 && digitCore.length < 4 ? value : digitCore)) continue;
       } else if (!haystack.includes(value)) continue;
       if (ignoredKeys && [...keys].every(key => ignoredKeys.has(key))) continue;
-      // ContentDate often repeats an approved date. It never authorizes
-      // a field on its own, and a coincident birth date must still block it.
+      // Auxiliary DICOM scan/procedure dates (e.g. ContentDate, InstanceCreationDate,
+      // PerformedProcedureStepStartDate) often repeat an approved date. They never
+      // authorize a field on their own, and a coincident birth date or ID still blocks it.
       if (allowedDate && value === allowedDate
-          && [...keys].every(key => dateKeys.has(key) || key === 'ContentDate' || key === 'AcquisitionDateTime')
+          && [...keys].every(key => dateKeys.has(key) || auxiliaryDateKeys.has(key) || key === 'AcquisitionDateTime')
           && [...keys].some(key => dateKeys.has(key) || key === 'AcquisitionDateTime')) continue;
       // A short numeric ID whose normalized core is 1-2 digits (e.g. "1", "01", or "001" from "P0001")
       // coincides with day/month components inside an explicitly kept ISO StudyDate/SeriesDate/AcquisitionDate.
