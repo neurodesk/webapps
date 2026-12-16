@@ -206,6 +206,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       previous.week +
       ' · activity ' +
       previous.id +
+      (is(previous,'commons') ? ' · shift ' + (previous.stage + 1) : is(previous,'medley') ? ' · event ' + (previous.stage + 1) : '') +
       (is(previous, 'relay') ? ' · leg ' + (previous.stage + 1) : '');
     const draft = stage.querySelector('#codeAlong, #tradeCell, #campaignPython, #slideCode');
     const file = recorder?.file();

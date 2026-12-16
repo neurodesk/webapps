@@ -18,6 +18,8 @@ export async function verifyControl({
   run,
   frames,
 }) {
+  const previousWeek = await host.locator('#liveWeek').inputValue();
+  await select(host, 'liveWeek', 8);
   await start('commons');
   const draft = 'drive(2, 3)\nbuild(2)\nwork()\ntrade(2)\n# PRIVATE_ROVER_IDEAS';
   await a.fill('#campaignPython', draft);
@@ -50,6 +52,7 @@ export async function verifyControl({
   assert.equal(saved[23], '6');
   for (const p of [a, b, host]) assert(!JSON.stringify(frames.get(p)).includes('PRIVATE_ROVER_IDEAS'));
   console.log('Focus, explicit command submission, cargo, rejoin, projector and semester settlement passed.');
+  await select(host, 'liveWeek', previousWeek);
   const game = await start('medley');
   for (let stage = 0; stage < 4; stage++) {
     const task = eventTask({ ...game, stage });
@@ -87,9 +90,13 @@ export async function verifyControl({
   await close();
   await expect(host.locator('#approveBranch')).toBeVisible();
   await expect(display.locator('body')).not.toContainText('Prepared branch');
+  const preview = await host
+    .locator('#approveBranch')
+    .evaluate((button) => button.parentElement.querySelector('pre').textContent);
   await click(host, 'approveBranch');
   await see(a, 'campaignStage', 'Guided teaching branch');
   const e = frames.get(a).findLast((f) => f.campaign?.kind === 'detour').campaign;
+  assert.equal(preview, branchCard(e).q.code);
   for (const p of [a, b, c]) {
     await p.fill('#controlAnswer', branchCard(e).q.answer);
     await click(p, 'sendCampaign');

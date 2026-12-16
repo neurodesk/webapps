@@ -3,6 +3,7 @@ import { tiles, tile, height } from './outpost.js';
 import { vista } from './academy-art.js';
 import {
   crews,
+  layerLimit,
   events,
   eventTask,
   eventPoints,
@@ -24,7 +25,7 @@ export function controlLine(e) {
       : routes[e.track];
   return shift + ' · ' + e.entries + ' submitted' + (e.closed ? ' · closed' : '');
 }
-export function sharedMap(atlas) {
+export function sharedMap(atlas, week) {
   const map = terrain(atlas),
     count = atlas.replaceAll('0', '').length;
   const scene = vista(
@@ -47,7 +48,8 @@ export function sharedMap(atlas) {
             'x' +
             x +
             ' ' +
-            (atlas[i] === '0' ? '?' : !block ? 'plain' : tiles[tile(block)] + ' ×' + height(block))
+            (atlas[i] === '0' ? '?' : !block ? 'plain' : tiles[tile(block)] + ' ×' + height(block)) +
+            (week ? ' (limit ' + layerLimit(week, i) + ')' : '')
           );
         }).join(' / '),
     ),
@@ -60,13 +62,13 @@ export function sharedMap(atlas) {
 }
 export function controlBoard(e) {
   if (e.kind === 'commons') {
-    const map = sharedMap(e.atlas);
+    const map = sharedMap(e.atlas, e.week);
     map.append(
       note('Ore shipped this shift · ' + crews.map((name, i) => name + ' ' + e.cargo[i]).join(' / ')),
       note(
         e.closed
           ? 'The city stays in your lecturer’s semester backup. Remaining cargo waits for the next expedition in this room.'
-          : 'Build on the map from the start of the shift. Higher stacks win a plot. At equal height a factory beats a mine, then a panel.',
+          : 'Build on the map from the start of the shift. Check grid coordinates for this week’s height limits. Higher stacks win a plot. At equal height a factory beats a mine, then a panel.',
       ),
     );
     return map;
@@ -87,7 +89,7 @@ export function controlBoard(e) {
       note(q.goal),
       ...(q.code ? [codeBlock(q.code)] : []),
       note(
-        'One entry each. Each event averages points over the starting crew, up to 100. Small crews may reveal individual outcomes after closing.',
+        'One entry each. Each event divides points by starting crew size or number of entries, whichever is larger. Small crews may reveal individual outcomes after closing.',
       ),
     );
   }
@@ -148,7 +150,7 @@ export function controlEntry({ e, me, entry, area, output, run, stop, submit, co
       note(
         'Start at (0, 2) with 16 power and ' +
           (4 + e.bonus[crew]) +
-          ' ore. Test a route and submit once per shift.',
+          ' ore. Replace None with the column calculation or write your own route. Submit once per shift.',
       ),
       disclose(
         'Program your rover',
@@ -159,7 +161,7 @@ export function controlEntry({ e, me, entry, area, output, run, stop, submit, co
           'work() gathers one ore on bare ground, charges panels or operates a mine or factory. Each mine layer turns two power into three ore. Each factory layer uses two power and one ore per part.',
         ),
         note(
-          'trade(team) exchanges two ore for six power. The other crew shares your ore next shift, up to eight extra per rover. Fractional and excess ore stay at the exchange.',
+          'trade(team) exchanges two ore for six power. The other crew shares your ore next shift, up to eight extra per rover. Leftover and excess ore are discarded.',
         ),
         note(crews.map((c, i) => i + 1 + ' ' + c).join(' · ')),
         note(
@@ -184,6 +186,11 @@ export function controlEntry({ e, me, entry, area, output, run, stop, submit, co
     const r = await run(trip ? roverProgram(e, crew, source) : source + task.suffix, output);
     if (!cell.isConnected || source !== cell.value || !r) return;
     if (trip) {
+      if (!r.samples?.length) {
+        output.textContent =
+          'No commands yet. Use the % operator to get the remainder when dividing the plot number by 7.';
+        return;
+      }
       const result = dispatch(e, crew, r.samples);
       if (result.error) {
         output.textContent = result.error;

@@ -1,4 +1,4 @@
-import { freshWorld, journey, builderProgram } from './outpost.js';
+import { freshWorld, journey, builderProgram, height } from './outpost.js';
 import { traceCard } from './study-bank.js';
 import { corrections } from './recall.js';
 import { objectives } from './full-paper.js';
@@ -36,6 +36,9 @@ export function tripStart(e, crew) {
 export function roverProgram(e, crew, source) {
   return builderProgram('def trade(team): samples.extend([5, team, 0])\n' + source, tripStart(e, crew));
 }
+// Open the second layer on six plots per week, then the third on five.
+export const layerLimit = (week, pos) =>
+  1 + Number(week >= 2 + Math.floor(pos / 6)) + Number(week >= 8 + Math.floor(pos / 5));
 export function dispatch(e, crew, commands) {
   if (
     !Array.isArray(commands) ||
@@ -61,6 +64,10 @@ export function dispatch(e, crew, commands) {
       donated[x - 1] += 2;
       steps.push(copy);
     } else {
+      if (op === 2 && height(world[4 + world[0]]) >= layerLimit(e.week, world[0]))
+        return {
+          error: 'This plot has reached its Week ' + e.week + ' height limit. Try another plot or use work().',
+        };
       if (op === 4) return { error: 'Plots in the shared world cannot be cleared.' };
       const t = journey(world, command, []);
       if (t.error) return { error: 'Instruction ' + (j / 3 + 1) + ' · ' + t.error.split(' · ').at(-1) };
@@ -76,24 +83,23 @@ export function dispatch(e, crew, commands) {
 }
 export function exampleTrip(e, id) {
   const first = (id - 1 + e.stage * 11) % 35;
+  const map = terrain(e.base);
   let pos = first;
   for (let i = 0; i < 35; i++) {
     pos = (first + i) % 35;
-    if (parseInt(e.base[pos], 11) < 8) break;
+    if (height(map[pos + 4]) < layerLimit(e.week, pos)) break;
   }
   const block = Math.max(0, parseInt(e.base[pos], 11) - 1);
   const kind = block ? 1 + ((block - 1) % 3) : 1 + (pos % 3);
+  const route = ['drive(x, plot // 7)'];
+  if (height(block) < layerLimit(e.week, pos)) route.push('build(' + kind + ')');
+  if (kind !== 3) route.push('work()');
+  route.push('trade(' + ((id % 4) + 1) + ')');
   return (
-    'drive(' +
-    (pos % 7) +
-    ', ' +
-    Math.floor(pos / 7) +
-    ')\n' +
-    (block < 7 ? 'build(' + kind + ')\n' : '') +
-    (kind === 3 ? '' : 'work()\n') +
-    'trade(' +
-    ((id % 4) + 1) +
-    ')'
+    'plot = ' +
+    pos +
+    '\n# Replace None with the remainder of plot divided by 7\nx = None\nif x is not None:\n    ' +
+    route.join('\n    ')
   );
 }
 export const events = ['Predict', 'Debug', 'Optimise', 'Engineer'];
@@ -114,7 +120,7 @@ export function eventTask(e) {
     const inputs = [n - 1, n, n + 1, n * 2];
     return {
       goal: 'Fix the comparison. Each reading at least ' + n + ' should return 1, otherwise 0.',
-      starter: 'def check(x):\n    return int(x > ' + n + ')',
+      starter: 'def check(x):\n    return int(x < ' + n + ')',
       solution: 'def check(x):\n    return int(x >= ' + n + ')',
       suffix: '\nsamples = [check(i) for i in ' + JSON.stringify(inputs) + ']',
       score: (a) => a.reduce((s, x, i) => s + 25 * Number(x === Number(inputs[i] >= n)), 0),
@@ -125,7 +131,7 @@ export function eventTask(e) {
     return {
       goal:
         'Move ' + total + ' crates in four loads. Minimise the sum of squared loads. Balanced loads earn 100.',
-      starter: 'samples = [1, 1, 1, ' + (total - 3) + ']',
+      starter: 'samples = [0, 0, 0, ' + total + ']',
       solution: 'samples = [' + n + ', ' + n + ', ' + (n + 1) + ', ' + (n + 1) + ']',
       suffix: '',
       score: (a) =>
@@ -142,7 +148,7 @@ export function eventTask(e) {
       ' cells. Meet demand ' +
       demand.join(', ') +
       ' in order. Award 25 per fully supplied site. Overspend scores zero.',
-    starter: 'samples = [' + [n, n, n, n].join(', ') + ']',
+    starter: 'samples = [0, 0, 0, 0]',
     suffix: '',
     solution: 'samples = ' + JSON.stringify(demand),
     score: (a) =>
@@ -163,7 +169,7 @@ export function eventPoints(e, m) {
 }
 export const routes = ['Rebuild a prerequisite', 'Walk through together', 'Stretch the idea'];
 export function branchCard(e) {
-  const q = traceCard(e.week, [12, 15, 18][e.track]);
+  const q = traceCard(e.week, e.version ?? [12, 15, 18][e.track]);
   return {
     q,
     explanation: [
@@ -177,7 +183,7 @@ export function publicControl(e) {
   if (e.kind === 'commons') return { base: e.base, atlas: e.atlas, bonus: [...e.bonus], cargo: [...e.cargo] };
   if (e.kind === 'medley')
     return { seed: e.seed, ...(e.closed ? { results: e.results.map((row) => [...row]) } : {}) };
-  return { track: e.track };
+  return { track: e.track, version: e.version };
 }
 export function branchChoice(week, n, hits, trap = 0) {
   if (n < 3) return null;

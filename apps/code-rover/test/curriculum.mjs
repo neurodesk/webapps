@@ -49,8 +49,10 @@ def evaluate(code, expr='None'):
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
 for(const tile of '0123456789a')for(const stage of [0,1,2])for(let id=1;id<=4;id++){
-  const e={base:tile.repeat(35),stage,bonus:[0,0,0,0]};
-  const trip=dispatch(e,id-1,samples(roverProgram(e,id-1,exampleTrip(e,id))));
+  const e={base:tile.repeat(35),stage,week:stage*6+1,bonus:[0,0,0,0]};
+  const example=exampleTrip(e,id);
+  assert.deepEqual(samples(roverProgram(e,id-1,example)),[]);
+  const trip=dispatch(e,id-1,samples(roverProgram(e,id-1,example.replace('x = None','x = plot % 7'))));
   assert(!trip.error,trip.error);
   assert.equal(trip.donated[id%4],2);
 }
@@ -82,16 +84,17 @@ for(let rule=0;rule<4;rule++)for(let n=3;n<=30;n++)for(const edit of [0,1]){
  assert(q.target>0&&q.accepts(q.minimum,q.correct(q.minimum)));
 }
 for(let week=1;week<=14;week++){
- for(const track of [0,1,2]){
- const {q}=branchCard({week,track});
+ for(const track of [0,1,2])for(let version=1;version<=20;version++){
+ const {q}=branchCard({week,track,version});
  assert.equal(run(q.code)[0],q.answer);
  }
  for(const seed of [0,1,2,3,4,5,4294967295])for(let stage=0;stage<4;stage++){
  const e={stage,week,seed}, q=eventTask(e);
+ if(stage)assert.equal(eventPoints(e,{values:samples(q.starter+q.suffix)}),0);
  assert.equal(eventPoints(e,stage?{values:samples(q.solution+q.suffix)}:{answer:run(q.code)[0]}),100);
  }
 }
-console.log('224 lecturer programs, 42 adaptive branches and 392 Olympic entries passed.');
+console.log('224 lecturer programs, 840 adaptive branches and 392 Olympic entries passed.');
 for (const [, code] of memoryLessons) run(code);
 for(let w=1;w<=14;w++)for(let v=1;v<=20;v++){
  const {q,steps}=tracePath(w,v);

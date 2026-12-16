@@ -26,10 +26,21 @@ test('Control · a full weighted paper restores its clock, keeps answers hidden,
   await p.click('#mockSubmit');
   await p.check('#selfMark1-1');
   await p.check('#selfMark1-2');
+  await p.selectOption('#paperTrace2', 'correct');
+  await p.check('#selfMark2-0');
+  await p.selectOption('#paperTrace3', 'incorrect');
+  await p.check('#paperCode3');
   await p.reload();
   await expect(p.locator('#selfMark1-1')).toBeChecked();
+  await expect(p.locator('#paperTrace2')).toHaveValue('correct');
+  await expect(p.locator('#paperCode3')).toBeChecked();
   await p.click('#saveMarks');
-  await expect(p.locator('#mockMessage')).toContainText('9 / 60');
+  await expect(p.locator('#mockMessage')).toContainText('11 / 60');
+  const data = await p.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v11')));
+  expect(data['academy-2'].needsReview).toBe(false);
+  expect(data['academy-3'].needsReview).toBe(true);
+  expect(data['academy-4']?.needsReview).toBeUndefined();
+  expect(data['cadet-4']?.handScore).toBeUndefined();
   expect(await read()).toBeNull();
   await p.selectOption('#todayMode', 'readiness');
   await expect(p.locator('#today')).toContainText('Logic 2/2');
@@ -70,11 +81,18 @@ test('Control · pen checkpoints guide retries, Pip evolves and digital twins re
   await expect(p.locator('#trainPip')).toBeVisible();
   await p.selectOption('#todayMode', 'sandbox');
   for (const [id, x, y] of [
+    [0, 8, 4],
+    [1, 2, 9],
+    [2, 6, 7],
+    [3, 6, 4],
     [4, 5, 7],
     [5, 3, 4],
   ]) {
     await p.selectOption('#scenario', String(id));
     await p.check('#calibrate');
+    await expect(p.locator('#today canvas[aria-label^="Reference ·"]')).toBeVisible();
+    await p.click('#runModel');
+    await expect(p.locator('#modelStatus')).toContainText('Root mean square error', { timeout: 90000 });
     await p.locator('#demandLevel').fill(String(x));
     await p.locator('#designLevel').fill(String(y));
     await p.click('#runModel');

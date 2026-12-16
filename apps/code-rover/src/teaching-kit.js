@@ -11,6 +11,7 @@ export const pilotScript = [
   '6–10 min · approve a suggested branch or skip it. Complete a coding rally. Observe time to first error-free run. Let one student reconnect and another request a hint.',
   '10–15 min · try Focus mode and Shared Mars. Preview a trip, trade ore, settle the shift and verify the next crew receives its share. Try a pen trace on a tablet.',
   '15–20 min · switch a test device offline after downloading practice. Use the paper fallback, try the short exit ticket and export the pilot report and semester record. End the room.',
+  'Repeat with a late joiner, a paper-only submission and two consecutive Shared Mars sessions. Check crew scores, paper marks and the weekly building limits.',
   'Debrief · record device and Wi-Fi problems, unclear instructions, accessibility barriers and student suggestions. Resolve any loss of work or privacy issue before scaling up.',
 ];
 
@@ -232,8 +233,9 @@ export function recommendation(e, d) {
 export function proposal(e, d, launch) {
   const choice = recommendation(e, d);
   if (!choice) return;
-  const { week, track } = choice,
-    { q, explanation } = branchCard(choice);
+  const { week, track } = choice;
+  const version = 1 + ((e.id * 7 + week + track) % 20);
+  const { q, explanation } = branchCard({ week, track, version });
   return box(
     node('strong', 'Prepared branch · ' + routes[track]),
     note(aim(week)),
@@ -244,7 +246,9 @@ export function proposal(e, d, launch) {
         q.answer +
         '. Approving opens a new activity and preserves your next planned step.',
     ),
-    action('approveBranch', 'Approve and open branch', () => launch('detour', week, undefined, { track })),
+    action('approveBranch', 'Approve and open branch', () =>
+      launch('detour', week, undefined, { track, version }),
+    ),
   );
 }
 export function conceptRows(r) {
@@ -256,9 +260,15 @@ export function conceptRows(r) {
   for (const row of r.lessons || []) add(row.week, row.votes, row.correct, 'coding poll');
   for (const i of r.insights || []) add(i.week, i.votes, i.correct, 'concept check');
   for (const [w, n, , hits] of r.applications || []) add(w, n, hits, 'application');
-  for (const [w, , n, h] of r.branches || []) add(w, n, h, 'guided branch');
-  return [...latest]
-    .map(([w, entry]) => ({ w, ...entry, prerequisite: requires[w - 1], prior: latest.get(requires[w - 1]) }))
+  const rows = [...latest].map(([w, entry]) => ({ w, ...entry }));
+  const guided = new Map();
+  for (const [w, , n, h] of r.branches || []) if (n >= 3) guided.set(w, { w, n, h, label: 'guided branch' });
+  return [...rows, ...guided.values()]
+    .map((entry) => ({
+      ...entry,
+      prerequisite: requires[entry.w - 1],
+      prior: latest.get(requires[entry.w - 1]),
+    }))
     .sort((a, b) => a.h / a.n - b.h / b.n);
 }
 const rendered = new WeakMap();
@@ -269,9 +279,9 @@ export function liveMap(parent, term) {
   rendered.set(parent, sig);
   const open = parent.querySelector('details')?.open;
   const details = disclose(
-    'Live prerequisite map · ' + rows.length + ' objectives',
+    'Live prerequisite map · ' + rows.length + ' results',
     note(
-      'Completed checks only, from three replies. Branches take priority over applications, concept checks, coding polls and diagnostics. Links are suggestions for review.',
+      'Completed checks only, from three replies. Guided results are separate. For other checks, priority goes to applications, then concept checks, coding polls and diagnostics.',
     ),
     ...rows.map(({ w, h, n, label, prerequisite, prior }) => {
       const meter = node('meter');

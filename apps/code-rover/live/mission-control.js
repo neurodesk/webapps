@@ -10,7 +10,11 @@ import {
 const counts = () => [0, 0, 0, 0];
 export function validControl(m) {
   if (m.kind === 'commons') return m.atlas === undefined || validAtlas(m.atlas);
-  return m.kind !== 'detour' || m.track === undefined || [0, 1, 2].includes(m.track);
+  return (
+    m.kind !== 'detour' ||
+    ((m.track === undefined || [0, 1, 2].includes(m.track)) &&
+      (m.version === undefined || (Number.isInteger(m.version) && m.version > 0 && m.version <= 20)))
+  );
 }
 function allocate(room, e) {
   // Settlement exchange closes at a shift boundary. Donor and recipient
@@ -27,9 +31,11 @@ export function beginControl(room, e, m, online) {
     allocate(room, e);
   } else if (e.kind === 'medley') {
     e.sums = counts();
+    e.entered = counts();
     e.results = [];
   } else {
     e.track = m.track ?? 1;
+    e.version = m.version ?? 1 + (e.seed % 20);
     e.hits = 0;
   }
 }
@@ -38,8 +44,9 @@ export function playControl(room, s, m) {
   if (!s) {
     if (m.type !== 'sealCampaign') return false;
     if (e.kind === 'medley') {
-      e.results.push(e.sums.map((v, i) => Math.min(100, Math.round(v / Math.max(1, e.size[i])))));
+      e.results.push(e.sums.map((v, i) => Math.min(100, Math.round(v / Math.max(1, e.size[i], e.entered[i])))));
       e.sums = counts();
+      e.entered = counts();
     }
     if (advanceControl(e)) {
       e.entries = 0;
@@ -71,6 +78,7 @@ export function playControl(room, s, m) {
     const points = eventPoints(e, m);
     if (points == null) return false;
     e.sums[crew] += points;
+    e.entered[crew]++;
   } else {
     if (typeof m.answer !== 'string' || !m.answer.trim() || m.answer.length > 50) return false;
     if (m.answer.trim() === branchCard(e).q.answer) e.hits++;

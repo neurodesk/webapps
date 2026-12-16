@@ -1,4 +1,4 @@
-import {fullPaper,totalMarks,objectivesPanel} from './full-paper.js';
+import { fullPaper, totalMarks, objectivesPanel } from './full-paper.js';
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
 import { today, topic } from './study-bank.js';
 import {
@@ -182,7 +182,7 @@ export function readiness(panel, ctx) {
       action('checkToday', 'Daily recall', () => ctx.open('daily')),
     ),
   );
-  panel.append(objectivesPanel(ctx.player.data,ctx.open));
+  panel.append(objectivesPanel(ctx.player.data, ctx.open));
   for (const row of rows) {
     const { w, last, state, hit, certainty, over, tries, days } = row;
     const card = disclose(
@@ -228,15 +228,15 @@ export function readMock(raw, now = Date.now()) {
   if (!raw || raw.length > 550000) return null;
   try {
     const s = JSON.parse(raw);
-    const full = [60,90,120,150,180].includes(s.minutes);
-    if(s.minutes!==undefined&&!full)return null;
+    const full = [60, 90, 120, 150, 180].includes(s.minutes);
+    if (s.minutes !== undefined && !full) return null;
     if (
       !Number.isInteger(s.end) ||
       s.end <= 0 ||
-      s.end > now + (full ? s.minutes*60000:3600000) ||
+      s.end > now + (full ? s.minutes * 60000 : 3600000) + 300000 ||
       !Array.isArray(s.items) ||
       !s.items.length ||
-      s.items.length > (full?14:5) ||
+      s.items.length > (full ? 14 : 5) ||
       new Set(s.items.map((r) => r.w)).size !== s.items.length
     )
       return null;
@@ -245,7 +245,8 @@ export function readMock(raw, now = Date.now()) {
         (r) =>
           Number.isInteger(r.w) &&
           r.w > 0 &&
-          r.w <= 14 && (!full||[1,2,3].includes(r.weight)) &&
+          r.w <= 14 &&
+          (!full || [1, 2, 3].includes(r.weight)) &&
           Number.isInteger(r.v) &&
           r.v >= 1 &&
           r.v <= 20 &&
@@ -258,21 +259,50 @@ export function readMock(raw, now = Date.now()) {
     )
       return null;
     return {
-      end: s.end,...(full?{minutes:s.minutes}:{}),
+      end: s.end,
+      ...(full ? { minutes: s.minutes } : {}),
       submitted: s.submitted === true,
-      items: s.items.map(({ w, v, c, answer, code, mark,weight }) => ({
-        ...(full?{weight}:{}),
+      items: s.items.map(({ w, v, c, answer, code, mark, weight, paper, written }) => ({
+        ...(full ? { weight } : {}),
         w,
         v,
         c,
         answer,
         code,
+        paper: !answer.trim() && ['correct', 'incorrect'].includes(paper) ? paper : 'skip',
+        written: written === true,
         mark: Number.isInteger(mark) && mark >= 0 && mark <= 7 ? mark : 0,
       })),
     };
   } catch {
     return null;
   }
+}
+// A missing response contributes no points to this paper. It says nothing
+// about earlier work. A paper self-mark is separate from independent recall.
+export function recordMarks(data, items) {
+  const result = { correct: 0, syntax: 0, logic: 0, weighted: 0, traces: 0, programs: 0 };
+  for (const item of items) {
+    const { w, v, answer, paper, mark = 0, code, weight = 1 } = item;
+    const typed = answer.trim();
+    if (typed || paper === 'correct' || paper === 'incorrect') {
+      const right = typed ? traceGrade(paperQuestion(w, v).trace, answer) : paper === 'correct';
+      (data['academy-' + w] ??= {}).needsReview = !right;
+      result.traces++;
+      result.correct += Number(right);
+      result.weighted += weight * Number(right);
+    }
+    if (code.trim() || item.written || mark) {
+      const row = (data['cadet-' + w] ??= {});
+      row.guide = (mark >> 2) & 1;
+      row.handScore = ((mark >> 1) & 1) + (mark & 1);
+      result.programs++;
+      result.syntax += row.guide;
+      result.logic += row.handScore;
+      result.weighted += weight * (row.guide + row.handScore);
+    }
+  }
+  return result;
 }
 export function pendingMock() {
   try {
@@ -323,21 +353,57 @@ export function personalMock(panel, ctx) {
       if (first && answer.trim()) recordAttempt(player.data, w, right, c);
       const marks = rubric(task, 'selfMark' + w + '-'),
         out = status('sampleOut' + w);
-      marks.box.querySelectorAll('input').forEach((input, i) => {
+      const attempted = node('input');
+      attempted.type = 'checkbox';
+      attempted.id = 'paperCode' + w;
+      attempted.checked = !!(item.written || item.mark);
+      const writtenLabel = node('label');
+      writtenLabel.append(attempted, node('span', ' I wrote code on paper, even if it earned zero.'));
+      const criteria = marks.box.querySelectorAll('input');
+      attempted.onchange = () => {
+        item.written = attempted.checked;
+        if (!item.written) {
+          criteria.forEach((input) => (input.checked = false));
+          item.mark = 0;
+        }
+        save();
+      };
+      criteria.forEach((input, i) => {
         input.checked = !!(item.mark & (4 >> i));
         input.onchange = () => {
           item.mark = marks.mask();
+          if (!code.trim() && item.mark) attempted.checked = item.written = true;
           save();
         };
       });
       const card = box(
-        node('strong', topic(w) + (item.weight?' · ×'+item.weight:'')+' · trace ' + Number(right) + ' / 1'),
-        note('Your prediction · ' + (answer || 'Blank') + ' · ' + confidence[c]),
+        node(
+          'strong',
+          topic(w) +
+            (item.weight ? ' · ×' + item.weight : '') +
+            (answer.trim() ? ' · trace ' + Number(right) + ' / 1' : ''),
+        ),
+        answer.trim()
+          ? note('Your prediction · ' + answer + ' · ' + confidence[c])
+          : field(
+              'paperTrace' + w,
+              'Prediction on paper · Week ' + w,
+              [
+                ['skip', 'Not attempted'],
+                ['correct', 'Correct · 1 mark'],
+                ['incorrect', 'Incorrect · 0 marks'],
+              ],
+              item.paper || 'skip',
+              (value) => {
+                item.paper = value;
+                save();
+              },
+            ),
         codeBlock(trace.code),
         note('Output · ' + trace.answer),
         note(trace.steps.map((s) => s[1]).join(' ')),
         note(task.prompt),
-        codeBlock(code || 'No written answer'),
+        code.trim() ? codeBlock(code) : writtenLabel,
         marks.box,
         disclose('One solution', codeBlock(task.code)),
       );
@@ -356,45 +422,35 @@ export function personalMock(panel, ctx) {
           }),
           out,
         );
-      return { w, right, marks, card, code,weight:item.weight||1 };
+      return card;
     });
     player.save();
     form.replaceChildren(
-      note(advice + ' Your paper stays in this tab until you record your self-marks or discard it.'),
-      ...results.map((r) => r.card),
+      note(
+        advice +
+          ' Mark any paper predictions and code below. Skipped parts earn no points here and keep your previous revision record. Your paper stays in this tab until you record your marks or discard it.',
+      ),
+      ...results,
       action('saveMarks', 'Record my self-marks', () => {
-        let correct = 0,
-          syntax = 0,
-          logic = 0;
-        let weighted=0;
-        for (const { w, right, marks, code,weight } of results) {
-          const row = (player.data['cadet-' + w] ??= {});
-          const mask = code.trim() || session.minutes ? marks.mask() : 0;
-          (player.data['academy-'+w]??={}).needsReview=!right;
-          row.guide = (mask >> 2) & 1;
-          row.handScore = ((mask >> 1) & 1) + (mask & 1);
-          correct += Number(right);
-          syntax += row.guide;
-          logic += row.handScore;
-          weighted += (Number(right)+row.handScore+row.guide)*weight;
-        }
+        const { correct, syntax, logic, weighted, traces, programs } = recordMarks(player.data, items);
         player.save();
         clearMock();
-        form.querySelectorAll('input, #saveMarks').forEach((input) => (input.disabled = true));
+        form.querySelectorAll('input, select, #saveMarks').forEach((input) => (input.disabled = true));
         form.querySelector('#closeMockReview').hidden = true;
         message.textContent =
-          (session.minutes?'Weighted practice score '+weighted+' / '+totalMarks(items)+' · ':'')+'Traces ' +
+          (session.minutes ? 'Weighted practice score ' + weighted + ' / ' + totalMarks(items) + ' · ' : '') +
+          'Traces ' +
           correct +
           ' / ' +
-          results.length +
-          ' · Self-rated syntax ' +
+          traces +
+          ' attempted · Self-rated syntax ' +
           syntax +
           ' / ' +
-          results.length +
-          ' · Logic ' +
+          programs +
+          ' attempted · Logic ' +
           logic +
           ' / ' +
-          results.length * 2;
+          programs * 2;
       }),
       action('closeMockReview', 'Discard paper', () => {
         if (window.confirm('Close this paper and discard any unrecorded marks?')) {
@@ -408,7 +464,13 @@ export function personalMock(panel, ctx) {
   function write() {
     form.replaceChildren(
       note(
-        (session.minutes?session.minutes+' minutes · '+totalMarks(session.items)+' practice marks. Write on paper or type. You can self-mark a paper answer without transcribing it.':'Five minutes per topic.')+' No hints or execution here. Drafts stay in this tab until you record marks or discard. The timer keeps running if you leave.',
+        (session.minutes
+          ? session.minutes +
+            ' minutes · ' +
+            totalMarks(session.items) +
+            ' practice marks. Write on paper or type. You can self-mark a paper answer without transcribing it.'
+          : 'Five minutes per topic. You can also mark paper answers after hand-in.') +
+          ' No hints or execution here. Drafts stay in this tab until you record marks or discard. The timer keeps running if you leave.',
       ),
     );
     for (const item of session.items) {
@@ -436,7 +498,7 @@ export function personalMock(panel, ctx) {
       input.oninput = () => change('answer', input.value);
       form.append(
         box(
-          node('strong', topic(w)+(item.weight?' · '+item.weight*4+' marks · ×'+item.weight:'')),
+          node('strong', topic(w) + (item.weight ? ' · ' + item.weight * 4 + ' marks · ×' + item.weight : '')),
           note('Predict the output exactly.'),
           codeBlock(trace.code),
           input,
@@ -492,7 +554,13 @@ export function personalMock(panel, ctx) {
       ),
       list,
       action('mockStart', 'Start my timed paper', () => start(through)),
-      fullPaper(ctx,paper=>{if(!paper)return;session=paper;save();write()}),objectivesPanel(player.data,ctx.open),
+      fullPaper(ctx, (paper) => {
+        if (!paper) return;
+        session = paper;
+        save();
+        write();
+      }),
+      objectivesPanel(player.data, ctx.open),
     );
     refresh();
   }

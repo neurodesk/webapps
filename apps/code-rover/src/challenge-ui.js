@@ -91,7 +91,7 @@ export function challengeBoard(e) {
       note(e.closed?(e.distinct>=q.target?'Class wins! ':'Lecturer holds the lead. ')+e.distinct+' distinct counterexamples · target '+q.target:'Class goal · find '+q.target+' different failing input'+(q.target===1?'':'s')+' together.'),
       codeBlock(q.code),
       note(
-        'Find the smallest integer x from 0 to 60 that exposes the bug. Submit x and the correct result. One entry each. Ties share first place.',
+        'Coordinate with classmates and try different integers from 0 to 60. Submit one failing input and its correct result. The smallest reported example is highlighted.',
       ),
     );
     if (e.closed) {
@@ -99,11 +99,11 @@ export function challengeBoard(e) {
         node(
           'strong',
           e.tied
-            ? 'Winning input ' +
+            ? 'Smallest reported input ' +
                 e.best +
                 ' · ' +
                 e.tied +
-                ' winners · ' +
+                ' found this example · ' +
                 e.podium.join(', ') +
                 (e.tied > 5 ? ' and others' : '')
             : 'No valid entries.',

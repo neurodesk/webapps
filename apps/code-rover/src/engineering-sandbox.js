@@ -89,11 +89,12 @@ export function validSeries(a) {
   return Array.isArray(a) && a.length === 41 && a.every((v) => Number.isFinite(v) && Math.abs(v) <= 1e5);
 }
 const fmt = (x) => Number(x.toFixed(2));
-export function simulation(id, values, unit, baseline) {
+export function simulation(id, values, unit, baseline, preview = false) {
   const peak = Math.max(1, ...values.map(Math.abs), ...baseline.map(Math.abs));
   const min = Math.min(...values),
     max = Math.max(...values);
   const caption =
+    (preview ? 'Reference · ' : '') +
     unit +
     ' · minimum ' +
     fmt(min) +
@@ -101,8 +102,7 @@ export function simulation(id, values, unit, baseline) {
     fmt(max) +
     ' · final ' +
     fmt(values.at(-1)) +
-    ' · reference final ' +
-    fmt(baseline.at(-1));
+    (preview ? '' : ' · reference final ' + fmt(baseline.at(-1)));
   return animation(
     caption,
     ({ line, circle, rect, text }, t) => {
@@ -124,10 +124,10 @@ export function simulation(id, values, unit, baseline) {
       rect(334, 36, 330, 166, 1);
       line(348, 121, 652, 121, 2, 1);
       graph(baseline, 2, 40);
-      graph(values, 5, i);
+      if (!preview) graph(values, 5, i);
       circle(348 + pos * 7.6, 121 - 70 * h, 4, 4);
       text('REFERENCE', 354, 24, 2);
-      text('YOUR MODEL', 518, 24, 5);
+      if (!preview) text('YOUR MODEL', 518, 24, 5);
       text('0', 348, 221, 2);
       text('40', 632, 221, 2);
       text('TICK ' + i, 18, 25, 4);
@@ -220,13 +220,13 @@ export function sandbox(panel, ctx) {
     stop();
     scene?.stop();
     const row = (player.data['sim-' + (id + 1)] ??= {});
-    const defaults = id === 1 ? [3, 8] : id === 4 ? [4, 6] : [6, 5];
+    const defaults = id === 1 ? [3, 8] : id === 4 ? [5, 6] : [6, 5];
     const t = experiment(id, ...defaults);
     const target = experiment(
       id,
       ...[
         [8, 4],
-        [2, 7],
+        [2, 9],
         [6, 7],
         [6, 4],
         [5, 7],
@@ -237,15 +237,25 @@ export function sandbox(panel, ctx) {
     calibrate.type = 'checkbox';
     calibrate.id = 'calibrate';
     const targetLabel = node('label', '', 'nd-check');
-    targetLabel.append(calibrate, node('span', 'Match hidden settings from simulated readings'));
+    targetLabel.append(calibrate, node('span', 'Match the hidden model’s readings'));
     const view = box(),
       out = codeBlock(''),
       msg = status('modelStatus');
     const refresh = () => {
       scene?.stop();
-      view.replaceChildren();
+      const reference = calibrate.checked ? target : experiment(id, ...params()).reference;
+      scene = simulation(id, reference, t.unit, reference, true);
+      scene.stop();
+      scene.seek(0.5);
+      const readings = reference.map((v, i) => i + '\t' + fmt(v)).join('\n');
+      view.replaceChildren(
+        scene.panel,
+        disclose('Reference readings · tick and ' + t.unit, codeBlock(readings)),
+      );
       out.textContent = '';
-      msg.textContent = 'Run to update the chart.';
+      msg.textContent = calibrate.checked
+        ? 'Match the reference curve. Different settings can produce the same readings.'
+        : 'Run Python to compare your model with this reference.';
     };
     calibrate.onchange = refresh;
     const cell = notebookCell(
@@ -278,6 +288,7 @@ export function sandbox(panel, ctx) {
       return { el, input };
     });
     const params = () => controls.map((c) => +c.input.value);
+    refresh();
     const run = action('runModel', 'Simulate 41 steps', async () => {
       const code = cell.value,
         inputs = params(),
@@ -301,7 +312,7 @@ export function sandbox(panel, ctx) {
       scene?.stop();
       const series = calibrating ? target : q.reference;
       scene = simulation(id, result.samples, q.unit, series);
-      const same = result.samples.every((n, i) => Math.abs(n - q.reference[i]) < 1e-6);
+      const same = result.samples.every((n, i) => Math.abs(n - series[i]) < 1e-6);
       const log = result.samples.map((n, i) => [i, fmt(n), fmt(series[i])].join('\t')).join('\n');
       const cursor = node('input'),
         reading = note('');

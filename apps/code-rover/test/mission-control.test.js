@@ -7,6 +7,7 @@ import { waitingForAck } from '../src/room-client.js';
 import { readTerm } from '../src/semester.js';
 import {
   dispatch,
+  layerLimit,
   atlasFor,
   combineAtlas,
   emptyAtlas,
@@ -16,7 +17,7 @@ import {
   eventTask,
 } from '../src/mission-control.js';
 import { objectives, makePaper, totalMarks, priorities } from '../src/full-paper.js';
-import { readMock } from '../src/exam-lab.js';
+import { readMock, recordMarks } from '../src/exam-lab.js';
 import { skills } from '../src/companion.js';
 import { experiment } from '../src/engineering-sandbox.js';
 import { evidenceReport, conceptRows, recommendation, teachingPack } from '../src/teaching-kit.js';
@@ -49,7 +50,7 @@ function lobby() {
 test('Expeditions settle a validated trip once after a reconnect and ignore superseded attempts', () => {
   const a = lobby();
   assert(!a.launch('commons', 1, { atlas: emptyAtlas + '1' }));
-  assert(a.launch('commons'));
+  assert(a.launch('commons', 8));
   const e = a.view().public;
   const values = [1, 2, 3, 2, 2, 0, 3, 0, 0, 5, 2, 0];
   const message = { type: 'contribute', step: e.id, stage: e.stage, round: 0, phase: 'lobby', values };
@@ -170,9 +171,12 @@ test('Branches need approval, thresholded groups and a private matched report', 
       [8, 6, 1, 1, 0],
     ],
   });
-  assert.equal(list.length, 2);
-  assert.equal(list[1].prior.h, 2);
-  assert.equal(list[1].h, 3);
+  assert.equal(list.length, 3);
+  assert.equal(list[0].prior.h, 2);
+  assert.equal(list[0].h, 0);
+  assert.equal(list[0].label, 'lowest diagnostic');
+  assert.equal(list[2].h, 3);
+  assert.equal(list[2].label, 'guided branch');
   const groups = evidenceReport({
     a: {
       trends: [
@@ -234,4 +238,77 @@ test('Digital twins match hand-calculated loads, charges, queues, vibration, tan
   assert.equal(experiment(3, 5, 4).reference[2], 4.8);
   assert.equal(experiment(4, 5, 7).reference[12], 23);
   assert.equal(experiment(5, 3, 4).reference[0], 1.2);
+});
+
+test('Mars construction advances in every teaching week and respects existing plots', () => {
+  let atlas = emptyAtlas,
+    layers = 0;
+  for (let week = 1; week <= 14; week++) {
+    const e = { week, base: atlas, bonus: [0, 0, 0, 0] };
+    let sum = 0;
+    for (let plot = 0; plot < 35; plot++) {
+      const cap = layerLimit(week, plot);
+      sum += cap;
+      const commands = [1, plot % 7, Math.floor(plot / 7), 2, 1, 0];
+      const run = dispatch(e, 0, commands);
+      if (run.error) assert.equal(Math.ceil((parseInt(atlas[plot], 11) - 1) / 3), cap);
+      else atlas = combineAtlas(atlas, run.atlas);
+      assert(dispatch({ ...e, base: atlas }, 0, commands).error);
+    }
+    assert(sum > layers);
+    layers = sum;
+  }
+  assert.equal(layers, 105);
+  assert.equal(atlas, '8'.repeat(35));
+});
+test('Late arrivals cannot multiply a crew score and first guesses have zero points', () => {
+  const room = newRoom('host', 1800000000000),
+    seats = [1, 5, 9, 13].map(newSeat);
+  const send = (s, m) =>
+    campaignAction(
+      room,
+      s,
+      { round: 0, phase: 'lobby', step: room.segment?.id || 0, stage: room.campaign?.stage, ...m },
+      seats,
+      new Set([1]),
+      () => 37,
+    );
+  assert(send(null, { type: 'campaign', kind: 'medley', earlier: 0, week: 5 }));
+  const answer = eventTask(room.campaign).solution;
+  for (const s of seats) assert(send(s, { type: 'contribute', answer: s.id === 1 ? 'wrong' : answer }));
+  assert(send(null, { type: 'sealCampaign' }));
+  assert.equal(room.campaign.results[0][0], 75);
+  assert(send(seats[0], { type: 'contribute', values: [1, 0, 0, 0] }));
+  assert(send(null, { type: 'sealCampaign' }));
+  assert.equal(room.campaign.results[1][0], 0);
+});
+test('A paper-only trace, a mixed attempt and skipped parts keep independent records', () => {
+  const data = {
+    'cadet-3': { guide: 1, handScore: 2 },
+    'academy-3': { needsReview: false },
+    'cadet-2': { guide: 1, handScore: 1 },
+  };
+  const q = { answer: '', code: '', v: 1 };
+  const results = recordMarks(data, [
+    { ...q, w: 1, weight: 2, paper: 'correct', mark: 7 },
+    { ...q, w: 2, answer: '-100', paper: 'correct' },
+    { ...q, w: 3 },
+    { ...q, w: 4, written: true, paper: 'incorrect' },
+  ]);
+  assert.deepEqual(results, { traces: 3, correct: 1, programs: 2, syntax: 1, logic: 2, weighted: 8 });
+  assert.deepEqual(data['cadet-1'], { guide: 1, handScore: 2 });
+  assert.equal(data['academy-1'].needsReview, false);
+  assert.deepEqual(data['cadet-2'], { guide: 1, handScore: 1 });
+  assert.equal(data['academy-2'].needsReview, true);
+  assert.deepEqual(data['cadet-3'], { guide: 1, handScore: 2 });
+  assert.equal(data['academy-3'].needsReview, false);
+  assert.deepEqual(data['cadet-4'], { guide: 0, handScore: 0 });
+  const p = makePaper(Array(14).fill(1), 180, 7, 600000);
+  p.items[0].paper = 'correct';
+  p.items[1].written = true;
+  const restored = readMock(JSON.stringify(p), 490000);
+  assert.equal(restored.end, p.end);
+  assert.equal(restored.items[0].paper, 'correct');
+  assert(restored.items[1].written);
+  assert(!readMock(JSON.stringify(p), 250000));
 });

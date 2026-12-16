@@ -23,7 +23,7 @@ export function companion({ player, week, open, mission }) {
   const next = all.find((r) => r.w === week && !r.earned) || all.find((r) => !r.earned);
   const index = gates.findIndex((n) => n > level);
   const label = next
-    ? 'Next upgrade · ' + gear[index] + ' at ' + gates[index] + ' topics'
+    ? 'Next upgrade · ' + gear[index] + ' at ' + gates[index] + (gates[index] === 1 ? ' topic' : ' topics')
     : 'All seven upgrades equipped';
   const view = animation(
     'Pip · ' + level + ' of 14 concepts · ' + label,

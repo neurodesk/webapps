@@ -143,7 +143,7 @@ try {
   await click(a, 'sendCampaign');
   await see(a, 'campaignReceipt', 'recorded');
   await close();
-  await see(a, 'campaignStage', 'Winning input 12');
+  await see(a, 'campaignStage', 'Smallest reported input 12');
   const explain = await start('reasons');
   assert(!('key' in explain.card));
   await a.fill('#defendOutput', '15');

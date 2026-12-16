@@ -6,7 +6,12 @@ export function writingPad(id, locked = () => false) {
   pad.width = 980;
   pad.height = 540;
   pad.id = id;
-  pad.setAttribute('aria-label', 'Write here using a pen or pointer, or use the text area below.');
+  pad.setAttribute(
+    'aria-label',
+    id === 'tracePad'
+      ? 'Optional scratchpad. Select a checkpoint and type values to check your work.'
+      : 'Write here using a pen or pointer, or use the text area below.',
+  );
   pad.setAttribute('role', 'img');
   pad.style.touchAction = 'none';
   const ctx = pad.getContext('2d');
