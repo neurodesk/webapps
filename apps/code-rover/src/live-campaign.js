@@ -1,3 +1,5 @@
+import {festival,nextFestival} from './festival.js';
+import {festivalBoard,enterFestival,milestone,catchUp} from './festival-ui.js';
 import {inStudio,studioButton} from './live-rescue.js';
 import {studioEntry,studioBoard,recordRescue,privateStudio} from './studio-ui.js';
 import {matchBoard,matchEntry,compareDesk} from './match-ui.js';
@@ -70,7 +72,8 @@ export function publicCampaign(e) {
   panel.append(counter);
   if(tournament(e.kind)&&!e.goal){panel.append(note('Classroom version changed. Reopen the course and start a new activity.'));return panel;}
   if(!titleOf(e.kind)){panel.append(note('Reopen the course to see this activity.'));return panel;}
-  if(inStudio(e.kind))panel.append(studioBoard(e));
+  if(festival(e.kind))panel.append(festivalBoard(e));
+  else if(inStudio(e.kind))panel.append(studioBoard(e));
   else if(odysseyGame(e.kind))panel.append(matchBoard(e));
   else if(controlKind(e.kind))panel.append(controlBoard(e));
   else if(isAcademy(e.kind))panel.append(academyBoard(e));
@@ -382,7 +385,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     if (host && !e.closed) {
       const advance = action(
         'sealCampaign',
-        inStudio(e.kind)?studioButton(e):e.kind==='compare'&&!e.stage?'Send explanations and open second prediction':advanceControl(e)?(e.kind==='commons'?'Settle trades and advance':'Lock event and advance'):e.kind==='spaceport'&&e.week===14?'Launch spacecraft':e.kind==='disaster'&&e.stage<2?'Advance to next shift':e.kind==='makers'&&!e.stage?'Close without publishing':e.kind==='lecture'&&e.stage<2?(e.stage?'Open the next prediction':'Reveal and experiment'):more(e)?nextLabel(e):continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
+        festival(e.kind)?nextFestival(e):inStudio(e.kind)?studioButton(e):e.kind==='compare'&&!e.stage?'Send explanations and open second prediction':advanceControl(e)?(e.kind==='commons'?'Settle trades and advance':'Lock event and advance'):e.kind==='spaceport'&&e.week===14?'Launch spacecraft':e.kind==='disaster'&&e.stage<2?'Advance to next shift':e.kind==='makers'&&!e.stage?'Close without publishing':e.kind==='lecture'&&e.stage<2?(e.stage?'Open the next prediction':'Reveal and experiment'):more(e)?nextLabel(e):continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
         second(e)?(e.kind==='court'?'Hear arguments and open vote':'Settle auction and start coding'):is(e, 'relay') && e.stage < 2 ? 'Pass to ' + squads[e.stage + 1] : 'Close activity and reveal',
         () => {
           if(sealing())return;
@@ -408,6 +411,9 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       );
       const label = advance.textContent;
       workspace.append(advance);
+      if(e.kind==='mayday'&&e.stage<4)workspace.append(action('skipVoyage','Emergency extraction · end story',()=>{
+       if(!sealing()&&!state.hold&&confirm('End the adventure now with an emergency extraction?'))transmit('sealCampaign',{extract:true});
+      }));
       if(e.kind==='grandprix'&&!e.stage)workspace.append(note('Review submitted courses on your private dashboard. Decline all to use the standard course.'));
       if(e.kind==='gallery'&&!e.stage)workspace.append(note('Open the private dashboard to select at least two solutions before voting.'));
       disable = (latest) => {
@@ -545,6 +551,18 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         output,
       );
     }
+    if(!host&&festival(e.kind)){
+     const last=state.me?.cadet?.last;
+     if(last){
+       workspace.append(note('Your last entry · '+(last.points!=null?last.points+' points':last.passed?'Accepted':'Review the last challenge')));
+       if(!last.passed)workspace.append(catchUp(e.week,'Private catch-up · try one short practice case'));
+     }
+     if(e.closed&&state.me?.cadet?.pieces)workspace.append(note('Your team’s final key · '+state.me.cadet.pieces.key));
+    }
+    if(!host&&e.kind==='lifeline'&&e.stage>0&&!e.closed){
+      const c=state.me?.cadet;
+      if((e.stage===1?c?.initial:c?.work)!==2)workspace.append(catchUp(e.week,'Catch up on the previous stage · private practice'));
+    }
     if(!host&&e.closed&&e.kind==='lifeline')workspace.append(action('openDebrief','My personalised recap',()=>openPractice('debrief',e.week)));
     if(!host&&e.closed&&e.kind==='grandprix'&&state.me?.cadet?.points!=null)workspace.append(node('strong','My qualifier · '+state.me.cadet.points+' points'));
     if(!host&&e.closed){
@@ -564,7 +582,10 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       dispose=panel.dispose||dispose;
     }else if (!host && !e.closed && !is(e, 'demo')) {
       const entry = box();
-      if(inStudio(e.kind)){
+      if(festival(e.kind)){
+        const update=enterFestival({e,me:state.me,entry,area,output,run,stop,submit,contribute,player});
+        if(update)onUpdate=latest=>update(latest,state.me?.cadet);
+      }else if(inStudio(e.kind)){
         const update=studioEntry({e,drafts,me:state.me,entry,area,output,run,stop,submit,contribute,transmit,workspace,player});
         if(update)onUpdate=latest=>update(latest,state.me?.cadet);
       }
@@ -743,6 +764,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         display=next;
         if (focused) display.querySelector('summary')?.focus({preventScroll:true});
       }
+      if(festival(latest.kind))milestone(display,latest,state.quiet,state.hold);
       const infoLine = display.querySelector('[data-info]');
       const label = info(latest);
       if (infoLine.textContent !== label) infoLine.textContent = label;

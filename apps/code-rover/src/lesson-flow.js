@@ -8,6 +8,10 @@ const paths = [
   ['apply', 'Transfer check'],
   ['lifeline', 'Live rescue'],
   ['grandprix', 'Championship'],
+  ['grandTour','Python Grand Prix'],
+  ['survival','Engineering Battle Royale'],
+  ['cipher','Escape room'],
+  ['faculty','Class vs Lecturer'],
   ['vote', 'Coding rally'],
   ['paper', 'Handwritten challenge'],
 ];

@@ -1,3 +1,5 @@
+import {festival} from '../src/festival.js';
+import {startFestival,playFestival,festivalSeat} from './festival.js';
 import {inStudio} from '../src/live-rescue.js';
 import {beginStudio,validStudio,playStudio,studioSeat,studioReport} from './studio.js';
 import {odysseyGame} from '../src/odyssey-live.js';
@@ -74,7 +76,8 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
       participants: 0,
       entries: 0,
     });
-    if(inStudio(kind))beginStudio(room,e,m,random);
+    if(festival(kind))startFestival(e,online??new Set(),random);
+    else if(inStudio(kind))beginStudio(room,e,m,random);
     else if(odysseyGame(kind))beginGame(e,m);
     else if(controlKind(kind))beginControl(room,e,m,online);
     else if(isAcademy(kind))beginAcademy(e,m,online);
@@ -92,6 +95,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
   if(e&&m.type==='react'&&m.stage===e.stage)return react(room,e,seat,m);
   if (!e || e.closed || m.stage !== e.stage) return false;
   const kind = e.kind;
+  if(festival(kind))return playFestival(room,seat,m,random);
   if(inStudio(kind))return playStudio(room,seat,m,random);
   if(odysseyGame(kind))return playGame(room,seat,m,random);
   if(controlKind(kind))return playControl(room,seat,m);
@@ -173,16 +177,17 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
 }
 export function ownCampaign(r, s) {
   const e = current(r);
-  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...gameSeat(e,s),...studioSeat(e,s), ...fleetSeat(e,s), ...ownLeague(e,s),...(isAcademy(e.kind)?academySeat(e,s,s.cadet?.id===e.id?s.cadet:null):inClass(e.kind)?campusSeat(e,s):{}) } : null };
+  return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...festivalSeat(e,s),...gameSeat(e,s),...studioSeat(e,s), ...fleetSeat(e,s), ...ownLeague(e,s),...(isAcademy(e.kind)?academySeat(e,s,s.cadet?.id===e.id?s.cadet:null):inClass(e.kind)?campusSeat(e,s):{}) } : null };
 }
 export function campaignTerm(r) {
-  return { ...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+  return { ...(r.labReport?.length?{labReport:r.labReport}:{}),...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
   const e = current(room);
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};
+  if(festival(e.kind))desk.festival=e.results;
   studioReport(e,view,desk);
   gameReport(e,view,desk);
   if(e.kind==='detour'&&e.closed&&e.summary)desk.branch=e.summary;

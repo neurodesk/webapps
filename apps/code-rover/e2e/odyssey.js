@@ -8,7 +8,7 @@ test('Odyssey · mobile entry actions precede the example picker and follow the 
 }) => {
   await p.setViewportSize({ width: 320, height: 740 });
   await p.goto('./?today=home');
-  await expect(p.locator('#controls #dayChoices button')).toHaveCount(3);
+  await expect(p.locator('#controls #dayChoices button')).toHaveCount(4);
   await expect(p.locator('select[data-neurodesk-example]')).toBeVisible();
   await expect(p.locator('#prepare')).toBeInViewport();
   await p.setViewportSize({ width: 1260, height: 820 });

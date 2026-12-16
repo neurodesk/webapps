@@ -313,3 +313,200 @@ test('Readiness keeps a prior program and paper pass when only the new vote has 
   assert.equal(data['sortie-8'].log[0], 11);
   assert.equal(data['sortie-8'].log[6], 0);
 });
+import { driveLap, allocation, facultyTest, festivalGames, stages, decipher } from '../src/festival.js';
+import { placeAt } from '../src/race-studio.js';
+import { calibrate, profile, difference } from '../src/lab-pairs.js';
+import { paperCopy, teachingReport, findings } from '../src/teaching-desk.js';
+import { projection } from '../src/seminar.js';
+
+test('Grand Tour · all roles see only released information. Restored heat accepts new entries once', () => {
+  for (const [kind] of festivalGames) {
+    const s = session(4);
+    assert(s.start(kind, 8));
+    for (let stage = 0; stage < stages[kind].length; stage++) {
+      const e = s.room.campaign,
+        visible = s.view().public;
+      assert.equal(e.stage, stage);
+      const capture = projection({ campaign: visible, online: 4 }, '123456');
+      for (const f of [capture, visible, remoteFrame(s.room, true)]) {
+        assert.doesNotMatch(
+          JSON.stringify(f),
+          /"(seed|roll|digits|results|best|chosen|counted|hits|teams|lane|answer|key|pointsById|term|labReport|pieces)":/,
+        );
+      }
+      assert.equal(s.send(1, { type: 'sealCampaign' }), false);
+      assert.equal(s.send(1, { type: 'contribute', stage: stage - 1 }), false);
+      const action =
+        kind === 'grandTour'
+          ? { values: [1, ...Array(10).fill(6)], score: 100000 }
+          : kind === 'faculty'
+          ? { x: 4, y: 1 }
+          : kind === 'cipher'
+          ? { x: 9 }
+          : e.prompt.demand
+          ? { values: [8, 8, 8] }
+          : e.prompt.choices
+          ? { pick: 1 }
+          : stage === 1
+          ? { values: specimen(8, e.roll, 1, e.route).answer }
+          : { x: checkpoint(8, e.roll, e.cargo, 24).key };
+      assert(s.enter(1, action));
+      s.restore();
+      assert(!s.enter(1, action));
+      assert.equal(s.room.campaign.entries, 1);
+      assert(s.seat(1).sent);
+      assert(
+        !waitingForAck(
+          { phase: 'lobby', round: 0, step: e.id, stage, type: 'contribute' },
+          { phase: 'lobby', round: 0, me: { cadet: s.seat(1) }, campaign: visible },
+        ),
+      );
+      if (kind === 'grandTour') {
+        assert(s.room.campaign.best[0].score < 1000);
+        assert.equal(s.room.campaign.best[0].sectors, 3);
+        assert.equal(s.view().public.replay?.length ?? 0, stage ? 1 : 0);
+      }
+      assert(s.next());
+      assert.equal(s.view().desk.festival.length, 0);
+    }
+    assert(s.view().public.closed);
+    assert(!s.next());
+    assert(!campaignTerm(s.room).labReport);
+  }
+});
+test('Grand Tour · survival, recovery and no early strategy disclosure with 0–8 students', () => {
+  for (let n = 0; n <= 8; n++) {
+    const s = session(n);
+    s.start('grandTour');
+    let total = 0;
+    for (let i = 0; i < 3; i++) {
+      for (let id = 1; id <= n; id++) {
+        assert(!s.enter(id, { values: [1, 2, 3] }));
+        assert(!s.enter(id, { values: [9, ...Array(10).fill(4)] }));
+        assert(s.enter(id, { values: [0, ...Array(10).fill(3)] }));
+      }
+      if (n) total += driveLap(s.view().public.prompt.limits, [0, ...Array(10).fill(3)]).score;
+      s.next();
+      s.restore();
+      const p = s.view().public;
+      assert.equal(p.replay.length, Math.min(n, 4));
+      assert.equal(s.view().desk.festival.length, n >= 3 ? i + 1 : 0);
+      assert(!JSON.stringify(p).includes('labReport'));
+    }
+    assert.equal(s.view().public.standings[0].points, total);
+    if (n >= 4) assert.match(s.view().public.ending, /share/);
+  }
+  const s = session(3);
+  s.start('survival');
+  for (let i = 0; i < 2; i++) {
+    assert(!s.enter(1, { values: [9, 9, 9] }));
+    s.enter(1, { values: [0, 1, 1] });
+    s.next();
+  }
+  assert.equal(s.view().public.standings[0].lives, 0);
+  const d = s.view().public.prompt.demand;
+  assert(s.enter(1, { values: d.map((x) => Math.floor((x * 24) / d.reduce((a, b) => a + b))) }));
+  const expected = s.room.campaign.best[0].score >= 85 ? 1 : 0;
+  s.next();
+  assert.equal(s.view().public.standings[0].lives, expected);
+  assert.deepEqual(allocation([10, 10, 10], [8, 8, 8]), { delivered: [8, 8, 8], score: 104 });
+  assert.equal(placeAt([0, 10, 25], 17.5), 1.5);
+  assert.equal(placeAt([0, 10], 18), 1);
+  assert.equal(driveLap(Array(10).fill(4), [0, ...Array(10).fill(3)]).score, 900);
+});
+test('Escape locks split odd groups, recover missing clues privately and inherit the prior key', () => {
+  for (const n of [1, 2, 3, 4, 5, 7, 20, 23, 30, 1000]) {
+    const s = session(n);
+    s.start('cipher', 8);
+    assert(JSON.stringify(s.room).length < 60000);
+    let prev = 0;
+    for (let stage = 0; stage < 3; stage++) {
+      for (let id = 1; id <= n; id++) {
+        const { mine, team } = s.seat(id).pieces;
+        assert(n === 1 || mine.includes(null));
+        const peers = s.room.campaign.teams;
+        assert(peers[id][2] >= Math.min(n, 2) && team > 0);
+      }
+      if (n > 1) assert(s.enter(1, { move: 'backup' }));
+      assert(!s.seat(1).sent);
+      const c = s.seat(1).pieces;
+      assert.equal(c.previous, prev);
+      assert(!c.mine.includes(null));
+      prev = decipher(stage, c.mine, prev);
+      assert(s.enter(1, { x: prev }));
+      s.next();
+      s.restore();
+      assert(s.seat(1).last.passed);
+    }
+    assert.equal(s.seat(1).pieces.key, prev);
+  }
+});
+test('Mission Impossible · every week, route and cargo uses a fresh task, distinct outcomes and a valid early exit', () => {
+  const ends = new Set();
+  for (let week = 1; week <= 14; week++)
+    for (let route = 1; route <= 2; route++)
+      for (let cargo = 1; cargo <= 2; cargo++) {
+        const s = session();
+        s.start('mayday', week);
+        s.enter(1, { pick: route - 1 });
+        s.next();
+        let e = s.room.campaign;
+        assert.equal(e.route, route);
+        s.enter(1, { values: specimen(week, e.roll, 1, route).answer });
+        s.next();
+        assert.equal(s.view().public.charge, 1);
+        s.enter(1, { values: [8, 8, 8] });
+        s.next();
+        s.enter(1, { pick: cargo - 1 });
+        s.next();
+        e = s.room.campaign;
+        assert.equal(e.cargo, cargo);
+        assert.equal(e.prompt.input, checkpoint(week, e.roll, cargo, 24).input);
+        assert(!('key' in s.view().public.prompt));
+        assert(s.enter(1, { x: checkpoint(week, e.roll, cargo, 24).key }));
+        s.next();
+        ends.add(s.view().public.ending);
+        assert(s.start('mayday', week));
+        assert(s.send(0, { type: 'sealCampaign', extract: true }));
+        assert.match(s.view().public.ending, /extraction/);
+      }
+  assert(ends.size >= 2);
+  for (let stage = 0; stage < 3; stage++)
+    for (let n = 3; n <= 10; n++) {
+      const task = facultyTest(stage, n);
+      assert(
+        Array.from({ length: 61 }, (_, x) => task.correct(x) !== task.wrong(x)).filter(Boolean).length >= 5,
+      );
+    }
+});
+test('Teaching record and separate student paper are bounded and exportable on upgrade', () => {
+  const s = session();
+  s.start('grandTour');
+  for (let i = 1; i <= 3; i++) s.enter(i, { values: [0, ...Array(10).fill(3)] });
+  s.next();
+  const record = { ...campaignTerm(s.room), lessons: [], units: Array(14).fill(0) };
+  const data = {
+    schema: 1,
+    goal: 30,
+    plans: { 8: { steps: ['grandTour', 'survival', 'cipher', 'faculty', 'mayday'], when: '', discipline: 0 } },
+    records: { 1800000000000: record },
+  };
+  assert.deepEqual(readTerm(JSON.stringify(data)), data);
+  assert.equal(findings(record).length, 1);
+  assert.match(teachingReport(record), /3 \/ 3/);
+  record.labReport[0][3] = 2;
+  assert.throws(() => readTerm(JSON.stringify(data)));
+  for (let i = 1; i <= 14; i++) {
+    assert(!paperCopy(i).includes('Output ·'));
+    assert.match(paperCopy(i, true), /Output ·/);
+  }
+  const d = {
+    'book-8': { labCode: 'x=4', notes: 'x=5' },
+    'circuit-8': { labCode: 'speed=5' },
+    'field-1': { labCode: 'samples = []' },
+  };
+  calibrate(d['book-8'], 3, false);
+  calibrate(d['book-8'], 1, true);
+  assert.deepEqual(profile(importProgress(exportProgress(d))), [{ week: 8, confidence: 3, correct: false }]);
+  assert.equal(difference({ names: [], local: [] }, { names: [], local: [] }), 'Same visible state');
+});

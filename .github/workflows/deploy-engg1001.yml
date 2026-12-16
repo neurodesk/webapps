@@ -51,6 +51,7 @@ jobs:
           CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/voyage.spec.js e2e/launchpad.spec.js e2e/autopilot.spec.js e2e/pathways.spec.js e2e/frontier.spec.js --workers=1
           node apps/code-rover/test/offline-practice.mjs
           node apps/code-rover/test/station.mjs
+          node apps/code-rover/test/festival.mjs
           node apps/code-rover/test/homeward.mjs
           node apps/code-rover/test/campaign.mjs
           node apps/code-rover/test/autopilot.mjs
@@ -159,7 +160,7 @@ jobs:
           }
           verify_rooms fleet frontier colony live crew station &
           first=$!
-          verify_rooms homeward campaign autopilot seminar rescue &
+          verify_rooms homeward campaign autopilot seminar rescue festival &
           second=$!
           failed=0
           wait "$first" || failed=1

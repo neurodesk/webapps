@@ -1,3 +1,4 @@
+import {festival} from '../src/festival.js';
 import {manageAid} from './studio.js';
 import { campusPeers } from './campus.js';
 import {remoteFrame,remotePress} from './remote.js';
@@ -98,7 +99,7 @@ export class Classroom {
   }
 
   save(key, data) {
-    if (key === 'room' && ['gallery','battle','makers','grandprix','lifeline'].includes(data.campaign?.kind) && (data.campaign.id !== data.segment?.id || !['lobby','results'].includes(data.phase))) {
+    if (key === 'room' && (festival(data.campaign?.kind)||['gallery','battle','makers','grandprix','lifeline'].includes(data.campaign?.kind)) && (data.campaign.id !== data.segment?.id || !['lobby','results'].includes(data.phase))) {
       delete data.campaign;
     }
     const { key: privateKey, ...value } = data;
@@ -119,7 +120,7 @@ export class Classroom {
 
   reclaim(now) {
     for (const [id, seat] of this.seats) {
-      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight || seat.submission || seat.proposals || seat.cadet || this.room?.campaign?.aid?.[seat.id]) continue;
+      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight || seat.submission || seat.proposals || seat.cadet || seat.cipherHelp || this.room?.campaign?.teams?.[seat.id] || this.room?.campaign?.aid?.[seat.id]) continue;
       if (this.ctx.getWebSockets('seat-' + id).some(s => s.readyState === 1)) continue;
       this.keys.delete(seat.key);
       this.seats.delete(id);
@@ -257,9 +258,9 @@ export class Classroom {
     if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony, season: lesson.season,voyage:lesson.voyage,campaign:lesson.campaign });
     // Approved excerpts are immutable during voting. New seats and transitions
     // get the full snapshot. Existing seats only need the two changing totals.
-    if (['gallery','grandprix'].includes(patch.campaign?.kind) && patch.campaign.stage === 1 && !patch.campaign.closed) {
+    if ((festival(patch.campaign?.kind)||(['gallery','grandprix'].includes(patch.campaign?.kind) && patch.campaign.stage === 1)) && !patch.campaign.closed) {
       const { id, entries, participants } = patch.campaign;
-      patch.gallery = { id, entries, participants };
+      patch.gallery = { id, stage:patch.campaign.stage, entries, participants };
       delete patch.campaign;
     }
     if (scores !== this.lastScores && !lesson.quiet) Object.assign(patch, { leaders, teams });

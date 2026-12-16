@@ -190,6 +190,10 @@ export function pilot(read) {
   target.placeholder = 'Expected seats';
   const conditions = [
     'Rehearse with 20–30 students and record the actual headcount',
+    'Week 8 · compare a[:, 1] with a[1, :] on a real phone',
+    'Test the private touch controls, lecturer display and all three Grand Prix heats',
+    'Check the emergency pack and export a teaching report',
+    'Have one team recover a missing clue and one late participant enter',
     'Use the lecturer remote, revoke it and confirm it disconnects',
     'Scan the projected QR from the back row',
     'Switch focus mode on and off with a draft, then request help',
@@ -203,6 +207,10 @@ export function pilot(read) {
     'Disconnect and recover without losing a vote',
     'Cold start an installed offline copy',
   ];
+  const measures=['First NumPy run in seconds','Students attempting the first prediction','Correct first predictions','Students attempting the paper problem','Correct paper answers','Students who would play again'].map(label=>{
+    const el=node('input');el.type='number';el.min='0';el.max=label.includes('seconds')?'3600':'1200';el.setAttribute('aria-label',label);
+    const wrap=node('label',label);wrap.append(el);tasks.append(wrap);return {label,el};
+  });
   const list = conditions.map((text) => {
     const input = node('input');
     input.type = 'checkbox';
@@ -267,6 +275,9 @@ export function pilot(read) {
         action('healthCheck', 'Check service', check),
         action('pilotExport', 'Save pilot report', () => {
           refresh();
+          if(measures.some(({el})=>!el.checkValidity())||[2,4].some(i=>measures[i].el.value && !(measures[i].el.valueAsNumber<=measures[i-1].el.valueAsNumber))){
+            message.textContent='Use whole counts. Enter attempted totals before correct results and check they are large enough.';return;
+          }
           download(
             [
               '# ENGG1001 pilot',
@@ -274,6 +285,7 @@ export function pilot(read) {
               metric.textContent,
               history.textContent,
               message.textContent || 'Service sample not checked',
+              ...measures.map(({label,el})=>label+' · '+(el.value||'Not measured')),
               ...conditions.map((text, i) => '- [' + (list[i].checked ? 'x' : ' ') + '] ' + text),
             ].join('\n\n'),
             'ENGG1001-pilot.md',

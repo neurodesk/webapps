@@ -1,3 +1,4 @@
+import './live3.js';
 import './station.js';
 import './odyssey.js';
 import './control.js';
@@ -11,15 +12,16 @@ import { traceCard, today } from '../src/study-bank.js';
 import { robotModel } from '../src/traverse.js';
 import { scene } from '../src/lenses.js';
 
-test('Three Today choices and the friends shortcut lead to the valley, a real programmable scout, and a hidden paint reward', async ({
+test('Four Today choices and the friends shortcut lead to the valley, a real programmable scout, and a hidden paint reward', async ({
   page: p,
 }) => {
   test.setTimeout(150000);
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home');
-  await expect(p.locator('#dayChoices button')).toHaveCount(3);
-  for (const id of ['startDay', 'todayJoin', 'friends', 'prepare'])
+  await expect(p.locator('#dayChoices button')).toHaveCount(4);
+  for (const id of ['startDay', 'todayJoin', 'dayPlay', 'prepare'])
     await expect(p.locator('#' + id)).toBeVisible();
+  await p.click('#dayPlay');
   await p.click('#friends');
   await p.selectOption('#clubPicker', '2');
   await p.click('#friendScout');
@@ -191,7 +193,7 @@ test('Simulated students stay local, recover after a dropout and leave the lates
   const sockets = [];
   p.on('websocket', (s) => sockets.push(s.url()));
   await p.goto('./?today=home');
-  const id = 'engg1001:semester:10';
+  const id = 'engg1001:semester:11';
   await p.evaluate(
     (key) =>
       localStorage.setItem(

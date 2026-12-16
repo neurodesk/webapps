@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const base = 'http://127.0.0.1:49771/';
 const flightCases=Array.from({length:14},(_,i)=>contract(i+1,0).answer);
 const total = Number(process.argv[2] || 800);
-assert.ok([24, 30, 800, 1000].includes(total));
+assert.ok([20,23,24,30,800,1000].includes(total));
 const source = await build({
   entryPoints: [fileURLToPath(new URL('../src/room-client.js', import.meta.url))],
   format: 'iife', globalName: 'rover', bundle: true, write: false,
@@ -103,6 +103,17 @@ try {
               }
               if(s.me.cadet?.sent)seat['rescue'+e.stage]=true;
               if(e.closed&&e.entries===total&&s.me.cadet?.work===2)seat.returned=true;
+            }
+            if(s.campaign?.kind==='grandTour'){
+              const e=s.campaign;
+              if(e.seed||e.best||e.roll||e.results||e.hits||(!e.stage&&e.replay))window.traffic.errors.push('tour disclosure');
+              if(!e.closed && seat.lap!==e.stage){
+                seat.lap=e.stage;
+                if(e.stage!==1||s.me.id!==1)client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,values:[0,...Array(10).fill(3)]});
+              }
+              if(s.me.cadet?.sent||(s.me.id===1&&e.stage===1))seat['heat'+e.stage]=true;
+              if(e.closed&&e.replay?.length===4&&e.entries===total)seat.finishedTour=true;
+              if(s.hold?.mode==='paper'&&e.stage===0)seat.paperPause=true;
             }
             if(s.campaign?.kind==='grandprix'){
               const e=s.campaign;
@@ -326,6 +337,19 @@ try {
   await host.locator('#sealCampaign').click();
   await all('sawFinal');
   console.log(total,'robot championship entries confirmed, bracket received by all');
+  await host.selectOption('#campaignGame','grandTour');await host.click('#launchCampaign');
+  for(let i=0;i<3;i++){
+    await all('heat'+i);
+    const count=total-(i===1?1:0);
+    await host.locator('#campaignStage').filter({hasText:count+' submitted'}).waitFor({timeout:45000});
+    if(i===0){
+      await host.click('#paperLive');await all('paperPause');await host.click('#pauseLive');
+      await host.locator('#sealCampaign:visible').waitFor();
+    }
+    await host.click('#sealCampaign');
+  }
+  await all('finishedTour');
+  console.log(total,'Grand Prix, paper pause, a missed heat and the shared final passed.');
   await host.locator('#liveWeek').selectOption('14');
   await host.locator('#campaignGame').selectOption('football');
   await host.locator('#tutorialGroup').selectOption('3');

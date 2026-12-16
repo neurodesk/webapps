@@ -1,3 +1,4 @@
+import {festival,festivalGames,festivalView} from './festival.js';
 import {inStudio,studioGames,studioScreen} from './live-rescue.js';
 import {odysseyGame,screenOdyssey} from './odyssey-live.js';
 import {controlGames,controlKind,publicControl} from './mission-control.js';
@@ -20,7 +21,7 @@ export const campaigns = [
   ...classrooms, ...controlGames,
   ['football','Robot football · tutorial cup'],
   ['compare','Two explanations · opt-in comparison'],
-  ...studioGames,
+  ...studioGames, ...festivalGames,
 ];
 export const titleOf = (kind) => campaigns.find(([k]) => k === kind)?.[1];
 export const squads = ['Sensors', 'Modelling', 'Flight control'];
@@ -100,6 +101,7 @@ export const usableDemo = (code) =>
 export function screenCampaign(e) {
   const { id, kind, week, stage, closed, participants, entries } = e;
   const out = { id, kind, week, stage, closed, participants, entries };
+  if(festival(kind))return festivalView(e);
   if(inStudio(kind))return studioScreen(e);
   if(odysseyGame(kind))return screenOdyssey(e);
   if(controlKind(kind))return {...out,...publicControl(e)};
@@ -119,6 +121,7 @@ export function screenCampaign(e) {
         : {}),
     };
   }
+  if(!['relay','olympics','breakCode'].includes(kind))return out;
   out.seed = e.seed;
   if (kind === 'relay')
     return { ...out, input: e.input, completed: e.completed, remaining: e.remaining, handoff: e.handoff };

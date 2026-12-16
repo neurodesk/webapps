@@ -23,7 +23,7 @@ test('a second lecturer tab keeps other plans and recorded sessions when editing
   await other.locator('#lectureWeek').selectOption('3');
   // Simulate a room closing just before an old tab receives the storage event.
   const saved = await other.evaluate(() => {
-    const k = 'engg1001:semester:10';
+    const k = 'engg1001:semester:11';
     const term = JSON.parse(localStorage.getItem(k));
     term.records['1800000000000'] = { units: [2, ...Array(13).fill(0)], lessons: [] };
     localStorage.setItem(k, JSON.stringify(term));
@@ -38,7 +38,7 @@ test('a second lecturer tab keeps other plans and recorded sessions when editing
   expect(saved.plans['3'].steps[0]).toBe('golf');
   expect(saved.records['1800000000000'].units[0]).toBe(2);
   await expect(page.locator('#planner')).toContainText('2 contributions');
-  await other.evaluate(() => localStorage.setItem('engg1001:semester:10', 'broken'));
+  await other.evaluate(() => localStorage.setItem('engg1001:semester:11', 'broken'));
   await other.reload();
   await go(other, 'tutor');
   await expect(other.locator('#plannerNote')).toContainText('could not be opened');

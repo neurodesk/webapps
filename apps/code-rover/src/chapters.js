@@ -1,4 +1,6 @@
-import { series } from './measurements.js';
+import { lensFor, lensPanel } from './lenses.js';
+import { tutorHints } from './paired-lab.js';
+import { series, enquiries } from './measurements.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { createEditor } from './editor.js';
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
@@ -21,8 +23,20 @@ export function chapter(panel, { player, week: w, open, execute, stop }) {
     out = status('chapterOutput');
   cell.id = 'chapterEditor';
   const data = (player.data['book-' + w] ??= {});
-  const run = () => execute(editor.read(), out);
+  const visual = lensPanel(lensFor(w));
+  const coach = box();
+  let attempts = 0;
+  const run = async () => {
+    const source = editor.read();
+    const result = await execute(source, out);
+    if (source !== editor.read() || !coach.isConnected) return;
+    coach.replaceChildren();
+    if (!result && /Error|time limit/i.test(out.textContent))
+      coach.append(tutorHints(w, ++attempts, out.textContent));
+    if (result) attempts = 0;
+  };
   const editor = createEditor(cell, run, (code) => {
+    coach.replaceChildren();
     data.code = code;
     player.save();
   });
@@ -42,6 +56,11 @@ export function chapter(panel, { player, week: w, open, execute, stop }) {
     node('strong', 'Chapter ' + w + ' · ' + topic(w), 'rover-title'),
     note(lectures[w - 1][0]),
     node('p', explain(w, 'concrete')),
+    group(
+      action('compareChapter', 'Predict two programs', () => open('compare', w)),
+      action('chapterData', 'Investigate real measurements', () => open('datasets', w)),
+    ),
+    disclose('Explore an animated model', visual.root),
     box(
       node('strong', 'Predict the original output'),
       codeBlock(q.code),
@@ -70,10 +89,15 @@ export function chapter(panel, { player, week: w, open, execute, stop }) {
         action('chapterReset', 'Restore example', () => editor.reset(q.code)),
       ),
       out,
+      coach,
     ),
+    action('chapterExam', 'Write, test and repair an exam answer', () => open('written', w)),
     nav,
   );
-  return () => editor.destroy();
+  return () => {
+    visual.stop();
+    editor.destroy();
+  };
 }
 
 function plot(values, description) {
@@ -108,12 +132,15 @@ export function datasets(panel, ctx) {
   const { player, execute, stop } = ctx;
   let editor,
     selected = Math.min(ctx.index, series.length - 1);
-  function draw(i) {
+  function draw(i, fieldTest = false) {
     stop();
     editor?.destroy();
     selected = i;
-    const item = series[i],
+    const item = fieldTest ? enquiries[i] : series[i],
       record = (player.data['field-' + (i + 1)] ??= {});
+    const key = fieldTest ? 'labCode' : 'code';
+    let attempts = 0;
+    const advice = box();
     const source = node('a', 'R datasets · ' + item.source);
     source.href = 'https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/' + item.source + '.html';
     source.target = '_blank';
@@ -125,29 +152,53 @@ export function datasets(panel, ctx) {
     async function run() {
       const code = editor.read();
       const r = await execute(code, out);
-      if (!r || !out.isConnected || editor.read() !== code) return;
+      if (!out.isConnected || editor.read() !== code) return;
+      advice.replaceChildren();
+      if (!r) {
+        if (/Error|time limit/i.test(out.textContent))
+          advice.append(tutorHints(ctx.week, ++attempts, out.textContent));
+        return;
+      }
       const a = r.samples;
-      if (!a.length) {
+      if (!a?.length) {
         out.textContent = 'Store a nonempty numeric list in samples.';
         return;
       }
       chart.replaceChildren(plot(a, 'Your output by position'));
-      const passed = a.length === item.expected.length && a.every((n, j) => Math.abs(n - item.expected[j]) < 1e-6);
+      const passed =
+        a.length === item.expected.length && a.every((n, j) => Math.abs(n - item.expected[j]) < 1e-6);
       out.textContent = passed
-        ? 'Checks passed. ' + item.question
+        ? 'Checks passed. ' + (fieldTest ? 'Explain one decision to a partner.' : item.question)
         : 'Check the units, length and starting index. Try a smaller slice first.';
       if (passed) {
-        record.solved = true;
+        record[fieldTest ? 'stretched' : 'solved'] = true;
         player.save();
+      } else {
+        const first = item.expected.findIndex((x, j) => Math.abs(x - a[j]) >= 1e-6);
+        advice.append(
+          tutorHints(
+            ctx.week,
+            ++attempts,
+            '',
+            a.length !== item.expected.length
+              ? 'Expected ' +
+                  item.expected.length +
+                  ' readings, received ' +
+                  a.length +
+                  '. Check how missing samples affect positions.'
+              : 'Recheck output ' + (first + 1) + '. ' + (item.hint || item.question),
+          ),
+        );
       }
     }
     editor = createEditor(cell, run, (code) => {
-      record.code = code;
+      record[key] = code;
+      advice.replaceChildren();
       chart.replaceChildren();
       out.textContent = '';
       player.save();
     });
-    editor.open(record.code ?? item.starter);
+    editor.open(record[key] ?? item.starter);
     panel.replaceChildren(
       node('strong', 'From measurements to Python', 'rover-title'),
       field(
@@ -155,10 +206,15 @@ export function datasets(panel, ctx) {
         'Discipline',
         series.map(({ name }, i) => [i, name]),
         selected,
-        (v) => draw(+v),
+        (v) => draw(+v, fieldTest),
       ),
       box(
-        node('strong', item.title),
+        node('strong', series[i].title),
+        action(
+          'switchEnquiry',
+          fieldTest ? 'Return to core analysis' : 'Open design brief · ' + enquiries[i].title,
+          () => draw(i, !fieldTest),
+        ),
         source,
         note('Historical observations for programming practice. Gaps represent missing data.'),
         plot(item.values, 'Input by position'),
@@ -177,6 +233,7 @@ export function datasets(panel, ctx) {
       group(action('dataRun', 'Check my analysis', run), action('dataStop', 'Stop', stop)),
       out,
       chart,
+      advice,
       disclose('Compare a worked example', codeBlock(item.solution), note(item.question)),
     );
   }
@@ -206,7 +263,9 @@ export function showcase(panel, { player, open }) {
       'A private notebook with practice milestones, projects and unexecuted Python drafts. Check the code for personal details before sharing.',
     ),
     action('downloadShowcase', 'Download Jupyter portfolio', () =>
-      downloadFile(new File([portfolio(data)], 'ENGG1001-portfolio.ipynb', { type: 'application/x-ipynb+json' })),
+      downloadFile(
+        new File([portfolio(data)], 'ENGG1001-portfolio.ipynb', { type: 'application/x-ipynb+json' }),
+      ),
     ),
   );
   for (let w = 1; w <= 14; w++) {

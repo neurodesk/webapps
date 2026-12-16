@@ -1,3 +1,4 @@
+import {festival} from './festival.js';
 // One short-lived seat per tab. No identity or credentials in shared links.
 const slot = 'engg1001:rally:v1';
 export const validCode = (s) => /^[A-HJ-NP-Z2-9]{8}$/.test(s);
@@ -112,8 +113,8 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press, 
       if (state.patch) {
         if (!snapshot || state.round !== snapshot.round || state.phase !== snapshot.phase) return;
         const gallery = state.gallery;
-        if (gallery && snapshot.campaign?.id === gallery.id && ['gallery','grandprix'].includes(snapshot.campaign.kind) &&
-            snapshot.campaign.stage === 1 && !snapshot.campaign.closed) {
+        if (gallery && snapshot.campaign?.id === gallery.id && (festival(snapshot.campaign.kind) ? snapshot.campaign.stage===gallery.stage :
+            ['gallery','grandprix'].includes(snapshot.campaign.kind) && snapshot.campaign.stage === 1) && !snapshot.campaign.closed) {
           state.campaign = { ...snapshot.campaign, entries: gallery.entries, participants: gallery.participants };
         }
         snapshot = { ...snapshot, ...state, me: { ...snapshot.me, ...state.me } };

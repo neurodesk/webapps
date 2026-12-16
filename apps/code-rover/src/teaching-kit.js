@@ -11,6 +11,7 @@ export const pilotScript = [
   '6–10 min · approve a suggested branch or skip it. Complete a coding rally. Observe time to first error-free run. Let one student reconnect and another request a hint.',
   '10–15 min · try Focus mode and Shared Mars. Preview a trip, trade ore, settle the shift and verify the next crew receives its share. Try a pen trace on a tablet.',
   '15–20 min · switch a test device offline after downloading practice. Use the paper fallback, try the short exit ticket and export the pilot report and semester record. End the room.',
+  'Week 8 extension · compare NumPy rows and columns. Record correct responses and attempts separately, then stage a Python Grand Prix and ask who would play again. Use the touch controls and save the private teaching notes.',
   'Repeat with a late joiner, a paper-only submission and two consecutive Shared Mars sessions. Check crew scores, paper marks and the weekly building limits.',
   'Debrief · record device and Wi-Fi problems, unclear instructions, accessibility barriers and student suggestions. Resolve any loss of work or privacy issue before scaling up.',
 ];

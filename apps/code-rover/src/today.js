@@ -1,3 +1,5 @@
+import {trainingGrid} from './race-studio.js';
+import {pairedLab,calibration} from './paired-lab.js';
 import {cockpit, exercisePanel, teachPip, debrief,latestRecord} from './rescue-school.js';
 import {stationArt} from './station-art.js';
 import {garage} from './circuit-ui.js';
@@ -37,6 +39,9 @@ import { watchRecording } from './studio.js';
 
 const modes = [
   ['home', 'My day'],
+  ['play','Play · choose a game'],['track','Python Grand Prix · test track'],
+  ['compare','Compare Python programs'],
+  ['confidence','Confidence record'],
   ['circuit','Robot workshop · Gale Circuit'],
   ['drill','Incident practice · generated cases'],
   ['teach','Teach Pip'],
@@ -96,6 +101,7 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
+  play:games, track:trainingGrid, compare:pairedLab, confidence:calibration,
   circuit:garage, drill:exercisePanel, teach:teachPip, evidence:cockpit, debrief,
   graph,crossing,football:footballLab,critter,story:storyLab,library,snapshot,
   traceLab, world, career, time:machine, cup:championship, notes, creator,
@@ -149,23 +155,23 @@ function overview(panel, ctx) {
   const current = solved ? nextWeek(data) : w;
   const cta = action(
     'startDay',
-    'Play and learn · ' +
-      (live ? 'Return to room ' + live.code : draft ? 'Resume my mock' : 'Start week ' + current),
-    () => (live ? view('live') : draft ? open('mock') : mission(current)),
+    'Learn · Start week ' + current,
+    () => mission(current),
   );
   cta.className = 'nd-btn nd-btn-primary';
   const controls = node('div','','nd-stat-grid');
   controls.id='dayChoices';
   controls.append(
     cta,
-    action('todayJoin', live ? 'Rejoin class' : 'Join today’s class', () => view('live')),
-    action('prepare', 'Prepare for exams', () => open('journey')),
+    action('dayPlay', 'Play · Games and challenges', () => open('play')),
+    action('todayJoin', 'Live · '+ (live ? 'Rejoin '+live.code : 'Join your class'), () => view('live')),
+    action('prepare', 'Prepare · '+(draft?'Resume mock':'Exams and revision'), () => open(draft?'mock':'journey')),
   );
-  const subtitles=['Open the next mission','Vote and code together','Paper drills and medals'];
+
   [...controls.children].forEach((button,i)=>{
     const title=button.textContent.split(' · ');
     const label=node('span','','rover-stack');
-    label.append(node('strong',title[0]),node('small',title[1]||subtitles[i]));
+    label.append(node('strong',title[0]),node('small',title[1]));
     button.replaceChildren(label);
   });
   const layout = node('div', '', 'rover-grid'),
@@ -175,7 +181,36 @@ function overview(panel, ctx) {
     .filter((k) => k.startsWith('trail-') && dueForLater(data[k]?.recall))
     .map((k) => Number(k.slice(6)))[0];
   const [lecture, practical] = weekPlan(ctx);
-  const districts=soloLevels(data), completed=districts.filter(n=>n===100).length;
+  const levels=personal(data);
+  const next = box(
+    node('strong', 'Week ' + w + ' · ' + topic(w)),
+    note(live ? live.label : atHome(data, w)),
+    group(action('openChapter','Interactive textbook',()=>open('book')),action('compareToday','Compare two programs',()=>open('compare'))),
+    group(later?action('dueFollow','Seven-day check due · Week '+later,()=>open('follow',later)):
+      action('today-daily','Five-minute check-in · W'+focus.w,()=>open('daily',focus.w)),
+      action('startSmall','Beginner mode',()=>open('beginner'))),
+  );
+  if(draft)next.prepend(action('resumeMock','Resume unfinished mock',()=>open('mock')));
+  if(live)next.prepend(action('returnClass','Return to room '+live.code,()=>view('live')));
+  const record=latestRecord(data);
+  const panorama=stationArt(w,levels.filter(Boolean).length,record?.log[3]);
+  const stationTitle=node('strong','Aster Station · week '+w,'rover-title');
+  stationTitle.id='asterTitle';
+  panorama.canvas.id='asterScene';
+  const featured=box(stationTitle,panorama.canvas,group(action('incidentNow','Investigate a fault',()=>open('drill',w)),action('teachNow','Teach Pip',()=>open('teach',w))));
+  if(record)featured.append(action('reviewRescue','My rescue recap · W'+record.week,()=>open('debrief',record.week)));
+  if(recent)next.append(action('lastLecture','My latest lecture recap · Week '+recent,()=>open('recap',recent)));
+  now.append(featured,lecture);
+  layout.append(now,box(next,practical));
+  panel.append(controls,layout,directory('Learn · all activities', 'book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
+  return panorama.stop;
+}
+function directory(title,ids,open){
+ return disclose(title,group(...ids.split(' ').map(id=>action('today-'+id,modes.find(m=>m[0]===id)[1],()=>open(id)))));
+}
+function games(panel,ctx){
+ const {week:w,player:{data},open,view}=ctx;
+ const districts=soloLevels(data), completed=districts.filter(n=>n===100).length;
   const levels=personal(data);
   const art=settlementView(data['academy-1']?.world||freshWorld(),true);
   const story=box(node('strong','Mars Academy · '+levels.filter(Boolean).length+' / 14 flight systems'),art.canvas,
@@ -183,58 +218,10 @@ function overview(panel, ctx) {
     note(chapterLine(w)),companion(ctx),
     disclose('My original settlement · '+completed+' / 14 districts'+(completed===14?' · Launch!':''),settlement(districts,w),note('Mission passes, repairs and live contributions build your districts. Flight systems are separate engineering contracts.')),
     group(action('tryCareer','Engineer a system',()=>open('career')),action('friends','Play with friends',()=>open('friends'))));
-  const next = box(
-    node('strong', 'Week ' + w + ' · ' + topic(w)),
-    note(live ? live.label : atHome(data, w)),
-    group(action('playFootball','Robot football',()=>open('football')),action('growCreature','Code creatures',()=>open('critter')),action('classGames','Class challenges',()=>open('library'))),
-    group(
-      later
-        ? action('dueFollow', 'Seven-day check due · Week ' + later, () => open('follow', later))
-        : action('today-daily', 'Five-minute check-in · W' + focus.w, () => open('daily', focus.w)),
-      action('startSmall', 'Beginner mode', () => open('beginner')),
-    ),
-    disclose('Review a lecture or a concept',group(
-      action('myGraph','Concept map',()=>open('graph')),
-      action('lectureNotes','My notes',()=>open('notes')),
-      action('openMachine','Time Machine',()=>open('time')),
-      action('weeklyReview', 'Personal lecture replay', () => open('review')),
-    )),
-  );
-  if (recent)
-    next.append(action('lastLecture', 'My latest lecture recap · Week ' + recent, () => open('recap', recent)));
-  const record=latestRecord(data);
-  const panorama=stationArt(w,levels.filter(Boolean).length,record?.log[3]);
-  const stationTitle=node('strong','Aster Station · week '+w,'rover-title');
-  stationTitle.id='asterTitle';
-  panorama.canvas.id='asterScene';
-  const featured=box(stationTitle,panorama.canvas,
-    group(action('garageNow','Build a robot',()=>open('circuit',w)),action('incidentNow','Investigate a fault',()=>open('drill',w))),
-    group(action('teachNow','Teach Pip',()=>open('teach',w)),action('readinessNow','Exam readiness map',()=>open('evidence',w))));
-  if(record)featured.append(action('reviewRescue','My rescue recap · W'+record.week,()=>open('debrief',record.week)));
-  now.append(featured,story,lecture);
-  const other = node('div', '', 'rover-stack');
-  other.append(next, practical);
-  layout.append(now, other);
-  const list = (label, ids) =>
-    disclose(
-      label,
-      group(
-        ...ids.split(' ').map((id) => action('today-' + id, modes.find((m) => m[0] === id)[1], () => open(id))),
-      ),
-    );
-  panel.append(
-    controls,
-    layout,
-    list('More coding and debugging', 'traceLab memory sandbox assignment ai visual book detective creator'),
-    list('More Mars missions','valley capstone'),
-    list(
-      'Study and revision',
-      'arena cup weekly written examples paper transfer crossing graph follow readiness revision marker mock recap',
-    ),
-    list('Engineering, projects and portfolio', 'matrix race robots projects datasets tycoon survey showcase'),
-    list('Recordings and device setup', 'recording playback ready'),
-  );
-  return panorama.stop;
+  panel.append(node('strong','Play · Mars league','rover-title'),
+    group(action('testTrack','Race Python rovers',()=>open('track')),action('grandPrixRoom','Join a live competition',()=>view('live')),action('garageNow','Build a robot',()=>open('circuit',w)),action('playFootball','Robot football',()=>open('football'))),
+    story,group(action('growCreature','Code creatures',()=>open('critter')),action('classGames','Class challenges',()=>open('library'))),
+    directory('Explore and race','valley creator race robots survey tycoon snapshot',open));
 }
 function friends(panel, { view, open, player }) {
   const record = (player.data['trail-1'] ??= {});
@@ -299,7 +286,7 @@ export function todayPanel(deps) {
     if (job) return;
     const run = (job = new AbortController());
     // Imported recordings get a disposable interpreter. Local exercises can reuse the warm kernel.
-    const isolated = mode === 'recording';
+    const isolated = mode === 'recording' || mode === 'compare';
     const lab = isolated ? new Notebook() : deps.notebook;
     target.textContent = 'Preparing Python…';
     try {
@@ -351,6 +338,7 @@ export function todayPanel(deps) {
     if (mode !== 'home') tabs.prepend(action('dayHome', '← My day', () => open('home')));
     const panel = node('div', '', 'rover-stack');
     host.append(tabs, panel);
+    if(mode==='journey')panel.append(group(action('myConfidence','Confidence record',()=>open('confidence')),action('readinessNow','Exam readiness map',()=>open('evidence')),action('writeExam','Paper and Python',()=>open('written'))));
     cleanup = start[mode](panel, { ...deps, week, index, mode, execute, open, stop });
     if (mode === 'home') {
       const choices = panel.firstElementChild;
@@ -411,7 +399,7 @@ export function todayPanel(deps) {
     render,
     hide,
     stop,
-    canFollow:()=>!job && ['home','world','career','notes','creator','journey','readiness','friends','ready'].includes(mode),
+    canFollow:()=>!job && ['home','play','confidence','world','career','notes','creator','journey','readiness','friends','ready'].includes(mode),
     reset(erase = false) {
       hide();
       if (erase) clearMock();

@@ -1,3 +1,5 @@
+import {festival} from './festival.js';
+import {milestone} from './festival-ui.js';
 import {inStudio} from './live-rescue.js';
 import {screenCampaign} from './campaign.js';
 import {publicCampaign} from './live-campaign.js';
@@ -102,7 +104,7 @@ export function projection(s, room) {
     questions: (s.wall || []).map(({ text, votes }) => ({ text, votes })) };
   if(s.hold)return {room,online:s.online,voted:0,solved:0,questions:[],hold:{week:s.hold.week,mode:s.hold.mode}};
   if (s.season) out.season=seasonLabel(s.season);
-  if (s.campaign) return {...out,campaign:screenCampaign(s.campaign)};
+  if (s.campaign) return {...out,quiet:!!s.quiet,campaign:screenCampaign(s.campaign)};
   if (s.voyage) return {...out,voyage:screenEvent(s.voyage)};
   if (s.colony) out.colony=broadcastGame(s.colony);
   else if (s.segment && s.segment.part !== 'off') out.segment = { id: s.segment.id, part: s.segment.part, week: s.segment.week };
@@ -149,10 +151,11 @@ export function projectorPage(token) {
     const tally=s.online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
     const questions=s.questions.map(q=>node('div','▲ '+q.votes+' · '+q.text,'rover-choice'));
     // A changing join count or question must not restart a sealed design replay.
-    const stable = !s.hold && s.campaign && (inStudio(s.campaign.kind)||s.campaign.kind==='demo'||(s.campaign.closed&&(s.campaign.best||s.campaign.launched)));
+    const stable = !s.hold && s.campaign && (festival(s.campaign.kind)||inStudio(s.campaign.kind)||s.campaign.kind==='demo'||(s.campaign.closed&&(s.campaign.best||s.campaign.launched)));
     const viewId=stable?[now,s.campaign.stage,s.campaign.closed,s.campaign.version].join('/'):null;
     if(viewId && replay===viewId){
-      if(inStudio(s.campaign.kind)){
+      if(festival(s.campaign.kind))milestone(root,s.campaign,s.quiet,s.hold);
+      if(festival(s.campaign.kind)||inStudio(s.campaign.kind)){
         const count=root.querySelector('[data-info]');
         if(count)count.textContent=s.campaign.entries+' submitted'+(s.campaign.closed?' · closed':'');
       }
@@ -201,7 +204,10 @@ export function projectorPage(token) {
     grid.append(body, join);
     applyWide();
     if(s.hold)body.append(pausedActivity(s.hold));
-    else if(s.campaign)body.append(publicCampaign(s.campaign));
+    else if(s.campaign){
+     body.append(publicCampaign(s.campaign));
+     if(festival(s.campaign.kind))milestone(body,s.campaign,s.quiet,s.hold);
+    }
     else if(s.voyage){
       voyage=publicRound(s.voyage);
       body.append(voyage.body);

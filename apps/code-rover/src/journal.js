@@ -165,6 +165,7 @@ export function merge(progress, incoming, baseline = {}, partial = false) {
       const row = progress[key] ??= {};
       for (const [k, v] of Object.entries(value)) {
         if (earned.includes(k)) row[k] = Boolean(row[k] || v);
+        else if(k==='review' && key.startsWith('book-')) row.review ||= v;
         else if(k==='log'){
           const prev=row.log;
           if(!prev||v[0]>prev[0]||(v[0]===prev[0]&&v[1]>prev[1]))row.log=[...v];

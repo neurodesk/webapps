@@ -391,7 +391,7 @@ export function liveVoyage({ send, book, notebook }) {
       controls.append(form.panel);
       return;
     }
-    const change = (mode) => actionState('hold', { mode, week: +$('liveWeek').value });
+    const change = (mode) => actionState('hold', { mode, week: state.campaign?.week || state.voyage?.week || state.segment?.week || state.week || +$('liveWeek').value });
     const pause = action('pauseLive', 'Pause class', () => change(state.hold ? 'resume' : 'pause'));
     const fallback = action('paperLive', 'Switch to paper', () => change('paper'));
     const quiet = action('slowLive', 'Low bandwidth', () => actionState('quiet', { value: !state.quiet }));

@@ -9,6 +9,7 @@ test('Academy rover transactions, saved careers, both timelines and Jupyter note
   p.on('pageerror', (e) => errors.push(e.message));
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home&week=1');
+  await p.click('#dayPlay');
   await p.click('#exploreMars');
   await p.click('#runToday');
   await expect(p.locator('#worldResult')).toContainText('1 / 10 parts', { timeout: 100000 });

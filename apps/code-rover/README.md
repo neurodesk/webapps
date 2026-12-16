@@ -2,6 +2,37 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students edit one Python cell, test a prediction, see the rover move and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Live 3.0
+
+### Start with Week 8
+
+[Today](https://engg1001.sciget.org/?today=home&week=8) offers **Learn**, **Play**, **Live** and **Prepare**. You can change week or use the activity menu at any time. All 14 weeks are available without earning points.
+
+1. Open the [interactive textbook](https://engg1001.sciget.org/?today=book&week=8) and the [paired Python lab](https://engg1001.sciget.org/?today=compare&week=8). Predict the outputs of two related programs and choose your confidence before running either. Skip to practice if you prefer. The private [confidence record](https://engg1001.sciget.org/?today=confidence) counts the first prediction on each pair and excludes skips and retries. Try at least five weeks before interpreting it.
+2. Run both cells and scrub through up to 200 recorded events per program. The controls revisit snapshots in event order. Object numbers belong to one run. Editing a program clears the comparison. Ask for one clue at a time if you get stuck.
+3. In [Exam Simulator Pro](https://engg1001.sciget.org/?today=written&week=8), write on paper, seal your transcription, then test a separate working copy. Self-mark with the practice guide. The app does not read handwritten programs. [Real engineering data](https://engg1001.sciget.org/?today=datasets&week=8) adds a second brief to each of five recorded samples. The new design limits are fictional.
+4. Use the [test track](https://engg1001.sciget.org/?today=track&week=8) to try a Python strategy before joining the Grand Prix. Lap speeds, equipment and timing are simulated. Personal drafts and the confidence record use existing progress fields. Export a backup before changing devices.
+
+### Teach with the five live activities
+
+Start a room and select a game under **Live → Classroom campaign**. The lecturer advances each stage. Time estimates are guides. Players can enter once per stage, miss one and join the next. The server scores numeric submissions. The class can see crew results, including the best completed-stage lap replay from each participating crew. A small crew can identify its contributors. Use these activities for practice only.
+
+- **Python Grand Prix** has qualifying, endurance and final heats. Set one gear and ten speeds in Python. Each sector earns 120 points less elapsed tenths. A flat battery keeps the score for completed sectors. Each crew adds its best result per heat. Highest total wins and tied crews share first place.
+- **Engineering Battle Royale** asks crews to redesign a 24-pack supply as loads change. Each crew starts with two shields. Its best design gains one shield at 85 points or loses one below 85. A crew can recover from zero. The highest total with shields left wins.
+- **Class vs Lecturer** uses three faulty functions. Each student submits an input from 0 to 60 and the correct result. The class needs distinct counterexamples from half the starting group rounded up, with a minimum of one and a maximum of five.
+- **Escape room · three linked locks** divides connected students into pairs and trios. Exchange readings, calculate the shared key and submit individually. The next lock uses the previous key. Request missing clues if a partner is absent. Late arrivals can play alone.
+- **Mars Mission Impossible** has two votes and three technical challenges. To plan the full lesson, export the semester first. In **Tutor → Lecture authoring**, choose the week and **Use the 40-minute Mars adventure**. This replaces that week's plan. Allow 4 minutes for the route vote, 12 for the beacon, 10 for power, 5 for cargo and 9 for the paper prediction. A tie or empty vote takes the first option. Half of submitted answers must succeed to recover a cell. Use emergency extraction to finish early.
+
+### Manage the room
+
+Open **Touch controls · lecturer only** on the private dashboard of the host device. Use the separate projector window for the class and the remote for walking around. Opening another host session takes over the room. A private catch-up card offers extra practice after a missed task without changing the live score. Celebration effects respect reduced motion, pause and low bandwidth.
+
+Before class, save the **Emergency kit** student sheet and separate private guide from lecture authoring. **Paper fallback** requests low bandwidth and a pause. Check that the room confirms it. If the connection is already down, distribute the saved exercise, keep the room open and resume when reconnected. Keep paper results separate from live totals.
+
+The private misconception map includes closed tasks with at least three responses. Below 70% suggests another example. Groups vary, and unanimous results can reveal individual answers. Download teaching notes at the desk or under **Latest class · teaching report** in semester analytics. These describe observed responses and suggest next steps. They do not measure learning gains. Semester storage advances from version 10 to 11 and keeps the previous version for rollback.
+
+**Venue rehearsal pending.** Before a full lecture, rehearse Week 8 with 20–30 people. Check the QR from the back row, Python downloads, touch controls, a late arrival, a dropped teammate, a paper switch and a full three-heat race. Local load simulations cannot establish how the room's devices and Wi-Fi will perform.
+
 ## Aster Station
 
 ### Run a Week 8 rescue
@@ -34,7 +65,7 @@ Teaching activities are ungraded. The service receives the chosen difficulty for
 
 ## Odyssey
 
-**Play and learn** resumes the next mission or an open activity. **Join today’s class** opens Live. **Prepare for exams** opens a revision journey. The Today menu lets you choose any week or activity.
+**Learn** starts a mission. **Play** opens games and challenges. **Live** joins a class. **Prepare** resumes an unfinished mock or opens a revision journey. The Today menu lets you choose any week or activity.
 
 ### Three ways to play
 

@@ -1,3 +1,4 @@
+import {tutorHints} from './paired-lab.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { investigation, revisionRoute } from './investigations.js';
 import { action, group, node, box, note, codeBlock, disclose, status, printSheet } from './study-tools.js';
@@ -163,7 +164,7 @@ export function examTask(w) {
   ][w - 1];
   return { ...question, example, edge, prefix: [8, 9].includes(w) ? 'import numpy as np\n' : '' };
 }
-export function examPro(panel, { week: w, player, execute, stop }) {
+export function examPro(panel, { week: w, player, execute, stop, open }) {
   const q = examTask(w);
   const row = (player.data['paperlab-' + w] ??= {});
   const work = box(),
@@ -200,9 +201,12 @@ export function examPro(panel, { week: w, player, execute, stop }) {
   function review(auto = false) {
     result.textContent = '';
     const marked = node('div', '', 'rover-stack');
+    const advice=box();
+    let failures=0;
     const draft = editor('paperFix', 'My working copy', row.labCode, (v) => {
       row.labCode = v;
       player.save();
+      advice.replaceChildren();
       result.textContent = 'Working copy changed. Test again.';
       output.textContent = '';
     });
@@ -212,7 +216,15 @@ export function examPro(panel, { week: w, player, execute, stop }) {
       result.textContent = '';
       const out = await execute(q.prefix + code, output, [q.example.check, q.edge]);
       run.disabled = false;
-      if (!out || draft.value !== code || !draft.isConnected) return;
+      if (draft.value !== code || !draft.isConnected) return;
+      advice.replaceChildren();
+      if(!out){
+       if(/Error|time limit/i.test(output.textContent))advice.append(tutorHints(w,++failures,output.textContent));
+       return;
+      }
+      const pass=out.checks.every(Boolean);
+      if(pass)advice.append(note('Both tests passed. Circle the first change that made a difference on your paper.'),action('transferExam','Try a new problem without Python',()=>open('crossing',w)));
+      else advice.append(tutorHints(w,++failures,'',out.checks[0]?'Your example works. '+q.marks[2]:q.marks[1]),action('reviewExam','Compare two short programs',()=>open('compare',w)));
       result.textContent = ['Example', 'Boundary case']
         .map((label, i) => label + (out.checks[i] ? ' passed' : ' needs attention'))
         .join(' · ');
@@ -222,7 +234,7 @@ export function examPro(panel, { week: w, player, execute, stop }) {
       node('strong', 'Working copy'),
       draft,
       group(run, action('stopPaper', 'Stop', stop)),
-      output,
+      output,advice,
     );
     const score = status('paperMark');
     function show() {

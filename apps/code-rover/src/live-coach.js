@@ -1,3 +1,4 @@
+import {controlPad} from './teaching-desk.js';
 import {decisionPanel} from './lesson-flow.js';
 import {tutorMap} from './studio-ui.js';
 import {director} from './director.js';
@@ -179,7 +180,7 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
   const tape=recorder();
   const voyage = liveVoyage({send,book,notebook});
   const twin=director(),resources=node('div','','rover-stack');
-  let launchWeek;
+  let launchWeek,touch;
   function begin(lesson,projected=false) {
     if (active() || pending) return;
     if(projected === true){project();launchWeek=lesson.week}
@@ -418,6 +419,8 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
       first = false;
       if (s.host) {
         setup();
+        touch=controlPad(()=>state);
+        $('touchSurface').replaceChildren(touch.pad);
         const prior = book.prior(s.expires);
         if (!s.season && prior.some(Boolean))
           send({ type: 'carry', goal: book.goal(), prior, cups: book.cups(s.expires) });
@@ -443,6 +446,7 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
     if (s.host) {
       planUpdate(s);
       dashboard(s);
+      touch?.refresh();
     } else {
       $('confused').setAttribute('aria-pressed', String(!!s.me.confused));
       $('confused').textContent = s.me.confused ? 'Withdraw confusion signal' : 'I’m lost · please explain';
@@ -505,6 +509,8 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
     tape.clear();
     voyage.clear();
     campaign.clear();
+    $('touchSurface').replaceChildren();
+    touch=null;
     clearTimeout(unlock);
     endFlight();
     screen = null;

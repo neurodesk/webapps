@@ -34,9 +34,13 @@ try {
   await expect(cold.locator('#labResult')).toContainText('Alarms', { timeout: 100000 });
   await expect(cold.locator('#studyPanel img')).toBeVisible();
   console.log('Cold offline page executed NumPy and plotted a Matplotlib chart.');
-  for(const mode of ['story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
+  for(const mode of ['book','confidence','compare','play','track','datasets','story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
     await cold.goto(url+'?today='+mode+'&week=8');
     await expect(cold.locator('#todayMode')).toHaveValue(mode);
+    if(mode==='track'){
+      await cold.click('#practiceLap');
+      await expect(cold.locator('#lapStatus')).toContainText('place',{timeout:100000});
+    }
     if(mode==='story'){
       await cold.locator('#gameCell').fill('def solve(x):\n    import numpy as np\n    return int(np.array(x)[:, 1].sum()) * 4');
       await cold.click('#runToday');

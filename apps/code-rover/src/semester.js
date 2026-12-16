@@ -1,3 +1,4 @@
+import {evidencePanel,emergencyKit} from './teaching-desk.js';
 import {pair,dragStep,forkEditor,validForks,teachingGuide} from './lesson-flow.js';
 import {chronology,timeline,lecturerReport,cupPanel} from './director.js';
 import {trialLines} from './odyssey-live.js';
@@ -68,7 +69,7 @@ export function readTerm(text) {
   data.goal = input.goal;
   if(input.imported!==undefined){check(validCup(input.imported));data.imported=input.imported;}
   check(Object.keys(input.records).length <= 500);
-  for (const [id, { sequence,fixtures,trials,atlas,branches,modules, units, lessons, cups, decisions, insights,covered,relays,surveys,pulses,league,trends,shields,applications }] of Object.entries(input.records)) {
+  for (const [id, { sequence,labReport,fixtures,trials,atlas,branches,modules, units, lessons, cups, decisions, insights,covered,relays,surveys,pulses,league,trends,shields,applications }] of Object.entries(input.records)) {
     check(
       /^\d{13}$/.test(id) && Array.isArray(units) && units.length === 14 && units.every((v) => valid(v, 0, 1200)),
     );
@@ -90,7 +91,9 @@ export function readTerm(text) {
     if(shields!==undefined)check(validShields(shields));
     if(applications!==undefined)check(Array.isArray(applications)&&applications.length<=42&&applications.every(validComparison));
     if(trends!==undefined)check(Array.isArray(trends)&&trends.length<=42&&trends.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every((v,i)=>valid(v,i===2?-1:0,row[1]))));
+    if(labReport!==undefined) check(Array.isArray(labReport)&&labReport.length<=30&&labReport.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],0,4)&&valid(row[2],0,row[1]===4?4:2)&&valid(row[3],3,1200)&&valid(row[4],0,row[3])));
     data.records[id] = {
+      ...(labReport?{labReport}:{}),
       ...(sequence?{sequence}:{}),...(fixtures?{fixtures}:{}),...(trials?{trials}:{}),
       ...(atlas?{atlas}:{}),...(branches?{branches}:{}),...(modules?{modules}:{}),
       ...(shields?{shields}:{}),...(applications?{applications}:{}),
@@ -165,7 +168,7 @@ export function semester(start, current, active) {
   let stamp;
   function readStored() {
     const stored = localStorage.getItem(key);
-    const prior = localStorage.getItem(previousSemester) ?? localStorage.getItem(odysseyTerm) ?? localStorage.getItem(academyTerm) ?? localStorage.getItem(previousTerm) ?? localStorage.getItem(campusTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
+    const prior = localStorage.getItem(previousSemester) ?? localStorage.getItem('engg1001:semester:9') ?? localStorage.getItem(odysseyTerm) ?? localStorage.getItem(academyTerm) ?? localStorage.getItem(previousTerm) ?? localStorage.getItem(campusTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
     const current = stored === null ? empty() : readTerm(stored);
     stamp = undefined;
     try {
@@ -271,6 +274,8 @@ export function semester(start, current, active) {
         }
       }catch{feedback.textContent='Could not merge. End any active class and choose a valid cup file under 1 MB with consistent room results.'}
     };
+    const latest=Object.keys(data.records).sort().at(-1);
+    if(latest)summary.append(disclose('Latest class · teaching report',evidencePanel(data.records[latest],'savePreviousNotes')));
     summary.append(download,cupPanel(resultsFor(data),()=>downloadFile(new File([JSON.stringify({format:'ENGG1001-friendly-cup-1',rooms:resultsFor(data)})],'ENGG1001-cup.json',{type:'application/json'})),input));
     const trials=Object.values(data.records).flatMap(r=>r.trials||[]);
     if(trials.length)summary.append(disclose('Explanation comparisons · matched volunteers',note('Each group needs five completers. Participation and drop-out can affect results. No causal conclusions.'),...trials.slice(-42).map(r=>box(node('strong','Week '+r[0]),...trialLines(r).map(note)))));
@@ -456,7 +461,13 @@ export function semester(start, current, active) {
     editor.replaceChildren(
       field('lectureWeek', 'Plan a week', topics, week, (n) => configure(Number(n))),
       node('strong',lectures[week-1][0]),
-      teachingGuide(week),
+      teachingGuide(week),emergencyKit(week),
+      action('adventurePlan','Use the 40-minute Mars adventure',()=>{
+        if(!confirm('Replace this week’s plan with five lecturer-paced decisions and challenges?'))return;
+        dataForWeek.steps=['mayday'];
+        forks=[null];
+        savePlan();configure(week);
+      }),
       action('rescuePlan','Use Aster Station lecture · Week '+week,()=>{
         if(!window.confirm('Replace this week’s activities with the live rescue, a teaching choice, code demonstration, championship and exit ticket?'))return;
         dataForWeek.steps=['lifeline','fork','demo','grandprix','exit'];
@@ -591,7 +602,7 @@ export function semester(start, current, active) {
     if(sequence)sample.sequence=sequence;
     // A lecturer can rehearse a plan alone. Do not make that empty room the latest class.
     if ((!covered.size || !s.joined) && !sample.lessons.length && !sample.units.some(Boolean) &&
-      !sample.fixtures?.length && !sample.trials?.length && !sample.atlas && !sample.branches?.length && !sample.shields && !sample.applications?.length && !sample.league && !sample.trends?.length && !sample.relays && !sample.surveys?.length && !sample.pulses?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
+      !sample.labReport?.length && !sample.fixtures?.length && !sample.trials?.length && !sample.atlas && !sample.branches?.length && !sample.shields && !sample.applications?.length && !sample.league && !sample.trends?.length && !sample.relays && !sample.surveys?.length && !sample.pulses?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
     const signature = id + JSON.stringify(sample);
     if (signature === last) return;
     last = signature;

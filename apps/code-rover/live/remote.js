@@ -1,3 +1,4 @@
+import {festival,nextFestival} from '../src/festival.js';
 import {inStudio,studioButton} from '../src/live-rescue.js';
 import {advanceControl} from '../src/mission-control.js';
 import { manifest } from './academy.js';
@@ -17,7 +18,7 @@ export function remoteFrame(room, connected) {
   const blocked = !!((e?.kind==='grandprix'&&!e.stage&&e.offers.length)||(workshop && e.proposals.length) || (final && manifest(room, e).includes(0)));
   const tag = [round, phase, step, room.pauseId || 0, e?.stage, !!e?.closed, blocked].join('/');
   const next = e && !e.closed ? 'seal' : !['lobby', 'results'].includes(phase) ? 'round' : 'next';
-  const label = inStudio(e?.kind)&&!e.closed?(blocked?'Review courses on lecturer screen':studioButton(e)):e?.kind==='football'&&!e.closed?'Confirm tutorial on lecturer screen':workshop
+  const label = festival(e?.kind)&&!e.closed?nextFestival(e):inStudio(e?.kind)&&!e.closed?(blocked?'Review courses on lecturer screen':studioButton(e)):e?.kind==='football'&&!e.closed?'Confirm tutorial on lecturer screen':workshop
     ? blocked
       ? 'Review designs on the lecturer screen'
       : 'Close without publishing'

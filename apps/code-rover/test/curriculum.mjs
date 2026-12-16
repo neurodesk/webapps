@@ -1,3 +1,6 @@
+import {enquiries} from '../src/measurements.js';
+import {twin} from '../src/lab-pairs.js';
+import {raceStarter,facultyTest} from '../src/festival.js';
 import { readFileSync } from 'node:fs';
 import {specimen,checkpoint} from '../src/rescue-cases.js';
 import {programs,routeExample,stock,fleetRunner,decode,race} from '../src/circuit.js';
@@ -55,6 +58,17 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
+for(let week=1;week<=14;week++){
+ const q=twin(week);
+ for(const [index,code] of q.programs.entries())assert.equal(run(code)[0],q.answers[index],'paired program '+week);
+}
+for(const q of enquiries)assert.deepEqual(samples(q.starter+'\n'+q.solution),q.expected,q.name);
+for(let i=0;i<3;i++)for(let n=3;n<=10;n++){
+ const f=facultyTest(i,n);
+ assert.deepEqual(run(f.code,'[lecturer(x) for x in range(61)]')[1],Array.from({length:61},(_,x)=>f.wrong(x)));
+}
+assert.deepEqual(samples('limits = [2]*10\n'+raceStarter),[0,...Array(10).fill(3)]);
+console.log('28 paired Python programs, 5 field briefs, 1,464 faculty probes and racing policy passed.');
 for(let w=1;w<=14;w++)for(const route of [1,2])for(const seed of [0,15,32,128,159,99990]){
  const tasks=[0,1,2].map(level=>specimen(w,seed,level,route));
  for(const t of tasks){
