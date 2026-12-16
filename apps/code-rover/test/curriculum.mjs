@@ -64,7 +64,7 @@ for(let w=1;w<=14;w++)for(const route of [1,2])for(const seed of [0,15,32,128,15
  for(const offset of [12,24]){
   const q=checkpoint(w,seed,route,offset);
   assert(!tasks[2].inputs.some(x=>JSON.stringify(x)===q.input),'Reused W'+w);
-  assert.equal(run(tasks[1].solution,'int(solve('+q.input+'))')[1],q.key);
+  assert.equal(run(specimen(w,seed,1,route,offset).solution,'int(solve('+q.input+'))')[1],q.key);
  }
 }
 const patterns=programs(samples(routeExample+fleetRunner([1,2,3,4].map(stock))));

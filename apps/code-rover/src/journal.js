@@ -117,7 +117,8 @@ export function validated(raw, strict = true) {
         } else if ([...earned, 'misread', 'needsReview'].includes(k)) {
           check(typeof v === 'boolean');
           row[k] = v;
-        } else if (name.startsWith('drill-')&&k==='assisted'){check(typeof v==='boolean');row[k]=v;}
+        } else if (name.startsWith('drill-')&&k==='markedSet')row[k]=count(v,99990);
+        else if (name.startsWith('drill-')&&k==='assisted'){check(typeof v==='boolean');row[k]=v;}
         else if (['misses', 'review', 'errors', 'guide', 'best', 'due', 'correctDay', 'gap', 'tries', 'hits', 'handScore', 'scenario'].includes(k)) {
           row[k] = count(v, k === 'guide' ? 3 : k === 'scenario' ? 100000000 : 10000000);
         } else check(!strict);

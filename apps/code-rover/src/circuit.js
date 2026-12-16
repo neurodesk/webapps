@@ -3,16 +3,16 @@
 export const width = 8,
   height = 5;
 export const courses = [
-  ['..*..~..', '.##.##.*', '..~.....', '.*.###..', '....~...'],
+  ['..*..~..', '.##.##.*', '..~.....', '...###..', '....~*..'],
   ['...#..*.', '~#....#.', '.*.##...', '...~..#.', '.#..*...'],
   ['..#..*..', '.*.~#.#.', '.#......', '.#.##.*.', '...~....'],
-  ['...~.*..', '.#..##..', '..#...*.', '*...~#.#', '..#.....'],
+  ['...~.*..', '.#..##..', '..#...*.', '*...~#.#', '..#...~.'],
 ].map((rows) => rows.join(''));
 export const modules = [
-  'Scout · 20 charge',
+  'Scout · 20 charge, full crystal value',
   'Treads · sand costs one, start with 17',
   'Magnet · collect adjacent crystals, start with 15',
-  'Long range · 26 charge, lighter cargo',
+  'Long range · 26 charge',
 ];
 export const neighbours = (p) => [
   p % 8 === 7 ? -1 : p + 1,
@@ -81,7 +81,7 @@ export function race(t, policy, mod = 0, weather = 0) {
   // Replays follow the same route. Each knockout round rewards a different objective.
   const score =
     (win ? 200 : 0) +
-    found.size * ([16, 24, 12, 20][weather] - (mod === 3 ? 6 : mod === 2 ? 4 : 0)) +
+    found.size * ([16, 24, 12, 20][weather] - (mod === 0 ? 0 : 2)) +
     (win ? Math.max(0, 30 - (start - left)) * (weather === 2 ? 3 : 1) : 0) +
     (win && weather === 3 ? Math.max(0, 8 - sand * 2) : 0);
   return { path, charge, collect, score, win, why: win ? 'Docked' : why };
@@ -96,7 +96,7 @@ export const fleetRunner = (tracks) =>
 export const routeExample =
   'def steer(x, y, grid):\n    # Scout route for the first course\n    if y == 0 and x < 7:\n        return 0\n    return 1';
 export const courseGuide =
-  '0 east · 1 south · 2 west · 3 north. Get from (0, 0) to (7, 4). A move costs 1, sand (~) costs 3, rocks (#) stop you. Collect crystals (*) along the way.';
+  '0 east · 1 south · 2 west · 3 north. Get from (0, 0) to (7, 4). A move costs 1, sand (~) costs 3, rocks (#) stop you. Collect crystals (*) along the way. Upgraded modules carry two fewer points per crystal than Scout.';
 export function unlocked(data) {
   const n = Object.keys(data).filter(
     (k) => /^(week|circuit|drill|teaching|odyssey|sortie)-/.test(k) && data[k]?.solved,

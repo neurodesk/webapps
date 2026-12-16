@@ -325,3 +325,18 @@ test('The worker delivers private battle changes when one pair forms and another
     assert(!('matches' in latest(0).campaign));
   }
 });
+
+test('Course declines reach the author when another offer keeps the count unchanged', t => {
+  for(const quiet of [false,true]){
+    const {c,send,latest}=workerRoom(t,'grandprix',quiet);
+    const offer={consent:true,track:'.*'+'.'.repeat(38)};
+    send(1,offer);
+    c.broadcast();
+    assert(latest(1).me.cadet.sent);
+    send(2,offer);
+    send(0,{type:'curate',n:1,publish:false});
+    assert.equal(c.room.campaign.entries,1);
+    assert.equal(latest(1).me.cadet.sent,false);
+    assert(latest(2).me.cadet.sent);
+  }
+});

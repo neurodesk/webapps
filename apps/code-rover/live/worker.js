@@ -453,12 +453,16 @@ export class Classroom {
     if(['react','campaign','contribute','sealCampaign','moderateTool','publishDemo','curate','radio'].includes(msg.type)) {
       const close=msg.type==='sealCampaign' && !seat;
       const contribution=seat && msg.type==='contribute';
+      // A simultaneous offer and rejection can leave the public count unchanged.
+      const declined=!seat && msg.type==='curate' && msg.publish===false && this.room.campaign?.kind==='grandprix'
+        ? [...this.seats.values()].find(s=>s.cadet&&s.cadet.id===msg.step&&s.cadet.n===msg.n)?.id : null;
       const priorPeers=contribution && msg.move==='withdraw' ? campusPeers(this.room,seat) : null;
       const online=close||msg.type==='campaign'?new Set(this.ctx.getWebSockets().filter(s=>s.readyState===1).map(s=>s.deserializeAttachment()?.id).filter(id=>id>0)):null;
       if(!campaignAction(this.room,seat,msg,close?[...this.seats.values()]:[],online,()=>crypto.getRandomValues(new Uint32Array(1))[0],now)){
         return send(ws,{error:'Activity changed, invalid submission or already recorded. Check the latest instructions.',
           ...(msg.type==='contribute'?{rejectedStep:msg.step,rejectedStage:msg.stage}:{})});
       }
+      if(declined)this.changedPeers.add(declined);
       this.save('room',this.room);
       if(seat){
         // Totals can remain unchanged across several private actions in a batch.

@@ -92,12 +92,26 @@ try {
   await Promise.all(
     students.map(async (p, i) => {
       const solution = specimen(8, e.caseId, i, 1).solution + '\n# PRIVATE_STUDENT_TEXT';
+      if (i === 1) {
+        await select(p, 'myLane', 2);
+        await p.fill('#campaignPython', '# saved project');
+        await select(p, 'myLane', 0);
+        await p.fill('#campaignPython', '# saved outline');
+      }
       await select(p, 'myLane', i);
       await p.fill('#campaignPython', solution);
       if (i === 1) {
         await p.reload();
         await expect(p.locator('#campaignPython')).toHaveValue(solution, { timeout: 20000 });
         await expect(p.locator('#myLane')).toHaveValue('1');
+        for (const [v, text] of [
+          [0, '# saved outline'],
+          [2, '# saved project'],
+          [1, solution],
+        ]) {
+          await select(p, 'myLane', v);
+          await expect(p.locator('#campaignPython')).toHaveValue(text);
+        }
       }
       await click(p, 'runRescue');
       await expect(p.locator('#campaignFeedback')).toContainText('All readings matched', { timeout: 85000 });

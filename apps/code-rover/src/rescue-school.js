@@ -106,12 +106,18 @@ export function exercisePanel(panel, ctx) {
       }
       const hit = +response.value === paper.key;
       row.needsReview = !hit;
+      row.markedSet = seed;
       if (hit) row.practised = true;
       response.disabled = reveal.disabled = true;
       feedback.textContent =
         (hit ? 'Correct' : 'Compare your working') + ' · ' + paper.key + ' · ' + reasoning[w - 1][0];
       player.save();
     });
+    if (row.markedSet === seed) {
+      response.disabled = reveal.disabled = true;
+      feedback.textContent =
+        'Already checked · ' + paper.key + ' · Generate a new set to make another prediction.';
+    }
     const fresh = (l) => {
       if (
         row.code &&
@@ -127,6 +133,7 @@ export function exercisePanel(panel, ctx) {
       row.tries = (row.tries || 0) + 1;
       delete row.code;
       row.assisted = false;
+      delete row.markedSet;
       player.save();
       render();
     };

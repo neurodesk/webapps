@@ -260,7 +260,7 @@ export function circuitBoard(e) {
       'All four courses and scoring',
       ...e.tracks.map((t, i) => box(node('strong', roundNames[i]), codeBlock(rows(t).join('\n')))),
       note(
-        'Dock for 200 plus 30 minus charge spent. Crystal values are 16, 24, 12 and 20. Magnet subtracts 4 per crystal and Long range subtracts 6. Efficiency triples the energy bonus. The final adds up to 8 for avoiding sand. A preset random order breaks qualifying ties. Earlier bracket positions win tied heats.',
+        'Dock for 200 plus 30 minus charge spent. Crystal values are 16, 24, 12 and 20. All modules except Scout subtract 2 per crystal. Efficiency triples the energy bonus. The final adds up to 8 for avoiding sand. A preset random order breaks qualifying ties. Earlier bracket positions win tied heats.',
       ),
     ),
   );

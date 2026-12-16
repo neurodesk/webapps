@@ -32,6 +32,9 @@ test('Aster · solve the Week 8 NumPy incident, use evidence and teach Pip on a 
   await p.selectOption('#todayMode', 'evidence');
   await expect(p.locator('#today')).toContainText('Paper ✓ · code —');
   await fit(p);
+  await p.goto('./?today=drill&week=8');
+  await expect(p.locator('#markReading')).toBeDisabled();
+  await expect(p.locator('#paperEvidence')).toContainText('Already checked');
 });
 test('Aster · a rover uses Python, opens a module and saves a valid course with keyboard controls', async ({
   page: p,

@@ -72,6 +72,8 @@ export function recordRescue(e, c, expires, player, awards) {
   if (row.log?.[0] > expires || (row.log?.[0] === expires && row.log[1] > e.id)) return;
   if (row.log?.join() === log.join()) return;
   row.log = log;
+  if (c.final === 2) row.practised = true;
+  if (c.work === 2 && c.lane > 0) row.stretched = true;
   if (c.work === 2 && !row.solved) {
     row.solved = true;
     awards();
@@ -114,7 +116,7 @@ export function studioEntry(options) {
     me.cadet?.initial === 1 ? 0 : me.cadet?.initial === 2 && player.data['drill-' + e.week]?.stretched ? 2 : 1;
   const cell = area('campaignPython', 'Rescue program'),
     taskPanel = box();
-  const drafts = new Map();
+  const { drafts } = options;
   let task, values;
   const reset = () => {
     values = undefined;

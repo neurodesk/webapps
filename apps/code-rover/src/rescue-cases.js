@@ -90,9 +90,9 @@ export const reasoning = [
   ],
 ];
 export function specimen(w, seed, lane = 1, route = 1, offset = 0) {
-  const k = 3 + route + (Math.floor(seed / 11) % 3);
+  const k = 3 + route + (Math.floor(seed / 11) % (w === 7 && offset ? 9 : 3));
   const base = emergency(w, k - 3);
-  const a = 2 + offset + (seed % 11),
+  const a = 2 + 2 * offset + (seed % 11),
     b = a + 2 + (Math.floor(seed / 121) % 5);
   const extras = [
     [a, b, 0, a + 5],
@@ -135,8 +135,25 @@ export function specimen(w, seed, lane = 1, route = 1, offset = 0) {
       [k, k],
       [0, a, 22],
     ],
-    [[k, a, seed % 2 ? b : 0, 0], [k + 1, k, 2], [1, b], []],
+    [[k, k - 1, k + b, a], [k + 1, k, 2], [1, b], []],
   ][w - 1];
+  // Paper cases deliberately distinguish the target rule from Pip's mistaken
+  // shortcut. Keep inputs outside the coding set, including across different seeds.
+  if (offset) {
+    const tail = Array.from({ length: seed % 6 }, (_, i) => k + i + 1);
+    if (w === 2) extras[0] = ' ' + a + ' ';
+    if (w === 3 || w === 4) extras[0] = (a + 10) * k + (w === 3 ? 1 : -1);
+    if (w === 6) extras[0] = [a, '', k - 1, ...tail].join(',');
+    if (w === 7) extras[0] = { water: b };
+    if (w === 9) extras[0] = [a, k, 0, ...tail];
+    if (w === 10) extras[0] = [a + 2 + (seed % 7), a];
+    if (w === 11) {
+      const start = (offset === 12 ? 1 : 7) + (seed % 6);
+      extras[0] = [start, start + 7 + (Math.floor(seed / 7) % 6)];
+    }
+    if (w === 13) extras[0] = [0, 1, a + 2 * k];
+    if (w === 14) extras[0] = [a, ...tail, k - 1, b];
+  }
   const solve = [
     (x) => x * k - 2,
     (x) => Number(x) - k,
@@ -199,9 +216,15 @@ export function paperMap(data) {
       practice = data['drill-' + week],
       cross = data['crossing-' + week],
       exam = data['academy-' + week],
-      record = data['sortie-' + week]?.log;
-    const paper = !!(practice?.practised || (cross?.solved && !cross.needsReview) || record?.[6] === 2);
-    const independent = !!(practice?.stretched || (record?.[5] === 2 && record[7] > 0));
+      rescue = data['sortie-' + week],
+      record = rescue?.log;
+    const paper = !!(
+      rescue?.practised ||
+      practice?.practised ||
+      (cross?.solved && !cross.needsReview) ||
+      record?.[6] === 2
+    );
+    const independent = !!(rescue?.stretched || practice?.stretched || (record?.[5] === 2 && record[7] > 0));
     const trouble = !!(
       practice?.needsReview ||
       ((cross?.needsReview || exam?.needsReview) && !practice?.practised) ||

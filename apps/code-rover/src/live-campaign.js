@@ -343,6 +343,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     control.append(controls);preview();
   }
   function build(e, host) {
+    const drafts=new Map();
     const base = { step: e.id, stage: e.stage };
     const transmit = (type, payload = {}) => send({ type, ...base, ...payload });
     display = publicCampaign(e);
@@ -564,7 +565,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     }else if (!host && !e.closed && !is(e, 'demo')) {
       const entry = box();
       if(inStudio(e.kind)){
-        const update=studioEntry({e,me:state.me,entry,area,output,run,stop,submit,contribute,transmit,workspace,player});
+        const update=studioEntry({e,drafts,me:state.me,entry,area,output,run,stop,submit,contribute,transmit,workspace,player});
         if(update)onUpdate=latest=>update(latest,state.me?.cadet);
       }
       else if(odysseyGame(e.kind))matchEntry({e,me:state.me,entry,area,output,run,stop,submit,contribute,player});
@@ -701,6 +702,11 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
             $('repairSystem').dispatchEvent(new Event('change'));
           }
           if(e.kind==='lifeline'&&$('myLane')&&/^[012]$/.test(saved.lane)){
+            for(const i of [0,1,2]){
+              const code=saved.levels?.[i];
+              if(typeof code==='string'&&code.length<=edit.maxLength)drafts.set(i,code);
+            }
+            edit.value=drafts.get(+$('myLane').value)??edit.value;
             $('myLane').value=saved.lane;
             $('myLane').dispatchEvent(new Event('change'));
           }
@@ -713,7 +719,12 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         }
       }catch{/* memory only */}
       edit.addEventListener('input',()=>{
-        try{sessionStorage.setItem(storage,JSON.stringify({tag,code:edit.value,lane:$('myLane')?.value,system:$('repairSystem')?.value}));}catch{/* memory only */}
+        try{
+          const lane=$('myLane')?.value;
+          if(e.kind==='lifeline'&&lane!=null)drafts.set(+lane,edit.value);
+          const levels=drafts.size?[0,1,2].map(i=>drafts.get(i)):undefined;
+          sessionStorage.setItem(storage,JSON.stringify({tag,code:edit.value,lane,levels,system:$('repairSystem')?.value}));
+        }catch{/* memory only */}
       });
     }
     let lastEntries=e.entries,lastMask=e.mask,lastModules=e.modules?.join();

@@ -1,11 +1,12 @@
+import { recordRescue } from '../src/studio-ui.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRoom, newSeat } from '../live/engine.js';
 import { campaignAction, campaignReport, ownCampaign, campaignTerm } from '../live/campaign.js';
 import { manageAid } from '../live/studio.js';
 import { screenCampaign } from '../src/campaign.js';
-import { specimen, paperMap, nextDrill } from '../src/rescue-cases.js';
-import { validTrack, courses, stock, decode, race, programs, unlocked } from '../src/circuit.js';
+import { checkpoint, specimen, paperMap, nextDrill } from '../src/rescue-cases.js';
+import { neighbours, validTrack, courses, stock, decode, race, programs, unlocked } from '../src/circuit.js';
 import { importProgress, exportProgress, merge } from '../src/journal.js';
 import { readTerm } from '../src/semester.js';
 import { waitingForAck } from '../src/room-client.js';
@@ -146,7 +147,7 @@ test('Gale · courses, steering, upgrades, malformed worlds and different module
   assert(!programs(Array(80).fill(14)));
   const policy = decode('00000001'.repeat(5));
   assert(!race(stock(1), [1]));
-  assert(race(stock(1), policy, 1).score > race(stock(1), policy, 0).score);
+  assert(race(stock(1), policy, 1).charge.at(-1) === 6);
   assert.equal(unlocked({ 'week-2': { solved: true }, 'drill-1': { solved: true } }), 2);
 });
 test('Gale · consent, private rendered moderation, rejection and withdrawal limits', () => {
@@ -222,4 +223,93 @@ test('Aster · strict archive validation and independent evidence', () => {
   assert.deepEqual(read().plans[8], plan);
   plan.forks[1][1] = 'fork';
   assert.throws(read);
+});
+
+test('Every paper case distinguishes the misconception and varies the answer on both routes', () => {
+  // A string minus an integer, int("") and a missing dict entry all raise in Python.
+  const wrong = [
+    (x, k) => (x - 2) * k,
+    (x) => (typeof x.trim() === 'string' ? NaN : 0),
+    (x, k) => Math.floor(x / k),
+    (x, k) => Math.floor(x / k),
+    (x, k) => k + x.reduce((n, r) => n + r, 0) - 1,
+    (x, k) => (x.split(',').includes('') ? NaN : x.split(',').filter((n) => +n >= k).length),
+    (x, k) => x.cells + k,
+    (x, k) => (x[1][0] + x[1][1]) * k,
+    (x, k) => x.filter((n) => n >= k).length,
+    (x, k) => (x[1] - x[0]) * k,
+    (x, k) => x[1] * k,
+    (x) => x,
+    (x, k) =>
+      Math.max(
+        0,
+        x.reduce((n, r) => n + r - k, 0),
+      ),
+    (x, k) => x.filter((n) => n >= k).length,
+  ];
+  for (let w = 1; w <= 14; w++) {
+    const coding = new Set();
+    for (let i = 0; i < 180; i++)
+      for (const r of [1, 2]) for (const x of specimen(w, i, 2, r).inputs) coding.add(JSON.stringify(x));
+    for (const offset of [12, 24])
+      for (const r of [1, 2]) {
+        const keys = new Set();
+        for (let seed = 0; seed < 168; seed++) {
+          const q = checkpoint(w, seed, r, offset),
+            { k } = specimen(w, seed, 1, r, offset);
+          keys.add(q.key);
+          assert.notEqual(q.key, wrong[w - 1](JSON.parse(q.input), k), 'misconception W' + w);
+          assert(!coding.has(q.input), 'repeated coding case W' + w + ' ' + q.input);
+        }
+        assert(keys.size >= 6, 'answer spread W' + w);
+      }
+  }
+  for (let seed = 0; seed < 168; seed++) {
+    const t = specimen(14, seed, 0);
+    assert.notDeepEqual(
+      t.answer,
+      t.inputs.map((x) => wrong[13](x, t.k)),
+    );
+  }
+});
+test('Gale · each module wins a different standard qualifier with optimal steering', () => {
+  // A deterministic driver cannot escape a repeated tile. Enumerate every
+  // simple path still within range and let the production simulator score it.
+  const winners = courses.map((track) => {
+    const scores = [0, 1, 2, 3].map((mod) => {
+      const policy = Array(40).fill(0),
+        used = new Set();
+      let best = 0;
+      const go = (i, charge) => {
+        if (charge < 7 - (i % 8) + 4 - Math.floor(i / 8)) return;
+        if (i === 39) {
+          best = Math.max(best, race(track, policy, mod).score);
+          return;
+        }
+        used.add(i);
+        for (const [direction, j] of neighbours(i).entries()) {
+          if (j < 0 || track[j] === '#' || used.has(j)) continue;
+          policy[i] = direction;
+          go(j, charge - (track[j] === '~' && mod !== 1 ? 3 : 1));
+        }
+        used.delete(i);
+      };
+      go(0, [20, 17, 15, 26][mod]);
+      return best;
+    });
+    assert.equal(scores.filter((v) => v === Math.max(...scores)).length, 1);
+    return scores.indexOf(Math.max(...scores));
+  });
+  assert.deepEqual(winners.sort(), [0, 1, 2, 3]);
+});
+
+test('Readiness keeps a prior program and paper pass when only the new vote has arrived', () => {
+  const player = { data: {}, save() {} };
+  const chapter = { id: 1, week: 8, caseId: 34, route: 1, outcome: 2 };
+  recordRescue(chapter, { contributed: true, initial: 2, work: 2, lane: 1, final: 2 }, 10, player, () => {});
+  recordRescue({ id: 1, week: 8 }, { contributed: true }, 11, player, () => {});
+  const data = importProgress(exportProgress(player.data));
+  assert.equal(paperMap(data)[7].level, 3);
+  assert.equal(data['sortie-8'].log[0], 11);
+  assert.equal(data['sortie-8'].log[6], 0);
 });
