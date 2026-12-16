@@ -60,7 +60,7 @@ export function readLecture(text) {
     return { kind, code };
   });
 }
-export function captured(s) {
+export function captured(s, previousCode) {
   const frames = [];
   if (!s?.host || s.hold) return frames;
   const add = (tag, item) => frames.push([tag, item]);
@@ -80,7 +80,7 @@ export function captured(s) {
   }
   if (e?.kind === 'demo'){
     const tag='demo'+e.id+'-'+e.version;
-    add(tag,{kind:'code',code:e.code});
+    if (!e.spot || previousCode!==e.code) add(tag,{kind:'code',code:e.code});
     if(e.spot){
       add(tag+'spot',{kind:'note',code:e.spot});
       if(e.spot.startsWith('Trace complete'))add(tag+'test',{kind:'checkpoint',week:e.week,version:14});

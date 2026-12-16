@@ -4,7 +4,7 @@ import { newRoom, newSeat } from '../live/engine.js';
 import { campaignAction, campaignReport, campaignTerm } from '../live/campaign.js';
 import { screenCampaign } from '../src/campaign.js';
 import { readTerm } from '../src/semester.js';
-import { exportProgress, importProgress, merge } from '../src/journal.js';
+import { exportProgress, importProgress, merge, withRecall } from '../src/journal.js';
 import { schedule, playlist } from '../src/field-test.js';
 import { priorities, prescription, comparison } from '../src/room-insights.js';
 import { gate, trainingLimits, replayOf } from '../src/telemetry.js';
@@ -100,6 +100,12 @@ test('Cleanly migrate v13, re-evaluate the best lap, and preserve a delayed resp
     'flight-8': { application: [2002, 3, 0, 0] },
   });
   assert.equal(data['flight-8'].application[3], 2);
+  const earlier = { 'flight-8': { application: [1999, 2, 2006, 1] } };
+  const latest = structuredClone(data);
+  merge(data, earlier);
+  merge(data, latest);
+  assert.deepEqual(data['flight-8'], earlier['flight-8']);
+  assert.deepEqual(withRecall(latest, earlier)['flight-8'], earlier['flight-8']);
   assert.equal(data['circuit-8'].labCode, 'day zero');
   assert.equal(data['lap-8'].code, code);
   assert(replayOf(8, data['lap-8'].record).score >= replayOf(8, record).score);
@@ -130,6 +136,11 @@ test('Lecturer can release a single spot. Neither a student nor a stale press ca
   assert(a.send(0, { ...payload, version: 1, spot: frames.at(-1) }));
   assert.equal(captured({ host: true, campaign: a.view() }).at(-1)[1].kind, 'checkpoint');
   assert.equal(captured({ host: false, campaign: a.view() }).length, 0);
+  const previous = captured({ host: true, campaign: a.view() }, code);
+  assert.deepEqual(
+    previous.map(([, f]) => f.kind),
+    ['note', 'checkpoint'],
+  );
   assert.match(annotated(code, 2), /▶ 2 {2}print/);
 });
 test('A revision sheet contains no private figures, keys, labels or suppressed groups', () => {

@@ -70,6 +70,10 @@ test('Living World · the 3D bench and recorded line inspection respond to chang
   await expect(rig).toHaveAttribute('aria-label', /Reference · Water tower/);
   await p.click('#runModel');
   await expect(rig).toHaveAttribute('aria-label', /Python · Water tower/, { timeout: 95000 });
+  await p.check('#followModel');
+  await p.locator('#designLevel').fill('9');
+  await expect(rig).toHaveAttribute('aria-label', /Python · Water tower/, { timeout: 15000 });
+  await p.uncheck('#followModel');
   await p.locator('#twinTick').press('Home');
   await expect(rig).toHaveAttribute('aria-label', /tick 0 /);
   await p.selectOption('#todayMode', 'book');

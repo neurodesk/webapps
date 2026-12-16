@@ -65,12 +65,14 @@ export function focusMode() {
     toggle.focus({ preventScroll: true });
   };
   go.onclick = () => {
-    const next = [...target.querySelectorAll('textarea,input,select,button')].find(
-      (n) => !n.disabled && n.getClientRects().length,
-    );
+    const available = n => !n.disabled && !n.closest('[inert]') && n.getClientRects().length;
+    // Shared Mars has camera buttons above the editor. Prioritise the active
+    // coding task over the optional projection and camera controls.
+    const entry = [...target.querySelectorAll('#liveSensor,#campaignPython')].find(available);
+    const next = entry || [...target.querySelectorAll('textarea,input,select,button')].find(available);
     if (!next) target.tabIndex = -1;
     (next || target).focus({ preventScroll: true });
-    target.scrollIntoView({ block: 'start' });
+    (next || target).scrollIntoView({ block: 'center' });
   };
   $('arena').addEventListener('keydown', (e) => {
     if (enabled && e.key === 'Escape' && !e.defaultPrevented && !e.target.closest('input,textarea,select'))

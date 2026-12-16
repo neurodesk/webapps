@@ -219,7 +219,7 @@ export function recorder() {
     if (!s?.host) return;
     panel.hidden = false;
     if (!active) return;
-    for (const [tag, frame] of captured(s))
+    for (const [tag, frame] of captured(s,frames.findLast(f=>f.kind==='code')?.code))
       if (!seen.has(tag)) {
         if (!append(frame)) return;
         seen.add(tag);
@@ -320,6 +320,10 @@ export function playback(panel, {open,week}) {
         );
       next.disabled = !passed.has(index);
       card.append(answer);
+    } else if (f.kind === 'note' && /^(Predict line \d+ · |Trace complete|Stopped · )/.test(f.code)){
+      const source=frames.slice(0,index).findLast(row=>row.kind==='code');
+      if(source)card.append(codeBlock(source.code));
+      card.append(codeBlock(f.code));
     } else card.append(f.kind === 'code' ? codeBlock(f.code) : node('p', f.code));
     card.append(group(prev, next));
   }

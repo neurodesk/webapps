@@ -298,7 +298,7 @@ export function pilot(read) {
               metric.textContent,
               history.textContent,ratios.textContent,evaluation.textContent,
               message.textContent || 'Service sample not checked',
-              ...measures.map(({label,el},i)=>label+' · '+(i>=1&&i<=4&&measures[i<3?1:3].el.valueAsNumber<3?'Below threshold':el.value||'Not measured')),
+              ...measures.map(({label,el},i)=>label+' · '+(i>=1&&i<=4&&!(measures[i<3?1:3].el.valueAsNumber>=3)?'Below threshold':el.value||'Not measured')),
               ...conditions.map((text, i) => '- [' + (list[i].checked ? 'x' : ' ') + '] ' + text),
             ].join('\n\n'),
             'ENGG1001-pilot.md',

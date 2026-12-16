@@ -30,11 +30,13 @@ export async function verifyControl({
   await expect(a.locator('#campaignPython')).toHaveValue(draft);
   await click(a, 'jumpTask');
   await expect(a.locator('#campaignPython')).toBeFocused();
+  await expect(a.locator('#campaignPython')).toBeInViewport();
   await click(a, 'focusClass');
   await expect(a.locator('#focusClass')).toBeFocused();
   await expect(a.locator('#campaignPython')).toHaveValue(draft);
   await run(a, draft);
   await see(host, 'campaignStage', 'Comet 2');
+  await expect(display.locator('body')).toContainText('Aurora (2, 3)',{timeout:20000});
   await expect(display.locator('body')).toContainText('1 structures', { timeout: 20000 });
   await a.reload();
   await see(a, 'campaignReceipt', 'recorded');

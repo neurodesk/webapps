@@ -177,7 +177,10 @@ export function merge(progress, incoming, baseline = {}, partial = false) {
       for (const [k, v] of Object.entries(value)) {
         if(k==='record'&&key.startsWith('lap-'))row.record=faster(+key.slice(4),row.record,v);
         else if(k==='application'){
-          if(!row.application||v[2]>row.application[2]||(!v[2]&&!row.application[2]&&v[0]<row.application[0]))row.application=[...v];
+          const old = row.application;
+          // A later copy can fill an unanswered problem, never replace a
+          // prediction made on an earlier calendar day.
+          if (!old || (v[2] ? !old[2] || v[2] < old[2] : !old[2] && v[0] < old[0])) row.application = [...v];
         }
         else if (earned.includes(k)) row[k] = Boolean(row[k] || v);
         else if(k==='review' && key.startsWith('book-')) row.review ||= v;
@@ -243,6 +246,7 @@ function localWork(raw) {
 export function withRecall(backup,current){
   const next=structuredClone(backup);
   for(const [id,v] of Object.entries(current)){
+    if(id.startsWith('flight-') && v.application?.[2])merge(next,{[id]:{application:v.application}});
     if(id.startsWith('trail-')&&(v.recall||v.previewed))merge(next,{[id]:{...(v.recall?{recall:v.recall}:{}),...(v.previewed?{previewed:true}:{})}});
   }
   return next;
