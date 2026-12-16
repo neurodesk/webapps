@@ -70,8 +70,9 @@ test("SyN-SDC asks only for a missing direction, and its readout box starts from
   await expect(page.locator("#cancelButton")).toBeHidden();
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
 
-  // EffectiveEchoSpacing without a direction: the readout follows the chosen direction's axis (40 lines).
+  // EffectiveEchoSpacing without a direction: loading resets the direction and the readout follows the chosen axis (40 lines).
   await page.locator("#imageInput").setInputFiles(synFiles({ EffectiveEchoSpacing: 0.0005 }));
+  await expect(page.locator("#direction")).toHaveValue("");
   await expect(page.locator("#readout")).toHaveValue("0.05");
   await page.locator("#direction").selectOption("j-");
   await expect(page.locator("#readout")).toHaveValue("0.0195");

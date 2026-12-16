@@ -127,6 +127,12 @@ test("B-spline PE-polar handles unequal readout times and odd spatial dimensions
   // Unequal sidecar values are each image's own, so there is no shared box to edit.
   await expect(page.locator("#pairReadoutField")).toBeHidden();
   expect(await downloadText(page, "Acquisition parameters")).toBe("0 -1 0 0.05\n0 1 0 0.075\n");
+  // Swapping the field reference swaps each image's readout time along with it.
+  await page.locator("#reference").selectOption({ label: "sub-01_dir-PA_epi.nii.gz" });
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Field estimated with B-spline PE-polar", { timeout: 120000 });
+  expect(await downloadText(page, "Acquisition parameters")).toBe("0 1 0 0.075\n0 -1 0 0.05\n");
+  expect(JSON.parse(await downloadText(page, "Field map sidecar"))).toMatchObject({ TotalReadoutTime: 0.075, TotalReadoutTimeSource: "sidecar" });
 });
 
 test("B-spline PE-polar runs without TotalReadoutTime with the box's 0.05 s", async ({ page }) => {
@@ -166,4 +172,13 @@ test("the pepolar automation operation estimates the field and returns all seven
   const { report } = await snapshot();
   expect(report.provenance).toMatchObject({ method: "pepolar-bspline-clean-room", reference: "image1_sub-01_dir-AP_dwi.nii.gz", totalReadoutTimes: [0.07, 0.07], totalReadoutTimeSources: ["entered", "entered"] });
   expect(Object.keys(report.artifacts).sort()).toEqual(["acqparams", "corrected1", "corrected2", "field", "fieldcoef", "movpar", "sidecar"]);
+
+  // An explicit totalReadoutTime also overrides unequal sidecar readout times.
+  const unequal = syntheticPair();
+  unequal[4] = { ...unequal[4], buffer: Buffer.from(JSON.stringify({ PhaseEncodingDirection: "j", TotalReadoutTime: 0.075 })) };
+  await page.reload();
+  await adoptPair(page, unequal);
+  await start();
+  await expect.poll(async () => (await snapshot()).state, { timeout: 120000 }).toBe("succeeded");
+  expect((await snapshot()).report.provenance).toMatchObject({ totalReadoutTimes: [0.07, 0.07], totalReadoutTimeSources: ["entered", "entered"] });
 });

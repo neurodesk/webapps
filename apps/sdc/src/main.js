@@ -212,8 +212,8 @@ async function loadFiles(filesPromise, signal, { ordered = false } = {}) {
   }
 }
 
-async function estimate(signal) {
-  if (isPepolar()) return estimatePepolar(signal);
+async function estimate(signal, options) {
+  if (isPepolar()) return estimatePepolar(signal, options);
   if (!pair || loading || running) throw new Error("Load an image pair before estimating the field.");
   signal?.throwIfAborted();
   const readout = chosenReadout($("pairReadout").value, pairTiming);
@@ -320,13 +320,16 @@ function runPepolarWorker(message, signal, onLog) {
   });
 }
 
-async function estimatePepolar(signal) {
+async function estimatePepolar(signal, { totalReadoutTime } = {}) {
   if (!pair || loading || running) throw new Error("Load an image pair before estimating the field.");
   signal?.throwIfAborted();
-  // Unequal sidecar readout times are each image's own; otherwise the box's value is both images'.
-  const readouts = pairTiming.unequal
+  // Unequal sidecar readout times are each image's own unless automation passed one; otherwise the
+  // box's value is both images'.
+  const readouts = pairTiming.unequal && totalReadoutTime === undefined
     ? pairTiming.values.map((readout) => ({ readout, source: "sidecar" }))
-    : (({ value, source }) => [{ readout: value, source }, { readout: value, source }])(chosenReadout($("pairReadout").value, pairTiming));
+    : (({ value, source }) => [{ readout: value, source }, { readout: value, source }])(
+      chosenReadout(totalReadoutTime ?? $("pairReadout").value, pairTiming.unequal ? { value: NaN, source: "entered" } : pairTiming),
+    );
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
@@ -478,6 +481,9 @@ function clearInputs() {
   pair = null;
   pairTiming = null;
   syn = null;
+  $("direction").value = "";
+  $("readout").value = "";
+  $("pairReadout").value = "";
   clearOutputs();
   $("fileInfo").hidden = true;
   $("pairInfo").hidden = true;
@@ -530,6 +536,7 @@ async function loadSynFiles(filesPromise, signal) {
     for (const kind of ["dwi", "t1w"]) if (masks[kind]) setMask(kind, null);
     syn = { files, dims, dwi: chosen.image, bval, bvec: await chosen.bvec.text(), sidecar: chosen.sidecar ?? null, t1w: chosen.t1w, missing: missingAcquisition(chosen.sidecar) };
     syn.readout = seriesReadout(syn.sidecar, dims);
+    $("direction").value = "";
     $("readout").value = String(syn.readout.value);
     clearOutputs();
     $("fileInfo").hidden = false;
@@ -618,8 +625,11 @@ async function correctSyn(signal) {
   const options = { phaseEncodingDirection: syn.missing.direction ? $("direction").value : undefined };
   try {
     const readout = chosenReadout($("readout").value, syn.readout);
-    // An unchanged sidecar value is left to the pipeline, which then records its sidecar source.
-    if (readout.source !== "sidecar") options.totalReadoutTime = readout.value;
+    // An unchanged sidecar value is left to the pipeline, which then records its sidecar source,
+    // unless an invalid TotalReadoutTime in the sidecar would make acquisition() reject it.
+    if (readout.source !== "sidecar" || (syn.sidecar?.TotalReadoutTime !== undefined && syn.sidecar.TotalReadoutTime !== readout.value)) {
+      options.totalReadoutTime = readout.value;
+    }
     log.log(`SyN-SDC: total readout time ${readout.value} s (${readout.source})`);
     // Refuse a run without the direction or the readout time before any download.
     acquisition(syn.sidecar, syn.dims, options);
@@ -717,7 +727,10 @@ $("imageInput").addEventListener("change", (event) => {
 });
 $("reference").addEventListener("change", () => {
   if (!pair) return;
-  if ($("reference").value === "1") pair = [pair[1], pair[0]];
+  if ($("reference").value === "1") {
+    pair = [pair[1], pair[0]];
+    pairTiming = pairReadout(pair.map((input) => input.sidecar), pair[0].dims);
+  }
   clearOutputs();
   renderPair();
 });
@@ -772,7 +785,7 @@ registerAppAutomation({
       }));
       await loadFiles(Promise.resolve(files), signal, { ordered: true });
       if (parameters?.totalReadoutTime !== undefined) $("pairReadout").value = String(parameters.totalReadoutTime);
-      return estimate(signal);
+      return estimate(signal, { totalReadoutTime: parameters?.totalReadoutTime });
     },
   },
 });
