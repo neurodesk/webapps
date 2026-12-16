@@ -18,6 +18,8 @@ export async function verifyOdyssey({
 }) {
   await expect(host.locator('#classTwin canvas')).toBeVisible();
   await select(host, 'campaignGame', 'football');
+  await click(host, 'launchCampaign');
+  await see(host, 'cupNotice', 'Choose a tutorial');
   await select(host, 'tutorialGroup', 2);
   await start('football');
   await Promise.all(
@@ -30,6 +32,15 @@ export async function verifyOdyssey({
     }),
   );
   await see(host, 'campaignStage', '3 submitted');
+  await see(host, 'campaignDesk', 'Tutorial 3');
+  await expect(display.locator('body')).not.toContainText('Tutorial 3');
+  host.once('dialog', (d) => d.dismiss());
+  await click(host, 'sealCampaign');
+  await expect(host.locator('#sealCampaign')).toBeEnabled();
+  host.once('dialog', (d) => {
+    assert(d.message().includes('Tutorial 3'));
+    return d.accept();
+  });
   await close();
   await see(students[0], 'campaignStage', 'My match score');
   await expect(display.locator('body')).toContainText('Tutorial average');
@@ -50,6 +61,7 @@ export async function verifyOdyssey({
         await see(p, 'campaignReceipt', 'recorded');
       }),
     );
+    await see(host, 'campaignDesk', stage ? '3 completed' : '3 started');
     await expect(display.locator('body')).not.toContainText('A way to think about it');
     await see(tablet, 'remoteNext', stage ? 'Close and reveal' : 'Next stage');
     await click(host, 'sealCampaign');

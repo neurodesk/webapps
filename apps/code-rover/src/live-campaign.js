@@ -272,7 +272,18 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       if(!confirm('Start the optional two-explanation comparison? Confirm local requirements for consent and use of results first. Students can watch without submitting.'))return false;
       setup.optIn=true;
     }
-    if(kind==='football')setup.group=Number($('tutorialGroup')?.value||0);
+    if(kind==='football'){
+      const picker=$('tutorialGroup');
+      if(!picker?.value){
+        controls.open=true;
+        $('campaignGame').value='football';
+        $('campaignGame').dispatchEvent(new Event('change'));
+        $('cupNotice').textContent='Choose a tutorial before launching. For a planned match, then press Next activity again.';
+        picker.focus();
+        return false;
+      }
+      setup.group=Number(picker.value);
+    }
     return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays(), ...setup,...(kind==='commons'?{atlas:book.atlas(state.expires)}:{}),...(kind==='spaceport'?{modules:book.modules(state.expires)}:{}),...(inClass(kind)?{goal:book.goal(),prior:book.prior(state.expires),cups:book.cups(state.expires)}:{}),...(kind==='tempest'?{shields:book.shields(state.expires)}:{}), ...(competition(kind)?{season:book.league(state.expires)}:{}) });
   }
   function hideDesk() {
@@ -282,7 +293,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
   function clear() {
     holdRuns(false);
     resetSeal();
-    try{sessionStorage.removeItem('engg1001:lab-draft');}catch{/* memory only */}
+    try{sessionStorage.removeItem('engg1001:tutorial');sessionStorage.removeItem('engg1001:lab-draft');}catch{/* memory only */}
     cleanup?.();
     stop();
     hideDesk();
@@ -303,7 +314,16 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       field('duelLimit','Parameter',Array.from({length:28},(_,i)=>[i+3,i+3]),10,preview),
       field('duelEdit','Implementation',[[0,'Version A'],[1,'Version B']],0,preview)),sample,
       note('Edit this template, then launch it. Launching a revision starts a fresh challenge.'));
-    const tutorial=field('tutorialGroup','Tutorial for the cup',tutorials,0,()=>{});
+    let chosen=state.cupGroup??'';
+    try{
+      const saved=JSON.parse(sessionStorage.getItem('engg1001:tutorial'));
+      if(saved?.[0]===state.expires&&tutorials[saved[1]])chosen=saved[1];
+    }catch{ /* Require a fresh selection when storage is unavailable. */ }
+    const tutorial=field('tutorialGroup','Tutorial for the cup',[['','Choose tutorial…'],...tutorials],chosen,v=>{
+      $('cupNotice').textContent='';
+      try{sessionStorage.setItem('engg1001:tutorial',JSON.stringify([state.expires,v]))}catch{ /* This screen still has the choice. */ }
+    });
+    tutorial.append(status('cupNotice'));
     tutorial.hidden=selected!=='football';
     settings.hidden=selected!=='duel';
     const go = action('launchCampaign', 'Launch activity', () => launch(selected, Number($('liveWeek').value),undefined,
@@ -360,7 +380,13 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         e.kind==='compare'&&!e.stage?'Send explanations and open second prediction':advanceControl(e)?(e.kind==='commons'?'Settle trades and advance':'Lock event and advance'):e.kind==='spaceport'&&e.week===14?'Launch spacecraft':e.kind==='disaster'&&e.stage<2?'Advance to next shift':e.kind==='makers'&&!e.stage?'Close without publishing':e.kind==='lecture'&&e.stage<2?(e.stage?'Open the next prediction':'Reveal and experiment'):more(e)?nextLabel(e):continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
         second(e)?(e.kind==='court'?'Hear arguments and open vote':'Settle auction and start coding'):is(e, 'relay') && e.stage < 2 ? 'Pass to ' + squads[e.stage + 1] : 'Close activity and reveal',
         () => {
-          if (sealing() || !transmit('sealCampaign')) return;
+          if(sealing())return;
+          const confirmGroup=state.cupGroup;
+          if(e.kind==='football'){
+            const tutorial=tutorials[confirmGroup]?.[1];
+            if(!tutorial || !confirm('Close Week '+e.week+' football for '+tutorial+'? At least three entries will record the result permanently. Cancel if the tutorial is incorrect.'))return;
+          }
+          if (!transmit('sealCampaign',e.kind==='football'?{confirmGroup}:{})) return;
           // Only a changed stage or closed flag confirms this request. A tally
           // update can still describe the open activity while the reply travels.
           sealTimer = setTimeout(() => {
@@ -744,6 +770,8 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     privateSig = next;
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
+    if(priv.tutorial!=null)desk.append(node('strong','Cup entry · '+tutorials[priv.tutorial][1]));
+    if(priv.turnout)desk.append(note('Optional comparison · '+priv.turnout[0]+' started'+(e.stage?' · '+priv.turnout[1]+' completed':'')));
     if(priv.trial)desk.append(compareDesk(priv.trial));
     else if(e?.kind==='compare'&&e.closed)desk.append(note('Matched comparison withheld. Each explanation needs five complete pairs.'));
     const branch=proposal(e,priv,launch);

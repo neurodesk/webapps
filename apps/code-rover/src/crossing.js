@@ -112,7 +112,8 @@ const papers = [
 ];
 export function crossingTask(w, serial = 0) {
   const k = 3 + ((serial + w) % 4);
-  const [prompt, body, input, a, mark] = papers[w - 1];
+  const [prompt, body, original, a, mark] = papers[w - 1];
+  const input = w === 12 ? k + 5 : w === 13 ? [0, 0, 0, 0, k + 4] : w === 14 ? [1, -2, k, 9, 3] : original;
   const ref = [
     a + k,
     a - k,
@@ -125,9 +126,9 @@ export function crossingTask(w, serial = 0) {
     input instanceof Array ? input.filter((v) => v <= k).length : 0,
     Math.round((Math.abs(9 - k) / k) * 100),
     -12 / k,
-    a,
-    a,
-    a,
+    k + 5,
+    k + 2,
+    k + 1,
   ][w - 1];
   return {
     prompt: prompt.replaceAll('K', k),

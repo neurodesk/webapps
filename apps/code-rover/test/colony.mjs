@@ -37,6 +37,7 @@ const join = async () => {
   return p;
 };
 const play = async (p, mode, k = 0) => {
+  if (mode === 'escape') await see(p, 'joinColony', 'Open lock ' + (k + 1));
   await click(p, 'joinColony');
   const editor = p.locator('#marsEditor .cm-content');
   const starter = await editor.innerText();
@@ -49,6 +50,7 @@ const play = async (p, mode, k = 0) => {
   await click(p, 'marsRun');
   await expect(p.locator('#sendFlight')).toBeVisible({ timeout: 100000 });
   await click(p, 'sendFlight');
+  if (mode === 'escape') await see(p, 'classPlanet', k === 2 ? 'All clear!' : k + 1 + ' / 3 locks');
 };
 try {
   await host.locator('[data-view="tutor"]').click();

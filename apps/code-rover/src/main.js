@@ -64,6 +64,7 @@ function drive(week, fraction, passed, animate) {
   render(week, fraction, passed, animate, player.data.paint, player.data.gear);
 }
 const compact = matchMedia('(max-width: 780px)');
+let collapsedOnPhone=false;
 $('pairs').open = !compact.matches;
 $('paging').hidden = compact.matches;
 compact.addEventListener('change', () => { $('paging').hidden = compact.matches; });
@@ -122,6 +123,13 @@ function view(id) {
   for (const name of views) $(name).hidden = id !== name;
   toolbar.setActive(id);
   live.onView(id);
+  if(id==='today' && compact.matches && $('inputSection').open){
+    $('inputSection').open=false;
+    collapsedOnPhone=true;
+  }else if(id!=='today'&&collapsedOnPhone){
+    $('inputSection').open=true;
+    collapsedOnPhone=false;
+  }
   if (id === 'today') launch.render();
   else launch.hide();
   if (id !== 'mars') flight.hide();

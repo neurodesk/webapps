@@ -285,8 +285,10 @@ try {
   }
   await host.locator('#liveWeek').selectOption('14');
   await host.locator('#campaignGame').selectOption('football');
+  await host.locator('#tutorialGroup').selectOption('3');
   await host.locator('#launchCampaign').click();
   await all('pitch');
+  host.once('dialog',d=>d.accept());
   await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
   await host.locator('#sealCampaign').click();
   await all('cup');

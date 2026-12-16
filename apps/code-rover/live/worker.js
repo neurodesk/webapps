@@ -272,6 +272,10 @@ export class Classroom {
       if (id === 0) {
         const term = {...termReport(this.room,report.host.history),...termExtras(this.room),...campaignTerm(this.room)};
         report.host.term = report.stage.term = term;
+        if(lesson.campaign?.kind==='football'){
+          // Only the authenticated host can confirm this tutorial, including after tab recovery.
+          report.host.cupGroup=report.stage.cupGroup=this.room.campaign.group;
+        }
         report.host.slowLinks=report.stage.slowLinks=clients.filter(([,a])=>a.id&&a.slow).length;
         report.host.readiness=report.stage.readiness=readiness(clients.map(([,a])=>a));
         if(this.room.remote)report.stage.remoteTag=report.host.remoteTag=remoteFrame(this.room,true).tag;

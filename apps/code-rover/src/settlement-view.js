@@ -104,6 +104,7 @@ export function settlementView(world, compact = false) {
   panel.append(canvas);
   if (!compact) {
     canvas.tabIndex = 0;
+    canvas.style.touchAction = 'pan-y pinch-zoom';
     const move = (dx, dy) => {
       if ((pos % 7) + dx >= 0 && (pos % 7) + dx < 7 && pos + dy * 7 >= 0 && pos + dy * 7 < 35)
         pos += dx + dy * 7;
@@ -126,9 +127,17 @@ export function settlementView(world, compact = false) {
       angle += n;
       redraw();
     };
-    canvas.onpointerdown = (e) => canvas.setPointerCapture(e.pointerId);
+    let lastX;
+    canvas.onpointerdown = (e) => {
+      if (!e.isPrimary) return;
+      lastX = e.clientX;
+      canvas.setPointerCapture(e.pointerId);
+    };
     canvas.onpointermove = (e) => {
-      if (canvas.hasPointerCapture(e.pointerId) && e.buttons) turn(e.movementX / 130);
+      if (canvas.hasPointerCapture(e.pointerId) && e.buttons && e.isPrimary) {
+        turn((e.clientX - lastX) / 130);
+        lastX = e.clientX;
+      }
     };
     label.setAttribute('role', 'status');
     panel.append(

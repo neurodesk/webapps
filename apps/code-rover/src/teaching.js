@@ -311,6 +311,14 @@ export function revisionPlan(data, w, last, day = today()) {
   }));
 }
 const iso = (d) => new Date(d * 86400000).toISOString().slice(0, 10);
+// Some WebKit builds expose the date control as a text field with no
+// numeric value. Validate the same calendar day in both implementations.
+export function assessmentDay(value){
+  if(value==='')return 0;
+  if(!/^\d{4}-\d\d-\d\d$/.test(value))return null;
+  const d=Date.parse(value+'T00:00:00Z')/86400000;
+  return Number.isInteger(d)&&d>0&&d<=2932896&&iso(d)===value ? d : null;
+}
 export function calendarFile(rows,last,stamp=new Date()){
   const date=d=>iso(d).replaceAll('-','');
   const timestamp=stamp.toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
@@ -332,6 +340,7 @@ export function revision(panel, { player, week, open }) {
       date = node('input'),
       list = node('div', '', 'rover-stack');
     date.type = 'date';
+    date.placeholder = 'YYYY-MM-DD';
     date.min = '1970-01-02';
     date.max = '9999-12-31';
     date.id = 'assessment' + last;
@@ -355,8 +364,13 @@ export function revision(panel, { player, week, open }) {
         );
     }
     date.onchange = () => {
-      if (date.validity.valid) {
-        data.date = date.value ? date.valueAsNumber / 86400000 : 0;
+      const d=assessmentDay(date.value);
+      if (d===null || !date.validity.valid){
+        date.value=data.date?iso(data.date):'';
+        update();
+        list.prepend(note('Enter a real date as YYYY-MM-DD. Your saved plan is unchanged.'));
+      } else {
+        data.date=d;
         player.save();
         update();
       }

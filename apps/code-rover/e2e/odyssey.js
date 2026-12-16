@@ -38,8 +38,11 @@ test('Odyssey · real games, branching emergency, snapshot isolation and an unfa
   await p.click('#scoreCrossing');
   await expect(p.locator('#transferScore')).toContainText('3 / 3');
   await mode(p, 'revision');
-  await p.fill('#assessment5', '2030-02-22');
+  const nextYear = String(new Date().getFullYear() + 1) + '-02-22';
+  await p.fill('#assessment5', nextYear);
   await expect(p.locator('#calendar5')).toBeVisible();
+  await p.reload();
+  await expect(p.locator('#assessment5')).toHaveValue(nextYear);
   const before = await p.evaluate((k) => JSON.parse(localStorage.getItem(k))['academy-1']?.world, progressKey);
   await p.goto('./?today=snapshot#map=' + 'a'.repeat(35) + '&taken=2026-12-16');
   const view = p.locator('#today canvas');
@@ -78,13 +81,11 @@ test('Odyssey · tutorial results merge and plans survive a semester rollback', 
   for (let n = 0; n < 2; n++) {
     await p.locator('#planner summary').filter({ hasText: 'Travelling trophy' }).click();
     p.once('dialog', (d) => d.accept());
-    await p
-      .locator('#importCup')
-      .setInputFiles({
-        name: 'results.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(cup)),
-      });
+    await p.locator('#importCup').setInputFiles({
+      name: 'results.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(cup)),
+    });
     await expect(p.locator('#planner')).toContainText('Tutorial 4 · 50 points');
     await expect(p.locator('#importCup')).toBeHidden();
   }
@@ -142,5 +143,47 @@ test('Odyssey · blocked display and failed room do not strand the next launch',
     await expect(p.locator('#openDisplay')).toBeEnabled();
   } finally {
     await p.evaluate(() => document.querySelector('#endClass').click());
+  }
+});
+
+test('Odyssey · a planned match needs a deliberate tutorial choice and keeps it on reload', async ({
+  page: p,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Staged Worker integration');
+  await p.goto('./?today=home');
+  const prior = {
+    schema: 1,
+    goal: 5,
+    records: {},
+    plans: { 1: { steps: ['football'], when: '', discipline: 0 } },
+  };
+  await p.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [semesterKey, prior]);
+  await p.reload();
+  await p.click('[data-view="tutor"]');
+  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#runPlan');
+  try {
+    await expect(p.locator('#cupNotice')).toContainText('Choose a tutorial');
+    await expect(p.locator('#tutorialGroup')).toHaveValue('');
+    await expect(p.locator('#campaignStage')).toBeHidden();
+    await p.selectOption('#tutorialGroup', '0');
+    await p.click('#advancePlan');
+    await expect(p.locator('#sealCampaign')).toBeVisible();
+    await p.reload();
+    await expect(p.locator('#arena')).toBeVisible();
+    if (!(await p.locator('#campaignSetup').evaluate((e) => e.open)))
+      await p.locator('#campaignSetup > summary').click();
+    await p.selectOption('#campaignGame', 'football');
+    await expect(p.locator('#tutorialGroup')).toHaveValue('0');
+    if (!(await p.locator('#desk').evaluate((e) => e.open))) await p.click('#deskLabel');
+    await expect(p.locator('#campaignDesk')).toContainText('Tutorial 1');
+    const question = p.waitForEvent('dialog');
+    p.once('dialog', (d) => d.accept());
+    await p.click('#sealCampaign');
+    expect((await question).message()).toContain('Tutorial 1');
+    await expect(p.locator('#campaignStage')).toContainText('Too few submissions');
+  } finally {
+    await p.evaluate(() => document.querySelector('#endClass')?.click());
   }
 });

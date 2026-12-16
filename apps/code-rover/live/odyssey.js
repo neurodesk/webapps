@@ -1,7 +1,6 @@
 import { activeTactic, football, rivals } from '../src/football.js';
 import { tutorials, groupFloor } from '../src/odyssey-live.js';
-import { diagnostic } from '../src/voyage-data.js';
-import { corrections } from '../src/recall.js';
+import { comparisonQuestion } from './explanations.js';
 
 export function validGame(m) {
   if (m.kind === 'compare') return m.optIn === true;
@@ -19,8 +18,7 @@ export function beginGame(e, m) {
       deck: [],
     });
 }
-const question = (e, stage = e.stage) => diagnostic(e.week, (e.seed + stage) % 3);
-const treatment = (w, q, arm) => (arm ? corrections[w - 1] : q.why + ' ' + q.activity);
+const question = (e, stage = e.stage) => comparisonQuestion(e, stage);
 function append(room, kind, r) {
   const a = (room[kind] ??= []);
   // The room accepts 500 segments. Preserve prefixes for duplicate cup imports.
@@ -46,8 +44,10 @@ export function playGame(room, s, m, random) {
   const e = room.campaign;
   if (!s) {
     if (m.type !== 'sealCampaign') return false;
-    if (e.kind === 'football') finishMatch(room, e);
-    else if (!e.stage) {
+    if (e.kind === 'football') {
+      if (m.confirmGroup !== e.group) return false;
+      finishMatch(room, e);
+    } else if (!e.stage) {
       e.stage = 1;
       e.entries = 0;
       return 'room';
@@ -100,12 +100,14 @@ export function playGame(room, s, m, random) {
 export function gameSeat(e, s) {
   const record = s.cadet?.id === e.id ? s.cadet : null;
   if (e.kind === 'compare' && e.stage && !e.closed && record)
-    return { explanation: treatment(e.week, question(e, 0), record.arm) };
+    return { explanation: question(e, 0).explanations[record.arm] };
   if (e.kind === 'football' && e.closed && record) return { matchPoints: record.score };
   return {};
 }
 export function gameReport(e, view, desk) {
+  if (e.kind === 'football') desk.tutorial = e.group;
   if (e.kind !== 'compare') return;
+  if (!e.closed) desk.turnout = [e.participants, e.stage ? e.entries : 0];
   view.question = question(e);
   if (e.closed) {
     view.reveal = [0, 1].map((i) => {
@@ -113,8 +115,8 @@ export function gameReport(e, view, desk) {
       return {
         code: q.code,
         result: q.options[q.key],
-        why: treatment(e.week, q, 0),
-        analogy: treatment(e.week, q, 1),
+        why: q.explanations[0],
+        analogy: q.explanations[1],
       };
     });
     if (e.trial) desk.trial = e.trial;

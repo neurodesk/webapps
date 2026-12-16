@@ -16,7 +16,7 @@ export function remoteFrame(room, connected) {
   const blocked = !!((workshop && e.proposals.length) || (final && manifest(room, e).includes(0)));
   const tag = [round, phase, step, room.pauseId || 0, e?.stage, !!e?.closed, blocked].join('/');
   const next = e && !e.closed ? 'seal' : !['lobby', 'results'].includes(phase) ? 'round' : 'next';
-  const label = workshop
+  const label = e?.kind==='football'&&!e.closed?'Confirm tutorial on lecturer screen':workshop
     ? blocked
       ? 'Review designs on the lecturer screen'
       : 'Close without publishing'
@@ -32,7 +32,7 @@ export function remoteFrame(room, connected) {
       ? 'Next stage'
       : 'Close and reveal'
     : next === 'next'
-    ? 'Next planned activity'
+    ? 'Next planned activity · check lecturer screen for confirmation'
     : { vote: 'Advance vote', pair: 'Open second vote', revote: 'Reveal vote', code: 'Finish coding' }[phase];
   return { remote: true, connected, tag, phase, round, paused: !!room.hold, blocked, next, label };
 }

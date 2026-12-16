@@ -32,7 +32,7 @@ export function remotePage() {
     if (!state || guarded || !client.send({ type: 'press', button, tag: state.tag })) return;
     guarded = true;
     enable();
-    message.textContent = 'Waiting for lecturer screen…';
+    message.textContent = button==='next' ? 'Check the lecturer screen for a required tutorial or comparison confirmation.' : 'Waiting for lecturer screen…';
     guard = setTimeout(() => {
       guarded = false;
       enable();

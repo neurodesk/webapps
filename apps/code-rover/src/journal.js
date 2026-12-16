@@ -138,7 +138,7 @@ function completion(r){
 export function merge(progress, incoming, baseline = {}, partial = false) {
   for (const [key, value] of Object.entries(incoming)) {
     if (typeof value === 'object' && !Array.isArray(value)) {
-      if (/^(cup|maker|paperlab|arena)-/.test(key)) {
+      if (/^(cup|maker|peer|paperlab|arena)-/.test(key)) {
         // A seal, original and repair form one attempt. Never attach another tab's
         // seal or solution to an edited draft. Keep the editor's row reference.
         const current = progress[key] ??= {};

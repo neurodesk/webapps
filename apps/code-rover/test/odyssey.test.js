@@ -1,3 +1,4 @@
+import { comparisonQuestion } from '../live/explanations.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRoom, newSeat } from '../live/engine.js';
@@ -7,12 +8,12 @@ import { screenCampaign } from '../src/campaign.js';
 import { waitingForAck } from '../src/room-client.js';
 import { football, rivals, activeTactic, forage } from '../src/football.js';
 import { emergency, ending, growth } from '../src/odyssey.js';
-import { exportProgress, importProgress, journal } from '../src/journal.js';
+import { exportProgress, importProgress, journal, merge } from '../src/journal.js';
 import { previousProgress, progressKey } from '../src/save-keys.js';
 import { readTerm } from '../src/semester.js';
-import { knowledge } from '../src/crossing.js';
+import { crossingTask, knowledge } from '../src/crossing.js';
 import { compareRun } from '../src/lenses.js';
-import { revisionPlan, calendarFile } from '../src/teaching.js';
+import { assessmentDay, revisionPlan, calendarFile } from '../src/teaching.js';
 import { chronology, timeline, lecturerReport } from '../src/director.js';
 import { combineFixtures, validTrials, table, resultsFor } from '../src/odyssey-live.js';
 
@@ -34,7 +35,7 @@ function lobby(n = 16) {
     );
   return {
     start: (kind, extra = {}) => send(0, { kind, type: 'campaign', week: 9, earlier: 0, ...extra }),
-    close: () => send(0, { type: 'sealCampaign' }),
+    close: (confirmGroup = 3) => send(0, { type: 'sealCampaign', confirmGroup }),
     play: (i, m) => send(i, { type: 'contribute', ...m }),
     resume: () => {
       [room, seats] = JSON.parse(JSON.stringify([room, seats]));
@@ -61,6 +62,7 @@ test('Football mirrors kickoffs, checks bounded policies, and makes no idle tact
 });
 test('Football entries survive a reconnect and no policy leaves the classroom', () => {
   const l = lobby();
+  assert(!l.start('football'));
   assert(!l.start('football', { group: -1 }));
   assert(l.start('football', { group: 3 }));
   assert(!l.play(1, { values: Array(12).fill(0) }));
@@ -76,6 +78,9 @@ test('Football entries survive a reconnect and no policy leaves the classroom', 
     ),
   );
   assert(!s.final && !s.average && !s.best && !s.group && !l.seat(1).matchPoints);
+  assert.equal(l.view().desk.tutorial, 3);
+  assert(!l.close(0));
+  assert(!l.close(null));
   assert(l.close());
   const final = l.view().public;
   assert.equal(final.final.length, 6);
@@ -246,4 +251,58 @@ test('Coach compares runs without conflating tasks, and graph evidence drives a 
   const file = calendarFile(rows, 5);
   assert.equal(file.match(/BEGIN:VEVENT/g).length, 5);
   assert(!file.includes('needsReview'));
+});
+
+test('Assessment dates survive text-only controls and reject rollover and malformed dates', () => {
+  assert.equal(assessmentDay('2030-02-22'), Date.UTC(2030, 1, 22) / 86400000);
+  assert.equal(assessmentDay(''), 0);
+  assert.equal(assessmentDay('9999-12-31'), 2932896);
+  for (const value of ['2027-02-29', '1970-01-01', '12/10/2027', '20300-02-22'])
+    assert.equal(assessmentDay(value), null);
+});
+
+test('The two explanations teach the printed problem, and a repeated answer cannot pass both items', () => {
+  const concepts = [
+    [/precedence/, /trays/],
+    [/concatenates/, /labels/],
+    [/parameter/, /copy/],
+    [/range/, /barrier/],
+    [/list/, /clipboard/],
+    [/strip/, /blank margins/],
+    [/dict.get/, /price list/],
+    [/second column/, /left column/],
+    [/greater-than/, /height marker/],
+    [/percentage/, /ruler/],
+    [/velocity/, /time axis/],
+    [/instance/, /fuel tanks/],
+    [/loop/, /counters/],
+    [/break/, /shopping/],
+  ];
+  for (let week = 1; week <= 14; week++)
+    for (let seed = 0; seed < 54; seed++) {
+      const pair = [0, 1].map((stage) => comparisonQuestion({ week, seed }, stage));
+      for (const q of pair) {
+        assert.equal(new Set(q.options).size, 3);
+        assert.ok(q.options[q.key]);
+        for (const [i, re] of concepts[week - 1].entries()) assert.match(q.explanations[i], re);
+      }
+      assert.notEqual(...pair.map((q) => q.options[q.key]), 'Week ' + week);
+      assert.notEqual(pair[0].code, pair[1].code);
+    }
+});
+test('Fresh versions of the final three written cases vary the data and the answer', () => {
+  for (const week of [12, 13, 14]) {
+    const series = [0, 1, 2, 3].map((i) => crossingTask(week, i));
+    for (const field of ['input', 'answer']) assert.equal(new Set(series.map((x) => x[field])).size, 4);
+  }
+});
+test('A challenge replacement in another tab cannot keep stale code or overwrite an edited design', () => {
+  const draft = { 'peer-2': { parts: [0, 1, 2], code: 'original' } },
+    active = structuredClone(draft),
+    incoming = { 'peer-2': { parts: [1, 4, 3] } };
+  merge(active, incoming, draft);
+  assert.deepEqual(active, incoming);
+  active['peer-2'].code = 'own changes';
+  merge(active, draft, incoming);
+  assert.deepEqual(active, { 'peer-2': { parts: [1, 4, 3], code: 'own changes' } });
 });

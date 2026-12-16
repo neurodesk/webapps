@@ -1,3 +1,4 @@
+import {comparisonQuestion} from '../live/explanations.js';
 import {crossingTask} from '../src/crossing.js';
 import {emergency} from '../src/odyssey.js';
 import {forage,petBook,playbook,football,rivals} from '../src/football.js';
@@ -54,6 +55,10 @@ const samples=code=>run(code,'list(map(float,samples))')[1];
 const policy=samples(playbook.example+playbook.run);
 const fox=samples(petBook.example+petBook.run);
 for(let w=1;w<=14;w++){
+ for(let seed=0;seed<54;seed++)for(const stage of [0,1]){
+   const q=comparisonQuestion({week:w,seed},stage);
+   assert.equal(run(q.code)[0],q.options[q.key],'comparison week '+w);
+ }
  for(let v=0;v<4;v++){
   const t=crossingTask(w,v);assert.equal(run(t.solution,'adapt('+t.input+')')[1],t.answer,'paper W'+w);
   assert(forage(fox,w,v).won,'creature W'+w);
@@ -62,7 +67,7 @@ for(let w=1;w<=14;w++){
  const match=football(policy,rivals[0],w+7);
  assert(match.goals[0]>=match.goals[1]);
 }
-console.log('84 incidents, 56 transfer questions and all creature growth and football weeks passed in Python.');
+console.log('1,512 comparison items, 84 incidents, 56 transfer questions and all creature growth and football weeks passed in Python.');
 for(const tile of '0123456789a')for(const stage of [0,1,2])for(let id=1;id<=4;id++){
   const e={base:tile.repeat(35),stage,week:stage*6+1,bonus:[0,0,0,0]};
   const example=exampleTrip(e,id);
