@@ -258,8 +258,35 @@ function asciiTrim(buf) {
   return decoded.replace(/[\0 ]+$/g, '').replace(/^[\0 ]+/g, '');
 }
 
-function parseDs(buf) {
-  return asciiTrim(buf).split('\\').map(s => Number(s.trim())).filter(Number.isFinite);
+function parseStrictFloat(buf) {
+  const s = asciiTrim(buf);
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseStrictDsVec(buf, expectedLen) {
+  const raw = asciiTrim(buf);
+  if (!raw) return null;
+  const parts = raw.split('\\');
+  if (parts.length !== expectedLen) return null;
+  const out = [];
+  for (const part of parts) {
+    const t = part.trim();
+    if (!t) return null;
+    const n = Number(t);
+    if (!Number.isFinite(n)) return null;
+    out.push(n);
+  }
+  return out;
+}
+
+function trimDicomPadding(buf) {
+  let start = 0;
+  let end = buf.length;
+  while (start < end && (buf[start] === 0x00 || buf[start] === 0x20)) start += 1;
+  while (end > start && (buf[end - 1] === 0x00 || buf[end - 1] === 0x20)) end -= 1;
+  return buf.subarray(start, end);
 }
 
 function tagKey(g, e) {
@@ -323,12 +350,15 @@ export function parseDicom(input) {
     pixelRepresentation: 0,
     numberOfFrames: 1,
     sliceThickness: null,
+    spacingBetweenSlices: null,
     pixelSpacing: null,
     imagePositionPatient: null,
     imageOrientationPatient: null,
     rescaleIntercept: null,
     rescaleSlope: null,
     rescaleType: '',
+    invalidNumericTags: [],
+    datasetElements: new Map(),
     sourceImageSopUids: [],
     hasPrivateTags: false,
     hasPixelData: false,
@@ -481,12 +511,19 @@ export function parseDicom(input) {
       || hdr.len === 0xFFFFFFFF
       || (implicit && (STANDARD_SQ_TAGS.has(key) || (pos + hdr.len <= buf.length && looksLikeImplicitSequence(buf.subarray(pos, pos + hdr.len)))));
     if (isSeq) {
+      const seqStart = pos;
       const seqImplicit = implicit || (hdr.vr === 'UN' && hdr.len === 0xFFFFFFFF);
       parseSeq(key, hdr.len, key === '0008,2112', seqImplicit);
+      if (hdr.g >= 0x0008) {
+        out.datasetElements.set(key, buf.subarray(seqStart, pos));
+      }
       continue;
     }
     if (pos + hdr.len > buf.length) throw new Error(`truncated DICOM element ${key}`);
     const v = buf.subarray(pos, pos + hdr.len);
+    if (hdr.g >= 0x0008) {
+      out.datasetElements.set(key, v);
+    }
     if (key === '0008,0005') {
       charset = parseSpecificCharset(v);
       out.specificCharacterSet = asciiTrim(v);
@@ -508,8 +545,13 @@ export function parseDicom(input) {
     else if (key === '0010,0030') out.originalAttributes.patientBirthDate = asciiTrim(v);
     else if (key === '0010,0040') out.originalAttributes.patientSex = asciiTrim(v);
     else if (key === '0018,0050') {
-      const n = Number(asciiTrim(v));
-      if (Number.isFinite(n)) out.sliceThickness = n;
+      const n = parseStrictFloat(v);
+      if (n !== null) out.sliceThickness = n;
+      else out.invalidNumericTags.push('SliceThickness');
+    } else if (key === '0018,0088') {
+      const n = parseStrictFloat(v);
+      if (n !== null) out.spacingBetweenSlices = n;
+      else out.invalidNumericTags.push('SpacingBetweenSlices');
     } else if (key === '0018,1020') out.softwareVersions = decodeTextByCharset(v, charset);
     else if (key === '0020,000d') out.studyInstanceUid = asciiTrim(v);
     else if (key === '0020,000e') out.seriesInstanceUid = asciiTrim(v);
@@ -520,11 +562,13 @@ export function parseDicom(input) {
       const n = Number.parseInt(asciiTrim(v), 10);
       if (Number.isFinite(n)) out.instanceNumber = n;
     } else if (key === '0020,0032') {
-      const a = parseDs(v);
-      if (a.length === 3) out.imagePositionPatient = a;
+      const a = parseStrictDsVec(v, 3);
+      if (a) out.imagePositionPatient = a;
+      else out.invalidNumericTags.push('ImagePositionPatient');
     } else if (key === '0020,0037') {
-      const a = parseDs(v);
-      if (a.length === 6) out.imageOrientationPatient = a;
+      const a = parseStrictDsVec(v, 6);
+      if (a) out.imageOrientationPatient = a;
+      else out.invalidNumericTags.push('ImageOrientationPatient');
     } else if (key === '0020,0052') out.frameOfReferenceUid = asciiTrim(v);
     else if (key === '0028,0002' && v.length >= 2) out.samplesPerPixel = v.readUInt16LE(0);
     else if (key === '0028,0004') out.photometricInterpretation = asciiTrim(v);
@@ -537,18 +581,21 @@ export function parseDicom(input) {
     } else if (key === '0028,0010' && v.length >= 2) out.rows = v.readUInt16LE(0);
     else if (key === '0028,0011' && v.length >= 2) out.columns = v.readUInt16LE(0);
     else if (key === '0028,0030') {
-      const a = parseDs(v);
-      if (a.length === 2) out.pixelSpacing = a;
+      const a = parseStrictDsVec(v, 2);
+      if (a) out.pixelSpacing = a;
+      else out.invalidNumericTags.push('PixelSpacing');
     } else if (key === '0028,0100' && v.length >= 2) out.bitsAllocated = v.readUInt16LE(0);
     else if (key === '0028,0101' && v.length >= 2) out.bitsStored = v.readUInt16LE(0);
     else if (key === '0028,0102' && v.length >= 2) out.highBit = v.readUInt16LE(0);
     else if (key === '0028,0103' && v.length >= 2) out.pixelRepresentation = v.readUInt16LE(0);
     else if (key === '0028,1052') {
-      const n = Number(asciiTrim(v));
-      if (Number.isFinite(n)) out.rescaleIntercept = n;
+      const n = parseStrictFloat(v);
+      if (n !== null) out.rescaleIntercept = n;
+      else out.invalidNumericTags.push('RescaleIntercept');
     } else if (key === '0028,1053') {
-      const n = Number(asciiTrim(v));
-      if (Number.isFinite(n)) out.rescaleSlope = n;
+      const n = parseStrictFloat(v);
+      if (n !== null) out.rescaleSlope = n;
+      else out.invalidNumericTags.push('RescaleSlope');
     } else if (key === '0028,1054') out.rescaleType = asciiTrim(v);
     pos += hdr.len;
   }
@@ -585,6 +632,8 @@ export const IMMUTABLE_READBACK_ATTRIBUTES = [
   'SeriesInstanceUID',
   'StudyInstanceUID',
   'PatientID',
+  'IssuerOfPatientID',
+  'Modality',
   'FrameOfReferenceUID',
   'Rows',
   'Columns',
@@ -598,6 +647,7 @@ export const IMMUTABLE_READBACK_ATTRIBUTES = [
   'ImagePositionPatient',
   'ImageOrientationPatient',
   'SliceThickness',
+  'SpacingBetweenSlices',
   'RescaleSlope',
   'RescaleIntercept',
   'RescaleType',
@@ -605,6 +655,75 @@ export const IMMUTABLE_READBACK_ATTRIBUTES = [
   'SourceImageSequence',
   'PixelData',
 ];
+
+export const COERCIBLE_READBACK_ATTRIBUTES = [
+  'PatientName',
+  'PatientBirthDate',
+  'PatientSex',
+  'AccessionNumber',
+  'SpecificCharacterSet',
+  'StudyDate',
+  'StudyDescription',
+  'SeriesDescription',
+  'SeriesNumber',
+  'InstanceNumber',
+  'Manufacturer',
+  'InstitutionName',
+  'StationName',
+  'SoftwareVersions',
+  'DerivationDescription',
+  'TransferSyntaxUID',
+  'PrivateTags',
+];
+
+const ORIENTATION_COSINE_TOLERANCE = 1e-4;
+
+const EXPLICIT_IMMUTABLE_TAGS = new Set([
+  '0008,0008', // ImageType
+  '0008,0016', // SOPClassUID
+  '0008,0018', // SOPInstanceUID
+  '0008,0060', // Modality
+  '0008,2112', // SourceImageSequence
+  '0010,0020', // PatientID
+  '0010,0021', // IssuerOfPatientID
+  '0018,0050', // SliceThickness
+  '0018,0088', // SpacingBetweenSlices
+  '0020,000d', // StudyInstanceUID
+  '0020,000e', // SeriesInstanceUID
+  '0020,0032', // ImagePositionPatient
+  '0020,0037', // ImageOrientationPatient
+  '0020,0052', // FrameOfReferenceUID
+  '0028,0002', // SamplesPerPixel
+  '0028,0004', // PhotometricInterpretation
+  '0028,0010', // Rows
+  '0028,0011', // Columns
+  '0028,0030', // PixelSpacing
+  '0028,0100', // BitsAllocated
+  '0028,0101', // BitsStored
+  '0028,0102', // HighBit
+  '0028,0103', // PixelRepresentation
+  '0028,1052', // RescaleIntercept
+  '0028,1053', // RescaleSlope
+  '0028,1054', // RescaleType
+]);
+
+const COERCIBLE_TAG_MAP = new Map([
+  ['0008,0005', 'SpecificCharacterSet'],
+  ['0008,0020', 'StudyDate'],
+  ['0008,0050', 'AccessionNumber'],
+  ['0008,0070', 'Manufacturer'],
+  ['0008,0080', 'InstitutionName'],
+  ['0008,1010', 'StationName'],
+  ['0008,1030', 'StudyDescription'],
+  ['0008,103e', 'SeriesDescription'],
+  ['0008,2111', 'DerivationDescription'],
+  ['0010,0010', 'PatientName'],
+  ['0010,0030', 'PatientBirthDate'],
+  ['0010,0040', 'PatientSex'],
+  ['0018,1020', 'SoftwareVersions'],
+  ['0020,0011', 'SeriesNumber'],
+  ['0020,0013', 'InstanceNumber'],
+]);
 
 export function decodeScaledPixels(input, parsed) {
   const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
@@ -640,6 +759,9 @@ export function decodeScaledPixels(input, parsed) {
   const signed = parsed.pixelRepresentation === 1;
   const slope = parsed.rescaleSlope ?? 1.0;
   const intercept = parsed.rescaleIntercept ?? 0.0;
+  if (!Number.isFinite(slope) || !Number.isFinite(intercept)) {
+    throw new Error('non-finite RescaleSlope or RescaleIntercept during read-back decode');
+  }
   const out = new Float64Array(count);
   for (let i = 0; i < count; i += 1) {
     const word = bitsAlloc === 16
@@ -647,7 +769,11 @@ export function decodeScaledPixels(input, parsed) {
       : buf[parsed.pixelDataOffset + i];
     const masked = (word >>> shift) & mask;
     const sample = signed && (masked & signBit) !== 0 ? masked - signedMod : masked;
-    out[i] = sample * slope + intercept;
+    const v = sample * slope + intercept;
+    if (!Number.isFinite(v)) {
+      throw new Error('non-finite scaled pixel value during read-back decode');
+    }
+    out[i] = v;
   }
   return out;
 }
@@ -673,11 +799,20 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
   }
 
   const escalate = (attribute, kind, detail) => escalations.push({ attribute, kind, detail });
+  for (const attr of sealed.invalidNumericTags) {
+    escalate(attr, 'invalid-numeric-attribute', 'sealed object contains non-finite or malformed numeric attribute');
+  }
+  for (const attr of remote.invalidNumericTags) {
+    escalate(attr, 'invalid-numeric-attribute', 'read-back object contains non-finite or malformed numeric attribute');
+  }
+
   if (sealed.sopClassUid !== remote.sopClassUid) escalate('SOPClassUID', 'identity-mismatch', 'SOPClassUID differs on read-back');
   if (sealed.sopInstanceUid !== remote.sopInstanceUid) escalate('SOPInstanceUID', 'identity-mismatch', 'SOPInstanceUID differs on read-back');
   if (sealed.seriesInstanceUid !== remote.seriesInstanceUid) escalate('SeriesInstanceUID', 'identity-mismatch', 'SeriesInstanceUID differs on read-back');
   if (sealed.studyInstanceUid !== remote.studyInstanceUid) escalate('StudyInstanceUID', 'identity-mismatch', 'StudyInstanceUID differs on read-back');
   if (sealed.patientId !== remote.patientId) escalate('PatientID', 'identity-mismatch', 'PatientID differs on read-back');
+  if (sealed.issuerOfPatientId !== remote.issuerOfPatientId) escalate('IssuerOfPatientID', 'identity-mismatch', 'IssuerOfPatientID differs on read-back');
+  if (sealed.modality.toLowerCase() !== remote.modality.toLowerCase()) escalate('Modality', 'identity-mismatch', 'Modality differs on read-back');
   if (sealed.frameOfReferenceUid !== remote.frameOfReferenceUid) escalate('FrameOfReferenceUID', 'geometry-mismatch', 'FrameOfReferenceUID differs on read-back');
   if (sealed.rows !== remote.rows || sealed.columns !== remote.columns || sealed.samplesPerPixel !== remote.samplesPerPixel) {
     escalate('ImageMatrix', 'geometry-mismatch', `matrix ${sealed.rows}x${sealed.columns}x${sealed.samplesPerPixel} vs ${remote.rows}x${remote.columns}x${remote.samplesPerPixel}`);
@@ -685,33 +820,90 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
   if (sealed.photometricInterpretation.toLowerCase() !== remote.photometricInterpretation.toLowerCase()) {
     escalate('PhotometricInterpretation', 'pixel-mismatch', 'PhotometricInterpretation differs on read-back');
   }
+  if (sealed.bitsAllocated !== remote.bitsAllocated) escalate('BitsAllocated', 'pixel-mismatch', 'BitsAllocated differs on read-back');
+  if (sealed.bitsStored !== remote.bitsStored) escalate('BitsStored', 'pixel-mismatch', 'BitsStored differs on read-back');
+  if (sealed.highBit !== remote.highBit) escalate('HighBit', 'pixel-mismatch', 'HighBit differs on read-back');
+  if (sealed.pixelRepresentation !== remote.pixelRepresentation) escalate('PixelRepresentation', 'pixel-mismatch', 'PixelRepresentation differs on read-back');
   if (JSON.stringify(sealed.imageType) !== JSON.stringify(remote.imageType)) {
     escalate('ImageType', 'derivation-mismatch', 'ImageType differs on read-back');
   }
+
+  const checkExactScalar = (attr, kind, a, b, tol) => {
+    if (a !== null && b !== null) {
+      const d = Math.abs(a - b);
+      if (!Number.isFinite(d) || d > tol) {
+        escalate(attr, kind, `${attr} differs on read-back`);
+      }
+    } else if (a !== null || b !== null) {
+      escalate(attr, kind, `${attr} missing or added on read-back`);
+    }
+  };
+  checkExactScalar('RescaleSlope', 'units-mismatch', sealed.rescaleSlope, remote.rescaleSlope, 1e-9);
+  checkExactScalar('RescaleIntercept', 'units-mismatch', sealed.rescaleIntercept, remote.rescaleIntercept, 1e-9);
   if (sealed.rescaleType.toLowerCase() !== remote.rescaleType.toLowerCase()) {
-    escalate('RescaleType', 'units-mismatch', `RescaleType '${sealed.rescaleType}' vs '${remote.rescaleType}'`);
+    // Do NOT echo arbitrary remote free text into transfer snapshots/audit.
+    escalate('RescaleType', 'units-mismatch', 'RescaleType differs on read-back');
   }
 
-  const checkVec = (attr, a, b) => {
+  const checkMmVec = (attr, a, b) => {
     if (a && b && a.length === b.length) {
       let maxD = 0;
-      for (let i = 0; i < a.length; i += 1) maxD = Math.max(maxD, Math.abs(a[i] - b[i]));
-      if (maxD > maxGeometryDeltaMm) maxGeometryDeltaMm = maxD;
-      if (maxD > geomTolMm) escalate(attr, 'geometry-mismatch', `max delta ${maxD.toFixed(6)} exceeds tolerance ${geomTolMm}`);
+      let nonFinite = false;
+      for (let i = 0; i < a.length; i += 1) {
+        const d = Math.abs(a[i] - b[i]);
+        if (!Number.isFinite(d)) {
+          nonFinite = true;
+          break;
+        }
+        if (d > maxD) maxD = d;
+      }
+      if (nonFinite) {
+        escalate(attr, 'geometry-mismatch', `${attr} contains non-finite value`);
+      } else {
+        if (maxD > maxGeometryDeltaMm) maxGeometryDeltaMm = maxD;
+        if (maxD > geomTolMm) escalate(attr, 'geometry-mismatch', `max delta ${maxD.toFixed(6)} exceeds tolerance ${geomTolMm}`);
+      }
     } else if (a || b) {
       escalate(attr, 'geometry-mismatch', `${attr} missing or altered on read-back`);
     }
   };
-  checkVec('ImagePositionPatient', sealed.imagePositionPatient, remote.imagePositionPatient);
-  checkVec('ImageOrientationPatient', sealed.imageOrientationPatient, remote.imageOrientationPatient);
-  checkVec('PixelSpacing', sealed.pixelSpacing, remote.pixelSpacing);
-  if (sealed.sliceThickness !== null && remote.sliceThickness !== null) {
-    const d = Math.abs(sealed.sliceThickness - remote.sliceThickness);
-    if (d > maxGeometryDeltaMm) maxGeometryDeltaMm = d;
-    if (d > geomTolMm) escalate('SliceThickness', 'geometry-mismatch', `delta ${d.toFixed(6)} exceeds tolerance ${geomTolMm}`);
-  } else if (sealed.sliceThickness !== null || remote.sliceThickness !== null) {
-    escalate('SliceThickness', 'geometry-mismatch', 'SliceThickness missing or altered');
+  checkMmVec('ImagePositionPatient', sealed.imagePositionPatient, remote.imagePositionPatient);
+  checkMmVec('PixelSpacing', sealed.pixelSpacing, remote.pixelSpacing);
+
+  // Unitless direction cosines use a dedicated angular/cosine tolerance, NOT geometryToleranceMm!
+  if (sealed.imageOrientationPatient && remote.imageOrientationPatient) {
+    let maxCosD = 0;
+    let nonFinite = false;
+    for (let i = 0; i < 6; i += 1) {
+      const d = Math.abs(sealed.imageOrientationPatient[i] - remote.imageOrientationPatient[i]);
+      if (!Number.isFinite(d)) {
+        nonFinite = true;
+        break;
+      }
+      if (d > maxCosD) maxCosD = d;
+    }
+    if (nonFinite || maxCosD > ORIENTATION_COSINE_TOLERANCE) {
+      escalate('ImageOrientationPatient', 'geometry-mismatch', `direction cosine delta ${maxCosD.toFixed(6)} exceeds tolerance ${ORIENTATION_COSINE_TOLERANCE}`);
+    }
+  } else if (sealed.imageOrientationPatient || remote.imageOrientationPatient) {
+    escalate('ImageOrientationPatient', 'geometry-mismatch', 'ImageOrientationPatient missing or altered on read-back');
   }
+
+  const checkMmScalar = (attr, a, b) => {
+    if (a !== null && b !== null) {
+      const d = Math.abs(a - b);
+      if (!Number.isFinite(d)) {
+        escalate(attr, 'geometry-mismatch', `${attr} contains non-finite value`);
+      } else {
+        if (d > maxGeometryDeltaMm) maxGeometryDeltaMm = d;
+        if (d > geomTolMm) escalate(attr, 'geometry-mismatch', `delta ${d.toFixed(6)} exceeds tolerance ${geomTolMm}`);
+      }
+    } else if (a !== null || b !== null) {
+      escalate(attr, 'geometry-mismatch', `${attr} missing or altered on read-back`);
+    }
+  };
+  checkMmScalar('SliceThickness', sealed.sliceThickness, remote.sliceThickness);
+  checkMmScalar('SpacingBetweenSlices', sealed.spacingBetweenSlices, remote.spacingBetweenSlices);
 
   const sealedRefs = [...new Set(sealed.sourceImageSopUids)].sort();
   const remoteRefs = [...new Set(remote.sourceImageSopUids)].sort();
@@ -726,10 +918,22 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
       escalate('PixelData', 'pixel-mismatch', `pixel count ${sp.length} vs ${rp.length}`);
     } else {
       let maxD = 0;
-      for (let i = 0; i < sp.length; i += 1) maxD = Math.max(maxD, Math.abs(sp[i] - rp[i]));
-      maxPixelDelta = maxD;
-      if (!Number.isFinite(maxD) || maxD > pixelTol) {
-        escalate('PixelData', 'pixel-mismatch', `max physical pixel delta ${maxD.toFixed(6)} exceeds tolerance ${pixelTol}`);
+      let nonFinite = false;
+      for (let i = 0; i < sp.length; i += 1) {
+        const d = Math.abs(sp[i] - rp[i]);
+        if (!Number.isFinite(d)) {
+          nonFinite = true;
+          break;
+        }
+        if (d > maxD) maxD = d;
+      }
+      if (nonFinite) {
+        escalate('PixelData', 'pixel-mismatch', 'non-finite pixel delta on read-back');
+      } else {
+        maxPixelDelta = maxD;
+        if (maxD > pixelTol) {
+          escalate('PixelData', 'pixel-mismatch', `max physical pixel delta ${maxD.toFixed(6)} exceeds tolerance ${pixelTol}`);
+        }
       }
     }
   } catch (err) {
@@ -737,32 +941,46 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
   }
 
   const allowedSet = new Set(allowedCoercions.map(a => String(a).trim().toLowerCase()));
-  const checkMeta = (attribute, changed) => {
-    if (!changed) return;
+  const recordCoercible = attribute => {
     if (allowedSet.has(attribute.toLowerCase())) {
       coercions.push({ attribute, kind: 'permitted-coercion', detail: 'attribute coerced within destination allowedCoercions policy' });
     } else {
       escalations.push({ attribute, kind: 'unexpected-coercion', detail: 'attribute altered outside destination allowedCoercions policy' });
     }
   };
-  checkMeta('PatientName', sealed.originalAttributes.patientName !== remote.originalAttributes.patientName);
-  checkMeta('IssuerOfPatientID', sealed.issuerOfPatientId !== remote.issuerOfPatientId);
-  checkMeta('PatientBirthDate', sealed.originalAttributes.patientBirthDate !== remote.originalAttributes.patientBirthDate);
-  checkMeta('PatientSex', sealed.originalAttributes.patientSex !== remote.originalAttributes.patientSex);
-  checkMeta('AccessionNumber', sealed.originalAttributes.accessionNumber !== remote.originalAttributes.accessionNumber);
-  checkMeta('SpecificCharacterSet', sealed.specificCharacterSet !== remote.specificCharacterSet);
-  checkMeta('StudyDate', sealed.studyDate !== remote.studyDate);
-  checkMeta('StudyDescription', sealed.studyDescription !== remote.studyDescription);
-  checkMeta('SeriesDescription', sealed.seriesDescription !== remote.seriesDescription);
-  checkMeta('SeriesNumber', sealed.seriesNumber !== remote.seriesNumber);
-  checkMeta('InstanceNumber', sealed.instanceNumber !== remote.instanceNumber);
-  checkMeta('Manufacturer', sealed.manufacturer !== remote.manufacturer);
-  checkMeta('InstitutionName', sealed.institutionName !== remote.institutionName);
-  checkMeta('StationName', sealed.stationName !== remote.stationName);
-  checkMeta('SoftwareVersions', sealed.softwareVersions !== remote.softwareVersions);
-  checkMeta('DerivationDescription', sealed.derivationDescription !== remote.derivationDescription);
-  checkMeta('TransferSyntaxUID', sealed.transferSyntaxUid !== remote.transferSyntaxUid);
-  checkMeta('PrivateTags', remote.hasPrivateTags && !sealed.hasPrivateTags);
+
+  if (sealed.transferSyntaxUid !== remote.transferSyntaxUid) {
+    recordCoercible('TransferSyntaxUID');
+  }
+
+  const allTags = [...new Set([...sealed.datasetElements.keys(), ...remote.datasetElements.keys()])].sort();
+  let privateTagsChanged = false;
+  for (const tag of allTags) {
+    if (EXPLICIT_IMMUTABLE_TAGS.has(tag)) continue;
+    const sRaw = sealed.datasetElements.get(tag);
+    const rRaw = remote.datasetElements.get(tag);
+    const sTrim = sRaw ? trimDicomPadding(sRaw) : null;
+    const rTrim = rRaw ? trimDicomPadding(rRaw) : null;
+    if (sTrim && rTrim && sTrim.equals(rTrim)) continue;
+    const group = Number.parseInt(tag.slice(0, 4), 16);
+    if (group % 2 === 1) {
+      privateTagsChanged = true;
+      continue;
+    }
+    const coercibleName = COERCIBLE_TAG_MAP.get(tag);
+    if (coercibleName) {
+      recordCoercible(coercibleName);
+    } else {
+      escalations.push({
+        attribute: `(${tag.toUpperCase()})`,
+        kind: 'unexpected-tag-change',
+        detail: 'dataset attribute added, removed, or altered on read-back',
+      });
+    }
+  }
+  if (privateTagsChanged || remote.hasPrivateTags !== sealed.hasPrivateTags) {
+    recordCoercible('PrivateTags');
+  }
 
   return { verified: escalations.length === 0, maxPixelDelta, maxGeometryDeltaMm, coercions, escalations };
 }

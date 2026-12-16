@@ -854,6 +854,23 @@ export function definePacsPanel(view = globalThis.window) {
       this.#deliveryStatus.textContent = msg;
     }
 
+    #deliveryNode(snap = this.#activeDelivery?.snapshot) {
+      const nodeId = snap?.nodeId || this.#activeDelivery?.nodeId || this.#nodeSelect?.value;
+      return this.#info?.dicom?.nodes?.find(n => n.id === nodeId) || null;
+    }
+
+    #needsReadBack(snap = this.#activeDelivery?.snapshot) {
+      if (!snap || snap.state !== 'accepted') return false;
+      const node = this.#deliveryNode(snap);
+      return Boolean(node?.verification?.includes('readBack') && !snap.verification?.readBack);
+    }
+
+    #needsViewerConfirmation(snap = this.#activeDelivery?.snapshot) {
+      if (!snap || snap.state !== 'accepted') return false;
+      const node = this.#deliveryNode(snap);
+      return Boolean(node?.verification?.includes('viewer') && !snap.verification?.viewer?.complete);
+    }
+
     #formatDeliverySummary(snap) {
       const c = snap.counts || {};
       const acc = (c.accepted || 0) + (c.acceptedWithWarning || 0);
@@ -869,12 +886,16 @@ export function definePacsPanel(view = globalThis.window) {
           const count = rb.escalations?.length || Math.max(0, (rb.expected || 0) - (rb.verified || 0));
           parts.push(`read-back escalated (${count} difference${count === 1 ? '' : 's'})`);
         }
+      } else if (this.#needsReadBack(snap)) {
+        parts.push('read-back not verified');
       }
       const v = snap.verification?.viewer;
       if (v) {
         parts.push(v.complete
           ? `viewer confirmed (${v.viewerProduct} ${v.viewerVersion})`
           : `viewer review partial (${v.viewerProduct} ${v.viewerVersion})`);
+      } else if (this.#needsViewerConfirmation(snap)) {
+        parts.push('viewer confirmation pending');
       }
       const suffix = parts.length ? ` · ${parts.join(' · ')}` : '';
       return `PACS delivery ${snap.state}: ${acc}/${c.total || 0} accepted, ${c.rejected || 0} rejected, ${c.unknown || 0} unknown${suffix}.`;
@@ -891,16 +912,19 @@ export function definePacsPanel(view = globalThis.window) {
         snap.verification?.readBack
         && (!snap.verification.readBack.complete || (snap.verification.readBack.escalations?.length || 0) > 0),
       );
-      const tone = snap.state === 'accepted' && !rbEscalated
+      const rbMissing = this.#needsReadBack(snap);
+      const rbIssue = rbEscalated || rbMissing;
+      const tone = snap.state === 'accepted' && !rbIssue
         ? 'success'
-        : (snap.state === 'accepted' && rbEscalated) || (snap.state === 'paused' || snap.state === 'partial' || snap.state === 'unknown' || snap.state === 'cancelled')
+        : (snap.state === 'accepted' && rbIssue) || (snap.state === 'paused' || snap.state === 'partial' || snap.state === 'unknown' || snap.state === 'cancelled')
           ? 'warning'
           : snap.state === 'failed'
             ? 'error'
             : 'info';
       this.#deliveryStatus.className = `nd-message ${tone}`;
       this.#deliveryStatus.textContent = this.#formatDeliverySummary(snap);
-      const canRetry = ['partial', 'failed', 'cancelled'].includes(snap.state) && (snap.counts?.unknown || 0) === 0;
+      const canRetry = (['partial', 'failed', 'cancelled'].includes(snap.state) && (snap.counts?.unknown || 0) === 0) || rbMissing;
+      this.#retryDeliveryBtn.textContent = rbMissing ? 'Verify read-back' : 'Retry PACS delivery';
       this.#retryDeliveryBtn.hidden = !canRetry;
     }
 
@@ -1357,17 +1381,25 @@ export function definePacsPanel(view = globalThis.window) {
       this.#loadBtn.disabled = lock || this.#roleSelections.size === 0;
       this.#discardBtn.hidden = !this.#activeRetrieval;
       this.#discardBtn.disabled = lock;
+      const rbMissing = this.#needsReadBack(this.#activeDelivery?.snapshot);
       const canRetry = Boolean(
         this.#activeDelivery
-        && ['partial', 'failed', 'cancelled'].includes(this.#activeDelivery.state)
-        && (this.#activeDelivery.snapshot?.counts?.unknown || 0) === 0,
+        && (
+          (['partial', 'failed', 'cancelled'].includes(this.#activeDelivery.state)
+            && (this.#activeDelivery.snapshot?.counts?.unknown || 0) === 0)
+          || rbMissing
+        ),
       );
+      this.#retryDeliveryBtn.textContent = rbMissing ? 'Verify read-back' : 'Retry PACS delivery';
       this.#retryDeliveryBtn.hidden = !canRetry;
       this.#retryDeliveryBtn.disabled = lock;
       const canCheckStatus = Boolean(
         this.#activeDelivery
-        && !TERMINAL_DELIVERY_STATES.has(this.#activeDelivery.state)
-        && !this.#busy,
+        && !this.#busy
+        && (
+          !TERMINAL_DELIVERY_STATES.has(this.#activeDelivery.state)
+          || (this.#activeDelivery.transferId && this.#needsViewerConfirmation(this.#activeDelivery.snapshot))
+        ),
       );
       this.#checkDeliveryBtn.hidden = !canCheckStatus;
       this.#checkDeliveryBtn.disabled = lock;

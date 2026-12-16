@@ -2738,19 +2738,55 @@ fn r3_utf8_and_latin1_patient_names_preserved() {
 
 #[tokio::test]
 async fn stage3_readback_coercion_duplicate_viewer_and_strict_origins() {
-    // 1. Config validation rejects immutable attributes in allowedCoercions.
+    // 1. Config validation rejects immutable attributes, unknown coercion names,
+    //    coercionPolicy="none" with non-empty allowedCoercions, readBack without retrieve,
+    //    and empty product metadata.
     for bad_attr in [
         "PatientID",
+        "IssuerOfPatientID",
+        "Modality",
         "SOPInstanceUID",
         "ImagePositionPatient",
+        "SpacingBetweenSlices",
         "PixelData",
         "RescaleSlope",
+        "MisspelledTag",
     ] {
         let mut cfg = pacs_config("r1", 10_000_000, 32);
+        cfg.nodes[0].coercion_policy = "allowlist".into();
         cfg.nodes[0].allowed_coercions = vec![bad_attr.to_string()];
         assert!(
             cfg.validate().is_err(),
-            "allowedCoercions must reject immutable attribute {bad_attr}"
+            "allowedCoercions must reject invalid/immutable attribute {bad_attr}"
+        );
+    }
+    {
+        let mut cfg = pacs_config("r1", 10_000_000, 32);
+        cfg.nodes[0].coercion_policy = "none".into();
+        cfg.nodes[0].allowed_coercions = vec!["PatientName".into()];
+        assert!(
+            cfg.validate().is_err(),
+            "coercionPolicy='none' must reject non-empty allowedCoercions"
+        );
+    }
+    {
+        let mut cfg = pacs_config("r1", 10_000_000, 32);
+        cfg.nodes[0].operations = vec![PacsOperation::Store];
+        cfg.nodes[0].verification = vec![VerificationMethod::ReadBack];
+        assert!(
+            cfg.validate().is_err(),
+            "readBack verification must require retrieve operation"
+        );
+    }
+    {
+        let mut cfg = pacs_config("r1", 10_000_000, 32);
+        cfg.nodes[0].viewer_product = Some(compute_server::pacs::config::ProductRecord {
+            name: "".into(),
+            version: "1.0".into(),
+        });
+        assert!(
+            cfg.validate().is_err(),
+            "empty viewerProduct.name must fail validation"
         );
     }
 
@@ -2758,8 +2794,13 @@ async fn stage3_readback_coercion_duplicate_viewer_and_strict_origins() {
     let dir = tempfile::tempdir().unwrap();
     let mut pcfg = pacs_config("r3", 20_000_000, 64);
     pcfg.nodes[0].verification = vec![VerificationMethod::Query, VerificationMethod::ReadBack];
+    pcfg.nodes[0].coercion_policy = "allowlist".into();
     pcfg.nodes[0].allowed_coercions = vec!["PatientName".to_string()];
     pcfg.nodes[0].duplicate_policy = "reject-duplicate".to_string();
+    pcfg.nodes[0].viewer_product = Some(compute_server::pacs::config::ProductRecord {
+        name: "Orthanc Stone Web Viewer".into(),
+        version: "25.6.3".into(),
+    });
     let mut scfg = serve_config(dir.path().to_path_buf(), false, pcfg);
     scfg.strict_origins = true;
     scfg.allow_origins = vec!["https://pacs.hospital.example".to_string()];
@@ -3133,6 +3174,824 @@ async fn stage3_readback_coercion_duplicate_viewer_and_strict_origins() {
     assert_eq!(
         dup_receipt.outcome,
         compute_server::pacs::adapter::StoreSlotOutcome::Rejected
+    );
+
+    running.shutdown().await;
+}
+
+#[tokio::test]
+async fn stage3_readback_edge_cases_auth_recheck_and_viewer_gating() {
+    use compute_server::pacs::dicom::compare_read_back;
+
+    fn elem(g: u16, e: u16, vr: &[u8; 2], data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&g.to_le_bytes());
+        out.extend_from_slice(&e.to_le_bytes());
+        out.extend_from_slice(vr);
+        let pad = usize::from(data.len() % 2 == 1);
+        let pad_byte = if vr == b"UI" || vr == b"OB" || vr == b"OW" {
+            0u8
+        } else {
+            b' '
+        };
+        let total = data.len() + pad;
+        if matches!(vr, b"OB" | b"OW" | b"SQ" | b"UN" | b"UT" | b"OF" | b"OD") {
+            out.extend_from_slice(&[0, 0]);
+            out.extend_from_slice(&(total as u32).to_le_bytes());
+        } else {
+            out.extend_from_slice(&(total as u16).to_le_bytes());
+        }
+        out.extend_from_slice(data);
+        if pad == 1 {
+            out.push(pad_byte);
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_vec_dcm(
+        modality: &str,
+        issuer: &str,
+        slice_thickness: Option<&str>,
+        spacing_between: Option<&str>,
+        orientation: &str,
+        bits_stored: u16,
+        high_bit: u16,
+        slope: Option<&str>,
+        rescale_type: &str,
+        zero_pixels: bool,
+        extra: &[u8],
+    ) -> Vec<u8> {
+        let sop_class = "1.2.840.10008.5.1.4.1.1.4";
+        let sop_uid = "1.2.826.0.1.3680043.10.900.3.1";
+        let mut meta = Vec::new();
+        meta.extend(elem(0x0002, 0x0001, b"OB", &[0x00, 0x01]));
+        meta.extend(elem(0x0002, 0x0002, b"UI", sop_class.as_bytes()));
+        meta.extend(elem(0x0002, 0x0003, b"UI", sop_uid.as_bytes()));
+        meta.extend(elem(0x0002, 0x0010, b"UI", b"1.2.840.10008.1.2.1"));
+        let mut out = vec![0u8; 128];
+        out.extend_from_slice(b"DICM");
+        out.extend(elem(
+            0x0002,
+            0x0000,
+            b"UL",
+            &(meta.len() as u32).to_le_bytes(),
+        ));
+        out.extend(meta);
+        out.extend(elem(0x0008, 0x0008, b"CS", b"DERIVED\\SECONDARY"));
+        out.extend(elem(0x0008, 0x0016, b"UI", sop_class.as_bytes()));
+        out.extend(elem(0x0008, 0x0018, b"UI", sop_uid.as_bytes()));
+        out.extend(elem(0x0008, 0x0020, b"DA", b"20260101"));
+        out.extend(elem(0x0008, 0x0060, b"CS", modality.as_bytes()));
+        out.extend(elem(0x0010, 0x0010, b"PN", b"DOE^JANE"));
+        out.extend(elem(0x0010, 0x0020, b"LO", b"PAT001"));
+        out.extend(elem(0x0010, 0x0021, b"LO", issuer.as_bytes()));
+        if let Some(st) = slice_thickness {
+            out.extend(elem(0x0018, 0x0050, b"DS", st.as_bytes()));
+        }
+        if let Some(sb) = spacing_between {
+            out.extend(elem(0x0018, 0x0088, b"DS", sb.as_bytes()));
+        }
+        out.extend(elem(0x0020, 0x000D, b"UI", b"1.2.826.0.1.3680043.10.900.1"));
+        out.extend(elem(0x0020, 0x000E, b"UI", b"1.2.826.0.1.3680043.10.900.2"));
+        out.extend(elem(0x0020, 0x0032, b"DS", b"0\\0\\0"));
+        out.extend(elem(0x0020, 0x0037, b"DS", orientation.as_bytes()));
+        out.extend(elem(
+            0x0020,
+            0x0052,
+            b"UI",
+            b"1.2.826.0.1.3680043.10.900.99",
+        ));
+        out.extend(elem(0x0028, 0x0002, b"US", &1u16.to_le_bytes()));
+        out.extend(elem(0x0028, 0x0004, b"CS", b"MONOCHROME2"));
+        out.extend(elem(0x0028, 0x0010, b"US", &4u16.to_le_bytes()));
+        out.extend(elem(0x0028, 0x0011, b"US", &4u16.to_le_bytes()));
+        out.extend(elem(0x0028, 0x0030, b"DS", b"1\\1"));
+        out.extend(elem(0x0028, 0x0100, b"US", &16u16.to_le_bytes()));
+        out.extend(elem(0x0028, 0x0101, b"US", &bits_stored.to_le_bytes()));
+        out.extend(elem(0x0028, 0x0102, b"US", &high_bit.to_le_bytes()));
+        out.extend(elem(0x0028, 0x0103, b"US", &0u16.to_le_bytes()));
+        out.extend(elem(0x0028, 0x1052, b"DS", b"0"));
+        if let Some(sl) = slope {
+            out.extend(elem(0x0028, 0x1053, b"DS", sl.as_bytes()));
+        }
+        out.extend(elem(0x0028, 0x1054, b"LO", rescale_type.as_bytes()));
+        out.extend_from_slice(extra);
+        let mut px = Vec::with_capacity(32);
+        for i in 0..16u16 {
+            px.extend_from_slice(&(if zero_pixels { 0 } else { 100 + i }).to_le_bytes());
+        }
+        out.extend(elem(0x7FE0, 0x0010, b"OW", &px));
+        out
+    }
+
+    let base_dcm = build_vec_dcm(
+        "MR",
+        "HOSP",
+        Some("1"),
+        Some("1"),
+        "1\\0\\0\\0\\1\\0",
+        16,
+        15,
+        Some("1"),
+        "ms",
+        false,
+        &[],
+    );
+    let zero_dcm = build_vec_dcm(
+        "MR",
+        "HOSP",
+        Some("1"),
+        Some("1"),
+        "1\\0\\0\\0\\1\\0",
+        16,
+        15,
+        Some("1"),
+        "ms",
+        true,
+        &[],
+    );
+
+    let cases: Vec<(&str, &Vec<u8>, Vec<u8>, f64)> = vec![
+        (
+            "NaN RescaleSlope",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("NaN"),
+                "ms",
+                false,
+                &[],
+            ),
+            1e-3,
+        ),
+        (
+            "NaN SliceThickness",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("NaN"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &[],
+            ),
+            1e-3,
+        ),
+        (
+            "Removed RescaleSlope",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                None,
+                "ms",
+                false,
+                &[],
+            ),
+            1e-3,
+        ),
+        (
+            "Slope 1->1000 on zero slice",
+            &zero_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1000"),
+                "ms",
+                true,
+                &[],
+            ),
+            1e-3,
+        ),
+        (
+            "BitsStored/HighBit 16/15->12/11",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                12,
+                11,
+                Some("1"),
+                "ms",
+                false,
+                &[],
+            ),
+            1e-3,
+        ),
+        (
+            "Modality MR->OT",
+            &base_dcm,
+            build_vec_dcm(
+                "OT",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &[],
+            ),
+            1e-3,
+        ),
+        (
+            "IssuerOfPatientID changed",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "OTHER_HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &[],
+            ),
+            1e-3,
+        ),
+        (
+            "SpacingBetweenSlices 1->9",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("9"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &[],
+            ),
+            1e-3,
+        ),
+        (
+            "StudyTime added",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &elem(0x0008, 0x0030, b"TM", b"120000"),
+            ),
+            1e-3,
+        ),
+        (
+            "ReferringPhysicianName added",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &elem(0x0008, 0x0090, b"PN", b"DR^SMITH"),
+            ),
+            1e-3,
+        ),
+        (
+            "LossyImageCompression added",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &elem(0x0028, 0x2110, b"CS", b"01"),
+            ),
+            1e-3,
+        ),
+        (
+            "PixelPaddingValue added",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &elem(0x0028, 0x0120, b"US", &0u16.to_le_bytes()),
+            ),
+            1e-3,
+        ),
+        (
+            "WindowCenter added",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &elem(0x0028, 0x1050, b"DS", b"500"),
+            ),
+            1e-3,
+        ),
+        (
+            "RealWorldValueMappingSequence added",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "1\\0\\0\\0\\1\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &elem(0x0040, 0x9096, b"SQ", &[]),
+            ),
+            1e-3,
+        ),
+        (
+            "25 deg rotation under geomTolMm=0.5",
+            &base_dcm,
+            build_vec_dcm(
+                "MR",
+                "HOSP",
+                Some("1"),
+                Some("1"),
+                "0.9063\\0.4226\\0\\-0.4226\\0.9063\\0",
+                16,
+                15,
+                Some("1"),
+                "ms",
+                false,
+                &[],
+            ),
+            0.5,
+        ),
+    ];
+    for (label, sealed, remote, geom_tol) in cases {
+        let cmp = compare_read_back(sealed, &remote, &[], 1e-3, geom_tol);
+        assert!(
+            !cmp.verified,
+            "case '{label}' must fail read-back verification"
+        );
+        assert!(
+            !cmp.escalations.is_empty(),
+            "case '{label}' must record an escalation"
+        );
+    }
+
+    let bad_units = build_vec_dcm(
+        "MR",
+        "HOSP",
+        Some("1"),
+        Some("1"),
+        "1\\0\\0\\0\\1\\0",
+        16,
+        15,
+        Some("1"),
+        "SECRET_PHI_TEXT",
+        false,
+        &[],
+    );
+    let cmp_units = compare_read_back(&base_dcm, &bad_units, &[], 1e-3, 1e-3);
+    assert!(!cmp_units.verified);
+    let serialized_units = format!("{cmp_units:?}");
+    assert!(
+        !serialized_units.contains("SECRET_PHI_TEXT"),
+        "RescaleType detail must not echo remote text"
+    );
+
+    // 2. Owner disconnect during verify_query MUST pause delivery and fire ZERO outbound read-back calls!
+    let dir = tempfile::tempdir().unwrap();
+    let mut pcfg = pacs_config("r3", 20_000_000, 64);
+    pcfg.nodes[0].verification = vec![VerificationMethod::Query, VerificationMethod::ReadBack];
+    pcfg.nodes[0].viewer_product = Some(compute_server::pacs::config::ProductRecord {
+        name: "Orthanc Stone Web Viewer".into(),
+        version: "25.6.3".into(),
+    });
+    let scfg = serve_config(dir.path().to_path_buf(), false, pcfg);
+    let running = server::start(scfg).await.unwrap();
+    let base = running.base_url("http");
+    let http = reqwest::Client::new();
+    let (token, owner) = pair(&http, &base).await;
+    let pacs = running.pacs.as_ref().unwrap().clone();
+    pacs.grant_owner(OwnerGrant {
+        owner: owner.clone(),
+        principal: "clinic-principal".into(),
+        node_id: "lab".into(),
+        operations: vec![
+            PacsOperation::Search,
+            PacsOperation::Retrieve,
+            PacsOperation::Store,
+        ],
+        output_families: vec!["derivedMR".into()],
+        study_scope: StudyScope {
+            allow_all_studies: true,
+            ..Default::default()
+        },
+        granted_by: "ops".into(),
+        granted_at: "2026-01-01T00:00:00Z".into(),
+    })
+    .unwrap();
+    let mem: std::sync::Arc<MemoryPacs> = pacs.memory_backend("lab").unwrap();
+    let study_uid = "1.2.826.0.1.3680043.10.350.1";
+    let series_uid = "1.2.826.0.1.3680043.10.350.2";
+    let src_sop = "1.2.826.0.1.3680043.10.350.3.1";
+    mem.insert_remote(make_mr(
+        "PAT001", study_uid, series_uid, src_sop, 1, 0.0, None, false,
+    ))
+    .unwrap();
+
+    let search: Value = http
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "auth-recheck-search")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r3", "filters": { "patientId": "PAT001" } }))
+        .send().await.unwrap().json().await.unwrap();
+    let sid = search["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ret_create: Value = http
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "auth-recheck-ret")
+        .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": sid }] }))
+        .send().await.unwrap().json().await.unwrap();
+    let rid = ret_create["retrievalId"].as_str().unwrap().to_string();
+    for _ in 0..40 {
+        let r: Value = http
+            .get(format!("{base}/api/v1/dicom/retrievals/{rid}"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if r["status"] == "ready" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    let pacs_for_hook = pacs.clone();
+    let owner_for_hook = owner.clone();
+    mem.set_on_verify_query(Some(move |_sop: &str| {
+        pacs_for_hook.on_owner_disconnected(&owner_for_hook);
+    }));
+
+    let exp: Value = http
+        .post(format!("{base}/api/v1/dicom/exports"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "auth-recheck-exp")
+        .json(&json!({
+            "retrievalId": rid, "nodeId": "lab", "profileRevision": "r3", "family": "derivedMR",
+            "method": { "name": "easy-mp2rage", "version": "0.8" }, "resultDigest": "sha256:disconnect-rb",
+            "mapping": { "spatialReferenceRole": "uni" }, "objectCount": 1
+        }))
+        .send().await.unwrap().json().await.unwrap();
+    let exp_id = exp["exportId"].as_str().unwrap().to_string();
+    let dcm = make_mr(
+        "PAT001",
+        study_uid,
+        exp["seriesInstanceUid"].as_str().unwrap(),
+        exp["slots"][0]["sopInstanceUid"].as_str().unwrap(),
+        1,
+        0.0,
+        Some(src_sop),
+        false,
+    );
+    assert_eq!(
+        http.post(format!("{base}/api/v1/dicom/exports/{exp_id}/objects/0"))
+            .bearer_auth(&token)
+            .header("Content-Type", "application/dicom")
+            .body(dcm)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let seal: Value = http
+        .post(format!("{base}/api/v1/dicom/exports/{exp_id}/seal"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tx: Value = http
+        .post(format!("{base}/api/v1/dicom/transfers"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "auth-recheck-tx")
+        .json(&json!({ "exportId": exp_id, "manifestDigest": seal["manifestDigest"], "profileRevision": "r3" }))
+        .send().await.unwrap().json().await.unwrap();
+    let tid = tx["transferId"].as_str().unwrap().to_string();
+    for _ in 0..80 {
+        let all = pacs.list_all_transfers();
+        if all
+            .iter()
+            .any(|t| t["transferId"] == tid && t["state"] == "paused")
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(
+        mem.read_back_calls(),
+        0,
+        "disconnect during verify_query must prevent all outbound readBack requests"
+    );
+
+    let err_paused = pacs.record_viewer_confirmation(
+        &tid,
+        "physicist-1",
+        "Orthanc Stone Web Viewer",
+        "25.6.3",
+        true,
+        true,
+        true,
+        true,
+        "nope",
+    );
+    assert!(
+        err_paused.is_err(),
+        "paused transfer must not accept viewer confirmation"
+    );
+
+    mem.set_on_verify_query(None::<fn(&str)>);
+    let (token2, owner2) = pair(&http, &base).await;
+    pacs.grant_owner(OwnerGrant {
+        owner: owner2.clone(),
+        principal: "clinic-principal-2".into(),
+        node_id: "lab".into(),
+        operations: vec![
+            PacsOperation::Search,
+            PacsOperation::Retrieve,
+            PacsOperation::Store,
+        ],
+        output_families: vec!["derivedMR".into()],
+        study_scope: StudyScope {
+            allow_all_studies: true,
+            ..Default::default()
+        },
+        granted_by: "ops".into(),
+        granted_at: "2026-01-01T00:00:00Z".into(),
+    })
+    .unwrap();
+    let search2: Value = http
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&token2)
+        .header("Idempotency-Key", "settle-search")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r3", "filters": { "patientId": "PAT001" } }))
+        .send().await.unwrap().json().await.unwrap();
+    let sid2 = search2["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ret2_create: Value = http
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&token2)
+        .header("Idempotency-Key", "settle-ret")
+        .json(&json!({ "searchId": search2["searchId"], "inputs": [{ "role": "uni", "seriesId": sid2 }] }))
+        .send().await.unwrap().json().await.unwrap();
+    let rid2 = ret2_create["retrievalId"].as_str().unwrap().to_string();
+    for _ in 0..40 {
+        let r: Value = http
+            .get(format!("{base}/api/v1/dicom/retrievals/{rid2}"))
+            .bearer_auth(&token2)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if r["status"] == "ready" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let exp2: Value = http
+        .post(format!("{base}/api/v1/dicom/exports"))
+        .bearer_auth(&token2)
+        .header("Idempotency-Key", "settle-exp")
+        .json(&json!({
+            "retrievalId": rid2, "nodeId": "lab", "profileRevision": "r3", "family": "derivedMR",
+            "method": { "name": "easy-mp2rage", "version": "0.8" }, "resultDigest": "sha256:settle-rb",
+            "mapping": { "spatialReferenceRole": "uni" }, "objectCount": 1
+        }))
+        .send().await.unwrap().json().await.unwrap();
+    let exp2_id = exp2["exportId"].as_str().unwrap().to_string();
+    let out_sop2 = exp2["slots"][0]["sopInstanceUid"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let dcm2 = make_mr(
+        "PAT001",
+        study_uid,
+        exp2["seriesInstanceUid"].as_str().unwrap(),
+        &out_sop2,
+        1,
+        0.0,
+        Some(src_sop),
+        false,
+    );
+    assert_eq!(
+        http.post(format!("{base}/api/v1/dicom/exports/{exp2_id}/objects/0"))
+            .bearer_auth(&token2)
+            .header("Content-Type", "application/dicom")
+            .body(dcm2.clone())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let seal2: Value = http
+        .post(format!("{base}/api/v1/dicom/exports/{exp2_id}/seal"))
+        .bearer_auth(&token2)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    mem.set_store_behavior(MemoryStoreBehavior::UnknownSlot(0));
+    let tx2: Value = http
+        .post(format!("{base}/api/v1/dicom/transfers"))
+        .bearer_auth(&token2)
+        .header("Idempotency-Key", "settle-tx")
+        .json(&json!({ "exportId": exp2_id, "manifestDigest": seal2["manifestDigest"], "profileRevision": "r3" }))
+        .send().await.unwrap().json().await.unwrap();
+    let tid2 = tx2["transferId"].as_str().unwrap().to_string();
+    for _ in 0..80 {
+        let s: Value = http
+            .get(format!("{base}/api/v1/dicom/transfers/{tid2}"))
+            .bearer_auth(&token2)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if s["state"] == "unknown" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    mem.insert_remote(dcm2).unwrap();
+    mem.set_store_behavior(MemoryStoreBehavior::AcceptAll);
+    let settled = pacs
+        .record_slot_evidence(
+            &tid2,
+            0,
+            compute_server::pacs::store::SlotTransferStatus::Accepted,
+            "ops-1",
+            "verified on PACS",
+        )
+        .unwrap();
+    assert_eq!(settled["state"], "accepted");
+    assert!(settled["verification"]["readBack"].is_null());
+
+    let retry_resp = http
+        .post(format!("{base}/api/v1/dicom/transfers/{tid2}/retry"))
+        .bearer_auth(&token2)
+        .header("Idempotency-Key", "settle-retry-rb")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(retry_resp.status(), StatusCode::ACCEPTED);
+    let mut verified_rb = Value::Null;
+    for _ in 0..80 {
+        let s: Value = http
+            .get(format!("{base}/api/v1/dicom/transfers/{tid2}"))
+            .bearer_auth(&token2)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if s["state"] == "accepted" && s["verification"]["readBack"].is_object() {
+            verified_rb = s;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(verified_rb["verification"]["readBack"]["complete"], true);
+
+    let wrong_viewer = pacs.record_viewer_confirmation(
+        &tid2,
+        "physicist-1",
+        "Wrong Viewer",
+        "0.0",
+        true,
+        true,
+        true,
+        true,
+        "bad",
+    );
+    assert!(
+        wrong_viewer.is_err(),
+        "mismatched viewerProduct/version must be rejected"
+    );
+
+    let ok_viewer = pacs
+        .record_viewer_confirmation(
+            &tid2,
+            "physicist-1",
+            "Orthanc Stone Web Viewer",
+            "25.6.3",
+            true,
+            true,
+            true,
+            false,
+            "partial units",
+        )
+        .unwrap();
+    assert_eq!(ok_viewer["verification"]["viewer"]["complete"], false);
+    assert_eq!(ok_viewer["verification"]["viewer"]["unitsVerified"], false);
+
+    let audit_text = std::fs::read_to_string(pacs.audit_path()).unwrap();
+    assert!(audit_text.contains("\"action\":\"delivery-viewer-confirmed\""));
+    assert!(audit_text.contains("\"viewerProduct\":\"Orthanc Stone Web Viewer\""));
+    assert!(audit_text.contains("\"unitsVerified\":false"));
+
+    assert_eq!(
+        http.delete(format!("{base}/api/v1/dicom/exports/{exp2_id}"))
+            .bearer_auth(&token2)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::ACCEPTED
+    );
+    let prot = pacs.protected_deliveries();
+    let rec = prot
+        .iter()
+        .find(|r| r.transfer_id.as_deref() == Some(tid2.as_str()))
+        .expect("protected delivery record must exist");
+    assert_eq!(
+        rec.viewer_confirmation.as_ref().unwrap()["viewerProduct"],
+        "Orthanc Stone Web Viewer"
     );
 
     running.shutdown().await;

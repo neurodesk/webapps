@@ -120,13 +120,16 @@ pub struct ProductRecord {
 
 /// Immutable DICOM attributes that a destination profile may NEVER allowlist
 /// for silent coercion because altering them compromises patient identity,
-/// study/series linkage, geometry, scaling/units, derivation provenance, or pixels.
+/// study/series linkage, modality, geometry, scaling/units, derivation
+/// provenance, or pixels.
 pub const IMMUTABLE_READBACK_ATTRIBUTES: &[&str] = &[
     "SOPClassUID",
     "SOPInstanceUID",
     "SeriesInstanceUID",
     "StudyInstanceUID",
     "PatientID",
+    "IssuerOfPatientID",
+    "Modality",
     "FrameOfReferenceUID",
     "Rows",
     "Columns",
@@ -140,12 +143,43 @@ pub const IMMUTABLE_READBACK_ATTRIBUTES: &[&str] = &[
     "ImagePositionPatient",
     "ImageOrientationPatient",
     "SliceThickness",
+    "SpacingBetweenSlices",
     "RescaleSlope",
     "RescaleIntercept",
     "RescaleType",
     "ImageType",
     "SourceImageSequence",
     "PixelData",
+];
+
+/// Complete set of non-immutable DICOM attributes that a destination profile
+/// may explicitly allowlist in `allowedCoercions`. Any other attribute name is
+/// rejected at config load so typos or unmonitored tags cannot pass silently.
+pub const COERCIBLE_READBACK_ATTRIBUTES: &[&str] = &[
+    "PatientName",
+    "PatientBirthDate",
+    "PatientSex",
+    "AccessionNumber",
+    "SpecificCharacterSet",
+    "StudyDate",
+    "StudyTime",
+    "StudyDescription",
+    "ReferringPhysicianName",
+    "SeriesDate",
+    "SeriesTime",
+    "SeriesDescription",
+    "SeriesNumber",
+    "InstanceNumber",
+    "Manufacturer",
+    "ManufacturerModelName",
+    "InstitutionName",
+    "StationName",
+    "SoftwareVersions",
+    "DerivationDescription",
+    "WindowCenter",
+    "WindowWidth",
+    "TransferSyntaxUID",
+    "PrivateTags",
 ];
 
 /// Private configuration of one PACS destination profile.
@@ -301,6 +335,13 @@ impl PacsConfig {
                     "PACS send cannot be enabled when cleanup.allowProtectedDeliveryRecords is false",
                 );
             }
+            if node.verification.contains(&VerificationMethod::ReadBack)
+                && !node.operations.contains(&PacsOperation::Retrieve)
+            {
+                return refuse(
+                    "PACS node verification 'readBack' requires 'retrieve' in operations",
+                );
+            }
             for family in &node.output_families {
                 if family.as_str() != "derivedMR" {
                     return refuse(
@@ -308,11 +349,30 @@ impl PacsConfig {
                     );
                 }
             }
+            if let Some(prod) = &node.destination_product {
+                if prod.name.trim().is_empty() || prod.version.trim().is_empty() {
+                    return refuse(
+                        "PACS node destinationProduct requires non-empty name and version",
+                    );
+                }
+            }
+            if let Some(prod) = &node.viewer_product {
+                if prod.name.trim().is_empty() || prod.version.trim().is_empty() {
+                    return refuse("PACS node viewerProduct requires non-empty name and version");
+                }
+            }
             if !node.pixel_tolerance.is_finite() || node.pixel_tolerance < 0.0 {
                 return refuse("PACS node pixelTolerance must be finite and >= 0");
             }
             if !node.geometry_tolerance_mm.is_finite() || node.geometry_tolerance_mm < 0.0 {
                 return refuse("PACS node geometryToleranceMm must be finite and >= 0");
+            }
+            if node.coercion_policy.trim().eq_ignore_ascii_case("none")
+                && !node.allowed_coercions.is_empty()
+            {
+                return refuse(
+                    "PACS node coercionPolicy 'none' cannot be combined with non-empty allowedCoercions",
+                );
             }
             for attr in &node.allowed_coercions {
                 let trimmed = attr.trim();
@@ -325,6 +385,14 @@ impl PacsConfig {
                 {
                     return Err(io::Error::other(format!(
                         "PACS node allowedCoercions cannot permit immutable attribute '{trimmed}'"
+                    )));
+                }
+                if !COERCIBLE_READBACK_ATTRIBUTES
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(trimmed))
+                {
+                    return Err(io::Error::other(format!(
+                        "PACS node allowedCoercions contains unsupported attribute '{trimmed}'"
                     )));
                 }
             }

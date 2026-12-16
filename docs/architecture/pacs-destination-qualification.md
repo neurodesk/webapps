@@ -22,9 +22,9 @@ these checks and been bound to an explicit `profileRevision` in `--pacs-config`.
 | **Accepted SOP Classes** | `1.2.840.10008.5.1.4.1.1.4` (Classic MR Image Storage, `derivedMR`) |
 | **Accepted Transfer Syntaxes** | `1.2.840.10008.1.2.1` (Explicit VR Little Endian), `1.2.840.10008.1.2` (Implicit VR Little Endian) |
 | **Duplicate-UID Behavior** | Default `OverwriteInstances: false` returns `Status: "AlreadyStored"` on identical SOP Instance UID re-submission without creating a duplicate series or mutating stored bytes. Gateway protected delivery records independently block duplicate reservations after export expiry. (Tested against both `ignore-duplicate` on Orthanc and `reject-duplicate` 409 STOW-RS / memory adapters.) |
-| **Attribute Coercion Policy** | `coercionPolicy: "none"`, `allowedCoercions: []` on Orthanc 1.12.8 (0 coerced attributes observed on 18/18 delivered slices). Gateway read-back separately classifies permitted coercions (without echoing raw PHI into events/logs) and escalates any non-allowlisted or immutable difference (`PatientID`, UIDs, geometry, scaling/units, `SourceImageSequence`, or decoded pixels). |
-| **Receipt & Verification** | Per-object C-STORE / STOW-RS receipts, `verification.query` (18/18 C-FIND / QIDO-RS), `verification.readBack` (18/18 decoded pixel max delta `0.0`, max geometry delta `0.0 mm`, 0 coercions, 0 escalations; transient local Orthanc copies purged before pull and after compare), and `verification.viewer` recorded via `neurodesk-compute pacs record-viewer-confirmation` over `operator.sock`. |
-| **First Processed Workflow** | Easy-MP2RAGE quantitative T1 (ms) from classic single-frame UNI + INV2 + 2-echo SA2RAGE: delivered 18-slice derived MR series under patient `ORTH-STG3` and source study UID alongside 3 byte-identical original series; verified in Chromium Stone Web Viewer with zero page errors and non-blank rendered canvas. |
+| **Attribute Coercion Policy** | `coercionPolicy: "none"`, `allowedCoercions: []` on Orthanc 1.12.8 (0 coerced attributes observed on 18/18 delivered slices). Gateway read-back validates `allowedCoercions` against a strict allowlist (forbidding immutable identity/geometry/pixel/unit/reference attributes including `PatientID`, `IssuerOfPatientID`, `Modality`, `BitsStored`, `HighBit`, `SpacingBetweenSlices`, `RescaleSlope`/`RescaleIntercept`/`RescaleType`, `SourceImageSequence`, and `PixelData`), compares all remaining dataset tags/sequences generically, uses a dedicated unitless direction-cosine tolerance (`1e-4`) for `ImageOrientationPatient`, classifies permitted coercions without echoing raw PHI or remote free text, and escalates any non-allowlisted or non-finite difference. |
+| **Receipt & Verification** | Per-object C-STORE / STOW-RS receipts, `verification.query` (18/18 C-FIND / QIDO-RS), `verification.readBack` (18/18 decoded pixel max delta `0.0`, max geometry delta `0.0 mm`, 0 coercions, 0 escalations; gateway revalidates owner eligibility, pause/expiry, `profileRevision`, and `retrieve` grant before pulling, purges all matching local Orthanc copies by `SOPInstanceUID` fail-closed before pull so post-crash stale copies cannot mask remote bytes, and cleans up temporary copies afterwards), and `verification.viewer` recorded for accepted non-expired deliveries via `neurodesk-compute pacs record-viewer-confirmation` over `operator.sock` (validated against `viewerProduct`, audited before state persistence, and preserved on protected delivery records). |
+| **First Processed Workflow** | Easy-MP2RAGE quantitative T1 (ms) from classic single-frame UNI + INV2 + 2-echo SA2RAGE: delivered 18-slice derived MR series under patient `ORTH-STG3` (`ORTHANC^STAGE3`) and source study UID alongside 3 byte-identical original series. Verified in headless Chromium Stone Web Viewer after dismissing the "Intended use" modal: all 4 series listed under one study, derived `T1 map (ms) - Easy-MP2RAGE` selected, `ORTH-STG3` / `ORTHANC^STAGE3` / `/ 18` / `ww/wc` HUD overlays observed, and composited `#canvas1` screenshot confirmed non-uniform rendered image pixels with zero page errors. Automated smoke records only the directly observed viewer flags (`patientVerified`, `studyVerified`); quantitative geometry and `ms` unit fidelity are verified by gateway `readBack` (and by physicist inspection during clinical site sign-off). |
 
 ## 2. Transport, Browser Security & Desktop Policy Verification
 
@@ -41,12 +41,21 @@ or `--ignore-certificate-errors` are never used):
 - **CORS & Isolated Origin Policy (`--strict-origins`):** When a hospital
   restricts archive access to an isolated origin (`--strict-origins
   --allow-origin <origin>`), built-in public origins (`https://webapps.neurodesk.org`,
-  `https://neurodesk.github.io`) and loopback origins receive `403` and no
-  `Access-Control-Allow-Origin` or `Access-Control-Allow-Private-Network`
-  headers. Admitted origins receive `Access-Control-Allow-Origin`,
-  `Access-Control-Allow-Headers: Authorization, Content-Type, Idempotency-Key`,
-  `Access-Control-Allow-Private-Network: true`, and `Vary: Origin`. Verified in
-  real Chromium (`test/pacs-stage3-browser-security.smoke.mjs`).
+  `https://neurodesk.github.io`) and loopback origins are denied: `OPTIONS`
+  preflights return `204 No Content` with no `Access-Control-Allow-Origin` or
+  `Access-Control-Allow-Private-Network` headers (causing the browser to block
+  the request), and non-`OPTIONS` requests return `403 Forbidden`. Admitted
+  origins (explicit `--allow-origin` entries and the server's own origin)
+  receive `Access-Control-Allow-Origin`, `Access-Control-Allow-Headers:
+  Authorization, Content-Type, Idempotency-Key`,
+  `Access-Control-Allow-Private-Network: true`, and `Vary: Origin`. When running
+  behind a TLS-terminating reverse proxy (where the gateway itself listens over
+  loopback `http://`), pass the public `https://` origin explicitly via
+  `--allow-origin` and enforce an explicit `Host` allowlist at the reverse
+  proxy (never expose plain HTTP `neurodesk-compute` directly to untrusted
+  networks, as own-origin matching relies on the request `Host` header).
+  Verified in real Chromium (`test/pacs-stage3-browser-security.smoke.mjs`) and
+  against both Rust and Node servers (`test/pacs-stage3-destination.test.mjs`).
 - **Browser Local-Network Permission Denial:** When Chromium blocks private
   network access (`net::ERR_FAILED`), `describeConnectionError` surfaces
   actionable guidance for browser **Local network access** site permissions,

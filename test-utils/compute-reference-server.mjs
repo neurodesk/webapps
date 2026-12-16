@@ -211,10 +211,14 @@ export function startReferenceServer({
   let closed = false;
   const queue = [];
 
-  const allowed = origin => {
+  const allowed = (origin, host, isEncrypted = false) => {
     if (!origin) return true;
     const normalized = origin.replace(/\/+$/, '').toLowerCase();
     if (allowOrigins.some(o => o.replace(/\/+$/, '').toLowerCase() === normalized)) return true;
+    if (host) {
+      const own = `${isEncrypted ? 'https' : 'http'}://${String(host).toLowerCase()}`;
+      if (normalized === own) return true;
+    }
     if (strictOrigins) return false;
     if (ALWAYS_ALLOWED.includes(normalized)) return true;
     return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized);
@@ -222,9 +226,10 @@ export function startReferenceServer({
 
   const cors = (request, response) => {
     const origin = request.headers.origin;
+    const ok = allowed(origin, request.headers.host, Boolean(request.socket?.encrypted));
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Vary', 'Origin');
-    if (origin && allowed(origin)) {
+    if (origin && ok) {
       response.setHeader('Access-Control-Allow-Origin', origin);
       response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Idempotency-Key');
       response.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
@@ -232,7 +237,7 @@ export function startReferenceServer({
       response.setHeader('Access-Control-Max-Age', '600');
       response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
     }
-    return !origin || allowed(origin);
+    return ok;
   };
 
   const json = (response, status, payload) => {
@@ -741,7 +746,9 @@ export function startReferenceServer({
     const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
     const originAllowed = cors(request, response);
     if (request.method === 'OPTIONS') {
-      response.writeHead(originAllowed ? 204 : 403);
+      // Match Rust cors.rs: return 204 with CORS headers when allowed, and 204
+      // with NO CORS/PNA headers when denied so browser preflight fails cleanly.
+      response.writeHead(204);
       response.end();
       return;
     }

@@ -2007,6 +2007,7 @@ test('nd-pacs-panel renders read-back verification, coercion counts, escalation 
   const snapshots = [
     {
       transferId: 'tr-v1',
+      nodeId: 'lab',
       state: 'accepted',
       counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 },
       verification: {
@@ -2017,6 +2018,7 @@ test('nd-pacs-panel renders read-back verification, coercion counts, escalation 
     },
     {
       transferId: 'tr-v2',
+      nodeId: 'lab',
       state: 'accepted',
       counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 },
       verification: {
@@ -2025,8 +2027,42 @@ test('nd-pacs-panel renders read-back verification, coercion counts, escalation 
         viewer: null,
       },
     },
+    {
+      transferId: 'tr-v3',
+      nodeId: 'lab',
+      state: 'accepted',
+      counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 },
+      verification: {
+        query: { expected: 2, found: 2, complete: true },
+        readBack: null,
+        viewer: null,
+      },
+    },
+    {
+      transferId: 'tr-v3',
+      nodeId: 'lab',
+      state: 'accepted',
+      counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 },
+      verification: {
+        query: { expected: 2, found: 2, complete: true },
+        readBack: { expected: 2, verified: 2, complete: true, coercions: [], escalations: [] },
+        viewer: null,
+      },
+    },
+    {
+      transferId: 'tr-v3',
+      nodeId: 'lab',
+      state: 'accepted',
+      counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 },
+      verification: {
+        query: { expected: 2, found: 2, complete: true },
+        readBack: { expected: 2, verified: 2, complete: true, coercions: [], escalations: [] },
+        viewer: { viewerProduct: 'Orthanc Stone Web Viewer', viewerVersion: '25.6.3', complete: true },
+      },
+    },
   ];
   let idx = 0;
+  let retryCalls = 0;
   const client = {
     baseUrl: 'http://127.0.0.1:9999',
     token: 'tok-1',
@@ -2039,7 +2075,7 @@ test('nd-pacs-panel renders read-back verification, coercion counts, escalation 
         tools: [],
         dicom: {
           version: 1,
-          nodes: [{ id: 'lab', profileRevision: 'r1', operations: ['search', 'retrieve', 'store'], outputFamilies: ['derivedMR'], verification: ['query', 'readBack'] }],
+          nodes: [{ id: 'lab', profileRevision: 'r1', operations: ['search', 'retrieve', 'store'], outputFamilies: ['derivedMR'], verification: ['query', 'readBack', 'viewer'] }],
           limits: { ownerBytes: 1e8, maxInstances: 512, retentionSeconds: 3600, searchSeconds: 300 },
         },
       };
@@ -2070,6 +2106,10 @@ test('nd-pacs-panel renders read-back verification, coercion counts, escalation 
       };
     },
     async dicomCreateTransfer() { return { transferId: snapshots[idx].transferId, state: 'queued', sequence: 1 }; },
+    async dicomRetryTransfer(id) {
+      retryCalls += 1;
+      return { transferId: id, state: 'queued', sequence: 2 };
+    },
     async dicomWatchTransfer(_id, handlers) {
       const snap = snapshots[idx++];
       handlers.onState?.(snap);
@@ -2131,4 +2171,31 @@ test('nd-pacs-panel renders read-back verification, coercion counts, escalation 
   assert.ok(msg2, 'escalated read-back status message should be rendered');
   assert.match(msg2.className, /\bwarning\b/, 'read-back escalation must use warning tone, not success');
   assert.match(msg2.textContent, /read-back escalated \(1 difference\)/);
+
+  // 3. Accepted delivery with missing readBack (e.g. settled via record-slot-evidence) ->
+  // MUST warn 'read-back not verified', offer 'Verify read-back', and allow refreshing viewer confirmation!
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 30));
+  const msg3 = [...panel.querySelectorAll('.nd-message')].find(el => el.textContent.includes('read-back not verified'));
+  assert.ok(msg3, 'missing read-back status message must be rendered');
+  assert.match(msg3.className, /\bwarning\b/, 'missing read-back must use warning tone');
+  assert.match(msg3.textContent, /viewer confirmation pending/);
+  const verifyBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Verify read-back');
+  assert.ok(verifyBtn && !verifyBtn.hidden, 'Verify read-back button must be visible when readBack is missing');
+  const checkBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Check delivery status');
+  assert.ok(checkBtn && !checkBtn.hidden, 'Check delivery status must remain available while viewer confirmation is pending');
+
+  verifyBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(retryCalls, 1, 'Verify read-back must invoke dicomRetryTransfer');
+  assert.match(msg3.className, /\bsuccess\b/);
+  assert.match(msg3.textContent, /read-back verified 2\/2/);
+  assert.equal(verifyBtn.hidden, true);
+  assert.equal(checkBtn.hidden, false, 'Check delivery status stays visible until viewer confirmation completes');
+
+  checkBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.match(msg3.textContent, /viewer confirmed \(Orthanc Stone Web Viewer 25\.6\.3\)/);
+  assert.equal(checkBtn.hidden, true, 'Check delivery status hides once viewer confirmation is complete');
 });

@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { startTwoOrthancPair } from '../test-utils/orthanc-harness.mjs';
+import { parseDicom } from '../test-utils/pacs-dicom.mjs';
 import { ComputeClient } from '../packages/components/src/compute/client.js';
 import {
   SOP_MR_IMAGE_STORAGE,
@@ -349,43 +350,104 @@ test('Stage 3: Orthanc 25.6.3 + Stone Web Viewer destination qualification (DIMS
     assert.equal(pacsStudy.Series.length, 4, 'Study must contain 3 source series + 1 derived T1 series (no duplicate series)');
 
     // 6. Verify delivered T1 map renders in REAL Orthanc Stone Web Viewer in Chromium (ZERO security flags)!
+    const derivedSeriesNumber = parseDicom(serialized.slots[0].bytes).seriesNumber;
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const pageErrors = [];
     page.on('pageerror', err => pageErrors.push(err.message));
     const viewerUrl = `${pair.pacsUrl}/stone-webviewer/index.html?study=${encodeURIComponent(studyUid)}`;
     await page.goto(viewerUrl, { waitUntil: 'networkidle', timeout: 30000 });
-    // Wait for Stone Web Viewer to populate study metadata and series list from DICOMweb.
+
+    // 6a. Wait for and dismiss Stone Web Viewer's "Intended use" disclaimer dialog.
+    const closeBtn = page.getByRole('button', { name: 'Close' });
+    await closeBtn.waitFor({ state: 'visible', timeout: 15000 });
+    await closeBtn.click();
+    await closeBtn.waitFor({ state: 'hidden', timeout: 5000 });
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+
+    // 6b. Wait for all 4 series (3 sources + 1 derived T1 map) to load in Stone's series list.
+    const seriesItems = page.locator('li.wvSerieslist__seriesItem');
     await page.waitForFunction(
-      () => {
-        const txt = document.body.innerText || '';
-        const html = document.body.innerHTML || '';
-        const hasCanvas = [...document.querySelectorAll('canvas')].some(c => c.width > 0 && c.height > 0);
-        return hasCanvas && (txt.includes('T1 map') || html.includes('T1 map') || txt.includes('ORTHANC') || html.includes('ORTH-STG3'));
-      },
+      () => document.querySelectorAll('li.wvSerieslist__seriesItem').length === 4,
       null,
       { timeout: 25000 },
     );
-    const viewerSummary = await page.evaluate(() => ({
-      title: document.title,
-      text: (document.body.innerText || '').slice(0, 600),
-      canvases: [...document.querySelectorAll('canvas')].map(c => ({ w: c.width, h: c.height })),
-      hasT1Text: document.body.innerHTML.includes('T1 map (ms) - Easy-MP2RAGE'),
-      hasPatient: document.body.innerHTML.includes('ORTH-STG3') || document.body.innerHTML.includes('ORTHANC'),
-    }));
-    assert.ok(viewerSummary.canvases.some(c => c.w > 0 && c.h > 0), `Stone Web Viewer must render a non-empty canvas: ${JSON.stringify(viewerSummary)}`);
-    assert.ok(viewerSummary.hasPatient, `Stone Web Viewer must display patient metadata: ${JSON.stringify(viewerSummary)}`);
-    assert.ok(viewerSummary.hasT1Text, `Stone Web Viewer must list derived T1 map series: ${JSON.stringify(viewerSummary)}`);
-    // Click the derived T1 map series thumbnail/entry if selectable, then verify non-blank pixel rendering!
-    const t1Entry = page.locator('text=T1 map (ms) - Easy-MP2RAGE').first();
-    await t1Entry.click({ force: true }).catch(() => {});
+    assert.equal(await seriesItems.count(), 4, 'Stone Web Viewer must list all 4 series under the single study');
+
+    // 6c. Select the derived T1 series item cleanly by its SeriesNumber badge (NO swallowed errors!).
+    const t1SeriesItem = derivedSeriesNumber !== null
+      ? seriesItems.filter({ hasText: new RegExp(`#${derivedSeriesNumber}\\b`) }).first()
+      : seriesItems.last();
+    await t1SeriesItem.waitFor({ state: 'visible', timeout: 10000 });
+    await t1SeriesItem.click();
+    await t1SeriesItem.dblclick();
+
+    // Wait until the active viewport overlay displays the derived T1 series description AND canvas1 is sized.
+    await page.waitForFunction(
+      () => {
+        const txt = document.body.innerText || '';
+        const c = document.getElementById('canvas1');
+        return Boolean(
+          c
+          && c.width >= 200
+          && c.height >= 200
+          && txt.includes('T1 map (ms) - Easy-MP2RAGE')
+          && txt.includes('ORTH-STG3')
+          && txt.includes('ORTHANC^STAGE3'),
+        );
+      },
+      null,
+      { timeout: 15000 },
+    );
     await new Promise(r => setTimeout(r, 800));
-    const renderedCanvas = await page.evaluate(() => [...document.querySelectorAll('canvas')].some(c => c.width > 0 && c.height > 0));
-    assert.equal(renderedCanvas, true);
+
+    // 6d. Capture the actual composited main viewport #canvas1 PNG and verify real non-uniform image pixels!
+    const canvasLocator = page.locator('#canvas1');
+    const pngBuf = await canvasLocator.screenshot({ type: 'png' });
+    const pixelStats = await page.evaluate(async b64 => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const { data } = g.getImageData(0, 0, c.width, c.height);
+      const distinct = new Set();
+      let nonBlack = 0;
+      let minLuma = 255;
+      let maxLuma = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const luma = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+        if (luma > 8) nonBlack += 1;
+        if (luma < minLuma) minLuma = luma;
+        if (luma > maxLuma) maxLuma = luma;
+        distinct.add(luma);
+      }
+      return { width: c.width, height: c.height, nonBlack, distinctCount: distinct.size, minLuma, maxLuma };
+    }, pngBuf.toString('base64'));
+    assert.ok(
+      pixelStats.nonBlack > 1000 && pixelStats.distinctCount >= 16 && (pixelStats.maxLuma - pixelStats.minLuma) >= 30,
+      `Stone Web Viewer #canvas1 must render real non-uniform T1 image pixels, got ${JSON.stringify(pixelStats)}`,
+    );
+
+    const viewerText = await page.evaluate(() => document.body.innerText || '');
+    const patientObserved = viewerText.includes('ORTH-STG3') && viewerText.includes('ORTHANC^STAGE3');
+    const studyObserved = viewerText.includes('T1 map (ms) - Easy-MP2RAGE') && /\/\s*18\b/.test(viewerText);
+    // Stone Web Viewer's default HUD displays patient, series, slice count (/ 18) and
+    // numeric ww/wc windowing, not explicit physical orientation vectors or RescaleType
+    // unit strings. Record ONLY the flags directly observed in the viewer UI; geometry
+    // and ms units are verified quantitatively by gateway readBack above.
+    const geometryObservedInHud = false;
+    const unitsObservedInHud = false;
+    assert.equal(patientObserved, true, `Stone Web Viewer must visibly display ORTH-STG3 and ORTHANC^STAGE3: ${viewerText.slice(0, 500)}`);
+    assert.equal(studyObserved, true, `Stone Web Viewer must visibly display derived T1 series and 18-slice stack: ${viewerText.slice(0, 500)}`);
+    assert.match(viewerText, /ww\/wc:\s*\d+\s*\/\s*-?\d+/i, 'Stone Web Viewer viewport must show active window/level overlay');
     assert.deepEqual(pageErrors, [], `Stone Web Viewer had page errors: ${pageErrors.join('; ')}`);
 
-    // 7. Record operator viewer confirmation via live operator.sock CLI!
-    const confirmOut = execFileSync(binary, [
+    // 7. Record operator viewer confirmation via live operator.sock CLI using ONLY actually observed flags!
+    const confirmArgs = [
       'pacs', 'record-viewer-confirmation',
       '--data-dir', dataDir,
       '--pacs-config', pacsConfigPath,
@@ -393,19 +455,151 @@ test('Stage 3: Orthanc 25.6.3 + Stone Web Viewer destination qualification (DIMS
       '--operator', 'qual-physicist',
       '--viewer-product', 'Orthanc Stone Web Viewer',
       '--viewer-version', stonePlugin.Version || '2.6',
-      '--patient-verified',
-      '--study-verified',
-      '--geometry-verified',
-      '--units-verified',
-      '--notes', `Rendered in ${viewerUrl} under ORTH-STG3 with 4 series (3 unchanged sources + 18-slice derived T1 map)`,
-    ], { encoding: 'utf8' });
+      ...(patientObserved ? ['--patient-verified'] : []),
+      ...(studyObserved ? ['--study-verified'] : []),
+      ...(geometryObservedInHud ? ['--geometry-verified'] : []),
+      ...(unitsObservedInHud ? ['--units-verified'] : []),
+      '--notes', `Rendered in Stone Web Viewer under ORTH-STG3 (${pixelStats.width}x${pixelStats.height}, ${pixelStats.distinctCount} distinct luma levels, 4 series / 18 slices; geometry & ms units verified via gateway readBack)`,
+    ];
+    const confirmOut = execFileSync(binary, confirmArgs, { encoding: 'utf8' });
     const confirmJson = JSON.parse(confirmOut);
-    assert.equal(confirmJson.verification.viewer.complete, true);
+    assert.equal(confirmJson.verification.viewer.patientVerified, true);
+    assert.equal(confirmJson.verification.viewer.studyVerified, true);
+    assert.equal(confirmJson.verification.viewer.geometryVerified, false);
+    assert.equal(confirmJson.verification.viewer.unitsVerified, false);
+    assert.equal(confirmJson.verification.viewer.complete, false);
 
     const verifiedTransfer = await client.dicomTransfer(tx.transferId);
     assert.equal(verifiedTransfer.verification.query.complete, true);
     assert.equal(verifiedTransfer.verification.readBack.complete, true);
-    assert.equal(verifiedTransfer.verification.viewer.complete, true);
+    assert.equal(verifiedTransfer.verification.viewer.patientVerified, true);
+    assert.equal(verifiedTransfer.verification.viewer.studyVerified, true);
+
+    // 7b. Real two-Orthanc post-crash stale-local-copy regression test:
+    //     Seed an UNMODIFIED copy of a reserved SOP directly in GWORTHANC (no adapter_local_id
+    //     in state.json, simulating a crash before persisting adapter_local_id) AND upload a
+    //     PIXEL-TAMPERED copy of that same SOP directly to TESTPACS (OverwriteInstances=false).
+    //     When delivery settles and readBack runs, purge_local_sops MUST remove the stale
+    //     GWORTHANC copy by SOPInstanceUID, C-MOVE the real tampered copy from TESTPACS,
+    //     and escalate the PixelData difference!
+    const crashDigest = await computeResultDigest({ data: t1Ms, dims, affine, units: 'ms', method: { name: 'easy-mp2rage', version: '0.8.20261124-crash-probe' } });
+    const expCrash = await client.dicomCreateExport({
+      retrievalId: ret.retrievalId,
+      nodeId: 'orthanc-qual',
+      profileRevision: 'r3-qual',
+      family: 'derivedMR',
+      method: { name: 'easy-mp2rage', version: '0.8.20261124-crash-probe' },
+      resultDigest: crashDigest,
+      mapping: { spatialReferenceRole: 'uni', contributingRoles: ['inv2', 'sa2rage'] },
+      objectCount: dims[2],
+    });
+    const serCrash = await serializeDerivedMrSeries({
+      data: t1Ms,
+      dims,
+      affine,
+      sourceContext: ctx,
+      spatialReferenceRole: 'uni',
+      contributingRoles: ['inv2', 'sa2rage'],
+      reservation: expCrash,
+      method: { name: 'easy-mp2rage', version: '0.8.20261124-crash-probe' },
+    });
+    const cleanSlotBytes = Buffer.from(serCrash.slots[0].bytes);
+    const tamperedSlotBytes = Buffer.from(cleanSlotBytes);
+    // Flip pixel bytes near the end of PixelData so TESTPACS holds corrupted pixels on slot 0.
+    for (let i = tamperedSlotBytes.length - 64; i < tamperedSlotBytes.length - 4; i += 2) {
+      tamperedSlotBytes[i] ^= 0x7f;
+    }
+    // Upload clean copy into GWORTHANC (stale pre-existing local copy!) and tampered copy into TESTPACS!
+    const gwSeedResp = await fetch(`${pair.gwUrl}/instances`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/dicom',
+        Authorization: `Basic ${Buffer.from(`${pair.gwUser}:${pair.gwPass}`).toString('base64')}`,
+      },
+      body: cleanSlotBytes,
+    });
+    assert.equal(gwSeedResp.ok, true, 'seeding stale local copy in GWORTHANC must succeed');
+    const pacsTamperUpload = await pair.uploadToPacs(tamperedSlotBytes);
+    assert.equal(pacsTamperUpload.Status, 'Success', 'seeding tampered remote copy in TESTPACS must succeed');
+
+    for (const s of serCrash.slots) {
+      await client.dicomUploadExportObject(expCrash.exportId, s.slot, s.bytes);
+    }
+    const sealedCrash = await client.dicomSealExport(expCrash.exportId);
+    const txCrash = await client.dicomCreateTransfer({
+      exportId: expCrash.exportId,
+      manifestDigest: sealedCrash.manifestDigest,
+      profileRevision: 'r3-qual',
+    });
+    let crashSnap = null;
+    for (let i = 0; i < 120; i += 1) {
+      crashSnap = await client.dicomTransfer(txCrash.transferId);
+      if (['accepted', 'partial', 'failed', 'cancelled', 'unknown'].includes(crashSnap.state)) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.equal(crashSnap.state, 'accepted');
+    assert.equal(
+      crashSnap.verification.readBack.complete,
+      false,
+      `stale local copy in GWORTHANC must be purged so readBack catches tampered TESTPACS pixels: ${JSON.stringify(crashSnap.verification.readBack)}`,
+    );
+    assert.ok(
+      crashSnap.verification.readBack.escalations.some(e => e.attribute === 'PixelData'),
+      `expected PixelData escalation from tampered TESTPACS copy, got ${JSON.stringify(crashSnap.verification.readBack.escalations)}`,
+    );
+
+    // 7c. Exact post-crash stale-local-copy regression (adapterLocalId === null in state.json):
+    //     Re-seed unmodified cleanSlotBytes into GWORTHANC, clear adapterLocalId + readBack in
+    //     persisted state while stopped, restart gateway, and trigger retry -> purge_local_sops
+    //     MUST discover & delete the orphaned GWORTHANC copy by SOPInstanceUID and escalate PixelData!
+    child.kill('SIGTERM');
+    await new Promise(r => child.once('exit', r));
+    child = null;
+
+    const gwReseedResp = await fetch(`${pair.gwUrl}/instances`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/dicom',
+        Authorization: `Basic ${Buffer.from(`${pair.gwUser}:${pair.gwPass}`).toString('base64')}`,
+      },
+      body: cleanSlotBytes,
+    });
+    assert.equal(gwReseedResp.ok, true, 're-seeding orphaned stale copy in GWORTHANC must succeed');
+
+    const stateFile = join(dataDir, 'pacs', 'state.json');
+    const persisted = JSON.parse(readFileSync(stateFile, 'utf8'));
+    const crashTransfer = persisted.transfers[txCrash.transferId];
+    assert.ok(crashTransfer, 'crash transfer must exist in persisted state');
+    crashTransfer.objects[0].adapterLocalId = null;
+    crashTransfer.verification.readBack = null;
+    writeFileSync(stateFile, JSON.stringify(persisted, null, 2));
+
+    child = spawn(binary, [
+      'serve', '--runner', 'simulate', '--insecure-http',
+      '--listen', `127.0.0.1:${port}`,
+      '--data-dir', dataDir,
+      '--token', 'stage3-orthanc-secret',
+      '--pacs-config', pacsConfigPath,
+    ], { stdio: ['ignore', 'pipe', 'pipe'] });
+    await waitForHttp(gwOrigin);
+
+    await client.dicomRetryTransfer(txCrash.transferId);
+    let postCrashSnap = null;
+    for (let i = 0; i < 120; i += 1) {
+      postCrashSnap = await client.dicomTransfer(txCrash.transferId);
+      if (postCrashSnap.state === 'accepted' && postCrashSnap.verification?.readBack) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.ok(postCrashSnap?.verification?.readBack, 'retry must re-run readBack after crash recovery');
+    assert.equal(
+      postCrashSnap.verification.readBack.complete,
+      false,
+      `orphaned GWORTHANC copy with adapterLocalId=null must be purged by SOP UID: ${JSON.stringify(postCrashSnap.verification.readBack)}`,
+    );
+    assert.ok(
+      postCrashSnap.verification.readBack.escalations.some(e => e.attribute === 'PixelData'),
+      `post-crash readBack must catch tampered TESTPACS pixels: ${JSON.stringify(postCrashSnap.verification.readBack.escalations)}`,
+    );
 
     // 8. Delete staged retrieval (and dependent export) and confirm gateway Orthanc is cleanly purged while originals stay intact.
     await client.dicomDeleteRetrieval(ret.retrievalId);

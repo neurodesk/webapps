@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
+import { compareReadBack, encodeElement } from '../test-utils/pacs-dicom.mjs';
 import { ComputeClient } from '../packages/components/src/compute/client.js';
 import {
   SOP_MR_IMAGE_STORAGE,
@@ -400,20 +401,27 @@ test('Stage 3: Node reference gateway enforces read-back coercion/escalation, vi
   });
 
   try {
-    // 1. Strict-origin CORS check: built-in public origin is rejected; isolated allowed origin gets PNA header.
+    // 1. Strict-origin CORS check: built-in public origin is rejected (204 with no CORS headers on OPTIONS, 403 on GET);
+    //    server's own origin and explicit --allow-origin are admitted with PNA header.
     const deniedPre = await fetch(`${srv.origin}/api/v1/info`, {
       method: 'OPTIONS',
       headers: { Origin: 'https://webapps.neurodesk.org', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Private-Network': 'true' },
     });
+    assert.equal(deniedPre.status, 204, 'denied OPTIONS preflight must return 204 without CORS headers (matching Rust)');
     assert.equal(deniedPre.headers.get('access-control-allow-origin'), null);
     assert.equal(deniedPre.headers.get('access-control-allow-private-network'), null);
     const deniedGet = await fetch(`${srv.origin}/api/v1/info`, { headers: { Origin: 'https://webapps.neurodesk.org' } });
     assert.equal(deniedGet.status, 403);
 
+    const ownOriginGet = await fetch(`${srv.origin}/api/v1/info`, { headers: { Origin: srv.origin } });
+    assert.equal(ownOriginGet.status, 200, 'strict-origins must admit the server own origin (matching Rust)');
+    assert.equal(ownOriginGet.headers.get('access-control-allow-origin'), srv.origin);
+
     const okPre = await fetch(`${srv.origin}/api/v1/info`, {
       method: 'OPTIONS',
       headers: { Origin: allowedOrigin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Private-Network': 'true' },
     });
+    assert.equal(okPre.status, 204);
     assert.equal(okPre.headers.get('access-control-allow-origin'), allowedOrigin);
     assert.equal(okPre.headers.get('access-control-allow-private-network'), 'true');
 
@@ -487,7 +495,19 @@ test('Stage 3: Node reference gateway enforces read-back coercion/escalation, vi
     assert.equal(coerced.verification.readBack.escalations.length, 0);
     assert.doesNotMatch(JSON.stringify(coerced), /DOE\^COER|DOE\^JANE/, 'transfer payload must not echo PHI');
 
-    // 4. Operator viewer confirmation persisted on transfer.
+    // 4. Operator viewer confirmation validates viewerProduct/version, writes audit details, and persists on transfer.
+    assert.throws(
+      () => srv.pacs.recordViewerConfirmation(coerced.transferId, {
+        operator: 'physicist-1',
+        viewerProduct: 'Wrong Viewer',
+        viewerVersion: '0.0',
+        patientVerified: true,
+        studyVerified: true,
+        geometryVerified: true,
+        unitsVerified: true,
+      }),
+      /must match configured node viewer/i,
+    );
     const confirmed = srv.pacs.recordViewerConfirmation(coerced.transferId, {
       operator: 'physicist-1',
       viewerProduct: 'Orthanc Stone Web Viewer',
@@ -500,8 +520,96 @@ test('Stage 3: Node reference gateway enforces read-back coercion/escalation, vi
     });
     assert.equal(confirmed.verification.viewer.complete, true);
     assert.equal(confirmed.verification.viewer.viewerProduct, 'Orthanc Stone Web Viewer');
+    const auditLog = readFileSync(join(work, 'gw', 'pacs', 'audit.jsonl'), 'utf8');
+    assert.match(auditLog, /"action":"delivery-viewer-confirmed"/);
+    assert.match(auditLog, /"viewerProduct":"Orthanc Stone Web Viewer"/);
+    assert.match(auditLog, /"unitsVerified":true/);
 
-    // 5. Pixel tampering on remote archive -> readBack escalated!
+    // 5. Shared hostile compareReadBack vectors (parity with Rust dicom.rs).
+    const makeVec = ({
+      modality = 'MR',
+      issuer = 'HOSP',
+      sliceThickness = '1',
+      spacingBetween = '1',
+      orientation = '1\\0\\0\\0\\1\\0',
+      bitsStored = 16,
+      highBit = 15,
+      slope = '1',
+      rescaleType = 'ms',
+      zeroPixels = false,
+      extra = [],
+    } = {}) => {
+      const sopUid = '1.2.826.0.1.3680043.10.901.3.1';
+      const ds = [
+        { group: 0x0008, elem: 0x0008, vr: 'CS', value: 'DERIVED\\SECONDARY' },
+        { group: 0x0008, elem: 0x0016, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+        { group: 0x0008, elem: 0x0018, vr: 'UI', value: sopUid },
+        { group: 0x0008, elem: 0x0020, vr: 'DA', value: '20260101' },
+        { group: 0x0008, elem: 0x0060, vr: 'CS', value: modality },
+        { group: 0x0010, elem: 0x0010, vr: 'PN', value: 'DOE^JANE' },
+        { group: 0x0010, elem: 0x0020, vr: 'LO', value: 'PAT001' },
+        { group: 0x0010, elem: 0x0021, vr: 'LO', value: issuer },
+        ...(sliceThickness !== null ? [{ group: 0x0018, elem: 0x0050, vr: 'DS', value: sliceThickness }] : []),
+        ...(spacingBetween !== null ? [{ group: 0x0018, elem: 0x0088, vr: 'DS', value: spacingBetween }] : []),
+        { group: 0x0020, elem: 0x000d, vr: 'UI', value: '1.2.826.0.1.3680043.10.901.1' },
+        { group: 0x0020, elem: 0x000e, vr: 'UI', value: '1.2.826.0.1.3680043.10.901.2' },
+        { group: 0x0020, elem: 0x0032, vr: 'DS', value: '0\\0\\0' },
+        { group: 0x0020, elem: 0x0037, vr: 'DS', value: orientation },
+        { group: 0x0020, elem: 0x0052, vr: 'UI', value: '1.2.826.0.1.3680043.10.901.99' },
+        { group: 0x0028, elem: 0x0002, vr: 'US', value: u16Bytes(1) },
+        { group: 0x0028, elem: 0x0004, vr: 'CS', value: 'MONOCHROME2' },
+        { group: 0x0028, elem: 0x0010, vr: 'US', value: u16Bytes(4) },
+        { group: 0x0028, elem: 0x0011, vr: 'US', value: u16Bytes(4) },
+        { group: 0x0028, elem: 0x0030, vr: 'DS', value: '1\\1' },
+        { group: 0x0028, elem: 0x0100, vr: 'US', value: u16Bytes(16) },
+        { group: 0x0028, elem: 0x0101, vr: 'US', value: u16Bytes(bitsStored) },
+        { group: 0x0028, elem: 0x0102, vr: 'US', value: u16Bytes(highBit) },
+        { group: 0x0028, elem: 0x0103, vr: 'US', value: u16Bytes(0) },
+        { group: 0x0028, elem: 0x1052, vr: 'DS', value: '0' },
+        ...(slope !== null ? [{ group: 0x0028, elem: 0x1053, vr: 'DS', value: slope }] : []),
+        { group: 0x0028, elem: 0x1054, vr: 'LO', value: rescaleType },
+        ...extra,
+        { group: 0x7fe0, elem: 0x0010, vr: 'OW', value: new Uint8Array(new Uint16Array(16).map((_, i) => (zeroPixels ? 0 : 100 + i)).buffer) },
+      ];
+      return encodeDicomPart10({
+        metaElements: [
+          { group: 0x0002, elem: 0x0001, vr: 'OB', value: new Uint8Array([0, 1]) },
+          { group: 0x0002, elem: 0x0002, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+          { group: 0x0002, elem: 0x0003, vr: 'UI', value: sopUid },
+          { group: 0x0002, elem: 0x0010, vr: 'UI', value: TS_EXPLICIT_VR_LE },
+        ],
+        datasetElements: ds,
+      });
+    };
+    const baseVec = makeVec();
+    const zeroVec = makeVec({ zeroPixels: true });
+    const hostileVectors = [
+      ['NaN RescaleSlope', baseVec, makeVec({ slope: 'NaN' }), 1e-3],
+      ['NaN SliceThickness', baseVec, makeVec({ sliceThickness: 'NaN' }), 1e-3],
+      ['Removed RescaleSlope', baseVec, makeVec({ slope: null }), 1e-3],
+      ['Slope 1->1000 on zero slice', zeroVec, makeVec({ slope: '1000', zeroPixels: true }), 1e-3],
+      ['BitsStored/HighBit 16/15->12/11', baseVec, makeVec({ bitsStored: 12, highBit: 11 }), 1e-3],
+      ['Modality MR->OT', baseVec, makeVec({ modality: 'OT' }), 1e-3],
+      ['IssuerOfPatientID changed', baseVec, makeVec({ issuer: 'OTHER' }), 1e-3],
+      ['SpacingBetweenSlices 1->9', baseVec, makeVec({ spacingBetween: '9' }), 1e-3],
+      ['StudyTime added', baseVec, makeVec({ extra: [{ group: 0x0008, elem: 0x0030, vr: 'TM', value: '120000' }] }), 1e-3],
+      ['ReferringPhysicianName added', baseVec, makeVec({ extra: [{ group: 0x0008, elem: 0x0090, vr: 'PN', value: 'DR^SMITH' }] }), 1e-3],
+      ['LossyImageCompression added', baseVec, makeVec({ extra: [{ group: 0x0028, elem: 0x2110, vr: 'CS', value: '01' }] }), 1e-3],
+      ['PixelPaddingValue added', baseVec, makeVec({ extra: [{ group: 0x0028, elem: 0x0120, vr: 'US', value: u16Bytes(0) }] }), 1e-3],
+      ['WindowCenter added', baseVec, makeVec({ extra: [{ group: 0x0028, elem: 0x1050, vr: 'DS', value: '500' }] }), 1e-3],
+      ['RealWorldValueMappingSequence added', baseVec, Buffer.concat([makeVec().subarray(0, makeVec().length - 44), encodeElement(0x0040, 0x9096, 'SQ', Buffer.alloc(0)), makeVec().subarray(makeVec().length - 44)]), 1e-3],
+      ['25 deg rotation under geomTolMm=0.5', baseVec, makeVec({ orientation: '0.9063\\0.4226\\0\\-0.4226\\0.9063\\0' }), 0.5],
+    ];
+    for (const [label, sealedBuf, remoteBuf, geomTol] of hostileVectors) {
+      const cmp = compareReadBack(sealedBuf, remoteBuf, [], 1e-3, geomTol);
+      assert.equal(cmp.verified, false, `Node compareReadBack must reject: ${label}`);
+      assert.ok(cmp.escalations.length > 0, `Node compareReadBack must record escalation for: ${label}`);
+    }
+    const unitsCmp = compareReadBack(baseVec, makeVec({ rescaleType: 'SECRET_PHI_TEXT' }), [], 1e-3, 1e-3);
+    assert.equal(unitsCmp.verified, false);
+    assert.doesNotMatch(JSON.stringify(unitsCmp), /SECRET_PHI_TEXT/, 'RescaleType escalation must not echo remote text');
+
+    // 5b. Pixel tampering on remote archive -> readBack escalated!
     const tampered = await runDelivery({ kind: 'tamper-pixel' }, 'tampered');
     assert.equal(tampered.verification.readBack.complete, false);
     assert.equal(tampered.verification.readBack.verified, 0);
@@ -604,10 +712,23 @@ test('Stage 3: Rust neurodesk-compute serves CA-trusted HTTPS with --strict-orig
     // 1. Default system trust (without our ephemeral CA) MUST reject the HTTPS connection.
     await assert.rejects(fetch(`${baseUrl}/api/v1/info`), /fetch failed|self-signed|certificate|unable to verify/i);
 
-    // 2. CA-trusted client enforces strict CORS: public built-in origin denied, allowedOrigin admitted with PNA header.
+    // 2. CA-trusted client enforces strict CORS: public built-in origin denied (204 without CORS headers on OPTIONS, 403 on GET),
+    //    server's own origin and allowedOrigin admitted with PNA header.
     const deniedFetch = createTrustedHttpsFetch(caCertPem, { Origin: 'https://webapps.neurodesk.org' });
+    const deniedPre = await deniedFetch(`${baseUrl}/api/v1/info`, {
+      method: 'OPTIONS',
+      headers: { 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Private-Network': 'true' },
+    });
+    assert.equal(deniedPre.status, 204);
+    assert.equal(deniedPre.headers.get('access-control-allow-origin'), null);
+    assert.equal(deniedPre.headers.get('access-control-allow-private-network'), null);
     const deniedRes = await deniedFetch(`${baseUrl}/api/v1/info`);
     assert.equal(deniedRes.status, 403);
+
+    const ownFetch = createTrustedHttpsFetch(caCertPem, { Origin: baseUrl });
+    const ownRes = await ownFetch(`${baseUrl}/api/v1/info`);
+    assert.equal(ownRes.status, 200, 'Rust strict-origins must admit server own origin');
+    assert.equal(ownRes.headers.get('access-control-allow-origin'), baseUrl);
 
     const okFetch = createTrustedHttpsFetch(caCertPem, { Origin: allowedOrigin });
     const preRes = await okFetch(`${baseUrl}/api/v1/info`, {
@@ -711,6 +832,169 @@ test('Stage 3: Rust neurodesk-compute serves CA-trusted HTTPS with --strict-orig
     child.kill('SIGTERM');
     await new Promise(r => child.once('exit', r));
     await dicomWeb.close();
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('Stage 3: Node reference gateway rechecks authorization before readBack and supports retry-triggered readBack after operator settlement', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'nd-pacs-stage3-auth-'));
+  const studyUid = '1.2.826.0.1.3680043.10.330.1';
+  const seriesUid = '1.2.826.0.1.3680043.10.330.2';
+  const frameOfRef = '1.2.826.0.1.3680043.10.330.99';
+  const srcSop = '1.2.826.0.1.3680043.10.330.3.1';
+  const srv = await startReferenceServer({
+    dataPath: work,
+    singleOwner: false,
+    token: 'stage3-auth-pair',
+    pacs: {
+      limits: { ownerBytes: 2e7, installationBytes: 4e7, maxInstances: 64, retentionSeconds: 3600, searchSeconds: 300, maxSearchResults: 20, receiverSpoolBytes: 2e7 },
+      audit: { enabled: true, retentionDays: 30, includeProtectedIdentifiers: false },
+      cleanup: { enabled: true, duplicatePreventionSeconds: 3600, allowProtectedDeliveryRecords: true },
+      nodes: [{
+        id: 'mem-qual',
+        profileRevision: 'r3',
+        destinationIdentity: 'mem-qual',
+        viewerProduct: { name: 'Orthanc Stone Web Viewer', version: '25.6.3' },
+        operations: ['search', 'retrieve', 'store'],
+        outputFamilies: ['derivedMR'],
+        verification: ['query', 'readBack'],
+        acceptedSopClasses: [SOP_MR_IMAGE_STORAGE],
+        acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
+        duplicatePolicy: 'reject-duplicate',
+        coercionPolicy: 'none',
+        allowedCoercions: [],
+        adapter: { type: 'memory', name: 'mem-qual' },
+      }],
+    },
+  });
+
+  try {
+    const mem = srv.pacs.memoryBackend('mem-qual');
+    mem.insertRemote(makeClassicMrSlice({ studyUid, seriesUid, sopUid: srcSop, frameOfRef, instanceNumber: 1, zMm: 0 }));
+
+    const client = new ComputeClient({ baseUrl: srv.origin });
+    const paired = await client.pair('stage3-auth-pair');
+    srv.pacs.grantOwner({
+      owner: paired.clientId,
+      principal: 'hosp-user',
+      nodeId: 'mem-qual',
+      operations: ['search', 'retrieve', 'store'],
+      outputFamilies: ['derivedMR'],
+      studyScope: { allowAllStudies: true },
+      grantedBy: 'ops',
+    });
+
+    const search = await client.dicomSearch({ nodeId: 'mem-qual', profileRevision: 'r3', filters: { patientId: 'PAT001' } });
+    const retCreate = await client.dicomRetrieve({ searchId: search.searchId, inputs: [{ role: 'uni', seriesId: search.studies[0].series[0].seriesId }] });
+    let ret = null;
+    for (let i = 0; i < 40; i += 1) {
+      ret = await client.dicomRetrieval(retCreate.retrievalId);
+      if (ret.status === 'ready') break;
+      await new Promise(r => setTimeout(r, 20));
+    }
+    assert.equal(ret.status, 'ready');
+    const roleBytes = [new Uint8Array(await (await client.dicomInstance(ret.retrievalId, ret.manifest.inputs[0].objects[0].objectId)).arrayBuffer())];
+    const ctx = await buildSourceContext({ retrieval: ret, roleSeriesBytes: { uni: roleBytes } });
+    const dims = [4, 4, 1];
+    const t1 = Float32Array.from({ length: 16 }, (_, i) => 1000 + i * 10);
+    const digest = await computeResultDigest({ data: t1, dims, affine: ctx.roles.uni.affine, units: 'ms', method: { name: 'easy-mp2rage', version: '0.8' } });
+    const exp = await client.dicomCreateExport({
+      retrievalId: ret.retrievalId, nodeId: 'mem-qual', profileRevision: 'r3', family: 'derivedMR',
+      method: { name: 'easy-mp2rage', version: '0.8' }, resultDigest: digest, mapping: { spatialReferenceRole: 'uni' }, objectCount: 1,
+    });
+    const serialized = await serializeDerivedMrSeries({
+      data: t1, dims, affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni', reservation: exp,
+      method: { name: 'easy-mp2rage', version: '0.8' },
+    });
+    await client.dicomUploadExportObject(exp.exportId, 0, serialized.slots[0].bytes);
+    const sealed = await client.dicomSealExport(exp.exportId);
+
+    // 1. Disconnect during verifyQuery -> MUST pause and fire 0 outbound readBack retrieves!
+    const callsBeforeDelivery = mem.retrieveCalls;
+    mem.onVerifyQuery = async () => {
+      await client.disconnect();
+    };
+    const tx = await client.dicomCreateTransfer({ exportId: exp.exportId, manifestDigest: sealed.manifestDigest, profileRevision: 'r3' });
+    let paused = null;
+    for (let i = 0; i < 60; i += 1) {
+      paused = srv.pacs.listAllTransfers().find(t => t.transferId === tx.transferId && t.state === 'paused');
+      if (paused) break;
+      await new Promise(r => setTimeout(r, 20));
+    }
+    assert.ok(paused, 'transfer must pause when owner disconnects during verifyQuery');
+    assert.equal(mem.retrieveCalls, callsBeforeDelivery, 'disconnect during verifyQuery must not fire any outbound readBack retrieve');
+    assert.throws(
+      () => srv.pacs.recordViewerConfirmation(tx.transferId, {
+        operator: 'physicist-1',
+        viewerProduct: 'Orthanc Stone Web Viewer',
+        viewerVersion: '25.6.3',
+        patientVerified: true,
+        studyVerified: true,
+        geometryVerified: true,
+        unitsVerified: true,
+      }),
+      /accepted delivery transfer/i,
+    );
+
+    // 2. Unknown slot settled via recordSlotEvidence -> retry triggers readBack verification!
+    mem.onVerifyQuery = null;
+    const client2 = new ComputeClient({ baseUrl: srv.origin });
+    const paired2 = await client2.pair('stage3-auth-pair');
+    srv.pacs.grantOwner({
+      owner: paired2.clientId,
+      principal: 'hosp-user-2',
+      nodeId: 'mem-qual',
+      operations: ['search', 'retrieve', 'store'],
+      outputFamilies: ['derivedMR'],
+      studyScope: { allowAllStudies: true },
+      grantedBy: 'ops',
+    });
+    const search2 = await client2.dicomSearch({ nodeId: 'mem-qual', profileRevision: 'r3', filters: { patientId: 'PAT001' } });
+    const ret2Create = await client2.dicomRetrieve({ searchId: search2.searchId, inputs: [{ role: 'uni', seriesId: search2.studies[0].series[0].seriesId }] });
+    let ret2 = null;
+    for (let i = 0; i < 40; i += 1) {
+      ret2 = await client2.dicomRetrieval(ret2Create.retrievalId);
+      if (ret2.status === 'ready') break;
+      await new Promise(r => setTimeout(r, 20));
+    }
+    const roleBytes2 = [new Uint8Array(await (await client2.dicomInstance(ret2.retrievalId, ret2.manifest.inputs[0].objects[0].objectId)).arrayBuffer())];
+    const ctx2 = await buildSourceContext({ retrieval: ret2, roleSeriesBytes: { uni: roleBytes2 } });
+    const exp2 = await client2.dicomCreateExport({
+      retrievalId: ret2.retrievalId, nodeId: 'mem-qual', profileRevision: 'r3', family: 'derivedMR',
+      method: { name: 'easy-mp2rage', version: '0.8' }, resultDigest: digest, mapping: { spatialReferenceRole: 'uni' }, objectCount: 1,
+    });
+    const ser2 = await serializeDerivedMrSeries({
+      data: t1, dims, affine: ctx2.roles.uni.affine, sourceContext: ctx2, spatialReferenceRole: 'uni', reservation: exp2,
+      method: { name: 'easy-mp2rage', version: '0.8' },
+    });
+    await client2.dicomUploadExportObject(exp2.exportId, 0, ser2.slots[0].bytes);
+    const sealed2 = await client2.dicomSealExport(exp2.exportId);
+    mem.setStoreBehavior({ type: 'unknown_slot', slot: 0 });
+    const tx2 = await client2.dicomCreateTransfer({ exportId: exp2.exportId, manifestDigest: sealed2.manifestDigest, profileRevision: 'r3' });
+    const unk = await client2.dicomWatchTransfer(tx2.transferId);
+    assert.equal(unk.state, 'unknown');
+    mem.insertRemote(ser2.slots[0].bytes);
+    mem.setStoreBehavior({ type: 'accept_all' });
+    const settled = srv.pacs.recordSlotEvidence(tx2.transferId, 0, 'accepted', 'ops-1', 'confirmed on archive');
+    assert.equal(settled.state, 'accepted');
+    assert.equal(settled.verification.readBack, null);
+    await client2.dicomRetryTransfer(tx2.transferId);
+    const rbDone = await client2.dicomWatchTransfer(tx2.transferId);
+    assert.equal(rbDone.verification.readBack.complete, true);
+    srv.pacs.recordViewerConfirmation(tx2.transferId, {
+      operator: 'physicist-1',
+      viewerProduct: 'Orthanc Stone Web Viewer',
+      viewerVersion: '25.6.3',
+      patientVerified: true,
+      studyVerified: true,
+      geometryVerified: false,
+      unitsVerified: false,
+    });
+    await client2.dicomDeleteExport(exp2.exportId);
+    const prot = srv.pacs.protectedDeliveries().find(r => r.transferId === tx2.transferId);
+    assert.equal(prot?.viewerConfirmation?.viewerProduct, 'Orthanc Stone Web Viewer');
+  } finally {
+    await srv.close();
     rmSync(work, { recursive: true, force: true });
   }
 });

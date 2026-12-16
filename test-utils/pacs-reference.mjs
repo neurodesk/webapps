@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import {
   ALLOWED_DERIVED_MR_TAGS,
+  COERCIBLE_READBACK_ATTRIBUTES,
   IMMUTABLE_READBACK_ATTRIBUTES,
   SOP_MR_IMAGE_STORAGE,
   TS_EXPLICIT_VR_LE,
@@ -126,6 +127,8 @@ export class MemoryPacsBackend {
     this.delayMs = 0;
     this.nextOp = 0;
     this.storeCalls = 0;
+    this.retrieveCalls = 0;
+    this.onVerifyQuery = null;
   }
 
   insertRemote(bytes) {
@@ -438,6 +441,7 @@ function createDicomWebAdapter(cfg) {
       return docs.some(d => dicomJsonValue(d, '00080018') === sopUid);
     },
     async deleteLocal() {},
+    async purgeLocalSops() {},
     async listLocalInstances() {
       return [];
     },
@@ -644,6 +648,36 @@ function createOrthancAdapter(cfg) {
     async deleteLocal(localIds) {
       for (const id of localIds) await del(`/instances/${id}`);
     },
+    async purgeLocalSops(sopUids, extraLocalIds = []) {
+      const deleted = new Set();
+      for (const id of extraLocalIds) {
+        if (!deleted.has(id)) {
+          deleted.add(id);
+          await del(`/instances/${id}`);
+        }
+      }
+      for (const sopUid of sopUids) {
+        const found = await postJson('/tools/find', {
+          Level: 'Instance',
+          Query: { SOPInstanceUID: sopUid },
+        });
+        if (!Array.isArray(found)) throw new Error('Orthanc /tools/find returned non-array');
+        for (const id of found) {
+          if (typeof id !== 'string') throw new Error('Orthanc /tools/find returned non-string ID');
+          if (!deleted.has(id)) {
+            deleted.add(id);
+            await del(`/instances/${id}`);
+          }
+        }
+        const remaining = await postJson('/tools/find', {
+          Level: 'Instance',
+          Query: { SOPInstanceUID: sopUid },
+        });
+        if (!Array.isArray(remaining) || remaining.length > 0) {
+          throw new Error(`gateway local Orthanc still retains ${Array.isArray(remaining) ? remaining.length : 'unknown'} stale copy(ies) of SOP ${sopUid}`);
+        }
+      }
+    },
     async listLocalInstances() {
       const ids = await getJson('/instances');
       const out = [];
@@ -720,6 +754,7 @@ function createMemoryAdapter(mem, key) {
       return uids.sort();
     },
     async retrieveInstances(_studyUid, _seriesUid, sopUids, spoolLimitBytes) {
+      mem.retrieveCalls += 1;
       if (mem.delayMs > 0) await new Promise(r => setTimeout(r, mem.delayMs));
       let spool = 0;
       for (const b of mem.localCopies.values()) spool += b.length;
@@ -772,10 +807,22 @@ function createMemoryAdapter(mem, key) {
       return { outcome: 'accepted', adapterOperationId: opId, adapterLocalId: localId, warning: null, error: null };
     },
     async verifyQuery(_studyUid, _seriesUid, sopUid) {
+      if (typeof mem.onVerifyQuery === 'function') await mem.onVerifyQuery(sopUid);
       return mem.remote.has(sopUid);
     },
     async deleteLocal(localIds) {
       for (const id of localIds) mem.localCopies.delete(id);
+    },
+    async purgeLocalSops(sopUids, extraLocalIds = []) {
+      for (const id of extraLocalIds) mem.localCopies.delete(id);
+      const sopSet = new Set(sopUids);
+      for (const [localId, bytes] of [...mem.localCopies.entries()]) {
+        try {
+          if (sopSet.has(parseDicom(bytes).sopInstanceUid)) mem.localCopies.delete(localId);
+        } catch {
+          // Ignore unparseable entries.
+        }
+      }
     },
     async listLocalInstances() {
       const out = [];
@@ -873,12 +920,32 @@ export function createPacsGateway({
     if (!Number.isFinite(merged.geometryToleranceMm) || merged.geometryToleranceMm < 0) {
       throw new Error('PACS node geometryToleranceMm must be finite and >= 0');
     }
+    if ((merged.verification || []).includes('readBack') && !(merged.operations || []).includes('retrieve')) {
+      throw new Error("PACS node verification 'readBack' requires 'retrieve' in operations");
+    }
+    if (merged.destinationProduct !== undefined && merged.destinationProduct !== null) {
+      if (!String(merged.destinationProduct.name || '').trim() || !String(merged.destinationProduct.version || '').trim()) {
+        throw new Error('PACS node destinationProduct requires non-empty name and version');
+      }
+    }
+    if (merged.viewerProduct !== undefined && merged.viewerProduct !== null) {
+      if (!String(merged.viewerProduct.name || '').trim() || !String(merged.viewerProduct.version || '').trim()) {
+        throw new Error('PACS node viewerProduct requires non-empty name and version');
+      }
+    }
+    if (String(merged.coercionPolicy || '').trim().toLowerCase() === 'none' && (merged.allowedCoercions || []).length > 0) {
+      throw new Error("PACS node coercionPolicy 'none' cannot be combined with non-empty allowedCoercions");
+    }
     const immutableSet = new Set(IMMUTABLE_READBACK_ATTRIBUTES.map(a => a.toLowerCase()));
+    const coercibleSet = new Set(COERCIBLE_READBACK_ATTRIBUTES.map(a => a.toLowerCase()));
     for (const attr of merged.allowedCoercions || []) {
       const trimmed = String(attr ?? '').trim();
       if (!trimmed) throw new Error('PACS node allowedCoercions entries must be non-empty');
       if (immutableSet.has(trimmed.toLowerCase())) {
         throw new Error(`PACS node allowedCoercions cannot permit immutable attribute '${trimmed}'`);
+      }
+      if (!coercibleSet.has(trimmed.toLowerCase())) {
+        throw new Error(`PACS node allowedCoercions contains unsupported attribute '${trimmed}'`);
       }
     }
     return merged;
@@ -900,8 +967,9 @@ export function createPacsGateway({
   const persistState = () => durableWrite(statePath, state);
   const persistGrants = () => durableWrite(grantsPath, grants);
   const persistProtected = () => durableWrite(protectedPath, protectedDeliveries);
-  const writeAudit = (actor, action, destination, resourceId, outcome, protectedIdentifiers = null) => {
+  const writeAudit = (actor, action, destination, resourceId, outcome, protectedIdentifiers = null, details = null) => {
     const entry = { timestamp: isoNow(clock), actor, action, destination, resourceId, outcome };
+    if (details) entry.details = details;
     if (config.audit.includeProtectedIdentifiers && protectedIdentifiers) {
       entry.protectedIdentifiers = protectedIdentifiers;
     }
@@ -1247,6 +1315,7 @@ export function createPacsGateway({
       remediationStatus: unresolved ? 'requires-operator-review' : 'closed',
       createdAt: isoNow(clock),
       preventUntil: unresolved ? null : isoAt(clock() + preventionMs),
+      viewerConfirmation: t.verification?.viewer ?? null,
     });
     persistProtected();
   };
@@ -1827,12 +1896,22 @@ export function createPacsGateway({
       }
       const adapter = adapters.get(t.nodeId);
       const checkDispatchAuth = () => {
+        if (!state.transfers[transferId] || t.state === 'paused') return false;
+        if (isExpired(exp.expiresAt) || isExpired(t.expiresAt)) return false;
         if (!isArchiveEligible(t.owner, null)) return false;
         try {
           const { grant, node } = requireGrant(t.owner, t.nodeId, 'store', exp.family);
           if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) return false;
           if (node.profileRevision === exp.profileRevision) return true;
           return t.revisionAuthorizations.some(a => a.profileRevision === node.profileRevision && a.manifestDigest === exp.manifestDigest);
+        } catch {
+          return false;
+        }
+      };
+      const checkRetrieveVerifyGrant = () => {
+        try {
+          const { grant } = requireGrant(t.owner, t.nodeId, 'retrieve');
+          return studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret));
         } catch {
           return false;
         }
@@ -1927,18 +2006,34 @@ export function createPacsGateway({
       }
 
       const node = nodes.find(n => n.id === t.nodeId);
-      const verifyAdapter = adapters.get(t.nodeId) || adapter;
       const allAccepted = t.state !== 'paused'
         && t.objects.length > 0
         && t.objects.every(o => o.status === 'accepted' || o.status === 'accepted_with_warning');
-      if (allAccepted && node?.verification?.includes('query') && verifyAdapter) {
+      if (allAccepted && node?.verification?.includes('query')) {
         let found = 0;
+        let querySource = 'unknown';
         for (const o of t.objects) {
-          if (await verifyAdapter.verifyQuery(ret.studyInstanceUid, exp.seriesInstanceUid, o.sopInstanceUid).catch(() => false)) found += 1;
+          if (!checkDispatchAuth()) {
+            t.state = 'paused';
+            t.sequence += 1;
+            persistState();
+            emitTransfer(t, true);
+            return;
+          }
+          const qAdapter = adapters.get(t.nodeId);
+          if (!qAdapter) {
+            t.state = 'paused';
+            t.sequence += 1;
+            persistState();
+            emitTransfer(t, true);
+            return;
+          }
+          querySource = qAdapter.kind;
+          if (await qAdapter.verifyQuery(ret.studyInstanceUid, exp.seriesInstanceUid, o.sopInstanceUid).catch(() => false)) found += 1;
         }
         t.verification.query = {
           verifiedAt: isoNow(clock),
-          source: verifyAdapter.kind,
+          source: querySource,
           expected: t.objects.length,
           found,
           complete: found === t.objects.length,
@@ -1947,25 +2042,30 @@ export function createPacsGateway({
 
       let readBackCoerced = false;
       let readBackEscalated = false;
-      if (allAccepted && node?.verification?.includes('readBack') && verifyAdapter) {
+      if (allAccepted && node?.verification?.includes('readBack')) {
+        if (!checkDispatchAuth()) {
+          t.state = 'paused';
+          t.sequence += 1;
+          persistState();
+          emitTransfer(t, true);
+          return;
+        }
+        const rbAdapter = adapters.get(t.nodeId);
+        if (!rbAdapter) {
+          t.state = 'paused';
+          t.sequence += 1;
+          persistState();
+          emitTransfer(t, true);
+          return;
+        }
         const expected = t.objects.length;
         const sops = t.objects.map(o => o.sopInstanceUid);
         const staleLocalIds = t.objects.map(o => o.adapterLocalId).filter(Boolean);
-        let staleCleanupErr = null;
-        if (staleLocalIds.length) {
-          try {
-            await verifyAdapter.deleteLocal(staleLocalIds);
-            for (const o of t.objects) o.adapterLocalId = null;
-            persistState();
-          } catch (err) {
-            staleCleanupErr = err.message;
-          }
-        }
-        if (staleCleanupErr) {
+        if (!checkRetrieveVerifyGrant()) {
           readBackEscalated = true;
           t.verification.readBack = {
             verifiedAt: isoNow(clock),
-            source: verifyAdapter.kind,
+            source: rbAdapter.kind,
             expected,
             verified: 0,
             complete: false,
@@ -1975,117 +2075,25 @@ export function createPacsGateway({
             escalations: [{
               slot: null,
               sopInstanceUid: null,
-              attribute: 'LocalAdapterCopy',
-              kind: 'local-copy-cleanup-failed',
-              detail: staleCleanupErr,
+              attribute: 'ReadBackAuthorization',
+              kind: 'retrieve-not-authorized',
+              detail: 'owner grant or node configuration does not authorize retrieve for read-back verification',
             }],
           };
         } else {
+          let staleCleanupErr = null;
           try {
-            const remoteInstances = await verifyAdapter.retrieveInstances(
-              ret.studyInstanceUid,
-              exp.seriesInstanceUid,
-              sops,
-              config.limits.receiverSpoolBytes,
-            );
-            const rbLocalIds = remoteInstances.map(inst => inst.adapterLocalId).filter(Boolean);
-            if (rbLocalIds.length) {
-              try {
-                await verifyAdapter.deleteLocal(rbLocalIds);
-              } catch {
-                state.pendingCleanups.push({
-                  id: newId(),
-                  owner: t.owner,
-                  nodeId: t.nodeId,
-                  adapterLocalIds: rbLocalIds,
-                  blobHashes: [],
-                  estimatedBytes: 0,
-                  tombstoneKeys: [],
-                  createdAt: isoNow(clock),
-                });
-                persistState();
-              }
-            }
-            const remoteMap = new Map(remoteInstances.map(inst => [inst.sopInstanceUid, inst.bytes]));
-            let verified = 0;
-            let maxPixelDelta = 0;
-            let maxGeometryDeltaMm = 0;
-            const coercions = [];
-            const escalations = [];
-            for (const o of t.objects) {
-              const remoteBytes = remoteMap.get(o.sopInstanceUid);
-              if (!remoteBytes) {
-                escalations.push({
-                  slot: o.slot,
-                  sopInstanceUid: o.sopInstanceUid,
-                  attribute: 'RemoteObject',
-                  kind: 'missing-remote-instance',
-                  detail: 'delivered SOPInstanceUID was not returned by destination read-back',
-                });
-                continue;
-              }
-              const sealedHash = exp.slots[o.slot]?.sha256;
-              let sealedBytes;
-              try {
-                sealedBytes = readFileSync(join(blobsDir, sealedHash));
-              } catch {
-                escalations.push({
-                  slot: o.slot,
-                  sopInstanceUid: o.sopInstanceUid,
-                  attribute: 'LocalObject',
-                  kind: 'local-blob-missing',
-                  detail: 'sealed local object could not be read for read-back comparison',
-                });
-                continue;
-              }
-              const cmp = compareReadBack(
-                sealedBytes,
-                remoteBytes,
-                node.allowedCoercions || [],
-                node.pixelTolerance ?? 1e-3,
-                node.geometryToleranceMm ?? 1e-3,
-              );
-              if (cmp.maxPixelDelta > maxPixelDelta) maxPixelDelta = cmp.maxPixelDelta;
-              if (cmp.maxGeometryDeltaMm > maxGeometryDeltaMm) maxGeometryDeltaMm = cmp.maxGeometryDeltaMm;
-              for (const diff of cmp.coercions) coercions.push({ slot: o.slot, sopInstanceUid: o.sopInstanceUid, ...diff });
-              for (const diff of cmp.escalations) escalations.push({ slot: o.slot, sopInstanceUid: o.sopInstanceUid, ...diff });
-              if (cmp.verified) verified += 1;
-            }
-            readBackCoerced = coercions.length > 0;
-            readBackEscalated = escalations.length > 0 || verified < expected;
-            t.verification.readBack = {
-              verifiedAt: isoNow(clock),
-              source: verifyAdapter.kind,
-              expected,
-              verified,
-              complete: verified === expected && escalations.length === 0,
-              maxPixelDelta,
-              maxGeometryDeltaMm,
-              coercions,
-              escalations,
-            };
+            await rbAdapter.purgeLocalSops(sops, staleLocalIds);
+            for (const o of t.objects) o.adapterLocalId = null;
+            persistState();
           } catch (err) {
-            if (err?.partialLocalIds?.length) {
-              try {
-                await verifyAdapter.deleteLocal(err.partialLocalIds);
-              } catch {
-                state.pendingCleanups.push({
-                  id: newId(),
-                  owner: t.owner,
-                  nodeId: t.nodeId,
-                  adapterLocalIds: err.partialLocalIds,
-                  blobHashes: [],
-                  estimatedBytes: 0,
-                  tombstoneKeys: [],
-                  createdAt: isoNow(clock),
-                });
-                persistState();
-              }
-            }
+            staleCleanupErr = err.message;
+          }
+          if (staleCleanupErr) {
             readBackEscalated = true;
             t.verification.readBack = {
               verifiedAt: isoNow(clock),
-              source: verifyAdapter.kind,
+              source: rbAdapter.kind,
               expected,
               verified: 0,
               complete: false,
@@ -2095,11 +2103,147 @@ export function createPacsGateway({
               escalations: [{
                 slot: null,
                 sopInstanceUid: null,
-                attribute: 'ReadBackRetrieve',
-                kind: err?.code || 'retrieve-failed',
-                detail: err?.message || 'read-back retrieval failed',
+                attribute: 'LocalAdapterCopy',
+                kind: 'local-copy-cleanup-failed',
+                detail: staleCleanupErr,
               }],
             };
+          } else {
+            if (!checkDispatchAuth() || !checkRetrieveVerifyGrant()) {
+              t.state = 'paused';
+              t.sequence += 1;
+              persistState();
+              emitTransfer(t, true);
+              return;
+            }
+            const rbAdapterLive = adapters.get(t.nodeId);
+            if (!rbAdapterLive) {
+              t.state = 'paused';
+              t.sequence += 1;
+              persistState();
+              emitTransfer(t, true);
+              return;
+            }
+            try {
+              const remoteInstances = await rbAdapterLive.retrieveInstances(
+                ret.studyInstanceUid,
+                exp.seriesInstanceUid,
+                sops,
+                config.limits.receiverSpoolBytes,
+              );
+              const rbLocalIds = remoteInstances.map(inst => inst.adapterLocalId).filter(Boolean);
+              if (rbLocalIds.length) {
+                try {
+                  await rbAdapterLive.deleteLocal(rbLocalIds);
+                } catch {
+                  state.pendingCleanups.push({
+                    id: newId(),
+                    owner: t.owner,
+                    nodeId: t.nodeId,
+                    adapterLocalIds: rbLocalIds,
+                    blobHashes: [],
+                    estimatedBytes: 0,
+                    tombstoneKeys: [],
+                    createdAt: isoNow(clock),
+                  });
+                  persistState();
+                }
+              }
+              const remoteMap = new Map(remoteInstances.map(inst => [inst.sopInstanceUid, inst.bytes]));
+              let verified = 0;
+              let maxPixelDelta = 0;
+              let maxGeometryDeltaMm = 0;
+              const coercions = [];
+              const escalations = [];
+              for (const o of t.objects) {
+                const remoteBytes = remoteMap.get(o.sopInstanceUid);
+                if (!remoteBytes) {
+                  escalations.push({
+                    slot: o.slot,
+                    sopInstanceUid: o.sopInstanceUid,
+                    attribute: 'RemoteObject',
+                    kind: 'missing-remote-instance',
+                    detail: 'delivered SOPInstanceUID was not returned by destination read-back',
+                  });
+                  continue;
+                }
+                const sealedHash = exp.slots[o.slot]?.sha256;
+                let sealedBytes;
+                try {
+                  sealedBytes = readFileSync(join(blobsDir, sealedHash));
+                } catch {
+                  escalations.push({
+                    slot: o.slot,
+                    sopInstanceUid: o.sopInstanceUid,
+                    attribute: 'LocalObject',
+                    kind: 'local-blob-missing',
+                    detail: 'sealed local object could not be read for read-back comparison',
+                  });
+                  continue;
+                }
+                const cmp = compareReadBack(
+                  sealedBytes,
+                  remoteBytes,
+                  node.allowedCoercions || [],
+                  node.pixelTolerance ?? 1e-3,
+                  node.geometryToleranceMm ?? 1e-3,
+                );
+                if (cmp.maxPixelDelta > maxPixelDelta) maxPixelDelta = cmp.maxPixelDelta;
+                if (cmp.maxGeometryDeltaMm > maxGeometryDeltaMm) maxGeometryDeltaMm = cmp.maxGeometryDeltaMm;
+                for (const diff of cmp.coercions) coercions.push({ slot: o.slot, sopInstanceUid: o.sopInstanceUid, ...diff });
+                for (const diff of cmp.escalations) escalations.push({ slot: o.slot, sopInstanceUid: o.sopInstanceUid, ...diff });
+                if (cmp.verified) verified += 1;
+              }
+              readBackCoerced = coercions.length > 0;
+              readBackEscalated = escalations.length > 0 || verified < expected;
+              t.verification.readBack = {
+                verifiedAt: isoNow(clock),
+                source: rbAdapterLive.kind,
+                expected,
+                verified,
+                complete: verified === expected && escalations.length === 0,
+                maxPixelDelta,
+                maxGeometryDeltaMm,
+                coercions,
+                escalations,
+              };
+            } catch (err) {
+              if (err?.partialLocalIds?.length) {
+                try {
+                  await rbAdapterLive.deleteLocal(err.partialLocalIds);
+                } catch {
+                  state.pendingCleanups.push({
+                    id: newId(),
+                    owner: t.owner,
+                    nodeId: t.nodeId,
+                    adapterLocalIds: err.partialLocalIds,
+                    blobHashes: [],
+                    estimatedBytes: 0,
+                    tombstoneKeys: [],
+                    createdAt: isoNow(clock),
+                  });
+                  persistState();
+                }
+              }
+              readBackEscalated = true;
+              t.verification.readBack = {
+                verifiedAt: isoNow(clock),
+                source: rbAdapterLive.kind,
+                expected,
+                verified: 0,
+                complete: false,
+                maxPixelDelta: 0,
+                maxGeometryDeltaMm: 0,
+                coercions: [],
+                escalations: [{
+                  slot: null,
+                  sopInstanceUid: null,
+                  attribute: 'ReadBackRetrieve',
+                  kind: err?.code || 'retrieve-failed',
+                  detail: err?.message || 'read-back retrieval failed',
+                }],
+              };
+            }
           }
         }
         if (readBackEscalated) {
@@ -2415,17 +2559,39 @@ export function createPacsGateway({
       unitsVerified = false,
       notes = '',
     }) {
-      if (!String(operator || '').trim() || !String(viewerProduct || '').trim() || !String(viewerVersion || '').trim()) {
+      const op = String(operator || '').trim();
+      const prod = String(viewerProduct || '').trim();
+      const ver = String(viewerVersion || '').trim();
+      if (!op || !prod || !ver) {
         throw new PacsHttpError(400, 'invalid-spec', 'operator, viewerProduct and viewerVersion are required');
+      }
+      if (state.expiredTombstones[`transfer:${transferId}`]) {
+        throw new PacsHttpError(410, 'expired', 'delivery transfer has expired');
       }
       const t = state.transfers[transferId];
       if (!t || t.direction !== 'delivery') throw new PacsHttpError(404, 'not-found', 'no such delivery transfer');
+      if (isExpired(t.expiresAt)) {
+        throw new PacsHttpError(410, 'expired', 'delivery transfer has expired');
+      }
+      if (t.state !== 'accepted') {
+        throw new PacsHttpError(409, 'conflict', 'viewer confirmation can only be recorded for an accepted delivery transfer');
+      }
+      const node = nodes.find(n => n.id === t.nodeId);
+      if (node?.viewerProduct) {
+        if (String(node.viewerProduct.name).trim() !== prod || String(node.viewerProduct.version).trim() !== ver) {
+          throw new PacsHttpError(
+            400,
+            'invalid-spec',
+            `viewerProduct/viewerVersion must match configured node viewer '${node.viewerProduct.name} ${node.viewerProduct.version}'`,
+          );
+        }
+      }
       const complete = Boolean(patientVerified && studyVerified && geometryVerified && unitsVerified);
-      t.verification.viewer = {
+      const evidence = {
         confirmedAt: isoNow(clock),
-        operator: String(operator).trim(),
-        viewerProduct: String(viewerProduct).trim(),
-        viewerVersion: String(viewerVersion).trim(),
+        operator: op,
+        viewerProduct: prod,
+        viewerVersion: ver,
         patientVerified: Boolean(patientVerified),
         studyVerified: Boolean(studyVerified),
         geometryVerified: Boolean(geometryVerified),
@@ -2433,9 +2599,29 @@ export function createPacsGateway({
         complete,
         notes: String(notes || '').trim(),
       };
+      // Write audit record (with product/version/flags, zero PHI) BEFORE mutating/persisting state!
+      writeAudit(op, 'delivery-viewer-confirmed', t.nodeId, transferId, complete ? 'confirmed' : 'partial', null, {
+        viewerProduct: prod,
+        viewerVersion: ver,
+        patientVerified: Boolean(patientVerified),
+        studyVerified: Boolean(studyVerified),
+        geometryVerified: Boolean(geometryVerified),
+        unitsVerified: Boolean(unitsVerified),
+        complete,
+      });
+      t.verification.viewer = evidence;
       t.sequence += 1;
       persistState();
-      writeAudit(String(operator).trim(), 'delivery-viewer-confirmed', t.nodeId, transferId, complete ? 'confirmed' : 'partial');
+      const seriesUid = state.exports[t.resourceId]?.seriesInstanceUid || null;
+      let protChanged = false;
+      for (const rec of protectedDeliveries) {
+        if (rec.transferId === transferId || (seriesUid && rec.seriesInstanceUid === seriesUid)) {
+          rec.viewerConfirmation = evidence;
+          protChanged = true;
+        }
+      }
+      if (protChanged) persistProtected();
+      emitTransfer(t, false);
       return transferSnapshot(t);
     },
 
@@ -3277,7 +3463,10 @@ export function createPacsGateway({
             if (t.objects.some(o => o.status === 'unsent' && o.dispatchIntentPersisted)) {
               throw new PacsHttpError(409, 'conflict', 'cannot retry delivery while a slot has persisted dispatch intent without confirmed outcome');
             }
-            if (t.state === 'accepted') return json(response, 202, transferSnapshot(t));
+            if (t.state === 'accepted') {
+              const needsReadBack = (node.verification || []).includes('readBack') && !t.verification?.readBack;
+              if (!needsReadBack) return json(response, 202, transferSnapshot(t));
+            }
             for (const o of t.objects) {
               if (o.status === 'rejected') {
                 o.status = 'unsent';
