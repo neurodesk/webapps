@@ -54,7 +54,7 @@ test('old drafts migrate and awards merge while progress files reject unknown re
     assert.throws(() => exportProgress(value));
   }
   assert.throws(() => importProgress('{"format":"engg1001-progress-2","work":{"__proto__":{}}}'));
-  assert.throws(() => importProgress('{"format":"engg1001-progress-14","work":{"week-1":{}}}'));
+  assert.throws(() => importProgress('{"format":"engg1001-progress-999","work":{"week-1":{}}}'));
   assert.equal(importProgress('{"format":"engg1001-progress-2","work":{"week-1":{"solved":true}}}')['week-1'].solved,true);
 });
 

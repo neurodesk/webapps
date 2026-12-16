@@ -1,3 +1,5 @@
+import {schedule} from './field-test.js';
+import {soundDeck,cue} from './crew-audio.js';
 import {coachPanel} from './lenses.js';
 import { todayPanel } from './today.js';
 import { voyage, companion } from './voyage.js';
@@ -53,6 +55,7 @@ const toolbar = createViewerToolbar({
 });
 $('viewer').prepend(toolbar);
 $('viewer').append(log);
+$('controls').append(soundDeck());
 const player = journal($('remember'), $('saveLabel'));
 const clearTutor = hintTutor();
 const notebook = new Notebook();
@@ -340,7 +343,7 @@ $('notes').oninput = () => {
   if (current.week) player.save();
 };
 
-function displayResult(result) {
+function displayResult(result,source) {
   $('cellNumber').textContent = '[' + (++runs) + ']';
   $('output').textContent = result.text.trimEnd();
   if (result.image) {
@@ -353,7 +356,7 @@ function displayResult(result) {
     const line = result.traceback.match(/line (\d+)/)?.[1];
     $('output').textContent += (result.text ? '\n' : '') + (line ? 'Line ' + line + ' · ' : '') + result.error;
     $('feedback').textContent = explainError(result.error);
-    clinic(result.error,result.traceback,()=>run(true));
+    clinic(result.error,result.traceback,()=>run(true),source);
     progress.end('Check your Python', { success: false });
     return;
   }
@@ -366,11 +369,13 @@ function displayResult(result) {
   const first = !record.solved;
   if (passed) {
     record.solved = true;
+    if(current.week&&!current.hunt)schedule(player.data,current.week);
     if (current.week) player.save();
     awards();
     $('advance').hidden = false;
     $('advance').textContent = current.week && current.week < missions.length ? $('next').textContent : 'View mission map';
   }
+  cue(passed);
   const unlock = first && passed && current.week && !current.hunt && paints.find(p => p.missions === score(player.data).solved);
   const reward = current.hunt ? 'Bug fixed! +30 XP' : 'Beacon reached! +50 XP';
   const message = passed ? (first && current.week ? reward : 'All checks passed!') : 'Try another run';
@@ -416,7 +421,7 @@ async function run(trace = false) {
       return;
     }
     live.warmed();
-    displayResult(result);
+    displayResult(result,code);
     learn.observe(current, result, code);
     if (current.week) {
       const passed = !result.error && result.checks.every(Boolean);

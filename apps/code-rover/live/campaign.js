@@ -76,6 +76,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
       participants: 0,
       entries: 0,
     });
+    if(kind==='grandTour'&&m.telemetry===1)e.telemetry=1;
     if(festival(kind))startFestival(e,online??new Set(),random);
     else if(inStudio(kind))beginStudio(room,e,m,random);
     else if(odysseyGame(kind))beginGame(e,m);
@@ -105,6 +106,8 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
   if(fleet(kind))return fleetAction(room,seat,m);
   if (!seat) {
     if (m.type === 'publishDemo' && kind === 'demo' && m.version === e.version && usableDemo(m.code)) {
+      if(m.spot!==undefined&&(!usableDemo(m.spot)||m.spot.length>600))return false;
+      if(m.spot)e.spot=m.spot;else delete e.spot;
       e.code = m.code;
       e.version++;
       return 'room';
@@ -180,7 +183,7 @@ export function ownCampaign(r, s) {
   return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...festivalSeat(e,s),...gameSeat(e,s),...studioSeat(e,s), ...fleetSeat(e,s), ...ownLeague(e,s),...(isAcademy(e.kind)?academySeat(e,s,s.cadet?.id===e.id?s.cadet:null):inClass(e.kind)?campusSeat(e,s):{}) } : null };
 }
 export function campaignTerm(r) {
-  return { ...(r.labReport?.length?{labReport:r.labReport}:{}),...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+  return { ...(r.sites?{sites:[...r.sites]}:{}),...(r.labReport?.length?{labReport:r.labReport}:{}),...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
   const e = current(room);

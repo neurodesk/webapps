@@ -15,7 +15,7 @@ const source = await build({
   format: 'iife', globalName: 'rover', bundle: true, write: false,
 });
 const scenarios = await build({
-  entryPoints: [fileURLToPath(new URL('../src/academy-data.js', import.meta.url))],
+  stdin: {contents:"export * from './academy-data.js'; export {gate} from './telemetry.js';",resolveDir:fileURLToPath(new URL('../src/', import.meta.url))},
   format: 'iife', globalName: 'games', bundle: true, write: false,
 });
 const browser = await chromium.launch();
@@ -109,7 +109,7 @@ try {
               if(e.seed||e.best||e.roll||e.results||e.hits||(!e.stage&&e.replay))window.traffic.errors.push('tour disclosure');
               if(!e.closed && seat.lap!==e.stage){
                 seat.lap=e.stage;
-                if(e.stage!==1||s.me.id!==1)client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,values:[0,...Array(10).fill(3)]});
+                if(e.stage!==1||s.me.id!==1)client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,reading:window.games.gate(e.week,e.prompt.limits).answer,values:[0,...Array(10).fill(3)]});
               }
               if(s.me.cadet?.sent||(s.me.id===1&&e.stage===1))seat['heat'+e.stage]=true;
               if(e.closed&&e.replay?.length===4&&e.entries===total)seat.finishedTour=true;

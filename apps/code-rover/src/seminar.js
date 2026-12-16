@@ -1,3 +1,5 @@
+import {settlementView} from './settlement-view.js';
+import {terrain} from './mission-control.js';
 import {festival} from './festival.js';
 import {milestone} from './festival-ui.js';
 import {inStudio} from './live-rescue.js';
@@ -102,7 +104,7 @@ export function projection(s, room) {
   const out = { room, online: s.online, phase: s.phase, voted: s.voted, solved: s.solved, hp: s.hp,
     field: s.field?.map(({ name, score }) => ({ name, score })),
     questions: (s.wall || []).map(({ text, votes }) => ({ text, votes })) };
-  if(s.hold)return {room,online:s.online,voted:0,solved:0,questions:[],hold:{week:s.hold.week,mode:s.hold.mode}};
+  if(s.hold)return {room,online:s.online,voted:0,solved:0,questions:[],hold:{week:s.hold.week,mode:s.hold.mode,...(s.hold.mode==='drill'?{event:s.hold.event}:{})}};
   if (s.season) out.season=seasonLabel(s.season);
   if (s.campaign) return {...out,quiet:!!s.quiet,campaign:screenCampaign(s.campaign)};
   if (s.voyage) return {...out,voyage:screenEvent(s.voyage)};
@@ -128,7 +130,7 @@ export function projectorPage(token) {
   screen.append(root);
   document.body.replaceChildren(screen);
   document.title = 'ENGG1001 · Classroom display';
-  let expiry, previous, step, game, headerText, publicNotes, voyage, replay, wide=false;
+  let city,cityInfo,expiry, previous, step, game, headerText, publicNotes, voyage, replay, wide=false;
   function blank() {
     voyage=null;
     previous = replay = null;
@@ -151,9 +153,13 @@ export function projectorPage(token) {
     const tally=s.online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
     const questions=s.questions.map(q=>node('div','▲ '+q.votes+' · '+q.text,'rover-choice'));
     // A changing join count or question must not restart a sealed design replay.
-    const stable = !s.hold && s.campaign && (festival(s.campaign.kind)||inStudio(s.campaign.kind)||s.campaign.kind==='demo'||(s.campaign.closed&&(s.campaign.best||s.campaign.launched)));
+    const stable = !s.hold && s.campaign && (festival(s.campaign.kind)||inStudio(s.campaign.kind)||s.campaign.kind==='demo'||s.campaign.kind==='commons'||(s.campaign.closed&&(s.campaign.best||s.campaign.launched)));
     const viewId=stable?[now,s.campaign.stage,s.campaign.closed,s.campaign.version].join('/'):null;
     if(viewId && replay===viewId){
+      if(city&&s.campaign.kind==='commons'){
+        city.update(terrain(s.campaign.atlas),s.campaign);
+        cityInfo.replaceChildren(publicCampaign(s.campaign));
+      }
       if(festival(s.campaign.kind))milestone(root,s.campaign,s.quiet,s.hold);
       if(festival(s.campaign.kind)||inStudio(s.campaign.kind)){
         const count=root.querySelector('[data-info]');
@@ -194,18 +200,25 @@ export function projectorPage(token) {
     const join = box(image, node('strong', location.host + ' → Live'), node('strong', s.room, 'rover-title'));
     const applyWide=()=>{
       join.hidden=wide;
+      root.className=wide?'nd-report-presentation rover-block':'rover-lab rover-block';
       body.classList.toggle('nd-report-presentation',wide);
       grid.className=wide?'rover-stack':'rover-grid';
       mode.textContent=wide?'Show join code':'Presentation mode';
       mode.setAttribute('aria-pressed',String(wide));
     };
     const mode=action('bigStage','Presentation mode',()=>{wide=!wide;applyWide()});
-    header.append(mode);
+    header.append(mode,action('cinema','Lecture theatre',()=>{
+      wide=true;applyWide();
+      document.documentElement.requestFullscreen?.().catch(()=>{});
+    }));
     grid.append(body, join);
     applyWide();
     if(s.hold)body.append(pausedActivity(s.hold));
     else if(s.campaign){
-     body.append(publicCampaign(s.campaign));
+     if(s.campaign.kind==='commons'){
+      city=settlementView(terrain(s.campaign.atlas),true,s.campaign);
+      cityInfo=node('div');cityInfo.append(publicCampaign(s.campaign));body.append(city.panel,cityInfo);
+     }else body.append(publicCampaign(s.campaign));
      if(festival(s.campaign.kind))milestone(body,s.campaign,s.quiet,s.hold);
     }
     else if(s.voyage){

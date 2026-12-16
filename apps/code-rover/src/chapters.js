@@ -1,3 +1,4 @@
+import {annotated,memoryDiagram} from './clinic.js';
 import { lensFor, lensPanel } from './lenses.js';
 import { tutorHints } from './paired-lab.js';
 import { series, enquiries } from './measurements.js';
@@ -34,6 +35,25 @@ export function chapter(panel, { player, week: w, open, execute, stop }) {
     if (!result && /Error|time limit/i.test(out.textContent))
       coach.append(tutorHints(w, ++attempts, out.textContent));
     if (result) attempts = 0;
+    const inspect=action('traceMyChapter','Explain my code · run with tracing',async()=>{
+       const trace=await execute(source,out,[],{memory:true});
+       if(!trace||!inspect.isConnected||source!==editor.read())return;
+       const events=trace.events||[];
+       const frame=box();
+       const range=node('input');
+       range.type='range';range.min=0;range.max=Math.max(0,events.length-1);range.setAttribute('aria-label','Recorded step');
+       const first=events.findIndex(e=>e.event==='exception');
+       range.value=first<0?range.max:first;
+       range.oninput=()=>{
+         const i=+range.value,e=events[i];
+         if(!e)return;
+         const diagram=memoryDiagram(e,events[i-1]);
+         frame.replaceChildren(node('strong','Step '+(i+1)+' / '+events.length+' · '+e.event),codeBlock(annotated(source,e.line)),note(e.detail||'Read the highlighted line with these values.'),...(diagram?[diagram]:[]),codeBlock(e.output||'No output yet'));
+       };
+       range.oninput();
+       inspect.replaceWith(note(trace.error||(trace.clipped?'Stopped at 200 recorded events.':'Move the slider to inspect the variable boxes.')),...(events.length?[range,frame]:[codeBlock(annotated(source,+trace.error?.match(/Line (\d+)/)?.[1]))]));
+    });
+    coach.append(inspect);
   };
   const editor = createEditor(cell, run, (code) => {
     coach.replaceChildren();

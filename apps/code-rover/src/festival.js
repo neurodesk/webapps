@@ -174,6 +174,7 @@ export function practiceCase(kind, stage) {
 export function festivalView(e) {
   const { id, kind, week, stage, entries, closed, participants, goal } = e;
   const out = { id, kind, week, stage, entries, closed, participants, goal };
+  if(kind==='grandTour'&&e.telemetry===1)out.telemetry=1;
   if (kind === 'mayday') Object.assign(out, { route: e.route, cargo: e.cargo, charge: e.charge });
   if (e.prompt) {
     const { title, code, runner, input, choices, limits, demand, starter, lock, count } = e.prompt;

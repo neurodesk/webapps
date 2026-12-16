@@ -106,6 +106,17 @@ try {
   await expect(screen.locator('body')).toContainText('print(800)', { timeout: 20000 });
   await teacher.locator('#codeAlong').fill('print(801)');
   await see(a, 'campaignStage', 'print(801)');
+  await click(teacher, 'buildTheatre');
+  await expect(teacher.locator('#revealLine')).toBeEnabled({timeout:90000});
+  await click(teacher,'revealLine');
+  await see(a,'campaignStage','Predict line 1');
+  await a.fill('#myLineGuess','PREDICTION_PRIVATE');
+  assert(!(await screen.locator('body').innerText()).includes('PREDICTION_PRIVATE'));
+  await expect(teacher.locator('#revealLine')).toBeEnabled();
+  await click(teacher,'revealLine');
+  await see(a,'campaignStage','Trace complete');
+  await see(a,'campaignStage','PREDICTION_PRIVATE');
+  await expect(screen.locator('body')).toContainText('Output so far · 801');
   await click(teacher, 'sealCampaign');
   await see(a, 'campaignStage', 'closed');
   await expect(a.locator('#campaignCopies')).toContainText('MY_LOCAL_ONLY');
@@ -201,7 +212,7 @@ try {
   await a.locator('#lounge:visible').waitFor();
   assert.equal(await a.locator('#campaignCopies pre').count(), 0);
   const record = await teacher.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:11')).records)[0],
+    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:12')).records)[0],
   );
   assert.equal(record.relays, 8192);
   assert.equal(record.surveys[0][1], 3);

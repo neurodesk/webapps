@@ -54,7 +54,15 @@ export function screenEvent(e) {
 }
 export function pausedActivity(hold) {
   const body = box(node('strong', 'Class paused · your draft stays here', 'rover-title'));
-  if (hold.mode === 'paper') {
+  if(hold.mode==='drill'){
+    const [title,code,task]=[
+     ['Dust on the panels','charge = 6\nfor sun in [3, 0, 1]:\n    charge += sun - 3\nprint(charge)','How much charge remains? Replace the middle reading to finish with 4.'],
+     ['Leaking tank','water = 12\nfor minute in range(3):\n    water //= 2\nprint(water)','Predict the final reading. What changes with true division?'],
+     ['Silent relay','signals = [7, 0, 4, 0]\nprint(signals[1::2])','Which channels are down? Change one digit to read both working channels.'],
+     ['Sensor swap','a = [5, 7]\nb = a\nb[1] = 0\nprint(a)','Predict the output. How would you keep the two readings independent?'],
+    ][hold.event];
+    body.append(node('strong','Flash event · '+title,'rover-title'),codeBlock(code),note(task+' Compare with a neighbour before resuming.'));
+  }else if (hold.mode === 'paper') {
     const question = traceCard(hold.week, 1);
     body.append(
       node('strong', 'Week ' + hold.week + ' · ' + topic(hold.week)),
@@ -407,7 +415,7 @@ export function liveVoyage({ send, book, notebook }) {
         'Open in the lobby or after a round. Close voting to save crew decisions or concept checks. Use the private dashboard for student submissions.',
       ),
     );
-    controls.append(ready, status('techWarning'), group(pause, fallback, quiet), chooser);
+    controls.append(ready, status('techWarning'), group(pause, fallback, quiet, action('flashEvent','Surprise drill',()=>change('drill'))), chooser);
     desk = node('div', '', 'rover-stack');
     pilotTest = pilot(read);
     bank=library(item=>!state.hold&&['lobby','results'].includes(state.phase)&&launch('puzzle',+$('liveWeek').value,undefined,item));
@@ -526,6 +534,7 @@ export function liveVoyage({ send, book, notebook }) {
       const connections=s.slowLinks||0;
       const alert = r?.failed||connections ? 'Technical alert · '+(r?.failed||0)+' Python startup failures · '+connections+' slow or recently reconnected. Consider low bandwidth or a paper pause.' : '';
       if($('techWarning').textContent!==alert)$('techWarning').textContent=alert;
+      $('flashEvent').disabled = !!s.hold;
       $('pauseLive').textContent = s.hold ? 'Resume class' : 'Pause class';
       $('slowLive').setAttribute('aria-pressed', String(!!s.quiet));
       $('launchVoyage').disabled = !!s.hold || !['lobby', 'results'].includes(s.phase);

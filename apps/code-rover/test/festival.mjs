@@ -81,6 +81,12 @@ try {
     }
     const active = i === 0 ? racers : i === 2 ? [a, last] : [a];
     for (const p of active) {
+      if(!i){
+        await button(p,'runHeat');
+        await see(p,'#campaignFeedback','Select all ten',95000);
+        await expect(p.locator('#sendCampaign')).toBeDisabled();
+        await p.fill('#liveSensor','column = track[:,1]\nreading = int(column.sum())');
+      }
       await p.fill('#campaignPython', 'samples = [0] + [3] * 10\n# PRIVATE_LAP');
       await button(p, 'runHeat');
       await see(p, '#campaignFeedback', 'points', 92000);
@@ -89,6 +95,10 @@ try {
     }
     await see(host, '#campaignStage', active.length + ' submitted');
     if (!i) {
+      await button(host,'padDrill');
+      await see(projection,'body','Flash event');
+      await button(host,'padPause');
+      await see(a,'#classPauseStatus','resumed');
       await button(host, 'padPaper');
       await see(a, '#classPauseStatus', 'Switch to paper');
       await see(projection, 'body', 'Use paper');

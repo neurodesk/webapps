@@ -1,3 +1,4 @@
+import {instruments,priorities,prescription} from './room-insights.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { node, note, action, group, box, disclose, $, codeBlock } from './study-tools.js';
 import { topic, traceCard, writing } from './study-bank.js';
@@ -83,6 +84,14 @@ export function evidencePanel(r, id = 'saveTeachingNotes') {
     level.setAttribute('aria-label', summary(x));
     map.append(box(node('strong', summary(x)), level, note(advice(x))));
   }
+  const targets=priorities(rows);
+  if(targets.length)map.prepend(box(
+     node('strong','Suggested intervention · '+summary(targets[0])),
+     note(targets[0].advice+' Ask for a second prediction after the explanation.'),
+     disclose('Preview a group exercise',codeBlock(prescription(rows))),
+     group(action(id+'Sheet','Download student worksheet',()=>save('ENGG1001-revision',prescription(rows))),
+     action(id+'Key','Download lecturer key',()=>save('ENGG1001-guide',prescription(rows,true))))
+  ));
   if (!rows.length) map.append(note('Close a check or a game stage to see its results here.'));
   map.append(
     action(id, 'Download teaching notes and next steps', () => save('ENGG1001-next-class', teachingReport(r))),
@@ -125,6 +134,7 @@ export function emergencyKit(w, suffix = '') {
   );
 }
 export function controlPad(read) {
+  const gauge=instruments();
   const pad = disclose('Touch controls · lecturer only'),
     hint = note(''),
     heat = box(),
@@ -164,12 +174,13 @@ export function controlPad(read) {
     next,
     pause,
     paper,
+    big('padDrill','Surprise drill',()=>$('flashEvent').click()),
     big('padQuiet', 'Low bandwidth', () => $('slowLive').click()),
     big('padScreen', 'Projector', () => $('openDisplay').click()),
   );
   pad.append(
     hint,
-    buttons,
+    buttons,gauge.panel,
     note(
       'Paper fallback also requests low bandwidth. Resume when ready and turn off low bandwidth when the room is stable. Check the pause confirmation before leaving the screen.',
     ),
@@ -189,7 +200,7 @@ export function controlPad(read) {
     if (next.textContent !== label) next.firstChild.textContent = label;
     next.disabled = !target || target.disabled || target.hidden;
     pause.firstChild.textContent = s.hold ? 'Resume' : 'Pause';
-    paper.disabled = !!s.hold;
+    paper.disabled = $('padDrill').disabled = !!s.hold;
     const count = (s.slowLinks || 0) + (s.readiness?.failed || 0);
     hint.textContent =
       s.online +
@@ -203,6 +214,7 @@ export function controlPad(read) {
       week = w;
       local.replaceChildren(emergencyKit(w, 'Live'));
     }
+    gauge.refresh(s,findings(s.term||{}));
     const key = JSON.stringify(s.term);
     if (previous !== key && s.term) {
       previous = key;

@@ -86,7 +86,7 @@ export async function testAcademy({ a, b, host, display, frames, start, close, c
   await expect(display.locator('body')).toContainText('Expected ·', { timeout: 18000 });
   await a.uncheck('#followRoom');
   const modules = await host.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:11')).records).at(-1).modules,
+    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:12')).records).at(-1).modules,
   );
   assert(modules[0] > 0);
   console.log(

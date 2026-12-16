@@ -1,3 +1,4 @@
+import {modelBench} from './model-bench.js';
 import { node, box, note, action, group, codeBlock, status, field, disclose } from './study-tools.js';
 import { notebookCell, award } from './practice-studio.js';
 import { animation } from './voyage-art.js';
@@ -103,13 +104,15 @@ export function simulation(id, values, unit, baseline, preview = false) {
     ' · final ' +
     fmt(values.at(-1)) +
     (preview ? '' : ' · reference final ' + fmt(baseline.at(-1)));
-  return animation(
+  const bench=modelBench(id,unit,preview);
+  const scene=animation(
     caption,
     ({ line, circle, rect, text }, t) => {
       const pos = Math.min(t * 40, 40),
         i = Math.floor(pos);
       const value = values[i] + ((values[i + 1] ?? values[i]) - values[i]) * (pos - i);
       const h = value / peak;
+      bench.render(t,h,value,values,peak);
       const graph = (a, k, m) => {
         for (let j = 1; j <= m; j++)
           line(
@@ -210,14 +213,18 @@ export function simulation(id, values, unit, baseline, preview = false) {
     },
     6,
   );
+  scene.panel.prepend(bench.panel);
+  return scene;
 }
 export function sandbox(panel, ctx) {
   const { player, execute, stop } = ctx;
   let id = 0,
     scene;
   const workspace = box();
+  let pending;
+  function cancel(){clearTimeout(pending);stop()}
   function load() {
-    stop();
+    cancel();
     scene?.stop();
     const row = (player.data['sim-' + (id + 1)] ??= {});
     const defaults = id === 1 ? [3, 8] : id === 4 ? [5, 6] : [6, 5];
@@ -257,7 +264,20 @@ export function sandbox(panel, ctx) {
         ? 'Match the reference curve. Different settings can produce the same readings.'
         : 'Run Python to compare your model with this reference.';
     };
-    calibrate.onchange = refresh;
+    const follow=node('input'),liveLabel=node('label','','nd-check');
+    follow.type='checkbox';follow.id='followModel';
+    liveLabel.append(follow,node('span','Run my model as I edit it. Enable only for code you trust.'));
+    function schedule(){
+      clearTimeout(pending);
+      if(!follow.checked||!cell.isConnected)return;
+      pending=setTimeout(()=>{
+        if(!follow.checked||!cell.isConnected||document.hidden)return;
+        if(run.disabled)schedule();
+        else run.click();
+      },650);
+    }
+    follow.onchange=()=>{if(!follow.checked)cancel()};
+    calibrate.onchange = ()=>{refresh();schedule()};
     const cell = notebookCell(
       'modelPython',
       'Python model',
@@ -269,6 +289,12 @@ export function sandbox(panel, ctx) {
       },
       9,
     );
+    cell.addEventListener('input',e=>{
+      if(!e.isTrusted||e.inputType==='insertFromPaste'||e.inputType==='insertFromDrop'){
+        follow.checked=false;
+      }
+      schedule();
+    });
     const controls = [t.x, t.y].map((label, i) => {
       const input = node('input'),
         value = node('span');
@@ -283,13 +309,14 @@ export function sandbox(panel, ctx) {
       update();
       input.oninput = () => {
         update();
-        refresh();
+        refresh();schedule();
       };
       return { el, input };
     });
     const params = () => controls.map((c) => +c.input.value);
     refresh();
     const run = action('runModel', 'Simulate 41 steps', async () => {
+      clearTimeout(pending);
       const code = cell.value,
         inputs = params(),
         q = experiment(id, ...inputs);
@@ -355,11 +382,11 @@ export function sandbox(panel, ctx) {
         node('strong', t.title),
         note(t.goal),
         note(t.definition),
-        targetLabel,
+        targetLabel,liveLabel,
         group(...controls.map((c) => c.el)),
         cell,
         group(
-          run,
+          run,action('stopModel','Stop',()=>{follow.checked=false;cancel()}),
           action('restoreModel', 'Reset model', () => {
             if (cell.value !== t.code && !window.confirm('Replace this model with the original?')) return;
             row.code = t.code;
@@ -392,5 +419,5 @@ export function sandbox(panel, ctx) {
     workspace,
   );
   load();
-  return () => scene?.stop();
+  return () => {clearTimeout(pending);scene?.stop()};
 }

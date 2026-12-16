@@ -78,7 +78,14 @@ export function captured(s) {
     if(e.stage===1) add('interactive'+e.id,{kind:'checkpoint',week:e.week,version:5+e.version});
     if(e.stage===1||e.closed) add('reveal'+e.id+'-'+e.stage,{kind:'poll',title:e.card.code,options:e.card.options,key:e.card.key,explain:e.card.why});
   }
-  if (e?.kind === 'demo') add('demo' + e.id + '-' + e.version, { kind: 'code', code: e.code });
+  if (e?.kind === 'demo'){
+    const tag='demo'+e.id+'-'+e.version;
+    add(tag,{kind:'code',code:e.code});
+    if(e.spot){
+      add(tag+'spot',{kind:'note',code:e.spot});
+      if(e.spot.startsWith('Trace complete'))add(tag+'test',{kind:'checkpoint',week:e.week,version:14});
+    }
+  }
   if (e?.kind === 'clinic') add('clinic' + e.id, { kind: 'note', code: e.example });
   const seg = s.segment;
   const versions = { check: [5], retry: [8], exit: [2, 7, 11] };

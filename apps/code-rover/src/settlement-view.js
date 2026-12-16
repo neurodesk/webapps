@@ -1,6 +1,6 @@
 import { renderer } from './red-planet.js';
 import { tile, tiles, height } from './outpost.js';
-import { terrain, validAtlas } from './mission-control.js';
+import { terrain, validAtlas, crews,condition } from './mission-control.js';
 import { node, note, action, group, disclose } from './study-tools.js';
 
 const point = (i) => [((i % 7) - 3) * 3.1, (2 - Math.floor(i / 7)) * 3.1];
@@ -11,7 +11,7 @@ const metal = '#273452',
   ivory = '#ffefd2',
   gold = '#ffd361';
 
-export function settlementView(world, compact = false) {
+export function settlementView(world, compact = false, live) {
   const panel = node('div', '', 'rover-stack'),
     canvas = node('canvas', '', 'nd-plot-canvas rover-plot');
   canvas.width = 960;
@@ -23,7 +23,18 @@ export function settlementView(world, compact = false) {
   let pos = world[0],
     angle = -0.23,
     close = false;
+  let centres=live?.sites?.map(point),frame,clock=0;
   function paint(prism, shadow) {
+    for(const [i,[u,v]] of (centres||[]).entries()){
+     const x=u+(i%2?1:-1)*.88,z=v+(i>1?.92:-.92);
+     const colour=[gold,glass,ivory,metal][i];
+     shadow(x,z,.71,.36);
+     for(const dir of [-1,1])for(const side of [-1,1])prism(x+dir*.42,.03,z+side*.35,.22,.23,.3,metal,6);
+     prism(x,.27,z,.51,.66,.35,colour);
+     prism(x,.62,z,.42,.41,.22,metal,6);
+     prism(x,.84,z,.06,.06,1.3,ivory);
+     prism(x,2.14,z,.28,.28,.28,colour,6,.65);
+    }
     // The spaceport stands beyond the seven by five work area.
     for (const [x, z] of [
       [-8, 10],
@@ -87,12 +98,31 @@ export function settlementView(world, compact = false) {
     const [x, z] = point(pos);
     const title =
       'Mars · ' + describe(world[4 + pos], pos) + ' · ' + world.slice(4).filter(Boolean).length + ' buildings';
-    label.textContent = title;
-    canvas.setAttribute('aria-label', title);
-    draw(0, [], [0, 1, 1, 0, 1], [x, z - (world[4 + pos] ? 1.95 : 0)], angle, null, { paint, close });
+    const nearby=live?.sites?' · '+condition(live)[0]+' · '+live.sites.map((v,i)=>crews[i]+' ('+(v%7)+', '+Math.floor(v/7)+')').join(' · '):'';
+    if(label.textContent!==title+nearby)label.textContent = title+nearby;
+    canvas.setAttribute('aria-label', title+nearby);
+    draw(clock, [], [0, 1, 1, 0, 1], [x, z - (world[4 + pos] ? 1.95 : 0)], angle, null, { paint, close,weather:live?.weather,hideRover:!!centres });
   }
-  const update = (a) => {
-    if (a !== world) pos = a[0];
+  const update = (a,next) => {
+    if (a !== world&&!live) pos = a[0];
+    if(next?.sites){
+      live=next;
+      const from=centres,to=next.sites.map(point);
+      cancelAnimationFrame(frame);
+      centres=to;
+      if(from&&canvas.isConnected&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+       const start=performance.now();
+       const animate=now=>{
+         if(!canvas.isConnected)return;
+         const f=Math.min(1,Math.max(0,(now-start)/850));
+         const t=f*f*(3-2*f);
+         centres=to.map((p,i)=>p.map((b,j)=>from[i][j]+(b-from[i][j])*t));
+         clock=now/1000;redraw();
+         if(f<1)frame=requestAnimationFrame(animate);
+       };
+       frame=requestAnimationFrame(animate);
+      }
+    }
     world = a;
     list.textContent =
       a

@@ -186,7 +186,7 @@ export function fleetView(e) {
     case 'blocks':
       return { seed: e.seed, blocks: e.blocks.map((a) => [...a]) };
     case 'rescue':
-      return { seed: e.seed, systems: e.systems };
+      return { seed: e.seed, systems: e.systems, ...(e.closed?{backups:(e.backups??e.completed??0)&~e.systems}:{}) };
     case 'detective': {
       const { code, options, key, why } = e.question || mystery(e);
       return {

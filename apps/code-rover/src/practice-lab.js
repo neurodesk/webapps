@@ -1,3 +1,6 @@
+import {writingPad} from './handwriting.js';
+import {field} from './study-tools.js';
+import {animation,pip} from './voyage-art.js';
 import {tutorHints} from './paired-lab.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { investigation, revisionRoute } from './investigations.js';
@@ -14,6 +17,13 @@ function answerBox(id, label) {
   el.placeholder = label;
   el.autocomplete = 'off';
   return el;
+}
+function pipStep(step,count,done){
+ return animation(done?'Pip celebrates your correct prediction.':'Pip is tracking line '+(step+1)+' of '+(count+1)+'.',(g,t)=>{
+   pip(g,96,133,t,done?'win':'think',done);
+   g.text(done?'YOU DID IT!':'ONE LINE AT A TIME',190,95,done?5:3,23);
+   g.rect(190,125,425,12,1);g.rect(190,125,425*t*(step+1)/(count+1),12,5);
+ },1.1).panel;
 }
 export function beginner(panel, { week: w, player, open, mission, awards }) {
   const row = (player.data['casebook-' + w] ??= {});
@@ -37,7 +47,7 @@ export function beginner(panel, { week: w, player, open, mission, awards }) {
       draw();
     });
     if (!ask) {
-      main.append(node('p', line), next);
+      main.append(node('p', line), next, pipStep(index,steps.length,false));
       next.focus({ preventScroll: true });
       return;
     }
@@ -61,7 +71,7 @@ export function beginner(panel, { week: w, player, open, mission, awards }) {
       player.save();
       main.replaceChildren(
         node('strong', '✓ Prediction correct · ' + q.answer, 'rover-title'),
-        note(line),
+        note(line),pipStep(steps.length,steps.length,true),
         action('firstSolo', 'Try the Week ' + w + ' mission', () => mission(w)),
         action('firstAgain', 'Practise without hints', () => open('beginner', w)),
       );
@@ -171,6 +181,7 @@ export function examPro(panel, { week: w, player, execute, stop, open }) {
     guide = box(),
     output = codeBlock(''),
     result = status('paperResult');
+  const levels=['Exam · pen only','Recall · planning prompts','Guided · complete names','Lab · run and revise'];
   function write() {
     const blank = editor(
       'paperOriginal',
@@ -182,8 +193,38 @@ export function examPro(panel, { week: w, player, execute, stop, open }) {
         player.save();
       },
     );
+    blank.autocomplete='off';
+    const ink=writingPad('paperProInk');
+    const pen=disclose('Write with pen or touch',note('Scratch space clears on leaving or sealing. Type your exact answer below before sealing.'),ink.pad,group(action('undoInk','Undo stroke',()=>{ink.strokes.pop();ink.draw()}),action('cleanInk','Clear pen',()=>{ink.strokes.length=0;ink.draw()})));
+    const support=box();
+    function tools(n){
+      // Preserve the highest support actually opened, even if the student then goes back.
+      if(n)row.guide=Math.max(n,row.guide||0);
+      const writing=note(n?'Plan the inputs, the calculation, and one tricky boundary. '+q.marks[0]:'No hints, completion or Python until you seal your answer.');
+      support.replaceChildren(writing);
+      if(n>=2){
+        const name=q.code.split('\n').find(x=>/^ *(class|def) /.test(x))?.trim();
+        const words=[name,'return ','for ','in ','if ', 'else:','range('].filter(Boolean);
+        const choices=group();
+        const suggest=()=>{
+           const prefix=blank.value.slice(0,blank.selectionStart).match(/[A-Za-z_]+$/)?.[0]||'';
+           choices.replaceChildren(...words.filter(word=>word.startsWith(prefix)).map(word=>action('','Complete '+word,()=>{
+             blank.setRangeText(word,blank.selectionStart-prefix.length,blank.selectionEnd,'end');
+             blank.dispatchEvent(new Event('input'));blank.focus();
+           })));
+        };
+        blank.onkeyup=blank.onclick=suggest;suggest();support.append(choices);
+      }else blank.onkeyup=blank.onclick=null;
+      if(n===3){
+        const trial=codeBlock('');
+        support.append(group(action('tryPaper','Run a practice check',()=>execute(q.prefix+blank.value,trial,[q.example.check]).then(r=>{if(r)trial.textContent+=r.checks[0]?' · Example passed':' · Check the example again'})),action('haltTrial','Stop',stop)),trial);
+      }
+    }
+    const choose=field('examSupport','Confidence practice · move towards pen only',levels.map((x,i)=>[i,x]).reverse(),0,v=>{stop();tools(+v);player.save()});
+    tools(0);
     work.replaceChildren(
       node('strong', 'Write by hand, then transcribe exactly'),
+      choose,support,pen,
       note('Keep the mistakes. Your first copy stays available while you make repairs.'),
       blank,
       action('sealPaper', 'Keep this copy and test it', () => {
@@ -191,6 +232,7 @@ export function examPro(panel, { week: w, player, execute, stop, open }) {
           result.textContent = 'Enter your paper answer first.';
           return;
         }
+        stop();
         row.code = row.labCode = blank.value;
         row.sealed = true;
         player.save();
@@ -239,7 +281,7 @@ export function examPro(panel, { week: w, player, execute, stop, open }) {
     const score = status('paperMark');
     function show() {
       score.textContent =
-        'Self-mark · ' + [1, 2, 4].filter((v) => row.handScore & v).length + ' / 3 practice marks';
+        (row.guide?'Supported · '+levels[row.guide]:'No in-app support used')+' · Self-mark · ' + [1, 2, 4].filter((v) => row.handScore & v).length + ' / 3 practice marks';
     }
     q.marks.forEach((criterion, i) => {
       const label = node('label', '', 'nd-check');
@@ -295,6 +337,7 @@ export function examPro(panel, { week: w, player, execute, stop, open }) {
         row.labCode = '';
         row.sealed = false;
         row.handScore = 0;
+        row.guide=0;
         player.save();
         guide.replaceChildren();
         result.textContent = output.textContent = '';

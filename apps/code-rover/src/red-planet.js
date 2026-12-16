@@ -79,11 +79,12 @@ export function renderer(canvas) {
       face(cap, fill);
     }
     const ground = city ? height * .245 : height * 0.56 - focal * Math.tan(pitch);
-    c.fillStyle = sky;
+    const night=city?.weather===2, dust=city?.weather===1;
+    c.fillStyle = night?dark:dust?paint[0]:sky;
     c.fillRect(0, 0, width, height);
     c.fillStyle = '#ffedb5';
     c.beginPath();
-    c.arc(width * 0.74, ground - 23, 34, 0, tau);
+    c.arc(width * (night?.28:.74), ground - 23, night?17:34, 0, tau);
     c.fill();
     for (let i = 0; i < 95; i++) c.fillRect((i * 433) % width, (i * i * 17) % 130, i % 8 ? 1 : 2, 1);
     for (let band = 0; band < 3; band++) {
@@ -155,6 +156,7 @@ export function renderer(canvas) {
       if (r.quest) prism(u, 1.65, v, 0.38, 0.38, 0.55, light, 5, 0.01);
     }
     }
+    if(!city?.hideRover){
     // Six independently positioned wheels, chassis, sensor and articulated mast.
     for (const dir of [-1, 1])
       for (let i = -1; i <= 1; i++) {
@@ -180,6 +182,7 @@ export function renderer(canvas) {
       prism(u, y + 0.16, v - 0.33, 0.33, 0.09, 0.22, dark);
       for (const dir of [-1, 1]) prism(u + dir * 0.44, y + 0.22, v, 0.32, 0.25, 0.08, white);
     }
+    }
     faces.sort((a, b) => b.depth - a.depth);
     for (const { vertices, fill, shade } of faces) {
       c.beginPath();
@@ -190,6 +193,21 @@ export function renderer(canvas) {
       if (shade) {
         c.fillStyle = 'rgba(26,17,47,' + shade + ')';
         c.fill();
+      }
+    }
+    if(city?.weather!=null){
+      if(night||dust){
+       c.save();c.globalAlpha=night?.36:.15;
+       c.fillStyle=night?dark:paint[0];c.fillRect(0,0,width,height);c.restore();
+      }
+      if(dust||city.weather===3){
+       c.save();c.globalAlpha=.65;
+       c.fillStyle=dust?white:paint[3];
+       for(let i=0;i<89;i++){
+        const u=(i*271+time*91)%(width+120)-60,v=(i*i*373)%height;
+        c.fillRect(u,v,dust?15+i%39:3,1+i%2);
+       }
+       c.restore();
       }
     }
     if (city) return;
@@ -216,7 +234,7 @@ export function renderer(canvas) {
       c.fillRect(0, height - 105, width, 105);
       c.fillStyle = white;
       c.font = 'bold 26px system-ui';
-      c.fillText('Fourteen systems online. Welcome home.', 28, height - 49);
+      c.fillText('Fourteen systems online. Welcome home.', 28, height - 49, width-56);
       c.font = '17px monospace';
       c.fillText('CODE ROVER   /   ENGINEERING CREW', 28, height - 18);
     }

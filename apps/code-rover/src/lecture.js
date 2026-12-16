@@ -178,7 +178,7 @@ export function recorder() {
   const panel = disclose(
     'Record a lecture · private',
     note(
-      'Captures published Code along revisions, built-in polls after reveal, visual explanation text, slide checkpoints and your added notes. No audio, roster, vote counts, student work or custom rounds. Download before reloading. Finished recordings remain in this tab’s lobby.',
+      'Captures published Code along revisions, line reveals and an automatic practice question at the end of each completed trace, built-in polls after reveal, visual explanation text, slide checkpoints and your added notes. No audio, roster, vote counts, student work or custom rounds. Download before reloading. Finished recordings remain in this tab’s lobby.',
     ),
     group(toggle, save),
     count,

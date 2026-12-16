@@ -1,3 +1,4 @@
+import {mix,playlist} from './field-test.js';
 import {trainingGrid} from './race-studio.js';
 import {pairedLab,calibration} from './paired-lab.js';
 import {cockpit, exercisePanel, teachPip, debrief,latestRecord} from './rescue-school.js';
@@ -40,7 +41,7 @@ import { watchRecording } from './studio.js';
 const modes = [
   ['home', 'My day'],
   ['play','Play · choose a game'],['track','Python Grand Prix · test track'],
-  ['compare','Compare Python programs'],
+  ['mix','My revision playlist'],['compare','Compare Python programs'],
   ['confidence','Confidence record'],
   ['circuit','Robot workshop · Gale Circuit'],
   ['drill','Incident practice · generated cases'],
@@ -101,7 +102,7 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
-  play:games, track:trainingGrid, compare:pairedLab, confidence:calibration,
+  mix,play:games, track:trainingGrid, compare:pairedLab, confidence:calibration,
   circuit:garage, drill:exercisePanel, teach:teachPip, evidence:cockpit, debrief,
   graph,crossing,football:footballLab,critter,story:storyLab,library,snapshot,
   traceLab, world, career, time:machine, cup:championship, notes, creator,
@@ -185,26 +186,26 @@ function overview(panel, ctx) {
   const next = box(
     node('strong', 'Week ' + w + ' · ' + topic(w)),
     note(live ? live.label : atHome(data, w)),
-    group(action('openChapter','Interactive textbook',()=>open('book')),action('compareToday','Compare two programs',()=>open('compare'))),
-    group(later?action('dueFollow','Seven-day check due · Week '+later,()=>open('follow',later)):
+    group(action('myMix','Revision playlist · '+playlist(data,w)[0].why,()=>open('mix')),action('openChapter','Interactive textbook',()=>open('book')),action('compareToday','Compare two programs',()=>open('compare'))),
+    group(action('twinToday','3D engineering lab',()=>open('sandbox')),later?action('dueFollow','Seven-day check due · Week '+later,()=>open('follow',later)):
       action('today-daily','Five-minute check-in · W'+focus.w,()=>open('daily',focus.w)),
       action('startSmall','Beginner mode',()=>open('beginner'))),
   );
   if(draft)next.prepend(action('resumeMock','Resume unfinished mock',()=>open('mock')));
   if(live)next.prepend(action('returnClass','Return to room '+live.code,()=>view('live')));
   const record=latestRecord(data);
-  const panorama=stationArt(w,levels.filter(Boolean).length,record?.log[3]);
+  const panorama=stationArt(w,levels.filter(Boolean).length,record?.log[3],'ASTER STATION',data['lap-1']?.rig);
   const stationTitle=node('strong','Aster Station · week '+w,'rover-title');
   stationTitle.id='asterTitle';
   panorama.canvas.id='asterScene';
-  const featured=box(stationTitle,panorama.canvas,group(action('incidentNow','Investigate a fault',()=>open('drill',w)),action('teachNow','Teach Pip',()=>open('teach',w))));
+  const featured=box(stationTitle,panorama.canvas,group(action('todayGrid','Race W'+w+' · Python Grand Prix',()=>open('track',w)),action('incidentNow','Investigate a fault',()=>open('drill',w)),action('teachNow','Teach Pip',()=>open('teach',w))));
   const districts=soloLevels(data).filter(n=>n===100).length;
   featured.append(note(districts+' / 14 districts · '+levels.filter(Boolean).length+' / 14 flight systems'),companion(ctx));
   if(record)featured.append(action('reviewRescue','My rescue recap · W'+record.week,()=>open('debrief',record.week)));
   if(recent)next.append(action('lastLecture','My latest lecture recap · Week '+recent,()=>open('recap',recent)));
   now.append(featured,lecture);
   layout.append(now,box(next,practical));
-  panel.append(controls,layout,directory('Learn · all activities', 'book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
+  panel.append(controls,layout,directory('Learn · all activities', 'book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
   return panorama.stop;
 }
 function directory(title,ids,open){
@@ -340,7 +341,8 @@ export function todayPanel(deps) {
     if (mode !== 'home') tabs.prepend(action('dayHome', '← My day', () => open('home')));
     const panel = node('div', '', 'rover-stack');
     host.append(tabs, panel);
-    if(mode==='journey')panel.append(group(action('myConfidence','Confidence record',()=>open('confidence')),action('readinessNow','Exam readiness map',()=>open('evidence')),action('writeExam','Paper and Python',()=>open('written'))));
+    if(mode==='beginner') { const focus=action('beginnerFocus','Focus on this step',()=>{tabs.hidden=!tabs.hidden;focus.textContent=tabs.hidden?'Show course controls':'Focus on this step';$('inputSection').open=!tabs.hidden;$('viewer').scrollIntoView({block:'start'})}); host.prepend(group(focus,action('beginnerExit','Exit beginner mode',()=>open('home')))); }
+    if(mode==='journey')panel.append(group(action('mixNow','My revision playlist',()=>open('mix')),action('myConfidence','Confidence record',()=>open('confidence')),action('readinessNow','Exam readiness map',()=>open('evidence')),action('writeExam','Paper and Python',()=>open('written'))));
     cleanup = start[mode](panel, { ...deps, week, index, mode, execute, open, stop });
     if (mode === 'home') {
       const choices = panel.firstElementChild;

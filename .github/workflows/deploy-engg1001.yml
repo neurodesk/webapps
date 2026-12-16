@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,6 +48,7 @@ jobs:
           curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:49771/ -o /dev/null
           curl -fsS 'http://127.0.0.1:49771/__scheduled?cron=*/15+*+*+*+*'
           curl -fsS http://127.0.0.1:49771/api/health | jq -e '.ok and .last.rooms'
+          node apps/code-rover/scripts/verify-course.mjs dist-sites/engg1001 http://127.0.0.1:49771
           CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/voyage.spec.js e2e/launchpad.spec.js e2e/autopilot.spec.js e2e/pathways.spec.js e2e/frontier.spec.js --workers=1
           node apps/code-rover/test/offline-practice.mjs
           node apps/code-rover/test/station.mjs
@@ -112,19 +113,7 @@ jobs:
           base=https://engg1001.sciget.org
           curl -fsS --max-time 15 --retry 5 --retry-delay 5 --retry-all-errors "$base/?week=9" -o course.html
           grep -q 'data-neurodesk-app="code-rover"' course.html
-          verify_asset() {
-            for attempt in {1..6}; do
-              if curl -fsS --max-time 30 "$base/$1" -o "$3" && cmp "dist-sites/engg1001/$2" "$3"; then
-                return 0
-              fi
-              sleep 5
-            done
-            return 1
-          }
-          verify_asset "" index.html homepage.html
-          verify_asset coi-serviceworker.js coi-serviceworker.js course-worker.js
-          verify_asset kernel/pyodide.asm.wasm kernel/pyodide.asm.wasm runtime.wasm
-          verify_asset ENGG1001.pptx ENGG1001.pptx lecture.pptx
+          node apps/code-rover/scripts/verify-course.mjs
 
   verify-classroom:
     needs: publish

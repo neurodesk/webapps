@@ -1,3 +1,4 @@
+import {departure} from './hangar.js';
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
 import {
   cityGoal,
@@ -224,11 +225,11 @@ export function fleetBoard(e) {
         note(
           'Use Python to repair any station. The room needs one valid repair per week. If a teammate finishes first, you can still practise.',
         ),
-        rescueMap(e.systems),
+        e.closed ? departure(e.systems,e.backups||0) : rescueMap(e.systems),
         disclose(
           'Check station status',
           ...relayStations.map((name, i) =>
-            node('span', (e.systems & (1 << i) ? '✓ Online' : '○ Waiting') + ' · W' + (i + 1) + ' ' + name),
+            node('span', (e.systems & (1 << i) ? '✓ Online' : e.closed ? e.backups&(1<<i)?'Prior crew':'Emergency backup' : '○ Waiting') + ' · W' + (i + 1) + ' ' + name),
           ),
         ),
       );

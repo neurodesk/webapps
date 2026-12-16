@@ -1,3 +1,4 @@
+import {condition} from './mission-control.js';
 import { action, box, disclose, note, group, node, codeBlock } from './study-tools.js';
 import { tiles, tile, height } from './outpost.js';
 import { vista } from './academy-art.js';
@@ -64,6 +65,7 @@ export function controlBoard(e) {
   if (e.kind === 'commons') {
     const map = sharedMap(e.atlas, e.week);
     map.append(
+      ...(e.sites?[node('strong',condition(e)[0]+' · '+condition(e)[1]+' starting power'),note('Latest crew destinations · '+crews.map((name,i)=>name+' ('+(e.sites[i]%7)+', '+Math.floor(e.sites[i]/7)+')').join(' · '))]:[]),
       note('Ore shipped this shift · ' + crews.map((name, i) => name + ' ' + e.cargo[i]).join(' / ')),
       note(
         e.closed
@@ -148,7 +150,7 @@ export function controlEntry({ e, me, entry, area, output, run, stop, submit, co
   if (trip) {
     entry.append(
       note(
-        'Start at (0, 2) with 16 power and ' +
+        'Start at (0, 2) with '+condition(e)[1]+' power and ' +
           (4 + e.bonus[crew]) +
           ' ore. Replace None with the column calculation or write your own route. Submit once per shift.',
       ),

@@ -24,7 +24,7 @@ function currentEscape(room){
   if (e?.kind==='labEscape'&&!e.closed&&e.id===room.segment?.id&&available(room))return e;
 }
 export function suspend(room, mode, now, week) {
-  if (!['pause', 'paper', 'resume'].includes(mode)) return false;
+  if (!['pause', 'paper', 'resume', 'drill'].includes(mode)) return false;
   const event=currentEscape(room);
   if (mode === 'resume') {
     if (!room.hold) return false;
@@ -41,7 +41,7 @@ export function suspend(room, mode, now, week) {
     if (!validWeek(week)) return false;
     const remaining = room.hold?.remaining ?? (room.deadline ? Math.max(1, room.deadline - now) : 0);
     if(event)event.pausedAt??=now;
-    room.hold = { mode, week, remaining };
+    room.hold = { mode, week, remaining, ...(mode==='drill'?{event:Math.floor(Math.random()*4)}:{}) };
     room.deadline = 0;
   }
   room.pauseId = (room.pauseId || 0) + 1;

@@ -86,8 +86,8 @@ test('Five real datasets run in the notebook, and all new solo pages fit a phone
   expect(errors).toEqual([]);
 });
 test('semester plans merge rollback changes only once and keep later edits', async ({ page }) => {
-  const v5 = 'engg1001:semester:10',
-    v6 = 'engg1001:semester:11';
+  const v5 = 'engg1001:semester:11',
+    v6 = 'engg1001:semester:12';
   const old = { schema: 1, goal: 7, records: {}, plans: { 1: { steps: ['vote'], discipline: 0, when: '' } } };
   const edit = async (value) => {
     await page.goto('./?today=home');
@@ -122,7 +122,7 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   await page.click('#clearTerm');
   await page.click('#confirmTerm');
   await expect(page.locator('#confirmTerm')).toHaveCount(0);
-  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => /^engg1001:semester:(9|10)(:|$)/.test(k)))).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => /^engg1001:semester:(9|10|11)(:|$)/.test(k)))).toEqual([]);
   const fresh = await edit('mayday');
   expect(fresh.records).toEqual({});
   expect(fresh.plans[3]).toBeUndefined();

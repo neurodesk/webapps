@@ -1,3 +1,4 @@
+import {validSites} from '../src/mission-control.js';
 import {
   advanceControl,
   combineAtlas,
@@ -9,7 +10,7 @@ import {
 } from '../src/mission-control.js';
 const counts = () => [0, 0, 0, 0];
 export function validControl(m) {
-  if (m.kind === 'commons') return m.atlas === undefined || validAtlas(m.atlas);
+  if (m.kind === 'commons') return (m.atlas === undefined || validAtlas(m.atlas))&&(m.sites===undefined||validSites(m.sites));
   return (
     m.kind !== 'detour' ||
     ((m.track === undefined || [0, 1, 2].includes(m.track)) &&
@@ -27,6 +28,10 @@ export function beginControl(room, e, m, online) {
   e.size = counts();
   for (const id of online || []) if (id > 0) e.size[(id - 1) % 4]++;
   if (e.kind === 'commons') {
+    if (m.sites) {
+      e.sites = [...(room.sites || m.sites)];
+      e.weather = 0;
+    }
     e.base = e.atlas = combineAtlas(m.atlas, room.atlas);
     allocate(room, e);
   } else if (e.kind === 'medley') {
@@ -52,6 +57,7 @@ export function playControl(room, s, m) {
       e.entries = 0;
       e.stage++;
       if (e.kind === 'commons') {
+        if(e.sites)e.weather=e.stage===2?2:1+2*(e.seed%2);
         e.base = e.atlas;
         allocate(room, e);
       }
@@ -71,6 +77,10 @@ export function playControl(room, s, m) {
   if (e.kind === 'commons') {
     const trip = dispatch(e, crew, m.values);
     if (trip.error) return false;
+    if(e.sites){
+      e.sites[crew]=trip.steps.at(-1)[0];
+      room.sites=[...e.sites];
+    }
     room.atlas = combineAtlas(room.atlas || emptyAtlas, trip.atlas);
     e.atlas = combineAtlas(e.atlas, trip.atlas);
     e.cargo = room.cargo = e.cargo.map((n, i) => n + trip.donated[i]);

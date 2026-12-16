@@ -1,3 +1,6 @@
+import {cue} from './crew-audio.js';
+import {gate,gateProgram,verified} from './telemetry.js';
+import {editor} from './rescue-base.js';
 import { action, box, disclose, group, node, note, codeBlock, status } from './study-tools.js';
 import {
   practiceCase,
@@ -32,6 +35,7 @@ export function festivalBoard(e) {
   const banner = node('div');
   banner.dataset.celebrate = '';
   card.append(banner);
+  if(e.telemetry&&!e.closed){const task=gate(e.week,q.limits);card.append(node('strong','W'+e.week+' · '+task.title),note(task.goal));}
   if (e.reveal) card.append(node('strong', e.reveal));
   if (e.debuts) card.append(note(e.debuts + ' rovers succeeded for the first time in this activity.'));
   if (kind === 'mayday') {
@@ -177,7 +181,16 @@ export function enterFestival({ e, me, entry, area, output, run, stop, submit, c
     const race = kind === 'grandTour';
     const team = garages[(me.id - 1) % 4];
     const key = 'circuit-' + e.week;
-    const saved = race ? player.data[key]?.labCode : null;
+    const exercise=race&&e.telemetry?gate(e.week,q.limits):null;
+    const row=exercise?(player.data['lap-'+e.week]??={}):null;
+    const saved = race ? row?.code ?? player.data[key]?.labCode : null;
+    let reading;
+    const sensor=exercise?editor('liveSensor','Telemetry repair', row.notes??exercise.starter,v=>{
+      invalidate();
+      row.notes=v;player.save();output.textContent='';
+    }):null;
+    if(exercise)entry.append(node('strong','Pit stop · '+exercise.title),note('Python checks the repair on two additional inputs before running this lap.'),codeBlock(exercise.setup),sensor,
+     disclose('Stuck on the reading?',note(exercise.hint)),node('strong','Racing strategy'));
     cell.value = saved ?? q.starter;
     const preview = box(),
       coach = box();
@@ -199,7 +212,8 @@ export function enterFestival({ e, me, entry, area, output, run, stop, submit, c
       invalidate();
       output.textContent = '';
       if (race) {
-        (player.data[key] ??= {}).labCode = cell.value;
+        if(row)row.code=cell.value;
+        else (player.data[key] ??= {}).labCode = cell.value;
         player.save();
       }
     };
@@ -207,15 +221,21 @@ export function enterFestival({ e, me, entry, area, output, run, stop, submit, c
       invalidate();
       test.disabled = true;
       const code = cell.value;
-      const result = await run(prefix + code + (q.runner || ''), output);
+      const fix=sensor?.value;
+      const result = await run(exercise?gateProgram(exercise,fix,code):prefix + code + (q.runner || ''), output);
       test.disabled = false;
-      if (cell.value !== code || !cell.isConnected) return;
+      if (sensor?.value!==fix|| cell.value !== code || !cell.isConnected) return;
       if (!result) {
         if (/Error|time limit/i.test(output.textContent))
           coach.append(tutorHints(e.week, ++attempts, output.textContent));
         return;
       }
-      const values = result.samples;
+      const values=exercise?result.samples.slice(1):result.samples;
+      if(exercise){
+       reading=result.samples[0];
+       if(!verified(exercise,reading)){output.textContent='Check your sensor before entering. '+exercise.hint;return}
+       row.solved=true;player.save();cue();
+      }
       if (race) {
         const lap = driveLap(q.limits, values);
         if (!lap) {
@@ -268,7 +288,7 @@ export function enterFestival({ e, me, entry, area, output, run, stop, submit, c
     );
     submit.textContent = 'Seal my entry';
     submit.onclick = () => {
-      if (ready) contribute({ values: ready });
+      if (ready) contribute({ values: ready,...(exercise?{reading}:{}) });
     };
     return;
   }

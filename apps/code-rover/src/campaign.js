@@ -109,7 +109,7 @@ export function screenCampaign(e) {
   if(isLeague(kind))return {...out,...activityView(e)};
   if(fleet(kind))return {...out,...fleetView(e)};
   if(tournament(kind))return {...out,...contestView(e)};
-  if (kind === 'demo') return { ...out, code: e.code, version: e.version };
+  if (kind === 'demo') return { ...out, code: e.code, version: e.version, ...(e.spot?{spot:e.spot}:{}) };
   if (kind === 'market') return { ...out, full: e.full, tools: e.tools.map(({ n, expr }) => ({ n, expr })) };
   if (kind === 'diagnose') {
     const cards = e.cards.map(({ code, options }) => ({ code, options }));

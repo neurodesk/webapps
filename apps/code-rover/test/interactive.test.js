@@ -194,7 +194,7 @@ test('Every weekly challenge has numeric locks, finite results and a distinct te
 });
 test('Arena seals and semester progress survive v12 migration, rollback edits and strict backup import', (t) => {
   const map = new Map();
-  const prior = 'engg1001:rover:v12';
+  const prior = 'engg1001:rover:v13';
   const original = {
     'week-3': { solved: true },
     'paperlab-2': { code: 'original', sealed: false, labCode: 'practice' },

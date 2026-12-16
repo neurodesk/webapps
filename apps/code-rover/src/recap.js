@@ -1,3 +1,4 @@
+import {comparison} from './room-insights.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { action, group, disclose, note, field, box, node, codeBlock, status } from './study-tools.js';
 import { diagnostic, story } from './voyage-data.js';
@@ -179,6 +180,9 @@ export function teachingLinks() {
 export function pilot(read) {
   const history=note('');
   let start,peak=0,worst=0,firstReady,previous=0;
+  const ratios=note(''),evaluation=note('');
+  const thresholds=[.5,.9];
+  const crossings=new Map();
   const message = status('serviceHealth'),
     target = node('input'),
     tasks = box(),
@@ -247,6 +251,14 @@ export function pilot(read) {
     history.textContent+=r.execution?' · Time from connection to first error-free live run (includes teaching time) · median '+r.execution.median+' s · p90 '+r.execution.p90+' s · '+r.execution.n+' current connections.':' · Waiting for three error-free runs on separate student connections.';
     if(history.closest('details')?.open&&Date.now()-previous>60000)check();
     const head = target.valueAsNumber;
+    if(Number.isInteger(head)&&head>=3&&head<=1200&&start){
+      ratios.textContent='Time since first observed connection · '+thresholds.map(t=>{
+       const tag=head+'-'+t;
+       if(r.ready>=Math.ceil(t*head)&&!crossings.has(tag))crossings.set(tag,Math.ceil((Date.now()-start)/1000));
+       return Math.round(t*100)+'% of '+head+' Python ready · '+(crossings.has(tag)?crossings.get(tag)+' s':'waiting');
+      }).join(' · ');
+    }else ratios.textContent='Enter at least three expected seats to track Python readiness.';
+    evaluation.textContent=comparison(...measures.slice(1,5).map(m=>m.el.valueAsNumber));
     metric.textContent =
       s.online +
       ' online' +
@@ -262,6 +274,7 @@ export function pilot(read) {
       ' on demand';
   }
   target.oninput = refresh;
+  measures.forEach(m=>m.el.oninput=refresh);
   const panel = disclose(
       'Lecture theatre pilot',
       note(
@@ -269,8 +282,8 @@ export function pilot(read) {
       ),
       target,
       metric,
-      history,
-      tasks,
+      history,ratios,
+      note('Before class, give a cold prediction. After class, give the paper problem on the same concept. Use comparable difficulty. Count attempts and correct answers separately.'),tasks,evaluation,
       group(
         action('healthCheck', 'Check service', check),
         action('pilotExport', 'Save pilot report', () => {
@@ -283,9 +296,9 @@ export function pilot(read) {
               '# ENGG1001 pilot',
               new Date().toISOString(),
               metric.textContent,
-              history.textContent,
+              history.textContent,ratios.textContent,evaluation.textContent,
               message.textContent || 'Service sample not checked',
-              ...measures.map(({label,el})=>label+' · '+(el.value||'Not measured')),
+              ...measures.map(({label,el},i)=>label+' · '+(i>=1&&i<=4&&measures[i<3?1:3].el.valueAsNumber<3?'Below threshold':el.value||'Not measured')),
               ...conditions.map((text, i) => '- [' + (list[i].checked ? 'x' : ' ') + '] ' + text),
             ].join('\n\n'),
             'ENGG1001-pilot.md',

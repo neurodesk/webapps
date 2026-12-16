@@ -28,8 +28,17 @@ export const terrain = (s) => [
   ...freshWorld().slice(0, 4),
   ...Array.from(s, (v) => Math.max(0, parseInt(v, 11) - 1)),
 ];
+export const validSites=v=>Array.isArray(v)&&v.length===4&&v.every(i=>Number.isInteger(i)&&i>=0&&i<35);
+export const skies=[
+ ['Sunrise · panels charged overnight',20],
+ ['Dust front · solar charging reduced',16],
+ ['Night shift · borrow reserve cells',18],
+ ['Relay fault · rescue supply released',22],
+];
+export const condition=e=>e.weather==null?['Clear',16]:skies[e.weather];
 export function tripStart(e, crew) {
   const map = terrain(e.base);
+  map[1]=condition(e)[1];
   map[2] = 4 + e.bonus[crew];
   return map;
 }
@@ -180,7 +189,7 @@ export function branchCard(e) {
   };
 }
 export function publicControl(e) {
-  if (e.kind === 'commons') return { base: e.base, atlas: e.atlas, bonus: [...e.bonus], cargo: [...e.cargo] };
+  if (e.kind === 'commons') return { ...(validSites(e.sites)?{sites:[...e.sites],weather:e.weather}:{}), base: e.base, atlas: e.atlas, bonus: [...e.bonus], cargo: [...e.cargo] };
   if (e.kind === 'medley')
     return { seed: e.seed, ...(e.closed ? { results: e.results.map((row) => [...row]) } : {}) };
   return { track: e.track, version: e.version };

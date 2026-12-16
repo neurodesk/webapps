@@ -1,3 +1,4 @@
+import {gate,verified} from '../src/telemetry.js';
 import {
   adventure,
   allocation,
@@ -217,6 +218,7 @@ export function playFestival(room, seat, m, random) {
   const next = { id: e.id, stage: i };
   let good = false;
   if (kind === 'grandTour' || kind === 'survival' || (kind === 'mayday' && i === 2)) {
+    if (kind === 'grandTour' && e.telemetry && !verified(gate(e.week,prompt.limits),m.reading)) return false;
     const result =
       kind === 'grandTour' ? driveLap(prompt.limits, m.values) : allocation(prompt.demand, m.values);
     if (!result) return false;

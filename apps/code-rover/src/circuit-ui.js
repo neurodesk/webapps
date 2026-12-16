@@ -283,7 +283,7 @@ export function raceEntry({ e, entry, area, player, output, run, stop, submit, c
     };
     const consent = checkbox(
       'mapConsent',
-      'Share only these tiles with the lecturer and, if selected, the room. Withdraw before selection. No personal details or messages in a design.',
+      'Share only these tiles with the lecturer and, if selected, the room for racing and saving for practice. Withdraw before selection. No personal details or messages in a design.',
       toggle,
     );
     const editor = worldEditor(e.week, row.track, (value, ok) => {
@@ -317,6 +317,12 @@ export function raceEntry({ e, entry, area, player, output, run, stop, submit, c
       toggle();
     };
   }
+  if(validTrack(e.tracks[0]))entry.append(action('saveCircuit','Keep this course for practice',()=>{
+    const local=(player.data['circuit-'+e.week]??={});
+    if(local.track && local.track!==e.tracks[0]&&!confirm('Replace your Week '+e.week+' course with the class course?'))return;
+    local.track=e.tracks[0];player.save();
+    output.textContent='Copied to Week '+e.week+' · Gale Circuit.';
+  }));
   const cell = area('campaignPython', 'Autonomous steering');
   cell.value = row.code ?? steering;
   let mod = 0,

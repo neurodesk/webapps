@@ -1,3 +1,5 @@
+import {application as delayedProblem} from '../src/field-test.js';
+import {gate,gateProgram,verified,trainingLimits} from '../src/telemetry.js';
 import {enquiries} from '../src/measurements.js';
 import {twin} from '../src/lab-pairs.js';
 import {raceStarter,facultyTest,practiceCase,stages} from '../src/festival.js';
@@ -57,7 +59,24 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+for(let w=1;w<=14;w++)for(let v=0;v<36;v++){
+ const problem=delayedProblem(w,v);
+ assert.equal(run(problem.code)[0],problem.answer,'Application W'+w+' variant '+v);
+}
+console.log('Verified 504 delayed application answers against Python output.');
 const samples=code=>run(code,'list(map(float,samples))')[1];
+for(let w=1;w<=14;w++){
+ for(let i=0;i<12;i++){
+ const limits=i?Array.from({length:10},(_,j)=>2+((i*13+j*3+i*j)%5)):trainingLimits(w);
+ const task=gate(w,limits);
+ const values=samples(gateProgram(task,task.solution,raceStarter));
+ assert(verified(task,values[0]),'Telemetry reference W'+w);
+ assert.deepEqual(values.slice(1),[0,...Array(10).fill(3)]);
+ if(w===8)assert.throws(()=>samples(gateProgram(task,task.starter)),/Select all ten/);
+ else assert(!verified(task,samples(gateProgram(task,task.starter))[0]),'Telemetry starter W'+w);
+ }
+}
+console.log('All 14 weekly telemetry contracts · 168 repairs passed and 168 faulty programs rejected.');
 for(let week=1;week<=14;week++){
  const q=twin(week);
  for(const [index,code] of q.programs.entries())assert.equal(run(code)[0],q.answers[index],'paired program '+week);

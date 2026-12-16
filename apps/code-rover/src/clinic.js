@@ -55,15 +55,28 @@ const examples = [
   ['[[1, 2, 3],', ' [4, 5, 6]]', '2 rows × 3 columns   →   shape (2, 3)'],
   ['print(7)   →   output 7', 'return 7   →   caller receives 7'],
 ];
-export function clinic(error, details, replay) {
+export function annotated(source,n){
+ const lines=source.split('\n');
+ if(!n||n>lines.length)return '';
+ const start=Math.max(0,n-3);
+ return lines.slice(start,n+2).map((v,i)=>(start+i+1===n?'▶ ':'  ')+(start+i+1)+'  '+v).join('\n');
+}
+
+export function clinic(error, details, replay, source='') {
   const i = classify(error);
-  const line = details?.match(/(?:Cell In\[\d+\], line |---->\s*)(\d+)/)?.[1];
+  const line = [...(details||'').matchAll(/(?:Cell In\[\d+\], line |---->\s*|<exec>.*?line )(\d+)/g)].at(-1)?.[1];
+  const excerpt=annotated(source,Number(line));
+  const hint=action('explainSmall','Make it simpler',()=>{
+    hint.replaceWith(note(topics[i][3]),note('Try the smallest input that fails. In Replay, step up to the first unexpected value and compare the variable boxes before and after that line.'));
+  });
   const lesson = disclose(
-    'Explain this error' + (line ? ' · check line ' + line : ''),
+    'Explain my mistake' + (line ? ' · check line ' + line : ''),
     node('strong', error.split(':')[0] + ' · ' + topics[i][0]),
+    ...(excerpt?[note('Your code · start at the arrow'),codeBlock(excerpt)]:[]),
     note('Example to compare with your cell'),
     codeBlock(examples[i].join('\n')),
     node('span', topics[i][2]),
+    hint,
     action('clinicTrace', 'Replay my code', replay),
   );
   $('errorClinic').replaceChildren(lesson);

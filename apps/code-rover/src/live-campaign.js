@@ -1,3 +1,4 @@
+import {theatre,predictDesk,stageDirections} from './theatre.js';
 import {festival,nextFestival} from './festival.js';
 import {festivalBoard,enterFestival,milestone,catchUp} from './festival-ui.js';
 import {inStudio,studioButton} from './live-rescue.js';
@@ -161,7 +162,7 @@ export function publicCampaign(e) {
   } else {
     const block = codeBlock(e.code);
     block.dataset.demo = '';
-    panel.append(block);
+    panel.append(block,stageDirections(e));
   }
   return panel;
 }
@@ -244,7 +245,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
   function stop() {
     job?.abort();
   }
-  async function run(code, output) {
+  async function run(code, output, trace=false) {
     if (job) return;
     const isolated = ['demo', 'market'].includes(state.campaign.kind);
     const ticket = (job = new AbortController()),
@@ -255,11 +256,11 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         { checks: [], telemetry: true },
         code,
         ticket.signal,
-        () => (output.textContent = 'Running Python…'),
+        () => (output.textContent = 'Running Python…'), '',trace,
       );
       if (ticket.signal.aborted || !output.isConnected) return;
       output.textContent = res.error || res.text || 'Python finished.';
-      if (!res.error) return res;
+      if (!res.error||trace) return res;
     } catch (error) {
       output.textContent = ticket.signal.aborted ? 'Stopped.' : error.message;
     } finally {
@@ -274,6 +275,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
   }
   function launch(kind, week, focus, setup={}) {
     if (sealing()) return false;
+    if(kind==='grandTour')setup.telemetry=1;
     if(kind==='lifeline')setup.routes=book.routes();
     if(kind==='compare'){
       if(!confirm('Start the optional two-explanation comparison? Confirm local requirements for consent and use of results first. Students can watch without submitting.'))return false;
@@ -291,7 +293,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       }
       setup.group=Number(picker.value);
     }
-    return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays(), ...setup,...(kind==='commons'?{atlas:book.atlas(state.expires)}:{}),...(kind==='spaceport'?{modules:book.modules(state.expires)}:{}),...(inClass(kind)?{goal:book.goal(),prior:book.prior(state.expires),cups:book.cups(state.expires)}:{}),...(kind==='tempest'?{shields:book.shields(state.expires)}:{}), ...(competition(kind)?{season:book.league(state.expires)}:{}) });
+    return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays(), ...setup,...(kind==='commons'?{atlas:book.atlas(state.expires),sites:book.sites?.(state.expires)}:{}),...(kind==='spaceport'?{modules:book.modules(state.expires)}:{}),...(inClass(kind)?{goal:book.goal(),prior:book.prior(state.expires),cups:book.cups(state.expires)}:{}),...(kind==='tempest'?{shields:book.shields(state.expires)}:{}), ...(competition(kind)?{season:book.league(state.expires)}:{}) });
   }
   function hideDesk() {
     desk.replaceChildren();
@@ -354,11 +356,13 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       output = status('campaignFeedback'),
       badge = status('campaignReceipt');
     stage.replaceChildren(display, workspace, badge);
-    let lastAtlas = e.atlas, city, link;
+    let lastAtlas = e.atlas, positions=e.sites?.join(), city, link;
     if(e.kind==='commons'){
-      city = settlementView(terrain(lastAtlas));
+      city = settlementView(terrain(lastAtlas),false,e);
       link = snapshotLink(lastAtlas);
-      stage.append(disclose('Explore the shared settlement in 3D',city.panel,link));
+      const cityPanel=disclose('Explore the shared settlement in 3D',city.panel,link);
+      cityPanel.open=!!e.sites;
+      stage.insertBefore(cityPanel,workspace);
     }
     if(!host && e.kind==='makers' && e.stage && e.parts){
       const save=action('saveDesign','Save published design for Week '+e.week,()=>{
@@ -457,6 +461,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
           clearTimeout(timer);
           if (sync.checked) publish();
         };
+        const liveTrace=theatre({editor,sync,run,stop,send:transmit,current:()=>last});
         editor.oninput = () => {
           dirty = true;
           if (waiting === null && sync.checked) {
@@ -475,13 +480,14 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
             }),
           ),
           line,
-          recorder.controls,
+          recorder.controls,liveTrace.panel,
         );
         onUpdate = (latest) => {
           if (latest.version === last) return;
           last = latest.version;
           waiting = null;
           clearTimeout(timer);
+          liveTrace.update(latest);
           recorder.add(latest.code);
           dirty = editor.value !== latest.code;
           line.textContent = 'Published revision ' + last + (dirty ? ' · newer edits in progress' : '');
@@ -492,7 +498,9 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         editor.hidden = true;
         const preview = action('runFork', 'Run my copy', () => run(editor.value, output));
         preview.hidden = true;
-        workspace.append(
+        const predictions=predictDesk(e);
+        onUpdate=predictions.update;
+        workspace.append(predictions.target,
           note(
             'Read the lecturer’s code before running a copy. Only run code you trust. New revisions leave your edits intact.',
           ),
@@ -754,7 +762,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     let lastEntries=e.entries,lastMask=e.mask,lastModules=e.modules?.join();
     cleanup = dispose;
     return (latest) => {
-      if(city && latest.atlas!==lastAtlas){lastAtlas=latest.atlas;city.update(terrain(lastAtlas));link.href=snapshotLink(lastAtlas).href}
+      if(city && (latest.atlas!==lastAtlas||latest.sites?.join()!==positions)){positions=latest.sites?.join();lastAtlas=latest.atlas;city.update(terrain(lastAtlas),latest);link.href=snapshotLink(lastAtlas).href}
       if((['blocks','rescue','signal','disaster','commons'].includes(e.kind)&&lastEntries!==latest.entries)||lastMask!==latest.mask||lastModules!==latest.modules?.join()){
         lastModules=latest.modules?.join();
         lastMask=latest.mask;
@@ -772,6 +780,8 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       const label = info(latest);
       if (infoLine.textContent !== label) infoLine.textContent = label;
       const block = display.querySelector('[data-demo]');
+      const spotlight=display.querySelector('[data-spot]');
+      if(spotlight&&spotlight.textContent!==(latest.spot||'')){spotlight.textContent=latest.spot||'';spotlight.hidden=!latest.spot}
       if (block && block.textContent !== latest.code) block.textContent = latest.code;
       if (host && is(e, 'market') && display.querySelectorAll('pre').length !== latest.tools.length) {
         const next = publicCampaign(latest);

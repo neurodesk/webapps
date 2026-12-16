@@ -48,7 +48,7 @@ function rover(c, x, y, r, accent, upgrade = 0) {
   }
   c.restore();
 }
-export function stationArt(w, built = 0, route = 0, scene = 'ASTER STATION') {
+export function stationArt(w, built = 0, route = 0, scene = 'ASTER STATION', rig) {
   const label = 'Week ' + w + ' · ' + scene + ' · ' + built + ' powered systems';
   return animation(
     label,
@@ -63,6 +63,13 @@ export function stationArt(w, built = 0, route = 0, scene = 'ASTER STATION') {
       for (let i = 0; i < 89; i++)
         disk(c, (i * 139) % 680, (i * i * 41) % 134, i % 7 === 0 ? 1.2 : 0.55, palette[3]);
       const p = 1 - (1 - t) ** 3;
+      if(rig?.[2]){
+        const sx=192+76*p,sy=112+Math.sin(12*t)*5;
+        disk(c,sx,sy,13,palette[rig[2]+2],9);
+        disk(c,sx,sy,8,palette[0],5);
+        disk(c,sx+2,sy,3,palette[5]);
+        line(sx-20,sy-4,sx+20,sy-4,2,2);
+      }
       disk(c, 514 + 6 * p, 82, 51, '#ffc994');
       disk(c, 502 + 6 * p, 72, 41, '#ffdfad');
       disk(c, 585, 41, 10, '#88bdd0');
@@ -108,7 +115,7 @@ export function stationArt(w, built = 0, route = 0, scene = 'ASTER STATION') {
       const x = 83 + p * (route === 2 ? 455 : 216);
       for (let i = 0; i < 9; i++)
         disk(c, x - 45 - i * 8, 188 + Math.sin(i + t * 7) * 3, Math.max(1, 7 - i * 0.7), '#db936750', 4);
-      rover(c, x, 166 + Math.sin(24 * t) * 1.6, 1.62, palette[5], Math.min(3, built));
+      rover(c, x, 166 + Math.sin(24 * t) * 1.6, 1.62, rig?palette[[4,5,7,3][rig[0]]]:palette[5], rig?.[1]||Math.min(3, built));
       text('W' + String(w).padStart(2, '0') + '   /   ' + scene, 23, 37, 5, 17);
       text('MARS   ' + String(built).padStart(2, '0') + ' / 14', 23, 72, 3, 29);
       for (let i = 0; i < 14; i++) {
