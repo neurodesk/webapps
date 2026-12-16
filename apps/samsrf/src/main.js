@@ -3025,13 +3025,15 @@ async function runBatchSelected() {
   if (!runnable.length) throw new Error("No queued batch jobs to run.");
 
   // Reserve busy synchronously BEFORE awaiting permission so another run or queue
-  // edit cannot re-enter while the permission prompt is open.
+  // edit cannot re-enter while the permission prompt is open. Snapshot targets AFTER
+  // setBusy() because setBusy() calls updateRunButton() -> revalidateBatchJobs(),
+  // which replaces batchJobs with fresh job objects.
+  const controller = new AbortController();
+  setBusy(controller);
   const targetHandle = batchOutputDirHandle;
   const targetDirName = batchOutputDirName;
   const targetSink = batchSink;
-  const targetJobs = [...batchJobs];
-  const controller = new AbortController();
-  setBusy(controller);
+  const targetJobs = batchJobs;
 
   try {
     // Revalidate write permission synchronously inside the click gesture before locking.
