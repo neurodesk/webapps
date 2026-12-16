@@ -1,4 +1,5 @@
 import { uploadFiles } from '../../../test-utils/upload-only.mjs';
+import { pinnedDentalGzip } from '../../../test-utils/dental-offline.mjs';
 import examples from "../../../test/example-fixtures/tmj-space.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
@@ -13,7 +14,7 @@ export async function syntheticTmjNiftiGz() {
     cached = {
       name: "synthetic-cbct-tmj.nii.gz",
       mimeType: "application/gzip",
-      buffer: Buffer.from(phantom.niiGz),
+      buffer: pinnedDentalGzip(phantom.niiGz, examples[0].files[0]),
       groundTruth: phantom.groundTruth,
     };
   }

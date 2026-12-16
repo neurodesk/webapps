@@ -1,5 +1,6 @@
 import { uploadFiles } from '../../../test-utils/upload-only.mjs';
-import { dentalReportWorkflow } from "../../../test-utils/dental-offline.mjs";
+import { dentalReportWorkflow, pinnedDentalGzip } from "../../../test-utils/dental-offline.mjs";
+import examples from "../../../test/example-fixtures/ceph-3d.json" with { type: "json" };
 import { generateCeph3dPhantom } from "@neurodesk/dental-core";
 
 export async function syntheticCeph3dFile() {
@@ -7,7 +8,7 @@ export async function syntheticCeph3dFile() {
   return {
     name: phantom.filename,
     mimeType: "application/gzip",
-    buffer: Buffer.from(phantom.niftiGzBytes),
+    buffer: pinnedDentalGzip(phantom.niftiGzBytes, examples[0].files[0]),
   };
 }
 
