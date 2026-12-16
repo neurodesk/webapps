@@ -198,6 +198,8 @@ function overview(panel, ctx) {
   stationTitle.id='asterTitle';
   panorama.canvas.id='asterScene';
   const featured=box(stationTitle,panorama.canvas,group(action('incidentNow','Investigate a fault',()=>open('drill',w)),action('teachNow','Teach Pip',()=>open('teach',w))));
+  const districts=soloLevels(data).filter(n=>n===100).length;
+  featured.append(note(districts+' / 14 districts · '+levels.filter(Boolean).length+' / 14 flight systems'),companion(ctx));
   if(record)featured.append(action('reviewRescue','My rescue recap · W'+record.week,()=>open('debrief',record.week)));
   if(recent)next.append(action('lastLecture','My latest lecture recap · Week '+recent,()=>open('recap',recent)));
   now.append(featured,lecture);

@@ -1,6 +1,6 @@
 import {enquiries} from '../src/measurements.js';
 import {twin} from '../src/lab-pairs.js';
-import {raceStarter,facultyTest} from '../src/festival.js';
+import {raceStarter,facultyTest,practiceCase,stages} from '../src/festival.js';
 import { readFileSync } from 'node:fs';
 import {specimen,checkpoint} from '../src/rescue-cases.js';
 import {programs,routeExample,stock,fleetRunner,decode,race} from '../src/circuit.js';
@@ -61,6 +61,10 @@ const samples=code=>run(code,'list(map(float,samples))')[1];
 for(let week=1;week<=14;week++){
  const q=twin(week);
  for(const [index,code] of q.programs.entries())assert.equal(run(code)[0],q.answers[index],'paired program '+week);
+}
+for(const [kind,names] of Object.entries(stages)) for(const stage of names.keys()){
+  const task=practiceCase(kind,stage);
+  if(task)assert.equal(run(task.code)[0],task.answer,kind+' catch-up '+stage);
 }
 for(const q of enquiries)assert.deepEqual(samples(q.starter+'\n'+q.solution),q.expected,q.name);
 for(let i=0;i<3;i++)for(let n=3;n<=10;n++){

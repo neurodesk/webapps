@@ -111,8 +111,11 @@ test('Academy shows earned districts alongside new systems and syncs a fresh pap
     );
   });
   await a.reload();
-  await expect(a.locator('#today')).toContainText('3 / 14 districts');
-  await expect(a.locator('#today')).toContainText('0 / 14 flight systems');
+  for(const mode of ['home','play']){
+    if(mode==='play')await a.click('#dayPlay');
+    await expect(a.locator('#today')).toContainText('3 / 14 districts');
+    await expect(a.locator('#today')).toContainText('0 / 14 flight systems');
+  }
   const b = await context.newPage();
   for (const tab of [a, b]) {
     tab.on('dialog', (d) => d.accept());

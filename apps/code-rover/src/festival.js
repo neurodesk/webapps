@@ -112,6 +112,65 @@ export const adventure = [
   ],
   ['The landing window is closing. Predict the new reading on paper before sending a final instruction.'],
 ];
+// Local variations, independent of the room's current inputs and scoring.
+export function practiceCase(kind, stage) {
+  const bank = {
+    grandTour: [
+      ['charge = 20\nprint(charge - 3**2)', 11, 'A speed of 3 spends 9 charge. Subtract that from 20.'],
+      [
+        'speeds = [2, 4]\nprint(sum(v**2 for v in speeds))',
+        20,
+        'Square each speed first. The two costs are 4 and 16.',
+      ],
+      [
+        'limit = 3\nspeed = 5\nprint(20 * max(0, speed - limit))',
+        40,
+        'Only the two units above the limit earn the extra 20 tenths each.',
+      ],
+    ],
+    survival: [
+      [
+        'need = [5, 8, 9]\nsent = [6, 7, 9]\nprint(sum(min(a,b) for a,b in zip(need, sent)))',
+        21,
+        'The first system can use only 5 packs. The others use 7 and 9.',
+      ],
+      [
+        'fractions = [100, 60, 75]\nprint(min(fractions))',
+        60,
+        'Find the smallest percentage, even if all the others are full.',
+      ],
+      [
+        'used = [7, 6, 8]\nprint(60 + sum(used))',
+        81,
+        'Add the smallest coverage percentage to the 21 useful packs.',
+      ],
+    ],
+    faculty: [
+      [
+        'items = 11\ncapacity = 4\nprint((items + capacity - 1) // capacity)',
+        3,
+        'Two full bins leave three items. They need one more bin.',
+      ],
+      ['print(len(range(5, 5 + 1)))', 1, 'The interval starts and ends at 5. There is one integer in it.'],
+      [
+        'x = 7\nprint(int(0 < x <= 20 and x % 5 == 0))',
+        0,
+        'The range check passes. The divisibility check fails, so the conjunction is false.',
+      ],
+    ],
+    cipher: [
+      ['print(2 + 3 * 4)', 14, 'Multiply first. Add 2 to 12.'],
+      [
+        'previous = 5\nprint((2 + 3) * 4 + previous)',
+        25,
+        'Add in parentheses first, then multiply by 4 and add 5.',
+      ],
+      ['previous = 7\nprint((previous + 3 * 2) % 5)', 3, '13 divided by 5 leaves a remainder of 3.'],
+    ],
+  };
+  const entry = kind === 'mayday' && stage === 2 ? bank.survival[1] : bank[kind]?.[stage];
+  if (entry) return { code: entry[0], answer: String(entry[1]), why: entry[2] };
+}
 export function festivalView(e) {
   const { id, kind, week, stage, entries, closed, participants, goal } = e;
   const out = { id, kind, week, stage, entries, closed, participants, goal };

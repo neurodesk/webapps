@@ -70,7 +70,16 @@ try {
   const racers = [a, c, last];
   for (let i = 0; i < 3; i++) {
     await see(projection, 'body', stages.grandTour[i]);
-    const active = i === 0 ? racers : [a];
+    if (i === 2) {
+      // A student who sat out the endurance heat can practise privately and still enter the final.
+      await see(last, '#campaignStage', 'Private catch-up');
+      await last.fill('#catchUpPrediction', '20');
+      await button(last, 'catchUpCheck');
+      await see(last, '#catchUpResult', 'Correct');
+      await expect(projection.locator('#catchUpResult')).toHaveCount(0);
+      await see(host, '#campaignStage', '0 submitted');
+    }
+    const active = i === 0 ? racers : i === 2 ? [a, last] : [a];
     for (const p of active) {
       await p.fill('#campaignPython', 'samples = [0] + [3] * 10\n# PRIVATE_LAP');
       await button(p, 'runHeat');

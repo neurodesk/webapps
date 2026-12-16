@@ -25,11 +25,11 @@ Start a room and select a game under **Live → Classroom campaign**. The lectur
 
 ### Manage the room
 
-Open **Touch controls · lecturer only** on the private dashboard of the host device. Use the separate projector window for the class and the remote for walking around. Opening another host session takes over the room. A private catch-up card offers extra practice after a missed task without changing the live score. Celebration effects respect reduced motion, pause and low bandwidth.
+Open **Touch controls · lecturer only** on the private dashboard of the host device. Use the separate projector window for the class and the remote for walking around. Opening another host session takes over the room. After an incorrect or missed task, a private catch-up card offers a shorter example. Run through it and rejoin the next stage. It sends no results and awards no live points. Celebration effects respect reduced motion, pause and low bandwidth.
 
 Before class, save the **Emergency kit** student sheet and separate private guide from lecture authoring. **Paper fallback** requests low bandwidth and a pause. Check that the room confirms it. If the connection is already down, distribute the saved exercise, keep the room open and resume when reconnected. Keep paper results separate from live totals.
 
-The private misconception map includes closed tasks with at least three responses. Below 70% suggests another example. Groups vary, and unanimous results can reveal individual answers. Download teaching notes at the desk or under **Latest class · teaching report** in semester analytics. These describe observed responses and suggest next steps. They do not measure learning gains. Semester storage advances from version 10 to 11 and keeps the previous version for rollback.
+The private misconception map includes closed tasks with at least three responses. Below 70% suggests another example. Groups vary, and unanimous results can reveal individual answers. Download teaching notes at the desk or under **Latest class · teaching report** in semester analytics. These describe observed responses and suggest next steps. They do not measure learning gains. Semester storage advances from version 10 to 11 and keeps the previous version for rollback. Export the semester before upgrading or rolling back. The previous app cannot show new plans or reports saved in version 11.
 
 **Venue rehearsal pending.** Before a full lecture, rehearse Week 8 with 20–30 people. Check the QR from the back row, Python downloads, touch controls, a late arrival, a dropped teammate, a paper switch and a full three-heat race. Local load simulations cannot establish how the room's devices and Wi-Fi will perform.
 

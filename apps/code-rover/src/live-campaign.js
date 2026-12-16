@@ -555,8 +555,11 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
      const last=state.me?.cadet?.last;
      if(last){
        workspace.append(note('Your last entry · '+(last.points!=null?last.points+' points':last.passed?'Accepted':'Review the last challenge')));
-       if(!last.passed)workspace.append(catchUp(e.week,'Private catch-up · try one short practice case'));
      }
+     const settled=e.closed?e.stage:e.stage-1;
+     const ballot=e.kind==='mayday'&&[0,3].includes(settled);
+     if(settled>=0&&!ballot&&(last?.stage!==settled||!last.passed))
+       workspace.append(catchUp(e.week,'Private catch-up · try one short practice case',e.kind,settled));
      if(e.closed&&state.me?.cadet?.pieces)workspace.append(note('Your team’s final key · '+state.me.cadet.pieces.key));
     }
     if(!host&&e.kind==='lifeline'&&e.stage>0&&!e.closed){

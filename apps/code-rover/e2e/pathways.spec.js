@@ -113,4 +113,18 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   expect(merged.records['1800000000000'].units[0]).toBe(3);
   expect(merged.plans[1].steps[0]).toBe('pulse');
   expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v5)).toEqual(old);
+  // A new semester must not revive an earlier rollback copy on the next edit.
+  await page.evaluate(term => {
+    localStorage.setItem('engg1001:semester:9', JSON.stringify(term));
+    localStorage.setItem('engg1001:semester:9:previous', 'old');
+  }, old);
+  await page.locator('#planner summary').filter({hasText: 'Semester analytics and backup'}).click();
+  await page.click('#clearTerm');
+  await page.click('#confirmTerm');
+  await expect(page.locator('#confirmTerm')).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => /^engg1001:semester:(9|10)(:|$)/.test(k)))).toEqual([]);
+  const fresh = await edit('mayday');
+  expect(fresh.records).toEqual({});
+  expect(fresh.plans[3]).toBeUndefined();
+  expect(fresh.plans[1].steps[0]).toBe('mayday');
 });

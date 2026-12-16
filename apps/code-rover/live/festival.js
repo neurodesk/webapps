@@ -40,6 +40,13 @@ function clues(e, id) {
   const digits = triple(e.stage);
   return { team, previous, digits, part, size, key: decipher(e.stage, digits, previous) };
 }
+// A 24-pack design must always be able to reach the 85-point target.
+export function gridDemand({ kind, stage, route, charge }, roll) {
+  const demand = [7 + (roll % 4), 8 + (Math.floor(roll / 7) % 4), 7 + (Math.floor(roll / 13) % 4)];
+  if (kind === 'survival') demand[roll % 3] += Math.min(5, stage * 4);
+  else demand[route - 1] += charge > 0 ? 2 : 5;
+  return demand;
+}
 function challenge(e, random) {
   e.firsts = 0;
   e.hits = 0;
@@ -59,9 +66,7 @@ function challenge(e, random) {
   }
   if (kind === 'survival' || (kind === 'mayday' && i === 2)) {
     const j = roll % 3;
-    const demand = [7 + (roll % 4), 8 + (Math.floor(roll / 7) % 4), 7 + (Math.floor(roll / 13) % 4)];
-    if (kind === 'survival' && i) demand[j] += i * 4;
-    if (kind === 'mayday') demand[e.route - 1] += e.charge > 0 ? 2 : 6;
+    const demand = gridDemand(e, roll);
     const situation =
       kind === 'mayday'
         ? adventure[2][0]

@@ -1,5 +1,14 @@
 import { action, box, disclose, group, node, note, codeBlock, status } from './study-tools.js';
-import { allocation, driveLap, garages, stages, stageMinutes, validVector, vehicle } from './festival.js';
+import {
+  practiceCase,
+  allocation,
+  driveLap,
+  garages,
+  stages,
+  stageMinutes,
+  validVector,
+  vehicle,
+} from './festival.js';
 import { raceFilm, celebrate } from './race-studio.js';
 import { traceCard } from './study-bank.js';
 import { tutorHints } from './paired-lab.js';
@@ -123,20 +132,20 @@ function number(id, label) {
   input.setAttribute('aria-label', label);
   return input;
 }
-export function catchUp(w, title = 'Need another example?') {
-  const q = traceCard(w, 8),
+export function catchUp(w, title = 'Need another example?', kind, stage) {
+  const q = practiceCase(kind, stage) ?? traceCard(w, 8),
     answer = number('catchUpPrediction', 'Output of the practice cell'),
     result = status('catchUpResult');
   const v = disclose(
     title,
-    note('Private, untimed practice. The live activity stays open. Return before the lecturer advances.'),
+    note('Private practice. Your answer stays here and has no effect on live points.'),
     codeBlock(q.code),
     answer,
     action('catchUpCheck', 'Check privately', () => {
       result.textContent =
         answer.value.trim() === q.answer
           ? 'Correct. Return to the live task.'
-          : q.steps.map((x) => x[1]).join(' ');
+          : q.why ?? q.steps.map((x) => x[1]).join(' ');
     }),
     result,
   );
@@ -248,7 +257,9 @@ export function enterFestival({ e, me, entry, area, output, run, stop, submit, c
     entry.append(
       note(
         'Edit and test locally. Only numbers are submitted.' +
-          (race ? ' Your crew’s best lap may be replayed.' : ''),
+          (race
+            ? ' Your crew’s best lap may be replayed. In a small crew, others may recognise your entry.'
+            : ''),
       ),
       cell,
       group(test, action('stopHeat', 'Stop', stop)),

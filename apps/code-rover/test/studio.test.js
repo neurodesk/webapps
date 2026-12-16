@@ -313,6 +313,7 @@ test('Readiness keeps a prior program and paper pass when only the new vote has 
   assert.equal(data['sortie-8'].log[0], 11);
   assert.equal(data['sortie-8'].log[6], 0);
 });
+import { gridDemand } from '../live/festival.js';
 import { driveLap, allocation, facultyTest, festivalGames, stages, decipher } from '../src/festival.js';
 import { placeAt } from '../src/race-studio.js';
 import { calibrate, profile, difference } from '../src/lab-pairs.js';
@@ -374,6 +375,33 @@ test('Grand Tour · all roles see only released information. Restored heat accep
     assert(!campaignTerm(s.room).labReport);
   }
 });
+function bestPlan(demand) {
+  let best = { score: -1 };
+  for (let air = 0; air <= 24; air++)
+    for (let water = 0; water <= 24 - air; water++) {
+      const values = [air, water, 24 - air - water];
+      const { score } = allocation(demand, values);
+      if (score > best.score) best = { values, score };
+    }
+  return best;
+}
+
+test('Every generated Battle Royale and emergency power demand has a winning 24-pack design', () => {
+  const settings = [0, 1, 2].map((stage) => ({ kind: 'survival', stage }));
+  for (const route of [1, 2])
+    for (const charge of [0, 1]) settings.push({ kind: 'mayday', stage: 2, route, charge });
+  const tested = new Set();
+  for (const scenario of settings)
+    for (let roll = 0; roll < 99991; roll++) {
+      const demand = gridDemand(scenario, roll);
+      const key = demand.join(',');
+      if (tested.has(key)) continue;
+      tested.add(key);
+      assert(bestPlan(demand).score >= 85, 'Impossible grid demand ' + key);
+    }
+  assert(tested.size > 100);
+});
+
 test('Grand Tour · survival, recovery and no early strategy disclosure with 0–8 students', () => {
   for (let n = 0; n <= 8; n++) {
     const s = session(n);
@@ -405,10 +433,9 @@ test('Grand Tour · survival, recovery and no early strategy disclosure with 0�
   }
   assert.equal(s.view().public.standings[0].lives, 0);
   const d = s.view().public.prompt.demand;
-  assert(s.enter(1, { values: d.map((x) => Math.floor((x * 24) / d.reduce((a, b) => a + b))) }));
-  const expected = s.room.campaign.best[0].score >= 85 ? 1 : 0;
+  assert(s.enter(1, { values: bestPlan(d).values }));
   s.next();
-  assert.equal(s.view().public.standings[0].lives, expected);
+  assert.equal(s.view().public.standings[0].lives, 1);
   assert.deepEqual(allocation([10, 10, 10], [8, 8, 8]), { delivered: [8, 8, 8], score: 104 });
   assert.equal(placeAt([0, 10, 25], 17.5), 1.5);
   assert.equal(placeAt([0, 10], 18), 1);
