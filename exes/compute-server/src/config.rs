@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::pacs::config::PacsConfig;
 use crate::profiles::Profiles;
 use crate::roots::DataRoot;
 use crate::runner::slurm::SlurmSettings;
@@ -115,6 +116,10 @@ pub struct ServeConfig {
     pub profiles: Profiles,
     /// The Slurm runner's settings.
     pub slurm: Option<SlurmSettings>,
+    /// Opt-in PACS gateway configuration (`--pacs-config`).
+    pub pacs: Option<PacsConfig>,
+    /// Source path of `--pacs-config` (used to detect runtime profile revision changes).
+    pub pacs_config_path: Option<PathBuf>,
 }
 
 impl ServeConfig {
@@ -143,6 +148,8 @@ impl ServeConfig {
             max_download_bytes: DEFAULT_MAX_DOWNLOAD_BYTES,
             profiles: Profiles::local(),
             slurm: None,
+            pacs: None,
+            pacs_config_path: None,
         }
     }
 

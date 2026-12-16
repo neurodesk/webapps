@@ -50,11 +50,30 @@ export interface ComputeEntry { name: string; kind: 'file' | 'directory'; bytes:
 
 export interface ComputeEntriesPage { path: string; entries: ComputeEntry[]; next: string | null }
 
+export interface DicomNodeCapability {
+  id: string;
+  profileRevision: string;
+  operations: ('search' | 'retrieve' | 'store')[];
+  outputFamilies: ('derivedMR' | 'seg' | 'sr')[];
+  verification: ('query' | 'readBack' | 'commitment')[];
+}
+
+export interface DicomCapability {
+  version: number;
+  nodes: DicomNodeCapability[];
+  limits: {
+    ownerBytes: number;
+    maxInstances: number;
+    retentionSeconds: number;
+    searchSeconds: number;
+  };
+}
+
 export interface ComputeInfo {
   service: 'neurodesk-compute';
   version: string;
   protocol: number;
-  auth: 'bearer';
+  auth: 'pairing' | 'bearer';
   simulated?: boolean;
   runner?: string;
   gpu?: { available: boolean; name: string | null };
@@ -64,6 +83,7 @@ export interface ComputeInfo {
   features?: ('projects' | 'dataRoots' | 'scheduler')[];
   dataRoots?: ComputeRoot[];
   profiles?: { name: string; summary: string }[];
+  dicom?: DicomCapability;
 }
 
 export interface WatchHandlers {
@@ -97,8 +117,24 @@ export class ComputeClient {
   removeProject(id: string, options?: { signal?: AbortSignal }): Promise<void>;
   roots(options?: { signal?: AbortSignal }): Promise<{ roots: ComputeRoot[] }>;
   entries(root: string, path?: string, cursor?: string | null, options?: { signal?: AbortSignal }): Promise<ComputeEntriesPage>;
+  dicomSearch(spec: object, options?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<any>;
+  dicomDeleteSearch(id: string, options?: { signal?: AbortSignal }): Promise<{ status: string }>;
+  dicomRetrieve(spec: object, options?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<any>;
+  dicomRetrieval(id: string, options?: { signal?: AbortSignal }): Promise<any>;
+  dicomDeleteRetrieval(id: string, options?: { signal?: AbortSignal }): Promise<{ status: string }>;
+  dicomInstance(retrievalId: string, objectId: string, options?: { signal?: AbortSignal }): Promise<Blob>;
+  dicomCreateExport(spec: object, options?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<any>;
+  dicomUploadExportObject(exportId: string, slot: number, bytes: Blob | ArrayBuffer | Uint8Array, options?: { signal?: AbortSignal }): Promise<any>;
+  dicomSealExport(exportId: string, options?: { signal?: AbortSignal }): Promise<any>;
+  dicomDeleteExport(exportId: string, options?: { signal?: AbortSignal }): Promise<{ status: string }>;
+  dicomCreateTransfer(spec: object, options?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<any>;
+  dicomTransfer(id: string, options?: { signal?: AbortSignal }): Promise<any>;
+  dicomCancelTransfer(id: string, options?: { signal?: AbortSignal }): Promise<any>;
+  dicomRetryTransfer(id: string, options?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<any>;
+  dicomWatchTransfer(id: string, handlers?: { onState?(snapshot: any): void }, options?: { signal?: AbortSignal }): Promise<any>;
 }
 
+export function hasDicomCapability(info: ComputeInfo | null | undefined): boolean;
 export function createComputeClient(options: ComputeClientOptions): ComputeClient;
 export function normalizeBaseUrl(input: string): string;
 export function isLoopback(baseUrl: string): boolean;

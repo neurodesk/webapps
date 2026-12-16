@@ -6,8 +6,10 @@ exist: `exes/compute-server` (Rust, the shipped `neurodesk-compute` binary) and
 `test/remote-compute-protocol.test.mjs` runs the same suite against both. The design
 rationale is in [nesvor-remote-compute.md](nesvor-remote-compute.md).
 
-The [proposed PACS extension](pacs-transfer-protocol.md) is a design for review.
-Neither v1 server implements it.
+The [PACS extension](pacs-transfer-protocol.md) adds opt-in hospital PACS
+search, retrieval and delivery routes under `/api/v1/dicom` (Stage 1 of #988).
+Both servers omit the `dicom` capability unless configured with an explicit
+PACS policy and an eligible isolated pairing grant.
 
 ## Transport
 
