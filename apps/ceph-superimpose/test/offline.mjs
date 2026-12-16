@@ -27,7 +27,7 @@ export function syntheticSerialCephPair() {
   };
 }
 
-export async function verifyOffline(page, { download }) {
+export async function uploadFixture(page) {
   const pair = syntheticSerialCephPair();
   await page.locator("#t1Input").setInputFiles({
     name: pair.t1.name,
@@ -46,7 +46,11 @@ export async function verifyOffline(page, { download }) {
   await expect(page.locator("#t2FileInfo")).toContainText("synthetic-ceph-t2.png", {
     timeout: 60000,
   });
+  return pair;
+}
 
+export async function verifyOffline(page, { download }) {
+  const pair = await uploadFixture(page);
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Superimposition complete · /, {

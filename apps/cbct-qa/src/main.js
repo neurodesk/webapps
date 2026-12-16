@@ -24,13 +24,13 @@ import {
   sha256Hex,
   sliceToRgba,
   voxelToWorld,
+  worldToVoxel,
 } from '@neurodesk/dental-core';
 import {
   APP,
   DEFAULTS,
-  isVerifiedCbctQaPhantom,
+  verifiedProtocol,
   validateQaOptions,
-  VERIFIED_PHANTOM,
 } from './config.js';
 import { buildCbctQaCsv, buildCbctQaReportJson, validateQaProtocol } from './core/cbctQa.js';
 import { renderCbctQaReport } from './display.js';
@@ -103,6 +103,8 @@ function status(message, error = false) {
 }
 
 function updateProtocolReadout() {
+  $('binWidthMm').closest('.nd-field').hidden = Boolean(activeProtocol && !activeProtocol.mtfRoi);
+  $('beadThresholdHu').closest('.nd-field').hidden = Boolean(activeProtocol && !activeProtocol.beads);
   $('protocolReadout').textContent = activeProtocol
     ? `Active protocol: ${activeProtocol.name || 'Custom QA ROI'}`
     : 'Custom volume: click a uniform slice to set uniformity ROI or supply protocolJson.';
@@ -219,8 +221,9 @@ function renderQaCanvas() {
   if (!volState) return;
 
   // Leave the graph room for its labels on narrow screens and in the saved PNG.
-  const stacked = w < 660;
-  const imageW = stacked ? w : Math.floor(w * 0.52);
+  const showPlot = !activeProtocol || Boolean(activeProtocol.mtfRoi);
+  const stacked = showPlot && w < 660;
+  const imageW = !showPlot || stacked ? w : Math.floor(w * 0.52);
   const imageH = stacked ? Math.floor(h * 0.52) : h;
   const idx = Number($('sliceIndex').value) || 0;
   const slice = extractOrthoSlice(volState.vol, 'axial', idx);
@@ -250,6 +253,7 @@ function renderQaCanvas() {
   ctx.textAlign = 'left';
   ctx.fillText(`Axial slice ${idx + 1}/${volState.vol.dims[2]} (Z = ${zWorld.toFixed(1)} mm)`, 12, 18);
 
+  if (!showPlot) return;
   const plotX = stacked ? 12 : imageW + 8;
   const plotY = stacked ? imageH : 12;
   drawMtfCurvePlot(ctx, lastRun?.result?.mtf, plotX, plotY, w - plotX - 12, h - plotY - 12, colors);
@@ -304,6 +308,7 @@ async function loadPhantomFiles(files, signal = null) {
 
   const sha256 = await sha256Hex(bytes);
   const vol = await decodeNiftiVolume(bytes, { signal });
+  signal?.throwIfAborted();
   runSeq += 1;
   activeWorkerCancel?.();
   volState = { vol, meta: { name, sha256, size: bytes.byteLength } };
@@ -317,18 +322,15 @@ async function loadPhantomFiles(files, signal = null) {
     updateViewMode();
   }
 
-  if (isVerifiedCbctQaPhantom(volState.meta)) {
-    activeProtocol = structuredClone(VERIFIED_PHANTOM.protocol);
-    protocolSource = 'verified';
-    log.log('Verified synthetic SEDENTEXCT-style CBCT QA phantom detected (SHA-256 match); loaded full QA ROI protocol.');
-  } else {
-    activeProtocol = null;
-    protocolSource = 'none';
-  }
+  activeProtocol = verifiedProtocol(volState.meta);
+  protocolSource = activeProtocol ? 'verified' : 'none';
+  if (activeProtocol) log.log(`Verified ${activeProtocol.name} by SHA-256.`);
 
   const slider = $('sliceIndex');
   slider.max = String(Math.max(0, vol.dims[2] - 1));
-  slider.value = String(Math.floor(vol.dims[2] / 2));
+  const center = activeProtocol?.backgroundRoi?.center;
+  const initialSlice = center ? Math.round(worldToVoxel(vol.invAffine, ...center)[2]) : Math.floor(vol.dims[2] / 2);
+  slider.value = String(initialSlice);
 
   updateProtocolReadout();
   updateRunButton();
@@ -421,8 +423,8 @@ async function runQa(overrideOptions = null, signal = null) {
 
     const files = {
       snapshot: {
-        description: 'QA Slice & Presampled MTF Plot (PNG)',
-        file: new File([pngBytes], 'cbct-qa-mtf-snapshot.png', { type: 'image/png' }),
+        description: result.mtf ? 'QA Slice & Presampled MTF Plot (PNG)' : 'QA Slice (PNG)',
+        file: new File([pngBytes], result.mtf ? 'cbct-qa-mtf-snapshot.png' : 'cbct-qa-slice.png', { type: 'image/png' }),
       },
       provenance: {
         description: 'CBCT Physics QA Report (JSON)',
@@ -440,8 +442,8 @@ async function runQa(overrideOptions = null, signal = null) {
     const msg = result.mtf?.mtf50LpMm
       ? `QA complete · MTF50 ${result.mtf.mtf50LpMm} lp/mm · R² ${result.contrast?.linearity?.rSquared ?? '—'} · Max geom err ${result.geometry?.maxAbsErrorMm ?? '—'} mm`
       : result.uniformity
-        ? `Uniformity QA complete · Noise SD ${result.uniformity.noiseSdHu} HU`
-        : 'QA complete · No phantom ROI protocol supplied';
+        ? `QA complete · ${result.contrast ? result.contrast.inserts.length + ' inserts · ' : ''}Noise SD ${result.uniformity.noiseSdHu} ${result.intensityUnit}`
+        : result.protocolName ? 'QA complete' : 'QA complete · No phantom ROI protocol supplied';
     progress.end(msg);
     status(msg);
     return {

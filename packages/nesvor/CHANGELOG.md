@@ -1,5 +1,7 @@
 # @neurodesk/nesvor
 
+## 0.3.20261215
+
 ## 0.3.20261124
 
 ### Patch Changes

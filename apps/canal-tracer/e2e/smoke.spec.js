@@ -1,3 +1,4 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 // Browser smoke tests for Mandibular Canal Tracer against the production build:
 // workspace boot, shared app bar (About/Cite/Privacy/theme), console tabs,
 // COOP/COEP isolation, verified-phantom-only seed auto-application, corrupt upload
@@ -11,7 +12,7 @@ const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
 );
 const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../test/example-fixtures/canal-tracer.json", import.meta.url), "utf8"),
 );
 
 test("app boots on workspace with Trace Canal disabled and technical log collapsed", async ({ page }) => {
@@ -171,6 +172,7 @@ for (const failure of ["download", "corrupt volume"]) {
     });
 
     await page.goto("./");
+    await installTestExample(page, example);
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(

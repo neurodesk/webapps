@@ -1,22 +1,29 @@
+import { uploadFiles } from '../../../test-utils/upload-only.mjs';
 import { dentalReportWorkflow } from '../../../test-utils/dental-offline.mjs';
 import { generateCbctIosFusePhantom } from '@neurodesk/dental-core';
-import examples from '../examples.json' with { type: 'json' };
+import examples from '../../../test/example-fixtures/cbct-ios-fuse.json' with { type: 'json' };
 
-export async function routeExampleAssets(page) {
+async function fixtureInputs() {
   const phantom = await generateCbctIosFusePhantom();
   const files = examples[0].files;
-  await page.context().route(files[0].url, (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/gzip',
-    headers: { 'access-control-allow-origin': '*' },
-    body: Buffer.from(phantom.cbctNiftiGzBytes),
-  }));
-  await page.context().route(files[1].url, (route) => route.fulfill({
-    status: 200,
-    contentType: 'model/stl',
-    headers: { 'access-control-allow-origin': '*' },
-    body: Buffer.from(phantom.iosStlBytes),
-  }));
+  return [
+    ['#cbctInput', { name: files[0].name, mimeType: 'application/gzip', buffer: Buffer.from(phantom.cbctNiftiGzBytes) }, '#statusText'],
+    ['#iosInput', { name: files[1].name, mimeType: 'model/stl', buffer: Buffer.from(phantom.iosStlBytes) }, '#statusText'],
+  ];
 }
 
-export const verifyOffline = dentalReportWorkflow('cbct-ios-fuse', 'synthetic-cbct-ios-arch', 'Surface RMS 0.828 mm');
+export async function uploadFixture(page) {
+  await uploadFiles(page, await fixtureInputs());
+}
+
+export async function routeExampleAssets(page) {
+  for (const [i, [, file]] of (await fixtureInputs()).entries()) {
+    await page.context().route(examples[0].files[i].url, route => route.fulfill({
+      contentType: file.mimeType,
+      headers: { 'access-control-allow-origin': '*' },
+      body: file.buffer,
+    }));
+  }
+}
+
+export const verifyOffline = dentalReportWorkflow('cbct-ios-fuse', uploadFixture, 'Surface RMS 0.828 mm');

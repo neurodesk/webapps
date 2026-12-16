@@ -1,21 +1,21 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 import { test, expect } from "@playwright/test";
 import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { syntheticPrepFiles } from "../test/offline.mjs";
+import { syntheticPrepFiles, uploadFixture } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = JSON.parse(readFileSync(new URL("../../../test/example-fixtures/prep-checker.json", import.meta.url), "utf8"));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 test("boots cleanly, analyzes pinned synthetic crown prep + opposing arch, and exports 4 artifacts", async ({ page }) => {
   test.setTimeout(120000);
-  const example = examples[0];
   await page.goto("./");
   expect(await page.evaluate(() => self.crossOriginIsolated === true)).toBe(true);
   await expect(page.locator("#statusText")).toHaveText("Drag and drop files");
   await expect(page.locator("#runButton")).toBeDisabled();
 
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await uploadFixture(page);
   await expect(page.locator("#prepFileInfo")).toContainText("synthetic-crown-prep.stl", { timeout: 60000 });
   await expect(page.locator("#oppFileInfo")).toContainText("synthetic-opposing-tooth.stl", { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -56,6 +56,7 @@ test("example failure retries cleanly and neurodeskAutomation exports verified P
   );
 
   await page.goto("./");
+  await installTestExample(page, example);
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
@@ -103,6 +104,7 @@ test("example loading can be cancelled cleanly from the footer cancel control", 
   });
 
   await page.goto("./");
+  await installTestExample(page, example);
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await picker.selectOption(example.id);
   await expect(page.locator("#cancelButton")).toBeVisible();

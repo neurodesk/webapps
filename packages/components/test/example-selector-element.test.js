@@ -832,3 +832,22 @@ test('merged file actions keep their concise drop guidance available to sighted 
   assert.equal(scope.querySelector('.nd-file-merged'), null);
   window.close();
 });
+
+test('upload-only inputs retain file and folder actions without advertising example data', () => {
+  const { window } = new JSDOM('<section><label class="nd-file"><input type="file" data-neurodesk-input="image"></label></section>');
+  const scope = window.document.querySelector('section');
+  const control = createExampleSelector({ examples: [], scope, onLoad: assert.fail }, window.document);
+  scope.prepend(control);
+  assert.equal(control.hasAttribute('data-upload-only'), true);
+  assert.equal(control.select.disabled, false);
+  assert.deepEqual([...control.select.options].map(option => option.textContent), ['Load data…', 'Load files…', 'Load folder…']);
+  assert.equal(control.querySelector('hr'), null);
+  control.fileActions = false;
+  assert.equal(control.hidden, true);
+  assert.equal(scope.querySelector('.nd-file').classList.contains('nd-file-merged'), false);
+  control.examples = examples;
+  assert.equal(control.hidden, false);
+  assert.equal(control.hasAttribute('data-upload-only'), false);
+  assert.equal(control.select.options[1].value, examples[0].id);
+  control.destroy();
+});

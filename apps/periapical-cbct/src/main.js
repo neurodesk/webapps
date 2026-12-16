@@ -194,7 +194,7 @@ function renderMprCanvas() {
     ctx.fillStyle = fg;
     ctx.font = '14px Inter, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Load a baseline endodontic CBCT volume or select the healing example.', w / 2, h / 2);
+    ctx.fillText('Load a baseline endodontic CBCT volume.', w / 2, h / 2);
     lastSliceTransform = null;
     lastSliceInfo = null;
     return;

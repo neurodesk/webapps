@@ -1,0 +1,23 @@
+[
+  {
+    "id": "synthetic-cbct-third-molar",
+    "label": "Synthetic impacted third molar CBCT phantom (FDI #48)",
+    "description": "Synthetic 3D CBCT phantom (80×80×64 voxels, 0.5 mm isotropic) with an upright second molar (#47), a mesioangular (+45°) impacted mandibular third molar (#48), ascending ramus border, and an inferior-lingual mandibular canal (1.5 mm radius). Synthetic data only — not a patient scan.",
+    "expectedResult": "Loads the synthetic CBCT volume with reference FDI #48 landmarks, computes Winter angulation (+45° Mesioangular), Pell & Gregory Level B / Class II, Ganss ratio (~0.85), 3D root-to-canal clearance (~3.7 mm centerline, ~2.2 mm wall clearance, lingual-inferior), and exports annotated PNG, CSV, and JSON reports.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-cbct-third-molar.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-third-molar.nii.gz",
+        "sha256": "0b4f43593d662f4bb491dce7e06e5f624b769f3719fbda905ec48ba863cf2a86",
+        "bytes": 445211
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "toothFdi": "48",
+        "canalRadiusMm": 1.5
+      }
+    }
+  }
+]

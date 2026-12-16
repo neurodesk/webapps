@@ -1,3 +1,4 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 // Browser smoke tests for PA Ceph against the production build (`vite preview`):
 // workspace boot, shared app bar & About/Privacy/theme, COOP/COEP isolation,
 // corrupt upload recovery & nd-files restoration, pre-read size guard,
@@ -11,7 +12,7 @@ const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
 );
 const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../test/example-fixtures/pa-ceph.json", import.meta.url), "utf8"),
 );
 
 test("app boots on its workspace with analysis disabled, 19 PA landmarks, and technical log collapsed", async ({ page }) => {
@@ -152,6 +153,7 @@ for (const failure of ["download", "corrupt image"]) {
     });
 
     await page.goto("./");
+    await installTestExample(page, example);
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
@@ -191,6 +193,7 @@ test("example download disables Run and can be cancelled via footer cancel butto
   });
 
   await page.goto("./");
+  await installTestExample(page, example);
   await page.locator("#imageInput").setInputFiles({
     name: sample.name,
     mimeType: sample.mimeType,

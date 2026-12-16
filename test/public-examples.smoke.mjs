@@ -10,6 +10,8 @@ import { analysisApps, exampleWorkflow } from '../test-utils/analysis-workflows.
 import { navigateDeployed } from '../test-utils/deployed-navigation.mjs';
 import { waitForAppIsolation } from '../test-utils/deployed-isolation.mjs';
 import { gpuBrowser } from '../test-utils/hardware-gpu.mjs';
+import uploadOnly from '../registry/upload-only.json' with { type: 'json' };
+import { verifyUploadPicker } from '../test-utils/upload-only.mjs';
 import { publicDentalApps, verifyPublicDental } from '../test-utils/public-dental.mjs';
 import { verifyThighReconstruction } from '../test-utils/public-limb.mjs';
 import { genomicsStudies, verifyGenomicsStudy } from '../test-utils/public-genomics.mjs';
@@ -20,7 +22,7 @@ import { siteUnderTest } from '../test-utils/site-catalog.mjs';
 
 const { apps, siteDir } = await siteUnderTest();
 const covered = new Set([
-  ...analysisApps, ...publicDentalApps, ...Object.keys(genomicsStudies), ...Object.keys(penguinResults), ...Object.keys(studyResults),
+  ...Object.keys(uploadOnly), ...analysisApps, ...publicDentalApps, ...Object.keys(genomicsStudies), ...Object.keys(penguinResults), ...Object.keys(studyResults),
   'agreement-analysis', 'limbstack', 'seedseg', 'volcano',
 ]);
 const selected = smokeApps(apps).apps.filter(app => covered.has(app.id));
@@ -52,10 +54,17 @@ async function verify({ id, path, ...app }) {
       assert.deepEqual(exampleMenuOrder(await published.json()), manifest, 'Stale deployed example manifest');
     }
     const [example] = manifest;
-    assert.ok(!example.id.startsWith('synthetic-'), id);
     await navigateDeployed(page, url);
     await waitForAppIsolation(page, id, url);
     assert.equal(new URL(page.url()).origin, new URL(url).origin);
+    if (Object.hasOwn(uploadOnly, id)) {
+      assert.equal(manifest.length, 0);
+      await verifyUploadPicker(page);
+      assert.deepEqual(errors, []);
+      console.log('PASS', url, 'upload-only');
+      return;
+    }
+    assert.ok(!example.id.startsWith('synthetic-'), id);
     const picker = page.locator('select[data-neurodesk-example]');
     await expect(picker.locator('option').nth(1)).toHaveAttribute('value', example.id, { timeout: 60000 });
     if (studyResults[id]) {

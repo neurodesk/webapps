@@ -5,17 +5,18 @@ function fmt(v, unit = '') {
 
 export function renderCbctQaReport(container, result) {
   container.replaceChildren();
+  const unit = result.intensityUnit ?? 'HU';
   const wrap = document.createElement('div');
   wrap.className = 'nd-report-content';
 
   const h3 = document.createElement('h3');
-  h3.textContent = 'Dental CBCT Physics QA Report';
+  h3.textContent = 'CBCT Physics QA Report';
   wrap.append(h3);
 
   const sub = document.createElement('p');
   sub.className = 'nd-help';
   sub.textContent = result.protocolName
-    ? `Protocol: ${result.protocolName} · ESF bin ${result.options.binWidthMm} mm`
+    ? `Protocol: ${result.protocolName}` + (result.mtf ? ` · ESF bin ${result.options.binWidthMm} mm` : '')
     : 'No QA ROI protocol active.';
   wrap.append(sub);
 
@@ -48,8 +49,8 @@ export function renderCbctQaReport(container, result) {
     ['Spatial Resolution', 'Presampled MTF10 (Samei 1998)', fmt(result.mtf?.mtf10LpMm, 'lp/mm')],
     ['HU Linearity', 'Linear regression R² (Pauwels 2011)', fmt(result.contrast?.linearity?.rSquared)],
     ['HU Linearity', 'Slope / Intercept', result.contrast?.linearity ? `${result.contrast.linearity.slope} / ${result.contrast.linearity.interceptHu} HU` : 'Not measured'],
-    ['Uniformity & Noise', 'Water center mean / Noise SD', result.uniformity ? `${result.uniformity.centerMeanHu} HU / ${result.uniformity.noiseSdHu} HU` : 'Not measured'],
-    ['Uniformity & Noise', 'Radial cupping (rim − center)', fmt(result.uniformity?.cuppingHu, 'HU')],
+    ['Uniformity & Noise', 'Center mean / Noise SD', result.uniformity ? `${result.uniformity.centerMeanHu} ${unit} / ${result.uniformity.noiseSdHu} ${unit}` : 'Not measured'],
+    ['Uniformity & Noise', 'Radial cupping (rim − center)', fmt(result.uniformity?.cuppingHu, unit)],
     ['3D Geometry', 'Bead spacing X / Y / Z', result.geometry ? `${result.geometry.measuredXMm} / ${result.geometry.measuredYMm} / ${result.geometry.measuredZMm} mm` : 'Not measured'],
     ['3D Geometry', 'Max absolute geometric error', result.geometry ? `${result.geometry.maxAbsErrorMm} mm (${result.geometry.maxErrorPct}%)` : 'Not measured'],
   ];
@@ -74,7 +75,7 @@ export function renderCbctQaReport(container, result) {
     t2.className = 'nd-table';
     const th2 = document.createElement('thead');
     const hr2 = document.createElement('tr');
-    for (const h of ['Material', 'Nominal (HU)', 'Measured Mean ± SD (HU)', 'CNR']) {
+    for (const h of ['Material', 'Nominal (HU)', `Measured Mean ± SD (${unit})`, 'CNR']) {
       const th = document.createElement('th');
       th.textContent = h;
       hr2.append(th);
@@ -85,7 +86,7 @@ export function renderCbctQaReport(container, result) {
     const tb2 = document.createElement('tbody');
     for (const ins of result.contrast.inserts) {
       const tr = document.createElement('tr');
-      for (const text of [ins.name, String(ins.nominalHu), `${ins.meanHu} ± ${ins.sdHu}`, fmt(ins.cnr)]) {
+      for (const text of [ins.name, fmt(ins.nominalHu), `${ins.meanHu} ± ${ins.sdHu}`, fmt(ins.cnr)]) {
         const td = document.createElement('td');
         td.textContent = text;
         tr.append(td);

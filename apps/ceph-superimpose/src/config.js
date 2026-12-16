@@ -1,7 +1,6 @@
 // DOM-independent configuration, landmark registry, and validated settings parser
 // for Ceph Superimpose.
 import automation from "../automation.json" with { type: "json" };
-import examples from "../examples.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 import { DENTAL_DISCLAIMER } from "@neurodesk/dental-core/report";
 
@@ -12,18 +11,16 @@ export const APP = Object.freeze({
   disclaimer: DENTAL_DISCLAIMER,
 });
 
-const baselineAsset = examples[0]?.files?.find((f) => f.role === "baseline");
-const followupAsset = examples[0]?.files?.find((f) => f.role === "followup");
 
 export const PHANTOM_GUARDS = Object.freeze({
   t1: Object.freeze({
-    name: baselineAsset?.name ?? "synthetic-ceph-t1.png",
-    sha256: baselineAsset?.sha256 ?? "",
+    name: "synthetic-ceph-t1.png",
+    sha256: "aff6d9cee8aa1d6518e26120f9f0d79005a2b9e4b12699dfe35fd72892421b95",
     pxPerMm: 3.0,
   }),
   t2: Object.freeze({
-    name: followupAsset?.name ?? "synthetic-ceph-t2.png",
-    sha256: followupAsset?.sha256 ?? "",
+    name: "synthetic-ceph-t2.png",
+    sha256: "ebf015f6e82bad2572f46c21e8f1559e690872932db44ae088a1f45d6ad67486",
     pxPerMm: 3.0,
   }),
 });

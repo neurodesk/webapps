@@ -1,0 +1,17 @@
+{
+  "canal-tracer": "Needs a privacy-reviewed CBCT with verified canal endpoints.",
+  "cbct-ceph": "Needs a skull volume with verified physical axes and orientation.",
+  "cbct-ios-fuse": "Needs matched CBCT and intraoral surfaces with redistribution rights.",
+  "ceph-3d": "Needs a calibrated volume with reviewed 3D landmarks.",
+  "ceph-superimpose": "Needs calibrated lateral radiographs from two visits.",
+  "dental-airway": "Needs a privacy-reviewed volume with a complete target and checked seed.",
+  "nesvor": "Needs redistributable stacks from one examination with known slice thickness.",
+  "pa-ceph": "Needs a calibrated frontal image with verified laterality and landmarks.",
+  "periapical-cbct": "Needs two dated CBCT examinations of the same tooth.",
+  "plasmid-verify": "Needs a public example with verified provenance and redistribution terms.",
+  "prep-checker": "Needs a scaled prepared-tooth surface.",
+  "root-resorption": "Needs two calibrated periapical images of the same tooth.",
+  "smile-design": "Needs a privacy-reviewed mouth-only photograph with scale.",
+  "third-molar": "Needs a privacy-reviewed volume with reviewed tooth and canal landmarks.",
+  "tmj-space": "Needs a scan with documented jaw position and visible joint anatomy."
+}

@@ -1,3 +1,4 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 // Browser smoke tests for TMJ Joint Space against the production build (`vite preview`):
 // workspace boot, shared app bar (About/Cite/Privacy/theme), console channels,
 // COOP/COEP isolation, corrupt upload recovery, non-example center guard,
@@ -10,7 +11,7 @@ const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
 );
 const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../test/example-fixtures/tmj-space.json", import.meta.url), "utf8"),
 );
 
 test("app boots on workspace with Measure disabled and collapsed console with Analysis & Technical tabs", async ({ page }) => {
@@ -154,6 +155,7 @@ for (const failure of ["download", "corrupt nifti"]) {
     });
 
     await page.goto("./");
+    await installTestExample(page, example);
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(

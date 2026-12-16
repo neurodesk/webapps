@@ -1,5 +1,5 @@
 // End-to-end workflow tests for Airway & Sinus Volumetry against the production build:
-// real pinned synthetic CBCT example from Hugging Face, Airway mode (MCA + area profile),
+// local CBCT regression fixture, Airway mode (MCA + area profile),
 // Sinus mode (+ virtual sinus-floor graft fill), all 5 frozen-snapshot downloads
 // (NIfTI mask, binary STL, annotated PNG, profile CSV, summary JSON), and WebMCP runs.
 import { test, expect } from "@playwright/test";
@@ -7,10 +7,10 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { decodeNiftiVolume } from "@neurodesk/dental-core/volume3d";
-import { syntheticAirwaySinusNiiGz } from "../test/offline.mjs";
+import { syntheticAirwaySinusNiiGz, uploadFixture } from "../test/offline.mjs";
 
 const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../test/example-fixtures/dental-airway.json", import.meta.url), "utf8"),
 );
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -30,12 +30,12 @@ async function downloadRow(page, label) {
   };
 }
 
-test("real pinned example runs Airway mode & Sinus mode and downloads verified NIfTI, STL, PNG, CSV, and JSON", async ({ page }) => {
+test("uploaded fixture runs Airway mode & Sinus mode and downloads verified NIfTI, STL, PNG, CSV, and JSON", async ({ page }) => {
   test.setTimeout(120000);
   const example = examples[0];
   await page.goto("./");
 
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await uploadFixture(page);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });

@@ -1,8 +1,9 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { syntheticPlasmidVerifyUpload } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = JSON.parse(readFileSync(new URL("../../../test/example-fixtures/plasmid-verify.json", import.meta.url), "utf8"));
 
 test("boots on workspace with collapsed log and disabled run button", async ({ page }) => {
   await page.goto("./");
@@ -25,6 +26,7 @@ test("failed example download can retry cleanly", async ({ page }) => {
     route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: sample.reference.buffer })
   ));
   await page.goto("./");
+  await installTestExample(page, example);
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
