@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       apps:
-        description: Comma-separated app ids, or "affected"
+        description: Comma-separated app ids, "affected", or "unreleased"
         required: true
         default: affected
       base_sha:
@@ -30,6 +30,8 @@ jobs:
     outputs:
       release_apps: ${{ steps.plan.outputs.release_apps }}
       has_release_apps: ${{ steps.plan.outputs.has_release_apps }}
+      unbuilt_releases: ${{ steps.unreleased.outputs.unbuilt_releases }}
+      has_unbuilt_releases: ${{ steps.unreleased.outputs.has_unbuilt_releases }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,14 +42,42 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Inspect unreleased apps and incomplete native releases
+        id: unreleased
+        if: inputs.apps == 'unreleased'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/unreleased-apps.mjs --github-output
       - name: Generate release plan from the app catalog
         id: plan
         env:
           APPS: ${{ inputs.apps }}
           BASE_SHA: ${{ inputs.base_sha }}
+          UNTAGGED_APPS: ${{ steps.unreleased.outputs.untagged_apps }}
+          UNTAGGED_COMMITS: ${{ steps.unreleased.outputs.untagged_commits }}
         run: |
           if [[ "$APPS" == "affected" ]]; then
             node scripts/app-plan.mjs --release --base "${BASE_SHA:-HEAD~1}" --head HEAD
+          elif [[ "$APPS" == "unreleased" ]]; then
+            if [[ -z "$UNTAGGED_APPS" ]]; then
+              echo 'release_apps={"include":[]}' >> "$GITHUB_OUTPUT"
+              echo 'has_release_apps=false' >> "$GITHUB_OUTPUT"
+            else
+              node scripts/app-plan.mjs --only "$UNTAGGED_APPS"
+              # Attach the exact version-introducing commit to each matrix entry so
+              # a catch-up release never ships later commits under an older version.
+              node -e '
+                const fs = require("node:fs");
+                const out = fs.readFileSync(process.env.GITHUB_OUTPUT, "utf8");
+                const commits = JSON.parse(process.env.UNTAGGED_COMMITS || "{}");
+                const match = /^release_apps=(.+)$/m.exec(out);
+                if (match) {
+                  const matrix = JSON.parse(match[1]);
+                  matrix.include = matrix.include.map((entry) => ({ ...entry, commit: commits[entry.app] || process.env.GITHUB_SHA }));
+                  fs.appendFileSync(process.env.GITHUB_OUTPUT, `release_apps=${JSON.stringify(matrix)}\n`);
+                }
+              '
+            fi
           else
             node scripts/app-plan.mjs --only "$APPS"
           fi
@@ -63,6 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ matrix.commit || github.sha }}
           fetch-depth: 0
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -154,10 +185,12 @@ jobs:
       actions: write
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix: ${{ fromJSON(needs.app-plan.outputs.release_apps) }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ matrix.commit || github.sha }}
           fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
@@ -174,6 +207,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP: ${{ matrix.app }}
+          TARGET_SHA: ${{ matrix.commit || github.sha }}
         run: |
           VERSION="$(node -p "require('./apps/${APP}/package.json').version")"
           TAG="${APP}-v${VERSION}"
@@ -182,7 +216,7 @@ jobs:
             gh release upload "$TAG" "$ARCHIVE" --clobber
           else
             gh release create "$TAG" \
-              --target "$GITHUB_SHA" \
+              --target "$TARGET_SHA" \
               --title "${APP} v${VERSION}" \
               --generate-notes \
               "$ARCHIVE"
@@ -194,3 +228,33 @@ jobs:
         run: |
           VERSION="$(node -p "require('./apps/${APP}/package.json').version")"
           node scripts/dispatch-native-release.mjs "$APP" "${APP}-v${VERSION}"
+
+  dispatch-native:
+    needs: app-plan
+    if: needs.app-plan.outputs.has_unbuilt_releases == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.app-plan.outputs.unbuilt_releases) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.tag }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Re-dispatch missing signed native builds
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP: ${{ matrix.id }}
+          TAG: ${{ matrix.tag }}
+        run: node scripts/dispatch-native-release.mjs "$APP" "$TAG"

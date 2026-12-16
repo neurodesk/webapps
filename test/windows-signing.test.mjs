@@ -37,7 +37,7 @@ test('Azure signing requires complete opt-in configuration before OIDC and uses 
 });
 
 test('Windows producers get OIDC permission and suppress activation in pull requests', async () => {
-  for (const [name, jobName] of [['node-cli-portable', 'portable'], ['synthsr-native', 'portable'], ['greedy-native', 'native'], ['standalone', 'desktop']]) {
+  for (const [name, jobName] of [['node-cli-portable', 'portable'], ['synthsr-native', 'portable'], ['greedy-native', 'native'], ['desktop-suite', 'desktop']]) {
     const flow = await workflow(name);
     const job = flow.jobs[jobName];
     assert.equal(job.permissions['id-token'], 'write', name);
@@ -53,7 +53,9 @@ test('Windows producers get OIDC permission and suppress activation in pull requ
     if (!name.endsWith('.yml')) continue;
     const flow = await workflow(name.slice(0, -4));
     for (const job of Object.values(flow.jobs || {})) {
-      if (job.uses === './.github/workflows/node-cli-portable.yml') assert.equal(job.permissions['id-token'], 'write', name);
+      if (job.uses === './.github/workflows/node-cli-portable.yml' || job.uses === './.github/workflows/desktop-suite.yml') {
+        assert.equal(job.permissions['id-token'], 'write', name);
+      }
     }
   }
 });
