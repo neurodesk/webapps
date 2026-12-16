@@ -10,6 +10,26 @@
       <details class="nd-sidebar-section" id="inputSection" open>
         <summary class="nd-section-title">Input</summary>
         <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="inputMode">Input mode
+              <span class="nd-info-icon" tabindex="0" aria-label="About input mode">i<span class="nd-info-tooltip">A BIDS folder can hold several subjects and sections. Run in browser and Run on compute server register the selected section, one at a time. To register the whole dataset, run histo2mri bids in the Neurodesk container.</span></span>
+            </label>
+            <select id="inputMode">
+              <option value="files">Individual files</option>
+              <option value="bids">BIDS folder</option>
+            </select>
+          </div>
+          <div id="bidsControls" class="nd-field" hidden>
+            <div id="bidsFolderField"></div>
+            <p id="bidsSummary" class="nd-file-info" aria-live="polite" hidden></p>
+            <div class="nd-field" id="bidsSelectors" hidden>
+              <label for="bidsSubject">Subject</label>
+              <select id="bidsSubject"></select>
+              <label for="bidsSection">Section</label>
+              <select id="bidsSection"></select>
+            </div>
+            <p id="bidsIssue" class="nd-hint" hidden></p>
+          </div>
           <div id="exampleControl"></div>
           <div class="nd-field" id="mriGroup">
             <label>MRI volume <small>NIfTI</small>
@@ -54,6 +74,7 @@
         <summary class="nd-section-title">Section mounting</summary>
         <div class="nd-section-content">
           <div class="nd-field">
+            <p id="mountingSource" class="nd-hint" hidden>From BIDS sidecar</p>
             <label for="orientation">Cutting plane</label>
             <select id="orientation">
               <option value="" selected>Not set</option>
@@ -381,10 +402,16 @@
       </p>
 
       <p>
-        For very high-resolution MRIs, full-resolution slide cleaning or
-        batches of sections, choose <strong>Run on compute server</strong>
-        or <strong>Export CLI</strong> to run the registration in the
-        container.
+        For very high-resolution MRIs or full-resolution slide cleaning,
+        choose <strong>Run on compute server</strong> or
+        <strong>Export CLI</strong> to run the registration in the container.
+      </p>
+
+      <p>
+        The app, in the browser or on the compute server, registers one
+        selected section at a time. To register every section of a BIDS
+        dataset with several subjects, run <code>histo2mri bids</code> in the
+        Neurodesk container.
       </p>
 
       <p>

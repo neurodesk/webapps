@@ -70,12 +70,16 @@ function intPair(value) {
  * stem). cleanslide's sidecar adds the crop of the raw slide (Measurements.crop_origin_xy,
  * source_shape_hw), as histo2mri bids reads it.
  */
-export function exportMetaFor(histologyName, mriName, sidecarJson) {
+export function exportMetaFor(histologyName, mriName, sidecarJson, section = null) {
   const measurements = sidecarJson?.Measurements ?? {};
   const crop = { cropOriginXy: intPair(measurements.crop_origin_xy), sourceShapeHw: intPair(measurements.source_shape_hw) };
   const base = stem(histologyName);
   const bids = /^(sub-[A-Za-z0-9]+)_(ses-[A-Za-z0-9]+_)?(sample-[A-Za-z0-9]+)(?:_stain-([A-Za-z0-9]+))?/.exec(base);
   const sources = { histoSource: histologyName, mriSource: mriName };
+  if (section) return {
+    ...sources, sectionId: section.id, subjectId: section.subject, sample: `sample-${section.sample}`,
+    stain: section.stain, ...crop, labels: "histo2mri bids",
+  };
   if (!bids) return { ...sources, sectionId: base, ...crop, labels: "histo2mri register" };
   const [, subject, session = "", sample, stain = ""] = bids;
   const sectionId = `${subject}_${session}${sample}${stain ? `_stain-${stain}` : ""}`;

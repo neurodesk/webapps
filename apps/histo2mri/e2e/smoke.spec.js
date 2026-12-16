@@ -5,6 +5,8 @@
 // (see serveExampleFixtures) and never download them.
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { readTiffStack, writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
@@ -302,7 +304,7 @@ test("a tissue mask loaded with --cleanslide on turns it off; removing it leaves
   await expect(page.locator("#runButton")).toBeEnabled();
   // Turning --cleanslide on over a loaded mask says the mask is ignored; the command leaves it out.
   await page.locator("#cleanslide").check();
-  await expect(page.locator("#cleanslideHint")).toHaveText("--cleanslide ignores the loaded tissue mask and makes its own; remove the mask or turn --cleanslide off to use it.");
+  await expect(page.locator("#cleanslideHint")).toHaveText("Turn off cleanslide to use the loaded tissue mask.");
   await expect(page.locator("#statusText")).toContainText(`--cleanslide makes its own tissue mask and ignores ${tissueMask.name}`);
   await expect(page.locator("#tissueMaskInfo")).toBeVisible();
   await page.locator("#runButton").click();
@@ -1563,4 +1565,93 @@ test.describe("run in browser", () => {
     await expect.poll(shortlistWorkers, { timeout: 30000 }).toBe(0);
     await expect(page.locator('#resultList .nd-volume-toggle[data-stage="grid"]')).toHaveCount(0);
   });
+});
+
+test("BIDS folder selects one section, switches sources and runs with editable metadata", async ({ page }, testInfo) => {
+  const root = testInfo.outputPath("Example study");
+  async function add(path, content) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), content);
+  }
+  const meta = { PixelSize: [4, 4], PixelSizeUnits: "um", SectionOrientation: "coronal", SectionRotation: 0, SectionFlip: "" };
+  for (const [subject, samples] of [["sub-01", ["A", "B"]], ["sub-02", ["C"]]]) {
+    await add(`${subject}/anat/${subject}_T1w.nii.gz`, mri.buffer);
+    for (const sample of samples) {
+      const base = `${subject}_sample-${sample}_stain-HE`;
+      const stem = `${subject}/micr/${base}`;
+      await add(stem + "_BF.tif", section.buffer);
+      await add(stem + "_BF.json", JSON.stringify({ ...meta, SectionFlip: sample === "C" ? null : "", BackgroundThreshold: "auto" }));
+      if (sample === "A") {
+        const derivative = `derivatives/cleanslide/${subject}/micr/${base}`;
+        await add(derivative + "_desc-clean_BF.tif", section.buffer);
+        await add(derivative + "_desc-cleanrgb_BF.tif", colourSlide.buffer);
+        await add(derivative + "_desc-tissue_mask.tif", tissueMask.buffer);
+        await add(derivative + "_desc-clean_BF.json", JSON.stringify({ PixelSize: [5, 6], PixelSizeUnits: "um",
+          Measurements: { crop_origin_xy: [13, 17], source_shape_hw: [1000, 900] } }));
+      }
+    }
+  }
+  await add("derivatives/brainmask/sub-01/anat/sub-01_desc-brain_mask.nii.gz", brainMask.buffer);
+  await open(page);
+  await expect(page.locator("#inputMode")).toHaveValue("files");
+  await page.locator("#inputMode").selectOption("bids");
+  await page.locator("#bidsFolderInput").setInputFiles(root);
+  await expect(page.locator("#bidsSummary")).toHaveText("2 subjects · 3 sections");
+  await page.locator("#bidsSection").selectOption("sub-01_sample-A_stain-HE");
+  await expect(page.locator("#browserRunButton")).toBeEnabled();
+  await expect(page.locator("#cleanslide")).not.toBeChecked();
+  await expect(page.locator("#flip")).toHaveValue("none");
+  await expect(page.locator("#pixelSize")).toHaveValue("5 6");
+  await expect(page.locator("#pixelSource")).toHaveText("From BIDS sidecar");
+  await page.locator("#runButton").click();
+  expect((await downloadText(page, "command")).text).toContain("histo2mri bids 'Example study' out participant");
+  await page.locator("#rotation").fill("20");
+  await page.locator("#pixelSize").fill("4");
+  await page.locator("#runButton").click();
+  const command = await downloadText(page, "command");
+  expect(command.name).toBe("histo2mri_bids.sh");
+  expect(command.text).toContain("--participant-label 01");
+  expect(command.text).toContain("--sample-label A");
+  expect(command.text).toContain("--stain-label HE");
+  expect(command.text).toContain('histo2mri bids "$stage" out participant');
+  expect(command.text).toContain('"SectionRotation":20,"SectionFlip":""');
+  expect(command.text).toContain('"PixelSize":[4,4]');
+  expect(command.text).toContain('"crop_origin_xy":[13,17],"source_shape_hw":[1000,900]');
+  expect(command.text).not.toContain("--cleanslide");
+  await page.locator("#rotation").fill("0");
+  await page.locator("#browserRunButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Registration failed: No histology patches survived mask filtering.", { timeout: 60000 });
+  await page.locator("#resultSection summary").first().click();
+  await page.locator("#resultInput").setInputFiles(grid);
+  await expect(page.locator("#resultInfo")).toContainText(grid.name);
+  await expect(page.locator("#colourHint")).toContainText("Stain from sub-01_sample-A_stain-HE_desc-cleanrgb_BF.tif");
+  await page.locator("#cleanslide").check();
+  await expect(page.locator("#threshold")).toHaveValue("auto");
+  await expect(page.locator("#pixelSize")).toHaveValue("4");
+  await expect(page.locator("#resultInfo")).toBeHidden();
+  await expect(page.locator("#tissueMaskInfo")).toHaveText("");
+  await expect(page.locator("#histologyInfo")).toContainText("stain-HE_BF.tif");
+  await page.locator("#bidsSection").selectOption("sub-01_sample-B_stain-HE");
+  await expect(page.locator("#histologyInfo")).toContainText("sample-B");
+  await page.locator("#bidsSubject").selectOption("sub-02");
+  await expect(page.locator("#browserRunButton")).toBeDisabled();
+  await page.locator("#bidsSection").selectOption("sub-02_sample-C_stain-HE");
+  await expect(page.locator("#histologyInfo")).toContainText("sample-C");
+  await expect(page.locator("#bidsIssue")).toContainText("Load a brain mask");
+  await expect(page.locator("#flip")).toHaveValue("unset");
+  await page.locator("#flip").selectOption("y");
+  await page.locator("#brainMaskInput").setInputFiles(brainMask);
+  await expect(page.locator("#browserRunButton")).toBeEnabled();
+  await page.locator("#runButton").click();
+  const manual = (await downloadText(page, "command")).text;
+  expect(manual).toContain('histo2mri bids "$stage" out participant');
+  expect(manual).toContain(`ln -s -- "$PWD"/${brainMask.name} "$stage"/derivatives/brainmask/sub-02/anat/sub-02_desc-brain_mask.nii.gz`);
+  expect(manual).toContain('"SectionFlip":"y"');
+  expect(manual).toContain("--cleanslide-background-threshold auto");
+  expect(manual).toContain("--sample-label C");
+  await page.locator("#inputMode").selectOption("files");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+  await expect(page.locator("#mriGroup")).toBeVisible();
+  await expect(page.locator("#emptyState")).toBeVisible();
+  await expect(page.locator("#browserRunButton")).toBeDisabled();
 });

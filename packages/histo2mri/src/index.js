@@ -5,3 +5,4 @@ export { RegistrationEngine, validateRequest, cleanslideOptions, exportMetaOf, s
 export { SlideTileSource, ArraySlideSource, ArrayRgbSlideSource, TiffSlideSource, blobByteSource, bufferByteSource, throwIfAborted } from './slide-tile-source.js';
 export { compileHmmModule, HmmWasm, HmmError, DEFAULT_WASM_URL } from './wasm.js';
 export { WorkerPool, defaultWorkerFactory } from './worker-pool.js';
+export { discoverBids } from './bids.js';

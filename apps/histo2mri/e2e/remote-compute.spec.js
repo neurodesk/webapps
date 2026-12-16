@@ -4,6 +4,8 @@
 // histology view, the downloads, cancellation with a retry, and a failed job. No network beyond
 // loopback and no data downloads.
 import { test, expect } from "@playwright/test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { readTiffStack, writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { startReferenceServer } from "../../../test-utils/compute-reference-server.mjs";
@@ -100,10 +102,10 @@ test("the compute server section is closed, secondary, and says what blocks it",
   await expect(panel.locator(".nd-message")).toContainText("histo2mri 0.1.0");
   await expect(page.locator("#remoteRunButton")).toBeEnabled();
   await expect(page.locator("#remoteRunMessage")).toBeHidden();
-  // Connected to a server that offers histo2mri: both run buttons are primary.
+  // Connecting enables the compute action while retaining the sidebar's primary action.
   await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#remoteRunButton")).not.toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
+  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-secondary/);
   await expect(page.locator("#technicalLog")).toContainText(`histo2mri 0.1.0 in ${HISTO2MRI_IMAGE}`);
   await expect(page.locator("#technicalLog")).toContainText("CPU, no GPU visible");
   // The form's own errors are listed above the run buttons, not repeated under this one.
@@ -308,4 +310,38 @@ test("a failed job is reported with the server's reason and the app stays usable
   await expect(page.locator("#remoteRunButton")).toBeEnabled();
   await expect(page.locator("#browserRunButton")).toBeEnabled();
   await expect(page.locator('#resultList .nd-volume-toggle[data-stage="grid"]')).toHaveCount(0);
+});
+
+test("BIDS compute run submits the selected section and current mounting through register", async ({ page }, testInfo) => {
+  const root = testInfo.outputPath("Dataset");
+  for (const id of ["01", "02"]) {
+    const sub = "sub-" + id;
+    const base = sub + "_sample-A_stain-HE";
+    const anat = join(root, sub, "anat");
+    const micr = join(root, sub, "micr");
+    const masks = join(root, "derivatives/brainmask", sub, "anat");
+    for (const dir of [anat, micr, masks]) await mkdir(dir, { recursive: true });
+    await writeFile(join(anat, sub + "_T1w.nii.gz"), mri.buffer);
+    await writeFile(join(masks, sub + "_desc-brain_mask.nii.gz"), brainMask.buffer);
+    await writeFile(join(micr, base + "_BF.tif"), section.buffer);
+    await writeFile(join(micr, base + "_BF.json"), JSON.stringify({
+      PixelSize: [6, 6], PixelSizeUnits: "um", SectionOrientation: "coronal", SectionRotation: 0, SectionFlip: "",
+    }));
+  }
+  await page.goto("/");
+  await expect(page.locator("#bidsFolderInput")).toBeAttached();
+  await page.locator("#inputMode").selectOption("bids");
+  await page.locator("#bidsFolderInput").setInputFiles(root);
+  await page.locator("#bidsSubject").selectOption("sub-02");
+  await page.locator("#bidsSection").selectOption("sub-02_sample-A_stain-HE");
+  await page.locator("#flip").selectOption("x");
+  await page.locator("#pixelSize").fill("4");
+  await connect(page);
+  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
+  await page.locator("#remoteRunButton").click();
+  await expect(page.locator("#resultInfo")).toContainText("sub-02_sample-A_stain-HE_transform_grid.npz", { timeout: 60000 });
+  const log = await download(page, "log");
+  expect(log.bytes.toString()).toContain("--histo-pixel-size 4 --rotation 0 --flip x");
+  await page.locator("#bidsSubject").selectOption("sub-01");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
 });

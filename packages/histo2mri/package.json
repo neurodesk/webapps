@@ -10,6 +10,7 @@
   },
   "exports": {
     ".": "./src/index.js",
+    "./bids": "./src/bids.js",
     "./node": "./src/node.js",
     "./worker": "./src/shortlist-worker.js"
   },

@@ -28,6 +28,8 @@ import { openTiffPages } from "@neurodesk/webapp-components/file-io/tiff";
 import { probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { createComputeConnection } from "@neurodesk/webapp-components/elements/compute-connection";
+import { stageBidsCommand } from "./bids-command.js";
+import { createBidsInput } from "./bids-input.js";
 import { APP } from "./config.js";
 import { edgeLabels, extractSlice, isMirrored, mriViewGeometry, normalizeDegrees, rotatedExtent, sliceFromVoxel, voxelIndex } from "./section-geometry.js";
 import { previewFromSums } from "./histology.js";
@@ -35,6 +37,7 @@ import {
   DEFAULT_BACKGROUND_THRESHOLD,
   DEFAULT_RANSAC_SAMPLE_SIZE,
   buildRun,
+  buildBidsRun,
   parseBackgroundThreshold,
   parsePixelSize,
   pixelSizeText,
@@ -273,7 +276,7 @@ async function openHistology(file, signal) {
     $("pixelSize").value = "";
     pixelOrigin = null;
   }
-  applyPixelMetadata();
+  if (!bids.enabled()) applyPixelMetadata();
   const preview = histology.preview ? "" : ` · ${histology.note}`;
   showField("histology", file, `${file.name} · ${histology.width}×${histology.height} · ${histology.format.toUpperCase()}${preview}`);
   changed();
@@ -401,8 +404,8 @@ async function importFiles(batch) {
     status(`Could not read the files: ${error.message}`, true);
     return;
   }
-  const mri = files.find((file) => NIFTI.test(file.name));
-  const slide = files.find((file) => SLIDE.test(file.name));
+  const mri = !bids.enabled() && files.find((file) => NIFTI.test(file.name));
+  const slide = !bids.enabled() && files.find((file) => SLIDE.test(file.name));
   const grid = files.find((file) => NPZ.test(file.name));
   if (!mri && !slide && !grid) {
     if (files.length) status(`${files[0].name}: choose the MRI as a NIfTI file, the histology as a TIFF, PNG or JPEG file, or a result .npz.`, true);
@@ -472,6 +475,46 @@ const exampleControl = createExampleSelector({
   }),
 });
 $("exampleControl").append(exampleControl);
+
+let cleanRgb = null;
+const bids = createBidsInput({
+  reset: resetCase,
+  maskFor: mri => state.mri?.file === mri ? state.brainMask?.file : null,
+  run: (message, task) => enqueue(async () => {
+    try {
+      await perform(message, task);
+      progress.end("Ready");
+    } catch (error) {
+      loadFailed(error);
+    }
+  }),
+  async load(section, variant, mode, signal, manualMask) {
+    const raw = mode === "raw";
+    $("cleanslide").checked = raw;
+    const { orientation, rotation, flip } = section.mounting;
+    $("orientation").value = orientation ?? "";
+    $("rotation").value = rotation ?? "";
+    $("flip").value = flip === null ? "unset" : flip || "none";
+    $("mountingSource").hidden = [orientation, rotation, flip].every(value => value === null);
+    const pixels = variant?.pixelSizeUm;
+    $("pixelSize").value = pixels ? (pixels[0] === pixels[1] ? String(pixels[0]) : pixels.join(" ")) : "";
+    setPixelSource(variant?.pixelSizeUm ? "From BIDS sidecar" : null);
+    if (raw) $("threshold").value = variant?.threshold ?? "";
+    for (const issue of section.issues) log.log(issue, "warning");
+    if (section.mri) await openMri(section.mri, signal);
+    const mask = section.brainMask ?? manualMask;
+    if (mask) await readBrainMask(mask);
+    signal.throwIfAborted();
+    if (raw ? section.hasRaw : section.hasCleaned) {
+      await openHistology(variant.image, signal);
+      if (!raw) {
+        await loadTissueMask(variant.mask);
+        if (variant.rgb) cleanRgb = { file: variant.rgb };
+      }
+    }
+    changed();
+  },
+});
 
 // --- Secondary inputs: brain mask and tissue mask.
 function showInfo(id, text) {
@@ -568,10 +611,10 @@ for (const [id, { drop }] of Object.entries(LOADERS)) {
   $(id).addEventListener("change", (event) => {
     const [file] = Array.from(event.target.files);
     event.target.value = "";
-    if (file) void loadSecondary(id, file);
+    if (file) void enqueue(() => loadSecondary(id, file));
   });
   bindFileDrop($(drop), (filesPromise) => filesPromise.then((files) => {
-    if (files[0]) void loadSecondary(id, files[0]);
+    if (files[0]) void enqueue(() => loadSecondary(id, files[0]));
   }), document, () => busy);
 }
 
@@ -579,6 +622,9 @@ for (const [id, { drop }] of Object.entries(LOADERS)) {
 // the export, and the mounting, pixel size and run settings. The example menu is left alone,
 // since an example that is loading calls this.
 async function resetCase() {
+  cleanRgb = null;
+  result.overlay = null;
+  $("mountingSource").hidden = true;
   for (const key of Object.keys(state)) state[key] = null;
   for (const key of Object.keys(fields)) showField(key, null);
   for (const [id, { key }] of Object.entries(LOADERS)) {
@@ -630,7 +676,7 @@ async function resetCase() {
 // Clear all: the whole case and the example menu at once, as on a fresh page, without reloading.
 // The MRI on histology view and its tile workers close with the result (syncMohView).
 function caseStarted() {
-  return Object.values(state).some(Boolean) || Boolean(result.file || exported || browserRun || remoteRun || mohExport)
+  return Boolean(bids.dataset) || Object.values(state).some(Boolean) || Boolean(result.file || exported || browserRun || remoteRun || mohExport)
     || Boolean($("orientation").value || $("rotation").value.trim() || $("pixelSize").value.trim())
     || $("flip").value !== "unset" || $("cleanslide").checked
     || $("threshold").value !== String(DEFAULT_BACKGROUND_THRESHOLD) || $("profile").value !== "default"
@@ -646,6 +692,9 @@ $("clearAll").addEventListener("click", () => {
   if (busy || pendingLoads) return;
   exampleControl.reset();
   void enqueue(async () => {
+    bids.clear();
+    bids.showMode();
+    bids.setBusy(false);
     await resetCase();
     $("resultSection").open = false;
     $("outputSection").open = false;
@@ -751,6 +800,12 @@ $("orientation").addEventListener("change", () => {
 });
 for (const id of ["profile", "cleanView"]) $(id).addEventListener("change", changed);
 $("cleanslide").addEventListener("change", () => {
+  if (bids.enabled()) {
+    bids.changeSource(state.brainMask?.file, {
+      orientation: $("orientation").value, rotation: $("rotation").value, flip: $("flip").value,
+    }, { profile: $("profile").value, ransacSampleSize: $("ransacSampleSize").value });
+    return;
+  }
   if ($("cleanslide").checked && state.tissueMask) {
     status(`--cleanslide makes its own tissue mask and ignores ${state.tissueMask.file.name}; remove it, or turn --cleanslide off to use it`);
   }
@@ -875,13 +930,14 @@ function errorList() {
 
 function changed() {
   syncMohView();
+  if (bids.enabled()) bids.showIssue(Boolean(state.brainMask));
   const cleanslide = $("cleanslide").checked;
   $("thresholdField").hidden = !cleanslide;
   $("cleanViewField").hidden = !cleanslide;
   // The tissue mask stays loadable either way; with --cleanslide the hint says what happens to it.
   $("cleanslideHint").hidden = !cleanslide;
   $("cleanslideHint").textContent = state.tissueMask
-    ? "--cleanslide ignores the loaded tissue mask and makes its own; remove the mask or turn --cleanslide off to use it."
+    ? "Turn off cleanslide to use the loaded tissue mask."
     : "cleanslide will make the tissue mask if none is loaded.";
 
   const mirrored = isMirrored(flipValue());
@@ -919,6 +975,7 @@ function setBusy(value) {
   if (!value) updateColourOptions();
   // The tile size belongs to the 2D checkerboard sheet view only.
   $("checkerTile").disabled = value || $("sheetMode").value !== "checkerboard";
+  bids.setBusy(value);
   results.inert = value;
   $("runButton").disabled = value || pendingLoads > 0 || Object.keys(currentErrors()).length > 0;
   updateBrowserRun();
@@ -961,10 +1018,6 @@ function updateRemoteRun() {
   const readiness = remoteReadiness();
   const anything = Object.values(state).some(Boolean);
   $("remoteRunButton").disabled = busy || pendingLoads > 0 || !readiness.ready;
-  // Primary, beside Run in browser, while a connected server offers histo2mri register.
-  const offered = Boolean(connection.client && remoteTool(connection.info));
-  $("remoteRunButton").classList.toggle("nd-btn-primary", offered);
-  $("remoteRunButton").classList.toggle("nd-btn-secondary", !offered);
   $("remoteRunMessage").hidden = !anything || !readiness.blocker;
   $("remoteRunMessage").textContent = readiness.blocker ? readiness.reason : "";
   connection.disabled = busy;
@@ -1141,13 +1194,20 @@ $("downloadAllButton").addEventListener("click", () => {
 function exportRun() {
   const errors = Object.values(gridErrors());
   if (errors.length) throw new Error(errors[0]);
-  const run = buildRun(formState());
+  const form = formState();
+  let run;
+  if (bids.enabled()) {
+    const selection = buildBidsRun(form, { dataset: bids.dataset.name, output: bids.section.session ? `out/${bids.section.session}` : "out", ...bids.section });
+    run = stageBidsCommand(selection, form, bids.dataset, bids.section, state.brainMask.file);
+  } else {
+    run = buildRun(form);
+  }
   const script = `#!/usr/bin/env bash\n# Written by ${APP.title} ${APP.version}. Run where histo2mri is installed, next to the input files.\nset -euo pipefail\n${run.command}\n`;
-  const commandFile = new File([script], "histo2mri_register.sh", { type: "text/x-shellscript" });
+  const commandFile = new File([script], `histo2mri_${run.argv[1]}.sh`, { type: "text/x-shellscript" });
   exported = {
     run,
     results: {
-      command: { description: "histo2mri register command", file: commandFile, text: run.command, kind: "command", viewable: true },
+      command: { description: `histo2mri ${run.argv[1]} command`, file: commandFile, text: run.command, kind: "command", viewable: true },
     },
   };
   renderResults();
@@ -1238,7 +1298,7 @@ async function runInBrowser() {
   const files = { histology: state.histology.file, mri: state.mri.file, brainMask: state.brainMask.file };
   if (!settings.cleanslide) files.tissueMask = state.tissueMask.file;
   // With --cleanslide the engine records the raw slide's crop itself.
-  const exportMeta = exportMetaFor(files.histology.name, files.mri.name, null);
+  const exportMeta = exportMetaFor(files.histology.name, files.mri.name, settings.cleanslide ? null : bids.section?.cleaned?.json, bids.section);
   const { labels, ...meta } = exportMeta;
   const workers = browserWorkerCount(navigator.hardwareConcurrency);
   const names = outputNames(meta.sectionId);
@@ -1336,7 +1396,7 @@ async function runOnServer() {
   const engine = createRemoteEngine({ client, toolInfo: tool });
   const form = formState();
   const files = remoteFiles();
-  const { sectionId } = exportMetaFor(files.histo.name, files.mri.name, null);
+  const { sectionId } = exportMetaFor(files.histo.name, files.mri.name, null, bids.section);
   const host = new URL(client.baseUrl).host;
   log.log(`Run on compute server: ${files.histo.name} on ${files.mri.name} at ${host}; histo2mri ${tool.version}, ${tool.image}; ${serverMode(info)}${info.simulated ? "; simulated server" : ""}`, "info");
   const started = performance.now();
@@ -1857,6 +1917,17 @@ async function updateStain({ redraw = true } = {}) {
   result.stain = null;
   if (result.grid) {
     const sources = [];
+    const colour = cleanRgb;
+    if (colour) {
+      try {
+        colour.info ??= await readHistologyOffThread(colour.file, { signal: current?.signal });
+        if (colour !== cleanRgb || !result.grid) return;
+        sources.push({ name: colour.file.name, info: colour.info });
+      } catch (error) {
+        if (error.name === "AbortError") throw error;
+        log.log(`Colour overlay unavailable: ${error.message}`, "warning");
+      }
+    }
     if (state.histology?.info.preview) sources.push({ name: state.histology.file.name, info: state.histology.info });
     for (const { name, info } of sources) {
       if (!info?.preview) continue;
@@ -2384,6 +2455,9 @@ registerAppAutomation({
     "export-command": async ({ inputs, parameters, signal }) => {
       // The operation's inputs are the whole case: nothing loaded before carries over.
       await enqueue(async () => {
+        $("inputMode").value = "files";
+        bids.clear();
+        bids.showMode();
         await resetCase();
         await readBrainMask(inputs.brainMask[0]);
         await openMri(inputs.mri[0], signal);

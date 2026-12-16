@@ -182,11 +182,27 @@ export function buildRun(state) {
   };
 }
 
+/** Export one section using the BIDS App label filters. */
+export function buildBidsRun(state, { dataset, output = "out", subject, sample, stain }) {
+  const { errors, ready } = validate(state);
+  if (!ready) throw new Error(Object.values(errors)[0]);
+  if (!subject || !sample) throw new Error("Choose a BIDS subject and section.");
+  const input = dataset.startsWith("-") ? `./${dataset}` : dataset;
+  const argv = ["histo2mri", "bids", input, output, "participant",
+    "--participant-label", subject.replace(/^sub-/, ""), "--sample-label", sample];
+  if (stain) argv.push("--stain-label", stain);
+  if (state.cleanslide) argv.push("--cleanslide", "--cleanslide-background-threshold", parseBackgroundThreshold(state.threshold).value);
+  argv.push("--profile", state.profile);
+  const ransac = parseRansacSampleSize(state.ransacSampleSize).value;
+  if (ransac !== DEFAULT_RANSAC_SAMPLE_SIZE) argv.push("--ransac-sample-size", String(ransac));
+  return { argv, command: commandText(argv, 5), mirrored: isMirrored(state.flip) };
+}
+
 /** The argv as a bash command, one option and its values per line. */
-export function commandText(argv) {
-  const lines = [argv.slice(0, 2).map(shellQuote).join(" ")];
+export function commandText(argv, positional = 2, heading = argv.slice(0, positional).map(shellQuote).join(" ")) {
+  const lines = [heading];
   let current = null;
-  for (const argument of argv.slice(2)) {
+  for (const argument of argv.slice(positional)) {
     if (/^--?[A-Za-z]/.test(argument)) {
       if (current) lines.push(current);
       current = argument;

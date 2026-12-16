@@ -258,3 +258,14 @@ test("the technical log line summarises cleanslide's result", () => {
     "cleanslide: 14630×11861 at 4 µm → 20 µm (box 5), threshold 235, tissue 1102.4 mm², crop 2158×1932 at raw 2560,690",
   );
 });
+
+test("selected BIDS entities and cleaned crop reach the browser's export metadata", () => {
+  const section = { subject: "sub-B", sample: "4", stain: "HE", id: "sub-B_sample-4_stain-HE" };
+  const measurements = { crop_origin_xy: [23, 45], source_shape_hw: [500, 300] };
+  const meta = exportMetaFor("sub-B_sample-4_desc-clean_BF.tif", "sub-B_T1w.nii", { Measurements: measurements }, section);
+  assert.deepEqual(meta.cropOriginXy, [23, 45]);
+  assert.deepEqual(meta.sourceShapeHw, [500, 300]);
+  assert.equal(meta.sectionId, section.id);
+  assert.equal(meta.stain, section.stain);
+  assert.equal(exportMetaFor("raw.tif", "t1.nii", null, section).cropOriginXy, null);
+});
