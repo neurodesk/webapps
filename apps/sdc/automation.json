@@ -111,7 +111,7 @@
     },
     "pepolar": {
       "title": "Estimate field with B-spline PE-polar",
-      "description": "Estimate a cubic B-spline susceptibility field and head movement jointly from every b \u2264 50 volume of both opposite phase-encoding inputs (clean-room Andersson et al. 2003).",
+      "description": "Average each input's b \u2264 50 volumes and jointly estimate a cubic B-spline susceptibility field and 6-DOF head movement between the two mean images (clean-room Andersson et al. 2003).",
       "mode": "batch",
       "inputs": {
         "image1": {
@@ -211,7 +211,6 @@
         "fieldcoef": {
           "type": "neuro:volume",
           "mediaType": "application/gzip",
-          "space": "input",
           "minimum": 1,
           "maximum": 1
         },

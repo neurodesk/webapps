@@ -22,7 +22,7 @@ and the head's movement between them. All volumes are on one grid.
   --no-motion        the volumes are aligned already; estimate the field only
   --threads N        default: every processor
 
-Writes BASE_field.nii.gz (Hz), BASE_fieldcoef.nii.gz (topup's coefficient format),
+Writes BASE_field.nii.gz (Hz), BASE_fieldcoef.nii.gz (intent-2016 B-spline coefficients read by dwi-pe-field and shoreline),
 BASE_corrected.nii.gz, BASE_corrected_mean.nii.gz and BASE_movpar.txt.";
 
 /// A parsed command line.

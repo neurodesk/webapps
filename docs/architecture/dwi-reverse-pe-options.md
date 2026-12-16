@@ -51,7 +51,7 @@ ANTs restricted SyN and 3dQwarp fail the gate on every subject.
 | AFNI `3dQwarp -plusminus` | AFNI 26.3.04, [afni/afni](https://github.com/afni/afni) `1dc9b75` | public domain (`LICENSE.txt`), CC-BY-4.0 for MCW parts since 12 May 2026 (`doc/README/README.copyright`) | port possible, large | run |
 | TORTOISE DR-BUDDI | [QMICodeBase/TORTOISEV4](https://github.com/QMICodeBase/TORTOISEV4) `1ffb8f3`, 4.1.0, in QSIPrep 26.1.1 | GPL-3.0 (`LICENSE`); the repository also has a prebuilt BET-derived library (`external_libraries/bet/`) | port the solver only, never the bundled library; large | run |
 | FD-Net | [icon-lab/FD-Net](https://github.com/icon-lab/FD-Net) `2f5c37e` | MIT (`LICENSE`) for code and weights; the weights come from HCP data, whose data-use terms must allow publication | ship only after the HCP terms are checked | run |
-| Clean-room topup | Andersson, Skare and Ashburner 2003 | re-implementation from the paper | large separate project | not run |
+| Clean-room B-spline PE-polar (`dwi-pepolar`) | Andersson, Skare and Ashburner 2003 | Apache-2.0 (with `dwi-pe-field` BSD-3-Clause) | implemented in `exes/dwi/pepolar` (December 2026 update below) | run (mean b0 pairs) |
 | ACID HySCO | [ACID](https://bitbucket.org/siawoosh/acid-artefact-correction-in-diffusion-mri) `2eaff7c` | GPL-2.0-or-later (`README.txt`; the `LICENCE.txt` it names is missing at that commit) | PyHySCO is the same model | not run: needs a MATLAB licence |
 | S-Net, TS-Net | [soanduong/S-Net-and-TS-Net-pytorch](https://github.com/soanduong/S-Net-and-TS-Net-pytorch) `c7a92cd` | MIT | no trained weights published | not run |
 | sudistoc | [CIG-UCL/sudistoc](https://github.com/CIG-UCL/sudistoc) `90e5109` | Apache-2.0 | no trained weights published | not run |
@@ -401,7 +401,7 @@ The prepared inputs, every method's field and the metrics are on Hugging Face ("
 
 A clean-room Rust and WebAssembly implementation of Andersson, Skare and Ashburner (2003) (*NeuroImage* 20(2):870–888) has been added in `exes/dwi/pepolar` (`exes/dwi/pepolar-wasm`, `@neurodesk/pepolar`) under **Apache-2.0** (with `dwi-pe-field` under Apache-2.0 / BSD-3-Clause). No FSL code was read, linked or shipped, so `apps/sdc` stays GPL-3.0-or-later with no non-commercial licence restrictions.
 
-It jointly estimates a 3D cubic B-spline susceptibility field (with exact 3D bending-energy regularization) and 6-DOF head movement across all `b ≤ 50` volumes, supports unequal `TotalReadoutTime` and odd spatial dimensions directly, uses Unser (1999) cubic B-spline interpolation, runs deterministically across thread counts, and writes topup-compatible cubic B-spline coefficients (`intent_code = 2016`, verified through `dwi-pe-field`).
+It jointly estimates a 3D cubic B-spline susceptibility field (with exact 3D bending-energy regularization) and 6-DOF head movement (in `apps/sdc`, on the pair of `b ≤ 50` mean images—the configuration benchmarked below; the CLI also accepts multi-volume series), supports unequal `TotalReadoutTime` and odd spatial dimensions directly, uses Unser (1999) cubic B-spline interpolation, runs deterministically across thread counts, and writes intent-2016 cubic B-spline coefficients in the format read by `dwi-pe-field` and `shoreline`.
 
 Measured on the six pinned CC0 subjects above (`prep/ap_mean.nii.gz` + `prep/pa_mean_reg.nii.gz`, 8 threads, evaluated with `evaluate.py` against the pinned FSL 6.0.7 `topup` fields and `ds005134` GRE field map):
 

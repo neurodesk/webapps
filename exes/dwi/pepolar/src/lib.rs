@@ -183,6 +183,28 @@ fn check(input: &Input) -> Result<(), String> {
             dims[0], dims[1], dims[2]
         ));
     }
+    let voxels = dims
+        .iter()
+        .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+        .ok_or_else(|| {
+            format!(
+                "Dimensions {}x{}x{} overflow memory.",
+                dims[0], dims[1], dims[2]
+            )
+        })?;
+    for (m, v) in volumes.iter().enumerate() {
+        if v.len() != voxels {
+            return Err(format!(
+                "Volume {} has {} voxels, expected {} ({}x{}x{}).",
+                m + 1,
+                v.len(),
+                voxels,
+                dims[0],
+                dims[1],
+                dims[2]
+            ));
+        }
+    }
     if voxel_size.iter().any(|v| !(v.is_finite() && *v > 0.0)) {
         return Err(format!("The voxel size {voxel_size:?} mm is not positive."));
     }

@@ -462,3 +462,57 @@ fn the_rotation_is_about_the_centre_of_the_grid() {
     let p = rigid::apply(&m.matrix(), [1.0, 0.0, 0.0]);
     assert!((p[1] - 1.0).abs() < 1e-12);
 }
+
+#[test]
+fn wrong_volume_length_is_refused() {
+    let input = dwi_pepolar::Input {
+        volumes: vec![vec![1.0; 10], vec![1.0; 64]],
+        dims: [4, 4, 4],
+        voxel_size: [2.0, 2.0, 2.0],
+        flip_x: false,
+        encodings: vec![
+            Encoding {
+                direction: [0.0, -1.0, 0.0],
+                readout_time: 0.05,
+            },
+            Encoding {
+                direction: [0.0, 1.0, 0.0],
+                readout_time: 0.05,
+            },
+        ],
+    };
+    let err = dwi_pepolar::estimate(input, &quick(6.0), &mut |_| {})
+        .err()
+        .expect("wrong volume length must be refused");
+    assert!(err.contains("Volume 1 has 10 voxels, expected 64"), "{err}");
+}
+
+#[test]
+fn replicated_pair_matches_two_volume_pair() {
+    let scan = small([24, 20, 16], false);
+    let pair = nifti::decode(scan.run(&quick(8.0)).field, "field")
+        .unwrap()
+        .data;
+    let replicated = Scan {
+        encodings: vec![
+            scan.encodings[0],
+            scan.encodings[0],
+            scan.encodings[1],
+            scan.encodings[1],
+        ],
+        motion: vec![Rigid::default(); 4],
+        ..scan
+    };
+    let quad = nifti::decode(replicated.run(&quick(8.0)).field, "field")
+        .unwrap()
+        .data;
+    let max_diff = pair
+        .iter()
+        .zip(&quad)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(
+        max_diff < 0.1,
+        "replicated pair diverged from two-volume pair by {max_diff} Hz"
+    );
+}

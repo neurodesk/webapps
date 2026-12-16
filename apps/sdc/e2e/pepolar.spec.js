@@ -1,12 +1,13 @@
 // Browser tests of the clean-room B-spline PE-polar method (@neurodesk/pepolar, Apache-2.0)
 // against `vite preview`: spatially varying phantom field agreement with PyHySCO (sign and
-// correlation), intent_code 2016 coefficients, unequal readout times + odd dimensions, and the
-// `pepolar` automation operation.
+// correlation), intent_code 2016 coefficients, unequal readout times + odd dimensions, the
+// pinned ds005134-slab example with pepolar selected, and the `pepolar` automation operation.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { createNiftiFromData, createNiftiHeaderFromVolume, readNiftiFrames } from "@neurodesk/webapp-components/file-io";
-import { TRT, adoptPair, syntheticPair } from "./fixtures.mjs";
+import examples from "../examples.json" with { type: "json" };
+import { TRT, adoptPair, routeExample, syntheticPair } from "./fixtures.mjs";
 
 async function downloadVolume(page, label) {
   const event = page.waitForEvent("download");
@@ -81,9 +82,9 @@ test("B-spline PE-polar estimates a spatially varying field with PyHySCO's sign 
   const pyhysco = readNiftiFrames(await downloadVolume(page, "Field map (Hz)")).data;
 
   await page.locator("#method").selectOption("pepolar");
-  await expect(page.locator("#pairHint")).toContainText("B-spline solver");
+  await expect(page.locator("#pairHint")).toContainText("jointly aligned and unwarped");
   await page.locator("#imageInput").setInputFiles(files);
-  await expect(page.locator("#fileInfo")).toContainText("b = 0 volumes 2/2");
+  await expect(page.locator("#fileInfo")).toContainText("b = 0 mean of 2/2");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Field estimated with B-spline PE-polar", { timeout: 120000 });
 
@@ -116,6 +117,22 @@ test("B-spline PE-polar handles unequal readout times and odd spatial dimensions
   const field = readNiftiFrames(await downloadVolume(page, "Field map (Hz)"));
   expect(field.dims).toEqual([9, 41, 5]);
   expect(field.data.every(Number.isFinite)).toBe(true);
+});
+
+test("loading the reverse-PE example while B-spline PE-polar is selected keeps the method and estimates the slab field", async ({ page, context }) => {
+  const slab = examples.find((entry) => entry.id === "ds005134-slab");
+  await routeExample(context, slab.files.map((file) => file.url));
+  await page.goto("/");
+  await page.locator("#method").selectOption("pepolar");
+  await page.locator("#exampleControl select").selectOption(slab.id);
+  await expect(page.locator("#runButton")).toBeEnabled({ timeout: 60000 });
+  await expect(page.locator("#method")).toHaveValue("pepolar");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Field estimated with B-spline PE-polar", { timeout: 120000 });
+  const field = readNiftiFrames(await downloadVolume(page, "Field map (Hz)"));
+  expect(field.data.every(Number.isFinite)).toBe(true);
+  const coefBytes = await downloadVolume(page, "B-spline field coefficients");
+  expect(new DataView(coefBytes.buffer, coefBytes.byteOffset).getInt16(68, true)).toBe(2016);
 });
 
 test("the pepolar automation operation estimates the field and returns all seven artifacts", async ({ page }) => {

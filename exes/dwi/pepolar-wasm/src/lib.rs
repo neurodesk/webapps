@@ -78,7 +78,7 @@ impl PepolarResult {
         self.files.field.clone()
     }
 
-    /// The field's B-spline coefficients in topup's format (NIfTI-1, intent code 2016).
+    /// The field's B-spline coefficients (NIfTI-1, intent code 2016, read by dwi-pe-field and shoreline).
     #[wasm_bindgen(getter)]
     pub fn fieldcoef(&self) -> Vec<u8> {
         self.files.fieldcoef.clone()

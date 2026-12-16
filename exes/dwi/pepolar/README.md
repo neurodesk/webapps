@@ -35,11 +35,12 @@ Volume m at the voxel x of the first volume's undistorted space is
 `f_m(x) = y_m(R_m(x) + T_m ω(x) p_m) · (1 + T_m p_m · ∇ω(x))`
 
 with the field ω, the readout time T, the phase encoding vector p and the head position R.
-The estimate minimises the mean over voxels of half the squared differences from the volumes' mean, plus λ/2 times the field's bending energy.
+The estimate minimises `1/(V·M) Σ_x Σ_m (f_m(x) - f̄(x))²` plus `λ/2` times the field's bending energy (normalised by volume count `M` so the balance with `λ` is invariant to replicating volumes).
 Voxels outside any volume do not count. The images are scaled to a mean of 100, so λ does not depend on the scanner's scale.
+The Jacobian term `1 + T_m p_m · ∇ω(x)` evaluates `∇ω` in the reference frame (exact without head rotation, and a standard small-angle approximation when head rotation is small).
 
-- The field is a cubic B-spline on topup's knot grid. Its values, slopes and adjoint are applied one axis at a time. The bending energy is the exact integral, from one-dimensional Gram matrices.
-- Seven steps go from 20 mm knots on images smoothed by 8 mm to 4 mm knots on the images as they are (`Options::default`).
+- The field is a cubic B-spline on the `dwi-pe-field` knot grid (intent code 2016). Its values, slopes and adjoint are applied one axis at a time. The bending energy is the exact integral, from one-dimensional Gram matrices.
+- Seven coarse-to-fine steps go from 20 mm knots on images smoothed by 8 mm to 4 mm knots on the images as they are (`Options::default`), following standard multi-resolution EPI unwarping practice (coarse 8→6→4→2→0 mm Gaussian smoothing with progressively refined knot spacing).
 - Each step is a Levenberg-Marquardt minimisation of the field and the movement together. Conjugate gradients solve its linear systems without forming them.
 - A constant field and a translation along the phase encoding axis look the same in the images. The field's mean over the head is therefore set to 0 Hz, as the scanner's centre frequency is set on the head. With `--no-motion` the images determine the mean.
 - Sums over threads are in a fixed order, so the result does not depend on the number of threads.

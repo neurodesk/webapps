@@ -58,14 +58,22 @@ export function threadCount({
 
 /**
  * Loads either the threaded or single-threaded WebAssembly module and initializes the Rayon pool
- * when `threads > 1`.
+ * when `threads > 1`. Falls back to `singleUrl` if threaded initialization fails.
  */
 export async function loadPepolar({ threadsUrl, singleUrl, threads = threadCount() }) {
-  const threaded = threads > 1;
-  const api = await import(/* @vite-ignore */ threaded ? threadsUrl : singleUrl);
+  if (threads > 1 && threadsUrl) {
+    try {
+      const api = await import(/* @vite-ignore */ threadsUrl);
+      await api.default();
+      await api.initThreadPool(threads);
+      return { api, threads };
+    } catch (error) {
+      if (!singleUrl) throw error;
+    }
+  }
+  const api = await import(/* @vite-ignore */ singleUrl);
   await api.default();
-  if (threaded) await api.initThreadPool(threads);
-  return { api, threads: threaded ? threads : 1 };
+  return { api, threads: 1 };
 }
 
 /**

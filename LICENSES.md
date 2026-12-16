@@ -305,9 +305,9 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/noddi` | `Apache-2.0 AND BSD-3-Clause AND MIT AND Artistic-2.0` | `packages/noddi/LICENSE`, `packages/noddi/NOTICE` |
 | `packages/omezarr-convert` | `Apache-2.0` | `packages/omezarr-convert/LICENSE`, `packages/omezarr-convert/NOTICE` |
 | `packages/openads` | `SEE LICENSE IN LICENSE` | `packages/openads/LICENSE`, `packages/openads/NOTICE` |
+| `packages/pepolar` | `Apache-2.0 AND BSD-3-Clause` | `packages/pepolar/LICENSE`, `packages/pepolar/NOTICE` |
 | `packages/petpvc` | `Apache-2.0` | `packages/petpvc/LICENSE`, `packages/petpvc/NOTICE` |
 | `packages/phantomkit` | `Apache-2.0` | `packages/phantomkit/LICENSE` |
-| `packages/pepolar` | `Apache-2.0 AND BSD-3-Clause` | `packages/pepolar/LICENSE`, `packages/pepolar/NOTICE` |
 | `packages/pipeline-drivers` | `Apache-2.0` | `packages/pipeline-drivers/LICENSE` |
 | `packages/qsmbly` | `GPL-3.0-only` | `packages/qsmbly/LICENSE`, `packages/qsmbly/NOTICE` |
 | `packages/registration` | `Apache-2.0` | `packages/registration/LICENSE`, `packages/registration/NOTICE` |

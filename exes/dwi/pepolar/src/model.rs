@@ -10,9 +10,11 @@
 //! with the field ω in Hz, the total readout time T_m in seconds, the phase encoding vector p_m
 //! in voxels and the head position R_m. The objective is
 //!
-//! E = 1/(2V) Σ_x Σ_m (f_m(x) - f̄(x))² + λ/2 wᵀBw + κ/2 (sᵀw)²
+//! E = 1/(V·M) Σ_x Σ_m (f_m(x) - f̄(x))² + λ/2 wᵀBw + κ/2 (sᵀw)²
 //!
-//! over the V voxels that are inside every volume. sᵀw is the mean of the field over the head.
+//! over the V voxels that are inside every volume (with M volumes, so 2/(V·M) reduces to 1/V
+//! for a two-volume pair and keeps the data-to-regularisation balance invariant to replicating
+//! volumes). sᵀw is the mean of the field over the head.
 //! The last term only picks one of equivalent solutions: adding a constant to the field and
 //! moving every head position along its phase encoding axis leaves the images as they are. The
 //! scanner's centre frequency is set on the head, so that mean is put at 0 Hz.
@@ -304,7 +306,8 @@ impl<'a> Level<'a> {
         let bending = dot(w, &self.bending.apply(w));
         let mean = self.mean_field.as_ref().map_or(0.0, |s| dot(s, w));
         (count > 0).then(|| {
-            0.5 * (sum / count as f64 + self.lambda * bending + MEAN_FIELD_WEIGHT * mean * mean)
+            let data_scale = 2.0 / (count * self.images.len()) as f64;
+            0.5 * (sum * data_scale + self.lambda * bending + MEAN_FIELD_WEIGHT * mean * mean)
         })
     }
 
@@ -384,7 +387,7 @@ impl<'a> Level<'a> {
             )
             .collect();
         let count: usize = slices.iter().map(|s| s.count).sum();
-        let scale = 1.0 / count as f64;
+        let scale = 2.0 / (count * volumes) as f64;
         let mut motion_gradient = vec![0.0; columns];
         let mut motion_normal = vec![0.0; columns * columns];
         for s in &slices {

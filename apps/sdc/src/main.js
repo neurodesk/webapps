@@ -33,7 +33,7 @@ import { APP } from "./config.js";
 import { fieldSummaryText, missingAcquisition, selectBidsSyn, selectSynSeries, stageProgress } from "./syn.js";
 import { b0Frames, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, selectBidsPair, selectPair, voxelSizes } from "./pipeline.js";
 import { estimateField } from "./estimate.js";
-import { PEPOLAR_LEVELS, meanVolumes, parsePepolarProgress, pepolarInput, pepolarOutputNames, pepolarProvenance, pepolarSidecar } from "./pepolar.js";
+import { parsePepolarProgress, pepolarInput, pepolarOutputNames, pepolarProvenance, pepolarSidecar } from "./pepolar.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
@@ -125,19 +125,14 @@ function setBusy(busy) {
   $("runButton").disabled = busy || !(isSyn() ? syn : pair);
 }
 
-/** One input: its b = 0 mean (and for B-spline PE-polar its b = 0 volumes) and summary fields. */
-async function readInput(entry, signal, { keepVolumes = false } = {}) {
+/** One input: its b = 0 mean and what the summary shows. */
+async function readInput(entry, signal) {
   const buffer = await decodeNiftiBuffer(await entry.image.arrayBuffer());
   signal.throwIfAborted();
   const { data, dims, frames, header } = readNiftiFrames(buffer);
   const bval = entry.bval ? await entry.bval.text() : null;
   const used = b0Frames(bval, frames);
   const voxels = dims[0] * dims[1] * dims[2];
-  let b0s = null;
-  if (keepVolumes) {
-    b0s = new Float32Array(voxels * used.length);
-    used.forEach((frame, k) => b0s.set(data.subarray(frame * voxels, (frame + 1) * voxels), k * voxels));
-  }
   return {
     name: entry.image.name,
     sidecar: entry.sidecar,
@@ -147,13 +142,11 @@ async function readInput(entry, signal, { keepVolumes = false } = {}) {
     frames,
     used: used.length,
     mean: meanFrames(data, voxels, used),
-    b0s,
   };
 }
 
 function describe(input) {
-  const kind = input.b0s ? "b = 0 volumes" : "b = 0 mean of";
-  const volumes = input.frames > 1 ? ` · ${kind} ${input.used}/${input.frames}` : "";
+  const volumes = input.frames > 1 ? ` · b = 0 mean of ${input.used}/${input.frames}` : "";
   return `${input.name} · ${input.sidecar.PhaseEncodingDirection}${volumes}`;
 }
 
@@ -183,7 +176,7 @@ async function loadFiles(filesPromise, signal, { ordered = false } = {}) {
     const chosen = bidsPair ?? selectPair(await readDiffusionSeries(files, { signal: controller.signal, anonymizeSidecar: true }), { ordered, equalReadout });
     controller.signal.throwIfAborted();
     const inputs = [];
-    for (const entry of chosen) inputs.push(await readInput(entry, controller.signal, { keepVolumes: isPepolar() }));
+    for (const entry of chosen) inputs.push(await readInput(entry, controller.signal));
     const [first, second] = inputs;
     // 0.01 mm: two series of one session can differ by float32 rounding of their affines.
     if (first.dims.join() !== second.dims.join() || !sameNiftiGrid(first.buffer, second.buffer, 0.01)) {
@@ -332,19 +325,22 @@ async function estimatePepolar(signal) {
   status(`Estimating the field with B-spline PE-polar (${requestedThreads} ${requestedThreads === 1 ? "thread" : "threads"}), reference ${first.name}`);
   try {
     const input = pepolarInput(pair);
-    log.log(`B-spline PE-polar: ${input.frames[0]} + ${input.frames[1]} b = 0 volumes`);
+    log.log(`B-spline PE-polar: mean pair (averaged from ${input.averaged[0]} and ${input.averaged[1]} b = 0 volumes)`);
     const image = new Uint8Array(createNiftiFromData(input.data, first.buffer, { dims: input.dims }));
     const started = performance.now();
+    let totalLevels = 0;
     const { result: out, threads } = await runPepolarWorker({ image, acqparams: input.acqparams }, controller.signal, (line) => {
-      log.log(`pepolar: ${line}`);
       const step = parsePepolarProgress(line);
       if (step) {
+        totalLevels = step.total;
         progress.setProgress(step.fraction);
-        status(step.message);
+        $("statusText").textContent = step.message;
+        $("statusText").classList.remove("error");
       }
+      log.log(`pepolar: ${line}`);
     });
     const seconds = (performance.now() - started) / 1000;
-    log.log(`B-spline PE-polar: ${PEPOLAR_LEVELS} resolution levels in ${seconds.toFixed(1)} s on ${threads} ${threads === 1 ? "thread" : "threads"}`);
+    log.log(`B-spline PE-polar: ${totalLevels} resolution levels in ${seconds.toFixed(1)} s on ${threads} ${threads === 1 ? "thread" : "threads"}`);
     const dims = first.dims.slice(0, 3);
     const voxels = dims[0] * dims[1] * dims[2];
     const fieldData = readNiftiFrames(await decodeNiftiBuffer(out.field.buffer)).data;
@@ -353,12 +349,12 @@ async function estimatePepolar(signal) {
     const names = pepolarOutputNames(first.name, second.name);
     const volume = (data, name) => gzipFile(createNiftiFromData(data, first.buffer, { dims, range: "auto", clampCalMax: false }), name);
     const field = await volume(fieldData, names.field);
-    const corrected1 = await volume(meanVolumes(corrected, voxels, 0, input.frames[0]), names.corrected1);
-    const corrected2 = await volume(meanVolumes(corrected, voxels, input.frames[0], input.frames[1]), names.corrected2);
+    const corrected1 = await volume(corrected.subarray(0, voxels), names.corrected1);
+    const corrected2 = await volume(corrected.subarray(voxels, 2 * voxels), names.corrected2);
     const fieldcoef = await gzipFile(out.fieldcoef, names.fieldcoef);
     controller.signal.throwIfAborted();
-    const volumes = input.frames;
-    const meta = pepolarSidecar({ image1: first.name, image2: second.name, phaseEncodingDirection, totalReadoutTime, volumes });
+    const averaged = input.averaged;
+    const meta = pepolarSidecar({ image1: first.name, image2: second.name, phaseEncodingDirection, totalReadoutTime, averaged });
     const text = (body, name, type) => new File([body], name, { type });
     const rows = {
       field: { description: "Field map (Hz)", file: field },
@@ -378,7 +374,7 @@ async function estimatePepolar(signal) {
     status(`Field estimated with B-spline PE-polar in ${seconds.toFixed(1)} s`);
     return {
       artifacts: Object.entries(rows).map(([role, row]) => ({ role, file: row.file })),
-      provenance: pepolarProvenance({ reference: first.name, volumes, threads, phaseEncodingDirection, totalReadoutTime }),
+      provenance: pepolarProvenance({ reference: first.name, averaged, threads, phaseEncodingDirection, totalReadoutTime }),
     };
   } catch (error) {
     progress.reset();
@@ -447,7 +443,7 @@ function showMethod() {
   $("pyhyscoFields").hidden = synMethod;
   $("synFields").hidden = !synMethod;
   $("pairHint").textContent = isPepolar()
-    ? "Both images in one space; every b = 0 volume goes to the B-spline solver."
+    ? "Both images in one space; their b = 0 means are jointly aligned and unwarped."
     : "Both images in one space; their b = 0 volumes are averaged.";
   $("dropText").textContent = synMethod ? "Drop a DWI series and a T1w, NIfTI, DICOM or BIDS" : "Drop an AP/PA pair with sidecars, NIfTI or DICOM";
   $("imageInput").setAttribute("aria-label", synMethod
