@@ -54,6 +54,8 @@ test('Control · pen checkpoints guide retries, Pip evolves and digital twins re
   await p.setViewportSize({ width: 320, height: 760 });
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=traceLab&week=1');
+  // Complete the dynamic import before reloading with the saved mission.
+  await p.locator('#tracePad').waitFor();
   await p.evaluate(() => {
     const k = 'engg1001:rover:v11',
       d = JSON.parse(localStorage.getItem(k) || '{}');
