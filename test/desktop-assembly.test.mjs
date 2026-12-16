@@ -11,6 +11,7 @@ import { SHARED_ROOT_DIRECTORIES, SHARED_ROOT_FILES } from '../scripts/lib/catal
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
 import { assembleSuite } from '../scripts/desktop/assemble.mjs';
+import { testShards } from '../scripts/desktop/ci-apps.mjs';
 import { modelsPack } from '../scripts/desktop/models-pack.mjs';
 import { renderInstallationNotes } from '../scripts/desktop/release-notes.mjs';
 import { suiteCatalog, suiteHasModels, suitePlatforms } from '../scripts/desktop/suite.mjs';
@@ -239,33 +240,8 @@ test('a model-free catalogue suite assembles, skips the model pack, and prepares
     /no downloadable models/,
   );
 
-  // Exercise publish.mjs --prepare-only for the model-free genomics suite end-to-end.
-  const artifacts = join(root, 'release-artifacts');
-  const desktopVersion = JSON.parse(await readFile(join(repoRoot, 'packages/desktop/package.json'), 'utf8')).version;
-  for (const platform of suitePlatforms(registry, catalog)) {
-    const filename = `${catalog.desktop.release}-${desktopVersion}-${platform}.tar.gz`;
-    const body = `fake-${platform}`;
-    const sha256 = createHash('sha256').update(body).digest('hex');
-    const dir = join(artifacts, `desktop-${catalog.id}-${platform}`);
-    await put(dir, filename, body);
-    await put(dir, `${platform}.json`, JSON.stringify({
-      version: desktopVersion,
-      platform,
-      kind: 'desktop',
-      url: `https://github.com/neurodesk/webapps/releases/download/${catalog.desktop.release}-v${desktopVersion}/${filename}`,
-      sha256,
-      bytes: Buffer.byteLength(body),
-    }));
-  }
-  for (const os of ['ubuntu-22.04', 'macos-15', 'windows-latest']) {
-    const startup = apps.map(app => ({ app: app.id, passed: true }));
-    await put(artifacts, `desktop-${catalog.id}-${os}/packaged-desktop-reports/startup.json`, JSON.stringify(startup));
-  }
-  execFileSync(process.execPath, ['scripts/desktop/publish.mjs', artifacts, '--catalog', 'genomics', '--prepare-only'], {
-    cwd: repoRoot,
-    env: { ...process.env, GITHUB_SHA: '0'.repeat(40) },
-    encoding: 'utf8',
-  });
+  const { artifacts, prepare, desktopVersion } = await releaseFixture(root, catalog);
+  prepare();
   const publishedCatalog = JSON.parse(await readFile(join(artifacts, 'standalone-catalog.json'), 'utf8'));
   assert.equal(publishedCatalog.suites.genomics.version, desktopVersion);
   assert.equal(publishedCatalog.suites.genomics.models, undefined);
@@ -274,4 +250,72 @@ test('a model-free catalogue suite assembles, skips the model pack, and prepares
   assert.doesNotMatch(notes, /optional model pack|extracted model pack/);
   const install = renderInstallationNotes(publishedCatalog.suites.genomics.downloads, undefined, catalog.desktop);
   assert.doesNotMatch(install, /optional model pack|Model pack/);
+});
+
+async function releaseFixture(root, catalog, modelSources) {
+  const artifacts = join(root, 'release-artifacts');
+  const desktopVersion = JSON.parse(await readFile(join(repoRoot, 'packages/desktop/package.json'), 'utf8')).version;
+  const platforms = suitePlatforms(registry, catalog);
+  if (platforms.includes('linux-x64-apptainer')) {
+    await put(artifacts, `desktop-${catalog.id}-ubuntu-22.04/container-reports/batch.json`, '{}');
+  }
+  if (modelSources) platforms.push('any');
+  for (const platform of platforms) {
+    const filename = `${catalog.desktop.release}-${desktopVersion}-${platform}.tar.gz`;
+    const body = `fake-${platform}`;
+    const sha256 = createHash('sha256').update(body).digest('hex');
+    const dir = join(artifacts, `desktop-${catalog.id}-${platform}`);
+    await put(dir, filename, body);
+    await put(dir, `${platform}.json`, JSON.stringify({
+      version: desktopVersion,
+      platform,
+      kind: platform === 'any' ? 'models' : 'desktop',
+      url: `https://github.com/neurodesk/webapps/releases/download/${catalog.desktop.release}-v${desktopVersion}/${filename}`,
+      sha256,
+      bytes: Buffer.byteLength(body),
+    }));
+  }
+  const startup = catalogApps(registry, catalog).map(app => ({ app: app.id, passed: true }));
+  for (const os of ['ubuntu-22.04', 'macos-15', 'windows-latest', ...(modelSources ? ['models-offline'] : [])]) {
+    const target = `desktop-${catalog.id}-${os}`;
+    if (os !== 'models-offline') {
+      await put(artifacts, `${target}/packaged-desktop-reports/startup.json`, JSON.stringify(startup));
+    }
+    for (const shard of testShards(registry, catalog, os === 'models-offline' ? modelSources : undefined)) {
+      const dir = join(artifacts, target + shard.suffix);
+      if (shard.startup.length) {
+        await put(dir, 'desktop-reports/startup.json', JSON.stringify(startup.filter(row => shard.startup.includes(row.app))));
+      }
+      const rows = shard.workflows.map(app => ({ app, passed: true, workflow: { completed: true }, downloaded: 0 }));
+      const parent = os === 'models-offline' ? dir : join(dir, 'reports');
+      await put(parent, 'desktop-workflow-reports/startup.json', JSON.stringify(rows));
+    }
+  }
+  const prepare = () => execFileSync(process.execPath, ['scripts/desktop/publish.mjs', artifacts, '--catalog', catalog.id, '--prepare-only'], {
+    cwd: repoRoot,
+    env: { ...process.env, GITHUB_SHA: '0'.repeat(40), WINDOWS_SIGNING_ENABLED: 'false' },
+    stdio: 'pipe',
+  });
+  return { artifacts, prepare, desktopVersion };
+}
+
+test('publication requires every desktop and offline model shard with complete and distinct results', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const sources = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.sources.json'), 'utf8'));
+  const { artifacts, prepare } = await releaseFixture(root, findCatalog(registry, 'neuro'), sources);
+  prepare();
+  const pack = join(artifacts, 'desktop-neuro-models-offline-long/desktop-workflow-reports/startup.json');
+  const models = JSON.parse(await readFile(pack));
+  await writeFile(pack, JSON.stringify(models.map(row => ({ ...row, downloaded: 1 }))));
+  assert.throws(prepare, /Downloaded a model/);
+  await writeFile(pack, JSON.stringify(models));
+  const mac = join(artifacts, 'desktop-neuro-macos-15-long/reports/desktop-workflow-reports/startup.json');
+  const rows = JSON.parse(await readFile(mac));
+  await writeFile(mac, JSON.stringify(rows.map(row => ({ ...row, workflow: null }))));
+  assert.throws(prepare, /Missing workflow result/);
+  await writeFile(mac, JSON.stringify(rows.map(() => rows[0])));
+  assert.throws(prepare, /Incomplete desktop-workflow-reports/);
+  await rm(mac);
+  assert.throws(prepare, /Missing or duplicate desktop-workflow-reports/);
 });

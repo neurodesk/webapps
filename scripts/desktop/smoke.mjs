@@ -122,7 +122,10 @@ async function runSingleApp(app) {
       await page.locator('#neurodeskStandaloneDialog').waitFor({ state: 'visible' });
       await page.screenshot({ path: join(report, `${app.id}.png`) });
       await page.locator('#neurodeskStandaloneDialog').getByRole('button', { name: 'Close', exact: true }).click();
-      const workflow = process.env.NEURODESK_WORKFLOWS ? await verifyWorkflow(app.id, page, { root, resources, desktop, ...(prepared?.context ?? {}) }) : null;
+      // Some verifiers assert their results without returning download metadata.
+      const workflow = workflows
+        ? await verifyWorkflow(app.id, page, { root, resources, desktop, ...(prepared?.context ?? {}) }) ?? { completed: true }
+        : null;
       const blocked = await desktop.evaluate(() => globalThis.neurodeskOffline.blockedRequests);
       // An installed pack serves each model asset in place, so an asset hash in
       // this profile's cache was fetched over the network instead. Slices derived
@@ -154,7 +157,12 @@ async function runSingleApp(app) {
   }
 }
 
-for (const app of bundle.apps.filter(app => !process.env.NEURODESK_TEST_APP || process.env.NEURODESK_TEST_APP.split(',').includes(app.id))) {
+const requested = process.env.NEURODESK_TEST_APP ? process.env.NEURODESK_TEST_APP.split(',') : null;
+const selected = requested ? bundle.apps.filter(app => requested.includes(app.id)) : bundle.apps;
+if (requested && selected.length !== requested.length) {
+  throw new Error(`Unknown or repeated desktop app in ${requested.join(',')}`);
+}
+for (const app of selected) {
   let result;
   for (let attempt = 1; attempt <= maxAppAttempts; attempt++) {
     result = await runSingleApp(app);

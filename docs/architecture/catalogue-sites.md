@@ -236,6 +236,19 @@ assembles, tests and publishes one suite per catalogue. A suite runs the offline
 workflows of the apps it is home to; a copy's workflow runs in its home suite.
 Its model pack is tested with every app it serves that reads a model.
 
+Assembly verifies the full suite and creates the separate model pack from
+it. Runners download the smaller `resources-light` archive. Only jobs testing
+the extracted model pack also fetch that pack. Before packaging, each app
+gets a fresh-profile startup check, either in its workflow or separately
+for copies and hardware-only apps. The packaged suite still launches every
+app on each platform.
+
+`node scripts/desktop/ci-apps.mjs --matrix` prints the test assignments.
+The primary catalogue splits long workflows onto a second runner per
+platform and a second model-pack runner. Only the main runner packages and
+signs each platform. Publication checks every shard's report against the
+assigned app IDs and rejects model downloads in the offline pack tests.
+
 ## Deployment
 
 On a push to `main`, `ci.yml` calls `deploy-pages.yml` after integration and

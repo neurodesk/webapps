@@ -45,7 +45,8 @@ jobs:
       release_date: ${{ steps.date.outputs.release_date }}
       desktop_version: ${{ steps.desktop-version.outputs.version }}
       suites: ${{ steps.suites.outputs.suites }}
-      model_suites: ${{ steps.suites.outputs.model_suites }}
+      desktop_tests: ${{ steps.suites.outputs.desktop_tests }}
+      model_tests: ${{ steps.suites.outputs.model_tests }}
       primary_catalog: ${{ steps.suites.outputs.primary }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -82,8 +83,18 @@ jobs:
         with:
           path: .turbo
           key: standalone-turbo-${{ runner.os }}-${{ github.sha }}
-          restore-keys: standalone-turbo-${{ runner.os }}-
+          # Main CI builds the same apps more often. Prefer its cache for
+          # this commit to a previous nightly. Turbo checks each task hash.
+          restore-keys: |
+            turbo-ci-${{ runner.os }}-${{ github.sha }}
+            standalone-turbo-${{ runner.os }}-
       - run: pnpm build
+      - name: Prune stale Turborepo cache entries
+        env:
+          PRUNE_ONLY_IF_SAVING: '1'
+          PRUNE_BEST_EFFORT: '1'
+          CACHE_HIT: ${{ steps.turbo-cache.outputs.cache-hit }}
+        run: node scripts/prune-turbo-cache.mjs
       - name: Save Turborepo build cache
         if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -95,7 +106,9 @@ jobs:
         run: node scripts/desktop/assets.mjs
       - name: List one desktop suite per catalogue
         id: suites
-        run: node scripts/desktop/suite.mjs >> "$GITHUB_OUTPUT"
+        run: |
+          node scripts/desktop/suite.mjs >> "$GITHUB_OUTPUT"
+          node scripts/desktop/ci-apps.mjs --matrix >> "$GITHUB_OUTPUT"
       # Every suite is projected from this one all-app build, as the catalogue sites are.
       - name: Archive the all-app build
         run: tar -cf desktop-dist.tar dist
@@ -137,8 +150,11 @@ jobs:
         run: node scripts/desktop/assemble.mjs --catalog "$CATALOG"
         env:
           CATALOG: ${{ matrix.suite.catalog }}
-      - name: Archive complete offline resources
-        run: tar -czf offline-resources.tar.gz -C packages/desktop resources
+      # The full bundle is only needed here to build and verify the separate model pack.
+      - name: Prepare and archive the package without models
+        run: |
+          node scripts/desktop/without-models.mjs
+          tar -czf offline-resources.tar.gz -C packages/desktop resources-light
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: offline-resources-${{ matrix.suite.catalog }}
@@ -148,9 +164,7 @@ jobs:
           retention-days: 1
       - name: Build the platform-independent model pack
         if: matrix.suite.has_models
-        run: |
-          node scripts/desktop/without-models.mjs
-          node scripts/desktop/models-pack.mjs
+        run: node scripts/desktop/models-pack.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: matrix.suite.has_models
         with:
@@ -161,11 +175,12 @@ jobs:
           retention-days: 1
 
   desktop:
+    name: desktop (${{ matrix.suite.catalog }}${{ matrix.suite.suffix }}, ${{ matrix.os }})
     needs: [bundle, assemble]
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.bundle.outputs.suites) }}
+        suite: ${{ fromJSON(needs.bundle.outputs.desktop_tests) }}
         os: [ubuntu-22.04, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     # The primary suite has hit 100 minutes before finishing offline computations.
@@ -183,7 +198,7 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/windows-signing
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.suite.suffix == ''
         with:
           enabled: ${{ github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -204,52 +219,35 @@ jobs:
           DESKTOP_RELEASE_DATE: ${{ needs.bundle.outputs.release_date }}
       - run: node packages/desktop/node_modules/electron/install.js
       - name: Test native source approval paths
+        if: matrix.suite.suffix == ''
         run: node --test packages/desktop/test/source-approval.test.js
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: offline-resources-${{ matrix.suite.catalog }}
       - run: tar -xzf offline-resources.tar.gz -C packages/desktop
-      - name: Prepare the package without models
+      # Step-scoped selections never restrict the installed suite or the containers.
+      - name: Test startup for apps without a workflow on this runner
+        if: join(matrix.suite.startup, ',') != ''
         shell: bash
-        run: |
-          node scripts/desktop/without-models.mjs
-          echo "NEURODESK_BUNDLE=$GITHUB_WORKSPACE/packages/desktop/resources-light" >> "$GITHUB_ENV"
-      - name: Exercise every app with fresh profiles and network denied
-        if: runner.os != 'Linux'
-        run: node scripts/desktop/smoke.mjs
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}node scripts/desktop/smoke.mjs
         env:
+          NEURODESK_BUNDLE: ${{ github.workspace }}/packages/desktop/resources-light
+          NEURODESK_TEST_APP: ${{ join(matrix.suite.startup, ',') }}
           NEURODESK_TEST_REPORT: desktop-reports
-      - name: Exercise Linux desktop under Xvfb
-        if: runner.os == 'Linux'
-        run: xvfb-run -a node scripts/desktop/smoke.mjs
-        env:
-          NEURODESK_TEST_REPORT: desktop-reports
-          NEURODESK_SOFTWARE_RENDERING: '1'
-      # A copy runs its workflow in its home catalogue's suite; a suite of copies only runs none.
-      - name: Select workflow coverage from the catalogue's own apps
-        shell: bash
-        run: echo "NEURODESK_TEST_APP=$(node scripts/desktop/ci-apps.mjs --catalog "$CATALOG")" >> "$GITHUB_ENV"
-        env:
-          CATALOG: ${{ matrix.suite.catalog }}
+          NEURODESK_SOFTWARE_RENDERING: ${{ runner.os == 'Linux' && '1' || '' }}
       - name: Test offline computations and exports
-        if: runner.os != 'Linux' && env.NEURODESK_TEST_APP != ''
-        run: node scripts/desktop/smoke.mjs
+        if: join(matrix.suite.workflows, ',') != ''
+        shell: bash
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}node scripts/desktop/smoke.mjs
         env:
-          NEURODESK_TEST_REPORT: desktop-workflow-reports
+          NEURODESK_BUNDLE: ${{ github.workspace }}/packages/desktop/resources-light
+          NEURODESK_TEST_APP: ${{ join(matrix.suite.workflows, ',') }}
+          NEURODESK_TEST_REPORT: reports/desktop-workflow-reports
           NEURODESK_WORKFLOWS: '1'
           NEURODESK_SMOKE_DIAGNOSTICS: ${{ runner.os == 'Windows' && '1' || '' }}
-      - name: Test Linux offline computations and exports
-        if: runner.os == 'Linux' && env.NEURODESK_TEST_APP != ''
-        run: xvfb-run -a node scripts/desktop/smoke.mjs
-        env:
-          NEURODESK_TEST_REPORT: desktop-workflow-reports
-          NEURODESK_WORKFLOWS: '1'
-          NEURODESK_SOFTWARE_RENDERING: '1'
-      - name: Restore full catalog coverage for installed-package tests
-        shell: bash
-        run: echo "NEURODESK_TEST_APP=" >> "$GITHUB_ENV"
+          NEURODESK_SOFTWARE_RENDERING: ${{ runner.os == 'Linux' && '1' || '' }}
       - name: Package and test the installed suite
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' && matrix.suite.suffix == ''
         run: node scripts/desktop/pack.mjs
         env:
           NEURODESK_TEST_REPORT: packaged-desktop-reports
@@ -260,27 +258,27 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && github.event_name != 'pull_request' && secrets.APPLEIDPASS || '' }}
           APPLE_TEAM_ID: ${{ runner.os == 'macOS' && github.event_name != 'pull_request' && secrets.APPLE_TEAM_ID || '' }}
       - name: Package and test the Linux suite
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.suite.suffix == ''
         run: xvfb-run -a node scripts/desktop/pack.mjs
         env:
           NEURODESK_TEST_REPORT: packaged-desktop-reports
           NEURODESK_SOFTWARE_RENDERING: '1'
       - name: Install pinned Apptainer
-        if: runner.os == 'Linux' && matrix.suite.catalog == needs.bundle.outputs.primary_catalog
+        if: runner.os == 'Linux' && matrix.suite.suffix == '' && matrix.suite.catalog == needs.bundle.outputs.primary_catalog
         run: |
           curl --retry 5 --retry-all-errors --retry-delay 5 -fL https://github.com/apptainer/apptainer/releases/download/v1.5.3/apptainer_1.5.3_amd64.deb -o "$RUNNER_TEMP/apptainer.deb"
           echo "82b0bdddf459087d202383360b8318d526ad6826c748a2f669913cc6aef9ee40  $RUNNER_TEMP/apptainer.deb" | sha256sum -c -
           sudo apt-get -o Acquire::Retries=5 install -y "$RUNNER_TEMP/apptainer.deb"
       - name: Build and test offline Docker and Apptainer distributions
-        if: runner.os == 'Linux' && matrix.suite.catalog == needs.bundle.outputs.primary_catalog
+        if: runner.os == 'Linux' && matrix.suite.suffix == '' && matrix.suite.catalog == needs.bundle.outputs.primary_catalog
         run: node scripts/desktop/container.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
-          name: desktop-${{ matrix.suite.catalog }}-${{ matrix.os }}
+          name: desktop-${{ matrix.suite.catalog }}-${{ matrix.os }}${{ matrix.suite.suffix }}
           path: |
             desktop-reports/
-            desktop-workflow-reports/
+            reports/
             packaged-desktop-reports/
             container-reports/
             packages/desktop/release/github/
@@ -289,11 +287,12 @@ jobs:
           retention-days: 1
 
   models-offline:
+    name: models-offline (${{ matrix.suite.catalog }}${{ matrix.suite.suffix }})
     needs: [bundle, assemble]
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.bundle.outputs.model_suites) }}
+        suite: ${{ fromJSON(needs.bundle.outputs.model_tests) }}
     runs-on: ubuntu-22.04
     timeout-minutes: 100
     steps:
@@ -315,7 +314,6 @@ jobs:
         with:
           name: offline-resources-${{ matrix.suite.catalog }}
       - run: tar -xzf offline-resources.tar.gz -C packages/desktop
-      - run: node scripts/desktop/without-models.mjs
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: desktop-${{ matrix.suite.catalog }}-models-pack
@@ -326,17 +324,13 @@ jobs:
           cat $(ls models-release | grep -E 'models\.tar\.gz(\.part[0-9]+)?$' | sort | sed 's|^|models-release/|') > models.tar.gz
           tar -xzf models.tar.gz -C models-pack
           rm models.tar.gz
-      # Every app of the suite that reads a pinned model, copies included: the pack is the suite's own.
-      - name: Select the workflows that read the model pack
-        run: echo "NEURODESK_TEST_APP=$(node scripts/desktop/ci-apps.mjs --catalog "$CATALOG" --models)" >> "$GITHUB_ENV"
-        env:
-          CATALOG: ${{ matrix.suite.catalog }}
       # A model served from the pack is read in place, so an empty profile cache
       # after a completed workflow is the proof that nothing was downloaded.
       - name: Test offline computations and exports against the extracted model pack
         run: xvfb-run -a node scripts/desktop/smoke.mjs
         env:
           NEURODESK_BUNDLE: ${{ github.workspace }}/packages/desktop/resources-light
+          NEURODESK_TEST_APP: ${{ join(matrix.suite.workflows, ',') }}
           NEURODESK_MODELS_DIR: ${{ github.workspace }}/models-pack
           NEURODESK_TEST_REPORT: reports/desktop-workflow-reports
           NEURODESK_WORKFLOWS: '1'
@@ -346,7 +340,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
-          name: desktop-${{ matrix.suite.catalog }}-models-offline
+          name: desktop-${{ matrix.suite.catalog }}-models-offline${{ matrix.suite.suffix }}
           path: reports/
           compression-level: 0
           if-no-files-found: error

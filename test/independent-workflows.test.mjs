@@ -4,7 +4,7 @@ import { access, readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import YAML from 'yaml';
-import { loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
+import { catalogApps, loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
 import { createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { commandLineClosure } from '../scripts/lib/module-closure.mjs';
 import { pathGlob, pullRequestFilters, sharedPaths, swept } from '../scripts/lib/workflow-gate.mjs';
@@ -168,23 +168,78 @@ test('the desktop workflow builds, tests and publishes one suite per catalogue f
   assert.deepEqual(JSON.parse(outputs.model_suites), expectedSuites.filter(suite => suite.has_models));
   assert.equal(outputs.primary, 'neuro');
   assert.equal(flow.jobs.bundle.outputs.suites, '${{ steps.suites.outputs.suites }}');
-  assert.equal(flow.jobs.bundle.outputs.model_suites, '${{ steps.suites.outputs.model_suites }}');
-  for (const name of ['assemble', 'desktop', 'publish']) {
+  const cache = flow.jobs.bundle.steps.find(step => step.id === 'turbo-cache');
+  assert.deepEqual(cache.with['restore-keys'].trim().split('\n'), [
+    'turbo-ci-${{ runner.os }}-${{ github.sha }}',
+    'standalone-turbo-${{ runner.os }}-',
+  ]);
+  for (const name of ['assemble', 'publish']) {
     assert.equal(flow.jobs[name].strategy.matrix.suite, '${{ fromJSON(needs.bundle.outputs.suites) }}', name);
   }
-  assert.equal(flow.jobs['models-offline'].strategy.matrix.suite, '${{ fromJSON(needs.bundle.outputs.model_suites) }}');
+  assert.match(flow.jobs.bundle.steps.find(step => step.id === 'suites').run, /node scripts\/desktop\/ci-apps\.mjs --matrix >> "\$GITHUB_OUTPUT"/);
+  for (const [job, output] of [['desktop', 'desktop_tests'], ['models-offline', 'model_tests']]) {
+    assert.equal(flow.jobs.bundle.outputs[output], `\${{ steps.suites.outputs.${output} }}`);
+    assert.equal(flow.jobs[job].strategy.matrix.suite, `\${{ fromJSON(needs.bundle.outputs.${output}) }}`);
+    assert.equal(flow.jobs[job].strategy['fail-fast'], false);
+    const steps = flow.jobs[job].steps;
+    const smoke = steps.find(step => step.env?.NEURODESK_WORKFLOWS === '1');
+    assert.match(smoke.run, /node scripts\/desktop\/smoke\.mjs/);
+    assert.equal(smoke.env.NEURODESK_TEST_APP, "${{ join(matrix.suite.workflows, ',') }}");
+    assert.equal(smoke.env.NEURODESK_BUNDLE, '${{ github.workspace }}/packages/desktop/resources-light');
+    assert.ok(!steps.some(step => step.run?.includes('without-models.mjs')));
+    const upload = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+    const platform = job === 'desktop' ? '${{ matrix.os }}' : 'models-offline';
+    assert.equal(upload.with.name, 'desktop-${{ matrix.suite.catalog }}-' + platform + '${{ matrix.suite.suffix }}');
+    assert.ok(upload.with.path.includes('reports/'));
+    assert.equal(smoke.env.NEURODESK_TEST_REPORT, 'reports/desktop-workflow-reports');
+  }
   const run = (job, pattern) => flow.jobs[job].steps.find(step => pattern.test(step.run || ''));
   assert.ok(run('assemble', /assemble\.mjs --catalog "\$CATALOG"/));
   assert.equal(run('assemble', /models-pack\.mjs/).if, 'matrix.suite.has_models');
   const modelsUpload = flow.jobs.assemble.steps.find(step => step.with?.name === 'desktop-${{ matrix.suite.catalog }}-models-pack');
   assert.equal(modelsUpload.if, 'matrix.suite.has_models');
   assert.ok(run('publish', /publish\.mjs release-artifacts --catalog "\$CATALOG"/));
-  assert.equal(run('desktop', /ci-apps\.mjs --catalog "\$CATALOG"\)/).env.CATALOG, '${{ matrix.suite.catalog }}');
-  assert.equal(run('models-offline', /ci-apps\.mjs --catalog "\$CATALOG" --models/).env.CATALOG, '${{ matrix.suite.catalog }}');
-  const container = flow.jobs.desktop.steps.find(step => step.run === 'node scripts/desktop/container.mjs');
-  assert.equal(container.if, "runner.os == 'Linux' && matrix.suite.catalog == needs.bundle.outputs.primary_catalog");
+  const archive = run('assemble', /without-models\.mjs/);
+  assert.equal(archive.if, undefined, 'model-free catalogues also ship the light bundle');
+  assert.match(archive.run, /without-models\.mjs\s+tar -czf offline-resources\.tar\.gz -C packages\/desktop resources-light$/m);
+  const startup = flow.jobs.desktop.steps.find(step => step.env?.NEURODESK_TEST_REPORT === 'desktop-reports');
+  assert.equal(startup.if, "join(matrix.suite.startup, ',') != ''");
+  assert.equal(startup.env.NEURODESK_TEST_APP, "${{ join(matrix.suite.startup, ',') }}");
+  assert.equal(flow.jobs.desktop.env?.NEURODESK_TEST_APP, undefined);
+  const pack = flow.jobs.desktop.steps.filter(step => /scripts\/desktop\/(pack|container)\.mjs/.test(step.run || ''));
+  assert.equal(pack.length, 3);
+  for (const step of pack) {
+    assert.match(step.if, /matrix\.suite\.suffix == ''/);
+    assert.equal(step.env?.NEURODESK_TEST_APP, undefined, 'installed suites retain every app');
+  }
+  const container = run('desktop', /container\.mjs/);
+  assert.equal(container.if, "runner.os == 'Linux' && matrix.suite.suffix == '' && matrix.suite.catalog == needs.bundle.outputs.primary_catalog");
   const download = flow.jobs.publish.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
   assert.equal(download.with.pattern, 'desktop-${{ matrix.suite.catalog }}-*');
+});
+
+test('desktop shards exercise each hosted workflow once and launch every served app before packaging', async () => {
+  const { catalogWorkflowApps, modelWorkflowApps } = await import('../scripts/desktop/ci-apps.mjs');
+  const registry = await loadAppsRegistry();
+  const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
+  const matrix = execFileSync(process.execPath, ['scripts/desktop/ci-apps.mjs', '--matrix'], { cwd: repoRoot, encoding: 'utf8' });
+  const { desktop_tests: desktop, model_tests: models } = Object.fromEntries(matrix.trim().split('\n').map(line => {
+    const [name, json] = line.split('=');
+    return [name, JSON.parse(json)];
+  }));
+  for (const catalog of registry.site.catalogs) {
+    const local = desktop.filter(shard => shard.catalog === catalog.id);
+    const offline = models.filter(shard => shard.catalog === catalog.id);
+    const expectedModels = modelWorkflowApps(registry, catalog, sources);
+    const suffixes = catalog.id === 'neuro' ? ['', '-long'] : [''];
+    assert.deepEqual(local.map(shard => shard.suffix), suffixes);
+    assert.deepEqual(offline.map(shard => shard.suffix), expectedModels.length ? suffixes : []);
+    assert.deepEqual(local.flatMap(shard => shard.workflows).sort(), catalogWorkflowApps(registry, catalog).sort());
+    assert.deepEqual(local.flatMap(shard => [...shard.startup, ...shard.workflows]).sort(), catalogApps(registry, catalog).map(app => app.id).sort());
+    assert.deepEqual(offline.flatMap(shard => shard.workflows).sort(), expectedModels.sort());
+    assert.ok(offline.every(shard => shard.workflows.length && !shard.startup.length));
+    assert.ok(local.slice(1).every(shard => shard.workflows.length && !shard.startup.length));
+  }
 });
 
 test('desktop builds run on the daily schedule or by hand, and publish only on schedule unless asked', async () => {
