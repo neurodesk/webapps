@@ -29,7 +29,11 @@ test('Living World · older work, a seven-day challenge, handwritten support and
   await p.click('#pitTest');
   await expect(p.locator('#pitStatus')).toContainText('Telemetry verified', { timeout: 30000 });
   await p.locator('summary').filter({ hasText: 'Customise my rover' }).click();
-  await p.selectOption('#rig1', '1');
+  const cab = p.getByLabel('Cab', { exact: true });
+  await cab.scrollIntoViewIfNeeded();
+  await expect(cab).toBeVisible();
+  await cab.selectOption({ label: 'Survey dome' });
+  await expect(p.getByRole('img', { name: /Rover fitted with .*Survey dome/ })).toBeVisible();
   await p.click('#practiceLap');
   await expect(p.locator('#today')).toContainText('New personal best', { timeout: 25000 });
   await p.click('#practiceLap');
