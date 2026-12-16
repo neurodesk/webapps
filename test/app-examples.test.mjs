@@ -7,6 +7,7 @@ import test from 'node:test';
 import { exampleMenuOrder } from '../packages/components/src/elements/example-order.js';
 import { fetchModel } from '../packages/components/src/worker/fetchModel.js';
 import { fetchExampleFile, publisherSpec } from '../packages/components/src/worker/publisherExample.js';
+import { regressionFixtures, validationExample } from '../test-utils/example-fixtures.mjs';
 import { genomicsStudies } from '../test-utils/public-genomics.mjs';
 import { penguinResults, studyResults } from '../test-utils/public-tables.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
@@ -250,6 +251,19 @@ test('publisher downloads reject replacements, cancellation, whole archives and 
     headers: { 'Content-Range': 'bytes 0-87928431/8799308259', 'Content-Length': '87928432' },
   }));
   await assert.rejects(load(asset), /requested archive member/);
+});
+
+test('portable validation resolves public cases and test fixtures by ID without mixing the menus', async () => {
+  const { apps } = await loadAppsRegistry();
+  for (const id of ['expression-de', 'fastq-qc', 'interval-tools', 'read-mapper', 'variant-effects', 'vcf-inspect']) {
+    const published = await loadAppExamples(apps.find(app => app.id === id));
+    const fixtures = regressionFixtures(id);
+    assert.ok(published.length && fixtures.length, id);
+    for (const example of [...published, ...fixtures]) {
+      assert.deepEqual(validationExample(id, published, example.id), example);
+    }
+    assert.throws(() => validationExample(id, published, 'missing-case'), { message: `Missing validation example ${id}/missing-case` });
+  }
 });
 
 test('retired fixture URLs and digests cannot be republished under new labels', async () => {
