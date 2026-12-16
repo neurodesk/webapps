@@ -15,8 +15,8 @@ export function shields(...sets) {
   for (const a of sets) if (validShields(a)) a.forEach((n, i) => (out[i] = Math.max(out[i], n)));
   return out;
 }
-export function duel(rule, n) {
-  const [brief, expr, correct, wrong, why] = [
+export function duel(rule,n,edit=0){
+  let [brief, expr, correct, wrong, why] = [
     [
       'Keep up to ' + n + ' samples. Return the number kept.',
       'x if x <= ' + n + ' else x - 1',
@@ -46,9 +46,18 @@ export function duel(rule, n) {
       'An exact multiple ends the last leg without starting another.',
     ],
   ][rule];
+  if(edit===1){
+    [expr,wrong,why]=[
+      ['min(x, '+(n-1)+')',x=>Math.min(x,n-1),'The last sample still fits.'],
+      ['(x + '+(n-1)+') // '+n,x=>Math.floor((x+n-1)/n),'Partial batches should be ignored.'],
+      ['2 * max(0, x - '+(n+1)+')',x=>2*Math.max(0,x-n-1),'Charge from the first hour beyond the limit.'],
+      ['x // '+n,x=>Math.floor(x/n),'A partial leg is still a leg.'],
+    ][rule];
+  }
   const accepts = (x, y) => Number.isInteger(x) && x >= 0 && x <= 60 && y === correct(x) && wrong(x) !== y;
   const minimum = Array.from({ length: 61 }, (_, i) => i).find((x) => accepts(x, correct(x)));
-  return { brief, code: 'def lecturer(x):\n    return ' + expr, correct, wrong, why, accepts, minimum };
+  const target=Math.min(3,Array.from({length:61},(_,x)=>accepts(x,correct(x))).filter(Boolean).length);
+  return { target, brief, code: 'def lecturer(x):\n    return ' + expr, correct, wrong, why, accepts, minimum };
 }
 export const stormTask = (e) => task(e, e.week);
 export const targetFor = (n) => Math.max(1, Math.ceil(n * 0.55));
@@ -57,9 +66,9 @@ export function challengeView(e) {
     return { seed: e.seed, target: e.target, shields: shields(e.shields) };
   }
   if (e.kind === 'duel') {
-    const out = { rule: e.rule, limit: e.limit };
+    const out = { rule: e.rule, limit: e.limit, edit:e.edit||0 };
     if (e.closed)
-      Object.assign(out, { best: e.best ?? null, tied: e.tied || 0, podium: (e.podium || []).map(String) });
+      Object.assign(out, { distinct:e.distinct??e.found?.length??0,best: e.best ?? null, tied: e.tied || 0, podium: (e.podium || []).map(String) });
     return out;
   }
   // The projector runs the same allowlist on an already public question.

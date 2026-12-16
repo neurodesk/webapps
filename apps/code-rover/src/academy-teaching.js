@@ -1,3 +1,4 @@
+import {requires as prerequisite} from './mission-control.js';
 import { node, box, group, field, disclose, action, note, codeBlock, status } from './study-tools.js';
 import { brief, directions } from './field-briefs.js';
 import { notebookCell, pick } from './practice-studio.js';
@@ -7,7 +8,7 @@ import { retention } from './recap.js';
 import { combineModules, systems, flightPlan } from './academy-data.js';
 
 const sum = (a) => a.reduce((a, b) => a + b, 0);
-const prerequisite = [1, 1, 2, 3, 2, 5, 6, 5, 8, 3, 10, 3, 4, 13];
+
 export function paceAdvice(w, pace, radar, signals, runs) {
   const n = pace ? sum(pace) : 0,
     m = radar ? sum(radar.counts) : 0;

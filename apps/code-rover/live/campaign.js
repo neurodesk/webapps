@@ -1,3 +1,5 @@
+import {controlKind} from '../src/mission-control.js';
+import {validControl,beginControl,playControl} from './mission-control.js';
 import {validModules,isAcademy} from '../src/academy-data.js';
 import {beginAcademy,playAcademy,academySeat,academyReport} from './academy.js';
 import {inClass} from '../src/campus.js';
@@ -49,7 +51,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
     if (
       !index(week - 1, 14) ||
       !Number.isInteger(week) ||
-      !titleOf(kind) || (kind==='spaceport'&&m.modules!==undefined&&!validModules(m.modules)) || !validStart(m) || (m.season!==undefined&&!validTable(m.season)) ||
+      !titleOf(kind) || !validControl(m) || (kind==='spaceport'&&m.modules!==undefined&&!validModules(m.modules)) || !validStart(m) || (m.season!==undefined&&!validTable(m.season)) ||
       step >= 500 ||
       !index(m.earlier, 16384)
     )
@@ -68,7 +70,8 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
       participants: 0,
       entries: 0,
     });
-    if(isAcademy(kind))beginAcademy(e,m,online);
+    if(controlKind(kind))beginControl(room,e,m,online);
+    else if(isAcademy(kind))beginAcademy(e,m,online);
     else if(inClass(kind))startCampus(e,now);
     if (kind === 'market') Object.assign(e, { offers: [], tools: [], next: 1 });
     if(tournament(kind))startContest(e,online?.size||1);
@@ -83,6 +86,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
   if(e&&m.type==='react'&&m.stage===e.stage)return react(room,e,seat,m);
   if (!e || e.closed || m.stage !== e.stage) return false;
   const kind = e.kind;
+  if(controlKind(kind))return playControl(room,seat,m);
   if(isAcademy(kind))return playAcademy(room,seat,m);
   if(inClass(kind))return playCampus(room,seat,m,random,now);
   if(isLeague(kind))return leagueAction(room,seat,m);
@@ -164,13 +168,14 @@ export function ownCampaign(r, s) {
   return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...fleetSeat(e,s), ...ownLeague(e,s),...(isAcademy(e.kind)?academySeat(e,s,s.cadet?.id===e.id?s.cadet:null):inClass(e.kind)?campusSeat(e,s):{}) } : null };
 }
 export function campaignTerm(r) {
-  return { ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+  return { ...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
   const e = current(room);
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};
+  if(e.kind==='detour'&&e.closed&&e.summary)desk.branch=e.summary;
   if (inClass(e.kind)) campusReport(room,e,view,desk);
   if(isAcademy(e.kind))academyReport(room,e,view,desk);
   if (e.kind === 'reasons' || e.kind === 'apply') view.card = questionFor(e);
@@ -206,6 +211,7 @@ export function campaignReport(room, seats, online) {
     if (e.entries >= 3) {
       const low = Math.min(...e.correct) / e.entries;
       const method = low < 0.5 ? 'concrete' : low < 0.75 ? 'rule' : 'check';
+      desk.lowest=Math.min(...e.correct);
       desk.rates = e.correct.map((n) => Math.round((100 * n) / e.entries));
       desk.advice =
         (method === 'check'

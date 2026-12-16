@@ -1,3 +1,6 @@
+import {duel as editedDuel} from '../src/class-challenges.js';
+import {eventTask,eventPoints,branchCard,dispatch,exampleTrip,roverProgram} from '../src/mission-control.js';
+import {tracePath} from '../src/trace-lab.js';
 import { contract,incident,blueprint,correct } from '../src/academy-data.js';
 import { builderProgram,freshWorld,journey,recipes } from '../src/outpost.js';
 import {timelineExample} from '../src/time-machine.js';
@@ -45,6 +48,13 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
+for(const tile of '0123456789a')for(const stage of [0,1,2])for(let id=1;id<=4;id++){
+  const e={base:tile.repeat(35),stage,bonus:[0,0,0,0]};
+  const trip=dispatch(e,id-1,samples(roverProgram(e,id-1,exampleTrip(e,id))));
+  assert(!trip.error,trip.error);
+  assert.equal(trip.donated[id%4],2);
+}
+console.log('132 Python expeditions across all plot types and crew assignments passed.');
 function checkAcademy(t){
   assert.deepEqual(samples(t.solution+t.runner),t.answer,t.goal);
   assert(!correct(samples(t.starter+t.runner),t.answer),t.goal);
@@ -66,8 +76,30 @@ for(const [,program] of recipes){
 }
 assert.equal(colonyMap[3],4);
 console.log('Academy verified 70 career contracts, 36 incidents, creator operations, 14 branching examples and three rover programs.');
+for(let rule=0;rule<4;rule++)for(let n=3;n<=30;n++)for(const edit of [0,1]){
+ const q=editedDuel(rule,n,edit);
+ assert.deepEqual(run(q.code,'[lecturer(i) for i in range(61)]')[1],Array.from({length:61},(_,x)=>q.wrong(x)));
+ assert(q.target>0&&q.accepts(q.minimum,q.correct(q.minimum)));
+}
+for(let week=1;week<=14;week++){
+ for(const track of [0,1,2]){
+ const {q}=branchCard({week,track});
+ assert.equal(run(q.code)[0],q.answer);
+ }
+ for(const seed of [0,1,2,3,4,5,4294967295])for(let stage=0;stage<4;stage++){
+ const e={stage,week,seed}, q=eventTask(e);
+ assert.equal(eventPoints(e,stage?{values:samples(q.solution+q.suffix)}:{answer:run(q.code)[0]}),100);
+ }
+}
+console.log('224 lecturer programs, 42 adaptive branches and 392 Olympic entries passed.');
 for (const [, code] of memoryLessons) run(code);
-for (let id=0;id<4;id++) for(const [d,k] of [[1,1],[1,10],[7,3],[10,10]]) {
+for(let w=1;w<=14;w++)for(let v=1;v<=20;v++){
+ const {q,steps}=tracePath(w,v);
+ const [output,probes]=run(q.code,'['+steps.slice(0,2).map(s=>'int('+s.probe+')').join(',')+']');
+ assert.deepEqual([...probes,output], [steps[0].value,steps[1].value,String(steps[2].value)],'Checkpoint W'+w+' set '+v);
+}
+console.log('All 840 trace checkpoints verified in Python.');
+for (let id=0;id<6;id++) for(const [d,k] of [[1,1],[1,10],[7,3],[10,10]]) {
   const q=model(id,d,k);
   const results=samples(q.prefix+q.code+q.suffix);
   assert.equal(results.length,q.reference.length);
@@ -82,7 +114,7 @@ for (let week=1;week<=14;week++){
     }
   }
 }
-console.log('All 28 faulty examples, 28 repairs, 16 engineering models and five memory examples checked in Pyodide.');
+console.log('All 28 faulty examples, 28 repairs, 24 engineering cases and five memory examples checked in Pyodide.');
 for (let week=1;week<=14;week++){
   const q=investigation(week);
   assert.equal(run(q.code)[0],q.answer);

@@ -75,7 +75,7 @@ function stars({ rect }, t) {
       i % 5 === 0 ? 3 : 2,
     );
 }
-function pip({ rect: r, circle: d, line }, x, y, t, mood, gear) {
+export function pip({ rect: r, circle: d, line }, x, y, t, mood, gear) {
   const h = Math.round(4 * Math.sin(8 * Math.PI * t));
   y += h;
   const lift = mood === 'win' ? Math.round(22 * (1 + Math.sin(8 * Math.PI * t))) : 0;

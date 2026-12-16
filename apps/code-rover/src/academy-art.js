@@ -2,7 +2,7 @@ import { animation } from './voyage-art.js';
 import { coordinates, tile, height } from './outpost.js';
 
 // Hand-drawn terraces share their transform with the map's hit testing.
-export function vista(frames, modules, description, launch = false) {
+export function vista(frames, modules, description, launch = false, shared = false) {
   return animation(
     description,
     ({ c, rect, circle, line, text }, t) => {
@@ -107,17 +107,19 @@ export function vista(frames, modules, description, launch = false) {
           }
         }
       }
-      line(216, 55, 544, 83, 0, 5);
-      line(216, 54, 544, 82, 2, 2);
-      for (let i = 0; i < 14; i++) {
-        const x = 221 + 23 * i,
-          y = 55 + Math.floor(i * 1.95),
-          h = modules[i] ? 12 + modules[i] * 2 : 6;
-        rect(x - 3, y - h, 17, h, 1);
-        rect(x - 3, y - h, 14, h, modules[i] ? 2 : 7);
-        rect(x - 4, y - h, 17, 3, modules[i] ? 5 : 0);
-        for (let k = 5; k < h; k += 6) rect(x, y - h + k, 7, 3, 0);
-        if (modules[i]) line(x + 4, y - h, x + 4, y - h - 4, 4, 2);
+      if (!shared) {
+        line(216, 55, 544, 83, 0, 5);
+        line(216, 54, 544, 82, 2, 2);
+        for (let i = 0; i < 14; i++) {
+          const x = 221 + 23 * i,
+            y = 55 + Math.floor(i * 1.95),
+            h = modules[i] ? 12 + modules[i] * 2 : 6;
+          rect(x - 3, y - h, 17, h, 1);
+          rect(x - 3, y - h, 14, h, modules[i] ? 2 : 7);
+          rect(x - 4, y - h, 17, 3, modules[i] ? 5 : 0);
+          for (let k = 5; k < h; k += 6) rect(x, y - h + k, 7, 3, 0);
+          if (modules[i]) line(x + 4, y - h, x + 4, y - h - 4, 4, 2);
+        }
       }
       const p = t * (frames.length - 1),
         k = Math.floor(p),
@@ -151,7 +153,13 @@ export function vista(frames, modules, description, launch = false) {
       circle(dx, dy - 31, 7, 0);
       circle(dx, dy - 31, 4, 5);
       rect(0, 0, 137, 23, 0);
-      text('MARS / ' + String(modules.filter(Boolean).length).padStart(2, '0') + ' OF 14', 9, 16, 5, 13);
+      text(
+        shared ? 'SHARED MARS' : 'MARS / ' + String(modules.filter(Boolean).length).padStart(2, '0') + ' OF 14',
+        9,
+        16,
+        5,
+        13,
+      );
       if (launch) text('LIFT OFF', 570, 211, 3, 17);
     },
     launch ? 5 : Math.min(8, Math.max(1, frames.length * 0.42)),

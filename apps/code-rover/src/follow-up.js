@@ -53,6 +53,7 @@ export function sequence(data, w, last, day = today()) {
     .sort((a, b) => b.score - a.score || Math.abs(a.w - w) - Math.abs(b.w - w));
 }
 export function journey(panel, { player, week, open }) {
+  panel.append(group(action('longMock','Personalised and full practice papers',()=>open('mock',week)),action('stepPractice','Pen tracing · spot the first mistake',()=>open('traceLab',week)),action('objectives','Review learning objectives',()=>open('readiness',week))));
   panel.append(action('joinCup','Exam Championship · five-minute paper',()=>open('cup',week)));
   const d = player.data,
     day = today();

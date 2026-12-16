@@ -57,7 +57,7 @@ try {
   await launch('council', 'Crew decision');
   assert.equal(
     await host.evaluate(
-      () => Object.keys(JSON.parse(localStorage.getItem('engg1001:semester:7'))?.records || {}).length,
+      () => Object.keys(JSON.parse(localStorage.getItem('engg1001:semester:8'))?.records || {}).length,
     ),
     0,
     'Solo rehearsal does not count as a lecture',
@@ -200,7 +200,7 @@ try {
   await click(host, 'leaveRoom');
   await click(host, 'endClass');
   await a.locator('#lounge:visible').waitFor();
-  const term = await host.evaluate(() => JSON.parse(localStorage.getItem('engg1001:semester:7')));
+  const term = await host.evaluate(() => JSON.parse(localStorage.getItem('engg1001:semester:8')));
   const [sample] = Object.values(term.records);
   assert.deepEqual(
     sample.insights.map((q) => q.correct),

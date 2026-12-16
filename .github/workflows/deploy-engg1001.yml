@@ -145,13 +145,25 @@ jobs:
         run: |
           pnpm --filter neurodesk-webapps --filter code-rover... --filter @neurodesk/desktop... install --frozen-lockfile
           pnpm exec playwright install --with-deps --only-shell chromium
-          for suite in homeward campaign autopilot fleet frontier colony seminar live crew rescue; do
-            if ! timeout --kill-after=10s 4m node "apps/code-rover/test/$suite.mjs"; then
-              echo "::warning::Retrying $suite in a fresh temporary room"
-              sleep 8
-              timeout --kill-after=10s 4m node "apps/code-rover/test/$suite.mjs"
-            fi
-          done
+          # Use separate temporary rooms. Wait for both groups before rollback.
+          verify_rooms() {
+            local suite
+            for suite in "$@"; do
+              if ! timeout --kill-after=10s 4m node "apps/code-rover/test/$suite.mjs"; then
+                echo "::warning::Retrying $suite in a fresh temporary room"
+                sleep 8
+                timeout --kill-after=10s 4m node "apps/code-rover/test/$suite.mjs" || return 1
+              fi
+            done
+          }
+          verify_rooms fleet frontier colony live crew &
+          first=$!
+          verify_rooms homeward campaign autopilot seminar rescue &
+          second=$!
+          failed=0
+          wait "$first" || failed=1
+          wait "$second" || failed=1
+          exit "$failed"
 
   rollback:
     needs: [publish, verify-classroom]

@@ -5,10 +5,10 @@ import { animation } from './voyage-art.js';
 const models = [
   [
     'Bridge',
-    'Load',
-    'Stiffness',
+    'Load (kN)',
+    'Stiffness (kN/mm)',
     'Track the elastic response of a toy span as a carrier crosses.',
-    'deflection',
+    'deflection mm',
     'return demand * (4*t*(1-t))**2 / design',
     (t, d, k) => (d * (4 * t * (1 - t)) ** 2) / k,
     'Predict which position gives the largest deflection.',
@@ -16,10 +16,10 @@ const models = [
   ],
   [
     'Solar farm',
-    'Cloud cover',
+    'Cloud cover (tenths)',
     'Panel count',
-    'Simulate storage for one daylight period. A nearby base draws 2 units each tick.',
-    'stored',
+    'Simulate storage for one daylight period. A nearby base draws 2 Wh each tick. Each panel yields up to 1 Wh per tick.',
+    'storage Wh',
     'sun = max(0, sin(pi*t))\nreturn max(0, last + design*sun*(1-demand/10) - 2)',
     (t, d, k, x) => Math.max(0, x + k * Math.sin(Math.PI * t) * (1 - d / 10) - 2),
     'Will the battery finish with energy to spare?',
@@ -46,6 +46,28 @@ const models = [
     (t, d, k, x, b, i) => (!i ? d : i === 1 ? x : x + 0.93 * (x - b) - k * x * 0.01),
     'How does the spring strength change the oscillation?',
     'A tick is one fixed time step. The force pulls toward zero.',
+  ],
+  [
+    'Water network',
+    'Households',
+    'Pump flow (L/min)',
+    'A pump feeds a 60 L tank. Each home draws 1 L/min and a second line opens during peak use.',
+    'water L',
+    'draw = demand + (3 if 12 <= tick < 22 else 0)\nreturn min(60, max(0, last + design - draw))',
+    (t, d, k, x, b, i) => Math.min(60, Math.max(0, x + k - d - (i >= 12 && i < 22 ? 3 : 0))),
+    'Can you supply the peak without emptying the tank?',
+    'Empty start. Each tick lasts one minute. The second line draws 3 L/min. Excess spills and unmet demand is lost.',
+  ],
+  [
+    'Biomedical sensor',
+    'Noise amplitude (mV)',
+    'Smoothing (tenths)',
+    'Track a synthetic instrument test pulse through alternating noise.',
+    'signal mV',
+    'raw = (8 if 10 <= tick < 30 else 0) + demand * (-1)**tick\nreturn last + (raw-last) * design / 10',
+    (t, d, k, x, b, i) => x + (((i >= 10 && i < 30 ? 8 : 0) + d * (-1) ** i - x) * k) / 10,
+    'Can you reduce the ripple without hiding the pulse?',
+    'Bench data only. Sample interval 1 ms. A response of 10 follows the probe immediately. The filter starts at zero.',
   ],
 ];
 export function experiment(id, demand, design) {
@@ -144,6 +166,33 @@ export function simulation(id, values, unit, baseline) {
           rect(250 - 25 * k, 105, 5, 11, 1);
         }
         text('Queue display capped at 10', 16, 178, 2, 13);
+      } else if (id === 4) {
+        rect(34, 57, 82, 15, 2);
+        rect(99, 57, 17, 35, 2);
+        circle(35, 64, 20, 7);
+        line(25, 64, 45, 64, 5, 4);
+        line(35, 54, 35, 74, 5, 4);
+        rect(72, 95, 113, 82, 2);
+        rect(77, 95, 103, 76, 0);
+        const depth = Math.max(0, Math.min(1, value / 60)) * 76;
+        rect(77, 171 - depth, 103, depth, 5);
+        rect(183, 150, 76, 10, 2);
+        for (let j = 0; j < 3; j++) {
+          rect(218 + j * 30, 117, 24, 28, 4);
+          rect(225 + j * 30, 130, 8, 15, 1);
+        }
+        for (let j = 0; j < 6; j++) circle(42 + ((22 * t + j / 6) % 1) * 52, 64, 3, 5);
+        text('60 L', 146, 83, 2);
+      } else if (id === 5) {
+        rect(17, 53, 285, 126, 2);
+        rect(23, 59, 273, 114, 0);
+        for (let j = 0; j < 9; j++) line(28 + j * 32, 61, 28 + j * 32, 171, 1, 1);
+        for (let j = 0; j < 6; j++) line(26, 64 + j * 21, 292, 64 + j * 21, 1, 1);
+        const y = (n) => 130 - 50 * Math.max(-1, Math.min(1, n / peak));
+        for (let j = 1; j <= i; j++)
+          line(30 + 6.5 * (j - 1), y(values[j - 1]), 30 + 6.5 * j, y(values[j]), 5, 2);
+        circle(30 + 6.5 * pos, y(value), 4, 4);
+        text('PROBE', 111, 47, 3);
       } else {
         const cy = 116 + 56 * h;
         rect(102, 40, 98, 5, 2);
@@ -171,8 +220,24 @@ export function sandbox(panel, ctx) {
     stop();
     scene?.stop();
     const row = (player.data['sim-' + (id + 1)] ??= {});
-    const defaults = id === 1 ? [3, 8] : [6, 5];
+    const defaults = id === 1 ? [3, 8] : id === 4 ? [4, 6] : [6, 5];
     const t = experiment(id, ...defaults);
+    const target = experiment(
+      id,
+      ...[
+        [8, 4],
+        [2, 7],
+        [6, 7],
+        [6, 4],
+        [5, 7],
+        [3, 4],
+      ][id],
+    ).reference;
+    const calibrate = node('input');
+    calibrate.type = 'checkbox';
+    calibrate.id = 'calibrate';
+    const targetLabel = node('label', '', 'nd-check');
+    targetLabel.append(calibrate, node('span', 'Match hidden settings from simulated readings'));
     const view = box(),
       out = codeBlock(''),
       msg = status('modelStatus');
@@ -182,6 +247,7 @@ export function sandbox(panel, ctx) {
       out.textContent = '';
       msg.textContent = 'Run to update the chart.';
     };
+    calibrate.onchange = refresh;
     const cell = notebookCell(
       'modelPython',
       'Python model',
@@ -216,19 +282,58 @@ export function sandbox(panel, ctx) {
       const code = cell.value,
         inputs = params(),
         q = experiment(id, ...inputs);
+      const calibrating = calibrate.checked;
       run.disabled = true;
       const result = await execute(q.prefix + code + q.suffix, out);
       run.disabled = false;
-      if (!result || !cell.isConnected || cell.value !== code || params().join() !== inputs.join()) return;
+      if (
+        !result ||
+        calibrating !== calibrate.checked ||
+        !cell.isConnected ||
+        cell.value !== code ||
+        params().join() !== inputs.join()
+      )
+        return;
       if (!validSeries(result.samples)) {
         msg.textContent = 'Return one finite number between −100,000 and 100,000 each step.';
         return;
       }
       scene?.stop();
-      scene = simulation(id, result.samples, q.unit, q.reference);
+      const series = calibrating ? target : q.reference;
+      scene = simulation(id, result.samples, q.unit, series);
       const same = result.samples.every((n, i) => Math.abs(n - q.reference[i]) < 1e-6);
-      const log = result.samples.map((n, i) => [i, fmt(n), fmt(q.reference[i])].join('\t')).join('\n');
-      view.replaceChildren(scene.panel, disclose('Tick · model · reference', codeBlock(log)));
+      const log = result.samples.map((n, i) => [i, fmt(n), fmt(series[i])].join('\t')).join('\n');
+      const cursor = node('input'),
+        reading = note('');
+      cursor.type = 'range';
+      cursor.id = 'twinTick';
+      cursor.min = 0;
+      cursor.max = 40;
+      cursor.value = 40;
+      cursor.setAttribute('aria-label', 'Inspect model tick');
+      const inspect = () => {
+        const j = +cursor.value;
+        reading.textContent =
+          'Tick ' + j + ' · ' + q.unit + ' ' + fmt(result.samples[j]) + ' · reference ' + fmt(series[j]);
+      };
+      cursor.oninput = () => {
+        scene.stop();
+        scene.seek(+cursor.value / 40);
+        inspect();
+      };
+      inspect();
+      view.replaceChildren(scene.panel, reading, cursor, disclose('Tick · model · reference', codeBlock(log)));
+      if (calibrating) {
+        const error = Math.sqrt(result.samples.reduce((n, v, i) => n + (v - series[i]) ** 2, 0) / 41);
+        msg.textContent = same
+          ? 'Calibrated · all 41 readings match.' + award(ctx, row)
+          : 'Root mean square error ' +
+            error.toPrecision(3) +
+            ' · ' +
+            t.unit +
+            '. Change a slider or adjust your model and run again.';
+        return;
+      }
       msg.textContent = same
         ? 'Matches the reference. Change one rule and compare.'
         : 'Model differs from the reference' + award(ctx, row);
@@ -239,6 +344,7 @@ export function sandbox(panel, ctx) {
         node('strong', t.title),
         note(t.goal),
         note(t.definition),
+        targetLabel,
         group(...controls.map((c) => c.el)),
         cell,
         group(
@@ -258,8 +364,10 @@ export function sandbox(panel, ctx) {
     workspace.replaceChildren(grid);
   }
   panel.append(
-    node('strong', 'Engineering Sandbox', 'rover-title'),
-    note('Illustrative models in arbitrary units. Use for coding practice only.'),
+    node('strong', 'Engineering Sandbox · Digital twins', 'rover-title'),
+    note(
+      'Simulated systems for practice. Sliders range from 1 to 10. Match the reference using your own Python model.',
+    ),
     field(
       'scenario',
       'System',

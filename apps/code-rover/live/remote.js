@@ -1,3 +1,4 @@
+import {advanceControl} from '../src/mission-control.js';
 import { manifest } from './academy.js';
 import { more } from '../src/league.js';
 import { visibleStep } from './seminar.js';
@@ -24,7 +25,7 @@ export function remoteFrame(room, connected) {
       ? 'Waiting for flight systems'
       : 'Launch spacecraft'
     : next === 'seal'
-    ? more(e) ||
+    ? advanceControl(e) || more(e) ||
       continuing(e) ||
       (['lecture', 'relay', 'disaster'].includes(e.kind) && e.stage < 2) ||
       (!e.stage && ['court', 'auction'].includes(e.kind))

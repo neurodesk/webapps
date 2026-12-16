@@ -6,6 +6,7 @@ const option = (i, n = 3) => Number.isInteger(i) && i >= 0 && i < n;
 export function validStart(m) {
   if (m.kind === 'duel')
     return (
+      (m.edit===undefined||option(m.edit,2)) &&
       (m.rule === undefined || option(m.rule, problems.length)) &&
       (m.limit === undefined || (option(m.limit, 31) && m.limit >= 3))
     );
@@ -16,6 +17,7 @@ export function startChallenge(room, e, m, n) {
     e.target = targetFor(n);
     e.shields = shields(room.shields, m.shields);
   } else if (e.kind === 'duel') {
+    e.edit=m.edit??0;e.found=[];
     e.rule = m.rule ?? e.seed % 4;
     e.limit = m.limit ?? 4 + (e.seed % 16);
   } else if (e.kind === 'apply') e.matched = [e.week, 0, 0, 0, 0];
@@ -52,7 +54,8 @@ export function playChallenge(room, s, m) {
   if (m.type !== 'contribute' || old?.stage === e.stage) return false;
   const seat = { id: e.id, stage: e.stage };
   if (e.kind === 'duel') {
-    if (!duel(e.rule, e.limit).accepts(m.x, m.y)) return false;
+    if (!duel(e.rule,e.limit,e.edit).accepts(m.x,m.y)) return false;
+    e.found??=[];if(!e.found.includes(m.x))e.found.push(m.x);
     if (e.best == null || m.x < e.best) {
       e.best = m.x;
       e.tied = 0;

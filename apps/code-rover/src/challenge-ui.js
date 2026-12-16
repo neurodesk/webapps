@@ -85,9 +85,10 @@ export function challengeBoard(e) {
     );
     if (e.closed) root.append(disclose('One solution', codeBlock(q.solution)));
   } else if (e.kind === 'duel') {
-    const q = duel(e.rule, e.limit);
+    const q = duel(e.rule,e.limit,e.edit);
     root.append(
       node('strong', q.brief),
+      note(e.closed?(e.distinct>=q.target?'Class wins! ':'Lecturer holds the lead. ')+e.distinct+' distinct counterexamples · target '+q.target:'Class goal · find '+q.target+' different failing input'+(q.target===1?'':'s')+' together.'),
       codeBlock(q.code),
       note(
         'Find the smallest integer x from 0 to 60 that exposes the bug. Submit x and the correct result. One entry each. Ties share first place.',
@@ -199,7 +200,7 @@ export function enterChallenge({ e, me, entry, area, output, run, stop, submit, 
   } else if (e.kind === 'duel') {
     const x = input('duelInput', 'Test input x'),
       y = input('duelAnswer', 'Correct result');
-    const q = duel(e.rule, e.limit);
+    const q = duel(e.rule,e.limit,e.edit);
     const read = () => (/^\d{1,2}$/.test(x.value.trim()) && Number(x.value) <= 60 ? Number(x.value) : null);
     entry.append(
       group(

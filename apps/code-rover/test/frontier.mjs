@@ -186,7 +186,7 @@ try {
   await see(a, 'campaignStage', '50% best');
   await expect(display.locator('body')).toContainText('50% best', { timeout: 15000 });
   const sample = await host.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:7')).records)[0],
+    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:8')).records)[0],
   );
   assert.equal(sample.league[14][0], 300);
   assert.equal(sample.shields[0], 50);

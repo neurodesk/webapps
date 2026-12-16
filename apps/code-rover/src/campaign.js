@@ -1,3 +1,4 @@
+import {controlGames,controlKind,publicControl} from './mission-control.js';
 import {classrooms,inClass,campusView} from './campus.js';
 import {isLeague,activityView,events} from './league.js';
 import {activities, fleet, fleetView} from './fleet.js';
@@ -14,7 +15,7 @@ export const campaigns = [
   ['market', 'Code Trading'],
   ...activities,
   ...events,
-  ...classrooms,
+  ...classrooms, ...controlGames,
 ];
 export const titleOf = (kind) => campaigns.find(([k]) => k === kind)?.[1];
 export const squads = ['Sensors', 'Modelling', 'Flight control'];
@@ -94,6 +95,7 @@ export const usableDemo = (code) =>
 export function screenCampaign(e) {
   const { id, kind, week, stage, closed, participants, entries } = e;
   const out = { id, kind, week, stage, closed, participants, entries };
+  if(controlKind(kind))return {...out,...publicControl(e)};
   if(inClass(kind))return {...out,...campusView(e)};
   if(isLeague(kind))return {...out,...activityView(e)};
   if(fleet(kind))return {...out,...fleetView(e)};

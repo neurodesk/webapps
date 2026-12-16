@@ -1,3 +1,4 @@
+import {fullPaper,totalMarks,objectivesPanel} from './full-paper.js';
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
 import { today, topic } from './study-bank.js';
 import {
@@ -181,6 +182,7 @@ export function readiness(panel, ctx) {
       action('checkToday', 'Daily recall', () => ctx.open('daily')),
     ),
   );
+  panel.append(objectivesPanel(ctx.player.data,ctx.open));
   for (const row of rows) {
     const { w, last, state, hit, certainty, over, tries, days } = row;
     const card = disclose(
@@ -223,16 +225,18 @@ export function clearMock() {
   }
 }
 export function readMock(raw, now = Date.now()) {
-  if (!raw || raw.length > 120000) return null;
+  if (!raw || raw.length > 550000) return null;
   try {
     const s = JSON.parse(raw);
+    const full = [60,90,120,150,180].includes(s.minutes);
+    if(s.minutes!==undefined&&!full)return null;
     if (
       !Number.isInteger(s.end) ||
       s.end <= 0 ||
-      s.end > now + 3600000 ||
+      s.end > now + (full ? s.minutes*60000:3600000) ||
       !Array.isArray(s.items) ||
       !s.items.length ||
-      s.items.length > 5 ||
+      s.items.length > (full?14:5) ||
       new Set(s.items.map((r) => r.w)).size !== s.items.length
     )
       return null;
@@ -241,7 +245,7 @@ export function readMock(raw, now = Date.now()) {
         (r) =>
           Number.isInteger(r.w) &&
           r.w > 0 &&
-          r.w <= 14 &&
+          r.w <= 14 && (!full||[1,2,3].includes(r.weight)) &&
           Number.isInteger(r.v) &&
           r.v >= 1 &&
           r.v <= 20 &&
@@ -254,9 +258,10 @@ export function readMock(raw, now = Date.now()) {
     )
       return null;
     return {
-      end: s.end,
+      end: s.end,...(full?{minutes:s.minutes}:{}),
       submitted: s.submitted === true,
-      items: s.items.map(({ w, v, c, answer, code, mark }) => ({
+      items: s.items.map(({ w, v, c, answer, code, mark,weight }) => ({
+        ...(full?{weight}:{}),
         w,
         v,
         c,
@@ -326,7 +331,7 @@ export function personalMock(panel, ctx) {
         };
       });
       const card = box(
-        node('strong', topic(w) + ' · trace ' + Number(right) + ' / 1'),
+        node('strong', topic(w) + (item.weight?' · ×'+item.weight:'')+' · trace ' + Number(right) + ' / 1'),
         note('Your prediction · ' + (answer || 'Blank') + ' · ' + confidence[c]),
         codeBlock(trace.code),
         note('Output · ' + trace.answer),
@@ -351,7 +356,7 @@ export function personalMock(panel, ctx) {
           }),
           out,
         );
-      return { w, right, marks, card, code };
+      return { w, right, marks, card, code,weight:item.weight||1 };
     });
     player.save();
     form.replaceChildren(
@@ -361,21 +366,24 @@ export function personalMock(panel, ctx) {
         let correct = 0,
           syntax = 0,
           logic = 0;
-        for (const { w, right, marks, code } of results) {
+        let weighted=0;
+        for (const { w, right, marks, code,weight } of results) {
           const row = (player.data['cadet-' + w] ??= {});
-          const mask = code.trim() ? marks.mask() : 0;
+          const mask = code.trim() || session.minutes ? marks.mask() : 0;
+          (player.data['academy-'+w]??={}).needsReview=!right;
           row.guide = (mask >> 2) & 1;
           row.handScore = ((mask >> 1) & 1) + (mask & 1);
           correct += Number(right);
           syntax += row.guide;
           logic += row.handScore;
+          weighted += (Number(right)+row.handScore+row.guide)*weight;
         }
         player.save();
         clearMock();
         form.querySelectorAll('input, #saveMarks').forEach((input) => (input.disabled = true));
         form.querySelector('#closeMockReview').hidden = true;
         message.textContent =
-          'Traces ' +
+          (session.minutes?'Weighted practice score '+weighted+' / '+totalMarks(items)+' · ':'')+'Traces ' +
           correct +
           ' / ' +
           results.length +
@@ -400,7 +408,7 @@ export function personalMock(panel, ctx) {
   function write() {
     form.replaceChildren(
       note(
-        'Five minutes per topic. No hints, highlighting or execution here. Drafts stay in this tab until you record marks or discard. The timer keeps running if you leave.',
+        (session.minutes?session.minutes+' minutes · '+totalMarks(session.items)+' practice marks. Write on paper or type. You can self-mark a paper answer without transcribing it.':'Five minutes per topic.')+' No hints or execution here. Drafts stay in this tab until you record marks or discard. The timer keeps running if you leave.',
       ),
     );
     for (const item of session.items) {
@@ -428,7 +436,7 @@ export function personalMock(panel, ctx) {
       input.oninput = () => change('answer', input.value);
       form.append(
         box(
-          node('strong', topic(w)),
+          node('strong', topic(w)+(item.weight?' · '+item.weight*4+' marks · ×'+item.weight:'')),
           note('Predict the output exactly.'),
           codeBlock(trace.code),
           input,
@@ -484,6 +492,7 @@ export function personalMock(panel, ctx) {
       ),
       list,
       action('mockStart', 'Start my timed paper', () => start(through)),
+      fullPaper(ctx,paper=>{if(!paper)return;session=paper;save();write()}),objectivesPanel(player.data,ctx.open),
     );
     refresh();
   }

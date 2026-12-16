@@ -1,21 +1,17 @@
 import { node, action, group, note, box, codeBlock, status } from './study-tools.js';
 import { traceCard, writing, topic } from './study-bank.js';
 
-export function handwriting(panel, week, version, player) {
-  const q = traceCard(week, version),
-    task = writing(week, version);
+export function writingPad(id, locked = () => false) {
   const pad = node('canvas', '', 'nd-plot-canvas rover-plot');
   pad.width = 980;
   pad.height = 540;
-  pad.id = 'writingPad';
+  pad.id = id;
   pad.setAttribute('aria-label', 'Write here using a pen or pointer, or use the text area below.');
   pad.setAttribute('role', 'img');
   pad.style.touchAction = 'none';
   const ctx = pad.getContext('2d');
   const strokes = [];
-  let active,
-    handed = false,
-    started = Date.now();
+  let active;
   const draw = () => {
     ctx.fillStyle = '#fffdf4';
     ctx.fillRect(0, 0, pad.width, pad.height);
@@ -35,7 +31,7 @@ export function handwriting(panel, week, version, player) {
     }
   };
   function add(e) {
-    if (!active || handed) return;
+    if (!active || locked()) return;
     const rect = pad.getBoundingClientRect();
     active.push([
       ((e.clientX - rect.left) * pad.width) / rect.width,
@@ -44,7 +40,7 @@ export function handwriting(panel, week, version, player) {
     draw();
   }
   pad.onpointerdown = (e) => {
-    if (handed || !e.isPrimary) return;
+    if (locked() || !e.isPrimary) return;
     pad.setPointerCapture(e.pointerId);
     active = [];
     strokes.push(active);
@@ -57,6 +53,15 @@ export function handwriting(panel, week, version, player) {
     active = null;
   };
   draw();
+  return { pad, strokes, draw };
+}
+
+export function handwriting(panel, week, version, player) {
+  const q = traceCard(week, version),
+    task = writing(week, version);
+  let handed = false;
+  const started = Date.now();
+  const { pad, strokes, draw } = writingPad('writingPad', () => handed);
   const paper = node('textarea', '', 'rover-notes');
   paper.id = 'paperWorking';
   paper.rows = 4;
@@ -75,7 +80,11 @@ export function handwriting(panel, week, version, player) {
       controls.hidden = true;
       const seconds = Math.floor((Date.now() - started) / 1000);
       output.textContent =
-        'Time used · ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s. Compare one part at a time.';
+        'Time used · ' +
+        Math.floor(seconds / 60) +
+        ' min ' +
+        (seconds % 60) +
+        ' s. Compare one part at a time.';
       const marks = [];
       const total = status('handTotal');
       function criterion(text) {

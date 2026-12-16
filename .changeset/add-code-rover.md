@@ -28,3 +28,5 @@ Add weekly lecture plans and Lecturer Autopilot, private tutor co-hosts, five li
 Add five cooperative and competitive Python activities, a moderated gallery, weekly feedback, live learning support, personal recaps and a tablet remote. Connect Python checks to paper practice and add an interactive textbook, engineering measurements and a richer Jupyter portfolio.
 
 Explore a 14-station Mars map with a programmable scout, trace Python visually and plan exam revision. Run multiplayer club challenges, a written practice round and a delayed check. Lecturers can replay lessons, reuse approved challenges with permission and let students share a failed check privately with an assigned tutor.
+
+Add shared rover expeditions, a four-event team competition, adaptive lecture branches, teaching packs, focus mode, digital twin calibration, step tracing, objective-based practice papers and a companion that develops with practice.

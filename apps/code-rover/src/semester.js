@@ -1,3 +1,6 @@
+import {kits,matchedReview} from './teaching-kit.js';
+import {sharedMap} from './live-expedition.js';
+import {validAtlas,atlasFor} from './mission-control.js';
 import {conceptPanel,tutorPractice,dressRehearsal} from './academy-teaching.js';
 import {combineModules,validModules} from './academy-data.js';
 import {validShields,shields} from './class-challenges.js';
@@ -25,7 +28,8 @@ const rescueTerm='engg1001:semester:3';
 const frontierTerm='engg1001:semester:4';
 const campusTerm='engg1001:semester:5';
 const previousTerm='engg1001:semester:6';
-const key = 'engg1001:semester:7';
+const academyTerm='engg1001:semester:7';
+const key = 'engg1001:semester:8';
 const sourceStamp = key + ':previous';
 const topics = missions.map((m) => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
 export const choices = [
@@ -56,7 +60,7 @@ export function readTerm(text) {
   const data = empty();
   data.goal = input.goal;
   check(Object.keys(input.records).length <= 500);
-  for (const [id, { modules, units, lessons, cups, decisions, insights,covered,relays,surveys,pulses,league,trends,shields,applications }] of Object.entries(input.records)) {
+  for (const [id, { atlas,branches,modules, units, lessons, cups, decisions, insights,covered,relays,surveys,pulses,league,trends,shields,applications }] of Object.entries(input.records)) {
     check(
       /^\d{13}$/.test(id) && Array.isArray(units) && units.length === 14 && units.every((v) => valid(v, 0, 1200)),
     );
@@ -69,12 +73,14 @@ export function readTerm(text) {
     if(surveys!==undefined)check(Array.isArray(surveys)&&surveys.length<=42&&surveys.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every(n=>valid(n,0,row[1]))));
     if(pulses!==undefined)check(Array.isArray(pulses)&&pulses.length<=42&&pulses.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every(n=>valid(n,row[1],5*row[1]))));
     if(league!==undefined)check(validTable(league));
+    if(atlas!==undefined)check(validAtlas(atlas));
+    if(branches!==undefined)check(Array.isArray(branches)&&branches.length<=42&&branches.every(row=>Array.isArray(row)&&row.length===4&&valid(row[0],1,14)&&valid(row[1],0,2)&&valid(row[2],3,1200)&&valid(row[3],0,row[2])));
     if(modules!==undefined)check(validModules(modules));
     if(shields!==undefined)check(validShields(shields));
     if(applications!==undefined)check(Array.isArray(applications)&&applications.length<=42&&applications.every(validComparison));
     if(trends!==undefined)check(Array.isArray(trends)&&trends.length<=42&&trends.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every((v,i)=>valid(v,i===2?-1:0,row[1]))));
     data.records[id] = {
-      ...(modules?{modules}:{}),
+      ...(atlas?{atlas}:{}),...(branches?{branches}:{}),...(modules?{modules}:{}),
       ...(shields?{shields}:{}),...(applications?{applications}:{}),
       ...(league?{league}:{}),...(trends?{trends}:{}),
       ...(pulses?{pulses}:{}),
@@ -145,7 +151,7 @@ export function semester(start, current, active) {
   let stamp;
   function readStored() {
     const stored = localStorage.getItem(key);
-    const prior = localStorage.getItem(previousTerm) ?? localStorage.getItem(campusTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
+    const prior = localStorage.getItem(academyTerm) ?? localStorage.getItem(previousTerm) ?? localStorage.getItem(campusTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
     const current = stored === null ? empty() : readTerm(stored);
     stamp = undefined;
     try {
@@ -183,8 +189,10 @@ export function semester(start, current, active) {
         if (change.id) next.records[change.id] = data.records[change.id];
         data = next;
       }
-      localStorage.setItem(key, JSON.stringify(data));
-      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(campusTerm);localStorage.removeItem(campusTerm+':previous');localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(frontierTerm);localStorage.removeItem(frontierTerm+':previous');localStorage.removeItem(rescueTerm);localStorage.removeItem(rescueTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
+      const serialized = JSON.stringify(data);
+      check(new Blob([serialized]).size <= 1000000);
+      localStorage.setItem(key, serialized);
+      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(academyTerm);localStorage.removeItem(academyTerm+':previous');localStorage.removeItem(campusTerm);localStorage.removeItem(campusTerm+':previous');localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(frontierTerm);localStorage.removeItem(frontierTerm+':previous');localStorage.removeItem(rescueTerm);localStorage.removeItem(rescueTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
       else if (stamp !== undefined) localStorage.setItem(sourceStamp, stamp);
     } catch {
       available = false;
@@ -226,7 +234,9 @@ export function semester(start, current, active) {
     const rows = totals(data);
     const count = Object.keys(data.records).length;
     summary.replaceChildren(node('strong', count + ' sessions · aggregate class progress'));
-    summary.append(conceptPanel(data),recoveryPanel(data,start,active,feedback),courseReport(data));
+    const atlas=atlasFor(data.records);
+    if(/[1-9a]/.test(atlas))summary.append(disclose('Shared Mars · saved class map',sharedMap(atlas)));
+    summary.append(matchedReview(data),conceptPanel(data),recoveryPanel(data,start,active,feedback),courseReport(data));
     const applied=Object.values(data.records).flatMap(r=>r.applications||[]);
     if(applied.length)summary.append(disclose('Learning transfer · matched responses',...applied.slice(-42).reverse().map(transferBoard)));
     const shield=shieldHistory();
@@ -398,6 +408,7 @@ export function semester(start, current, active) {
     editor.replaceChildren(
       field('lectureWeek', 'Plan a week', topics, week, (n) => configure(Number(n))),
       node('strong',lectures[week-1][0]),
+      kits(week),
       rehearsal(week),
       dressRehearsal(week,dataForWeek,choices),
       tutorPractice(week),
@@ -516,7 +527,7 @@ export function semester(start, current, active) {
     const sample = {...s.term,covered:[...covered]};
     // A lecturer can rehearse a plan alone. Do not make that empty room the latest class.
     if ((!covered.size || !s.joined) && !sample.lessons.length && !sample.units.some(Boolean) &&
-      !sample.shields && !sample.applications?.length && !sample.league && !sample.trends?.length && !sample.relays && !sample.surveys?.length && !sample.pulses?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
+      !sample.atlas && !sample.branches?.length && !sample.shields && !sample.applications?.length && !sample.league && !sample.trends?.length && !sample.relays && !sample.surveys?.length && !sample.pulses?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
     const signature = id + JSON.stringify(sample);
     if (signature === last) return;
     last = signature;
@@ -530,6 +541,7 @@ export function semester(start, current, active) {
     nearest,
     plan,
     league,
+    atlas:id=>atlasFor(data.records,id),
     modules:id=>combineModules(data.records,id),
     shields:shieldHistory,
     relays: () => relaysCompleted(data),

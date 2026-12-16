@@ -1,3 +1,4 @@
+import './control.js';
 import './academy.js';
 import { brief } from '../src/field-briefs.js';
 import { test, expect } from '@playwright/test';
@@ -187,7 +188,7 @@ test('Simulated students stay local, recover after a dropout and leave the lates
   const sockets = [];
   p.on('websocket', (s) => sockets.push(s.url()));
   await p.goto('./?today=home');
-  const id = 'engg1001:semester:7';
+  const id = 'engg1001:semester:8';
   await p.evaluate(
     (key) =>
       localStorage.setItem(

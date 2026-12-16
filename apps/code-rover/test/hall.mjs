@@ -79,6 +79,28 @@ try {
               if(s.me.cadet?.sent)seat['applied'+e.stage]=true;
               if(e.closed&&e.initial&&e.entries===total)seat.compared=true;
             }
+            if (s.campaign?.kind==='commons'){
+              const e=s.campaign;
+              if(!e.closed && seat.trip!==e.stage){
+                seat.trip=e.stage;
+                const tile=(s.me.id-1)%35;
+                const values=[1,tile%7,Math.floor(tile/7),...(e.stage?[]:[2,1,0]),3,0,0,5,s.me.id%4+1,0];
+                if(e.stage && !e.bonus.every(n=>n===2))window.traffic.errors.push('unsettled cargo');
+                client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:e.stage,values});
+              }
+              if(s.me.cadet?.sent)seat['trip'+e.stage]=true;
+              if(e.closed && e.entries===total && e.atlas.split('2').length-1===Math.min(total,35))seat.settled=true;
+            }
+            if (s.campaign?.kind==='medley'){
+              const e=s.campaign;
+              if(!e.closed && e.results)window.traffic.errors.push('early medals');
+              if(!e.closed && seat.event!==e.stage){
+                seat.event=e.stage;
+                client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:e.stage,...(e.stage?{values:[1,1,1,1]}:{answer:'1'})});
+              }
+              if(s.me.cadet?.sent)seat['event'+e.stage]=true;
+              if(e.closed && e.entries===total && e.results?.length===4)seat.medals=true;
+            }
             if (s.campaign?.kind==='disaster'){
               const e=s.campaign, crew=(s.me.id-1)%4;
               if(!e.closed && seat.disaster!==e.stage){
@@ -240,6 +262,17 @@ try {
   }
   await all('safe');
   console.log(total,'Disaster Day students credited through all three shifts, no outstanding damage');
+  for(const [kind,prop,n,done] of [['commons','trip',3,'settled'],['medley','event',4,'medals']]){
+    await host.locator('#campaignGame').selectOption(kind);
+    await host.locator('#launchCampaign').click();
+    for(let j=0;j<n;j++){
+      await all(prop+j);
+      await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+      await host.locator('#sealCampaign').click();
+    }
+    await all(done);
+    console.log(total,kind,'students completed',n,'stages');
+  }
   await host.locator('#liveWeek').selectOption('14');
   await host.locator('#campaignGame').selectOption('spaceport');
   await host.locator('#launchCampaign').click();

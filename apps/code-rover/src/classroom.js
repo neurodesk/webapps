@@ -1,3 +1,5 @@
+import {liveMap} from './teaching-kit.js';
+import {focusMode} from './focus-mode.js';
 import {paceAdvice} from './academy-teaching.js';
 import {studentShare} from './consult.js';
 import {liveSupport} from './pathways.js';
@@ -63,6 +65,7 @@ function dashboard(s) {
   $('deskHands').textContent = s.hands + ' asking for help';
   $('deskTally').replaceChildren(...(['vote', 'pair', 'revote'].includes(s.phase) ? s.counts.map((n, i) =>
     node('strong', 'ABC'[i] + ' · ' + n + (n === 1 ? ' vote' : ' votes'))) : []));
+  if(s.term)liveMap($('conceptMap'),s.term);
   const pace = s.pace;
   const week=s.campaign?.week||s.segment?.week||s.week||1;
   announce('paceCoach',paceAdvice(week,pace,s.campaignDesk?.radar,s.support?.signals,s.phase==='code'&&!s.custom?{n:s.rows.filter(r=>r.runs).length,correct:s.solved}:null).join(' · '));
@@ -225,6 +228,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
   $('classStats').after($('desk'));
   rally(10, 0.18, false, false, 2);
   $('liveWeek').replaceChildren(...missions.map(m => new Option('Week ' + m.week + ' · ' + m.topic, m.week)));
+  const focus=focusMode();
   const pairs = sharedCell(send);
   const paths=liveSupport(player,openPractice);
   const lecture = seminar(send, joinField);
@@ -340,6 +344,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
   let stepKey;
   function exit(message) {
     stepKey=null;
+    focus(null);
     $('followRoom').checked=false;
     announce('followHint','Open new class activities automatically from saved work. Timed exercises stay in place.');
     if (state?.host && state.term && (state.term.units.some(Boolean) || state.term.modules?.some(Boolean) || state.term.lessons.length))
@@ -369,7 +374,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     page = 0;
     $('finishSlot').append($('finishQuestion'));
     $('finishNumber').value = $('roomCode').value = $('inviteText').value = '';
-    for (const id of ['roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
+    for (const id of ['conceptMap','roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
     $('classTitle').textContent = 'Rover rally';
     $('classIdentity').textContent = 'ENGG1001 · Live classroom';
     $('roomClock').textContent = '';
@@ -577,6 +582,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     }
     poll(s, send, changed);
     stats(s);
+    focus(s);
     finish(s, changed);
     missionView();
     if (justPassed && !$('finishMission').hidden) $('finishQuestion').scrollIntoView({ block: 'nearest' });
@@ -681,7 +687,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     }
     else {
       $('paceCoach').textContent='';
-      for (const id of ['roster', 'historyTable', 'misses', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
+      for (const id of ['conceptMap','roster', 'historyTable', 'misses', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
     }
   };
   $('showHelp').onchange = $('findRover').oninput = () => refreshDesk(0);

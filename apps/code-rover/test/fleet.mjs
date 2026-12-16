@@ -1,3 +1,4 @@
+import {verifyControl} from './control.mjs';
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -175,9 +176,10 @@ try {
   await close();
   await see(host, 'campaignDesk', 'Clarity 1.0/5');
   const term = await host.evaluate(() =>
-    Object.values(JSON.parse(localStorage.getItem('engg1001:semester:7')).records).at(-1),
+    Object.values(JSON.parse(localStorage.getItem('engg1001:semester:8')).records).at(-1),
   );
   assert.deepEqual(term.pulses[0].slice(1), [3, 3, 6, 9]);
+  await verifyControl({a,b,c,host,display,tablet,start,close,click,select,see,run,frames});
   await start('makers');
   await see(tablet, 'remoteNext', 'Close without publishing');
   await click(a, 'openCreator');
