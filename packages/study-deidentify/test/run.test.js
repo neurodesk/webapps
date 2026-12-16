@@ -72,8 +72,8 @@ test('folder sink creates fresh directories, permits QC reads and removes .crswa
   const options = { now: new Date('2026-12-15T12:00:00Z') };
   const first = await createFolderSink(parent, options);
   const next = await createFolderSink(parent, options);
-  assert.match(first.name, /^study-deface-20261215-120000-[0-9a-f]{8}$/);
-  assert.match(next.name, /^study-deface-20261215-120000-[0-9a-f]{8}$/);
+  assert.match(first.name, /^study-deidentify-20261215-120000-[0-9a-f]{8}$/);
+  assert.match(next.name, /^study-deidentify-20261215-120000-[0-9a-f]{8}$/);
   assert.notEqual(first.name, next.name);
   await first.write('sub-01/data.json', '{}');
   assert.equal(decode(await first.read('sub-01/data.json')), '{}');

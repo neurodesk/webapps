@@ -30,6 +30,11 @@ const pages = {
 };
 
 for (const [page, route, expected] of [
+  ['neuro', '/study-deface', '/study-deidentify'],
+  ['neuro', '/study-deface/', '/study-deidentify/'],
+  ['neuro', '/study-deface/index.html?x=1#about', '/study-deidentify/index.html?x=1#about'],
+  ['all', '/study-deface/index.html?x=1#about', '/study-deidentify/index.html?x=1#about'],
+  ['msk', '/study-deface/x', 'https://webapps.neurodesk.org/study-deidentify/x'],
   ['neuro', '/dicom2vid', '/mri2vid'],
   ['neuro', '/dicom2vid/', '/mri2vid/'],
   ['neuro', '/dicom2vid/index.html?x=1#about', '/mri2vid/index.html?x=1#about'],
@@ -75,7 +80,7 @@ test('every app outside a catalogue redirects to its home host', () => {
       }
     }
   }
-  assert.deepEqual(movedAppRoutes(registry), { dicom2vid: '/mri2vid', lcmodel: '/mr-spectroscopy' });
+  assert.deepEqual(movedAppRoutes(registry), { 'study-deface': '/study-deidentify', dicom2vid: '/mri2vid', lcmodel: '/mr-spectroscopy' });
 });
 
 test('each 404 page names its catalogue and loads dicompare routing only where dicompare is served', () => {

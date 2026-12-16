@@ -1,4 +1,4 @@
-// Browser tools for the pipeline in @neurodesk/study-deface: dcm2niix per series and the
+// Browser tools for the pipeline in @neurodesk/study-deidentify: dcm2niix per series and the
 // Deface pipeline on niimath and MindGrab. The package decides what is saved; this module
 // only turns one planned series into images and one image into a defaced image.
 //

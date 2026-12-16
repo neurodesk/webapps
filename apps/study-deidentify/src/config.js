@@ -4,13 +4,13 @@ import automation from "../automation.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 
 export const APP = Object.freeze({
-  id: "study-deface",
+  id: "study-deidentify",
   title: automation.title,
   version: packageJson.version,
   operation: automation.defaultOperation,
 });
 
-export const ARCHIVE_NAME = "study-deface.zip";
+export const ARCHIVE_NAME = "study-deidentify.zip";
 export const REPORT_FILES = Object.freeze(["deidentification_report.json", "deidentification_report.tsv"]);
 
 // The eight @neurodesk/deface methods with the Deface app's labels, then "none".
