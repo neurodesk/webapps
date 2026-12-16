@@ -30,6 +30,10 @@ function defaultGuessSeriesRole(series, roleIds) {
  */
 const TERMINAL_DELIVERY_STATES = new Set(['accepted', 'partial', 'failed', 'cancelled', 'unknown']);
 
+function isAmbiguousTransportError(err) {
+  return err?.status == null || err.status >= 500;
+}
+
 export function definePacsPanel(view = globalThis.window) {
   return defineElement('nd-pacs-panel', window => class extends window.HTMLElement {
     static observedAttributes = ['disabled'];
@@ -478,7 +482,6 @@ export function definePacsPanel(view = globalThis.window) {
       const idempotencyKey = globalThis.crypto?.randomUUID
         ? globalThis.crypto.randomUUID()
         : `tx-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-      const isAmbiguousCreateError = err => err?.status == null || err.status >= 500;
 
       const sendServerCancel = async id => {
         if (!id || cancelInFlight || cancelAccepted) return;
@@ -546,7 +549,7 @@ export function definePacsPanel(view = globalThis.window) {
           // transferId so we can track or cancel it cleanly on the gateway.
           created = await client.dicomCreateTransfer(createSpec, { idempotencyKey });
         } catch (createErr) {
-          if (isAmbiguousCreateError(createErr)) {
+          if (isAmbiguousTransportError(createErr)) {
             // Only replay after a generation change when a user cancel is pending.
             if (gen !== this.#sessionGen && !cancelRequested) {
               throw createErr;
@@ -653,10 +656,43 @@ export function definePacsPanel(view = globalThis.window) {
       this.#onStatus?.('Retrying unsent/rejected PACS slices…');
       this.#onProgress?.(0.05);
       try {
-        await client.dicomRetryTransfer(transferId);
+        let retried;
+        try {
+          retried = await client.dicomRetryTransfer(transferId);
+        } catch (retryErr) {
+          if (
+            isAmbiguousTransportError(retryErr)
+            || (retryErr?.status === 409 && retryErr?.code === 'transfer-paused')
+          ) {
+            retryAcked = true;
+            if (gen === this.#sessionGen) {
+              delivery.state = 'unresolved';
+            }
+            if (cancelRequested) {
+              await sendServerCancel(transferId);
+            }
+          } else if (gen === this.#sessionGen) {
+            delivery.cancelRequested = false;
+          }
+          throw retryErr;
+        }
         retryAcked = true;
+        const nextState = retried?.state || 'queued';
+        if (gen === this.#sessionGen) {
+          delivery.state = nextState;
+          if (retried && typeof retried === 'object' && retried.state) {
+            delivery.snapshot = retried;
+            this.#renderDeliveryStatus(retried);
+            this.#onDeliveryState?.(retried);
+          }
+        }
         if (cancelRequested) {
-          await sendServerCancel(transferId);
+          if (TERMINAL_DELIVERY_STATES.has(nextState)) {
+            cancelRequested = false;
+            delivery.cancelRequested = false;
+          } else {
+            await sendServerCancel(transferId);
+          }
         }
         if (gen !== this.#sessionGen || watchController.signal.aborted) return;
         this.#onLog?.(`PACS: retrying delivery transfer ${transferId}`);
@@ -1299,6 +1335,12 @@ export function definePacsPanel(view = globalThis.window) {
       this.#loadBtn.disabled = lock || this.#roleSelections.size === 0;
       this.#discardBtn.hidden = !this.#activeRetrieval;
       this.#discardBtn.disabled = lock;
+      const canRetry = Boolean(
+        this.#activeDelivery
+        && ['partial', 'failed', 'cancelled'].includes(this.#activeDelivery.state)
+        && (this.#activeDelivery.snapshot?.counts?.unknown || 0) === 0,
+      );
+      this.#retryDeliveryBtn.hidden = !canRetry;
       this.#retryDeliveryBtn.disabled = lock;
       const canCheckStatus = Boolean(
         this.#activeDelivery

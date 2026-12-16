@@ -1726,3 +1726,269 @@ test('nd-pacs-panel Round 4: retry clears cancelRequested, Stop queues during re
   await new Promise(r => setTimeout(r, 40));
   assert.deepEqual(events, ['retry:tr-r4', 'cancel:tr-r4'], 'queued cancel must fire immediately AFTER retry ack');
 });
+
+test('nd-pacs-panel Round 5: retry stores snapshot before watch, handles lost retry responses with/without Stop, and keeps definite 4xx terminal', async () => {
+  const { window } = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/' });
+  const { document } = window;
+  window.HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+  window.HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+
+  const sliceBytes = [
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.960.3.1', ipp: [0, 0, 0], instanceNumber: 1, rows: 4, cols: 4 }),
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.960.3.2', ipp: [0, 0, 1], instanceNumber: 2, rows: 4, cols: 4 }),
+  ];
+  const hashes = await Promise.all(sliceBytes.map(b => sha256Hex(b)));
+
+  const events = [];
+  let retryScript = [];
+  let cancelScript = [];
+  let watchScript = [];
+
+  const client = {
+    baseUrl: 'http://127.0.0.1:9999',
+    token: 'tok-1',
+    async pair() { return { token: 'tok-1', clientId: 'owner-1' }; },
+    async disconnect() {},
+    async info() {
+      return {
+        service: 'neurodesk-compute',
+        ownership: 'pairing',
+        tools: [],
+        dicom: {
+          version: 1,
+          nodes: [{ id: 'lab', profileRevision: 'r1', operations: ['search', 'retrieve', 'store'], outputFamilies: ['derivedMR'], verification: ['query'] }],
+          limits: { ownerBytes: 1e8, maxInstances: 512, retentionSeconds: 3600, searchSeconds: 300 },
+        },
+      };
+    },
+    async dicomCreateExport() {
+      return {
+        exportId: 'exp-r5',
+        status: 'sealed',
+        seriesInstanceUid: '2.25.444444444444444444444444444440001',
+        slots: [
+          { slot: 0, sopInstanceUid: '2.25.444444444444444444444444444440101' },
+          { slot: 1, sopInstanceUid: '2.25.444444444444444444444444444440102' },
+        ],
+      };
+    },
+    async dicomSealExport() {
+      return {
+        exportId: 'exp-r5',
+        retrievalId: 'ret-r5',
+        status: 'sealed',
+        manifestDigest: 'md-exp-r5',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        seriesInstanceUid: '2.25.444444444444444444444444444440001',
+        objectCount: 2,
+        reviewMetadata: { patientId: 'PAT001', issuerOfPatientId: 'HOSP', patientName: 'DOE^JANE', patientBirthDate: '', patientSex: '', accessionNumber: '', studyInstanceUid: '1.2.826.0.1.3680043.10.200.1' },
+        priorDeliveries: [],
+      };
+    },
+    async dicomCreateTransfer() {
+      return { transferId: 'tr-r5', state: 'queued', sequence: 1 };
+    },
+    async dicomRetryTransfer(id) {
+      events.push(`retry:${id}`);
+      const fn = retryScript.shift();
+      return fn ? fn(id) : { transferId: id, state: 'queued', counts: { total: 2, accepted: 1, rejected: 0, unknown: 0 } };
+    },
+    async dicomCancelTransfer(id) {
+      events.push(`cancel:${id}`);
+      const fn = cancelScript.shift();
+      return fn ? fn(id) : { transferId: id, state: 'cancelled' };
+    },
+    async dicomWatchTransfer(id, handlers) {
+      events.push(`watch:${id}`);
+      const fn = watchScript.shift();
+      if (fn) return fn(id, handlers);
+      const snap = { transferId: id, state: 'partial', counts: { total: 2, accepted: 1, rejected: 1, unknown: 0 } };
+      handlers.onState?.(snap);
+      return snap;
+    },
+  };
+
+  let activeCancelFn = null;
+  const panel = createPacsPanel({
+    id: 'testPacsR5Retry',
+    storageKey: 'test.pacs.r5.retry',
+    createClient: () => client,
+    onCancelHandler: fn => { activeCancelFn = fn; },
+  }, document);
+  document.body.append(panel);
+  panel.connection.address = 'http://127.0.0.1:9999';
+  panel.connection.token = 'pair-code';
+  await panel.connection.connect();
+
+  const ctx = await buildSourceContext({
+    retrieval: {
+      retrievalId: 'ret-r5',
+      status: 'ready',
+      expiresAt: '2099-01-01T00:00:00Z',
+      manifest: {
+        retrievalId: 'ret-r5',
+        manifestDigest: 'md-r5',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        destinationIdentity: 'lab',
+        patientId: 'PAT001',
+        issuerOfPatientId: 'HOSP',
+        studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+        originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+        inputs: [{
+          role: 'uni',
+          seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+          expectedSopInstanceUids: ['1.2.826.0.1.3680043.10.960.3.1', '1.2.826.0.1.3680043.10.960.3.2'],
+          objects: [
+            { objectId: 'o0', sopInstanceUid: '1.2.826.0.1.3680043.10.960.3.1', sha256: hashes[0] },
+            { objectId: 'o1', sopInstanceUid: '1.2.826.0.1.3680043.10.960.3.2', sha256: hashes[1] },
+          ],
+        }],
+      },
+    },
+    roleSeriesBytes: { uni: sliceBytes },
+  });
+  const t1Data = Float32Array.from({ length: 4 * 4 * 2 }, (_, idx) => 1100 + idx);
+  const retryBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Retry PACS delivery');
+  const checkBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Check delivery status');
+
+  // Seed initial partial delivery.
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(panel.activeDelivery?.state, 'partial');
+  assert.equal(retryBtn.hidden, false);
+  assert.equal(checkBtn.hidden, true);
+
+  // 1. Retry acks with state='queued', then watch drops BEFORE emitting any onState event.
+  events.length = 0;
+  retryScript = [async id => ({ transferId: id, state: 'queued', counts: { total: 2, accepted: 1, rejected: 0, unknown: 0 } })];
+  watchScript = [async () => { throw new Error('watch dropped before first event'); }];
+  retryBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(panel.activeDelivery?.state, 'queued', 'returned retry snapshot state must be stored before watch');
+  assert.equal(panel.hasUnresolvedDelivery, true, 'active retry must stay unresolved when watch drops before first event');
+  assert.equal(checkBtn.hidden, false, 'Check must be visible after pre-event watch drop');
+  assert.equal(retryBtn.hidden, true, 'Retry must be hidden while delivery is unresolved');
+
+  // Recover to partial via Check.
+  watchScript = [async (id, handlers) => {
+    const snap = { transferId: id, state: 'partial', counts: { total: 2, accepted: 1, rejected: 1, unknown: 0 } };
+    handlers.onState?.(snap);
+    return snap;
+  }];
+  checkBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(panel.activeDelivery?.state, 'partial');
+  assert.equal(retryBtn.hidden, false);
+  assert.equal(checkBtn.hidden, true);
+
+  // 2. Lost retry response (502) WITHOUT Stop -> unresolved, Check visible, Retry hidden.
+  events.length = 0;
+  retryScript = [async () => { throw Object.assign(new Error('502 Bad Gateway'), { status: 502 }); }];
+  retryBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(panel.activeDelivery?.state, 'unresolved');
+  assert.equal(panel.hasUnresolvedDelivery, true);
+  assert.equal(checkBtn.hidden, false);
+  assert.equal(retryBtn.hidden, true);
+  assert.deepEqual(events, ['retry:tr-r5']);
+
+  // Recover back to partial.
+  watchScript = [async (id, handlers) => {
+    const snap = { transferId: id, state: 'partial', counts: { total: 2, accepted: 1, rejected: 1, unknown: 0 } };
+    handlers.onState?.(snap);
+    return snap;
+  }];
+  checkBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(panel.activeDelivery?.state, 'partial');
+
+  // 3. Lost retry response (502) WITH queued Stop -> cancel sent against known transferId; Check watches without resending cancel!
+  events.length = 0;
+  let rejectRetry502 = null;
+  retryScript = [() => new Promise((_res, rej) => {
+    rejectRetry502 = () => rej(Object.assign(new Error('502 Bad Gateway'), { status: 502 }));
+  })];
+  retryBtn.click();
+  await new Promise(r => setTimeout(r, 10));
+  await activeCancelFn();
+  rejectRetry502();
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(events, ['retry:tr-r5', 'cancel:tr-r5'], 'queued Stop must still cancel on ambiguous retry failure');
+  assert.equal(panel.activeDelivery?.state, 'unresolved');
+  assert.equal(panel.activeDelivery?.cancelRequested, false);
+  assert.equal(panel.hasUnresolvedDelivery, true);
+  assert.equal(checkBtn.hidden, false);
+  assert.equal(retryBtn.hidden, true);
+
+  watchScript = [async (id, handlers) => {
+    const snap = { transferId: id, state: 'cancelled', counts: { total: 2, accepted: 1, rejected: 0, unknown: 0 } };
+    handlers.onState?.(snap);
+    return snap;
+  }];
+  checkBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(events, ['retry:tr-r5', 'cancel:tr-r5', 'watch:tr-r5'], 'Check after delivered cancel must not resend cancel');
+  assert.equal(panel.activeDelivery?.state, 'cancelled');
+  assert.equal(retryBtn.hidden, false);
+
+  // 4. Lost retry response (network error) WITH queued Stop AND cancel also fails -> cancelRequested preserved so Check sends it!
+  events.length = 0;
+  let rejectRetryNet = null;
+  retryScript = [() => new Promise((_res, rej) => {
+    rejectRetryNet = () => rej(new TypeError('Failed to fetch'));
+  })];
+  cancelScript = [
+    async () => { throw new TypeError('Failed to fetch'); },
+    async id => ({ transferId: id, state: 'cancelled' }),
+  ];
+  retryBtn.click();
+  await new Promise(r => setTimeout(r, 10));
+  await activeCancelFn();
+  rejectRetryNet();
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(events, ['retry:tr-r5', 'cancel:tr-r5']);
+  assert.equal(panel.activeDelivery?.state, 'unresolved');
+  assert.equal(panel.activeDelivery?.cancelRequested, true, 'failed cancel must keep cancelRequested for Check');
+  assert.equal(checkBtn.hidden, false);
+
+  watchScript = [async (id, handlers) => {
+    const snap = { transferId: id, state: 'cancelled', counts: { total: 2, accepted: 1, rejected: 0, unknown: 0 } };
+    handlers.onState?.(snap);
+    return snap;
+  }];
+  checkBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(events, ['retry:tr-r5', 'cancel:tr-r5', 'cancel:tr-r5', 'watch:tr-r5'], 'Check must resend failed queued cancel');
+  assert.equal(panel.activeDelivery?.state, 'cancelled');
+
+  // 5. Definite 4xx refusal (403) keeps prior terminal state, hides Check, keeps Retry visible, and clears queued Stop.
+  events.length = 0;
+  let rejectRetry403 = null;
+  retryScript = [() => new Promise((_res, rej) => {
+    rejectRetry403 = () => rej(Object.assign(new Error('forbidden'), { status: 403, code: 'forbidden' }));
+  })];
+  retryBtn.click();
+  await new Promise(r => setTimeout(r, 10));
+  await activeCancelFn();
+  rejectRetry403();
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(events, ['retry:tr-r5'], 'definite 4xx refusal must not send cancel');
+  assert.equal(panel.activeDelivery?.state, 'cancelled', 'definite 4xx refusal must keep prior terminal state');
+  assert.equal(panel.activeDelivery?.cancelRequested, false);
+  assert.equal(panel.hasUnresolvedDelivery, false);
+  assert.equal(checkBtn.hidden, true);
+  assert.equal(retryBtn.hidden, false);
+
+  // 6. 409 transfer-paused on retry stays unresolved with Check visible and Retry hidden.
+  events.length = 0;
+  retryScript = [async () => { throw Object.assign(new Error('paused'), { status: 409, code: 'transfer-paused' }); }];
+  retryBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(panel.activeDelivery?.state, 'unresolved');
+  assert.equal(panel.hasUnresolvedDelivery, true);
+  assert.equal(checkBtn.hidden, false);
+  assert.equal(retryBtn.hidden, true);
+});
