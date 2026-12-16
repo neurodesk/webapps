@@ -132,6 +132,10 @@
       "types": "./src/compute/index.d.ts",
       "default": "./src/compute/index.js"
     },
+    "./pacs": {
+      "types": "./src/pacs/index.d.ts",
+      "default": "./src/pacs/index.js"
+    },
     "./handoff": {
       "types": "./src/handoff/index.d.ts",
       "default": "./src/handoff/index.js"
@@ -139,6 +143,10 @@
     "./elements/compute-connection": {
       "types": "./src/elements/compute-connection.d.ts",
       "default": "./src/elements/compute-connection.js"
+    },
+    "./elements/pacs-panel": {
+      "types": "./src/elements/pacs-panel.d.ts",
+      "default": "./src/elements/pacs-panel.js"
     },
     "./file-io/hash": "./src/file-io/hash.js",
     "./file-io/microscopy-stack": "./src/file-io/microscopy-stack.js"

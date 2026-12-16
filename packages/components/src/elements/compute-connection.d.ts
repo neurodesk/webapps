@@ -10,6 +10,7 @@ export interface ComputeConnectionConfig {
   autodetect?: boolean;
   fetch?: typeof fetch;
   createClient?(options: ComputeClientOptions): ComputeClient;
+  beforeDisconnect?(): boolean | Promise<boolean>;
 }
 
 export interface ComputeConnectionElement extends HTMLElement {
