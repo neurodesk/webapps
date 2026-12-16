@@ -713,7 +713,7 @@ jobs:
       max-parallel: 4
       matrix:
         target: [desktop, phone]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -727,17 +727,18 @@ jobs:
         with:
           browsers: chromium
       - uses: ./.github/actions/composite-site
-      # Each target runs the selected tests in three shards on one worker each. Agent
-      # actions accounted for 95-98% of the measured step time across four nightlies.
-      # At the slow nights' observed throughput, 329 actions project to 186-192 minutes.
-      # Sharding reduces each job's exposure to variable model and browser latency.
+      # Each target runs the selected tests in six shards on one worker each (12 jobs
+      # total, matching max-parallel: 4 across three balanced waves). With 213 apps and
+      # ~1,134 agent actions per target, three shards reached ~110-120 minutes and timed
+      # out at 120 minutes (ci run 49710035230); six shards keep each job around 55-65
+      # minutes with headroom for model latency jitter and catalog growth.
       - name: Run Neurodesk agent interactions across the catalog
         timeout-minutes: 120
         env:
           NEURODESK_API_KEY: ${{ secrets.NEURODESK_API_KEY }}
           AGENTIC_APPS: ${{ inputs.agentic_apps }}
           AGENTIC_TARGET: ${{ matrix.target }}
-          AGENTIC_SHARD: ${{ matrix.shard }}/3
+          AGENTIC_SHARD: ${{ matrix.shard }}/6
         run: |
           args=(--skip-build --site-dir dist --target "$AGENTIC_TARGET" --shard "$AGENTIC_SHARD" --output ".e2e/agent-$AGENTIC_TARGET-${AGENTIC_SHARD%/*}")
           if [ -n "$AGENTIC_APPS" ]; then args+=(--app "$AGENTIC_APPS"); fi
