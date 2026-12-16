@@ -173,6 +173,21 @@ test('the desktop workflow builds, tests and publishes one suite per catalogue f
     'turbo-ci-${{ runner.os }}-${{ github.sha }}',
     'standalone-turbo-${{ runner.os }}-',
   ]);
+  const prune = flow.jobs.bundle.steps.find(step => step.id === 'prune-turbo');
+  const save = flow.jobs.bundle.steps.find(step => step.uses?.startsWith('actions/cache/save@'));
+  const shouldSave = (key, hit = false, ref = 'refs/heads/main') => {
+    const steps = { 'turbo-cache': { outputs: { 'cache-matched-key': key, 'cache-hit': String(hit) } } };
+    const evaluate = expr => runInNewContext(expr.replace(/\.(\w+-[\w-]+)/g, '["$1"]'), {
+      github: { ref }, steps, startsWith: (value, prefix) => value.startsWith(prefix),
+    });
+    steps['prune-turbo'] = { outcome: evaluate(prune.if) ? 'success' : 'skipped' };
+    return evaluate(save.if);
+  };
+  assert.equal(shouldSave('turbo-ci-Linux-current'), false);
+  assert.equal(shouldSave('standalone-turbo-Linux-current', true), false);
+  assert.equal(shouldSave('standalone-turbo-Linux-old'), true);
+  assert.equal(shouldSave(''), true);
+  assert.equal(shouldSave('', false, 'refs/heads/test'), false);
   for (const name of ['assemble', 'publish']) {
     assert.equal(flow.jobs[name].strategy.matrix.suite, '${{ fromJSON(needs.bundle.outputs.suites) }}', name);
   }

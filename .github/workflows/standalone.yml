@@ -90,13 +90,17 @@ jobs:
             standalone-turbo-${{ runner.os }}-
       - run: pnpm build
       - name: Prune stale Turborepo cache entries
+        id: prune-turbo
+        # A same-commit CI fallback already holds this build. Avoid saving a
+        # duplicate under the standalone key in the shared repository cache.
+        if: >-
+          github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
+          && !startsWith(steps.turbo-cache.outputs.cache-matched-key, 'turbo-ci-')
         env:
-          PRUNE_ONLY_IF_SAVING: '1'
           PRUNE_BEST_EFFORT: '1'
-          CACHE_HIT: ${{ steps.turbo-cache.outputs.cache-hit }}
         run: node scripts/prune-turbo-cache.mjs
       - name: Save Turborepo build cache
-        if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.prune-turbo.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .turbo
@@ -234,6 +238,7 @@ jobs:
           NEURODESK_BUNDLE: ${{ github.workspace }}/packages/desktop/resources-light
           NEURODESK_TEST_APP: ${{ join(matrix.suite.startup, ',') }}
           NEURODESK_TEST_REPORT: desktop-reports
+          NEURODESK_SMOKE_DIAGNOSTICS: ${{ runner.os == 'Windows' && '1' || '' }}
           NEURODESK_SOFTWARE_RENDERING: ${{ runner.os == 'Linux' && '1' || '' }}
       - name: Test offline computations and exports
         if: join(matrix.suite.workflows, ',') != ''
