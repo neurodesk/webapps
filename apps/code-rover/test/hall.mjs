@@ -91,6 +91,16 @@ try {
               if(s.me.cadet?.sent)seat['trip'+e.stage]=true;
               if(e.closed && e.entries===total && e.atlas.split('2').length-1===Math.min(total,35))seat.settled=true;
             }
+            if (s.campaign?.kind==='football'){
+              const e=s.campaign;
+              if(e.best||e.seed||s.term||s.campaignDesk||(!e.closed&&(e.final||e.average)))window.traffic.errors.push('early tactics');
+              if(!e.closed&&!seat.kicked){
+                seat.kicked=true;
+                client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:0,values:[1,2,3,3,3,3,1,2,1,2,1,2]});
+              }
+              if(s.me.cadet?.sent)seat.pitch=true;
+              if(e.closed&&e.entries===total&&e.final?.length===6&&s.me.cadet?.matchPoints===e.average)seat.cup=true;
+            }
             if (s.campaign?.kind==='medley'){
               const e=s.campaign;
               if(!e.closed && e.results)window.traffic.errors.push('early medals');
@@ -274,6 +284,13 @@ try {
     console.log(total,kind,'students completed',n,'stages');
   }
   await host.locator('#liveWeek').selectOption('14');
+  await host.locator('#campaignGame').selectOption('football');
+  await host.locator('#launchCampaign').click();
+  await all('pitch');
+  await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+  await host.locator('#sealCampaign').click();
+  await all('cup');
+  console.log(total,'football submissions acknowledged, six crew finals and private scores verified');
   await host.locator('#campaignGame').selectOption('spaceport');
   await host.locator('#launchCampaign').click();
   await all('installed');

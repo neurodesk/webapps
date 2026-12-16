@@ -1,3 +1,4 @@
+import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import {saveTransfer,transferState} from './pathways.js';
 import { diagnostic } from './voyage-data.js';
 import { weakest, explain } from './recall.js';
@@ -299,7 +300,7 @@ export function revisionPlan(data, w, last, day = today()) {
   const rows = weakest(data, Math.min(w, last), last, day, last);
   const weight = (r) => {
     const x = data['flight-' + r.w] || {};
-    return Math.min(3, Math.max(0, (x.issue0 || 0) + (x.issue1 || 0) - (x.hits || 0))) + (x.handScore < 3 ? 2 : 0)+(transferState(data,r.w).needsWork?6:0);
+    return (data['crossing-'+r.w]?.needsReview?8:0)+Math.min(3, Math.max(0, (x.issue0 || 0) + (x.issue1 || 0) - (x.hits || 0))) + (x.handScore < 3 ? 2 : 0)+(transferState(data,r.w).needsWork?6:0);
   };
   rows.sort((a, b) => weight(b) - weight(a));
   const days = Math.max(1, end - day);
@@ -310,6 +311,14 @@ export function revisionPlan(data, w, last, day = today()) {
   }));
 }
 const iso = (d) => new Date(d * 86400000).toISOString().slice(0, 10);
+export function calendarFile(rows,last,stamp=new Date()){
+  const date=d=>iso(d).replaceAll('-','');
+  const timestamp=stamp.toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+  const events=rows.flatMap(r=>['BEGIN:VEVENT','UID:engg1001-'+last+'-'+r.w+'-'+date(r.date)+'@sciget.org','DTSTAMP:'+timestamp,
+    'DTSTART;VALUE=DATE:'+date(r.date),'SUMMARY:ENGG1001 practice W'+r.w,
+    'URL:https://engg1001.sciget.org/?today=crossing&week='+r.w,'END:VEVENT']);
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SciGet//ENGG1001//EN',...events,'END:VCALENDAR',''].join('\r\n');
+}
 export function revision(panel, { player, week, open }) {
   panel.append(
     node('strong', 'Assessment countdown', 'rover-title'),
@@ -335,10 +344,12 @@ export function revision(panel, { player, week, open }) {
       list.append(
         node('strong', days < 0 ? 'Date has passed' : days === 0 ? 'Assessment today' : days + ' days left'),
       );
-      for (const r of revisionPlan(player.data, week, last))
+      const rows=revisionPlan(player.data,week,last);
+      if(rows.length)list.append(action('calendar'+last,'Download practice dates (.ics)',()=>downloadFile(new File([calendarFile(rows,last)],'ENGG1001-week-'+last+'.ics',{type:'text/calendar'}))));
+      for (const r of rows)
         list.append(
           group(
-            action('', iso(r.date) + ' · W' + r.w + ' · ' + topic(r.w), () => open('paper', r.w)),
+            action('', iso(r.date) + ' · W' + r.w + ' · ' + topic(r.w), () => open('crossing', r.w)),
             note(r.reason),
           ),
         );

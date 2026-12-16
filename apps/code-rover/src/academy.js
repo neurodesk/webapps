@@ -1,3 +1,4 @@
+import { settlementView } from './settlement-view.js';
 import { node, group, box, note, action, field, status, disclose, codeBlock } from './study-tools.js';
 import { notebookCell, award } from './practice-studio.js';
 import {
@@ -110,6 +111,8 @@ export function world(panel, ctx) {
   const modules = personal(player.data);
   const plan = flightPlan(modules);
   const home = () => rec.world || freshWorld();
+  const city = settlementView(home());
+  const inspect = disclose("Orbit and explore in 3D",city.panel);
   const sky = node('div'),
     stats = node('div', '', 'rover-reward'),
     message = status('worldResult'),
@@ -171,7 +174,8 @@ export function world(panel, ctx) {
       }
       if (pick != null) apply([1, pick % 7, Math.floor(pick / 7)]);
     };
-    sky.replaceChildren(scene.panel);
+    city.update(a);
+    sky.replaceChildren(scene.panel,inspect);
   }
   function apply(commands) {
     const trip = journey(home(), commands, modules);

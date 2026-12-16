@@ -85,7 +85,7 @@ const author = builder({ view, select, notebook, busy: () => Boolean(attempt) })
 const flight = mars({ player, notebook, progress, awards, view, explain: explainError });
 $('toColony').onclick = () => flight.open('colony', current.week);
 $('handPractice').onclick = () => learn.open('ink');
-const home = voyage({ player, notebook, view, awards, current: () => current, mission: week => select(missions[week - 1]) });
+const home = voyage({ rescue:w=>launch.open("story",w), player, notebook, view, awards, current: () => current, mission: week => select(missions[week - 1]) });
 $('beginVoyage').onclick = () => home.open('begin',1);
 const live = classroom({ player, awards, canFollow:()=>!games.active()&&!attempt&&(!$('mission').hidden||!$('map').hidden||!$('today').hidden&&launch.canFollow()), openPractice:(page,w)=>launch.open(page,w), view, select, current: () => current, notebook, earn, lesson: author.lesson,
   joinField: week => learn.open('play', week), joinFlight: flight.open, endFlight: flight.endEvent });
@@ -428,6 +428,12 @@ async function run(trace = false) {
       $('pipScene').lastChild.onclick = () => home.open('mistakes',current.week);
       const clues=coachPanel(current,result,code,(m,w)=>launch.open(m,w));
       if(clues)$('pipScene').prepend(clues);
+      if(passed&&!current.hunt){
+        const paper=button('Try this idea on paper');
+        paper.id='writeTransfer';
+        paper.onclick=()=>launch.open('crossing',current.week);
+        $('pipScene').prepend(paper);
+      }
     }
     coach.attempted(!result.error && result.checks.every(Boolean));
     live.report(ticket, result.checks || [], result.error);
@@ -441,7 +447,12 @@ async function run(trace = false) {
     } else if (!trace && error.message.includes('Time limit')) {
       displayResult({ error: error.message, text: '', traceback: '' });
       $('feedback').textContent = error.message;
-      if (current.week) noteMistake(player,current.week,error.message);
+      if (current.week) {
+        noteMistake(player,current.week,error.message);
+        $('pipResponse').hidden=false;
+        $('pipSays').textContent='Pip · Check the stopping condition';
+        $('pipScene').replaceChildren(coachPanel(current,{error:error.message},editor.read(),(m,w)=>launch.open(m,w)));
+      }
       coach.attempted(false);
       live.report(ticket, [], error.message);
     } else {

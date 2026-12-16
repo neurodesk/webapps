@@ -24,7 +24,7 @@ export function collection(data) {
     return { name, w, quest, paper, earned: quest || paper || !!data['week-' + w]?.solved };
   });
 }
-function renderer(canvas) {
+export function renderer(canvas) {
   const c = canvas.getContext('2d'),
     width = canvas.width,
     height = canvas.height;
@@ -32,16 +32,16 @@ function renderer(canvas) {
   sky.addColorStop(0, '#131b3d');
   sky.addColorStop(0.57, '#995979');
   sky.addColorStop(1, '#ffbd73');
-  return function draw(time, card, parts, position, angle, film) {
+  return function draw(time, card, parts, position, angle, film, city) {
     const [colour, body, roof, style, pet] = parts;
     const accent = paint[colour],
       [x, z] = position;
     const finish = film != null;
     const lift = finish ? 28 * Math.pow(Math.max(0, film - 0.45), 2) : 0;
     const yaw = angle + (finish ? film * tau : 0);
-    const pitch = finish ? 0.27 + 0.33 * film : 0.235,
-      distance = finish ? 12 + 12 * film : 11;
-    const [cx, cz] = finish ? [0, 0] : position;
+    const pitch = city ? city.close ? 0.42 : 0.54 : finish ? 0.27 + 0.33 * film : 0.235,
+      distance = city ? city.close ? 16 : 30 : finish ? 12 + 12 * film : 11;
+    const [cx, cz] = city && !city.close ? [0,0] : finish ? [0, 0] : position;
     const cy = finish ? 1 + lift : 1.32;
     const focal = 660;
     const view = ([u, v, w]) => {
@@ -78,7 +78,7 @@ function renderer(canvas) {
       }
       face(cap, fill);
     }
-    const ground = height * 0.56 - focal * Math.tan(pitch);
+    const ground = city ? height * .245 : height * 0.56 - focal * Math.tan(pitch);
     c.fillStyle = sky;
     c.fillRect(0, 0, width, height);
     c.fillStyle = '#ffedb5';
@@ -99,7 +99,7 @@ function renderer(canvas) {
       const u = 29 * sin(5.74 * i),
         v = 25 * cos(1.9 * i);
       const p = view([u, 0, v]);
-      if (p[2] > 1 && p[1] < height + 10) {
+      if (p[2] > 1 && p[1] < height + 10 && (!city || p[1] > ground + 44)) {
         c.fillStyle = i % 2 ? '#be5c46' : '#e08b5a';
         c.beginPath();
         c.ellipse(p[0], p[1], 380 / p[2], 60 / p[2], 0, 0, tau);
@@ -115,7 +115,7 @@ function renderer(canvas) {
       c.fill();
     }
     shadow(x - 0.3, z, 1.83, 0.61);
-    shadow(0, 4, 6, 1.12);
+    if (!city) shadow(0, 4, 6, 1.12);
     for (let i = 0; i < 8; i++) {
       for (const sign of [-1, 1]) {
         const u = x + sign * 0.86 * cos(angle) - (2 + 0.48 * i) * sin(angle),
@@ -132,6 +132,8 @@ function renderer(canvas) {
       const r = 0.14 + (i % 6) * 0.08;
       if (Math.hypot(u - x, v - z) > 2) prism(u, 0, v, r, r, r * 0.7, i % 2 ? '#994441' : '#b2553e', 5, 0.45);
     }
+    if (city) city.paint(prism,shadow);
+    else {
     // The central spaceport and two modular habitats.
     for (const dir of [-1, 1]) {
       const a = dir * 3;
@@ -151,6 +153,7 @@ function renderer(canvas) {
       prism(u, 0, v, 0.42, 0.42, 1.1, dark, 6, 0.6);
       prism(u, 1.1, v, 0.46, 0.46, 0.53, r.earned ? accent : steel, 6);
       if (r.quest) prism(u, 1.65, v, 0.38, 0.38, 0.55, light, 5, 0.01);
+    }
     }
     // Six independently positioned wheels, chassis, sensor and articulated mast.
     for (const dir of [-1, 1])
@@ -189,6 +192,7 @@ function renderer(canvas) {
         c.fill();
       }
     }
+    if (city) return;
     const heading = finish
       ? film < 0.35
         ? '01   /   THE SETTLEMENT'

@@ -1,3 +1,7 @@
+import {matchBoard,matchEntry,compareDesk} from './match-ui.js';
+import {odysseyGame,tutorials} from './odyssey-live.js';
+import { settlementView, snapshotLink } from './settlement-view.js';
+import { terrain } from './mission-control.js';
 import {proposal} from './teaching-kit.js';
 import {controlKind,advanceControl} from './mission-control.js';
 import {controlLine,controlBoard,controlEntry} from './live-expedition.js';
@@ -34,7 +38,7 @@ import { Notebook } from './kernel.js';
 
 const is = (e, k) => e.kind === k;
 const info = (e) =>
-  controlKind(e.kind)?controlLine(e):isAcademy(e.kind)?academyLine(e):inClass(e.kind)?summaryLine(e):e.kind==='tempest'?e.entries+' submitted · '+Math.min(e.target,e.entries)+' / '+e.target+' shield power':is(e, 'demo')
+  e.kind==='compare'?(e.closed?'Discussion · closed':'Optional practice'):controlKind(e.kind)?controlLine(e):isAcademy(e.kind)?academyLine(e):inClass(e.kind)?summaryLine(e):e.kind==='tempest'?e.entries+' submitted · '+Math.min(e.target,e.entries)+' / '+e.target+' shield power':is(e, 'demo')
     ? 'Published revision ' + e.version+(e.closed?' · closed':'')
     : is(e, 'relay')
     ? e.entries +
@@ -63,7 +67,9 @@ export function publicCampaign(e) {
   counter.dataset.info = '';
   panel.append(counter);
   if(tournament(e.kind)&&!e.goal){panel.append(note('Classroom version changed. Reopen the course and start a new activity.'));return panel;}
-  if(controlKind(e.kind))panel.append(controlBoard(e));
+  if(!titleOf(e.kind)){panel.append(note('Reopen the course to see this activity.'));return panel;}
+  if(odysseyGame(e.kind))panel.append(matchBoard(e));
+  else if(controlKind(e.kind))panel.append(controlBoard(e));
   else if(isAcademy(e.kind))panel.append(academyBoard(e));
   else if(inClass(e.kind))panel.append(campusBoard(e));
   else if(isLeague(e.kind))panel.append(leagueBoard(e));
@@ -262,6 +268,11 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
   }
   function launch(kind, week, focus, setup={}) {
     if (sealing()) return false;
+    if(kind==='compare'){
+      if(!confirm('Start the optional two-explanation comparison? Confirm local requirements for consent and use of results first. Students can watch without submitting.'))return false;
+      setup.optIn=true;
+    }
+    if(kind==='football')setup.group=Number($('tutorialGroup')?.value||0);
     return send({ type: 'campaign', kind, week, focus, step: state.segment?.id || 0, earlier: book.relays(), ...setup,...(kind==='commons'?{atlas:book.atlas(state.expires)}:{}),...(kind==='spaceport'?{modules:book.modules(state.expires)}:{}),...(inClass(kind)?{goal:book.goal(),prior:book.prior(state.expires),cups:book.cups(state.expires)}:{}),...(kind==='tempest'?{shields:book.shields(state.expires)}:{}), ...(competition(kind)?{season:book.league(state.expires)}:{}) });
   }
   function hideDesk() {
@@ -292,13 +303,15 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       field('duelLimit','Parameter',Array.from({length:28},(_,i)=>[i+3,i+3]),10,preview),
       field('duelEdit','Implementation',[[0,'Version A'],[1,'Version B']],0,preview)),sample,
       note('Edit this template, then launch it. Launching a revision starts a fresh challenge.'));
+    const tutorial=field('tutorialGroup','Tutorial for the cup',tutorials,0,()=>{});
+    tutorial.hidden=selected!=='football';
     settings.hidden=selected!=='duel';
     const go = action('launchCampaign', 'Launch activity', () => launch(selected, Number($('liveWeek').value),undefined,
       selected==='duel'?{edit:+$('duelEdit').value,rule:+$('duelRule').value,limit:+$('duelLimit').value}:{}));
     controls = disclose(
       'Classroom campaign',
-      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;settings.hidden=v!=='duel';}),
-      settings,
+      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;tutorial.hidden=v!=='football';settings.hidden=v!=='duel';}),
+      settings,tutorial,
       note('Uses Round mission for the week. Launch between rounds. Starting another activity replaces this one.'),
       go,
     );
@@ -313,7 +326,26 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       output = status('campaignFeedback'),
       badge = status('campaignReceipt');
     stage.replaceChildren(display, workspace, badge);
-    if(tournament(e.kind)&&!e.goal)return ()=>{};
+    let lastAtlas = e.atlas, city, link;
+    if(e.kind==='commons'){
+      city = settlementView(terrain(lastAtlas));
+      link = snapshotLink(lastAtlas);
+      stage.append(disclose('Explore the shared settlement in 3D',city.panel,link));
+    }
+    if(!host && e.kind==='makers' && e.stage && e.parts){
+      const save=action('saveDesign','Save published design for Week '+e.week,()=>{
+        const key='peer-'+e.week, old=player.data[key];
+        if(old?.parts?.join()!==e.parts.join()){
+          if(old && !confirm('Replace the saved design and your draft for this week?')) return;
+          player.data[key]={parts:[...e.parts],solved:!!old?.solved};
+          player.save();
+        }
+        save.textContent='Added to Today · Class challenge library';
+      });
+      stage.append(save);
+    }
+    if(!titleOf(e.kind)||tournament(e.kind)&&!e.goal)return ()=>{};
+    if(!host&&e.kind==='football'&&e.closed&&state.me?.cadet?.matchPoints!=null)workspace.append(note('My match score · '+state.me.cadet.matchPoints+' / 100'));
     const submit = action('sendCampaign', 'Submit', () => {});
     const contribute = (payload) => {
       if (!transmit('contribute', payload)) output.textContent = 'Reconnect and try again.';
@@ -325,7 +357,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     if (host && !e.closed) {
       const advance = action(
         'sealCampaign',
-        advanceControl(e)?(e.kind==='commons'?'Settle trades and advance':'Lock event and advance'):e.kind==='spaceport'&&e.week===14?'Launch spacecraft':e.kind==='disaster'&&e.stage<2?'Advance to next shift':e.kind==='makers'&&!e.stage?'Close without publishing':e.kind==='lecture'&&e.stage<2?(e.stage?'Open the next prediction':'Reveal and experiment'):more(e)?nextLabel(e):continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
+        e.kind==='compare'&&!e.stage?'Send explanations and open second prediction':advanceControl(e)?(e.kind==='commons'?'Settle trades and advance':'Lock event and advance'):e.kind==='spaceport'&&e.week===14?'Launch spacecraft':e.kind==='disaster'&&e.stage<2?'Advance to next shift':e.kind==='makers'&&!e.stage?'Close without publishing':e.kind==='lecture'&&e.stage<2?(e.stage?'Open the next prediction':'Reveal and experiment'):more(e)?nextLabel(e):continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
         second(e)?(e.kind==='court'?'Hear arguments and open vote':'Settle auction and start coding'):is(e, 'relay') && e.stage < 2 ? 'Pass to ' + squads[e.stage + 1] : 'Close activity and reveal',
         () => {
           if (sealing() || !transmit('sealCampaign')) return;
@@ -498,7 +530,8 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       dispose=panel.dispose||dispose;
     }else if (!host && !e.closed && !is(e, 'demo')) {
       const entry = box();
-      if(controlKind(e.kind))controlEntry({e,me:state.me,entry,area,output,run,stop,submit,contribute});
+      if(odysseyGame(e.kind))matchEntry({e,me:state.me,entry,area,output,run,stop,submit,contribute,player});
+      else if(controlKind(e.kind))controlEntry({e,me:state.me,entry,area,output,run,stop,submit,contribute});
       else if(isLeague(e.kind))playLeague({e,me:state.me,entry,area,output,run,stop,submit,contribute,player});
       else if(fleet(e.kind)){
         const refresh=playFleet({e,me:state.me,entry,area,output,run,stop,submit,contribute,transmit});
@@ -645,6 +678,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     let lastEntries=e.entries,lastMask=e.mask,lastModules=e.modules?.join();
     cleanup = dispose;
     return (latest) => {
+      if(city && latest.atlas!==lastAtlas){lastAtlas=latest.atlas;city.update(terrain(lastAtlas));link.href=snapshotLink(lastAtlas).href}
       if((['blocks','rescue','signal','disaster','commons'].includes(e.kind)&&lastEntries!==latest.entries)||lastMask!==latest.mask||lastModules!==latest.modules?.join()){
         lastModules=latest.modules?.join();
         lastMask=latest.mask;
@@ -710,6 +744,8 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     privateSig = next;
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
+    if(priv.trial)desk.append(compareDesk(priv.trial));
+    else if(e?.kind==='compare'&&e.closed)desk.append(note('Matched comparison withheld. Each explanation needs five complete pairs.'));
     const branch=proposal(e,priv,launch);
     if(branch)desk.append(branch);
     if(priv.designs&&e)designDesk(desk,e,priv.designs,send);

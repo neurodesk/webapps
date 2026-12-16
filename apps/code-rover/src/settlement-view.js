@@ -1,0 +1,176 @@
+import { renderer } from './red-planet.js';
+import { tile, tiles, height } from './outpost.js';
+import { terrain, validAtlas } from './mission-control.js';
+import { node, note, action, group, disclose } from './study-tools.js';
+
+const point = (i) => [((i % 7) - 3) * 3.1, (2 - Math.floor(i / 7)) * 3.1];
+const describe = (n, i) =>
+  '(' + (i % 7) + ', ' + Math.floor(i / 7) + ') ' + tiles[tile(n)] + (n ? ' · level ' + height(n) : '');
+const metal = '#273452',
+  glass = '#62e7ed',
+  ivory = '#ffefd2',
+  gold = '#ffd361';
+
+export function settlementView(world, compact = false) {
+  const panel = node('div', '', 'rover-stack'),
+    canvas = node('canvas', '', 'nd-plot-canvas rover-plot');
+  canvas.width = 960;
+  canvas.height = 448;
+  canvas.setAttribute('role', 'img');
+  const draw = renderer(canvas),
+    label = note(''),
+    list = note('');
+  let pos = world[0],
+    angle = -0.23,
+    close = false;
+  function paint(prism, shadow) {
+    // The spaceport stands beyond the seven by five work area.
+    for (const [x, z] of [
+      [-8, 10],
+      [-4, 10],
+      [7, 11],
+    ]) {
+      shadow(x - 0.8, z, 2.6, 0.82);
+      prism(x, 0, z, 2, 2, 1.25, ivory, 10);
+      prism(x, 1.25, z, 2.1, 2.1, 0.5, metal, 10);
+      prism(x, 1.75, z, 2, 2, 1.2, ivory, 10, 0.55);
+      prism(x, 2.95, z, 1.12, 1.12, 0.3, glass, 10);
+      prism(x, 0, z - 2, 0.8, 0.65, 1.5, metal);
+      prism(x, 0.22, z - 2.32, 0.5, 0.55, 1.18, glass);
+    }
+    shadow(0, 10, 2.5, 0.95);
+    prism(1, 0, 10, 2.25, 2.25, 0.52, metal, 10);
+    prism(1, 0.52, 10, 0.85, 0.85, 3.55, ivory, 8);
+    prism(1, 2.9, 10, 0.86, 0.86, 0.55, '#eb6238', 8);
+    prism(1, 4.07, 10, 0.85, 0.85, 1.83, '#ff8340', 8, 0.04);
+    for (const d of [-1, 1]) prism(1 + d * 0.86, 0.52, 10, 0.55, 0.75, 2, '#ff8338', 6, 0.4);
+    for (let i = 0; i < 35; i++) {
+      const [x, z] = point(i),
+        v = world[4 + i],
+        n = height(v);
+      const lit = i === pos;
+      if (!n) {
+        if (lit) prism(x, 0.01, z, 1.48, 1.48, 0.06, glass, 8);
+        else {
+          prism(x, 0, z, 0.18, 0.18, 0.13, '#963d3e', 5, 0.58);
+          prism(x, 0.13, z, 0.12, 0.12, 0.1, gold);
+        }
+        continue;
+      }
+      shadow(x - 0.48, z, 1.56, 0.6);
+      prism(x, 0, z, 1.52, 1.52, 0.25, lit ? glass : metal, 8);
+      if (tile(v) === 1) {
+        prism(x, 0.25, z, 0.2, 0.2, 0.7 * n, ivory, 6);
+        for (let j = -1; j <= 1; j++)
+          for (const d of [-1, 1]) {
+            prism(x + j * 0.85, 0.25 + 0.7 * n, z + d * 0.49, 0.56, 0.65, 0.12, '#3754ac');
+            prism(x + j * 0.85, 0.37 + 0.7 * n, z + d * 0.49, 0.55, 0.035, 0.01, glass);
+          }
+      } else if (tile(v) === 2) {
+        for (let j = 0; j < n; j++) {
+          prism(x, 0.25 + j * 0.85, z, 1.18, 1.18, 0.72, gold, 6, 0.78);
+          prism(x, 0.97 + j * 0.85, z, 0.94, 0.94, 0.13, metal, 6);
+        }
+        prism(x, 0.25 + 0.85 * n, z, 0.7, 0.7, 0.64, ivory, 6, 0.1);
+      } else {
+        for (let j = 0; j < n; j++) {
+          prism(x, 0.25 + j * 1.05, z, 1.22, 1.22, 0.79, ivory, 8);
+          prism(x, 1.04 + j * 1.05, z, 1.23, 1.23, 0.26, glass, 8);
+        }
+        prism(x, 0.25 + n * 1.05, z, 1.2, 1.2, 0.8, ivory, 8, 0.42);
+        prism(x, 1 + n * 1.05, z, 0.05, 0.05, 0.84, metal);
+        prism(x, 1.8 + n * 1.05, z, 0.14, 0.14, 0.2, '#ff625e', 6);
+      }
+    }
+  }
+  function redraw() {
+    const [x, z] = point(pos);
+    const title =
+      'Mars · ' + describe(world[4 + pos], pos) + ' · ' + world.slice(4).filter(Boolean).length + ' buildings';
+    label.textContent = title;
+    canvas.setAttribute('aria-label', title);
+    draw(0, [], [0, 1, 1, 0, 1], [x, z - (world[4 + pos] ? 1.95 : 0)], angle, null, { paint, close });
+  }
+  const update = (a) => {
+    if (a !== world) pos = a[0];
+    world = a;
+    list.textContent =
+      a
+        .slice(4)
+        .flatMap((n, i) => (n ? [describe(n, i)] : []))
+        .join(' · ') || 'Empty settlement. Try the first factory program.';
+    redraw();
+  };
+  panel.append(canvas);
+  if (!compact) {
+    canvas.tabIndex = 0;
+    const move = (dx, dy) => {
+      if ((pos % 7) + dx >= 0 && (pos % 7) + dx < 7 && pos + dy * 7 >= 0 && pos + dy * 7 < 35)
+        pos += dx + dy * 7;
+      redraw();
+    };
+    const moves = [
+      ['West', -1, 0, 'ArrowLeft'],
+      ['North', 0, -1, 'ArrowUp'],
+      ['South', 0, 1, 'ArrowDown'],
+      ['East', 1, 0, 'ArrowRight'],
+    ];
+    canvas.onkeydown = (e) => {
+      const m = moves.find((a) => a[3] === e.key);
+      if (m) {
+        e.preventDefault();
+        move(m[1], m[2]);
+      }
+    };
+    const turn = (n) => {
+      angle += n;
+      redraw();
+    };
+    canvas.onpointerdown = (e) => canvas.setPointerCapture(e.pointerId);
+    canvas.onpointermove = (e) => {
+      if (canvas.hasPointerCapture(e.pointerId) && e.buttons) turn(e.movementX / 130);
+    };
+    label.setAttribute('role', 'status');
+    panel.append(
+      label,
+      note(
+        'Drag to orbit. Inspect a plot with the arrow keys or the controls. Exploring leaves your Python rover in place.',
+      ),
+      group(
+        ...moves.map(([name, dx, dy]) => action('', name, () => move(dx, dy))),
+        action('', 'Orbit left', () => turn(-0.45)),
+        action('', 'Orbit right', () => turn(0.45)),
+        action('', 'Change zoom', () => {
+          close = !close;
+          redraw();
+        }),
+      ),
+      disclose('Building coordinates', list),
+    );
+  }
+  update(world);
+  return { panel, canvas, update };
+}
+
+export function snapshotLink(atlas) {
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set('today', 'snapshot');
+  url.hash = 'map=' + atlas + '&taken=' + new Date().toISOString().slice(0, 10);
+  const a = node('a', 'Open a shareable 3D snapshot', 'nd-btn nd-btn-secondary');
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.href = url.href;
+  return a;
+}
+export function snapshot(panel) {
+  const p = new URLSearchParams(location.hash.slice(1)),
+    atlas = p.get('map'),
+    date = p.get('taken');
+  if (!validAtlas(atlas) || !/^\d{4}-\d\d-\d\d$/.test(date))
+    return void panel.append(note('Open a snapshot link from Shared Mars.'));
+  panel.append(
+    node('strong', 'Class settlement · ' + date + ' UTC', 'rover-title'),
+    note('Read-only snapshot. Share this link to revisit this map. It contains buildings and terrain only.'),
+    settlementView(terrain(atlas)).panel,
+  );
+}

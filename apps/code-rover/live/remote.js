@@ -28,7 +28,7 @@ export function remoteFrame(room, connected) {
     ? advanceControl(e) || more(e) ||
       continuing(e) ||
       (['lecture', 'relay', 'disaster'].includes(e.kind) && e.stage < 2) ||
-      (!e.stage && ['court', 'auction'].includes(e.kind))
+      (!e.stage && ['court', 'auction', 'compare'].includes(e.kind))
       ? 'Next stage'
       : 'Close and reveal'
     : next === 'next'

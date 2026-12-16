@@ -1,3 +1,4 @@
+import {odysseyGame,screenOdyssey} from './odyssey-live.js';
 import {controlGames,controlKind,publicControl} from './mission-control.js';
 import {classrooms,inClass,campusView} from './campus.js';
 import {isLeague,activityView,events} from './league.js';
@@ -16,6 +17,8 @@ export const campaigns = [
   ...activities,
   ...events,
   ...classrooms, ...controlGames,
+  ['football','Robot football · tutorial cup'],
+  ['compare','Two explanations · opt-in comparison'],
 ];
 export const titleOf = (kind) => campaigns.find(([k]) => k === kind)?.[1];
 export const squads = ['Sensors', 'Modelling', 'Flight control'];
@@ -95,6 +98,7 @@ export const usableDemo = (code) =>
 export function screenCampaign(e) {
   const { id, kind, week, stage, closed, participants, entries } = e;
   const out = { id, kind, week, stage, closed, participants, entries };
+  if(odysseyGame(kind))return screenOdyssey(e);
   if(controlKind(kind))return {...out,...publicControl(e)};
   if(inClass(kind))return {...out,...campusView(e)};
   if(isLeague(kind))return {...out,...activityView(e)};

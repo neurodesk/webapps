@@ -1,3 +1,4 @@
+import {verifyOdyssey} from './odyssey.mjs';
 import {verifyControl} from './control.mjs';
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -176,10 +177,11 @@ try {
   await close();
   await see(host, 'campaignDesk', 'Clarity 1.0/5');
   const term = await host.evaluate(() =>
-    Object.values(JSON.parse(localStorage.getItem('engg1001:semester:8')).records).at(-1),
+    Object.values(JSON.parse(localStorage.getItem('engg1001:semester:9')).records).at(-1),
   );
   assert.deepEqual(term.pulses[0].slice(1), [3, 3, 6, 9]);
   await verifyControl({a,b,c,host,display,tablet,start,close,click,select,see,run,frames});
+  await verifyOdyssey({host,display,tablet,students,start,close,click,see,select,frames});
   await start('makers');
   await see(tablet, 'remoteNext', 'Close without publishing');
   await click(a, 'openCreator');
@@ -193,6 +195,7 @@ try {
   await expect(tablet.locator('#remoteNext')).toBeDisabled();
   await expect(host.locator('#sealCampaign')).toBeDisabled();
   await click(host, 'publishDesign1');
+  await click(b,'saveDesign');await see(b,'saveDesign','Added');
   await see(tablet, 'remoteNext', 'Close and reveal');
   await click(tablet, 'remoteNext');
   await see(host, 'campaignStage', 'Expected ·');

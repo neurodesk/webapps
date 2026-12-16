@@ -36,7 +36,7 @@ test('Control · a full weighted paper restores its clock, keeps answers hidden,
   await expect(p.locator('#paperCode3')).toBeChecked();
   await p.click('#saveMarks');
   await expect(p.locator('#mockMessage')).toContainText('11 / 60');
-  const data = await p.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v11')));
+  const data = await p.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v12')));
   expect(data['academy-2'].needsReview).toBe(false);
   expect(data['academy-3'].needsReview).toBe(true);
   expect(data['academy-4']?.needsReview).toBeUndefined();
@@ -57,7 +57,7 @@ test('Control · pen checkpoints guide retries, Pip evolves and digital twins re
   // Complete the dynamic import before reloading with the saved mission.
   await p.locator('#tracePad').waitFor();
   await p.evaluate(() => {
-    const k = 'engg1001:rover:v11',
+    const k = 'engg1001:rover:v12',
       d = JSON.parse(localStorage.getItem(k) || '{}');
     d['week-1'] = { solved: true };
     localStorage.setItem(k, JSON.stringify(d));

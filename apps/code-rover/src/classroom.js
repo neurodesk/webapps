@@ -243,7 +243,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       target.click();
     }
   });
-  const tools = classroomTools({openPractice,player,awards,send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
+  const tools = classroomTools({project:lecture.display,openPractice,player,awards,send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
     active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
   const matching = () => state?.week && current() === taskFor(state);

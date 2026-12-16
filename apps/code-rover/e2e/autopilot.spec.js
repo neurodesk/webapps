@@ -73,7 +73,7 @@ test('Mars expedition supports keyboard exploration, saved custom parts and redu
   await click(p, 'visit4');
   await p.locator('#launchPanel summary').first().click();
   await p.locator('#build0').selectOption('2');
-  const key = 'engg1001:rover:v11';
+  const key = 'engg1001:rover:v12';
   await p.evaluate((k) => {
     const data = JSON.parse(localStorage.getItem(k));
     for (let w = 1; w <= 14; w++) data['week-' + w] = { solved: true };

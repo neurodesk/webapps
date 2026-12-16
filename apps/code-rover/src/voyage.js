@@ -26,7 +26,7 @@ export function companion(target, w, mood, data, text, lights = 0) {
   const scene = panorama(w, mood, gearCount(data), lights);
   target.replaceChildren(node('strong', 'Pip · ' + text), scene.panel);
 }
-export function voyage({ player, notebook, view, mission, awards, current }) {
+export function voyage({ rescue, player, notebook, view, mission, awards, current }) {
   let mode = 'story',
     w,
     lab = 0,
@@ -135,6 +135,7 @@ export function voyage({ player, notebook, view, mission, awards, current }) {
       panel.append(
         picks,
         chosen,
+        action('rescueDispatch','Code the emergency response',()=>rescue(w)),
         reward,
         challenge('signal', clue, 'Mystery ' + w + ' · predict the output', (res) => {
           const first = !row.decoded;

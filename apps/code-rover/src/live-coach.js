@@ -1,3 +1,5 @@
+import {director} from './director.js';
+import {kits} from './teaching-kit.js';
 import {recorder} from './lecture.js';
 import {navigation} from './autopilot.js';
 import {liveCampaign} from './live-campaign.js';
@@ -153,7 +155,7 @@ export function planet(initial, join, finish) {
   }
   return { body, update, step: c.step };
 }
-export function classroomTools({ openPractice,player,awards, send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
+export function classroomTools({ project,openPractice,player,awards, send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
   let state,
     room,
     pending,
@@ -174,8 +176,11 @@ export function classroomTools({ openPractice,player,awards, send, view, joinFli
   const campaign = liveCampaign(send, book, notebook, refreshPlan,player,openPractice,awards);
   const tape=recorder();
   const voyage = liveVoyage({send,book,notebook});
-  function begin(lesson) {
+  const twin=director(),resources=node('div','','rover-stack');
+  let launchWeek;
+  function begin(lesson,projected=false) {
     if (active() || pending) return;
+    if(projected === true){project();launchWeek=lesson.week}
     pending = lesson;
     view('live');
     startRoom();
@@ -259,6 +264,13 @@ export function classroomTools({ openPractice,player,awards, send, view, joinFli
       cursor = 0;
       advance();
     });
+    resources.replaceChildren();
+    if(launchWeek){
+      const pack=kits(launchWeek,'live-');pack.open=true;
+      resources.append(pack,note('Use the projector window for the class. This pack is on your private dashboard.'));
+      $('desk').open=true;
+    }
+    $('supportDesk').before(resources,twin.panel);
     $('sessionTools').replaceChildren(group(next, restart),pilot.panel, gamesBox);
   }
   function planUpdate(s) {
@@ -291,6 +303,7 @@ export function classroomTools({ openPractice,player,awards, send, view, joinFli
         'Step ' + (cursor + 1) + ' / ' + plan.steps.length + ' · ' + label(plan.steps[cursor]) + ' →';
   }
   function dashboard(s) {
+    twin.update(s,book.timeline(s.expires),s.campaign?.week||s.voyage?.week||s.segment?.week||s.week||plan?.week||1);
     const parent = $('supportDesk'),
       data = s.support;
     const signature = JSON.stringify([data, s.phase, s.misses, $('desk').open, s.responses,s.campaign?.id,s.voyage?.id,s.colony?.step]);
@@ -481,6 +494,7 @@ export function classroomTools({ openPractice,player,awards, send, view, joinFli
       } catch {
         /* optional */
       }
+    resources.replaceChildren();resources.remove();twin.panel.remove();launchWeek=null;
     state = room = pending = plan = waiting = target = gameKey = helpKey = null;
     first = true;
     cursor = 0;

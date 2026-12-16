@@ -120,7 +120,7 @@ export function teachingPack(w, kind) {
     '</html>'
   );
 }
-export function kits(w) {
+export function kits(w,prefix='') {
   return disclose(
     'Teaching pack · Week ' + w,
     note(
@@ -133,7 +133,7 @@ export function kits(w) {
         ['key', 'Solutions · private'],
         ['pilot', 'Venue rehearsal'],
       ].map(([kind, label]) =>
-        action('pack-' + kind, label, () =>
+        action(prefix+'pack-' + kind, label, () =>
           downloadFile(
             new File([teachingPack(w, kind)], 'ENGG1001-W' + w + '-' + kind + '.html', { type: 'text/html' }),
           ),

@@ -1,0 +1,146 @@
+import { test, expect } from '@playwright/test';
+import { emergency } from '../src/odyssey.js';
+import { playbook, petBook } from '../src/football.js';
+import { previousSemester, semesterKey, progressKey } from '../src/save-keys.js';
+const mode = (p, key) => p.selectOption('#todayMode', key);
+test('Odyssey · real games, branching emergency, snapshot isolation and an unfamiliar paper', async ({
+  page: p,
+}) => {
+  test.setTimeout(180000);
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.goto('./?today=football&week=1');
+  for (const [key, source, expected] of [
+    ['football', playbook.example, 'Points on the board'],
+    ['critter', petBook.example, 'Your fox'],
+    ['story', emergency(1, 2).solution, 'Resolved'],
+  ]) {
+    if (key !== 'football') await mode(p, key);
+    if (key === 'story') await p.selectOption('#incidentRoute', '2');
+    await p.fill('#gameCell', source);
+    await p.click('#runToday');
+    await expect(p.locator('#gameResult')).toContainText(expected, { timeout: 95000 });
+    await expect(p.locator('#gameResult')).toContainText('+20 XP');
+    if (key !== 'story') await p.getByLabel('Scrub replay').press('Home');
+  }
+  await p.reload();
+  await expect(p.locator('#incidentRoute')).toHaveValue('2');
+  await expect(p.locator('#gameCell')).toHaveValue(emergency(1, 2).solution);
+  await mode(p, 'graph');
+  await p.click('#concept8');
+  await expect(p.locator('#today')).toContainText('Review prerequisite W5');
+  await mode(p, 'crossing');
+  await p.fill('#writtenCrossing', 'handwritten approach');
+  await expect(p.locator('#today')).not.toContainText('def adapt(x):');
+  await p.click('#revealCrossing');
+  for (let i = 0; i < 3; i++) await p.check('#crossMark' + i);
+  await p.click('#scoreCrossing');
+  await expect(p.locator('#transferScore')).toContainText('3 / 3');
+  await mode(p, 'revision');
+  await p.fill('#assessment5', '2030-02-22');
+  await expect(p.locator('#calendar5')).toBeVisible();
+  const before = await p.evaluate((k) => JSON.parse(localStorage.getItem(k))['academy-1']?.world, progressKey);
+  await p.goto('./?today=snapshot#map=' + 'a'.repeat(35) + '&taken=2026-12-16');
+  const view = p.locator('#today canvas');
+  await expect(view).toHaveAttribute('aria-label', /35 buildings/);
+  await view.press('ArrowRight');
+  await expect(view).toHaveAttribute('aria-label', /\(1, 2\)/);
+  expect(await p.evaluate((k) => JSON.parse(localStorage.getItem(k))['academy-1']?.world, progressKey)).toEqual(
+    before,
+  );
+  await p.goto('./?today=snapshot#map=bad&taken=2026-12-16');
+  await expect(p.locator('#today')).toContainText('Open a snapshot link');
+  await p.setViewportSize({ width: 320, height: 780 });
+  for (const key of ['home', 'football', 'critter', 'story', 'graph', 'crossing', 'library']) {
+    await mode(p, key);
+    expect(await p.locator('#today').evaluate((n) => n.scrollWidth - n.clientWidth), key).toBeLessThan(3);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('Odyssey · tutorial results merge and plans survive a semester rollback', async ({ page: p }) => {
+  await p.goto('./?today=home');
+  const visit = async () => {
+    await p.click('[data-view="tutor"]');
+    await p.locator('#planner summary').filter({ hasText: 'Semester analytics and backup' }).click();
+  };
+  const prior = {
+    schema: 1,
+    goal: 15,
+    plans: { 2: { steps: ['example'], when: '', discipline: 0 } },
+    records: {},
+  };
+  await p.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [previousSemester, prior]);
+  await p.reload();
+  await visit();
+  const cup = { format: 'ENGG1001-friendly-cup-1', rooms: { 1800000000000: [[1, 3, 5, 250]] } };
+  for (let n = 0; n < 2; n++) {
+    await p.locator('#planner summary').filter({ hasText: 'Travelling trophy' }).click();
+    p.once('dialog', (d) => d.accept());
+    await p
+      .locator('#importCup')
+      .setInputFiles({
+        name: 'results.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(cup)),
+      });
+    await expect(p.locator('#planner')).toContainText('Tutorial 4 · 50 points');
+    await expect(p.locator('#importCup')).toBeHidden();
+  }
+  prior.plans[1] = { steps: ['paper'], when: '', discipline: 1 };
+  await p.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [previousSemester, prior]);
+  await p.reload();
+  await visit();
+  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#addStep');
+  const saved = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)), semesterKey);
+  expect(saved.imported).toEqual(cup.rooms);
+  expect(saved.plans[1].steps[0]).toBe('paper');
+});
+
+test('Odyssey · lecturer launch opens a separate display and private resources', async ({
+  page: p,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Staged Worker integration');
+  await p.goto('./?today=home');
+  await p.click('[data-view="tutor"]');
+  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  const projected = p.context().waitForEvent('page');
+  await p.click('#launchLecture');
+  const display = await projected;
+  try {
+    await expect(p.locator('#displayStatus')).toContainText('connected', { timeout: 18000 });
+    await expect(p.locator('#live-pack-slides')).toBeVisible();
+    await expect(display.locator('body')).toContainText('Pre-lecture check');
+    await expect(display.locator('body')).not.toContainText('Solutions · private');
+  } finally {
+    await p.evaluate(() => document.querySelector('#endClass').click());
+    await display.close();
+  }
+});
+test('Odyssey · blocked display and failed room do not strand the next launch', async ({
+  page: p,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Staged Worker integration');
+  await p.addInitScript(() => {
+    window.open = () => null;
+  });
+  await p.route('**/api/class', (route) => route.fulfill({ status: 503 }));
+  await p.goto('./?today=home');
+  await p.click('[data-view="tutor"]');
+  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#launchLecture');
+  await expect(p.locator('#createRoom')).toBeEnabled();
+  await p.unroute('**/api/class');
+  await p.click('[data-view="tutor"]');
+  await p.click('#launchLecture');
+  try {
+    await expect(p.locator('#displayStatus')).toContainText('Allow pop-ups', { timeout: 18000 });
+    await expect(p.locator('#openDisplay')).toBeEnabled();
+  } finally {
+    await p.evaluate(() => document.querySelector('#endClass').click());
+  }
+});

@@ -1,3 +1,6 @@
+import {crossingTask} from '../src/crossing.js';
+import {emergency} from '../src/odyssey.js';
+import {forage,petBook,playbook,football,rivals} from '../src/football.js';
 import {duel as editedDuel} from '../src/class-challenges.js';
 import {eventTask,eventPoints,branchCard,dispatch,exampleTrip,roverProgram} from '../src/mission-control.js';
 import {tracePath} from '../src/trace-lab.js';
@@ -48,6 +51,18 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
+const policy=samples(playbook.example+playbook.run);
+const fox=samples(petBook.example+petBook.run);
+for(let w=1;w<=14;w++){
+ for(let v=0;v<4;v++){
+  const t=crossingTask(w,v);assert.equal(run(t.solution,'adapt('+t.input+')')[1],t.answer,'paper W'+w);
+  assert(forage(fox,w,v).won,'creature W'+w);
+ }
+ for(let p=0;p<=2;p++)for(const route of [1,2])checkAcademy(emergency(w,route,p));
+ const match=football(policy,rivals[0],w+7);
+ assert(match.goals[0]>=match.goals[1]);
+}
+console.log('84 incidents, 56 transfer questions and all creature growth and football weeks passed in Python.');
 for(const tile of '0123456789a')for(const stage of [0,1,2])for(let id=1;id<=4;id++){
   const e={base:tile.repeat(35),stage,week:stage*6+1,bonus:[0,0,0,0]};
   const example=exampleTrip(e,id);

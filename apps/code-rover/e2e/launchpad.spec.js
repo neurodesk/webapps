@@ -161,7 +161,7 @@ test('Today has accessible form labels and stays in bounds at 320 px with reduce
   await p.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
   for (const mode of [
     'home',
-    'time','notes','cup','world','creator','career',
+    'story','football','critter','library','graph','crossing','snapshot','time','notes','cup','world','creator','career',
     'friends','valley','visual','journey','follow','playback',
     'marker',
     'daily',

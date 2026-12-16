@@ -1,10 +1,13 @@
+import {graph,crossing} from './crossing.js';
 import {traceLab} from './trace-lab.js';
 import {companion} from './companion.js';
 import { career, world, creator } from './academy.js';
 import { machine } from './time-machine.js';
 import { championship, notes } from './academy-paper.js';
 import { freshWorld, personal } from './outpost.js';
-import { vista } from './academy-art.js';
+import { settlementView, snapshot } from './settlement-view.js';
+import { footballLab,critter,storyLab,library } from './odyssey-ui.js';
+import { ending } from './odyssey.js';
 import { weekPlan, chapterLine, soloLevels, settlement, interactiveSlides } from './weekly.js';
 import { memoryLab } from './memory-lab.js';
 import { sandbox } from './engineering-sandbox.js';
@@ -31,6 +34,13 @@ import { watchRecording } from './studio.js';
 
 const modes = [
   ['home', 'My day'],
+  ['graph','My knowledge graph'],
+  ['crossing','Transfer to paper'],
+  ['story','Radio story · Emergency response'],
+  ['football','Robot football'],
+  ['critter','Code creatures'],
+  ['library','Class challenge library'],
+  ['snapshot','Shared Mars snapshot'],
   ['world','Explore Mars · Python builder'],
   ['career','Engineering careers'],
   ['time','Programming Time Machine'],
@@ -78,6 +88,7 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
+  graph,crossing,football:footballLab,critter,story:storyLab,library,snapshot,
   traceLab, world, career, time:machine, cup:championship, notes, creator,
   memory: memoryLab,
   sandbox,
@@ -129,19 +140,19 @@ function overview(panel, ctx) {
   const current = solved ? nextWeek(data) : w;
   const cta = action(
     'startDay',
-    'Continue my adventure · ' +
+    'Play and learn · ' +
       (live ? 'Return to room ' + live.code : draft ? 'Resume my mock' : 'Start week ' + current),
     () => (live ? view('live') : draft ? open('mock') : mission(current)),
   );
   cta.className = 'nd-btn nd-btn-primary';
   const controls = node('div','','nd-stat-grid');
+  controls.id='dayChoices';
   controls.append(
     cta,
-    action('todayJoin', live ? 'Rejoin class' : 'Join today’s lecture', () => view('live')),
-    action('exploreMars', 'Explore Mars', () => open('world')),
-    action('prepare', 'Prepare for my exam', () => open('journey')),
+    action('todayJoin', live ? 'Rejoin class' : 'Join today’s class', () => view('live')),
+    action('prepare', 'Prepare for exams', () => open('journey')),
   );
-  const subtitles=['Open the next mission','Vote and code together','Build with Python','Paper drills and medals'];
+  const subtitles=['Open the next mission','Vote and code together','Paper drills and medals'];
   [...controls.children].forEach((button,i)=>{
     const title=button.textContent.split(' · ');
     const label=node('span','','rover-stack');
@@ -157,24 +168,28 @@ function overview(panel, ctx) {
   const [lecture, practical] = weekPlan(ctx);
   const districts=soloLevels(data), completed=districts.filter(n=>n===100).length;
   const levels=personal(data);
-  const art=vista([data['academy-1']?.world||freshWorld()],levels,'Your Mars settlement');
-  art.stop();
+  const art=settlementView(data['academy-1']?.world||freshWorld(),true);
   const story=box(node('strong','Mars Academy · '+levels.filter(Boolean).length+' / 14 flight systems'),art.canvas,
+    group(action('exploreMars','Build on Mars',()=>open('world')),action('playStory','Emergency response · '+ending(data).count+'/14',()=>open('story'))),
     note(chapterLine(w)),companion(ctx),
     disclose('My original settlement · '+completed+' / 14 districts'+(completed===14?' · Launch!':''),settlement(districts,w),note('Mission passes, repairs and live contributions build your districts. Flight systems are separate engineering contracts.')),
     group(action('tryCareer','Engineer a system',()=>open('career')),action('friends','Play with friends',()=>open('friends'))));
   const next = box(
     node('strong', 'Week ' + w + ' · ' + topic(w)),
     note(live ? live.label : atHome(data, w)),
+    group(action('playFootball','Robot football',()=>open('football')),action('growCreature','Code creatures',()=>open('critter')),action('classGames','Class challenges',()=>open('library'))),
     group(
       later
         ? action('dueFollow', 'Seven-day check due · Week ' + later, () => open('follow', later))
         : action('today-daily', 'Five-minute check-in · W' + focus.w, () => open('daily', focus.w)),
+      action('startSmall', 'Beginner mode', () => open('beginner')),
+    ),
+    disclose('Review a lecture or a concept',group(
+      action('myGraph','Concept map',()=>open('graph')),
       action('lectureNotes','My notes',()=>open('notes')),
       action('openMachine','Time Machine',()=>open('time')),
       action('weeklyReview', 'Personal lecture replay', () => open('review')),
-      action('startSmall', 'Beginner mode', () => open('beginner')),
-    ),
+    )),
   );
   if (recent)
     next.append(action('lastLecture', 'My latest lecture recap · Week ' + recent, () => open('recap', recent)));
@@ -196,7 +211,7 @@ function overview(panel, ctx) {
     list('More Mars missions','valley capstone'),
     list(
       'Study and revision',
-      'arena cup weekly written examples paper transfer follow readiness revision marker mock recap',
+      'arena cup weekly written examples paper transfer crossing graph follow readiness revision marker mock recap',
     ),
     list('Engineering, projects and portfolio', 'matrix race robots projects datasets tycoon survey showcase'),
     list('Recordings and device setup', 'recording playback ready'),
@@ -336,12 +351,16 @@ export function todayPanel(deps) {
       'project',
     ])
       url.searchParams.delete(key);
+    if(mode!=='snapshot' && url.hash.startsWith('#map='))url.hash='';
     url.searchParams.set('today', mode);
     if (preferred || mode === 'capstone') url.searchParams.set('week', week);
     else url.searchParams.delete('week');
     if (mode === 'projects') url.searchParams.set('project', index + 1);
     history.replaceState(null, '', url);
   }
+  window.addEventListener('hashchange',()=>{
+    if(mode==='snapshot'&&!$('today').hidden)render();
+  });
   return {
     open,
     render,

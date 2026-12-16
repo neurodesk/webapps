@@ -215,12 +215,15 @@ export function projectorPage(token) {
       if (focused) details?.querySelector('summary')?.focus({preventScroll:true});
     }
   };
+  channel.postMessage('ready');
   window.addEventListener('pagehide', () => channel.close());
 }
 
 export function seminar(send, joinField) {
   let state, channel, timer, room, slideKey, wallKey, deskKey;
-  let suspended = false, pendingQuestion;
+  const projectorNote=note('');
+  projectorNote.id='displayStatus';projectorNote.setAttribute('role','status');
+  let suspended = false, pendingQuestion, readyTimer;
   function questionError() {
     if (!pendingQuestion) return;
     pendingQuestion = null;
@@ -236,6 +239,7 @@ export function seminar(send, joinField) {
   };
   function revoke() {
     clearInterval(timer);
+    clearTimeout(readyTimer);projectorNote.textContent='';
     channel?.postMessage(null);
     channel?.close();
     channel = null;
@@ -245,16 +249,19 @@ export function seminar(send, joinField) {
     revoke();
     const token = crypto.randomUUID();
     channel = new BroadcastChannel('rover-display-' + token);
+    projectorNote.textContent='Waiting for the projector…';
+    readyTimer=setTimeout(()=>{projectorNote.textContent='No projector detected. Allow pop-ups and use Open projector window.'},7000);
+    channel.onmessage=({data})=>{if(data==='ready'){clearTimeout(readyTimer);projectorNote.textContent='Projector connected';publish()}};
     window.open(location.pathname + '?display=1#' + token, '_blank', 'noopener,noreferrer');
     timer = setInterval(publish, 3000);
-    $('closeDisplay').hidden = false;
+    if($('closeDisplay'))$('closeDisplay').hidden = false;
   }
   window.addEventListener('pagehide', revoke);
   const present = (part, week = Number($('liveWeek').value)) =>
     send({ type: 'slide', part, week, step: state.segment?.id || 0 });
   function buildHost() {
     const close = action('closeDisplay', 'Stop projection', revoke);
-    close.hidden = true;
+    close.hidden = !channel;
     const buttons = group(...slides.map(([part, name]) => action('slide-' + part, name, () => present(part))));
     const select = node('select');
     select.id = 'fieldWeek';
@@ -262,7 +269,7 @@ export function seminar(send, joinField) {
     for (const w of contests) select.add(new Option('Week ' + w + ' · ' + fieldwork[w - 1].title, w));
     buttons.append(select, action('openField', 'Start optimisation challenge', () => present('field', Number(select.value))));
     buttons.id = 'slideControls';
-    $('teaching').replaceChildren(group(action('openDisplay', 'Open projector window', display), close),
+    $('teaching').replaceChildren(group(action('openDisplay', 'Open projector window', display), close),projectorNote,
       buttons, note('Slides use Round mission below. During scored rounds the projector follows the vote and coding task.'));
   }
   function buildStudent() {
@@ -361,5 +368,5 @@ export function seminar(send, joinField) {
     for (const id of ['askField', 'questionWall', 'currentSlide', 'privateLesson', 'teaching']) $(id).replaceChildren();
     $('wallBox').open = false;
   }
-  return { update, clear, suspend, questionError };
+  return { update, clear, suspend, questionError, display };
 }

@@ -218,6 +218,7 @@ export function animationLab(panel, { week }) {
 }
 export function coachSteps(task, result, code) {
   if (!task?.week || (!result.error && result.checks.every(Boolean))) return [];
+  if(result.error?.includes('Time limit'))return ['Python ran out of time. Identify the longest repeated step.','Write the loop condition and the value that should change on each pass. Does continue skip that update?','Try a three-step case in Visualise. Watch whether the value approaches the stopping point.'];
   const first = result.checks?.findIndex((x) => !x) ?? -1;
   const check = task.checks?.[first]?.[0],
     kind = result.error?.split(':')[0];
@@ -243,8 +244,22 @@ export function coachSteps(task, result, code) {
     task.hints?.[1] || 'Choose the smallest input and write down the expected result before running it.',
   ];
 }
+const recent = new WeakMap();
+export function compareRun(task,result,code) {
+  const issue=result.error?.split(':')[0]||result.checks?.findIndex(x=>!x);
+  const before=recent.get(task);
+  if(issue===-1){recent.delete(task);return ''}
+  const lines=code.split('\n');
+  recent.set(task,{issue,lines});
+  if(!before)return '';
+  if(before.issue!==issue)return 'This run reached a different error or check. Trace what changed before editing again.';
+  const changed=lines.findIndex((line,i)=>line!==before.lines[i]);
+  return changed<0 && lines.length===before.lines.length?'The same code reached the same obstacle. Try a smaller input or trace one step.':
+   'The same obstacle remains. Predict the value immediately after line '+((changed<0?lines.length:changed)+1)+', then check it in the replay.';
+}
 export function coachPanel(task, result, code, open) {
   const list = coachSteps(task, result, code);
+  const comparison=compareRun(task,result,code);
   if (!list.length) return null;
   let i = 0;
   const next = action('nextClue', 'Next clue', () => {
@@ -252,5 +267,5 @@ export function coachPanel(task, result, code, open) {
     if (i === list.length - 1)
       next.replaceWith(action('tryLens', 'Explore this topic visually', () => open('visual', task.week)));
   });
-  return box(node('strong', 'Private coding coach'), note(list[0]), next);
+  return box(node('strong', 'Private coding coach'), note(list[0]),...(comparison?[note(comparison)]:[]),next,action('coachTrace','Trace this run',()=>document.getElementById('visualise').click()));
 }

@@ -1,3 +1,4 @@
+import './odyssey.js';
 import './control.js';
 import './academy.js';
 import { brief } from '../src/field-briefs.js';
@@ -9,12 +10,13 @@ import { traceCard, today } from '../src/study-bank.js';
 import { robotModel } from '../src/traverse.js';
 import { scene } from '../src/lenses.js';
 
-test('Four Today choices lead to the valley, a real programmable scout, and a hidden paint reward', async ({
+test('Three Today choices and the friends shortcut lead to the valley, a real programmable scout, and a hidden paint reward', async ({
   page: p,
 }) => {
   test.setTimeout(150000);
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home');
+  await expect(p.locator('#dayChoices button')).toHaveCount(3);
   for (const id of ['startDay', 'todayJoin', 'friends', 'prepare'])
     await expect(p.locator('#' + id)).toBeVisible();
   await p.click('#friends');
@@ -65,7 +67,7 @@ test('Visual models respond to input, seven-day recall uses local dates and repl
   }
   await expect(p.locator('#launchPanel')).toContainText('follow-up opens');
   await p.evaluate((d) => {
-    const k = 'engg1001:rover:v11',
+    const k = 'engg1001:rover:v12',
       data = JSON.parse(localStorage.getItem(k));
     data['trail-1'].recall[0] = d;
     localStorage.setItem(k, JSON.stringify(data));
@@ -188,7 +190,7 @@ test('Simulated students stay local, recover after a dropout and leave the lates
   const sockets = [];
   p.on('websocket', (s) => sockets.push(s.url()));
   await p.goto('./?today=home');
-  const id = 'engg1001:semester:8';
+  const id = 'engg1001:semester:9';
   await p.evaluate(
     (key) =>
       localStorage.setItem(

@@ -3,6 +3,8 @@
 "@neurodesk/webapp-components": patch
 ---
 
+Add three Today shortcuts, a 3D settlement, 14 branching emergencies, programmable moon foxes, robot football and an inter-tutorial cup. Connect debugging and concept practice to handwritten transfer questions and calendar exports. Give lecturers a one-click launch, a private classroom simulation, optional matched explanation comparisons and a semester report.
+
 Build a spacecraft across 14 teaching weeks, automate a Mars settlement in Python and explore 70 engineering contracts. Add side-by-side execution replay, timed paper rematches, personal Jupyter notes, moderated student challenges, crew disaster drills, opt-in lecture following, tutor practice, local lecture rehearsal and aggregate teaching feedback.
 
 Organise Today by teaching session. Build a Mars settlement through interactive slides, cooperative escape challenges and peer code battles. Add memory diagrams, four engineering simulations, assignment and AI review, paper practice, personal replays, tutor briefings and live misconception feedback.

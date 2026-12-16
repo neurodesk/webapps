@@ -54,7 +54,7 @@ test('old drafts migrate and awards merge while progress files reject unknown re
     assert.throws(() => exportProgress(value));
   }
   assert.throws(() => importProgress('{"format":"engg1001-progress-2","work":{"__proto__":{}}}'));
-  assert.throws(() => importProgress('{"format":"engg1001-progress-12","work":{"week-1":{}}}'));
+  assert.throws(() => importProgress('{"format":"engg1001-progress-13","work":{"week-1":{}}}'));
   assert.equal(importProgress('{"format":"engg1001-progress-2","work":{"week-1":{"solved":true}}}')['week-1'].solved,true);
 });
 
@@ -142,18 +142,18 @@ function storageFixture(t, entries) {
   return { stored, listeners };
 }
 const v1 = 'engg1001:rover:v1', v2 = 'engg1001:rover:v2';
-const v11 = 'engg1001:rover:v11';
+import {progressKey as v12,previousProgress} from '../src/save-keys.js';
 test('re-release imports rollback changes once and keeps current drafts, rewards and paper records', t => {
-  const v10 = 'engg1001:rover:v10';
+  const v11 = previousProgress;
   const older = { 'week-1': { code:'prior draft', solved:true }, 'week-2':{code:'prior script'} };
-  const { stored } = storageFixture(t, { [v10]:JSON.stringify(older) });
+  const { stored } = storageFixture(t, { [v11]:JSON.stringify(older) });
   const first = journal({}, {});
   first.data['week-1'].code = 'new draft';
   first.data['flight-2'] = {transfer:[100,120,7,3]};
   first.save();
   older['week-2'] = { code:'written in rollback', solved:true };
   older['week-3'] = {code:'new work in rollback'};
-  stored.set(v10,JSON.stringify(older));
+  stored.set(v11,JSON.stringify(older));
   const again = journal({}, {});
   assert.equal(again.data['week-1'].code,'new draft');
   assert.deepEqual(again.data['week-2'],older['week-2']);
@@ -162,26 +162,26 @@ test('re-release imports rollback changes once and keeps current drafts, rewards
   again.data['week-2'].code = 'edited after upgrade';
   again.save();
   assert.equal(journal({},{}).data['week-2'].code,'edited after upgrade');
-  assert.equal(stored.get(v10),JSON.stringify(older));
-  assert(!stored.get(v11+':previous').includes('prior draft'));
-  stored.set(v10,'off');
+  assert.equal(stored.get(v11),JSON.stringify(older));
+  assert(!stored.get(v12+':previous').includes('prior draft'));
+  stored.set(v11,'off');
   const remember={};
   assert.deepEqual(journal(remember,{}).data,{});
   assert.equal(remember.checked,false);
-  assert.equal(stored.get(v11),'off');
-  assert(!stored.has(v11+':previous'));
+  assert.equal(stored.get(v12),'off');
+  assert(!stored.has(v12+':previous'));
 });
 test('first use during a rollback adds completed weeks without damaging newer work', t => {
   const { stored }=storageFixture(t,{});
   const first=journal({},{});
   first.data['week-1']={solved:true};
   first.save();
-  stored.set('engg1001:rover:v10','{"week-2":{"solved":true}}');
+  stored.set(previousProgress,'{"week-2":{"solved":true}}');
   assert.deepEqual(journal({},{}).data,{'week-1':{solved:true},'week-2':{solved:true}});
-  stored.set('engg1001:rover:v10','broken');
+  stored.set(previousProgress,'broken');
   assert(journal({},{}).data['week-2'].solved);
 });
-test('v4 remains readable across a v11 upgrade and later progress stays isolated',t=>{
+test('v4 remains readable across a v12 upgrade and later progress stays isolated',t=>{
   const name='engg1001:rover:v4', raw='{"log-3":{"code":"print(8)","decoded":true}}';
   const {stored}=storageFixture(t,{[name]:raw});
   const reader=journal({},{});
@@ -229,18 +229,18 @@ test('a tab paused by a reset cannot overwrite later work on the device', t => {
   const { stored, listeners } = storageFixture(t, { [v2]: '{"week-1":{"code":"draft"}}' });
   const first = journal({}, {}), second = journal({}, {});
   first.clear();
-  listeners[1]({ key: v11, newValue: stored.get(v11) });
+  listeners[1]({ key: v12, newValue: stored.get(v12) });
   first.data['week-3'] = { code: 'new work' };
   first.save();
   second.data['week-1'].code = 'stale edit';
   second.save();
-  assert.equal(JSON.parse(stored.get(v11))['week-3'].code, 'new work');
+  assert.equal(JSON.parse(stored.get(v12))['week-3'].code, 'new work');
 });
 test('migration preserves healthy parts of a damaged v1 record and leaves the original intact', t => {
   const raw = JSON.stringify({ paint: 5, gear: [0], 'week-1': null, 'week-2': { code: 'saved', misses: -1 } });
   const { stored } = storageFixture(t, { [v1]: raw });
   assert.equal(journal({}, {}).data['week-2'].code, 'saved');
-  assert.deepEqual(JSON.parse(stored.get(v11))['week-2'], { code: 'saved' });
+  assert.deepEqual(JSON.parse(stored.get(v12))['week-2'], { code: 'saved' });
   assert.equal(stored.get(v1), raw);
 });
 test('typing after a failed load cannot erase unreadable stored progress', t => {
@@ -252,7 +252,7 @@ test('typing after a failed load cannot erase unreadable stored progress', t => 
   remember.checked = true;
   remember.onchange();
   assert.equal(remember.checked, false);
-  assert.equal(stored.has(v11), false);
+  assert.equal(stored.has(v12), false);
   assert.equal(stored.get(v1), '{}');
   assert.equal(stored.get(v2), 'bad json');
   tab.restore({ 'week-3': { code: 'recovered' } });
@@ -268,29 +268,29 @@ test('large disaster seeds survive saving, reload and strict portable backups', 
   tab.save();
   const reopened = journal({}, {});
   assert.deepEqual(importProgress(exportProgress(reopened.data)), tab.data);
-  const damaged = JSON.parse(stored.get(v11));
+  const damaged = JSON.parse(stored.get(v12));
   damaged['mars-storm-7'].scenario = 100000001;
   damaged['week-1'].misses = -1;
   assert.throws(() => exportProgress(damaged));
-  stored.set(v11, JSON.stringify(damaged));
+  stored.set(v12, JSON.stringify(damaged));
   const restored = journal({}, {});
   assert.deepEqual(restored.data['week-1'], { solved: true });
   assert.deepEqual(restored.data['mars-storm-7'], { code: 'def save(): pass' });
 });
 
 test('An explicit clear of a populated rollback record sticks. First use of an empty version does not erase work', t => {
-  const v10 = 'engg1001:rover:v10';
+  const v11 = previousProgress;
   const { stored } = storageFixture(t, {});
   const newer = journal({}, {});
   newer.data['arena-1'] = { code: 'unsent paper' };
   newer.save();
-  stored.set(v10, '{}');
+  stored.set(v11, '{}');
   assert.equal(journal({}, {}).data['arena-1'].code, 'unsent paper');
-  stored.set(v10, JSON.stringify({ 'week-3': { solved: true } }));
+  stored.set(v11, JSON.stringify({ 'week-3': { solved: true } }));
   assert.equal(journal({}, {}).data['week-3'].solved, true);
-  stored.set(v10, '{}');
+  stored.set(v11, '{}');
   assert.deepEqual(journal({}, {}).data, {});
-  assert.equal(stored.get(v11), '{}');
+  assert.equal(stored.get(v12), '{}');
   const again = journal({}, {});
   again.data['week-6'] = { code: 'after clear' };
   again.save();

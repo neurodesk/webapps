@@ -124,7 +124,7 @@ function offer({ e, player, workspace, output, contribute, openPractice }) {
   consent.id = 'offerConsent';
   const label = node(
     'label',
-    'Let my lecturer review these numbers and operations and publish this exercise in the room.',
+    'Let my lecturer review and publish this design. Classmates may save the numbers and operations for practice.',
   );
   label.prepend(consent);
   const preview = note(''),
@@ -138,6 +138,7 @@ function offer({ e, player, workspace, output, contribute, openPractice }) {
     consent.checked = false;
     send.disabled = true;
   });
+  workspace.append(note('If published, classmates can keep the five design settings for practice. Your code stays on this device.'));
   const remove = action('withdrawDesign', 'Withdraw offer', () => contribute({ move: 'withdraw' }));
   let last,
     latest = e,
