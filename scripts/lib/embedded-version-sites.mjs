@@ -63,6 +63,9 @@ export const EMBEDDED_VERSION_SITES = Object.freeze({
   dicompare: [
     { file: 'apps/dicompare/src/version.ts', pattern: /(export const VERSION = ')[^']+(')/, replace: '$1{version}$2' },
   ],
+  'easy-mp2rage': [
+    { file: 'apps/easy-mp2rage/web/js/app.js', pattern: /(const APP_VERSION = ")[^"]+(")/, replace: '$1{version}$2' },
+  ],
   greedy: [
     { file: 'exes/greedy/Cargo.toml', pattern: /(^\[workspace\.package\][\s\S]*?^version = ")[^"]+(")/m, replace: '$1{version}$2' },
     { file: 'exes/greedy/Cargo.lock', pattern: /(name = "greedy-rs"\nversion = ")[^"]+(")/, replace: '$1{version}$2' },

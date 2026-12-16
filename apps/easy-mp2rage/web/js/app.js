@@ -33,6 +33,13 @@ function ensureWasm() {
 
 const $ = (s) => document.querySelector(s);
 const log = (message) => technicalLog.log(message);
+const APP_VERSION = "0.8.20261124";
+function currentAppVersion() {
+  return (
+    document.querySelector("script[data-app-version]")?.dataset.appVersion
+    || APP_VERSION
+  );
+}
 const progressManager = new ProgressManager({
   barElement: $("#progress"),
   textElement: $("#statusText"),
@@ -122,6 +129,7 @@ function applyPreset(which) {
   }
   $("#paramSrcNote").textContent = which + " preset";
   $("#paramSource").value = "manual";
+  if (typeof invalidatePacsResult === "function") invalidatePacsResult();
 }
 buildForm($("#mpGrid"), MP_SPEC, "mp");
 buildForm($("#saGrid"), SA_SPEC, "sa");
@@ -223,6 +231,7 @@ async function addFiles(fileList) {
       log(`failed to read ${file.name}: ${e}`);
     }
   }
+  if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   renderTable();
   refreshRunState();
 }
@@ -294,6 +303,7 @@ function renderTable() {
     }
     sel.onchange = () => {
       f.role = sel.value;
+      invalidatePacsResult();
       refreshRunState();
     };
     roleTd.appendChild(sel);
@@ -305,6 +315,7 @@ function renderTable() {
     b.setAttribute("aria-label", "Remove " + f.name);
     b.onclick = () => {
       state.files.splice(i, 1);
+      invalidatePacsResult();
       renderTable();
       refreshRunState();
     };
@@ -325,6 +336,7 @@ function renderTable() {
     b.setAttribute("aria-label", "Remove " + j.name);
     b.onclick = () => {
       state.jsons.splice(i, 1);
+      invalidatePacsResult();
       renderTable();
     };
     del.appendChild(b);
@@ -410,6 +422,7 @@ function renderWarnings() {
 }
 
 function refreshRunState() {
+  const preserveStatus = Boolean(arguments[0]?.preserveStatus);
   const uni = byRole("UNI"),
     inv1 = byRole("INV1"),
     inv2 = byRole("INV2"),
@@ -454,9 +467,10 @@ function refreshRunState() {
   }
   const hasInputs = state.files.length > 0;
   if (missing) status = hasInputs ? `Load or assign ${missing} to continue.` : "Drag and drop files";
-  $("#run").disabled = running || !ok;
+  const pacsBusy = Boolean(typeof pacsPanel !== "undefined" && pacsPanel?.busy);
+  $("#run").disabled = running || pacsBusy || !ok;
   $("#run").textContent = missing && hasInputs ? `Missing: ${missing}` : label;
-  if (!running) $("#statusText").textContent = status;
+  if (!running && !pacsBusy && !preserveStatus) $("#statusText").textContent = status;
   return { uni, inv1, inv2, sa, b1, mode, task };
 }
 $("#taskSel").onchange = refreshRunState;
@@ -500,6 +514,7 @@ async function addDicomFolder(name, files) {
     seriesDesc: v.series_desc,
     src: { concat, offsets },
   });
+  if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   log(
     `  ${name} → [${dims.join("×")}] role ${v.role}${
       v.image_type ? "  [" + v.image_type + "]" : ""
@@ -523,6 +538,7 @@ async function addDicomFolder(name, files) {
     $("#paramSource").value = "dicom";
     log("  auto-filled MP2RAGE parameters from the DICOM ASCCONV header");
   }
+  if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   renderTable();
   refreshRunState();
 }
@@ -610,11 +626,13 @@ function revokeDownloadUrls() {
 }
 
 // Reset the run UI (after a result, an error, or Stop).
-function finishRun() {
+function finishRun(statusMessage = null, { success = true } = {}) {
   running = false;
   $("#taskSel").disabled = false;
-  $("#stop").hidden = true;
+  if (pacsPanel) pacsPanel.disabled = false;
+  progressManager.end(statusMessage ?? $("#statusText").textContent, { success });
   refreshRunState(); // restores the correct Run label / enabled state
+  if (statusMessage != null) $("#statusText").textContent = statusMessage;
   refreshPacsSendButton();
 }
 
@@ -629,7 +647,7 @@ function stopProcessing(msg, error = new DOMException("Processing cancelled", "A
     }
     worker = null;
   }
-  finishRun();
+  finishRun(null, { success: false });
   // don't leave a BIDS row stuck on "processing…" if the run was stopped
   if (bidsMode && bidsCurrent && bidsCurrent._state === "running") {
     bidsCurrent._state = "loaded";
@@ -643,7 +661,6 @@ function stopProcessing(msg, error = new DOMException("Processing cancelled", "A
 $("#stop").onclick = () => {
   if (pacsCancelFn) {
     const cancel = pacsCancelFn;
-    pacsCancelFn = null;
     void Promise.resolve(cancel()).catch(() => {});
     return;
   }
@@ -754,7 +771,7 @@ function validateBeforeRun(sel) {
 async function runSelectedTask() {
   const sel = refreshRunState();
   const { uni, inv1, inv2, sa, b1, mode, task } = sel;
-  if ($("#run").disabled || !uni || running) throw new Error("The selected task is not ready to run.");
+  if ($("#run").disabled || !uni || running || pacsPanel?.busy) throw new Error("The selected task is not ready to run.");
   const err = validateBeforeRun(sel);
   if (err) {
     $("#statusText").textContent = err;
@@ -765,14 +782,15 @@ async function runSelectedTask() {
   }
   const completion = new Promise((resolve, reject) => { pendingRun = { resolve, reject }; });
   running = true;
+  pacsCancelFn = null;
+  if (pacsPanel) pacsPanel.disabled = true;
   $("#taskSel").disabled = true;
-  $("#statusText").textContent = "Processing…";
   $("#run").disabled = true;
-  $("#stop").hidden = false;
   clearOutputs();
   $("#downloads").innerHTML = "";
   setViewerVisible(false);
   $("#progress").hidden = false;
+  progressManager.begin("Processing…", { cancellable: true });
   setProgress(5);
   const t0 = performance.now();
   const dims = uni.dims.slice(0, 3);
@@ -935,8 +953,7 @@ async function onResult(res, uni, task, mode, t0, settings, usedInputs = [uni]) 
     }
     $("#progress").hidden = true;
     setProgress(0);
-    finishRun();
-    $("#statusText").textContent = "Processing failed: " + full.split("\n")[0];
+    finishRun("Processing failed: " + full.split("\n")[0], { success: false });
     technicalLog.open();
     settleRun(new Error(full));
     return;
@@ -1036,12 +1053,13 @@ async function onResult(res, uni, task, mode, t0, settings, usedInputs = [uni]) 
   showView($("#viewSel").value);
   b1SanityWarn(task);
   if (bidsMode && bidsCurrent) await bidsRunComplete(task);
-  finishRun();
-  $("#statusText").textContent = "Complete. Inspect or download results in Output.";
+  finishRun("Complete. Inspect or download results in Output.", { success: true });
   settleRun();
   setTimeout(() => {
-    $("#progress").hidden = true;
-    setProgress(0);
+    if (!running && !pacsPanel?.busy) {
+      $("#progress").hidden = true;
+      setProgress(0);
+    }
   }, 800);
 }
 
@@ -1165,23 +1183,43 @@ async function buildDownloads(task, mode, uni, settings, usedInputs = [uni]) {
   refreshPacsSendButton();
 }
 
+function invalidatePacsResult() {
+  if (!lastT1Run) return;
+  lastT1Run = null;
+  refreshPacsSendButton();
+}
+
+function isPacsSendEligible() {
+  const ctx = lastT1Run?.uni?.pacsSourceContext || null;
+  return Boolean(
+    lastT1Run
+    && outputs.t1
+    && ctx
+    && ctx === activePacsContext
+    && !running
+    && !pacsPanel?.busy
+    && pacsPanel?.canSendToNode(ctx.nodeId, "derivedMR"),
+  );
+}
+
 function refreshPacsSendButton() {
   const btn = $("#sendPacsBtn");
   if (!btn) return;
   const ctx = lastT1Run?.uni?.pacsSourceContext || null;
-  const eligible = Boolean(
+  const hasContext = Boolean(
     lastT1Run
     && outputs.t1
     && ctx
     && ctx === activePacsContext
     && pacsPanel?.canSendToNode(ctx.nodeId, "derivedMR"),
   );
-  btn.hidden = !eligible;
-  btn.disabled = !eligible || running;
+  btn.hidden = !hasContext;
+  btn.disabled = !isPacsSendEligible();
 }
 
 function resetPacsSession() {
   activePacsContext = null;
+  lastT1Run = null;
   pacsPanel?.clearSessionState();
   refreshPacsSendButton();
 }
@@ -2733,15 +2771,22 @@ function setupPacsPanel() {
         }
         progressManager.setProgress(fraction);
       } else {
+        const wasActive = pacsProgressActive || progressManager.isRunActive();
         pacsProgressActive = false;
         pacsCancelFn = null;
-        progressManager.end($("#statusText").textContent, { success: fraction >= 1 });
+        if (wasActive) {
+          progressManager.end($("#statusText").textContent || "", { success: fraction >= 1 });
+        }
         $("#progress").hidden = true;
       }
     },
     onCancelHandler: (handler) => {
-      pacsCancelFn = handler;
+      pacsCancelFn = handler || null;
       if (pacsProgressActive) progressManager.setCancellable(Boolean(handler));
+    },
+    onBusyChange: () => {
+      refreshRunState({ preserveStatus: true });
+      refreshPacsSendButton();
     },
     onRetrieved: ({ sourceContext }) => {
       if (running) throw new Error("Stop processing before loading a PACS study.");
@@ -2787,21 +2832,40 @@ function setupPacsPanel() {
     },
     onDiscarded: () => {
       activePacsContext = null;
+      lastT1Run = null;
       refreshPacsSendButton();
     },
     onCapabilityChange: ({ enabled }) => {
-      if (!enabled) activePacsContext = null;
+      if (!enabled) {
+        activePacsContext = null;
+        lastT1Run = null;
+      }
       refreshPacsSendButton();
     },
   });
   host.append(pacsPanel);
 
+  // Invalidate PACS export eligibility whenever scientific inputs, task,
+  // sequence parameters, or output processing options change after a run.
+  const controlsEl = $("#controls");
+  if (controlsEl) {
+    const onScientificControlEdit = (ev) => {
+      const target = ev.target;
+      if (!target || target.closest?.("#pacsSection") || target.closest?.("#outputSection")) return;
+      invalidatePacsResult();
+    };
+    controlsEl.addEventListener("input", onScientificControlEdit);
+    controlsEl.addEventListener("change", onScientificControlEdit);
+  }
+
   const sendBtn = $("#sendPacsBtn");
   if (sendBtn) {
     sendBtn.addEventListener("click", async () => {
-      if (!lastT1Run || !outputs.t1) return;
+      if (!isPacsSendEligible()) {
+        refreshPacsSendButton();
+        return;
+      }
       const { uni, mode, settings, contributingRoles } = lastT1Run;
-      if (!uni?.pacsSourceContext) return;
       sendBtn.disabled = true;
       try {
         await pacsPanel.openSendReview({
@@ -2813,7 +2877,7 @@ function setupPacsPanel() {
           contributingRoles,
           method: {
             app: "easy-mp2rage",
-            version: "0.8",
+            version: currentAppVersion(),
             mode,
             parameters: settings,
           },

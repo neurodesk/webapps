@@ -14,11 +14,12 @@ export interface PacsPanelConfig {
   onLog?: (message: string) => void;
   onStatus?: (message: string) => void;
   onProgress?: (fraction: number) => void;
-  onCancelHandler?: (handler: () => void | Promise<void>) => void;
+  onCancelHandler?: (handler: (() => void | Promise<void>) | null) => void;
   onRetrieved?: (payload: { sourceContext: any; node: any; client: any }) => void | Promise<void>;
   onDiscarded?: (payload: { retrievalId: string }) => void;
   onCapabilityChange?: (payload: { enabled: boolean; client: any; info: any }) => void;
   onDeliveryState?: (snapshot: any) => void;
+  onBusyChange?: (busy: boolean) => void;
 }
 
 export interface PacsPanelElement extends HTMLElement {
@@ -29,6 +30,8 @@ export interface PacsPanelElement extends HTMLElement {
   readonly archiveEnabled: boolean;
   readonly activeRetrieval: any;
   readonly activeDelivery: any;
+  readonly busy: boolean;
+  readonly hasUnresolvedDelivery: boolean;
   configure(config?: PacsPanelConfig): this;
   canSendToNode(nodeId: string, family?: string): boolean;
   refreshCapabilities(): Promise<boolean>;

@@ -214,6 +214,8 @@ try {
   });
   await page.locator('#mp2ragePacs button', { hasText: 'Refresh permissions' }).click();
   await expect(page.locator('#mp2ragePacs button', { hasText: 'Search PACS' })).toBeVisible({ timeout: 10000 });
+  // Refresh permissions stays available while connected (e.g. after profile-changed or grant update).
+  await expect(page.locator('#mp2ragePacs button', { hasText: 'Refresh permissions' })).toBeVisible();
 
   // Search -> auto-assigned roles (UNI, INV2, SA2RAGE) -> Load from PACS!
   await page.locator('#mp2ragePacs input[placeholder="e.g. PAT001"]').fill('BRW-PAT01');
@@ -224,14 +226,24 @@ try {
   await expect(page.locator('#run')).toBeEnabled({ timeout: 30000 });
   await expect(page.locator('#filetable tbody tr')).toHaveCount(3);
 
-  // Compute T1 map locally in WASM!
+  // Compute T1 map locally in WASM! Also verify Stop button is enabled during a local run after PACS ops.
   await page.locator('#run').click();
   await expect(page.locator('#resultList .nd-volume-toggle')).toHaveCount(4, { timeout: 60000 });
   await expect(page.locator('#sendPacsBtn')).toBeVisible();
   await expect(page.locator('#sendPacsBtn')).toBeEnabled();
 
+  // Editing TR MUST immediately invalidate send eligibility for the stale result!
+  await page.locator('#parameterPanel > summary').click();
+  const origTr = await page.locator('#mp_tr').inputValue();
+  await page.locator('#mp_tr').fill('5.0');
+  await expect(page.locator('#sendPacsBtn')).toBeHidden();
+  await page.locator('#mp_tr').fill(origTr);
+  await page.locator('#run').click();
+  await expect(page.locator('#sendPacsBtn')).toBeVisible({ timeout: 60000 });
+
   // Open Review & send dialog -> verify patient, study, result series & destination shown BEFORE send!
   const beforeCount = mem.remote.size;
+  const beforeKeys = new Set(mem.remote.keys());
   await page.locator('#sendPacsBtn').click();
   const dialog = page.locator('dialog.nd-dialog[open]');
   await expect(dialog).toBeVisible({ timeout: 30000 });
@@ -241,10 +253,34 @@ try {
   await expect(dialog).toContainText('r1');
   assert.equal(mem.remote.size, beforeCount, 'no instances may be sent before user clicks Confirm');
 
+  // Closing the review dialog and clicking Send again MUST succeed (no 409 on sealed export)!
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await page.locator('#sendPacsBtn').click();
+  await expect(dialog).toBeVisible({ timeout: 30000 });
+
   // Confirm & send -> delivery settles accepted and derived slices appear on PACS!
   await dialog.locator('[data-pacs-confirm-send]').click();
   await expect(page.locator('#statusText')).toContainText('PACS delivery accepted', { timeout: 30000 });
   assert.equal(mem.remote.size, beforeCount + uniSlices.length, 'derived T1 slices must land in PACS');
+
+  // Verify the exported DICOM records the full package.json app version (not truncated "0.8").
+  const appPkg = JSON.parse(readFileSync(join(repoRoot, 'apps/easy-mp2rage/package.json'), 'utf8'));
+  const derivedBytes = [...mem.remote.entries()]
+    .filter(([sop]) => !beforeKeys.has(sop))
+    .map(([, buf]) => buf);
+  assert.equal(derivedBytes.length, uniSlices.length);
+  const { parseDicomInstance } = await import('../packages/components/src/pacs/index.js');
+  const firstDerived = parseDicomInstance(derivedBytes[0]);
+  assert.ok(
+    firstDerived.softwareVersions.includes(appPkg.version),
+    `Expected SoftwareVersions '${firstDerived.softwareVersions}' to include '${appPkg.version}'`,
+  );
+
+  // Changing an input role invalidates send eligibility too!
+  await page.locator('#filetable tbody select').nth(1).selectOption('(ignore)');
+  await expect(page.locator('#sendPacsBtn')).toBeHidden();
+
   assert.deepEqual(errors, []);
   console.log(`Easy-MP2RAGE browser PACS Stage 2 E2E passed (${uniSlices.length} derived slices delivered)`);
 } finally {

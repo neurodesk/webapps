@@ -21,7 +21,7 @@ export const ALLOWED_DERIVED_MR_TAGS = new Set([
   '0008,1030', '0008,103e', '0008,1090', '0008,2111', '0008,2112',
   '0010,0010', '0010,0020', '0010,0021', '0010,0030', '0010,0040',
   '0018,0020', '0018,0021', '0018,0022', '0018,0023', '0018,0050', '0018,0080', '0018,0081', '0018,0082',
-  '0018,0088', '0018,1020', '0018,1314', '0018,5100',
+  '0018,0088', '0018,0091', '0018,1020', '0018,1314', '0018,5100',
   '0020,000d', '0020,000e', '0020,0010', '0020,0011', '0020,0012', '0020,0013', '0020,0032', '0020,0037',
   '0020,0052', '0020,1040', '0020,1041',
   '0028,0002', '0028,0004', '0028,0010', '0028,0011', '0028,0030', '0028,0100', '0028,0101', '0028,0102',
@@ -212,6 +212,46 @@ export function buildSyntheticMrDicom({
 
 const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
+function parseSpecificCharset(buf) {
+  const raw = buf.toString('ascii').replace(/^[\0 ]+|[\0 ]+$/g, '');
+  if (!raw) return 'ascii';
+  const terms = raw.split('\\').map(s => s.trim());
+  if (terms.length > 1) throw new Error(`unsupported multi-valued SpecificCharacterSet '${raw}'`);
+  const term = terms[0];
+  if (term === '' || term === 'ISO_IR 6' || term === 'ISO 2022 IR 6') return 'ascii';
+  if (term === 'ISO_IR 100') return 'latin1';
+  if (term === 'ISO_IR 192') return 'utf8';
+  throw new Error(`unsupported SpecificCharacterSet '${term}'`);
+}
+
+function decodeTextByCharset(buf, charset) {
+  for (let i = 0; i < buf.length; i += 1) {
+    if (buf[i] === 0x1b) throw new Error('unsupported ISO 2022 escape sequence in DICOM text');
+  }
+  let decoded;
+  if (charset === 'ascii') {
+    for (let i = 0; i < buf.length; i += 1) {
+      if (buf[i] >= 0x80) throw new Error('non-ASCII byte in ASCII SpecificCharacterSet');
+    }
+    decoded = buf.toString('ascii');
+  } else if (charset === 'latin1') {
+    decoded = buf.toString('latin1');
+  } else if (charset === 'utf8') {
+    try {
+      decoded = UTF8_STRICT.decode(buf);
+    } catch {
+      throw new Error('invalid UTF-8 bytes in ISO_IR 192 DICOM text');
+    }
+  } else {
+    try {
+      decoded = UTF8_STRICT.decode(buf);
+    } catch {
+      decoded = buf.toString('latin1');
+    }
+  }
+  return decoded.replace(/[\0 ]+$/g, '').replace(/^[\0 ]+/g, '');
+}
+
 function asciiTrim(buf) {
   let decoded;
   try {
@@ -384,6 +424,7 @@ export function parseDicom(input) {
   }
 
   // Dataset.
+  let charset = 'default';
   while (pos < buf.length) {
     const hdr = readHeader(implicit);
     if (!hdr) break;
@@ -424,18 +465,19 @@ export function parseDicom(input) {
     }
     if (pos + hdr.len > buf.length) throw new Error(`truncated DICOM element ${key}`);
     const v = buf.subarray(pos, pos + hdr.len);
-    if (key === '0008,0008') out.imageType = asciiTrim(v).split('\\').map(s => s.trim()).filter(Boolean);
+    if (key === '0008,0005') charset = parseSpecificCharset(v);
+    else if (key === '0008,0008') out.imageType = asciiTrim(v).split('\\').map(s => s.trim()).filter(Boolean);
     else if (key === '0008,0016') out.sopClassUid = asciiTrim(v);
     else if (key === '0008,0018') out.sopInstanceUid = asciiTrim(v);
     else if (key === '0008,0020') out.studyDate = asciiTrim(v);
-    else if (key === '0008,0050') out.originalAttributes.accessionNumber = asciiTrim(v);
+    else if (key === '0008,0050') out.originalAttributes.accessionNumber = decodeTextByCharset(v, charset);
     else if (key === '0008,0060') out.modality = asciiTrim(v);
-    else if (key === '0008,1030') out.studyDescription = asciiTrim(v);
-    else if (key === '0008,103e') out.seriesDescription = asciiTrim(v);
-    else if (key === '0008,2111') out.derivationDescription = asciiTrim(v);
-    else if (key === '0010,0010') out.originalAttributes.patientName = asciiTrim(v);
-    else if (key === '0010,0020') out.patientId = asciiTrim(v);
-    else if (key === '0010,0021') out.issuerOfPatientId = asciiTrim(v);
+    else if (key === '0008,1030') out.studyDescription = decodeTextByCharset(v, charset);
+    else if (key === '0008,103e') out.seriesDescription = decodeTextByCharset(v, charset);
+    else if (key === '0008,2111') out.derivationDescription = decodeTextByCharset(v, charset);
+    else if (key === '0010,0010') out.originalAttributes.patientName = decodeTextByCharset(v, charset);
+    else if (key === '0010,0020') out.patientId = decodeTextByCharset(v, charset);
+    else if (key === '0010,0021') out.issuerOfPatientId = decodeTextByCharset(v, charset);
     else if (key === '0010,0030') out.originalAttributes.patientBirthDate = asciiTrim(v);
     else if (key === '0010,0040') out.originalAttributes.patientSex = asciiTrim(v);
     else if (key === '0020,000d') out.studyInstanceUid = asciiTrim(v);

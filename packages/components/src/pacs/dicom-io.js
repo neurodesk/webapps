@@ -24,7 +24,7 @@ export const ALLOWED_DERIVED_MR_TAGS = new Set([
   '0008,1030', '0008,103e', '0008,1090', '0008,2111', '0008,2112',
   '0010,0010', '0010,0020', '0010,0021', '0010,0030', '0010,0040',
   '0018,0020', '0018,0021', '0018,0022', '0018,0023', '0018,0050', '0018,0080', '0018,0081', '0018,0082',
-  '0018,0088', '0018,1020', '0018,1314', '0018,5100',
+  '0018,0088', '0018,0091', '0018,1020', '0018,1314', '0018,5100',
   '0020,000d', '0020,000e', '0020,0010', '0020,0011', '0020,0012', '0020,0013', '0020,0032', '0020,0037',
   '0020,0052', '0020,1040', '0020,1041',
   '0028,0002', '0028,0004', '0028,0010', '0028,0011', '0028,0030', '0028,0100', '0028,0101', '0028,0102',
@@ -58,14 +58,53 @@ export function isValidUid(uid) {
     && /^[0-9.]+$/.test(uid);
 }
 
-/** Decode DICOM text: exact UTF-8 (preserving BOM) with lossless ISO-8859-1 fallback. */
-export function decodeDicomText(bytes) {
+export function parseSpecificCharset(bytes) {
+  const chars = new Array(bytes.length);
+  for (let i = 0; i < bytes.length; i += 1) {
+    if (bytes[i] >= 0x80 || bytes[i] === 0x1b) {
+      throw new Error('Invalid non-ASCII byte in SpecificCharacterSet (0008,0005)');
+    }
+    chars[i] = String.fromCharCode(bytes[i]);
+  }
+  const raw = chars.join('').replace(/^[\0 ]+|[\0 ]+$/g, '');
+  if (!raw) return { term: '', mode: 'ascii' };
+  const terms = raw.split('\\').map(s => s.trim());
+  if (terms.length > 1) {
+    throw new Error(`Unsupported multi-valued SpecificCharacterSet '${raw}'`);
+  }
+  const term = terms[0];
+  if (term === '' || term === 'ISO_IR 6' || term === 'ISO 2022 IR 6') return { term, mode: 'ascii' };
+  if (term === 'ISO_IR 100') return { term, mode: 'latin1' };
+  if (term === 'ISO_IR 192') return { term, mode: 'utf8' };
+  throw new Error(`Unsupported SpecificCharacterSet '${term}'`);
+}
+
+/** Decode DICOM text strictly according to declared SpecificCharacterSet ('ascii' | 'latin1' | 'utf8'). */
+export function decodeDicomText(bytes, charsetMode = 'ascii') {
+  for (let i = 0; i < bytes.length; i += 1) {
+    if (bytes[i] === 0x1b) {
+      throw new Error('Unsupported ISO 2022 escape sequence in DICOM text');
+    }
+  }
   let str;
-  try {
-    str = UTF8_STRICT.decode(bytes);
-  } catch {
+  if (charsetMode === 'utf8') {
+    try {
+      str = UTF8_STRICT.decode(bytes);
+    } catch {
+      throw new Error('Invalid UTF-8 bytes in ISO_IR 192 DICOM text');
+    }
+  } else if (charsetMode === 'latin1') {
     const chars = new Array(bytes.length);
     for (let i = 0; i < bytes.length; i += 1) chars[i] = String.fromCharCode(bytes[i]);
+    str = chars.join('');
+  } else {
+    const chars = new Array(bytes.length);
+    for (let i = 0; i < bytes.length; i += 1) {
+      if (bytes[i] >= 0x80) {
+        throw new Error('Non-ASCII byte in DICOM text without ISO_IR 100 or ISO_IR 192 SpecificCharacterSet');
+      }
+      chars[i] = String.fromCharCode(bytes[i]);
+    }
     str = chars.join('');
   }
   return str.replace(/^[\0 ]+|[\0 ]+$/g, '');
@@ -222,30 +261,43 @@ function parseSequence(view, bytes, startPos, seqLen, implicit, parentTag, out, 
     const itemEnd = undefinedItem ? seqEnd : pos + ilen;
     if (itemEnd > seqEnd) throw new Error('Truncated DICOM sequence item');
     const refEntry = parentTag === '0008,2112' ? { sopClassUid: '', sopInstanceUid: '', frameNumber: 1 } : null;
+    const itemSeenTags = new Set();
+    let sawItemDelim = false;
     while (pos < itemEnd) {
       const hdr = readElemHeader(view, bytes, pos, implicit);
       if (!hdr) throw new Error('Truncated element inside DICOM sequence item');
       pos = hdr.nextPos;
       if (hdr.group === 0xFFFE && hdr.elem === 0xE00D) {
-        if (undefinedItem) break;
-        continue;
+        if (undefinedItem) {
+          sawItemDelim = true;
+          break;
+        }
+        throw new Error('Unexpected Item Delimitation Item inside defined-length DICOM sequence item');
       }
       if ((hdr.group & 1) === 1) out.hasPrivateTags = true;
       const childTag = tagKey(hdr.group, hdr.elem);
+      if (itemSeenTags.has(childTag)) {
+        throw new Error(`Duplicate DICOM tag (${childTag}) inside sequence (${parentTag})`);
+      }
+      itemSeenTags.add(childTag);
       out.nestedTags.add(`${parentTag}->${childTag}`);
       const isSq = hdr.vr === 'SQ' || hdr.len === 0xFFFFFFFF || (implicit && STANDARD_SQ_TAGS.has(childTag));
       if (isSq) {
-        pos = parseSequence(view, bytes, pos, hdr.len, implicit, childTag, out, depth + 1);
+        const childImplicit = implicit || (hdr.vr === 'UN' && hdr.len === 0xFFFFFFFF);
+        pos = parseSequence(view, bytes, pos, hdr.len, childImplicit, childTag, out, depth + 1);
         continue;
       }
       if (hdr.len > itemEnd - pos) throw new Error('Truncated element value in DICOM sequence');
       const val = bytes.subarray(pos, pos + hdr.len);
       pos += hdr.len;
       if (refEntry) {
-        if (childTag === '0008,1150') refEntry.sopClassUid = decodeDicomText(val);
-        else if (childTag === '0008,1155') refEntry.sopInstanceUid = decodeDicomText(val);
+        if (childTag === '0008,1150') refEntry.sopClassUid = decodeDicomText(val, 'ascii');
+        else if (childTag === '0008,1155') refEntry.sopInstanceUid = decodeDicomText(val, 'ascii');
         else if (childTag === '0008,1160') refEntry.frameNumber = parseIntTag(val) ?? 1;
       }
+    }
+    if (undefinedItem && !sawItemDelim) {
+      throw new Error(`Unterminated undefined-length DICOM sequence item inside (${parentTag})`);
     }
     if (refEntry && refEntry.sopInstanceUid) {
       out.sourceImageReferences.push(refEntry);
@@ -311,6 +363,7 @@ export function parseDicomInstance(input) {
     repetitionTime: null,
     echoTime: null,
     inversionTime: null,
+    echoTrainLength: null,
     flipAngle: null,
     fieldStrength: null,
     patientPosition: '',
@@ -376,6 +429,7 @@ export function parseDicomInstance(input) {
   // Phase 2: Dataset elements.
   const csaChunks = [];
   let pixelRawSlice = null;
+  let charsetMode = 'ascii';
 
   while (pos < bytes.length) {
     const hdr = readElemHeader(view, bytes, pos, implicit);
@@ -389,7 +443,8 @@ export function parseDicomInstance(input) {
 
     const isSq = hdr.vr === 'SQ' || (hdr.len === 0xFFFFFFFF && key !== '7fe0,0010') || (implicit && STANDARD_SQ_TAGS.has(key));
     if (isSq) {
-      pos = parseSequence(view, bytes, pos, hdr.len, implicit, key, out, 0);
+      const seqImplicit = implicit || (hdr.vr === 'UN' && hdr.len === 0xFFFFFFFF);
+      pos = parseSequence(view, bytes, pos, hdr.len, seqImplicit, key, out, 0);
       continue;
     }
     if (hdr.len === 0xFFFFFFFF) {
@@ -402,29 +457,34 @@ export function parseDicomInstance(input) {
     pos += hdr.len;
 
     switch (key) {
-      case '0008,0005': out.specificCharacterSet = decodeDicomText(val); break;
-      case '0008,0008': out.imageType = decodeDicomText(val).split('\\').map(s => s.trim()).filter(Boolean); break;
-      case '0008,0016': out.sopClassUid = decodeDicomText(val); break;
-      case '0008,0018': out.sopInstanceUid = decodeDicomText(val); break;
-      case '0008,0020': out.studyDate = decodeDicomText(val); break;
-      case '0008,0030': out.studyTime = decodeDicomText(val); break;
-      case '0008,0050': out.originalAttributes.accessionNumber = decodeDicomText(val); break;
-      case '0008,0060': out.modality = decodeDicomText(val); break;
-      case '0008,0070': out.manufacturer = decodeDicomText(val); break;
-      case '0008,0090': out.referringPhysicianName = decodeDicomText(val); break;
-      case '0008,1030': out.studyDescription = decodeDicomText(val); break;
-      case '0008,103e': out.seriesDescription = decodeDicomText(val); break;
-      case '0008,1090': out.manufacturerModelName = decodeDicomText(val); break;
-      case '0008,2111': out.derivationDescription = decodeDicomText(val); break;
-      case '0010,0010': out.originalAttributes.patientName = decodeDicomText(val); break;
-      case '0010,0020': out.patientId = decodeDicomText(val); break;
-      case '0010,0021': out.issuerOfPatientId = decodeDicomText(val); break;
-      case '0010,0030': out.originalAttributes.patientBirthDate = decodeDicomText(val); break;
-      case '0010,0040': out.originalAttributes.patientSex = decodeDicomText(val); break;
-      case '0018,0020': out.scanningSequence = decodeDicomText(val); break;
-      case '0018,0021': out.sequenceVariant = decodeDicomText(val); break;
-      case '0018,0022': out.scanOptions = decodeDicomText(val); break;
-      case '0018,0023': out.mrAcquisitionType = decodeDicomText(val); break;
+      case '0008,0005': {
+        const parsedCs = parseSpecificCharset(val);
+        out.specificCharacterSet = parsedCs.term;
+        charsetMode = parsedCs.mode;
+        break;
+      }
+      case '0008,0008': out.imageType = decodeDicomText(val, 'ascii').split('\\').map(s => s.trim()).filter(Boolean); break;
+      case '0008,0016': out.sopClassUid = decodeDicomText(val, 'ascii'); break;
+      case '0008,0018': out.sopInstanceUid = decodeDicomText(val, 'ascii'); break;
+      case '0008,0020': out.studyDate = decodeDicomText(val, 'ascii'); break;
+      case '0008,0030': out.studyTime = decodeDicomText(val, 'ascii'); break;
+      case '0008,0050': out.originalAttributes.accessionNumber = decodeDicomText(val, charsetMode); break;
+      case '0008,0060': out.modality = decodeDicomText(val, 'ascii'); break;
+      case '0008,0070': out.manufacturer = decodeDicomText(val, charsetMode); break;
+      case '0008,0090': out.referringPhysicianName = decodeDicomText(val, charsetMode); break;
+      case '0008,1030': out.studyDescription = decodeDicomText(val, charsetMode); break;
+      case '0008,103e': out.seriesDescription = decodeDicomText(val, charsetMode); break;
+      case '0008,1090': out.manufacturerModelName = decodeDicomText(val, charsetMode); break;
+      case '0008,2111': out.derivationDescription = decodeDicomText(val, charsetMode); break;
+      case '0010,0010': out.originalAttributes.patientName = decodeDicomText(val, charsetMode); break;
+      case '0010,0020': out.patientId = decodeDicomText(val, charsetMode); break;
+      case '0010,0021': out.issuerOfPatientId = decodeDicomText(val, charsetMode); break;
+      case '0010,0030': out.originalAttributes.patientBirthDate = decodeDicomText(val, 'ascii'); break;
+      case '0010,0040': out.originalAttributes.patientSex = decodeDicomText(val, 'ascii'); break;
+      case '0018,0020': out.scanningSequence = decodeDicomText(val, 'ascii'); break;
+      case '0018,0021': out.sequenceVariant = decodeDicomText(val, 'ascii'); break;
+      case '0018,0022': out.scanOptions = decodeDicomText(val, 'ascii'); break;
+      case '0018,0023': out.mrAcquisitionType = decodeDicomText(val, 'ascii'); break;
       case '0018,0050': out.sliceThickness = parseDs(val); break;
       case '0018,0080': out.repetitionTime = parseDs(val); break;
       case '0018,0081': out.echoTime = parseDs(val); break;
@@ -432,12 +492,13 @@ export function parseDicomInstance(input) {
       case '0018,0086': out.echoNumber = parseIntTag(val); break;
       case '0018,0087': out.fieldStrength = parseDs(val); break;
       case '0018,0088': out.spacingBetweenSlices = parseDs(val); break;
-      case '0018,1020': out.softwareVersions = decodeDicomText(val); break;
+      case '0018,0091': out.echoTrainLength = parseIntTag(val); break;
+      case '0018,1020': out.softwareVersions = decodeDicomText(val, charsetMode); break;
       case '0018,1314': out.flipAngle = parseDs(val); break;
-      case '0018,5100': out.patientPosition = decodeDicomText(val); break;
-      case '0020,000d': out.studyInstanceUid = decodeDicomText(val); break;
-      case '0020,000e': out.seriesInstanceUid = decodeDicomText(val); break;
-      case '0020,0010': out.studyId = decodeDicomText(val); break;
+      case '0018,5100': out.patientPosition = decodeDicomText(val, 'ascii'); break;
+      case '0020,000d': out.studyInstanceUid = decodeDicomText(val, 'ascii'); break;
+      case '0020,000e': out.seriesInstanceUid = decodeDicomText(val, 'ascii'); break;
+      case '0020,0010': out.studyId = decodeDicomText(val, charsetMode); break;
       case '0020,0011': out.seriesNumber = parseIntTag(val); break;
       case '0020,0012': out.acquisitionNumber = parseIntTag(val); break;
       case '0020,0013': out.instanceNumber = parseIntTag(val); break;
@@ -453,14 +514,14 @@ export function parseDicomInstance(input) {
         out.imageOrientationPatient = a;
         break;
       }
-      case '0020,0052': out.frameOfReferenceUid = decodeDicomText(val); break;
-      case '0020,1040': out.positionReferenceIndicator = decodeDicomText(val); break;
+      case '0020,0052': out.frameOfReferenceUid = decodeDicomText(val, 'ascii'); break;
+      case '0020,1040': out.positionReferenceIndicator = decodeDicomText(val, charsetMode); break;
       case '0020,1041': out.sliceLocation = parseDs(val); break;
       case '0028,0002': if (val.length >= 2) out.samplesPerPixel = new DataView(val.buffer, val.byteOffset, 2).getUint16(0, true); break;
-      case '0028,0004': out.photometricInterpretation = decodeDicomText(val); break;
+      case '0028,0004': out.photometricInterpretation = decodeDicomText(val, 'ascii'); break;
       case '0028,0008': {
         const nf = parseIntTag(val);
-        if (nf === null || nf !== 1) throw new Error(`Unsupported NumberOfFrames '${decodeDicomText(val)}' (only classic single-frame is supported)`);
+        if (nf === null || nf !== 1) throw new Error(`Unsupported NumberOfFrames '${decodeDicomText(val, 'ascii')}' (only classic single-frame is supported)`);
         out.numberOfFrames = nf;
         break;
       }
@@ -480,7 +541,7 @@ export function parseDicomInstance(input) {
       case '0028,1051': out.windowWidth = parseDs(val); break;
       case '0028,1052': out.rescaleIntercept = parseDs(val); break;
       case '0028,1053': out.rescaleSlope = parseDs(val); break;
-      case '0028,1054': out.rescaleType = decodeDicomText(val); break;
+      case '0028,1054': out.rescaleType = decodeDicomText(val, charsetMode); break;
       case '0029,1010':
       case '0029,1020': csaChunks.push(val); break;
       case '7fe0,0010': pixelRawSlice = val; break;
@@ -505,6 +566,19 @@ export function parseDicomInstance(input) {
   if (out.bitsAllocated !== 8 && out.bitsAllocated !== 16) {
     throw new Error(`Unsupported BitsAllocated=${out.bitsAllocated} (expected 8 or 16)`);
   }
+  if (out.pixelRepresentation !== 0 && out.pixelRepresentation !== 1) {
+    throw new Error(`Unsupported PixelRepresentation=${out.pixelRepresentation} (expected 0 or 1)`);
+  }
+  const bitsStored = out.topLevelTags.has('0028,0101') ? out.bitsStored : out.bitsAllocated;
+  if (bitsStored < 1 || bitsStored > out.bitsAllocated) {
+    throw new Error(`Invalid BitsStored=${bitsStored} for BitsAllocated=${out.bitsAllocated}`);
+  }
+  const highBit = out.topLevelTags.has('0028,0102') ? out.highBit : (bitsStored - 1);
+  if (highBit < bitsStored - 1 || highBit >= out.bitsAllocated) {
+    throw new Error(`Invalid HighBit=${highBit} for BitsStored=${bitsStored}, BitsAllocated=${out.bitsAllocated}`);
+  }
+  out.bitsStored = bitsStored;
+  out.highBit = highBit;
 
   const pixelCount = out.rows * out.columns;
   const bytesPerSample = out.bitsAllocated / 8;
@@ -517,12 +591,17 @@ export function parseDicomInstance(input) {
   const intercept = out.rescaleIntercept ?? 0;
   const pixels = new Float64Array(pixelCount);
   const pxView = new DataView(pixelRawSlice.buffer, pixelRawSlice.byteOffset, pixelRawSlice.byteLength);
+  const bitShift = highBit + 1 - bitsStored;
+  const bitMask = (1 << bitsStored) - 1;
+  const signBit = 1 << (bitsStored - 1);
+  const signRange = 1 << bitsStored;
 
   if (out.bitsAllocated === 16) {
     if (out.pixelRepresentation === 1) {
       const raw = new Int16Array(pixelCount);
       for (let i = 0; i < pixelCount; i += 1) {
-        const v = pxView.getInt16(i * 2, true);
+        let v = (pxView.getUint16(i * 2, true) >>> bitShift) & bitMask;
+        if (v >= signBit) v -= signRange;
         raw[i] = v;
         pixels[i] = v * slope + intercept;
       }
@@ -530,16 +609,25 @@ export function parseDicomInstance(input) {
     } else {
       const raw = new Uint16Array(pixelCount);
       for (let i = 0; i < pixelCount; i += 1) {
-        const v = pxView.getUint16(i * 2, true);
+        const v = (pxView.getUint16(i * 2, true) >>> bitShift) & bitMask;
         raw[i] = v;
         pixels[i] = v * slope + intercept;
       }
       out.rawPixels = raw;
     }
+  } else if (out.pixelRepresentation === 1) {
+    const raw = new Int8Array(pixelCount);
+    for (let i = 0; i < pixelCount; i += 1) {
+      let v = (pixelRawSlice[i] >>> bitShift) & bitMask;
+      if (v >= signBit) v -= signRange;
+      raw[i] = v;
+      pixels[i] = v * slope + intercept;
+    }
+    out.rawPixels = raw;
   } else {
     const raw = new Uint8Array(pixelCount);
     for (let i = 0; i < pixelCount; i += 1) {
-      const v = pixelRawSlice[i];
+      const v = (pixelRawSlice[i] >>> bitShift) & bitMask;
       raw[i] = v;
       pixels[i] = v * slope + intercept;
     }

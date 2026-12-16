@@ -150,10 +150,64 @@ fn u32le(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DicomCharset {
+    DefaultUnset,
+    Ascii,
+    Latin1,
+    Utf8,
+}
+
+fn parse_specific_charset(b: &[u8]) -> Result<DicomCharset, String> {
+    let raw = std::str::from_utf8(b)
+        .map_err(|_| "invalid bytes in SpecificCharacterSet (0008,0005)".to_string())?;
+    let trimmed = raw.trim_matches(|c: char| c == '\0' || c == ' ');
+    if trimmed.is_empty() {
+        return Ok(DicomCharset::Ascii);
+    }
+    let terms: Vec<&str> = trimmed.split('\\').map(|s| s.trim()).collect();
+    if terms.len() > 1 {
+        return Err(format!(
+            "unsupported multi-valued SpecificCharacterSet '{trimmed}'"
+        ));
+    }
+    match terms[0] {
+        "" | "ISO_IR 6" | "ISO 2022 IR 6" => Ok(DicomCharset::Ascii),
+        "ISO_IR 100" => Ok(DicomCharset::Latin1),
+        "ISO_IR 192" => Ok(DicomCharset::Utf8),
+        other => Err(format!("unsupported SpecificCharacterSet '{other}'")),
+    }
+}
+
+fn decode_text(b: &[u8], charset: DicomCharset) -> Result<String, String> {
+    if b.contains(&0x1B) {
+        return Err("unsupported ISO 2022 escape sequence in DICOM text".to_string());
+    }
+    let decoded = match charset {
+        DicomCharset::Ascii => {
+            if b.iter().any(|&byte| byte >= 0x80) {
+                return Err("non-ASCII byte in ASCII SpecificCharacterSet".to_string());
+            }
+            std::str::from_utf8(b)
+                .map_err(|_| "invalid ASCII DICOM text".to_string())?
+                .to_string()
+        }
+        DicomCharset::Latin1 => b.iter().map(|&byte| byte as char).collect(),
+        DicomCharset::Utf8 => std::str::from_utf8(b)
+            .map_err(|_| "invalid UTF-8 bytes in ISO_IR 192 DICOM text".to_string())?
+            .to_string(),
+        DicomCharset::DefaultUnset => match std::str::from_utf8(b) {
+            Ok(s) => s.to_string(),
+            Err(_) => b.iter().map(|&byte| byte as char).collect(),
+        },
+    };
+    Ok(decoded
+        .trim_matches(|c: char| c == '\0' || c == ' ')
+        .to_string())
+}
+
 fn ascii_trim(b: &[u8]) -> String {
-    // Prefer exact UTF-8 (preserving ISO_IR 192 / UTF-8 patient names such as "MÜL^JAN");
-    // for non-UTF-8 legacy single-byte DICOM text, fall back losslessly to ISO-8859-1
-    // so distinct byte sequences never collapse into U+FFFD and falsely compare equal.
+    // Used for ASCII-only VRs (UID, CS, DA, DS, IS, etc.).
     let decoded = match std::str::from_utf8(b) {
         Ok(s) => s.to_string(),
         Err(_) => b.iter().map(|&byte| byte as char).collect(),
@@ -408,6 +462,8 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
         out.transfer_syntax_uid = TS_EXPLICIT_VR_LE.to_string();
     }
 
+    let mut charset = DicomCharset::DefaultUnset;
+
     // Main dataset.
     while pos < bytes.len() {
         let Some((g, e, vr, len)) = read_elem_header(bytes, &mut pos, implicit)? else {
@@ -462,6 +518,9 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
         }
         let v = &bytes[pos..pos + l];
         match (g, e) {
+            (0x0008, 0x0005) => {
+                charset = parse_specific_charset(v)?;
+            }
             (0x0008, 0x0008) => {
                 out.image_type = ascii_trim(v)
                     .split('\\')
@@ -472,14 +531,14 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
             (0x0008, 0x0016) => out.sop_class_uid = ascii_trim(v),
             (0x0008, 0x0018) => out.sop_instance_uid = ascii_trim(v),
             (0x0008, 0x0020) => out.study_date = ascii_trim(v),
-            (0x0008, 0x0050) => out.original_attributes.accession_number = ascii_trim(v),
+            (0x0008, 0x0050) => out.original_attributes.accession_number = decode_text(v, charset)?,
             (0x0008, 0x0060) => out.modality = ascii_trim(v),
-            (0x0008, 0x1030) => out.study_description = ascii_trim(v),
-            (0x0008, 0x103E) => out.series_description = ascii_trim(v),
-            (0x0008, 0x2111) => out.derivation_description = ascii_trim(v),
-            (0x0010, 0x0010) => out.original_attributes.patient_name = ascii_trim(v),
-            (0x0010, 0x0020) => out.patient_id = ascii_trim(v),
-            (0x0010, 0x0021) => out.issuer_of_patient_id = ascii_trim(v),
+            (0x0008, 0x1030) => out.study_description = decode_text(v, charset)?,
+            (0x0008, 0x103E) => out.series_description = decode_text(v, charset)?,
+            (0x0008, 0x2111) => out.derivation_description = decode_text(v, charset)?,
+            (0x0010, 0x0010) => out.original_attributes.patient_name = decode_text(v, charset)?,
+            (0x0010, 0x0020) => out.patient_id = decode_text(v, charset)?,
+            (0x0010, 0x0021) => out.issuer_of_patient_id = decode_text(v, charset)?,
             (0x0010, 0x0030) => out.original_attributes.patient_birth_date = ascii_trim(v),
             (0x0010, 0x0040) => out.original_attributes.patient_sex = ascii_trim(v),
             (0x0020, 0x000D) => out.study_instance_uid = ascii_trim(v),
@@ -654,6 +713,7 @@ pub fn is_allowed_derived_mr_tag(tag: (u16, u16)) -> bool {
             | (0x0018, 0x0081) // EchoTime
             | (0x0018, 0x0082) // InversionTime
             | (0x0018, 0x0088) // SpacingBetweenSlices
+            | (0x0018, 0x0091) // EchoTrainLength
             | (0x0018, 0x1020) // SoftwareVersions
             | (0x0018, 0x1314) // FlipAngle
             | (0x0018, 0x5100) // PatientPosition
@@ -902,5 +962,64 @@ pub mod test_fixtures {
         let mut multiframe = bytes.clone();
         push_elem(&mut multiframe, 0x0028, 0x0008, b"IS", b"4294967295");
         assert!(parse_dicom(&multiframe).is_err());
+
+        // EchoTrainLength (0018,0091) is allowlisted for derivedMR.
+        assert!(is_allowed_derived_mr_tag((0x0018, 0x0091)));
+    }
+
+    #[test]
+    fn enforces_specific_character_set_decoding_and_rejects_unsupported() {
+        let make_with_cs = |cs: &[u8], name: &[u8]| -> Vec<u8> {
+            let mut meta = Vec::new();
+            push_elem(&mut meta, 0x0002, 0x0001, b"OB", &[0x00, 0x01]);
+            push_elem(
+                &mut meta,
+                0x0002,
+                0x0002,
+                b"UI",
+                SOP_MR_IMAGE_STORAGE.as_bytes(),
+            );
+            push_elem(&mut meta, 0x0002, 0x0003, b"UI", b"1.2.3.4");
+            push_elem(
+                &mut meta,
+                0x0002,
+                0x0010,
+                b"UI",
+                TS_EXPLICIT_VR_LE.as_bytes(),
+            );
+            let mut out = vec![0u8; 128];
+            out.extend_from_slice(b"DICM");
+            push_elem(
+                &mut out,
+                0x0002,
+                0x0000,
+                b"UL",
+                &(meta.len() as u32).to_le_bytes(),
+            );
+            out.extend_from_slice(&meta);
+            push_elem(&mut out, 0x0008, 0x0005, b"CS", cs);
+            push_elem(
+                &mut out,
+                0x0008,
+                0x0016,
+                b"UI",
+                SOP_MR_IMAGE_STORAGE.as_bytes(),
+            );
+            push_elem(&mut out, 0x0008, 0x0018, b"UI", b"1.2.3.4");
+            push_elem(&mut out, 0x0010, 0x0010, b"PN", name);
+            push_elem(&mut out, 0x0010, 0x0020, b"LO", b"PAT1");
+            push_elem(&mut out, 0x0020, 0x000D, b"UI", b"1.2.3.1");
+            push_elem(&mut out, 0x0020, 0x000E, b"UI", b"1.2.3.2");
+            out
+        };
+        // ISO_IR 100 decodes C3 A9 as Latin-1 "Ã©", not UTF-8 "é".
+        let l1 = parse_dicom(&make_with_cs(b"ISO_IR 100", &[0xC3, 0xA9])).unwrap();
+        assert_eq!(l1.original_attributes.patient_name, "\u{00C3}\u{00A9}");
+        // ISO_IR 192 decodes C3 A9 as UTF-8 "é".
+        let u8 = parse_dicom(&make_with_cs(b"ISO_IR 192", &[0xC3, 0xA9])).unwrap();
+        assert_eq!(u8.original_attributes.patient_name, "\u{00E9}");
+        // Unsupported charsets rejected explicitly.
+        assert!(parse_dicom(&make_with_cs(b"ISO_IR 144", &[0xB8, 0xD2])).is_err());
+        assert!(parse_dicom(&make_with_cs(b"ISO 2022 IR 87", &[0x1B, 0x24, 0x42])).is_err());
     }
 }

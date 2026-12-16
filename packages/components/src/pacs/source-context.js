@@ -107,6 +107,7 @@ export async function assembleValidatedSeries(rawInstances, {
   expectedSeriesUid = null,
   expectedSopUids = null,
   expectedIdentity = null,
+  maxVolumes = null,
   geometryToleranceMm = DEFAULT_GEOMETRY_TOLERANCE_MM,
   orientationTolerance = DEFAULT_ORIENTATION_TOLERANCE,
 } = {}) {
@@ -218,9 +219,34 @@ export async function assembleValidatedSeries(rawInstances, {
   }
 
   const nt = groups.get(sortedKeys[0]).length;
+  if (maxVolumes != null && nt > maxVolumes) {
+    throw new Error(`Series has ${nt} volumes/echoes per slice position, exceeding maximum allowed (${maxVolumes})`);
+  }
+  const echoInventoryKey = parsed => (
+    parsed.echoNumber != null || parsed.acquisitionNumber != null
+      ? `${parsed.echoNumber ?? ''}:${parsed.acquisitionNumber ?? ''}`
+      : null
+  );
+  let refEchoInventory = null;
   for (const key of sortedKeys) {
-    if (groups.get(key).length !== nt) {
+    const grp = groups.get(key);
+    if (grp.length !== nt) {
       throw new Error('Inconsistent frame count across slice positions (missing echo or duplicate slice)');
+    }
+    if (nt > 1) {
+      const inv = grp.map(e => echoInventoryKey(e.parsed));
+      if (inv.some(v => v === null)) {
+        throw new Error('Duplicate slices at the same position without distinguishing EchoNumber or AcquisitionNumber');
+      }
+      if (new Set(inv).size !== inv.length) {
+        throw new Error('Duplicate same-position/same-echo DICOM instances detected');
+      }
+      const sig = inv.join('|');
+      if (refEchoInventory === null) {
+        refEchoInventory = sig;
+      } else if (sig !== refEchoInventory) {
+        throw new Error(`Inconsistent echo/acquisition inventory across slice positions ('${sig}' vs '${refEchoInventory}')`);
+      }
     }
   }
 
@@ -234,6 +260,14 @@ export async function assembleValidatedSeries(rawInstances, {
 
   if (!Number.isFinite(sliceSpacing) || sliceSpacing <= 0) {
     throw new Error('Invalid or zero slice spacing in DICOM series');
+  }
+  if (nz > 1 && firstSlice.spacingBetweenSlices != null && firstSlice.spacingBetweenSlices > 0) {
+    const declaredTol = Math.max(geometryToleranceMm, 0.05 * firstSlice.spacingBetweenSlices);
+    if (Math.abs(sliceSpacing - firstSlice.spacingBetweenSlices) > declaredTol) {
+      throw new Error(
+        `Measured DICOM slice spacing (${sliceSpacing.toFixed(4)} mm) disagrees with declared SpacingBetweenSlices (${firstSlice.spacingBetweenSlices} mm); possible uniformly missing slices`,
+      );
+    }
   }
 
   const spacingTol = Math.min(geometryToleranceMm, 0.05 * sliceSpacing);
@@ -267,9 +301,11 @@ export async function assembleValidatedSeries(rawInstances, {
   const ny = ref.rows;
   const data = new Float32Array(nx * ny * nz * nt);
   const slices = [];
+  const frames = [];
 
   for (let k = 0; k < nz; k += 1) {
     const grp = groups.get(sortedKeys[k]);
+    const sliceFrames = [];
     for (let t = 0; t < nt; t += 1) {
       const { parsed, sha256, bytesLength } = grp[t];
       const base = nx * ny * (k + nz * t);
@@ -278,45 +314,53 @@ export async function assembleValidatedSeries(rawInstances, {
           data[base + i + nx * j] = parsed.pixels[j * nx + i];
         }
       }
-      if (t === 0) {
-        slices.push({
-          k,
-          sopClassUid: parsed.sopClassUid,
-          sopInstanceUid: parsed.sopInstanceUid,
-          frameNumber: 1,
-          instanceNumber: parsed.instanceNumber ?? (k + 1),
-          sha256,
-          bytes: bytesLength,
-          rows: parsed.rows,
-          columns: parsed.columns,
-          pixelSpacing: [...parsed.pixelSpacing],
-          imagePositionPatient: [...parsed.imagePositionPatient],
-          imageOrientationPatient: [...parsed.imageOrientationPatient],
-          sliceThickness: parsed.sliceThickness,
-          spacingBetweenSlices: parsed.spacingBetweenSlices ?? sliceSpacing,
-          sliceLocation: parsed.sliceLocation,
-          frameOfReferenceUid: parsed.frameOfReferenceUid,
-          positionReferenceIndicator: parsed.positionReferenceIndicator,
-          patientPosition: parsed.patientPosition,
-          studyDate: parsed.studyDate,
-          studyTime: parsed.studyTime,
-          studyDescription: parsed.studyDescription,
-          studyId: parsed.studyId,
-          referringPhysicianName: parsed.referringPhysicianName,
-          manufacturer: parsed.manufacturer,
-          manufacturerModelName: parsed.manufacturerModelName,
-          scanningSequence: parsed.scanningSequence,
-          sequenceVariant: parsed.sequenceVariant,
-          scanOptions: parsed.scanOptions,
-          mrAcquisitionType: parsed.mrAcquisitionType,
-          repetitionTime: parsed.repetitionTime,
-          echoTime: parsed.echoTime,
-          inversionTime: parsed.inversionTime,
-          flipAngle: parsed.flipAngle,
-          specificCharacterSet: parsed.specificCharacterSet,
-        });
-      }
+      const frameRec = {
+        k,
+        t,
+        echoNumber: parsed.echoNumber,
+        acquisitionNumber: parsed.acquisitionNumber,
+        sopClassUid: parsed.sopClassUid,
+        sopInstanceUid: parsed.sopInstanceUid,
+        frameNumber: 1,
+        instanceNumber: parsed.instanceNumber ?? (k + 1),
+        sha256,
+        bytes: bytesLength,
+        rows: parsed.rows,
+        columns: parsed.columns,
+        pixelSpacing: [...parsed.pixelSpacing],
+        imagePositionPatient: [...parsed.imagePositionPatient],
+        imageOrientationPatient: [...parsed.imageOrientationPatient],
+        sliceThickness: parsed.sliceThickness,
+        spacingBetweenSlices: parsed.spacingBetweenSlices ?? sliceSpacing,
+        sliceLocation: parsed.sliceLocation,
+        frameOfReferenceUid: parsed.frameOfReferenceUid,
+        positionReferenceIndicator: parsed.positionReferenceIndicator,
+        patientPosition: parsed.patientPosition,
+        studyDate: parsed.studyDate,
+        studyTime: parsed.studyTime,
+        studyDescription: parsed.studyDescription,
+        studyId: parsed.studyId,
+        referringPhysicianName: parsed.referringPhysicianName,
+        manufacturer: parsed.manufacturer,
+        manufacturerModelName: parsed.manufacturerModelName,
+        scanningSequence: parsed.scanningSequence,
+        sequenceVariant: parsed.sequenceVariant,
+        scanOptions: parsed.scanOptions,
+        mrAcquisitionType: parsed.mrAcquisitionType,
+        repetitionTime: parsed.repetitionTime,
+        echoTime: parsed.echoTime,
+        inversionTime: parsed.inversionTime,
+        echoTrainLength: parsed.echoTrainLength,
+        flipAngle: parsed.flipAngle,
+        specificCharacterSet: parsed.specificCharacterSet,
+      };
+      frames.push(frameRec);
+      sliceFrames.push(frameRec);
     }
+    slices.push({
+      ...sliceFrames[0],
+      frames: sliceFrames,
+    });
   }
 
   const colSp = ref.pixelSpacing[1]; // spacing along column index i (row direction cosine)
@@ -343,11 +387,19 @@ export async function assembleValidatedSeries(rawInstances, {
     frameOfReferenceUid: ref.frameOfReferenceUid,
     sliceSpacing,
     slices,
+    frames,
     allSopInstanceUids: [...seenSops].sort(),
     ascconvParams,
     identity,
   };
 }
+
+const DEFAULT_ROLE_MAX_VOLUMES = Object.freeze({
+  uni: 1,
+  inv1: 1,
+  inv2: 1,
+  b1: 1,
+});
 
 /**
  * Build a validated shared SourceContext from a ready gateway retrieval manifest
@@ -356,6 +408,7 @@ export async function assembleValidatedSeries(rawInstances, {
 export async function buildSourceContext({
   retrieval,
   roleSeriesBytes,
+  roleMaxVolumes = DEFAULT_ROLE_MAX_VOLUMES,
   geometryToleranceMm = DEFAULT_GEOMETRY_TOLERANCE_MM,
   orientationTolerance = DEFAULT_ORIENTATION_TOLERANCE,
 }) {
@@ -390,20 +443,33 @@ export async function buildSourceContext({
     }
     seenSeriesUids.set(input.seriesInstanceUid, input.role);
 
+    const maxVolumes = roleMaxVolumes && Object.prototype.hasOwnProperty.call(roleMaxVolumes, input.role)
+      ? roleMaxVolumes[input.role]
+      : null;
+
     const assembled = await assembleValidatedSeries(rawList, {
       expectedSeriesUid: input.seriesInstanceUid,
       expectedSopUids: input.expectedSopInstanceUids,
       expectedIdentity,
+      maxVolumes,
       geometryToleranceMm,
       orientationTolerance,
     });
 
-    // Verify per-object SHA-256 matches the gateway manifest records too.
+    // Verify per-object SHA-256 matches the gateway manifest records for EVERY frame/echo.
     const manifestHashBySop = new Map(input.objects.map(o => [o.sopInstanceUid, o.sha256]));
-    for (const s of assembled.slices) {
-      const expectedHash = manifestHashBySop.get(s.sopInstanceUid);
-      if (expectedHash && expectedHash !== s.sha256) {
-        throw new Error(`Retrieved instance '${s.sopInstanceUid}' SHA-256 differs from gateway manifest`);
+    if (assembled.frames.length !== input.objects.length) {
+      throw new Error(
+        `Role '${input.role}' assembled ${assembled.frames.length} frames, but gateway manifest lists ${input.objects.length} objects`,
+      );
+    }
+    for (const f of assembled.frames) {
+      if (!manifestHashBySop.has(f.sopInstanceUid)) {
+        throw new Error(`Retrieved instance '${f.sopInstanceUid}' is absent from gateway manifest`);
+      }
+      const expectedHash = manifestHashBySop.get(f.sopInstanceUid);
+      if (expectedHash && expectedHash !== f.sha256) {
+        throw new Error(`Retrieved instance '${f.sopInstanceUid}' SHA-256 differs from gateway manifest`);
       }
     }
 

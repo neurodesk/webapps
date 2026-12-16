@@ -182,12 +182,12 @@ function validateWithPydicom(files, expected) {
     assert.ok(!seenSopsJs.has(parsed.sopInstanceUid));
     seenSopsJs.add(parsed.sopInstanceUid);
   }
-  if (!isPydicomAvailable()) {
+  if (process.env.SKIP_PYDICOM === '1' || !isPydicomAvailable()) {
     if (process.env.REQUIRE_PYDICOM === '1') {
       throw new Error('REQUIRE_PYDICOM=1 set but python3 pydicom is not installed');
     }
     const landmarkSlice = parseDicomInstance(files[expected.landmark.slot]);
-    const val = landmarkSlice.pixelData[expected.landmark.row * expected.cols + expected.landmark.col];
+    const val = landmarkSlice.pixels[expected.landmark.row * expected.cols + expected.landmark.col];
     return { count: files.length, landmark: { center: val }, reader: 'independent-js' };
   }
 
@@ -223,8 +223,9 @@ for idx, p in enumerate(paths):
     assert str(ds.FrameOfReferenceUID) == exp["frameOfRef"]
     assert str(ds.Modality) == "MR"
     assert list(ds.ImageType)[0] == "DERIVED"
+    assert list(ds.ImageType)[2] == "T1 MAP"
     assert len(str(ds.DerivationDescription).strip()) > 0
-    assert len(ds.SourceImageSequence) >= 2, "must reference UNI and contributing inputs"
+    assert len(ds.SourceImageSequence) >= 4, f"must reference UNI, INV2, and both SA2RAGE echoes (got {len(ds.SourceImageSequence)})"
     assert float(ds.RescaleIntercept) == 0.0
     assert float(ds.RescaleSlope) == 1.0
     assert str(ds.RescaleType) == "ms"
@@ -234,8 +235,15 @@ for idx, p in enumerate(paths):
     # Zero private tags allowed
     priv = [el.tag for el in ds if el.tag.is_private]
     assert len(priv) == 0, f"unexpected private tags {priv}"
-    # Verify required MR Image IOD Type 1/2 tags present
-    for kw in ["ScanningSequence", "SequenceVariant", "MRAcquisitionType", "EchoTime", "PositionReferenceIndicator", "PatientBirthDate", "PatientSex", "StudyDate", "StudyTime", "AccessionNumber"]:
+    # No invented ContentDate
+    assert str(getattr(ds, "ContentDate", "")) != "20260101"
+    # Verify required MR Image IOD Type 1/2/2C tags present
+    for kw in [
+        "ScanningSequence", "SequenceVariant", "MRAcquisitionType",
+        "RepetitionTime", "EchoTime", "InversionTime", "EchoTrainLength",
+        "PatientPosition", "PositionReferenceIndicator",
+        "PatientBirthDate", "PatientSex", "StudyDate", "StudyTime", "AccessionNumber",
+    ]:
         assert kw in ds, f"missing MR IOD tag {kw}"
     sop = str(ds.SOPInstanceUID)
     assert sop not in seen_sops

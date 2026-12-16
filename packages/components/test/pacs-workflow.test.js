@@ -59,6 +59,7 @@ function makeMrSlice({
     { group: 0x0002, elem: 0x0012, vr: 'UI', value: '1.2.826.0.1.3680043.10.1' },
   ];
   const datasetElements = [
+    ...([...patientName].some(ch => ch.charCodeAt(0) > 0x7f) ? [{ group: 0x0008, elem: 0x0005, vr: 'CS', value: 'ISO_IR 192' }] : []),
     { group: 0x0008, elem: 0x0008, vr: 'CS', value: imageType },
     { group: 0x0008, elem: 0x0016, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
     { group: 0x0008, elem: 0x0018, vr: 'UI', value: sopUid },
@@ -553,4 +554,505 @@ test('nd-pacs-panel keeps archive controls disabled in single-owner mode and enf
     manifestDigest: 'export-md-1',
     profileRevision: 'r1',
   });
+});
+
+test('DICOM parser enforces BitsStored/HighBit sign-extension, SpecificCharacterSet, and sequence item boundaries', () => {
+  // 1. Signed 12-bit (BitsStored=12, HighBit=11, PixelRepresentation=1): 0x0FFF must decode as -1.
+  const signed12Px = new Uint8Array(4 * 4 * 2);
+  const s12v = new DataView(signed12Px.buffer);
+  s12v.setUint16(0, 0x0fff, true); // -1 in 12-bit two's complement
+  s12v.setUint16(2, 0x0800, true); // -2048
+  s12v.setUint16(4, 0x07ff, true); // +2047
+  s12v.setUint16(6, 0xf001, true); // upper overlay bits masked out -> +1
+  const dcmSigned12 = encodeDicomPart10({
+    metaElements: [
+      { group: 0x0002, elem: 0x0001, vr: 'OB', value: new Uint8Array([0, 1]) },
+      { group: 0x0002, elem: 0x0002, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+      { group: 0x0002, elem: 0x0003, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.1' },
+      { group: 0x0002, elem: 0x0010, vr: 'UI', value: TS_EXPLICIT_VR_LE },
+    ],
+    datasetElements: [
+      { group: 0x0008, elem: 0x0016, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+      { group: 0x0008, elem: 0x0018, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.1' },
+      { group: 0x0020, elem: 0x000D, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.10' },
+      { group: 0x0020, elem: 0x000E, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.20' },
+      { group: 0x0028, elem: 0x0002, vr: 'US', value: u16Bytes(1) },
+      { group: 0x0028, elem: 0x0010, vr: 'US', value: u16Bytes(4) },
+      { group: 0x0028, elem: 0x0011, vr: 'US', value: u16Bytes(4) },
+      { group: 0x0028, elem: 0x0100, vr: 'US', value: u16Bytes(16) },
+      { group: 0x0028, elem: 0x0101, vr: 'US', value: u16Bytes(12) },
+      { group: 0x0028, elem: 0x0102, vr: 'US', value: u16Bytes(11) },
+      { group: 0x0028, elem: 0x0103, vr: 'US', value: u16Bytes(1) },
+      { group: 0x7FE0, elem: 0x0010, vr: 'OW', value: signed12Px },
+    ],
+  });
+  const parsedS12 = parseDicomInstance(dcmSigned12);
+  assert.equal(parsedS12.pixels[0], -1);
+  assert.equal(parsedS12.pixels[1], -2048);
+  assert.equal(parsedS12.pixels[2], 2047);
+  assert.equal(parsedS12.pixels[3], 1);
+
+  // Unsigned 12-bit masks upper unused bits (0xF123 -> 0x0123 = 291).
+  const u12Px = new Uint8Array(4 * 4 * 2);
+  new DataView(u12Px.buffer).setUint16(0, 0xf123, true);
+  const dcmU12 = encodeDicomPart10({
+    metaElements: [
+      { group: 0x0002, elem: 0x0001, vr: 'OB', value: new Uint8Array([0, 1]) },
+      { group: 0x0002, elem: 0x0002, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+      { group: 0x0002, elem: 0x0003, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.2' },
+      { group: 0x0002, elem: 0x0010, vr: 'UI', value: TS_EXPLICIT_VR_LE },
+    ],
+    datasetElements: [
+      { group: 0x0008, elem: 0x0016, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+      { group: 0x0008, elem: 0x0018, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.2' },
+      { group: 0x0020, elem: 0x000D, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.10' },
+      { group: 0x0020, elem: 0x000E, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.20' },
+      { group: 0x0028, elem: 0x0002, vr: 'US', value: u16Bytes(1) },
+      { group: 0x0028, elem: 0x0010, vr: 'US', value: u16Bytes(4) },
+      { group: 0x0028, elem: 0x0011, vr: 'US', value: u16Bytes(4) },
+      { group: 0x0028, elem: 0x0100, vr: 'US', value: u16Bytes(16) },
+      { group: 0x0028, elem: 0x0101, vr: 'US', value: u16Bytes(12) },
+      { group: 0x0028, elem: 0x0102, vr: 'US', value: u16Bytes(11) },
+      { group: 0x0028, elem: 0x0103, vr: 'US', value: u16Bytes(0) },
+      { group: 0x7FE0, elem: 0x0010, vr: 'OW', value: u12Px },
+    ],
+  });
+  assert.equal(parseDicomInstance(dcmU12).pixels[0], 0x0123);
+
+  // 2. SpecificCharacterSet: ISO_IR 100 decodes C3 A9 as 'Ã©' (NOT UTF-8 'é'); unsupported charsets rejected.
+  const makeCharsetDcm = (cs, nameBytes) => encodeDicomPart10({
+    metaElements: [
+      { group: 0x0002, elem: 0x0001, vr: 'OB', value: new Uint8Array([0, 1]) },
+      { group: 0x0002, elem: 0x0002, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+      { group: 0x0002, elem: 0x0003, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.3' },
+      { group: 0x0002, elem: 0x0010, vr: 'UI', value: TS_EXPLICIT_VR_LE },
+    ],
+    datasetElements: [
+      ...(cs !== null ? [{ group: 0x0008, elem: 0x0005, vr: 'CS', value: cs }] : []),
+      { group: 0x0008, elem: 0x0016, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+      { group: 0x0008, elem: 0x0018, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.3' },
+      { group: 0x0010, elem: 0x0010, vr: 'PN', value: nameBytes },
+      { group: 0x0020, elem: 0x000D, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.10' },
+      { group: 0x0020, elem: 0x000E, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.20' },
+      { group: 0x0028, elem: 0x0002, vr: 'US', value: u16Bytes(1) },
+      { group: 0x0028, elem: 0x0010, vr: 'US', value: u16Bytes(2) },
+      { group: 0x0028, elem: 0x0011, vr: 'US', value: u16Bytes(2) },
+      { group: 0x0028, elem: 0x0100, vr: 'US', value: u16Bytes(16) },
+      { group: 0x7FE0, elem: 0x0010, vr: 'OW', value: new Uint8Array(8) },
+    ],
+  });
+  const latin1Parsed = parseDicomInstance(makeCharsetDcm('ISO_IR 100', new Uint8Array([0xc3, 0xa9])));
+  assert.equal(latin1Parsed.originalAttributes.patientName, '\u00c3\u00a9');
+  const utf8Parsed = parseDicomInstance(makeCharsetDcm('ISO_IR 192', new Uint8Array([0xc3, 0xa9])));
+  assert.equal(utf8Parsed.originalAttributes.patientName, '\u00e9');
+  assert.throws(() => parseDicomInstance(makeCharsetDcm('ISO_IR 144', new Uint8Array([0xb8, 0xd2]))), /SpecificCharacterSet/);
+  assert.throws(() => parseDicomInstance(makeCharsetDcm('ISO 2022 IR 87', new Uint8Array([0x1b, 0x24, 0x42]))), /SpecificCharacterSet/);
+  assert.throws(() => parseDicomInstance(makeCharsetDcm(null, new Uint8Array([0xc3, 0xa9]))), /Non-ASCII/);
+
+  // 3. Unterminated undefined-length sequence item & duplicate nested tags are rejected.
+  const baseWithSeq = rawSeqBytes => {
+    const base = makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.500.4', ipp: [0, 0, 0], rows: 2, cols: 2 });
+    const out = new Uint8Array(base.length + 12 + rawSeqBytes.length);
+    out.set(base, 0);
+    const dv = new DataView(out.buffer, base.length, 12);
+    dv.setUint16(0, 0x0008, true);
+    dv.setUint16(2, 0x2112, true);
+    out[base.length + 4] = 0x53; // 'S'
+    out[base.length + 5] = 0x51; // 'Q'
+    dv.setUint16(6, 0, true);
+    dv.setUint32(8, rawSeqBytes.length, true);
+    out.set(rawSeqBytes, base.length + 12);
+    return out;
+  };
+  // Undefined-length item (FFFE,E000 FFFFFFFF) with NO (FFFE,E00D) delimiter!
+  const unterminatedItem = new Uint8Array([0xfe, 0xff, 0x00, 0xe0, 0xff, 0xff, 0xff, 0xff]);
+  assert.throws(() => parseDicomInstance(baseWithSeq(unterminatedItem)), /Unterminated/);
+
+  // Duplicate ReferencedSOPInstanceUID inside one sequence item.
+  const dupItemDcm = encodeDicomPart10({
+    metaElements: [
+      { group: 0x0002, elem: 0x0001, vr: 'OB', value: new Uint8Array([0, 1]) },
+      { group: 0x0002, elem: 0x0002, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+      { group: 0x0002, elem: 0x0003, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.5' },
+      { group: 0x0002, elem: 0x0010, vr: 'UI', value: TS_EXPLICIT_VR_LE },
+    ],
+    datasetElements: [
+      { group: 0x0008, elem: 0x0016, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+      { group: 0x0008, elem: 0x0018, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.5' },
+      {
+        group: 0x0008,
+        elem: 0x2112,
+        vr: 'SQ',
+        value: [[
+          { group: 0x0008, elem: 0x1155, vr: 'UI', value: '1.2.3.1' },
+          { group: 0x0008, elem: 0x1155, vr: 'UI', value: '1.2.3.2' },
+        ]],
+      },
+      { group: 0x0020, elem: 0x000D, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.10' },
+      { group: 0x0020, elem: 0x000E, vr: 'UI', value: '1.2.826.0.1.3680043.10.500.20' },
+      { group: 0x0028, elem: 0x0002, vr: 'US', value: u16Bytes(1) },
+      { group: 0x0028, elem: 0x0010, vr: 'US', value: u16Bytes(2) },
+      { group: 0x0028, elem: 0x0011, vr: 'US', value: u16Bytes(2) },
+      { group: 0x0028, elem: 0x0100, vr: 'US', value: u16Bytes(16) },
+      { group: 0x7FE0, elem: 0x0010, vr: 'OW', value: new Uint8Array(8) },
+    ],
+  });
+  assert.throws(() => parseDicomInstance(dupItemDcm), /Duplicate DICOM tag/);
+});
+
+test('SourceContext rejects inconsistent echo inventories, uniform slice gaps, 4D UNI, and second-echo hash tampering', async () => {
+  const mkEchoSlice = (sop, z, echoNum, spacingBetweenSlices = 1) => encodeDicomPart10({
+    metaElements: [
+      { group: 0x0002, elem: 0x0001, vr: 'OB', value: new Uint8Array([0, 1]) },
+      { group: 0x0002, elem: 0x0002, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+      { group: 0x0002, elem: 0x0003, vr: 'UI', value: sop },
+      { group: 0x0002, elem: 0x0010, vr: 'UI', value: TS_EXPLICIT_VR_LE },
+    ],
+    datasetElements: [
+      { group: 0x0008, elem: 0x0016, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
+      { group: 0x0008, elem: 0x0018, vr: 'UI', value: sop },
+      { group: 0x0008, elem: 0x0060, vr: 'CS', value: 'MR' },
+      { group: 0x0010, elem: 0x0010, vr: 'PN', value: 'DOE^JANE' },
+      { group: 0x0010, elem: 0x0020, vr: 'LO', value: 'PAT001' },
+      { group: 0x0010, elem: 0x0021, vr: 'LO', value: 'HOSP' },
+      { group: 0x0018, elem: 0x0086, vr: 'IS', value: String(echoNum) },
+      { group: 0x0018, elem: 0x0088, vr: 'DS', value: String(spacingBetweenSlices) },
+      { group: 0x0020, elem: 0x000D, vr: 'UI', value: '1.2.826.0.1.3680043.10.600.1' },
+      { group: 0x0020, elem: 0x000E, vr: 'UI', value: '1.2.826.0.1.3680043.10.600.2' },
+      { group: 0x0020, elem: 0x0032, vr: 'DS', value: `0\\0\\${z}` },
+      { group: 0x0020, elem: 0x0037, vr: 'DS', value: '1\\0\\0\\0\\1\\0' },
+      { group: 0x0020, elem: 0x0052, vr: 'UI', value: '1.2.826.0.1.3680043.10.600.99' },
+      { group: 0x0028, elem: 0x0002, vr: 'US', value: u16Bytes(1) },
+      { group: 0x0028, elem: 0x0010, vr: 'US', value: u16Bytes(2) },
+      { group: 0x0028, elem: 0x0011, vr: 'US', value: u16Bytes(2) },
+      { group: 0x0028, elem: 0x0030, vr: 'DS', value: '1\\1' },
+      { group: 0x0028, elem: 0x0100, vr: 'US', value: u16Bytes(16) },
+      { group: 0x7FE0, elem: 0x0010, vr: 'OW', value: new Uint8Array(8) },
+    ],
+  });
+
+  // Inconsistent echo inventory {1,2} at z=0 vs {2,3} at z=1.
+  await assert.rejects(
+    assembleValidatedSeries([
+      mkEchoSlice('1.2.600.1', 0, 1),
+      mkEchoSlice('1.2.600.2', 0, 2),
+      mkEchoSlice('1.2.600.3', 1, 2),
+      mkEchoSlice('1.2.600.4', 1, 3),
+    ]),
+    /echo\/acquisition inventory/i,
+  );
+
+  // Duplicate same-position/same-echo.
+  await assert.rejects(
+    assembleValidatedSeries([
+      mkEchoSlice('1.2.600.1', 0, 1),
+      mkEchoSlice('1.2.600.2', 0, 1),
+    ]),
+    /same-position\/same-echo/i,
+  );
+
+  // Uniform slice gap: z = [0, 2, 4] while SpacingBetweenSlices declares 1 mm.
+  await assert.rejects(
+    assembleValidatedSeries([
+      mkEchoSlice('1.2.600.1', 0, 1, 1),
+      mkEchoSlice('1.2.600.2', 2, 1, 1),
+      mkEchoSlice('1.2.600.3', 4, 1, 1),
+    ]),
+    /SpacingBetweenSlices/i,
+  );
+
+  // Valid 2-echo SA2RAGE: verify second-echo manifest SHA-256 tamper is caught AND 4D UNI is rejected.
+  const saEchoes = [
+    mkEchoSlice('1.2.600.10', 0, 1, 1),
+    mkEchoSlice('1.2.600.11', 0, 2, 1),
+    mkEchoSlice('1.2.600.12', 1, 1, 1),
+    mkEchoSlice('1.2.600.13', 1, 2, 1),
+  ];
+  const saHashes = await Promise.all(saEchoes.map(b => sha256Hex(b)));
+  const mkRetrieval = (role, hashesOverride) => ({
+    retrievalId: 'ret-echo',
+    status: 'ready',
+    expiresAt: '2099-01-01T00:00:00Z',
+    manifest: {
+      retrievalId: 'ret-echo',
+      manifestDigest: 'md-echo',
+      nodeId: 'lab',
+      profileRevision: 'r1',
+      destinationIdentity: 'lab',
+      patientId: 'PAT001',
+      issuerOfPatientId: 'HOSP',
+      studyInstanceUid: '1.2.826.0.1.3680043.10.600.1',
+      originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '', patientSex: '', accessionNumber: '' },
+      inputs: [{
+        role,
+        seriesInstanceUid: '1.2.826.0.1.3680043.10.600.2',
+        expectedSopInstanceUids: ['1.2.600.10', '1.2.600.11', '1.2.600.12', '1.2.600.13'],
+        objects: [
+          { objectId: 'o0', sopInstanceUid: '1.2.600.10', sha256: hashesOverride[0] },
+          { objectId: 'o1', sopInstanceUid: '1.2.600.11', sha256: hashesOverride[1] },
+          { objectId: 'o2', sopInstanceUid: '1.2.600.12', sha256: hashesOverride[2] },
+          { objectId: 'o3', sopInstanceUid: '1.2.600.13', sha256: hashesOverride[3] },
+        ],
+      }],
+    },
+  });
+
+  // 4D UNI rejected by default maxVolumes=1!
+  await assert.rejects(
+    buildSourceContext({ retrieval: mkRetrieval('uni', saHashes), roleSeriesBytes: { uni: saEchoes } }),
+    /exceeding maximum allowed/,
+  );
+
+  // Second-echo SHA-256 tampered -> rejected!
+  const tamperedHashes = [...saHashes];
+  tamperedHashes[1] = '0'.repeat(64);
+  await assert.rejects(
+    buildSourceContext({ retrieval: mkRetrieval('sa2rage', tamperedHashes), roleSeriesBytes: { sa2rage: saEchoes } }),
+    /SHA-256 differs/,
+  );
+
+  // Untampered 2-echo SA2RAGE succeeds and retains all 4 frame records!
+  const okCtx = await buildSourceContext({ retrieval: mkRetrieval('sa2rage', saHashes), roleSeriesBytes: { sa2rage: saEchoes } });
+  assert.equal(okCtx.roles.sa2rage.frames.length, 4);
+  assert.equal(okCtx.roles.sa2rage.slices[0].frames.length, 2);
+});
+
+test('nd-pacs-panel handles sealed re-review, in-flight create cancel, watch-error disconnect guard, and reset aborts', async () => {
+  const { window } = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/' });
+  const { document } = window;
+  window.HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+  window.HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+
+  const sliceBytes = [
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.700.3.1', ipp: [0, 0, 0], instanceNumber: 1, rows: 4, cols: 4 }),
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.700.3.2', ipp: [0, 0, 1], instanceNumber: 2, rows: 4, cols: 4 }),
+  ];
+  const hashes = await Promise.all(sliceBytes.map(b => sha256Hex(b)));
+
+  let exportSealed = false;
+  let uploadCalls = 0;
+  let cancelCalls = [];
+  let watchMode = 'cancel-settle'; // 'cancel-settle' | 'watch-error'
+  let resolveCreateTransfer = null;
+  let disconnectPrompts = 0;
+  window.confirm = () => { disconnectPrompts += 1; return false; };
+
+  const fakeClient = {
+    baseUrl: 'http://127.0.0.1:9999',
+    token: 'tok-1',
+    async pair() { return { token: 'tok-1', clientId: 'owner-1' }; },
+    async disconnect() {},
+    async info() {
+      return {
+        service: 'neurodesk-compute',
+        ownership: 'pairing',
+        tools: [],
+        dicom: {
+          version: 1,
+          nodes: [{ id: 'lab', profileRevision: 'r1', operations: ['search', 'retrieve', 'store'], outputFamilies: ['derivedMR'], verification: ['query'] }],
+          limits: { ownerBytes: 1e8, maxInstances: 512, retentionSeconds: 3600, searchSeconds: 300 },
+        },
+      };
+    },
+    async dicomSearch() {
+      return {
+        searchId: 's-multi',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        studies: [
+          {
+            studyHandle: 'st-1',
+            studyInstanceUid: '1.2.826.0.1.3680043.10.700.1',
+            reviewMetadata: { patientId: 'PAT001', patientName: 'DOE^JANE', studyDate: '20260101', studyDescription: 'Study 1' },
+            series: [{ seriesId: 'ser-1', seriesInstanceUid: '1.2.826.0.1.3680043.10.700.2', modality: 'MR', seriesDescription: 'MP2RAGE_UNI', instanceCount: 2 }],
+          },
+          {
+            studyHandle: 'st-2',
+            studyInstanceUid: '1.2.826.0.1.3680043.10.701.1',
+            reviewMetadata: { patientId: 'PAT001', patientName: 'DOE^JANE', studyDate: '20260102', studyDescription: 'Study 2' },
+            series: [{ seriesId: 'ser-2', seriesInstanceUid: '1.2.826.0.1.3680043.10.701.2', modality: 'MR', seriesDescription: 'MP2RAGE_UNI', instanceCount: 2 }],
+          },
+        ],
+      };
+    },
+    async dicomCreateExport() {
+      return {
+        exportId: 'exp-r2',
+        status: exportSealed ? 'sealed' : 'staging',
+        seriesInstanceUid: '2.25.999999999999999999999999999990001',
+        slots: [
+          { slot: 0, sopInstanceUid: '2.25.999999999999999999999999999990101' },
+          { slot: 1, sopInstanceUid: '2.25.999999999999999999999999999990102' },
+        ],
+      };
+    },
+    async dicomUploadExportObject() {
+      if (exportSealed) throw new Error('export is not in staging state');
+      uploadCalls += 1;
+      return { ok: true };
+    },
+    async dicomSealExport() {
+      exportSealed = true;
+      return {
+        exportId: 'exp-r2',
+        status: 'sealed',
+        manifestDigest: 'export-md-r2',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        seriesInstanceUid: '2.25.999999999999999999999999999990001',
+        objectCount: 2,
+        reviewMetadata: { patientId: 'PAT001', issuerOfPatientId: 'HOSP', patientName: 'DOE^JANE', patientBirthDate: '', patientSex: '', accessionNumber: '', studyInstanceUid: '1.2.826.0.1.3680043.10.700.1' },
+        priorDeliveries: [],
+      };
+    },
+    async dicomCreateTransfer() {
+      return new Promise(resolve => {
+        resolveCreateTransfer = () => resolve({ transferId: 'tr-slow-1', state: 'queued', sequence: 1 });
+      });
+    },
+    async dicomCancelTransfer(id) {
+      cancelCalls.push(id);
+      return { transferId: id, state: 'cancelled' };
+    },
+    async dicomWatchTransfer(id, handlers) {
+      if (watchMode === 'watch-error') {
+        throw new Error('network dropped');
+      }
+      const snap = {
+        transferId: id,
+        state: 'cancelled',
+        sequence: 3,
+        counts: { total: 2, accepted: 1, acceptedWithWarning: 0, rejected: 0, unknown: 0 },
+      };
+      handlers.onState?.(snap);
+      return snap;
+    },
+  };
+
+  let activeCancelFn = null;
+  let lastProgress = null;
+  const statuses = [];
+  const panel = createPacsPanel({
+    id: 'testPacsR2',
+    storageKey: 'test.pacs.r2',
+    createClient: () => fakeClient,
+    onCancelHandler: fn => { activeCancelFn = fn; },
+    onProgress: p => { lastProgress = p; },
+    onStatus: s => { statuses.push(s); },
+  }, document);
+  document.body.append(panel);
+
+  panel.connection.address = 'http://127.0.0.1:9999';
+  panel.connection.token = 'pair-code';
+  await panel.connection.connect();
+
+  // Refresh permissions stays visible even after archive is enabled!
+  const refreshBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Refresh permissions');
+  assert.equal(refreshBtn.hidden, false);
+
+  // Multi-study search only auto-selects roles in Study 1 (not both studies!).
+  panel.querySelector('input[placeholder="e.g. PAT001"]').value = 'PAT001';
+  const searchBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Search PACS');
+  searchBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  const selects = [...panel.querySelectorAll('select[data-pacs-series-id]')];
+  assert.equal(selects.length, 2);
+  assert.equal(selects[0].value, 'uni');
+  assert.equal(selects[1].value, '', 'second study must not be auto-selected');
+
+  // Build SourceContext directly and test Review -> Cancel -> Review again without 409!
+  const ctx = await buildSourceContext({
+    retrieval: {
+      retrievalId: 'ret-r2',
+      status: 'ready',
+      expiresAt: '2099-01-01T00:00:00Z',
+      manifest: {
+        retrievalId: 'ret-r2',
+        manifestDigest: 'md-r2',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        destinationIdentity: 'lab',
+        patientId: 'PAT001',
+        issuerOfPatientId: 'HOSP',
+        studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+        originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+        inputs: [{
+          role: 'uni',
+          seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+          expectedSopInstanceUids: ['1.2.826.0.1.3680043.10.700.3.1', '1.2.826.0.1.3680043.10.700.3.2'],
+          objects: [
+            { objectId: 'o0', sopInstanceUid: '1.2.826.0.1.3680043.10.700.3.1', sha256: hashes[0] },
+            { objectId: 'o1', sopInstanceUid: '1.2.826.0.1.3680043.10.700.3.2', sha256: hashes[1] },
+          ],
+        }],
+      },
+    },
+    roleSeriesBytes: { uni: sliceBytes },
+  });
+
+  const t1Data = Float32Array.from({ length: 4 * 4 * 2 }, (_, idx) => 1100 + idx);
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  assert.equal(uploadCalls, 2);
+  // Cancel review dialog, then re-open review: MUST skip re-upload and succeed!
+  document.querySelector('dialog.nd-dialog[open] button').click();
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  assert.equal(uploadCalls, 2, 'sealed export must not re-upload objects');
+
+  // Confirm send, then trigger cancel WHILE POST /transfers is still in flight!
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(typeof activeCancelFn, 'function');
+  const cancelPromise = activeCancelFn();
+  resolveCreateTransfer();
+  await cancelPromise;
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(cancelCalls, ['tr-slow-1'], 'must cancel on server once transferId arrives');
+  assert.ok(statuses.some(s => /1\/2 accepted/.test(s)), 'cancelled delivery must report accepted counts');
+  assert.equal(activeCancelFn, null, 'cancel handler must be cleared after delivery finishes');
+
+  // Watch failure while activeDelivery is still queued -> clears footer progress AND preserves disconnect guard!
+  watchMode = 'watch-error';
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 10));
+  resolveCreateTransfer();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(lastProgress, 0, 'delivery error must clear footer progress');
+  assert.equal(activeCancelFn, null, 'delivery error must clear cancel handler');
+  assert.equal(panel.hasUnresolvedDelivery, true, 'watch failure with queued state must keep unresolved guard');
+  await panel.connection.disconnect();
+  assert.equal(disconnectPrompts, 1, 'disconnect must prompt when delivery state is unresolved');
+
+  // clearSessionState() MUST abort an in-flight retrieval and prevent late onRetrieved commits!
+  let lateRetrievedCalled = false;
+  let resolveSlowRetrieval = null;
+  const abortPanel = createPacsPanel({
+    id: 'testPacsAbort',
+    storageKey: 'test.pacs.abort',
+    createClient: () => ({
+      ...fakeClient,
+      async dicomRetrieve() { return { retrievalId: 'ret-abort', transferId: 'tr-abort', status: 'queued' }; },
+      async dicomWatchTransfer(_id, _handlers, opts) {
+        return new Promise((resolve, reject) => {
+          opts?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          resolveSlowRetrieval = () => resolve({ transferId: 'tr-abort', state: 'ready', counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 } });
+        });
+      },
+      async dicomDeleteRetrieval() { return { deleted: true }; },
+    }),
+    onRetrieved: () => { lateRetrievedCalled = true; },
+  }, document);
+  document.body.append(abortPanel);
+  abortPanel.connection.address = 'http://127.0.0.1:9999';
+  abortPanel.connection.token = 'pair-code';
+  await abortPanel.connection.connect();
+  abortPanel.querySelector('input[placeholder="e.g. PAT001"]').value = 'PAT001';
+  [...abortPanel.querySelectorAll('button')].find(b => b.textContent === 'Search PACS').click();
+  await new Promise(r => setTimeout(r, 30));
+  [...abortPanel.querySelectorAll('button')].find(b => b.textContent === 'Load from PACS').click();
+  await new Promise(r => setTimeout(r, 20));
+  abortPanel.clearSessionState();
+  resolveSlowRetrieval?.();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(lateRetrievedCalled, false, 'clearSessionState must abort retrieval and prevent late commits');
 });

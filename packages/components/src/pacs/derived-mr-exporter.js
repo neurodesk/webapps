@@ -233,7 +233,8 @@ export async function serializeDerivedMrSeries({
   spatialReferenceRole,
   contributingRoles = [],
   reservation,
-  method = { app: 'easy-mp2rage', version: '0.8' },
+  method = { app: 'neurodesk', version: '1' },
+  imageType = 'DERIVED\\SECONDARY\\T1 MAP',
   seriesDescription = 'T1 map (ms) - Easy-MP2RAGE',
   seriesNumber = 9001,
   rescaleSlope = 1,
@@ -292,6 +293,37 @@ export async function serializeDerivedMrSeries({
   );
   const softwareVersions = clampString(`${appName} ${appVersion}`, 64);
   const cleanSeriesDescription = clampString(seriesDescription, 64);
+  const cleanImageType = String(imageType || 'DERIVED\\SECONDARY\\T1 MAP').trim();
+
+  // Derive deterministic UTC date/time ONLY from explicit caller input or the reservation's
+  // persisted timestamp; never invent a literal date or copy StudyDate as ContentDate.
+  let effDate = contentDate || null;
+  let effTime = contentTime || null;
+  if ((!effDate || !effTime) && reservation.createdAt) {
+    const parsedTs = new Date(reservation.createdAt);
+    if (!Number.isNaN(parsedTs.getTime())) {
+      const pad2 = n => String(n).padStart(2, '0');
+      if (!effDate) {
+        effDate = `${parsedTs.getUTCFullYear()}${pad2(parsedTs.getUTCMonth() + 1)}${pad2(parsedTs.getUTCDate())}`;
+      }
+      if (!effTime) {
+        effTime = `${pad2(parsedTs.getUTCHours())}${pad2(parsedTs.getUTCMinutes())}${pad2(parsedTs.getUTCSeconds())}`;
+      }
+    }
+  }
+
+  const sliceNormalOf = iop => {
+    const r = [iop[0], iop[1], iop[2]];
+    const c = [iop[3], iop[4], iop[5]];
+    const n = [
+      r[1] * c[2] - r[2] * c[1],
+      r[2] * c[0] - r[0] * c[2],
+      r[0] * c[1] - r[1] * c[0],
+    ];
+    const len = Math.hypot(n[0], n[1], n[2]) || 1;
+    return [n[0] / len, n[1] / len, n[2] / len];
+  };
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
   const slotsOut = [];
   let worstPixelError = 0;
@@ -318,7 +350,8 @@ export async function serializeDerivedMrSeries({
       pxView.setUint16(p * 2, stored, true);
     }
 
-    // Build SourceImageSequence: spatial-reference slice FIRST, then contributing role references.
+    // Build SourceImageSequence: spatial-reference slice FIRST, then geometrically matched
+    // frames (including all echoes) from every contributing role.
     const sourceSeqItems = [
       [
         { group: 0x0008, elem: 0x1150, vr: 'UI', value: src.sopClassUid || SOP_MR_IMAGE_STORAGE },
@@ -326,30 +359,58 @@ export async function serializeDerivedMrSeries({
       ],
     ];
     const addedRefSops = new Set([src.sopInstanceUid]);
+    const pushRef = frameObj => {
+      if (!frameObj?.sopInstanceUid || addedRefSops.has(frameObj.sopInstanceUid)) return;
+      addedRefSops.add(frameObj.sopInstanceUid);
+      sourceSeqItems.push([
+        { group: 0x0008, elem: 0x1150, vr: 'UI', value: frameObj.sopClassUid || SOP_MR_IMAGE_STORAGE },
+        { group: 0x0008, elem: 0x1155, vr: 'UI', value: frameObj.sopInstanceUid },
+      ]);
+    };
+
     for (const cRole of contribList) {
       const cSeries = sourceContext.roles[cRole];
       if (!cSeries?.slices?.length) continue;
-      // Match same-grid slice index if identical slice count, else reference representative slice 0.
-      const cSlice = cSeries.slices.length === mapped.planes.length ? cSeries.slices[i] : cSeries.slices[0];
-      if (cSlice && !addedRefSops.has(cSlice.sopInstanceUid)) {
-        addedRefSops.add(cSlice.sopInstanceUid);
-        sourceSeqItems.push([
-          { group: 0x0008, elem: 0x1150, vr: 'UI', value: cSlice.sopClassUid || SOP_MR_IMAGE_STORAGE },
-          { group: 0x0008, elem: 0x1155, vr: 'UI', value: cSlice.sopInstanceUid },
-        ]);
+      // Find the geometrically closest slice along the contributing series' slice normal.
+      const cNorm = sliceNormalOf(cSeries.slices[0].imageOrientationPatient);
+      const targetProj = dot3(src.imagePositionPatient, cNorm);
+      let bestSlice = cSeries.slices[0];
+      let bestDist = Math.abs(dot3(bestSlice.imagePositionPatient, cNorm) - targetProj);
+      for (let cs = 1; cs < cSeries.slices.length; cs += 1) {
+        const cand = cSeries.slices[cs];
+        const dist = Math.abs(dot3(cand.imagePositionPatient, cNorm) - targetProj);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestSlice = cand;
+        }
+      }
+      const framesAtSlice = Array.isArray(bestSlice.frames) && bestSlice.frames.length
+        ? bestSlice.frames
+        : [bestSlice];
+      for (const frameObj of framesAtSlice) {
+        pushRef(frameObj);
       }
     }
 
-    const effDate = contentDate || src.studyDate || '20260101';
-    const effTime = contentTime || src.studyTime || '000000';
+    const manufacturerVal = clampString(src.manufacturer || 'Neurodesk', 64);
+    const modelNameVal = src.manufacturerModelName ? clampString(src.manufacturerModelName, 64) : '';
+    const studyDescVal = src.studyDescription ? clampString(src.studyDescription, 64) : '';
+    const studyIdVal = src.studyId || '';
+    const posRefVal = src.positionReferenceIndicator || '';
+    const scanningSeqVal = src.scanningSequence || 'GR';
+    const hasIr = scanningSeqVal.split('\\').map(s => s.trim().toUpperCase()).includes('IR');
 
     const textValues = [
       sourceContext.originalAttributes.patientName,
       sourceContext.patientId,
       sourceContext.issuerOfPatientId,
       sourceContext.originalAttributes.accessionNumber,
-      src.studyDescription,
+      manufacturerVal,
+      modelNameVal,
+      studyDescVal,
+      studyIdVal,
       src.referringPhysicianName,
+      posRefVal,
       cleanSeriesDescription,
       derivationDescription,
       softwareVersions,
@@ -368,22 +429,22 @@ export async function serializeDerivedMrSeries({
 
     const datasetElements = [
       ...(needUtf8Charset ? [{ group: 0x0008, elem: 0x0005, vr: 'CS', value: 'ISO_IR 192' }] : []),
-      { group: 0x0008, elem: 0x0008, vr: 'CS', value: 'DERIVED\\SECONDARY\\T1_MAP' },
+      { group: 0x0008, elem: 0x0008, vr: 'CS', value: cleanImageType },
       { group: 0x0008, elem: 0x0016, vr: 'UI', value: SOP_MR_IMAGE_STORAGE },
       { group: 0x0008, elem: 0x0018, vr: 'UI', value: slotRec.sopInstanceUid },
       { group: 0x0008, elem: 0x0020, vr: 'DA', value: src.studyDate || '' },
-      { group: 0x0008, elem: 0x0021, vr: 'DA', value: effDate },
-      { group: 0x0008, elem: 0x0023, vr: 'DA', value: effDate },
+      ...(effDate ? [{ group: 0x0008, elem: 0x0021, vr: 'DA', value: effDate }] : []),
+      ...(effDate ? [{ group: 0x0008, elem: 0x0023, vr: 'DA', value: effDate }] : []),
       { group: 0x0008, elem: 0x0030, vr: 'TM', value: src.studyTime || '' },
-      { group: 0x0008, elem: 0x0031, vr: 'TM', value: effTime },
-      { group: 0x0008, elem: 0x0033, vr: 'TM', value: effTime },
+      ...(effTime ? [{ group: 0x0008, elem: 0x0031, vr: 'TM', value: effTime }] : []),
+      ...(effTime ? [{ group: 0x0008, elem: 0x0033, vr: 'TM', value: effTime }] : []),
       { group: 0x0008, elem: 0x0050, vr: 'SH', value: sourceContext.originalAttributes.accessionNumber || '' },
       { group: 0x0008, elem: 0x0060, vr: 'CS', value: 'MR' },
-      { group: 0x0008, elem: 0x0070, vr: 'LO', value: clampString(src.manufacturer || 'Neurodesk', 64) },
+      { group: 0x0008, elem: 0x0070, vr: 'LO', value: manufacturerVal },
       { group: 0x0008, elem: 0x0090, vr: 'PN', value: src.referringPhysicianName || '' },
-      ...(src.studyDescription ? [{ group: 0x0008, elem: 0x1030, vr: 'LO', value: clampString(src.studyDescription, 64) }] : []),
+      ...(studyDescVal ? [{ group: 0x0008, elem: 0x1030, vr: 'LO', value: studyDescVal }] : []),
       { group: 0x0008, elem: 0x103E, vr: 'LO', value: cleanSeriesDescription },
-      ...(src.manufacturerModelName ? [{ group: 0x0008, elem: 0x1090, vr: 'LO', value: clampString(src.manufacturerModelName, 64) }] : []),
+      ...(modelNameVal ? [{ group: 0x0008, elem: 0x1090, vr: 'LO', value: modelNameVal }] : []),
       { group: 0x0008, elem: 0x2111, vr: 'ST', value: derivationDescription },
       { group: 0x0008, elem: 0x2112, vr: 'SQ', value: sourceSeqItems },
       { group: 0x0010, elem: 0x0010, vr: 'PN', value: sourceContext.originalAttributes.patientName || '' },
@@ -391,26 +452,30 @@ export async function serializeDerivedMrSeries({
       ...(sourceContext.issuerOfPatientId ? [{ group: 0x0010, elem: 0x0021, vr: 'LO', value: sourceContext.issuerOfPatientId }] : []),
       { group: 0x0010, elem: 0x0030, vr: 'DA', value: sourceContext.originalAttributes.patientBirthDate || '' },
       { group: 0x0010, elem: 0x0040, vr: 'CS', value: sourceContext.originalAttributes.patientSex || '' },
-      { group: 0x0018, elem: 0x0020, vr: 'CS', value: src.scanningSequence || 'GR' },
+      { group: 0x0018, elem: 0x0020, vr: 'CS', value: scanningSeqVal },
       { group: 0x0018, elem: 0x0021, vr: 'CS', value: src.sequenceVariant || 'NONE' },
       { group: 0x0018, elem: 0x0022, vr: 'CS', value: src.scanOptions || 'NONE' },
       { group: 0x0018, elem: 0x0023, vr: 'CS', value: src.mrAcquisitionType || '3D' },
       { group: 0x0018, elem: 0x0050, vr: 'DS', value: formatDs(src.sliceThickness ?? refSeries.sliceSpacing) },
-      ...(src.repetitionTime != null ? [{ group: 0x0018, elem: 0x0080, vr: 'DS', value: formatDs(src.repetitionTime) }] : []),
+      { group: 0x0018, elem: 0x0080, vr: 'DS', value: src.repetitionTime != null ? formatDs(src.repetitionTime) : '' },
       { group: 0x0018, elem: 0x0081, vr: 'DS', value: src.echoTime != null ? formatDs(src.echoTime) : '' },
+      ...(hasIr || src.inversionTime != null
+        ? [{ group: 0x0018, elem: 0x0082, vr: 'DS', value: src.inversionTime != null ? formatDs(src.inversionTime) : '' }]
+        : []),
       { group: 0x0018, elem: 0x0088, vr: 'DS', value: formatDs(src.spacingBetweenSlices ?? refSeries.sliceSpacing) },
+      { group: 0x0018, elem: 0x0091, vr: 'IS', value: src.echoTrainLength != null ? String(src.echoTrainLength) : '' },
       { group: 0x0018, elem: 0x1020, vr: 'LO', value: softwareVersions },
       ...(src.flipAngle != null ? [{ group: 0x0018, elem: 0x1314, vr: 'DS', value: formatDs(src.flipAngle) }] : []),
-      ...(src.patientPosition ? [{ group: 0x0018, elem: 0x5100, vr: 'CS', value: src.patientPosition }] : []),
+      { group: 0x0018, elem: 0x5100, vr: 'CS', value: src.patientPosition || '' },
       { group: 0x0020, elem: 0x000D, vr: 'UI', value: sourceContext.studyInstanceUid },
       { group: 0x0020, elem: 0x000E, vr: 'UI', value: reservation.seriesInstanceUid },
-      { group: 0x0020, elem: 0x0010, vr: 'SH', value: src.studyId || '' },
+      { group: 0x0020, elem: 0x0010, vr: 'SH', value: studyIdVal },
       { group: 0x0020, elem: 0x0011, vr: 'IS', value: String(seriesNumber) },
       { group: 0x0020, elem: 0x0013, vr: 'IS', value: String(i + 1) },
       { group: 0x0020, elem: 0x0032, vr: 'DS', value: src.imagePositionPatient.map(formatDs).join('\\') },
       { group: 0x0020, elem: 0x0037, vr: 'DS', value: src.imageOrientationPatient.map(formatDs).join('\\') },
       { group: 0x0020, elem: 0x0052, vr: 'UI', value: src.frameOfReferenceUid },
-      { group: 0x0020, elem: 0x1040, vr: 'LO', value: src.positionReferenceIndicator || '' },
+      { group: 0x0020, elem: 0x1040, vr: 'LO', value: posRefVal },
       ...(src.sliceLocation != null ? [{ group: 0x0020, elem: 0x1041, vr: 'DS', value: formatDs(src.sliceLocation) }] : []),
       { group: 0x0028, elem: 0x0002, vr: 'US', value: u16Bytes(1) },
       { group: 0x0028, elem: 0x0004, vr: 'CS', value: 'MONOCHROME2' },
