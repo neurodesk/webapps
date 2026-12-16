@@ -171,6 +171,13 @@ export async function startTwoOrthancPair() {
         if (!res.ok) throw new Error(`TESTPACS download failed: ${res.status}`);
         return Buffer.from(await res.arrayBuffer());
       },
+      async restartGw() {
+        docker(['restart', gwName]);
+        const nextPort = docker(['port', gwName, '8042/tcp']).split(':').at(-1);
+        const nextUrl = `http://127.0.0.1:${nextPort}`;
+        await waitForOrthanc(nextUrl, { Authorization: gwAuth });
+        return nextUrl;
+      },
       close: cleanup,
     };
   } catch (err) {

@@ -1,0 +1,1030 @@
+import { defineElement, upgradeProperties } from './define.js';
+import { createComputeConnection } from './compute-connection.js';
+import { hasDicomCapability } from '../compute/client.js';
+import { createInfoDialog } from '../ui/renderInfoDialog.js';
+import { buildSourceContext } from '../pacs/source-context.js';
+import { computeResultDigest, serializeDerivedMrSeries } from '../pacs/derived-mr-exporter.js';
+
+let nextPanelId = 0;
+
+function hasMeaningfulFilter(filters) {
+  return Object.values(filters).some(v => typeof v === 'string' && v.replace(/[*?\s]/g, '').length > 0);
+}
+
+function defaultGuessSeriesRole(series, roleIds) {
+  const desc = `${series.seriesDescription || ''} ${series.modality || ''}`.toLowerCase();
+  if (roleIds.includes('sa2rage') && /sa2rage|sa2/.test(desc)) return 'sa2rage';
+  if (roleIds.includes('b1') && /famp|flip.?angle|b1.?map|tb1tfl/.test(desc)) return 'b1';
+  if (roleIds.includes('inv2') && /inv-?2|inv2/.test(desc)) return 'inv2';
+  if (roleIds.includes('inv1') && /inv-?1|inv1/.test(desc)) return 'inv1';
+  if (roleIds.includes('uni') && /(?:^|[^a-z])uni(?:t1|den|_images|\b)/.test(desc)) return 'uni';
+  return '';
+}
+
+/**
+ * Shared PACS archive panel for paired `neurodesk-compute` gateways.
+ *
+ * Uses only shared `.nd-*` design-system vocabulary and secondary buttons.
+ * Archive operations stay hidden and disabled unless authenticated discovery
+ * explicitly reports `ownership: "pairing"` and non-empty `dicom.nodes`.
+ */
+export function definePacsPanel(view = globalThis.window) {
+  return defineElement('nd-pacs-panel', window => class extends window.HTMLElement {
+    static observedAttributes = ['disabled'];
+
+    #connection;
+    #capabilityNote;
+    #refreshPermsBtn;
+    #workspace;
+    #nodeSelect;
+    #patientIdInput;
+    #patientNameInput;
+    #accessionInput;
+    #studyDateInput;
+    #modalityInput;
+    #searchBtn;
+    #resultsWrap;
+    #resultsBody;
+    #loadBtn;
+    #discardBtn;
+    #deliveryStatus;
+    #retryDeliveryBtn;
+    #reviewDialog;
+
+    #client = null;
+    #info = null;
+    #lastSearch = null;
+    #roleSelections = new Map(); // seriesId -> roleId
+    #activeRetrieval = null; // { retrievalId, transferId, sourceContext }
+    #activeDelivery = null; // { exportId, transferId, manifestDigest, profileRevision, nodeId, state, snapshot }
+    #deliveryInFlight = false;
+    #busy = false;
+    #abortController = null;
+
+    #roles = [
+      { id: 'uni', label: 'UNI' },
+      { id: 'inv2', label: 'INV2' },
+      { id: 'inv1', label: 'INV1' },
+      { id: 'sa2rage', label: 'SA2RAGE' },
+      { id: 'b1', label: 'B1 map' },
+    ];
+    #guessRole = defaultGuessSeriesRole;
+    #storageKey = 'nd-pacs-connection';
+    #createClient = null;
+    #fetch = null;
+    #onLog = null;
+    #onStatus = null;
+    #onProgress = null;
+    #onCancelHandler = null;
+    #onRetrieved = null;
+    #onDiscarded = null;
+    #onCapabilityChange = null;
+    #onDeliveryState = null;
+
+    connectedCallback() {
+      upgradeProperties(this, ['disabled']);
+      this.#initialize();
+      this.#sync();
+    }
+
+    disconnectedCallback() {
+      this.#abortController?.abort();
+      this.#reviewDialog?.root?.remove();
+    }
+
+    attributeChangedCallback() {
+      if (this.#connection) this.#sync();
+    }
+
+    configure(options = {}) {
+      if (Array.isArray(options.roles) && options.roles.length) this.#roles = options.roles;
+      if (typeof options.guessRole === 'function') this.#guessRole = options.guessRole;
+      if (options.storageKey) this.#storageKey = options.storageKey;
+      if (options.createClient) this.#createClient = options.createClient;
+      if (options.fetch) this.#fetch = options.fetch;
+      if (typeof options.onLog === 'function') this.#onLog = options.onLog;
+      if (typeof options.onStatus === 'function') this.#onStatus = options.onStatus;
+      if (typeof options.onProgress === 'function') this.#onProgress = options.onProgress;
+      if (typeof options.onCancelHandler === 'function') this.#onCancelHandler = options.onCancelHandler;
+      if (typeof options.onRetrieved === 'function') this.#onRetrieved = options.onRetrieved;
+      if (typeof options.onDiscarded === 'function') this.#onDiscarded = options.onDiscarded;
+      if (typeof options.onCapabilityChange === 'function') this.#onCapabilityChange = options.onCapabilityChange;
+      if (typeof options.onDeliveryState === 'function') this.#onDeliveryState = options.onDeliveryState;
+      if (this.#connection) {
+        this.#connection.setAttribute('storage-key', this.#storageKey);
+        this.#connection.configure({
+          createClient: this.#createClient || undefined,
+          fetch: this.#fetch || undefined,
+          autodetect: false,
+          beforeDisconnect: () => this.#confirmDisconnect(),
+        });
+      }
+      return this;
+    }
+
+    get disabled() {
+      return this.hasAttribute('disabled');
+    }
+
+    set disabled(value) {
+      this.toggleAttribute('disabled', Boolean(value));
+    }
+
+    get connection() {
+      this.#initialize();
+      return this.#connection;
+    }
+
+    get client() {
+      return this.#client;
+    }
+
+    get info() {
+      return this.#info;
+    }
+
+    get archiveEnabled() {
+      return Boolean(this.#client && hasDicomCapability(this.#info));
+    }
+
+    get activeRetrieval() {
+      return this.#activeRetrieval;
+    }
+
+    get activeDelivery() {
+      return this.#activeDelivery;
+    }
+
+    canSendToNode(nodeId, family = 'derivedMR') {
+      if (!this.archiveEnabled || !nodeId) return false;
+      const node = this.#info.dicom.nodes.find(n => n.id === nodeId);
+      return Boolean(
+        node
+        && Array.isArray(node.operations)
+        && node.operations.includes('store')
+        && Array.isArray(node.outputFamilies)
+        && node.outputFamilies.includes(family),
+      );
+    }
+
+    clearSessionState() {
+      this.#activeRetrieval = null;
+      this.#activeDelivery = null;
+      this.#sync();
+    }
+
+    /**
+     * Prepare, validate, upload, seal, and open the explicit review dialog for
+     * sending a derived MR result series back to PACS.
+     */
+    async openSendReview({
+      data,
+      dims,
+      affine,
+      sourceContext,
+      spatialReferenceRole = 'uni',
+      contributingRoles = [],
+      method = { app: 'easy-mp2rage', version: '0.8' },
+      seriesDescription = 'T1 map (ms) - Easy-MP2RAGE',
+      seriesNumber = 9001,
+      rescaleSlope = 1,
+      rescaleIntercept = 0,
+      rescaleType = 'ms',
+      windowCenter = 1500,
+      windowWidth = 2500,
+    }) {
+      this.#initialize();
+      if (!this.archiveEnabled) {
+        throw new Error('Connect to a paired PACS gateway before sending results.');
+      }
+      if (!sourceContext?.retrievalId || !sourceContext?.roles?.[spatialReferenceRole]) {
+        throw new Error('Archive return requires a validated PACS source context.');
+      }
+      const node = this.#info.dicom.nodes.find(n => n.id === sourceContext.nodeId);
+      if (!node || !node.operations?.includes('store') || !node.outputFamilies?.includes('derivedMR')) {
+        throw new Error(`Destination node '${sourceContext.nodeId}' is not authorized for derivedMR store.`);
+      }
+      if (this.#busy) {
+        throw new Error('Another PACS operation is currently in progress.');
+      }
+
+      const controller = new AbortController();
+      this.#setBusy(true, controller);
+      this.#onCancelHandler?.(() => controller.abort());
+      this.#onStatus?.('Preparing derived DICOM export…');
+      this.#onProgress?.(0.05);
+
+      try {
+        const refSlices = sourceContext.roles[spatialReferenceRole].slices;
+        const resultDigest = await computeResultDigest({
+          data,
+          dims,
+          affine,
+          unit: rescaleType,
+          rescaleSlope,
+          rescaleIntercept,
+        });
+        const mapping = {
+          spatialReferenceRole,
+          contributingRoles: contributingRoles.filter(r => r && r !== spatialReferenceRole && sourceContext.roles[r]),
+        };
+
+        this.#onLog?.(`PACS: reserving derivedMR export (${refSlices.length} slices) on node '${node.id}' (${node.profileRevision})`);
+        const reservation = await this.#client.dicomCreateExport({
+          retrievalId: sourceContext.retrievalId,
+          nodeId: node.id,
+          profileRevision: node.profileRevision,
+          family: 'derivedMR',
+          method,
+          resultDigest,
+          mapping,
+          objectCount: refSlices.length,
+        }, { signal: controller.signal });
+
+        this.#onStatus?.('Serializing and verifying derived DICOM slices…');
+        this.#onProgress?.(0.25);
+
+        const serialized = await serializeDerivedMrSeries({
+          data,
+          dims,
+          affine,
+          sourceContext,
+          spatialReferenceRole,
+          contributingRoles: mapping.contributingRoles,
+          reservation,
+          method,
+          seriesDescription,
+          seriesNumber,
+          rescaleSlope,
+          rescaleIntercept,
+          rescaleType,
+          windowCenter,
+          windowWidth,
+        });
+        this.#onLog?.(
+          `PACS: verified ${serialized.slots.length} serialized derived MR slices (max pixel error ${serialized.worstPixelError.toFixed(4)} ${rescaleType})`,
+        );
+
+        for (let i = 0; i < serialized.slots.length; i += 1) {
+          const slotObj = serialized.slots[i];
+          this.#onStatus?.(`Uploading slice ${i + 1}/${serialized.slots.length} to gateway…`);
+          this.#onProgress?.(0.3 + 0.55 * ((i + 1) / serialized.slots.length));
+          await this.#client.dicomUploadExportObject(
+            reservation.exportId,
+            slotObj.slot,
+            slotObj.bytes,
+            { signal: controller.signal },
+          );
+        }
+
+        this.#onStatus?.('Sealing export manifest…');
+        this.#onProgress?.(0.92);
+        const sealed = await this.#client.dicomSealExport(reservation.exportId, { signal: controller.signal });
+        this.#onStatus?.('Review export details before sending to PACS.');
+        this.#onProgress?.(1);
+        this.#setBusy(false, null);
+
+        this.#showReviewModal({ sealed, serialized, sourceContext, node, rescaleType });
+        return sealed;
+      } catch (error) {
+        this.#setBusy(false, null);
+        this.#onProgress?.(0);
+        const msg = error?.name === 'AbortError' ? 'PACS export preparation cancelled.' : `PACS export preparation failed: ${error.message}`;
+        this.#onStatus?.(msg);
+        this.#onLog?.(`PACS: ${msg}`);
+        throw error;
+      }
+    }
+
+    async #confirmDisconnect() {
+      if (!this.#deliveryInFlight) return true;
+      const ask = this.ownerDocument.defaultView?.confirm;
+      if (typeof ask !== 'function') return true;
+      return ask(
+        'A PACS delivery is in progress. Disconnecting halts dispatch and may leave a partial series in the archive. Disconnect anyway?',
+      );
+    }
+
+    #showReviewModal({ sealed, serialized, sourceContext, node, rescaleType }) {
+      const doc = this.ownerDocument;
+      if (!this.#reviewDialog) {
+        this.#reviewDialog = createInfoDialog({ id: `${this.id || 'pacs'}-review-dialog` }, doc);
+      }
+      const container = doc.createElement('div');
+
+      const section = (heading, rows) => {
+        const box = doc.createElement('div');
+        box.className = 'nd-dialog-section';
+        const h4 = doc.createElement('h4');
+        h4.textContent = heading;
+        box.append(h4);
+        const table = doc.createElement('table');
+        table.className = 'nd-data-table';
+        const tbody = doc.createElement('tbody');
+        for (const [label, value] of rows) {
+          const tr = doc.createElement('tr');
+          const th = doc.createElement('th');
+          th.scope = 'row';
+          th.textContent = label;
+          const td = doc.createElement('td');
+          td.textContent = value || '—';
+          tr.append(th, td);
+          tbody.append(tr);
+        }
+        table.append(tbody);
+        box.append(table);
+        return box;
+      };
+
+      const rm = sealed.reviewMetadata || {};
+      const roleSummary = Object.values(sourceContext.roles)
+        .map(r => `${r.role} (${r.allSopInstanceUids.length})`)
+        .join(', ');
+
+      container.append(
+        section('Patient', [
+          ['Patient name', rm.patientName || sourceContext.originalAttributes.patientName],
+          ['Patient ID', rm.patientId || sourceContext.patientId],
+          ['Issuer', rm.issuerOfPatientId || sourceContext.issuerOfPatientId],
+          ['Birth date / Sex', `${rm.patientBirthDate || '—'} / ${rm.patientSex || '—'}`],
+        ]),
+        section('Source study', [
+          ['Study UID', rm.studyInstanceUid || sourceContext.studyInstanceUid],
+          ['Accession', rm.accessionNumber || sourceContext.originalAttributes.accessionNumber],
+          ['Input roles', roleSummary],
+        ]),
+        section('Result series', [
+          ['Series description', serialized.seriesDescription],
+          ['Series UID', sealed.seriesInstanceUid],
+          ['Slices / Units', `${sealed.objectCount} slices (${rescaleType})`],
+          ['Manifest digest', sealed.manifestDigest],
+        ]),
+        section('Destination', [
+          ['Node', sealed.nodeId],
+          ['Profile revision', sealed.profileRevision],
+          ['Destination', sourceContext.destinationIdentity || node.id],
+        ]),
+      );
+
+      if (Array.isArray(sealed.priorDeliveries) && sealed.priorDeliveries.length > 0) {
+        const warn = doc.createElement('p');
+        warn.className = 'nd-message warning';
+        warn.textContent = `${sealed.priorDeliveries.length} prior delivery record(s) exist for this source inventory and destination. Confirm before sending another series.`;
+        container.append(warn);
+      }
+
+      const actions = doc.createElement('div');
+      actions.className = 'nd-dialog-actions';
+      const cancelBtn = doc.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'nd-btn nd-btn-secondary';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => this.#reviewDialog.close());
+
+      const confirmBtn = doc.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.className = 'nd-btn nd-btn-secondary';
+      confirmBtn.dataset.pacsConfirmSend = 'true';
+      confirmBtn.textContent = 'Confirm & send to PACS';
+      confirmBtn.addEventListener('click', () => {
+        this.#reviewDialog.close();
+        void this.#startDelivery(sealed);
+      });
+
+      actions.append(cancelBtn, confirmBtn);
+      container.append(actions);
+
+      this.#reviewDialog.open('Review & send derived series to PACS', container, { wide: true });
+    }
+
+    async #startDelivery(sealed) {
+      if (!this.archiveEnabled || this.#busy) return;
+      const controller = new AbortController();
+      this.#deliveryInFlight = true;
+      this.#setBusy(true, controller);
+      let transferId = null;
+
+      this.#onCancelHandler?.(async () => {
+        controller.abort();
+        if (transferId) {
+          try {
+            await this.#client.dicomCancelTransfer(transferId);
+          } catch {
+            // Best-effort server-side cancellation.
+          }
+        }
+      });
+
+      this.#onStatus?.('Starting PACS delivery…');
+      this.#onProgress?.(0.05);
+      try {
+        const created = await this.#client.dicomCreateTransfer({
+          exportId: sealed.exportId,
+          manifestDigest: sealed.manifestDigest,
+          profileRevision: sealed.profileRevision,
+        }, { signal: controller.signal });
+        transferId = created.transferId;
+        this.#activeDelivery = {
+          exportId: sealed.exportId,
+          transferId,
+          manifestDigest: sealed.manifestDigest,
+          profileRevision: sealed.profileRevision,
+          nodeId: sealed.nodeId,
+          state: created.state,
+          snapshot: created,
+        };
+        this.#onLog?.(`PACS: delivery transfer ${transferId} created (${created.state})`);
+        await this.#watchDelivery(transferId, controller.signal);
+      } catch (error) {
+        this.#handleDeliveryError(error);
+      } finally {
+        this.#deliveryInFlight = false;
+        this.#setBusy(false, null);
+        this.#sync();
+      }
+    }
+
+    async #retryDelivery() {
+      if (!this.archiveEnabled || !this.#activeDelivery?.transferId || this.#busy) return;
+      const transferId = this.#activeDelivery.transferId;
+      const controller = new AbortController();
+      this.#deliveryInFlight = true;
+      this.#setBusy(true, controller);
+      this.#onCancelHandler?.(async () => {
+        controller.abort();
+        try {
+          await this.#client.dicomCancelTransfer(transferId);
+        } catch {
+          // Best-effort cancellation.
+        }
+      });
+      this.#onStatus?.('Retrying unsent/rejected PACS slices…');
+      this.#onProgress?.(0.05);
+      try {
+        await this.#client.dicomRetryTransfer(transferId, { signal: controller.signal });
+        this.#onLog?.(`PACS: retrying delivery transfer ${transferId}`);
+        await this.#watchDelivery(transferId, controller.signal);
+      } catch (error) {
+        this.#handleDeliveryError(error);
+      } finally {
+        this.#deliveryInFlight = false;
+        this.#setBusy(false, null);
+        this.#sync();
+      }
+    }
+
+    async #watchDelivery(transferId, signal) {
+      const done = await this.#client.dicomWatchTransfer(transferId, {
+        onState: snap => {
+          const total = snap.counts?.total || 1;
+          const settled = (snap.counts?.accepted || 0)
+            + (snap.counts?.acceptedWithWarning || 0)
+            + (snap.counts?.rejected || 0)
+            + (snap.counts?.unknown || 0);
+          this.#onProgress?.(Math.min(0.98, Math.max(0.08, settled / total)));
+          this.#onStatus?.(`PACS delivery ${snap.state} (${settled}/${total})…`);
+          if (this.#activeDelivery) {
+            this.#activeDelivery.state = snap.state;
+            this.#activeDelivery.snapshot = snap;
+          }
+          this.#renderDeliveryStatus(snap);
+          this.#onDeliveryState?.(snap);
+        },
+      }, { signal });
+
+      if (this.#activeDelivery) {
+        this.#activeDelivery.state = done.state;
+        this.#activeDelivery.snapshot = done;
+      }
+      this.#renderDeliveryStatus(done);
+      this.#onDeliveryState?.(done);
+      this.#onStatus?.(this.#formatDeliverySummary(done));
+      this.#onProgress?.(done.state === 'accepted' ? 1 : 0);
+      this.#onLog?.(`PACS: delivery ${transferId} finished in state '${done.state}'`);
+    }
+
+    #handleDeliveryError(error) {
+      const msg = error?.name === 'AbortError'
+        ? 'PACS delivery cancellation requested.'
+        : `PACS delivery error: ${error.message}`;
+      this.#onStatus?.(msg);
+      this.#onLog?.(`PACS: ${msg}`);
+      this.#deliveryStatus.hidden = false;
+      this.#deliveryStatus.className = 'nd-message error';
+      this.#deliveryStatus.textContent = msg;
+    }
+
+    #formatDeliverySummary(snap) {
+      const c = snap.counts || {};
+      const acc = (c.accepted || 0) + (c.acceptedWithWarning || 0);
+      const q = snap.verification?.query;
+      const verified = q ? ` · query verified ${q.found}/${q.expected}` : '';
+      return `PACS delivery ${snap.state}: ${acc}/${c.total || 0} accepted, ${c.rejected || 0} rejected, ${c.unknown || 0} unknown${verified}.`;
+    }
+
+    #renderDeliveryStatus(snap) {
+      if (!snap) {
+        this.#deliveryStatus.hidden = true;
+        this.#retryDeliveryBtn.hidden = true;
+        return;
+      }
+      this.#deliveryStatus.hidden = false;
+      const tone = snap.state === 'accepted'
+        ? 'success'
+        : (snap.state === 'paused' || snap.state === 'partial' || snap.state === 'unknown' || snap.state === 'cancelled')
+          ? 'warning'
+          : snap.state === 'failed'
+            ? 'error'
+            : 'info';
+      this.#deliveryStatus.className = `nd-message ${tone}`;
+      this.#deliveryStatus.textContent = this.#formatDeliverySummary(snap);
+      const canRetry = ['partial', 'failed', 'cancelled'].includes(snap.state) && (snap.counts?.unknown || 0) === 0;
+      this.#retryDeliveryBtn.hidden = !canRetry;
+    }
+
+    async #onSearch() {
+      if (!this.archiveEnabled || this.#busy) return;
+      const nodeId = this.#nodeSelect.value;
+      const node = this.#info.dicom.nodes.find(n => n.id === nodeId);
+      if (!node) return;
+
+      const filters = {};
+      if (this.#patientIdInput.value.trim()) filters.patientId = this.#patientIdInput.value.trim();
+      if (this.#patientNameInput.value.trim()) filters.patientName = this.#patientNameInput.value.trim();
+      if (this.#accessionInput.value.trim()) filters.accessionNumber = this.#accessionInput.value.trim();
+      if (this.#studyDateInput.value.trim()) filters.studyDate = this.#studyDateInput.value.trim();
+      if (this.#modalityInput.value.trim()) filters.modality = this.#modalityInput.value.trim();
+
+      if (!hasMeaningfulFilter(filters)) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.className = 'nd-message warning';
+        this.#capabilityNote.textContent = 'Enter at least one non-wildcard search filter.';
+        return;
+      }
+
+      const controller = new AbortController();
+      this.#setBusy(true, controller);
+      this.#onStatus?.('Searching PACS…');
+      this.#onProgress?.(0.2);
+
+      try {
+        const res = await this.#client.dicomSearch({
+          nodeId: node.id,
+          profileRevision: node.profileRevision,
+          filters,
+        }, { signal: controller.signal });
+        this.#lastSearch = res;
+        this.#roleSelections.clear();
+        this.#renderSearchResults(res);
+        this.#onStatus?.(`Found ${res.studies.length} study(ies) on ${node.id}.`);
+        this.#onLog?.(`PACS: search ${res.searchId} returned ${res.studies.length} study(ies)`);
+      } catch (error) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.className = 'nd-message error';
+        this.#capabilityNote.textContent = error.message;
+        this.#onStatus?.(`PACS search failed: ${error.message}`);
+        this.#onLog?.(`PACS: search failed: ${error.message}`);
+      } finally {
+        this.#onProgress?.(0);
+        this.#setBusy(false, null);
+      }
+    }
+
+    #renderSearchResults(searchRes) {
+      const doc = this.ownerDocument;
+      this.#resultsBody.replaceChildren();
+      const roleIds = this.#roles.map(r => r.id);
+
+      const usedByStudy = new Map();
+      for (const study of searchRes.studies || []) {
+        const rm = study.reviewMetadata || {};
+        const usedRoles = new Set();
+        usedByStudy.set(study.studyHandle, usedRoles);
+        for (const series of study.series || []) {
+          let guessed = this.#guessRole(series, roleIds) || '';
+          if (guessed && usedRoles.has(guessed)) guessed = '';
+          if (guessed) {
+            usedRoles.add(guessed);
+            this.#roleSelections.set(series.seriesId, { studyHandle: study.studyHandle, role: guessed });
+          }
+
+          const tr = doc.createElement('tr');
+          const studyTd = doc.createElement('td');
+          studyTd.textContent = `${rm.patientId || '—'} · ${rm.studyDate || '—'}`;
+          studyTd.title = `${rm.patientName || ''} ${rm.studyDescription || ''}`.trim();
+
+          const seriesTd = doc.createElement('td');
+          seriesTd.textContent = `${series.seriesDescription || series.modality || 'Series'} (${series.instanceCount ?? '?'})`;
+
+          const roleTd = doc.createElement('td');
+          const sel = doc.createElement('select');
+          sel.setAttribute('aria-label', `Role for ${series.seriesDescription || series.seriesId}`);
+          sel.dataset.pacsSeriesId = series.seriesId;
+          const addOpt = (text, value) => {
+            const opt = doc.createElement('option');
+            opt.value = value;
+            opt.textContent = text;
+            sel.append(opt);
+          };
+          addOpt('(ignore)', '');
+          for (const role of this.#roles) {
+            addOpt(role.label, role.id);
+          }
+          sel.value = guessed;
+          sel.addEventListener('change', () => {
+            if (sel.value) this.#roleSelections.set(series.seriesId, { studyHandle: study.studyHandle, role: sel.value });
+            else this.#roleSelections.delete(series.seriesId);
+            this.#sync();
+          });
+          roleTd.append(sel);
+          tr.append(studyTd, seriesTd, roleTd);
+          this.#resultsBody.append(tr);
+        }
+      }
+      this.#resultsWrap.hidden = !this.#resultsBody.children.length;
+      if (!this.#resultsBody.children.length) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.className = 'nd-message info';
+        this.#capabilityNote.textContent = 'No matching studies found.';
+      } else {
+        this.#capabilityNote.hidden = true;
+      }
+      this.#sync();
+    }
+
+    async #onLoadSelected() {
+      if (!this.archiveEnabled || !this.#lastSearch || this.#busy) return;
+      const chosen = [...this.#roleSelections.entries()];
+      if (!chosen.length) return;
+
+      const studies = new Set(chosen.map(([, v]) => v.studyHandle));
+      if (studies.size > 1) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.className = 'nd-message error';
+        this.#capabilityNote.textContent = 'Select series from a single study.';
+        return;
+      }
+      const seenRoles = new Set();
+      const inputs = [];
+      for (const [seriesId, { role }] of chosen) {
+        if (seenRoles.has(role)) {
+          this.#capabilityNote.hidden = false;
+          this.#capabilityNote.className = 'nd-message error';
+          this.#capabilityNote.textContent = `Assign each role at most once (duplicate '${role}').`;
+          return;
+        }
+        seenRoles.add(role);
+        inputs.push({ role, seriesId });
+      }
+
+      const controller = new AbortController();
+      this.#setBusy(true, controller);
+      let transferId = null;
+      this.#onCancelHandler?.(async () => {
+        controller.abort();
+        if (transferId) {
+          try {
+            await this.#client.dicomCancelTransfer(transferId);
+          } catch {
+            // Best-effort cancellation.
+          }
+        }
+      });
+
+      this.#onStatus?.('Retrieving series from PACS…');
+      this.#onProgress?.(0.05);
+
+      try {
+        const ret = await this.#client.dicomRetrieve({
+          searchId: this.#lastSearch.searchId,
+          inputs,
+        }, { signal: controller.signal });
+        transferId = ret.transferId;
+        this.#onLog?.(`PACS: retrieval ${ret.retrievalId} started (${inputs.length} series)`);
+
+        const done = await this.#client.dicomWatchTransfer(transferId, {
+          onState: snap => {
+            const total = snap.counts?.total || 1;
+            const acc = (snap.counts?.accepted || 0) + (snap.counts?.acceptedWithWarning || 0);
+            this.#onProgress?.(0.08 + 0.45 * (acc / total));
+            this.#onStatus?.(`Retrieving from PACS (${acc}/${total})…`);
+          },
+        }, { signal: controller.signal });
+
+        if (done.state !== 'ready') {
+          throw new Error(done.error?.message || `PACS retrieval ended in state '${done.state}'`);
+        }
+
+        const detail = await this.#client.dicomRetrieval(ret.retrievalId, { signal: controller.signal });
+        const roleSeriesBytes = {};
+        const totalObjs = detail.manifest.inputs.reduce((sum, inp) => sum + inp.objects.length, 0) || 1;
+        let fetched = 0;
+
+        for (const inp of detail.manifest.inputs) {
+          const list = [];
+          for (const obj of inp.objects) {
+            const blob = await this.#client.dicomInstance(ret.retrievalId, obj.objectId, { signal: controller.signal });
+            list.push(new Uint8Array(await blob.arrayBuffer()));
+            fetched += 1;
+            this.#onProgress?.(0.55 + 0.35 * (fetched / totalObjs));
+            this.#onStatus?.(`Loading DICOM instances (${fetched}/${totalObjs})…`);
+          }
+          roleSeriesBytes[inp.role] = list;
+        }
+
+        this.#onStatus?.('Validating DICOM source context and geometry…');
+        this.#onProgress?.(0.95);
+        const sourceContext = await buildSourceContext({
+          retrieval: detail,
+          roleSeriesBytes,
+        });
+
+        this.#activeRetrieval = {
+          retrievalId: ret.retrievalId,
+          transferId,
+          sourceContext,
+        };
+        const node = this.#info.dicom.nodes.find(n => n.id === sourceContext.nodeId);
+        await this.#onRetrieved?.({ sourceContext, node, client: this.#client });
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.className = 'nd-message success';
+        this.#capabilityNote.textContent = `Loaded ${inputs.length} validated series from ${sourceContext.nodeId}.`;
+        this.#onStatus?.('PACS study loaded and validated.');
+        this.#onProgress?.(1);
+        this.#onLog?.(`PACS: validated SourceContext for retrieval ${ret.retrievalId}`);
+      } catch (error) {
+        const msg = error?.name === 'AbortError' ? 'PACS retrieval cancelled.' : `PACS retrieval failed: ${error.message}`;
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.className = 'nd-message error';
+        this.#capabilityNote.textContent = msg;
+        this.#onStatus?.(msg);
+        this.#onLog?.(`PACS: ${msg}`);
+      } finally {
+        this.#onProgress?.(0);
+        this.#setBusy(false, null);
+        this.#sync();
+      }
+    }
+
+    async #onDiscardRetrieval() {
+      if (!this.#activeRetrieval || !this.archiveEnabled || this.#busy) return;
+      const rid = this.#activeRetrieval.retrievalId;
+      try {
+        await this.#client.dicomDeleteRetrieval(rid);
+        this.#activeRetrieval = null;
+        this.#onDiscarded?.({ retrievalId: rid });
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.className = 'nd-message info';
+        this.#capabilityNote.textContent = 'Staged PACS retrieval discarded from gateway.';
+        this.#onLog?.(`PACS: discarded retrieval ${rid}`);
+        this.#sync();
+      } catch (error) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.className = 'nd-message error';
+        this.#capabilityNote.textContent = error.message;
+      }
+    }
+
+    #setBusy(busy, controller) {
+      this.#busy = busy;
+      this.#abortController = controller;
+      this.#sync();
+    }
+
+    #onConnectionChange = event => {
+      const { client, info } = event.detail || {};
+      this.#client = client || null;
+      this.#info = info || null;
+      this.#lastSearch = null;
+      this.#roleSelections.clear();
+      this.#resultsBody?.replaceChildren();
+      if (this.#resultsWrap) this.#resultsWrap.hidden = true;
+      if (!this.archiveEnabled) {
+        this.#activeRetrieval = null;
+        this.#activeDelivery = null;
+        this.#renderDeliveryStatus(null);
+      }
+      this.#populateNodes();
+      this.#sync();
+      this.#onCapabilityChange?.({
+        enabled: this.archiveEnabled,
+        client: this.#client,
+        info: this.#info,
+      });
+    };
+
+    #populateNodes() {
+      if (!this.#nodeSelect) return;
+      const doc = this.ownerDocument;
+      this.#nodeSelect.replaceChildren();
+      if (!this.archiveEnabled) return;
+      for (const node of this.#info.dicom.nodes) {
+        if (!node.operations?.includes('search') && !node.operations?.includes('retrieve')) continue;
+        const opt = doc.createElement('option');
+        opt.value = node.id;
+        opt.textContent = `${node.id} (${node.profileRevision})`;
+        this.#nodeSelect.append(opt);
+      }
+    }
+
+    async refreshCapabilities() {
+      if (!this.#client || this.#busy) return this.archiveEnabled;
+      const controller = new AbortController();
+      this.#setBusy(true, controller);
+      try {
+        const nextInfo = await this.#client.info({ signal: controller.signal });
+        this.#info = nextInfo;
+        this.#populateNodes();
+        this.#onCapabilityChange?.({
+          enabled: this.archiveEnabled,
+          client: this.#client,
+          info: this.#info,
+        });
+        return this.archiveEnabled;
+      } catch (error) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.className = 'nd-message error';
+        this.#capabilityNote.textContent = error.message;
+        return false;
+      } finally {
+        this.#setBusy(false, null);
+        this.#sync();
+      }
+    }
+
+    #sync() {
+      if (!this.#workspace) return;
+      const enabled = this.archiveEnabled;
+      const connected = Boolean(this.#client);
+      this.#workspace.hidden = !enabled;
+      this.#refreshPermsBtn.hidden = !(connected && !enabled);
+      this.#refreshPermsBtn.disabled = this.disabled || this.#busy;
+      if (!connected) {
+        this.#capabilityNote.hidden = true;
+      } else if (!enabled) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.className = 'nd-message info';
+        this.#capabilityNote.textContent = 'Archive access disabled: gateway requires pairing mode with an explicit node grant.';
+      } else if (this.#capabilityNote.textContent.startsWith('Archive access disabled:')) {
+        this.#capabilityNote.hidden = true;
+      }
+      const lock = this.disabled || this.#busy || !enabled;
+      this.#nodeSelect.disabled = lock || !this.#nodeSelect.options.length;
+      this.#patientIdInput.disabled = lock;
+      this.#patientNameInput.disabled = lock;
+      this.#accessionInput.disabled = lock;
+      this.#studyDateInput.disabled = lock;
+      this.#modalityInput.disabled = lock;
+      this.#searchBtn.disabled = lock || !this.#nodeSelect.options.length;
+      this.#loadBtn.disabled = lock || this.#roleSelections.size === 0;
+      this.#discardBtn.hidden = !this.#activeRetrieval;
+      this.#discardBtn.disabled = lock;
+      this.#retryDeliveryBtn.disabled = lock;
+    }
+
+    #initialize() {
+      if (this.#connection) return;
+      const doc = this.ownerDocument;
+      const prefix = `nd-pacs-${++nextPanelId}`;
+
+      this.#connection = createComputeConnection({
+        id: `${prefix}-connection`,
+        storageKey: this.#storageKey,
+        autodetect: false,
+        createClient: this.#createClient || undefined,
+        fetch: this.#fetch || undefined,
+        beforeDisconnect: () => this.#confirmDisconnect(),
+      }, doc);
+      this.#connection.addEventListener('nd-compute-change', this.#onConnectionChange);
+
+      this.#capabilityNote = doc.createElement('p');
+      this.#capabilityNote.className = 'nd-message info';
+      this.#capabilityNote.hidden = true;
+
+      this.#refreshPermsBtn = doc.createElement('button');
+      this.#refreshPermsBtn.type = 'button';
+      this.#refreshPermsBtn.className = 'nd-btn nd-btn-secondary';
+      this.#refreshPermsBtn.textContent = 'Refresh permissions';
+      this.#refreshPermsBtn.hidden = true;
+      this.#refreshPermsBtn.addEventListener('click', () => void this.refreshCapabilities());
+
+      this.#workspace = doc.createElement('div');
+      this.#workspace.hidden = true;
+
+      const makeField = (label, el) => {
+        const wrap = doc.createElement('div');
+        wrap.className = 'nd-field';
+        const lab = doc.createElement('label');
+        lab.htmlFor = el.id;
+        lab.textContent = label;
+        wrap.append(lab, el);
+        return wrap;
+      };
+
+      this.#nodeSelect = doc.createElement('select');
+      this.#nodeSelect.id = `${prefix}-node`;
+
+      const makeInput = (suffix, placeholder) => {
+        const inp = doc.createElement('input');
+        inp.type = 'text';
+        inp.id = `${prefix}-${suffix}`;
+        inp.placeholder = placeholder;
+        inp.autocomplete = 'off';
+        return inp;
+      };
+
+      this.#patientIdInput = makeInput('patient-id', 'e.g. PAT001');
+      this.#patientNameInput = makeInput('patient-name', 'e.g. DOE*');
+      this.#accessionInput = makeInput('accession', 'Accession');
+      this.#studyDateInput = makeInput('study-date', 'YYYYMMDD');
+      this.#modalityInput = makeInput('modality', 'MR');
+
+      this.#searchBtn = doc.createElement('button');
+      this.#searchBtn.type = 'button';
+      this.#searchBtn.className = 'nd-btn nd-btn-secondary';
+      this.#searchBtn.textContent = 'Search PACS';
+      this.#searchBtn.addEventListener('click', () => void this.#onSearch());
+
+      this.#resultsWrap = doc.createElement('div');
+      this.#resultsWrap.className = 'nd-table-scroll';
+      this.#resultsWrap.hidden = true;
+      const table = doc.createElement('table');
+      table.className = 'nd-data-table';
+      const thead = doc.createElement('thead');
+      const hr = doc.createElement('tr');
+      for (const title of ['Study', 'Series', 'Role']) {
+        const th = doc.createElement('th');
+        th.textContent = title;
+        hr.append(th);
+      }
+      thead.append(hr);
+      this.#resultsBody = doc.createElement('tbody');
+      table.append(thead, this.#resultsBody);
+      this.#resultsWrap.append(table);
+
+      this.#loadBtn = doc.createElement('button');
+      this.#loadBtn.type = 'button';
+      this.#loadBtn.className = 'nd-btn nd-btn-secondary';
+      this.#loadBtn.textContent = 'Load from PACS';
+      this.#loadBtn.addEventListener('click', () => void this.#onLoadSelected());
+
+      this.#discardBtn = doc.createElement('button');
+      this.#discardBtn.type = 'button';
+      this.#discardBtn.className = 'nd-btn nd-btn-secondary';
+      this.#discardBtn.textContent = 'Discard staged copy';
+      this.#discardBtn.hidden = true;
+      this.#discardBtn.addEventListener('click', () => void this.#onDiscardRetrieval());
+
+      const actionRow = doc.createElement('div');
+      actionRow.className = 'nd-row';
+      actionRow.append(this.#loadBtn, this.#discardBtn);
+
+      this.#deliveryStatus = doc.createElement('p');
+      this.#deliveryStatus.className = 'nd-message info';
+      this.#deliveryStatus.hidden = true;
+
+      this.#retryDeliveryBtn = doc.createElement('button');
+      this.#retryDeliveryBtn.type = 'button';
+      this.#retryDeliveryBtn.className = 'nd-btn nd-btn-secondary';
+      this.#retryDeliveryBtn.textContent = 'Retry PACS delivery';
+      this.#retryDeliveryBtn.hidden = true;
+      this.#retryDeliveryBtn.addEventListener('click', () => void this.#retryDelivery());
+
+      const filterRow1 = doc.createElement('div');
+      filterRow1.className = 'nd-row';
+      filterRow1.append(
+        makeField('Patient ID', this.#patientIdInput),
+        makeField('Patient name', this.#patientNameInput),
+      );
+      const filterRow2 = doc.createElement('div');
+      filterRow2.className = 'nd-row';
+      filterRow2.append(
+        makeField('Accession', this.#accessionInput),
+        makeField('Study date', this.#studyDateInput),
+        makeField('Modality', this.#modalityInput),
+      );
+
+      this.#workspace.append(
+        makeField('PACS node', this.#nodeSelect),
+        filterRow1,
+        filterRow2,
+        this.#searchBtn,
+        this.#resultsWrap,
+        actionRow,
+        this.#deliveryStatus,
+        this.#retryDeliveryBtn,
+      );
+
+      this.append(this.#connection, this.#capabilityNote, this.#refreshPermsBtn, this.#workspace);
+    }
+  }, view);
+}
+
+export function createPacsPanel(config = {}, doc = globalThis.document) {
+  definePacsPanel(doc.defaultView);
+  const element = doc.createElement('nd-pacs-panel');
+  if (config.id) element.id = config.id;
+  element.configure(config);
+  if (config.disabled) element.disabled = true;
+  return element;
+}

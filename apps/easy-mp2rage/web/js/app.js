@@ -2,9 +2,11 @@ import { createDicomConverter, registerAppAutomation } from '../vendor/webapp-co
 import { anatomicalGrid } from "./orientation.js";
 import { fileField, technicalLog, setViewerVisible } from "./workspace.js";
 import {
+  ProgressManager,
   createResultList,
   createExampleSelector,
 } from "../vendor/webapp-components/src/ui/index.js";
+import { createPacsPanel } from "../vendor/webapp-components/src/elements/pacs-panel.js";
 // Easy MP2RAGE T1 Map, in-browser controller.
 // Parses NIfTI in JS (nifti.js), runs the WASM core in a Web Worker, previews
 // with a self-contained canvas viewer, and offers client-side downloads. Your
@@ -31,6 +33,16 @@ function ensureWasm() {
 
 const $ = (s) => document.querySelector(s);
 const log = (message) => technicalLog.log(message);
+const progressManager = new ProgressManager({
+  barElement: $("#progress"),
+  textElement: $("#statusText"),
+  elapsedElement: $("#elapsed"),
+  cancelElement: $("#stop"),
+});
+let pacsCancelFn = null;
+let activePacsContext = null;
+let lastT1Run = null;
+let pacsPanel = null;
 let exampleSelector;
 const results = createResultList({
   element: $("#resultList"),
@@ -585,9 +597,11 @@ function freshWorker() {
 const outputs = {}; // key -> {data, dims, affine, label, range, cmap}
 function clearOutputs() {
   derivedFiles = [];
+  lastT1Run = null;
   for (const k of Object.keys(outputs)) delete outputs[k];
   results.render();
   $("#outputSection").open = false;
+  refreshPacsSendButton();
 }
 let objectUrls = []; // download blob: URLs, revoked before each rebuild to avoid leaks
 function revokeDownloadUrls() {
@@ -601,6 +615,7 @@ function finishRun() {
   $("#taskSel").disabled = false;
   $("#stop").hidden = true;
   refreshRunState(); // restores the correct Run label / enabled state
+  refreshPacsSendButton();
 }
 
 // Stop the current run: terminate the worker (aborts in-flight WASM), keep inputs.
@@ -625,8 +640,15 @@ function stopProcessing(msg, error = new DOMException("Processing cancelled", "A
   setProgress(0);
   if (msg) log(msg);
 }
-$("#stop").onclick = () =>
+$("#stop").onclick = () => {
+  if (pacsCancelFn) {
+    const cancel = pacsCancelFn;
+    pacsCancelFn = null;
+    void Promise.resolve(cancel()).catch(() => {});
+    return;
+  }
   stopProcessing("■ stopped, inputs and parameters kept. Ready to run again.");
+};
 
 // Full reset: clear all inputs, parameters, results and logs back to defaults.
 function resetAll() {
@@ -643,6 +665,8 @@ function resetAll() {
   applyModeVisibility(); // back to the default input mode
   state.files = [];
   state.jsons = [];
+  activePacsContext = null;
+  pacsPanel?.clearSessionState();
   exampleSelector?.cancel();
   results.render();
   $("#outputSection").open = false;
@@ -792,9 +816,12 @@ async function runSelectedTask() {
     if (task === "denoise")
       log(`  [verbose] denoise β multiplier = ${num("#reg")}`);
   }
+  const usedInputs = task === "denoise"
+    ? [uni, inv1, inv2].filter(Boolean)
+    : [uni, inv2, mode === "sa2rage" ? sa : b1].filter(Boolean);
   const w = freshWorker();
   w.onmessage = (e) => {
-    onResult(e.data, uni, task, mode, t0, settings).catch(error => stopProcessing(undefined, error));
+    onResult(e.data, uni, task, mode, t0, settings, usedInputs).catch(error => stopProcessing(undefined, error));
   };
   // Copy every array we post. postMessage transfers *detach* the source buffer,
   // which would empty state.files and crash the next run. Copies keep the loaded
@@ -873,7 +900,7 @@ $("#run").onclick = () => { void runSelectedTask().catch(error => log(error.mess
 
 function setProgress(p) {
   automationProgress?.({ value: p / 100, message: $("#statusText").textContent });
-  $("#progress").value = p;
+  progressManager.setProgress(p / 100);
 }
 
 function setupViews(list) {
@@ -888,7 +915,7 @@ function setupViews(list) {
   sel.value = list[0][0];
 }
 
-async function onResult(res, uni, task, mode, t0, settings) {
+async function onResult(res, uni, task, mode, t0, settings, usedInputs = [uni]) {
   if (!running) return; // stale message from a stopped/replaced worker
   if (res.type === "log") {
     if ($("#verbose")?.checked) log("  · " + res.message);
@@ -1003,7 +1030,7 @@ async function onResult(res, uni, task, mode, t0, settings) {
   setProgress(100);
   lastViews = views;
   setupViews(views);
-  await buildDownloads(task, mode, uni, settings);
+  await buildDownloads(task, mode, uni, settings, usedInputs);
   resetPlanes(dims, aff); // axial ~2/3 up, coronal/sagittal mid
   setViewerVisible(true);
   showView($("#viewSel").value);
@@ -1019,7 +1046,7 @@ async function onResult(res, uni, task, mode, t0, settings) {
 }
 
 // ---- downloads -------------------------------------------------------------
-async function buildDownloads(task, mode, uni, settings) {
+async function buildDownloads(task, mode, uni, settings, usedInputs = [uni]) {
   const dd = $("#downloads");
   derivedFiles = [];
   revokeDownloadUrls();
@@ -1123,6 +1150,40 @@ async function buildDownloads(task, mode, uni, settings) {
 
     dd.insertBefore(a, dd.firstChild);
   }
+  const ctx = uni?.pacsSourceContext || null;
+  const allFromSamePacsContext = Boolean(
+    ctx
+    && usedInputs.length > 0
+    && usedInputs.every((f) => f?.pacsSourceContext === ctx && f?.pacsRole),
+  );
+  const contributingRoles = allFromSamePacsContext
+    ? usedInputs.map((f) => f.pacsRole)
+    : [];
+  lastT1Run = task === "t1" && outputs.t1 && allFromSamePacsContext
+    ? { task, mode, uni, settings, contributingRoles }
+    : null;
+  refreshPacsSendButton();
+}
+
+function refreshPacsSendButton() {
+  const btn = $("#sendPacsBtn");
+  if (!btn) return;
+  const ctx = lastT1Run?.uni?.pacsSourceContext || null;
+  const eligible = Boolean(
+    lastT1Run
+    && outputs.t1
+    && ctx
+    && ctx === activePacsContext
+    && pacsPanel?.canSendToNode(ctx.nodeId, "derivedMR"),
+  );
+  btn.hidden = !eligible;
+  btn.disabled = !eligible || running;
+}
+
+function resetPacsSession() {
+  activePacsContext = null;
+  pacsPanel?.clearSessionState();
+  refreshPacsSendButton();
 }
 function addLink(parent, blob, fname, savesResult = false) {
   const url = URL.createObjectURL(blob);
@@ -2617,6 +2678,7 @@ async function setupExamples() {
       setViewerVisible(false);
       state.files = records;
       state.jsons = [];
+      if (typeof resetPacsSession === "function") resetPacsSession();
       for (const [prefix, parameters] of Object.entries(example.parameters)) {
         for (const [name, value] of Object.entries(parameters)) {
           $(`#${prefix}_${name}`).value = value;
@@ -2633,6 +2695,141 @@ async function setupExamples() {
   exampleSelector = selector;
 }
 void setupExamples().catch((error) => log(error.message));
+
+const PACS_ROLE_TO_APP_ROLE = {
+  uni: "UNI",
+  inv2: "INV2",
+  inv1: "INV1",
+  sa2rage: "SA2RAGE",
+  b1: "B1 map",
+};
+
+function setupPacsPanel() {
+  const host = $("#pacsPanelHost");
+  if (!host) return;
+  let pacsProgressActive = false;
+  pacsPanel = createPacsPanel({
+    id: "mp2ragePacs",
+    storageKey: "easy-mp2rage.pacs",
+    roles: [
+      { id: "uni", label: "UNI" },
+      { id: "inv2", label: "INV2" },
+      { id: "inv1", label: "INV1" },
+      { id: "sa2rage", label: "SA2RAGE" },
+      { id: "b1", label: "B1 map" },
+    ],
+    onLog: (message) => log(message),
+    onStatus: (message) => {
+      progressManager.setText(message);
+    },
+    onProgress: (fraction) => {
+      if (fraction > 0 && fraction < 1) {
+        if (!pacsProgressActive) {
+          pacsProgressActive = true;
+          $("#progress").hidden = false;
+          progressManager.begin($("#statusText").textContent || "PACS transfer…", {
+            cancellable: Boolean(pacsCancelFn),
+          });
+        }
+        progressManager.setProgress(fraction);
+      } else {
+        pacsProgressActive = false;
+        pacsCancelFn = null;
+        progressManager.end($("#statusText").textContent, { success: fraction >= 1 });
+        $("#progress").hidden = true;
+      }
+    },
+    onCancelHandler: (handler) => {
+      pacsCancelFn = handler;
+      if (pacsProgressActive) progressManager.setCancellable(Boolean(handler));
+    },
+    onRetrieved: ({ sourceContext }) => {
+      if (running) throw new Error("Stop processing before loading a PACS study.");
+      setAppMode("single");
+      clearOutputs();
+      revokeDownloadUrls();
+      $("#downloads").replaceChildren();
+      setViewerVisible(false);
+      state.files = [];
+      state.jsons = [];
+      activePacsContext = sourceContext;
+
+      let filledAscconv = false;
+      for (const roleKey of Object.keys(sourceContext.roles)) {
+        const series = sourceContext.roles[roleKey];
+        const appRole = PACS_ROLE_TO_APP_ROLE[roleKey] || "(ignore)";
+        state.files.push({
+          name: `${series.seriesDescription || roleKey} [PACS:${roleKey}]`,
+          dims: [...series.dims],
+          affine: series.affine,
+          data: series.data,
+          role: appRole,
+          dicom: true,
+          imageType: series.imageType,
+          seriesDesc: series.seriesDescription,
+          pacsRole: roleKey,
+          pacsSeriesUid: series.seriesInstanceUid,
+          pacsSourceContext: sourceContext,
+        });
+        if (!filledAscconv && Array.isArray(series.ascconvParams) && series.ascconvParams.length === 7) {
+          ["mp_tr", "mp_ti1", "mp_ti2", "mp_fa1", "mp_fa2", "mp_nz1", "mp_nz2"].forEach((id, idx) => {
+            const el = $("#" + id);
+            if (el) el.value = +series.ascconvParams[idx].toFixed(4);
+          });
+          $("#paramSrcNote").textContent = "from PACS DICOM header";
+          $("#paramSource").value = "dicom";
+          filledAscconv = true;
+        }
+      }
+      renderTable();
+      refreshRunState();
+      refreshPacsSendButton();
+    },
+    onDiscarded: () => {
+      activePacsContext = null;
+      refreshPacsSendButton();
+    },
+    onCapabilityChange: ({ enabled }) => {
+      if (!enabled) activePacsContext = null;
+      refreshPacsSendButton();
+    },
+  });
+  host.append(pacsPanel);
+
+  const sendBtn = $("#sendPacsBtn");
+  if (sendBtn) {
+    sendBtn.addEventListener("click", async () => {
+      if (!lastT1Run || !outputs.t1) return;
+      const { uni, mode, settings, contributingRoles } = lastT1Run;
+      if (!uni?.pacsSourceContext) return;
+      sendBtn.disabled = true;
+      try {
+        await pacsPanel.openSendReview({
+          data: outputs.t1.data,
+          dims: outputs.t1.dims,
+          affine: outputs.t1.affine,
+          sourceContext: uni.pacsSourceContext,
+          spatialReferenceRole: uni.pacsRole || "uni",
+          contributingRoles,
+          method: {
+            app: "easy-mp2rage",
+            version: "0.8",
+            mode,
+            parameters: settings,
+          },
+          seriesDescription: "T1 map (ms) - Easy-MP2RAGE",
+          rescaleType: "ms",
+        });
+      } catch (error) {
+        log(`✖ PACS export failed: ${error.message}`);
+        technicalLog.open();
+      } finally {
+        refreshPacsSendButton();
+      }
+    });
+  }
+}
+setupPacsPanel();
 
 
 async function runAutomated(task, { inputs, parameters, signal, progress }) {
