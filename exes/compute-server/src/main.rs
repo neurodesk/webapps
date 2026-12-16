@@ -1145,14 +1145,9 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
             )
             .map_err(|e| e.to_string())?,
         );
-        let store = PacsStore::start(
-            data_dir,
-            cfg,
-            Some(pacs_config.to_path_buf()),
-            sessions,
-            Duration::from_secs(30),
-        )
-        .map_err(|e| e.to_string())?;
+        let store =
+            PacsStore::open_offline(data_dir, cfg, Some(pacs_config.to_path_buf()), sessions)
+                .map_err(|e| e.to_string())?;
         Ok((locks, store, single_owner))
     };
 

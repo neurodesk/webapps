@@ -1338,3 +1338,400 @@ async fn concurrent_cleanups_preserve_shared_blobs_and_multinode_quarantine_isol
 
     running.shutdown().await;
 }
+
+#[tokio::test]
+async fn round2_regressions_multiseries_retry_long_datadir_search_replay_duplicate_plane_and_offline_cli(
+) {
+    use compute_server::auth::{SessionPolicy, Sessions, SESSION_IDLE};
+    use compute_server::pacs::operator::{self, OperatorRequest};
+    use compute_server::pacs::store::PacsStore;
+    use std::sync::Arc;
+
+    // 1. Long data-dir path (>120 chars) starts cleanly BOTH without PACS AND with PACS enabled!
+    let base_tmp = tempfile::tempdir().unwrap();
+    let long_dir = base_tmp
+        .path()
+        .join("very-long-hpc-scratch-directory-segment-0123456789")
+        .join("another-very-long-nested-segment-abcdefghijklmnopqrstuvwxyz-0123456789");
+    let no_pacs_cfg = ServeConfig {
+        pacs: None,
+        ..serve_config(
+            long_dir.join("no-pacs"),
+            false,
+            pacs_config("r1", 8 * 1024 * 1024, 64),
+        )
+    };
+    let no_pacs_srv = server::start(no_pacs_cfg).await.unwrap();
+    no_pacs_srv.shutdown().await;
+
+    let long_pacs_dir = long_dir.join("with-pacs");
+    let cfg_path = long_pacs_dir.join("pacs.json");
+    std::fs::create_dir_all(&long_pacs_dir).unwrap();
+    let cfg_r1 = pacs_config("r1", 16 * 1024 * 1024, 64);
+    std::fs::write(&cfg_path, serde_json::to_vec_pretty(&cfg_r1).unwrap()).unwrap();
+    let mut sc = serve_config(long_pacs_dir.clone(), false, cfg_r1);
+    sc.pacs_config_path = Some(cfg_path.clone());
+    let running = server::start(sc).await.unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+
+    // Seed a 2-series study for PAT001 + a second study for PAT002 (both DOE^JANE).
+    let study1 = "1.2.826.0.1.3680043.10.60.1";
+    let ser1 = "1.2.826.0.1.3680043.10.60.2";
+    let ser2 = "1.2.826.0.1.3680043.10.60.3";
+    let s1_sops = [format!("{ser1}.1"), format!("{ser1}.2")];
+    let s2_sops = [format!("{ser2}.1"), format!("{ser2}.2")];
+    for (i, sop) in s1_sops.iter().enumerate() {
+        mem.insert_remote(make_mr(
+            "PAT001",
+            study1,
+            ser1,
+            sop,
+            (i + 1) as u32,
+            (i + 1) as f64,
+            None,
+            false,
+        ))
+        .unwrap();
+    }
+    let s2_bytes: Vec<Vec<u8>> = s2_sops
+        .iter()
+        .enumerate()
+        .map(|(i, sop)| {
+            make_mr(
+                "PAT001",
+                study1,
+                ser2,
+                sop,
+                (i + 1) as u32,
+                (i + 1) as f64,
+                None,
+                false,
+            )
+        })
+        .collect();
+    for b in &s2_bytes {
+        mem.insert_remote(b.clone()).unwrap();
+    }
+    mem.insert_remote(make_mr(
+        "PAT002",
+        "1.2.826.0.1.3680043.10.61.1",
+        "1.2.826.0.1.3680043.10.61.2",
+        "1.2.826.0.1.3680043.10.61.3.1",
+        1,
+        1.0,
+        None,
+        false,
+    ))
+    .unwrap();
+
+    let client = reqwest::Client::new();
+    let (tok_a, owner_a) = pair(&client, &base).await;
+    let (tok_b, owner_b) = pair(&client, &base).await;
+    let gr = operator::try_send(
+        &long_pacs_dir,
+        &OperatorRequest::Grant {
+            grant: grant_all(&owner_a, "dr-a"),
+        },
+    )
+    .await
+    .unwrap()
+    .expect("short-path operator socket must answer");
+    assert!(gr.ok);
+    pacs.grant_owner(grant_all(&owner_b, "dr-b")).unwrap();
+
+    // 2. Search replay after narrowing grant MUST NOT return excluded patient!
+    let search_all: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok_a)
+        .header("Idempotency-Key", "replay-narrow")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientName": "DOE*" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(search_all["studies"].as_array().unwrap().len(), 2);
+
+    let mut narrow = grant_all(&owner_a, "dr-a");
+    narrow.study_scope = StudyScope {
+        allow_all_studies: false,
+        patient_ids: vec!["PAT001".into()],
+        study_instance_uids: vec![],
+        modalities: vec![],
+    };
+    pacs.grant_owner(narrow).unwrap();
+    let search_replayed: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok_a)
+        .header("Idempotency-Key", "replay-narrow")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientName": "DOE*" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let replay_studies = search_replayed["studies"].as_array().unwrap();
+    assert_eq!(replay_studies.len(), 1);
+    assert_eq!(replay_studies[0]["reviewMetadata"]["patientId"], "PAT001");
+
+    // 3. Multi-series partial failure then retry with two owners sharing the same study!
+    let search_b: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok_b)
+        .header("Idempotency-Key", "sb-1")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let b_series = search_b["studies"][0]["series"].as_array().unwrap();
+    let b_s1 = b_series
+        .iter()
+        .find(|s| s["seriesInstanceUid"] == ser1)
+        .unwrap()["seriesId"]
+        .as_str()
+        .unwrap();
+    let b_s2 = b_series
+        .iter()
+        .find(|s| s["seriesInstanceUid"] == ser2)
+        .unwrap()["seriesId"]
+        .as_str()
+        .unwrap();
+    let ret_b: Value = client
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&tok_b)
+        .header("Idempotency-Key", "rb-1")
+        .json(&json!({ "searchId": search_b["searchId"], "inputs": [{ "role": "r1", "seriesId": b_s1 }, { "role": "r2", "seriesId": b_s2 }] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let ret_b_id = ret_b["retrievalId"].as_str().unwrap();
+    wait_transfer(
+        &client,
+        &base,
+        &tok_b,
+        ret_b["transferId"].as_str().unwrap(),
+    )
+    .await;
+
+    let a_series = replay_studies[0]["series"].as_array().unwrap();
+    let a_s1 = a_series
+        .iter()
+        .find(|s| s["seriesInstanceUid"] == ser1)
+        .unwrap()["seriesId"]
+        .as_str()
+        .unwrap();
+    let a_s2 = a_series
+        .iter()
+        .find(|s| s["seriesInstanceUid"] == ser2)
+        .unwrap()["seriesId"]
+        .as_str()
+        .unwrap();
+    mem.set_delay_ms(80);
+    let ret_a: Value = client
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&tok_a)
+        .header("Idempotency-Key", "ra-1")
+        .json(&json!({ "searchId": search_replayed["searchId"], "inputs": [{ "role": "r1", "seriesId": a_s1 }, { "role": "r2", "seriesId": a_s2 }] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let ret_a_id = ret_a["retrievalId"].as_str().unwrap();
+    let ret_a_tid = ret_a["transferId"].as_str().unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    mem.remove_remote(&s2_sops[1]);
+    let failed_a = wait_transfer(&client, &base, &tok_a, ret_a_tid).await;
+    assert_eq!(failed_a["state"], "failed");
+    pacs.run_cleanups().await;
+
+    mem.set_delay_ms(0);
+    mem.insert_remote(s2_bytes[1].clone()).unwrap();
+    let retry_a = client
+        .post(format!("{base}/api/v1/dicom/transfers/{ret_a_tid}/retry"))
+        .bearer_auth(&tok_a)
+        .header("Idempotency-Key", "ra-retry")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(retry_a.status(), StatusCode::ACCEPTED);
+    let ready_a = wait_transfer(&client, &base, &tok_a, ret_a_tid).await;
+    assert_eq!(ready_a["state"], "ready");
+
+    let det_a: Value = client
+        .get(format!("{base}/api/v1/dicom/retrievals/{ret_a_id}"))
+        .bearer_auth(&tok_a)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    for inp in det_a["manifest"]["inputs"].as_array().unwrap() {
+        for obj in inp["objects"].as_array().unwrap() {
+            let oid = obj["objectId"].as_str().unwrap();
+            assert_eq!(
+                client
+                    .get(format!(
+                        "{base}/api/v1/dicom/retrievals/{ret_a_id}/instances/{oid}"
+                    ))
+                    .bearer_auth(&tok_a)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+        }
+    }
+
+    // 4. Duplicate spatial plane at seal MUST be rejected!
+    let exp_dup: Value = client
+        .post(format!("{base}/api/v1/dicom/exports"))
+        .bearer_auth(&tok_a)
+        .header("Idempotency-Key", "exp-dup-plane")
+        .json(&json!({
+            "retrievalId": ret_a_id,
+            "nodeId": "lab",
+            "profileRevision": "r1",
+            "family": "derivedMR",
+            "method": { "app": "easy-mp2rage", "version": "1" },
+            "resultDigest": "res-dup-plane",
+            "mapping": { "spatialReferenceRole": "r1" },
+            "objectCount": 2
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let exp_dup_id = exp_dup["exportId"].as_str().unwrap();
+    let exp_dup_ser = exp_dup["seriesInstanceUid"].as_str().unwrap();
+    for idx in 0..2 {
+        let b = make_mr(
+            "PAT001",
+            study1,
+            exp_dup_ser,
+            exp_dup["slots"][idx]["sopInstanceUid"].as_str().unwrap(),
+            (idx + 1) as u32,
+            1.0,
+            Some(&s1_sops[0]),
+            false,
+        );
+        assert_eq!(
+            client
+                .post(format!(
+                    "{base}/api/v1/dicom/exports/{exp_dup_id}/objects/{idx}"
+                ))
+                .bearer_auth(&tok_a)
+                .header("Content-Type", "application/dicom")
+                .body(b)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
+    let seal_dup = client
+        .post(format!("{base}/api/v1/dicom/exports/{exp_dup_id}/seal"))
+        .bearer_auth(&tok_a)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(seal_dup.status(), StatusCode::BAD_REQUEST);
+
+    // Delete Owner A's retrieval -> Owner B's 4 objects MUST ALL remain downloadable (200)!
+    assert_eq!(
+        client
+            .delete(format!("{base}/api/v1/dicom/retrievals/{ret_a_id}"))
+            .bearer_auth(&tok_a)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::ACCEPTED
+    );
+    pacs.run_cleanups().await;
+
+    let det_b: Value = client
+        .get(format!("{base}/api/v1/dicom/retrievals/{ret_b_id}"))
+        .bearer_auth(&tok_b)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    for inp in det_b["manifest"]["inputs"].as_array().unwrap() {
+        for obj in inp["objects"].as_array().unwrap() {
+            let oid = obj["objectId"].as_str().unwrap();
+            assert_eq!(
+                client
+                    .get(format!(
+                        "{base}/api/v1/dicom/retrievals/{ret_b_id}/instances/{oid}"
+                    ))
+                    .bearer_auth(&tok_b)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+        }
+    }
+
+    // 5. Offline open_offline MUST NOT start workers or auto-resume deliveries; startup orphan blob sweep deletes untracked blobs!
+    running.shutdown().await;
+    let orphan_blob = long_pacs_dir.join("pacs/blobs/orphan_untracked_blob_hash");
+    std::fs::write(&orphan_blob, b"orphaned patient bytes").unwrap();
+
+    let sessions_offline = Arc::new(
+        Sessions::load(
+            &long_pacs_dir,
+            SessionPolicy {
+                single_owner: false,
+                idle: SESSION_IDLE,
+            },
+        )
+        .unwrap(),
+    );
+    let offline_store = PacsStore::open_offline(
+        &long_pacs_dir,
+        pacs_config("r1", 16 * 1024 * 1024, 64),
+        Some(cfg_path.clone()),
+        sessions_offline,
+    )
+    .unwrap();
+    // open_offline does not touch blobs or run workers!
+    assert!(orphan_blob.exists());
+    let _ = offline_store.list_all_transfers();
+    offline_store.shutdown();
+
+    // Live restart reconciles & sweeps orphan blobs cleanly!
+    let restarted = server::start(serve_config(
+        long_pacs_dir.clone(),
+        false,
+        pacs_config("r1", 16 * 1024 * 1024, 64),
+    ))
+    .await
+    .unwrap();
+    restarted.pacs.as_ref().unwrap().run_cleanups().await;
+    assert!(
+        !orphan_blob.exists(),
+        "startup orphan blob sweep must delete untracked blobs"
+    );
+    restarted.shutdown().await;
+}

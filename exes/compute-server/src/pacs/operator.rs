@@ -20,7 +20,9 @@ use crate::auth::Sessions;
 use super::store::{OwnerGrant, PacsStore, SlotTransferStatus};
 
 pub const SOCKET_NAME: &str = "pacs-operator.sock";
+pub const SOCKET_ENDPOINT_FILE: &str = "pacs-operator.endpoint";
 pub const RUNTIME_MODE_FILE: &str = "runtime-mode.json";
+const MAX_DIRECT_SOCKET_PATH_BYTES: usize = 95;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,7 +93,36 @@ pub struct OperatorResponse {
 }
 
 pub fn socket_path(data_dir: &Path) -> PathBuf {
-    data_dir.join(SOCKET_NAME)
+    let direct = data_dir.join(SOCKET_NAME);
+    if direct.as_os_str().len() <= MAX_DIRECT_SOCKET_PATH_BYTES {
+        return direct;
+    }
+    let canonical = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    let digest = ring::digest::digest(
+        &ring::digest::SHA256,
+        canonical.to_string_lossy().as_bytes(),
+    );
+    let short: String = digest
+        .as_ref()
+        .iter()
+        .take(12)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let runtime_root = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    runtime_root.join(format!("nd-pacs-{short}.sock"))
+}
+
+fn resolve_client_socket_path(data_dir: &Path) -> PathBuf {
+    if let Ok(raw) = std::fs::read_to_string(data_dir.join(SOCKET_ENDPOINT_FILE)) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    socket_path(data_dir)
 }
 
 #[cfg(unix)]
@@ -108,8 +139,12 @@ pub fn start_listener(
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    let endpoint_file = data_dir.join(SOCKET_ENDPOINT_FILE);
+    std::fs::write(&endpoint_file, path.to_string_lossy().as_bytes())?;
+    std::fs::set_permissions(&endpoint_file, std::fs::Permissions::from_mode(0o600))?;
 
     let cleanup_path = path.clone();
+    let cleanup_endpoint = endpoint_file;
     tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -141,6 +176,7 @@ pub fn start_listener(
             }
         }
         let _ = std::fs::remove_file(&cleanup_path);
+        let _ = std::fs::remove_file(&cleanup_endpoint);
     });
     Ok(())
 }
@@ -247,7 +283,7 @@ pub async fn try_send(
 ) -> Result<Option<OperatorResponse>, String> {
     use tokio::net::UnixStream;
 
-    let path = socket_path(data_dir);
+    let path = resolve_client_socket_path(data_dir);
     if !path.exists() {
         return Ok(None);
     }

@@ -205,12 +205,14 @@ pub async fn start_with_tools(
     let store = store(&config, tools.clone())?;
     let (app, pacs, sessions) = app_with_pacs_and_sessions(config.clone(), store.clone(), tools)?;
     let shutdown = CancellationToken::new();
-    crate::pacs::operator::start_listener(
-        &config.data_dir,
-        sessions,
-        pacs.clone(),
-        shutdown.clone(),
-    )?;
+    if pacs.is_some() {
+        crate::pacs::operator::start_listener(
+            &config.data_dir,
+            sessions,
+            pacs.clone(),
+            shutdown.clone(),
+        )?;
+    }
 
     let std_listener = std::net::TcpListener::bind(&config.listen)?;
     std_listener.set_nonblocking(true)?;

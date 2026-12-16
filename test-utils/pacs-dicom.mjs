@@ -15,6 +15,7 @@ const STANDARD_SQ_TAGS = new Set([
 ]);
 
 export const ALLOWED_DERIVED_MR_TAGS = new Set([
+  '0002,0000', '0002,0001', '0002,0002', '0002,0003', '0002,0010', '0002,0012', '0002,0013', '0002,0016',
   '0008,0005', '0008,0008', '0008,0016', '0008,0018', '0008,0020', '0008,0021', '0008,0022', '0008,0023',
   '0008,0030', '0008,0031', '0008,0032', '0008,0033', '0008,0050', '0008,0060', '0008,0070', '0008,0090',
   '0008,1030', '0008,103e', '0008,1090', '0008,2111', '0008,2112',
@@ -312,7 +313,7 @@ export function parseDicom(input) {
     return { g, e, vr, len };
   };
 
-  const parseSeq = (parentTag, seqLen, captureSource, depth = 0) => {
+  const parseSeq = (parentTag, seqLen, captureSource, seqImplicit = implicit, depth = 0) => {
     if (depth > 16) throw new Error('DICOM sequence nesting exceeds limit');
     const end = seqLen === 0xFFFFFFFF ? buf.length : pos + seqLen;
     if (end > buf.length) throw new Error('truncated DICOM sequence');
@@ -325,7 +326,7 @@ export function parseDicom(input) {
       if (itemEnd > end) throw new Error('truncated sequence item');
       const seenItemTags = new Set();
       while (pos < itemEnd) {
-        const inner = readHeader(implicit);
+        const inner = readHeader(seqImplicit);
         if (!inner) break;
         if (inner.g === 0xFFFE && inner.e === 0xE00D) break;
         const innerKey = tagKey(inner.g, inner.e);
@@ -335,9 +336,10 @@ export function parseDicom(input) {
         if (inner.g % 2 === 1) out.hasPrivateTags = true;
         const isNestedSq = inner.vr === 'SQ'
           || inner.len === 0xFFFFFFFF
-          || (implicit && (STANDARD_SQ_TAGS.has(innerKey) || (pos + inner.len <= itemEnd && looksLikeImplicitSequence(buf.subarray(pos, pos + inner.len)))));
+          || (seqImplicit && (STANDARD_SQ_TAGS.has(innerKey) || (pos + inner.len <= itemEnd && looksLikeImplicitSequence(buf.subarray(pos, pos + inner.len)))));
         if (isNestedSq) {
-          parseSeq(innerKey, inner.len, false, depth + 1);
+          const childImplicit = seqImplicit || (inner.vr === 'UN' && inner.len === 0xFFFFFFFF);
+          parseSeq(innerKey, inner.len, false, childImplicit, depth + 1);
           continue;
         }
         if (pos + inner.len > itemEnd) throw new Error('truncated sequence element');
@@ -360,6 +362,9 @@ export function parseDicom(input) {
       pos = save;
       break;
     }
+    const metaKey = tagKey(hdr.g, hdr.e);
+    if (out.topLevelTags.has(metaKey)) throw new Error(`duplicate DICOM file meta tag (${metaKey})`);
+    out.topLevelTags.add(metaKey);
     if (hdr.len === 0xFFFFFFFF || pos + hdr.len > buf.length) throw new Error('invalid file meta element');
     if (hdr.e === 0x0002) metaSopClass = asciiTrim(buf.subarray(pos, pos + hdr.len));
     else if (hdr.e === 0x0003) metaSopInstance = asciiTrim(buf.subarray(pos, pos + hdr.len));
@@ -405,7 +410,8 @@ export function parseDicom(input) {
       || hdr.len === 0xFFFFFFFF
       || (implicit && (STANDARD_SQ_TAGS.has(key) || (pos + hdr.len <= buf.length && looksLikeImplicitSequence(buf.subarray(pos, pos + hdr.len)))));
     if (isSeq) {
-      parseSeq(key, hdr.len, key === '0008,2112');
+      const seqImplicit = implicit || (hdr.vr === 'UN' && hdr.len === 0xFFFFFFFF);
+      parseSeq(key, hdr.len, key === '0008,2112', seqImplicit);
       continue;
     }
     if (pos + hdr.len > buf.length) throw new Error(`truncated DICOM element ${key}`);
@@ -477,8 +483,12 @@ export function parseDicom(input) {
       throw new Error('invalid image pixel dimensions or bits allocated');
     }
     const expected = out.rows * out.columns * out.samplesPerPixel * Math.ceil(out.bitsAllocated / 8);
+    const maxExpected = expected + (expected % 2);
     if (out.pixelDataBytes < expected) {
       throw new Error(`pixel data truncated (${out.pixelDataBytes} < ${expected})`);
+    }
+    if (out.pixelDataBytes > maxExpected) {
+      throw new Error(`pixel data has unexpected trailing bytes (${out.pixelDataBytes} > ${maxExpected})`);
     }
   }
   return out;

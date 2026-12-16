@@ -2,7 +2,7 @@
 // (docs/architecture/pacs-transfer-protocol.md, Stage 1 of #988).
 // Shares the exact wire contract with exes/compute-server/src/pacs/.
 import { createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import {
@@ -312,6 +312,7 @@ function createDicomWebAdapter(cfg) {
     const qs = params.toString();
     const res = await fetch(`${url}${qs ? `?${qs}` : ''}`, {
       headers: headers({ Accept: 'application/dicom+json' }),
+      redirect: 'manual',
     });
     if (res.status === 204) return [];
     if (!res.ok) throw new Error(`QIDO-RS returned ${res.status}`);
@@ -379,7 +380,10 @@ function createDicomWebAdapter(cfg) {
       for (const sopUid of sopUids) {
         const res = await fetch(
           `${wadoUrl}/studies/${encodeURIComponent(studyUid)}/series/${encodeURIComponent(seriesUid)}/instances/${encodeURIComponent(sopUid)}`,
-          { headers: headers({ Accept: 'multipart/related; type="application/dicom", application/dicom' }) },
+          {
+            headers: headers({ Accept: 'multipart/related; type="application/dicom", application/dicom' }),
+            redirect: 'manual',
+          },
         );
         if (res.status === 404) {
           throw new RetrieveFailure('inventory-changed', `expected instance ${sopUid} missing from WADO-RS`, []);
@@ -411,11 +415,17 @@ function createDicomWebAdapter(cfg) {
             Accept: 'application/dicom+json',
           }),
           body: payload,
+          redirect: 'manual',
         });
       } catch (err) {
         return { outcome: 'unknown', adapterOperationId: null, adapterLocalId: null, warning: null, error: err?.message || 'STOW-RS transport error' };
       }
-      const bodyText = await res.text().catch(() => '');
+      let bodyText;
+      try {
+        bodyText = await res.text();
+      } catch {
+        return { outcome: 'unknown', adapterOperationId: null, adapterLocalId: null, warning: null, error: 'STOW-RS body read failed' };
+      }
       return classifyStowResponse(res.status, bodyText, sopUid);
     },
     async verifyQuery(studyUid, seriesUid, sopUid) {
@@ -820,6 +830,7 @@ export function createPacsGateway({
     idempotency: rawState.idempotency || {},
     pendingCleanups: rawState.pendingCleanups || [],
     blobRefs: rawState.blobRefs || {},
+    pendingUnlinks: rawState.pendingUnlinks || [],
     expiredTombstones: rawState.expiredTombstones || {},
   };
   let grants = readJson(grantsPath, []);
@@ -832,13 +843,21 @@ export function createPacsGateway({
   let cleanupChain = Promise.resolve();
   let closed = false;
 
-  const nodes = config.nodes.map(n => ({
-    acceptedSopClasses: [SOP_MR_IMAGE_STORAGE],
-    acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
-    verification: ['query'],
-    outputFamilies: ['derivedMR'],
-    ...n,
-  }));
+  const nodes = config.nodes.map(n => {
+    const merged = {
+      acceptedSopClasses: [SOP_MR_IMAGE_STORAGE],
+      acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
+      verification: ['query'],
+      outputFamilies: ['derivedMR'],
+      ...n,
+    };
+    for (const fam of merged.outputFamilies) {
+      if (fam !== 'derivedMR') {
+        throw new Error(`unsupported PACS outputFamily '${fam}' in Stage 1 (only 'derivedMR' is implemented)`);
+      }
+    }
+    return merged;
+  });
 
   const buildAdapter = node => {
     if (node.adapter.type === 'orthanc') return createOrthancAdapter(node.adapter);
@@ -916,8 +935,18 @@ export function createPacsGateway({
     return true;
   };
 
-  // Startup reconciliation: pause queued/active transfers on mode/eligibility loss or restart.
+  // Startup reconciliation: orphan blob scan + pause active deliveries on restart.
   let dirty = false;
+  for (const fname of readdirSync(blobsDir)) {
+    if (fname.endsWith('.pending')) {
+      try { unlinkSync(join(blobsDir, fname)); } catch { /* ignore */ }
+      continue;
+    }
+    if (!state.blobRefs[fname] && !state.pendingUnlinks.includes(fname)) {
+      state.pendingUnlinks.push(fname);
+      dirty = true;
+    }
+  }
   for (const t of Object.values(state.transfers)) {
     if (ACTIVE_STATES.has(t.state)) {
       const eligible = isArchiveEligible(t.owner, null);
@@ -1015,6 +1044,7 @@ export function createPacsGateway({
     if (ownerBytes + buf.length > config.limits.ownerBytes) throw new PacsHttpError(413, 'too-large', 'owner PACS staging quota exceeded');
     if (installBytes + buf.length > config.limits.installationBytes) throw new PacsHttpError(413, 'too-large', 'installation PACS staging quota exceeded');
     const hash = sha256Bytes(buf);
+    state.pendingUnlinks = state.pendingUnlinks.filter(h => h !== hash);
     const path = join(blobsDir, hash);
     if (!existsSync(path)) {
       const tmp = `${path}.pending`;
@@ -1081,21 +1111,40 @@ export function createPacsGateway({
         const idx = state.pendingCleanups.findIndex(c => c.id === item.id);
         if (idx < 0) continue;
         state.pendingCleanups.splice(idx, 1);
-        const unlinkHashes = [];
         for (const hash of item.blobHashes) {
           if (state.blobRefs[hash]) {
             state.blobRefs[hash] -= 1;
             if (state.blobRefs[hash] <= 0) {
               delete state.blobRefs[hash];
-              unlinkHashes.push(hash);
+              if (!state.pendingUnlinks.includes(hash)) state.pendingUnlinks.push(hash);
             }
           }
         }
-        // Persist updated refcounts BEFORE unlinking files (crash-safe ordering).
+        // Phase 1: persist decremented refcounts & durable pendingUnlinks BEFORE unlinking.
         persistState();
-        for (const hash of unlinkHashes) {
-          rmSync(join(blobsDir, hash), { force: true });
+      }
+      // Phase 2: physically unlink zero-ref blobs, retaining durable obligation on error!
+      if (state.pendingUnlinks.length) {
+        const remaining = [];
+        let changed = false;
+        for (const hash of [...state.pendingUnlinks]) {
+          if (state.blobRefs[hash]) {
+            changed = true;
+            continue;
+          }
+          try {
+            unlinkSync(join(blobsDir, hash));
+            changed = true;
+          } catch (err) {
+            if (err?.code === 'ENOENT') {
+              changed = true;
+            } else {
+              remaining.push(hash);
+            }
+          }
         }
+        state.pendingUnlinks = remaining;
+        if (changed) persistState();
       }
     }).catch(() => {});
     return cleanupChain;
@@ -1149,7 +1198,10 @@ export function createPacsGateway({
     if (!dispatched) return;
     const already = protectedDeliveries.some(rec => rec.exportId === exp.exportId && rec.transferId === t.transferId);
     if (already) return;
-    const unresolved = ['unknown', 'partial', 'paused', 'sending', 'reconciling'].includes(t.state);
+    const hasAccepted = t.objects.some(o => o.status === 'accepted' || o.status === 'accepted_with_warning');
+    const hasIncomplete = t.objects.some(o => ['unsent', 'rejected', 'unknown'].includes(o.status));
+    const unresolved = ['unknown', 'partial', 'paused', 'sending', 'reconciling'].includes(t.state)
+      || (hasAccepted && hasIncomplete);
     const preventionMs = (config.cleanup.duplicatePreventionSeconds ?? 86400) * 1000;
     protectedDeliveries.push({
       id: newId(),
@@ -1434,42 +1486,78 @@ export function createPacsGateway({
       persistState();
       emitTransfer(t, false);
 
-      const receivedLocalIds = [];
-      const queuePartialCleanup = (localIds, blobHashes = [], bytes = 0) => {
-        if (!localIds.length && !blobHashes.length) return;
-        state.pendingCleanups.push({
-          id: newId(),
-          owner: r.owner,
-          nodeId: r.nodeId,
-          adapterLocalIds: [...new Set(localIds)],
-          blobHashes,
-          bytes,
-          createdAt: isoNow(clock),
-        });
+      const clearRetrievalAndQueueCleanup = (extraLocalIds = [], extraHashes = [], extraBytes = 0) => {
+        const localSet = new Set(extraLocalIds);
+        const hashes = [...extraHashes];
+        let totalBytes = extraBytes;
+        r.identityEstablished = false;
+        for (const inp of r.inputs) {
+          for (const o of inp.objects) {
+            if (o.adapterLocalId) {
+              localSet.add(o.adapterLocalId);
+              totalBytes += o.bytes * 2;
+            } else {
+              totalBytes += o.bytes;
+            }
+            hashes.push(o.sha256);
+          }
+          inp.receivedSopInstanceUids = [];
+          inp.objects = [];
+        }
+        for (const o of t.objects) o.status = 'unsent';
+        const localArr = [...localSet];
+        if (localArr.length || hashes.length) {
+          state.pendingCleanups.push({
+            id: newId(),
+            owner: r.owner,
+            nodeId: r.nodeId,
+            adapterLocalIds: localArr,
+            blobHashes: hashes,
+            bytes: totalBytes,
+            createdAt: isoNow(clock),
+          });
+        }
       };
 
-      let authoritativeIdentity = null;
+      let authoritativeIdentity = r.identityEstablished
+        ? { patientId: r.patientId, issuerOfPatientId: r.issuerOfPatientId, originalAttributes: r.originalAttributes }
+        : null;
       for (const inp of r.inputs) {
         const have = new Set(inp.receivedSopInstanceUids);
         const missing = inp.expectedSopInstanceUids.filter(u => !have.has(u));
         if (!missing.length) continue;
         if (!state.transfers[transferId] || t.cancellationRequested || t.state === 'paused') {
-          queuePartialCleanup(receivedLocalIds);
+          clearRetrievalAndQueueCleanup();
           r.status = 'cancelled';
-          t.state = 'cancelled';
+          if (t.state !== 'paused') t.state = 'cancelled';
           t.sequence += 1;
           persistState();
           emitTransfer(t, true);
           void runCleanups();
           return;
         }
+        // Recheck live grant & scope between series!
+        let liveGrant;
+        try {
+          const resGrant = requireGrant(r.owner, r.nodeId, 'retrieve');
+          liveGrant = resGrant.grant;
+          if (!isArchiveEligible(r.owner, null) || resGrant.node.profileRevision !== t.profileRevision || !studyScopeAllowsStudy(liveGrant.studyScope, studyDescriptorForRetrieval(r))) {
+            throw new Error('paused');
+          }
+        } catch {
+          t.state = 'paused';
+          t.sequence += 1;
+          persistState();
+          emitTransfer(t, true);
+          return;
+        }
         let items;
         try {
-          items = await adapter.retrieveInstances(r.studyInstanceUid, inp.seriesInstanceUid, missing, config.limits.receiverSpoolBytes);
+          items = await adapters.get(r.nodeId).retrieveInstances(r.studyInstanceUid, inp.seriesInstanceUid, missing, config.limits.receiverSpoolBytes);
         } catch (err) {
           const code = err instanceof RetrieveFailure ? err.code : 'retrieve-failed';
           const partial = err instanceof RetrieveFailure ? err.partialLocalIds : [];
-          queuePartialCleanup([...receivedLocalIds, ...partial]);
+          clearRetrievalAndQueueCleanup(partial);
           r.status = 'failed';
           r.error = { code, message: code === 'quota-exceeded' ? 'gateway receiver spool limit exceeded' : (code === 'inventory-changed' ? 'remote series inventory changed' : 'retrieval failed') };
           t.state = 'failed';
@@ -1480,11 +1568,11 @@ export function createPacsGateway({
           void runCleanups();
           return;
         }
+        const batchLocalIds = items.map(it => it.adapterLocalId).filter(Boolean);
         if (!state.transfers[transferId] || t.cancellationRequested || t.state === 'paused') {
-          for (const it of items) if (it.adapterLocalId) receivedLocalIds.push(it.adapterLocalId);
-          queuePartialCleanup(receivedLocalIds);
+          clearRetrievalAndQueueCleanup(batchLocalIds);
           r.status = 'cancelled';
-          t.state = 'cancelled';
+          if (t.state !== 'paused') t.state = 'cancelled';
           t.sequence += 1;
           persistState();
           emitTransfer(t, true);
@@ -1492,12 +1580,11 @@ export function createPacsGateway({
           return;
         }
         for (const item of items) {
-          if (item.adapterLocalId) receivedLocalIds.push(item.adapterLocalId);
           let parsed;
           try {
             parsed = parseDicom(item.bytes);
           } catch (err) {
-            queuePartialCleanup(receivedLocalIds);
+            clearRetrievalAndQueueCleanup(batchLocalIds);
             r.status = 'failed';
             r.error = { code: 'invalid-dicom', message: err.message };
             t.state = 'failed';
@@ -1509,9 +1596,21 @@ export function createPacsGateway({
             return;
           }
           if (parsed.sopInstanceUid !== item.sopInstanceUid || parsed.studyInstanceUid !== r.studyInstanceUid || parsed.seriesInstanceUid !== inp.seriesInstanceUid) {
-            queuePartialCleanup(receivedLocalIds);
+            clearRetrievalAndQueueCleanup(batchLocalIds);
             r.status = 'failed';
             r.error = { code: 'mixed-identity', message: 'retrieved object identity mismatch' };
+            t.state = 'failed';
+            t.error = r.error;
+            t.sequence += 1;
+            persistState();
+            emitTransfer(t, true);
+            void runCleanups();
+            return;
+          }
+          if (!studyScopeAllowsStudy(liveGrant.studyScope, { studyInstanceUid: parsed.studyInstanceUid, patientId: parsed.patientId, series: [{ modality: parsed.modality }] })) {
+            clearRetrievalAndQueueCleanup(batchLocalIds);
+            r.status = 'failed';
+            r.error = { code: 'forbidden', message: 'retrieved instance outside authorized study scope' };
             t.state = 'failed';
             t.error = r.error;
             t.sequence += 1;
@@ -1533,7 +1632,7 @@ export function createPacsGateway({
             || authoritativeIdentity.issuerOfPatientId !== parsed.issuerOfPatientId
             || JSON.stringify(authoritativeIdentity.originalAttributes) !== JSON.stringify(parsed.originalAttributes)
           ) {
-            queuePartialCleanup(receivedLocalIds);
+            clearRetrievalAndQueueCleanup(batchLocalIds);
             r.status = 'failed';
             r.error = { code: 'mixed-identity', message: 'retrieved series contains conflicting patient attributes' };
             t.state = 'failed';
@@ -1549,7 +1648,7 @@ export function createPacsGateway({
           try {
             hash = storeBlob(r.owner, item.bytes);
           } catch (err) {
-            queuePartialCleanup(receivedLocalIds);
+            clearRetrievalAndQueueCleanup(batchLocalIds);
             r.status = 'failed';
             r.error = { code: 'quota-exceeded', message: err.message };
             t.state = 'failed';
@@ -1563,7 +1662,7 @@ export function createPacsGateway({
           const existing = inp.objects.find(o => o.sopInstanceUid === parsed.sopInstanceUid);
           if (existing) {
             if (existing.sha256 !== hash) {
-              queuePartialCleanup(receivedLocalIds, [hash], item.bytes.length);
+              clearRetrievalAndQueueCleanup(batchLocalIds, [hash], item.bytes.length);
               r.status = 'failed';
               r.error = { code: 'conflict', message: 'conflicting bytes for recorded SOPInstanceUID' };
               t.state = 'failed';
@@ -1574,7 +1673,6 @@ export function createPacsGateway({
               void runCleanups();
               return;
             }
-            // Release extra refcount from duplicate storeBlob call.
             state.blobRefs[hash] -= 1;
             continue;
           }
@@ -1602,6 +1700,12 @@ export function createPacsGateway({
           const slotObj = t.objects.find(o => o.sopInstanceUid === parsed.sopInstanceUid);
           if (slotObj) slotObj.status = 'accepted';
           t.sequence += 1;
+        }
+        if (authoritativeIdentity) {
+          r.patientId = authoritativeIdentity.patientId;
+          r.issuerOfPatientId = authoritativeIdentity.issuerOfPatientId;
+          r.originalAttributes = authoritativeIdentity.originalAttributes;
+          r.identityEstablished = true;
         }
         persistState();
         emitTransfer(t, false);
@@ -1700,13 +1804,20 @@ export function createPacsGateway({
         return;
       }
 
-      // If reconciling, probe destination query for any unknown slots before dispatching.
+      // If reconciling, promote unresolved dispatch intents then probe destination query.
       if (t.state === 'reconciling') {
+        for (const obj of t.objects) {
+          if (obj.status === 'unsent' && obj.dispatchIntentPersisted) {
+            obj.status = 'unknown';
+            obj.error = 'prior dispatch intent unresolved';
+          }
+        }
         const node = nodes.find(n => n.id === t.nodeId);
-        if (node?.verification?.includes('query')) {
+        const reconcileAdapter = adapters.get(t.nodeId);
+        if (node?.verification?.includes('query') && reconcileAdapter) {
           for (const obj of t.objects) {
             if (obj.status === 'unknown') {
-              const found = await adapter.verifyQuery(ret.studyInstanceUid, exp.seriesInstanceUid, obj.sopInstanceUid).catch(() => false);
+              const found = await reconcileAdapter.verifyQuery(ret.studyInstanceUid, exp.seriesInstanceUid, obj.sopInstanceUid).catch(() => false);
               if (found) {
                 obj.status = 'accepted';
                 obj.error = null;
@@ -1742,6 +1853,14 @@ export function createPacsGateway({
           emitTransfer(t, true);
           return;
         }
+        const slotAdapter = adapters.get(t.nodeId);
+        if (!slotAdapter) {
+          t.state = 'paused';
+          t.sequence += 1;
+          persistState();
+          emitTransfer(t, true);
+          return;
+        }
         obj.dispatchIntentPersisted = true;
         persistState();
 
@@ -1749,7 +1868,7 @@ export function createPacsGateway({
         const bytes = readFileSync(join(blobsDir, slotRec.sha256));
         let receipt;
         try {
-          receipt = await adapter.storeObject(obj.slot, obj.sopInstanceUid, bytes);
+          receipt = await slotAdapter.storeObject(obj.slot, obj.sopInstanceUid, bytes);
         } catch (err) {
           receipt = { outcome: 'unknown', adapterOperationId: null, adapterLocalId: null, warning: null, error: err?.message || 'store failed' };
         }
@@ -1760,22 +1879,23 @@ export function createPacsGateway({
         obj.warning = receipt.warning || null;
         obj.error = receipt.error || null;
         if (receipt.warning) t.warnings.push(`slot ${obj.slot}: ${receipt.warning}`);
-        t.aggregateReceipt = { granularity: 'per-object', adapter: adapter.kind, operationId: lastOpId };
+        t.aggregateReceipt = { granularity: 'per-object', adapter: slotAdapter.kind, operationId: lastOpId };
         t.sequence += 1;
         persistState();
         emitTransfer(t, false);
       }
 
       const node = nodes.find(n => n.id === t.nodeId);
+      const verifyAdapter = adapters.get(t.nodeId) || adapter;
       const allAccepted = t.objects.every(o => o.status === 'accepted' || o.status === 'accepted_with_warning');
-      if (allAccepted && node?.verification?.includes('query')) {
+      if (allAccepted && node?.verification?.includes('query') && verifyAdapter) {
         let found = 0;
         for (const o of t.objects) {
-          if (await adapter.verifyQuery(ret.studyInstanceUid, exp.seriesInstanceUid, o.sopInstanceUid).catch(() => false)) found += 1;
+          if (await verifyAdapter.verifyQuery(ret.studyInstanceUid, exp.seriesInstanceUid, o.sopInstanceUid).catch(() => false)) found += 1;
         }
         t.verification.query = {
           verifiedAt: isoNow(clock),
-          source: adapter.kind,
+          source: verifyAdapter.kind,
           expected: t.objects.length,
           found,
           complete: found === t.objects.length,
@@ -2026,6 +2146,9 @@ export function createPacsGateway({
     },
 
     authorizeRevision(transferId, operator, reviewedDestination) {
+      if (activeTransfers.has(transferId)) {
+        throw new PacsHttpError(409, 'conflict', 'delivery transfer worker is currently active; wait for it to pause before authorizing');
+      }
       const t = state.transfers[transferId];
       if (!t || t.direction !== 'delivery') throw new PacsHttpError(404, 'not-found', 'no such delivery transfer');
       if (t.state !== 'paused') throw new PacsHttpError(409, 'conflict', 'transfer is not paused');
@@ -2079,7 +2202,7 @@ export function createPacsGateway({
       const rec = protectedDeliveries.find(r => r.id === recordId);
       if (!rec) throw new PacsHttpError(404, 'not-found', 'no such protected delivery record');
       rec.remediationStatus = remediationStatus;
-      if (remediationStatus === 'cleared' || remediationStatus === 'closed') {
+      if (['resolved', 'cleared', 'closed'].includes(remediationStatus)) {
         rec.preventUntil = isoNow(clock);
       }
       persistProtected();
@@ -2125,7 +2248,12 @@ export function createPacsGateway({
               if (!studyScopeAllowsQuery(grant.studyScope, body.filters)) {
                 throw new PacsHttpError(403, 'forbidden', 'filters outside authorized study scope');
               }
-              return json(response, 201, searchResponse(state.searches[existingId]));
+              const orig = state.searches[existingId];
+              const filtered = {
+                ...orig,
+                studies: orig.studies.filter(s => studyScopeAllowsStudy(grant.studyScope, s)),
+              };
+              return json(response, 201, searchResponse(filtered));
             }
             if (node.profileRevision !== body.profileRevision) throw new PacsHttpError(409, 'profile-changed', 'node profileRevision changed');
             if (!studyScopeAllowsQuery(grant.studyScope, body.filters)) throw new PacsHttpError(403, 'forbidden', 'filters outside authorized study scope');
@@ -2610,14 +2738,24 @@ export function createPacsGateway({
           if (exp.status === 'sealed') return json(response, 200, sealedExportResponse(exp, ret));
           if (exp.status !== 'staging') throw new PacsHttpError(409, 'conflict', 'export cannot be sealed');
           if (exp.slots.some(s => !s.sha256)) throw new PacsHttpError(409, 'conflict', 'all reserved slots must be uploaded before sealing');
-          // Re-verify staged objects at seal time.
+          // Re-verify staged objects at seal time & reject duplicate spatial planes!
+          const seenPlanes = new Set();
           for (const slot of exp.slots) {
             const bytes = readFileSync(join(blobsDir, slot.sha256));
             const parsed = parseDicom(bytes);
             if (!node.acceptedSopClasses.includes(parsed.sopClassUid) || !node.acceptedTransferSyntaxes.includes(parsed.transferSyntaxUid)) {
               throw new PacsHttpError(409, 'profile-changed', 'destination acceptance profile no longer matches staged object');
             }
-            if (exp.family === 'derivedMR') validateDerivedMrObject(parsed, exp, ret);
+            if (exp.family === 'derivedMR') {
+              validateDerivedMrObject(parsed, exp, ret);
+              if (Array.isArray(parsed.imagePositionPatient) && parsed.imagePositionPatient.length === 3) {
+                const planeKey = parsed.imagePositionPatient.map(v => Math.round(v * 1000)).join(',');
+                if (seenPlanes.has(planeKey)) {
+                  throw new PacsHttpError(400, 'invalid-spec', 'derivedMR export contains duplicate spatial plane (ImagePositionPatient)');
+                }
+                seenPlanes.add(planeKey);
+              }
+            }
           }
           const manifestVal = {
             sourceContextDigest: ret.manifestDigest,

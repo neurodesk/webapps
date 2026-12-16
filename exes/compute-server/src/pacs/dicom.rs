@@ -151,7 +151,11 @@ fn u32le(b: &[u8], o: usize) -> u32 {
 }
 
 fn ascii_trim(b: &[u8]) -> String {
-    String::from_utf8_lossy(b)
+    // Decode single-byte DICOM text losslessly as ISO-8859-1 (Latin-1) so distinct
+    // non-UTF-8 patient names never collapse into U+FFFD and falsely compare equal.
+    b.iter()
+        .map(|&byte| byte as char)
+        .collect::<String>()
         .trim_matches(|c: char| c == '\0' || c == ' ')
         .to_string()
 }
@@ -317,7 +321,17 @@ fn parse_sequence(
                         || (ilen as usize <= item_end.saturating_sub(*pos)
                             && looks_like_implicit_sequence(&b[*pos..*pos + ilen as usize]))));
             if is_nested_sq {
-                parse_sequence(b, pos, (ig, ie), ilen, implicit, false, out, depth + 1)?;
+                let child_implicit = implicit || (&ivr == b"UN" && ilen == 0xFFFF_FFFF);
+                parse_sequence(
+                    b,
+                    pos,
+                    (ig, ie),
+                    ilen,
+                    child_implicit,
+                    false,
+                    out,
+                    depth + 1,
+                )?;
                 continue;
             }
             let l = ilen as usize;
@@ -362,6 +376,9 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
         if g != 0x0002 {
             pos = save;
             break;
+        }
+        if !out.top_level_tags.insert((g, e)) {
+            return Err(format!("duplicate DICOM file meta tag ({g:04x},{e:04x})"));
         }
         if len == 0xFFFF_FFFF {
             return Err("undefined length in DICOM file meta group".into());
@@ -423,12 +440,13 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
                     || (len as usize <= bytes.len().saturating_sub(pos)
                         && looks_like_implicit_sequence(&bytes[pos..pos + len as usize]))));
         if is_seq {
+            let seq_implicit = implicit || (&vr == b"UN" && len == 0xFFFF_FFFF);
             parse_sequence(
                 bytes,
                 &mut pos,
                 (g, e),
                 len,
-                implicit,
+                seq_implicit,
                 (g, e) == (0x0008, 0x2112),
                 &mut out,
                 0,
@@ -569,21 +587,36 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
             .and_then(|v| v.checked_mul(out.samples_per_pixel as usize))
             .and_then(|v| v.checked_mul(bytes_per_sample))
             .ok_or_else(|| "image pixel dimensions overflow".to_string())?;
+        let max_expected = expected + (expected % 2);
         if out.pixel_data_bytes < expected {
             return Err(format!(
                 "pixel data truncated ({} bytes < expected {} bytes)",
                 out.pixel_data_bytes, expected
             ));
         }
+        if out.pixel_data_bytes > max_expected {
+            return Err(format!(
+                "pixel data has unexpected trailing bytes ({} bytes > expected {} bytes)",
+                out.pixel_data_bytes, max_expected
+            ));
+        }
     }
     Ok(out)
 }
 
-/// Top-level DICOM tags allowlisted for derived MR export objects.
+/// Top-level DICOM tags allowlisted for derived MR export objects (including standard Part 10 file meta).
 pub fn is_allowed_derived_mr_tag(tag: (u16, u16)) -> bool {
     matches!(
         tag,
-        (0x0008, 0x0005) // SpecificCharacterSet
+        (0x0002, 0x0000) // FileMetaInformationGroupLength
+            | (0x0002, 0x0001) // FileMetaInformationVersion
+            | (0x0002, 0x0002) // MediaStorageSOPClassUID
+            | (0x0002, 0x0003) // MediaStorageSOPInstanceUID
+            | (0x0002, 0x0010) // TransferSyntaxUID
+            | (0x0002, 0x0012) // ImplementationClassUID
+            | (0x0002, 0x0013) // ImplementationVersionName
+            | (0x0002, 0x0016) // SourceApplicationEntityTitle
+            | (0x0008, 0x0005) // SpecificCharacterSet
             | (0x0008, 0x0008) // ImageType
             | (0x0008, 0x0016) // SOPClassUID
             | (0x0008, 0x0018) // SOPInstanceUID

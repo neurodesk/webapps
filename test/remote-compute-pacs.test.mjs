@@ -205,6 +205,11 @@ async function startMockDicomWebServer() {
       state.stowCount += 1;
       if (state.stowDelayMs > 0) await new Promise(r => setTimeout(r, state.stowDelayMs));
 
+      if (state.stowMode === 'html_200_second' && state.stowCount === 2) {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<html><body>Sign in</body></html>');
+        return;
+      }
       if (state.stowMode === 'unknown_second' && state.stowCount === 2) {
         res.writeHead(500, { 'Content-Type': 'text/plain' });
         res.end('simulated upstream gateway timeout');
@@ -577,7 +582,7 @@ function registerConformanceSuite(label, createHarness) {
         err => err instanceof ComputeError && err.status === 409 && err.code === 'conflict',
       );
 
-      // 8. STOW-RS 500 -> unknown outcome blocks retry -> operator evidence + profile revision -> pause & authorize-revision!
+      // 8. STOW-RS HTML 200 login page -> unknown (NEVER accepted!) -> operator evidence + profile revision -> pause & authorize-revision!
       const exp2 = await client.dicomCreateExport({
         retrievalId: ret.retrievalId,
         nodeId: 'lab',
@@ -602,14 +607,14 @@ function registerConformanceSuite(label, createHarness) {
         }));
       }
       const sealed2 = await client.dicomSealExport(exp2.exportId);
-      dw.resetStow('unknown_second');
+      dw.resetStow('html_200_second');
       const xfer2 = await client.dicomCreateTransfer({
         exportId: exp2.exportId,
         manifestDigest: sealed2.manifestDigest,
         profileRevision: 'r1',
       });
       const done2 = await client.dicomWatchTransfer(xfer2.transferId);
-      assert.equal(done2.state, 'unknown');
+      assert.equal(done2.state, 'unknown', 'HTTP 200 HTML login page MUST classify as unknown, never accepted');
       assert.equal(done2.counts.accepted, 1);
       assert.equal(done2.counts.unknown, 1);
       await assert.rejects(

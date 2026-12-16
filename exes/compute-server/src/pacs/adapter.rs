@@ -576,6 +576,7 @@ impl OrthancAdapter {
     ) -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(120))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("failed to build Orthanc HTTP client: {e}"))?;
         let auth_header = match (username, password) {
@@ -1304,7 +1305,8 @@ pub fn classify_stow_response(status: u16, body: &[u8], sop_uid: &str) -> StoreR
             .and_then(Value::as_array)
         {
             for item in failed {
-                if dicom_json_str(item, "00081155") == sop_uid {
+                let item_uid = dicom_json_str(item, "00081155");
+                if item_uid.is_empty() || item_uid == sop_uid {
                     let reason = dicom_json_str(item, "00081197");
                     return StoreReceipt {
                         outcome: StoreSlotOutcome::Rejected,
@@ -1354,23 +1356,16 @@ pub fn classify_stow_response(status: u16, body: &[u8], sop_uid: &str) -> StoreR
         }
     }
 
-    if status == 200 {
-        StoreReceipt {
-            outcome: StoreSlotOutcome::Accepted,
-            adapter_operation_id: None,
-            adapter_local_id: None,
-            warning: None,
-            error: None,
-        }
-    } else {
-        // HTTP 202 without per-SOP confirmation is inconclusive -> unknown!
-        StoreReceipt {
-            outcome: StoreSlotOutcome::Unknown,
-            adapter_operation_id: None,
-            adapter_local_id: None,
-            warning: None,
-            error: Some("STOW-RS returned HTTP 202 without SOP confirmation".into()),
-        }
+    // Any HTTP 200/202 without explicit per-SOP confirmation in DICOM+JSON (e.g. HTML
+    // login page, empty body, truncated JSON, or unrelated SOP) is classified Unknown.
+    StoreReceipt {
+        outcome: StoreSlotOutcome::Unknown,
+        adapter_operation_id: None,
+        adapter_local_id: None,
+        warning: None,
+        error: Some(format!(
+            "STOW-RS returned HTTP {status} without per-SOP DICOM+JSON confirmation"
+        )),
     }
 }
 
@@ -1395,6 +1390,7 @@ impl DicomWebAdapter {
     ) -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(120))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("failed to build DICOMweb HTTP client: {e}"))?;
         let auth_header = if let Some(tok) = bearer_token.filter(|t| !t.is_empty()) {
@@ -1668,8 +1664,21 @@ impl DicomWebAdapter {
         match resp {
             Ok(r) => {
                 let status = r.status().as_u16();
-                let resp_bytes = r.bytes().await.unwrap_or_default();
-                Ok(classify_stow_response(status, &resp_bytes, sop_uid))
+                match r.bytes().await {
+                    Ok(resp_bytes) => Ok(classify_stow_response(status, &resp_bytes, sop_uid)),
+                    Err(e) => {
+                        tracing::warn!(%e, status, "STOW-RS response body read failed");
+                        Ok(StoreReceipt {
+                            outcome: StoreSlotOutcome::Unknown,
+                            adapter_operation_id: None,
+                            adapter_local_id: None,
+                            warning: None,
+                            error: Some(
+                                "STOW-RS response body read failed (outcome uncertain)".into(),
+                            ),
+                        })
+                    }
+                }
             }
             Err(e) => {
                 tracing::warn!(%e, "STOW-RS transport failure");
@@ -1795,6 +1804,28 @@ mod tests {
         assert_eq!(
             classify_stow_response(202, &warn_json, "1.2.3").outcome,
             StoreSlotOutcome::AcceptedWithWarning
+        );
+        // HTTP 200 with HTML login page, empty body, or unrelated SOP -> Unknown (never Accepted)
+        assert_eq!(
+            classify_stow_response(200, b"<html>Sign in</html>", "1.2.3").outcome,
+            StoreSlotOutcome::Unknown
+        );
+        assert_eq!(
+            classify_stow_response(200, b"", "1.2.3").outcome,
+            StoreSlotOutcome::Unknown
+        );
+        assert_eq!(
+            classify_stow_response(200, b"{}", "1.2.3").outcome,
+            StoreSlotOutcome::Unknown
+        );
+        // HTTP 200 with FailedSOPSequence lacking UID -> Rejected
+        let fail_no_uid = serde_json::to_vec(&json!({
+            "00081198": { "Value": [{ "00081197": { "Value": [272] } }] }
+        }))
+        .unwrap();
+        assert_eq!(
+            classify_stow_response(200, &fail_no_uid, "1.2.3").outcome,
+            StoreSlotOutcome::Rejected
         );
         // HTTP 202 without SOP confirmation -> Unknown
         assert_eq!(

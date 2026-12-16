@@ -242,8 +242,10 @@ impl PacsConfig {
                 );
             }
             for family in &node.output_families {
-                if !matches!(family.as_str(), "derivedMR" | "seg" | "sr") {
-                    return refuse("unknown PACS outputFamily");
+                if family.as_str() != "derivedMR" {
+                    return refuse(
+                        "unsupported PACS outputFamily in Stage 1 (only 'derivedMR' is implemented)",
+                    );
                 }
             }
         }
