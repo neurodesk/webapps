@@ -31,7 +31,7 @@ import fieldFitUrl from "@neurodesk/sdc/field-fit.wasm?url";
 import priorManifest from "../../../models/sdc.manifest.json";
 import { APP } from "./config.js";
 import { fieldSummaryText, missingAcquisition, selectBidsSyn, selectSynSeries, stageProgress } from "./syn.js";
-import { b0Frames, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, selectBidsPair, selectPair, voxelSizes } from "./pipeline.js";
+import { b0Frames, chosenReadout, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, pairReadout, selectBidsPair, selectPair, seriesReadout, voxelSizes } from "./pipeline.js";
 import { estimateField } from "./estimate.js";
 import { parsePepolarProgress, pepolarInput, pepolarOutputNames, pepolarProvenance, pepolarSidecar } from "./pepolar.js";
 import examples from "../examples.json";
@@ -74,6 +74,8 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 /** The two loaded inputs, each { name, sidecar, header buffer, mean, frames used, total frames }. */
 let pair = null;
+/** pairReadout of the loaded pair: the readout box's starting value and the sidecars' values. */
+let pairTiming = null;
 /** The loaded SyN-SDC inputs: { files, dims, dwi, bval, bvec, sidecar, t1w, missing }. */
 let syn = null;
 /** Uploaded brain masks for SyN-SDC, each a File, or null for MindGrab's. */
@@ -118,7 +120,7 @@ function setBusy(busy) {
   $("imageInput").disabled = busy;
   $("resultList").inert = busy;
   exampleControl?.setDisabled(busy);
-  for (const id of ["method", "direction", "readout", "registration", "clearMasks"]) $(id).disabled = busy;
+  for (const id of ["method", "direction", "readout", "pairReadout", "registration", "clearMasks"]) $(id).disabled = busy;
   $("prior").disabled = busy || $("registration").value === "greedy";
   for (const field of Object.values(maskFields)) field.disabled = busy || !isSyn();
   $("reference").disabled = busy || !pair;
@@ -171,9 +173,8 @@ async function loadFiles(filesPromise, signal, { ordered = false } = {}) {
   status("Reading images…");
   try {
     const files = await filesPromise;
-    const equalReadout = !isPepolar();
-    const bidsPair = ordered ? null : await selectBidsPair(files, { equalReadout });
-    const chosen = bidsPair ?? selectPair(await readDiffusionSeries(files, { signal: controller.signal, anonymizeSidecar: true }), { ordered, equalReadout });
+    const bidsPair = ordered ? null : await selectBidsPair(files);
+    const chosen = bidsPair ?? selectPair(await readDiffusionSeries(files, { signal: controller.signal, anonymizeSidecar: true }), { ordered });
     controller.signal.throwIfAborted();
     const inputs = [];
     for (const entry of chosen) inputs.push(await readInput(entry, controller.signal));
@@ -182,17 +183,26 @@ async function loadFiles(filesPromise, signal, { ordered = false } = {}) {
     if (first.dims.join() !== second.dims.join() || !sameNiftiGrid(first.buffer, second.buffer, 0.01)) {
       throw new Error(`The images are on different grids (${first.dims.join("×")} and ${second.dims.join("×")}); both must be in one space.`);
     }
+    const timing = pairReadout(inputs.map((input) => input.sidecar), first.dims);
+    if (timing.unequal && !isPepolar()) {
+      throw new Error(`The images have different readout times (${timing.values.join(" and ")} s): PyHySCO assumes equal and opposite displacements. B-spline PE-polar allows them.`);
+    }
     const preview = await gzipFile(createNiftiFromData(Float32Array.from(first.mean), first.buffer, { dims: first.dims }), "image1_b0_mean.nii.gz");
     await showVolume({ file: preview }, { signal: controller.signal });
     controller.signal.throwIfAborted();
     pair = inputs;
+    pairTiming = timing;
     syn = null;
+    $("pairReadout").value = String(timing.value);
     clearOutputs();
     renderPair();
+    showMethod();
     $("dropZone").classList.add("has-files");
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
     progress.setProgress(0);
-    status(`${first.name} and ${second.name} loaded`);
+    if (timing.unequal) status(`${first.name} and ${second.name} loaded; their sidecars' readout times are ${timing.values.join(" and ")} s`);
+    else if (timing.source === "default") status(`No sidecar gives the total readout time; ${timing.value} s is used unless you change it`);
+    else status(`${first.name} and ${second.name} loaded`);
   } finally {
     signal?.removeEventListener("abort", abort);
     loading = null;
@@ -206,6 +216,7 @@ async function estimate(signal) {
   if (isPepolar()) return estimatePepolar(signal);
   if (!pair || loading || running) throw new Error("Load an image pair before estimating the field.");
   signal?.throwIfAborted();
+  const readout = chosenReadout($("pairReadout").value, pairTiming);
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
@@ -214,7 +225,9 @@ async function estimate(signal) {
   clearOutputs();
   const [first, second] = pair;
   const phaseEncodingDirection = first.sidecar.PhaseEncodingDirection;
-  const totalReadoutTime = Number(first.sidecar.TotalReadoutTime);
+  const totalReadoutTime = readout.value;
+  const totalReadoutTimeSource = readout.source;
+  log.log(`PyHySCO: total readout time ${totalReadoutTime} s (${totalReadoutTimeSource})`);
   progress.begin("Estimating the field…");
   progress.setCancellable(true);
   status(`Estimating the field with PyHySCO, reference ${first.name}`);
@@ -241,7 +254,7 @@ async function estimate(signal) {
     controller.signal.throwIfAborted();
     const corrected2 = await volume(out.corrected2, names.corrected2);
     controller.signal.throwIfAborted();
-    const meta = fieldSidecar({ image1: first.name, image2: second.name, phaseEncodingDirection, totalReadoutTime, iterations: out.iterations, execution });
+    const meta = fieldSidecar({ image1: first.name, image2: second.name, phaseEncodingDirection, totalReadoutTime, totalReadoutTimeSource, iterations: out.iterations, execution });
     const sidecar = new File([`${JSON.stringify(meta, null, 2)}\n`], names.sidecar, { type: "application/json" });
     const rows = {
       field: { description: "Field map (Hz)", file: field },
@@ -258,7 +271,7 @@ async function estimate(signal) {
     status(`Field estimated in ${out.iterations} iterations`);
     return {
       artifacts: Object.entries(rows).map(([role, row]) => ({ role, file: row.file })),
-      provenance: fieldProvenance({ iterations: out.iterations, reference: first.name, phaseEncodingDirection, totalReadoutTime, execution }),
+      provenance: fieldProvenance({ iterations: out.iterations, reference: first.name, phaseEncodingDirection, totalReadoutTime, totalReadoutTimeSource, execution }),
     };
   } catch (error) {
     progress.reset();
@@ -310,6 +323,10 @@ function runPepolarWorker(message, signal, onLog) {
 async function estimatePepolar(signal) {
   if (!pair || loading || running) throw new Error("Load an image pair before estimating the field.");
   signal?.throwIfAborted();
+  // Unequal sidecar readout times are each image's own; otherwise the box's value is both images'.
+  const readouts = pairTiming.unequal
+    ? pairTiming.values.map((readout) => ({ readout, source: "sidecar" }))
+    : (({ value, source }) => [{ readout: value, source }, { readout: value, source }])(chosenReadout($("pairReadout").value, pairTiming));
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
@@ -318,13 +335,13 @@ async function estimatePepolar(signal) {
   clearOutputs();
   const [first, second] = pair;
   const phaseEncodingDirection = first.sidecar.PhaseEncodingDirection;
-  const totalReadoutTime = Number(first.sidecar.TotalReadoutTime);
+  log.log(`B-spline PE-polar: total readout time ${readouts.map((r) => `${r.readout} s (${r.source})`).join(" and ")}`);
   const requestedThreads = threadCount();
   progress.begin("Estimating the field…");
   progress.setCancellable(true);
   status(`Estimating the field with B-spline PE-polar (${requestedThreads} ${requestedThreads === 1 ? "thread" : "threads"}), reference ${first.name}`);
   try {
-    const input = pepolarInput(pair);
+    const input = pepolarInput(pair, readouts);
     log.log(`B-spline PE-polar: mean pair (averaged from ${input.averaged[0]} and ${input.averaged[1]} b = 0 volumes)`);
     const image = new Uint8Array(createNiftiFromData(input.data, first.buffer, { dims: input.dims }));
     const started = performance.now();
@@ -354,7 +371,7 @@ async function estimatePepolar(signal) {
     const fieldcoef = await gzipFile(out.fieldcoef, names.fieldcoef);
     controller.signal.throwIfAborted();
     const averaged = input.averaged;
-    const meta = pepolarSidecar({ image1: first.name, image2: second.name, phaseEncodingDirection, totalReadoutTime, averaged });
+    const meta = pepolarSidecar({ image1: first.name, image2: second.name, phaseEncodingDirection, readouts, averaged });
     const text = (body, name, type) => new File([body], name, { type });
     const rows = {
       field: { description: "Field map (Hz)", file: field },
@@ -374,7 +391,7 @@ async function estimatePepolar(signal) {
     status(`Field estimated with B-spline PE-polar in ${seconds.toFixed(1)} s`);
     return {
       artifacts: Object.entries(rows).map(([role, row]) => ({ role, file: row.file })),
-      provenance: pepolarProvenance({ reference: first.name, averaged, threads, phaseEncodingDirection, totalReadoutTime }),
+      provenance: pepolarProvenance({ reference: first.name, averaged, threads, phaseEncodingDirection, readouts }),
     };
   } catch (error) {
     progress.reset();
@@ -451,13 +468,15 @@ function showMethod() {
     : "Choose two images with opposite phase-encoding directions, with their JSON sidecars and an optional bval");
   $("runButton").textContent = synMethod ? "Correct distortion" : "Estimate field";
   $("directionField").hidden = !syn?.missing.direction;
-  $("readoutField").hidden = !syn?.missing.readout;
+  $("readoutField").hidden = !syn;
+  $("pairReadoutField").hidden = !pair || Boolean(isPepolar() && pairTiming?.unequal);
   for (const field of Object.values(maskFields)) field.disabled = Boolean(loading || running) || !synMethod;
   $("prior").disabled = Boolean(loading || running) || $("registration").value === "greedy";
 }
 
 function clearInputs() {
   pair = null;
+  pairTiming = null;
   syn = null;
   clearOutputs();
   $("fileInfo").hidden = true;
@@ -473,6 +492,13 @@ $("method").addEventListener("change", () => {
     void showVolume(null).catch((error) => status(error.message, true));
   } else showMethod();
   status(isSyn() ? "Drop a DWI series and a T1w" : "Drop files");
+});
+// With EffectiveEchoSpacing but no PhaseEncodingDirection, the readout time follows the chosen
+// direction's axis; a value the user typed is kept.
+$("direction").addEventListener("change", () => {
+  if (!syn?.missing.direction || Number($("readout").value) !== syn.readout.value) return;
+  syn.readout = seriesReadout({ ...syn.sidecar, PhaseEncodingDirection: $("direction").value }, syn.dims);
+  $("readout").value = String(syn.readout.value);
 });
 $("registration").addEventListener("change", () => {
   $("prior").disabled = Boolean(loading || running) || $("registration").value === "greedy";
@@ -500,8 +526,11 @@ async function loadSynFiles(filesPromise, signal) {
     await showVolume({ file: preview }, { signal: controller.signal });
     controller.signal.throwIfAborted();
     pair = null;
+    pairTiming = null;
     for (const kind of ["dwi", "t1w"]) if (masks[kind]) setMask(kind, null);
     syn = { files, dims, dwi: chosen.image, bval, bvec: await chosen.bvec.text(), sidecar: chosen.sidecar ?? null, t1w: chosen.t1w, missing: missingAcquisition(chosen.sidecar) };
+    syn.readout = seriesReadout(syn.sidecar, dims);
+    $("readout").value = String(syn.readout.value);
     clearOutputs();
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `DWI: ${chosen.image.name} · ${dims.join("×")}×${frames} · b = 0 mean of ${used.length}`;
@@ -511,8 +540,10 @@ async function loadSynFiles(filesPromise, signal) {
     showMethod();
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
     progress.setProgress(0);
-    const asks = [syn.missing.direction && "the phase-encoding direction", syn.missing.readout && "the total readout time"].filter(Boolean);
-    status(asks.length ? `No sidecar gives ${asks.join(" or ")}; enter it` : `${chosen.image.name} and ${chosen.t1w.name} loaded`);
+    const defaulted = syn.readout.source === "default" ? `; the total readout time is ${syn.readout.value} s unless you change it` : "";
+    if (syn.missing.direction) status(`No sidecar gives the phase-encoding direction; enter it${defaulted}`);
+    else if (defaulted) status(`No sidecar gives the total readout time; ${syn.readout.value} s is used unless you change it`);
+    else status(`${chosen.image.name} and ${chosen.t1w.name} loaded`);
   } finally {
     signal?.removeEventListener("abort", abort);
     loading = null;
@@ -584,12 +615,12 @@ async function correctSyn(signal) {
   clearOutputs();
   progress.begin("Correcting the distortion…");
   progress.setCancellable(true);
-  const readout = $("readout").value.trim();
-  const options = {
-    phaseEncodingDirection: syn.missing.direction ? $("direction").value : undefined,
-    totalReadoutTime: syn.missing.readout && readout ? Number(readout) : undefined,
-  };
+  const options = { phaseEncodingDirection: syn.missing.direction ? $("direction").value : undefined };
   try {
+    const readout = chosenReadout($("readout").value, syn.readout);
+    // An unchanged sidecar value is left to the pipeline, which then records its sidecar source.
+    if (readout.source !== "sidecar") options.totalReadoutTime = readout.value;
+    log.log(`SyN-SDC: total readout time ${readout.value} s (${readout.source})`);
     // Refuse a run without the direction or the readout time before any download.
     acquisition(syn.sidecar, syn.dims, options);
     const started = performance.now();
@@ -717,7 +748,7 @@ registerAppAutomation({
   app: APP.id,
   convertDicom: runDcm2niix,
   operations: {
-    pyhysco: async ({ inputs, inputDetails, signal }) => {
+    pyhysco: async ({ inputs, inputDetails, parameters, signal }) => {
       if ($("method").value !== "pyhysco") {
         $("method").value = "pyhysco";
         clearInputs();
@@ -727,9 +758,10 @@ registerAppAutomation({
         name: `image${index}_${inputs[`image${index}`][0].name}`,
       }));
       await loadFiles(Promise.resolve(files), signal, { ordered: true });
+      if (parameters?.totalReadoutTime !== undefined) $("pairReadout").value = String(parameters.totalReadoutTime);
       return estimate(signal);
     },
-    pepolar: async ({ inputs, inputDetails, signal }) => {
+    pepolar: async ({ inputs, inputDetails, parameters, signal }) => {
       if (!isPepolar()) {
         $("method").value = "pepolar";
         clearInputs();
@@ -739,6 +771,7 @@ registerAppAutomation({
         name: `image${index}_${inputs[`image${index}`][0].name}`,
       }));
       await loadFiles(Promise.resolve(files), signal, { ordered: true });
+      if (parameters?.totalReadoutTime !== undefined) $("pairReadout").value = String(parameters.totalReadoutTime);
       return estimate(signal);
     },
   },

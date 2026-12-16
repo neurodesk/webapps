@@ -75,7 +75,14 @@
           "description": "Optional b-values for image 2; average only b \u2264 50 volumes"
         }
       },
-      "parameters": {},
+      "parameters": {
+        "totalReadoutTime": {
+          "type": "number",
+          "minimum": 0.0001,
+          "maximum": 1,
+          "description": "Total readout time (s) for both images; omit to use the sidecars' value, or 0.05 s when they give none"
+        }
+      },
       "artifacts": {
         "field": {
           "type": "neuro:volume",
@@ -179,7 +186,14 @@
           "description": "Optional b-values for image 2; use only b \u2264 50 volumes"
         }
       },
-      "parameters": {},
+      "parameters": {
+        "totalReadoutTime": {
+          "type": "number",
+          "minimum": 0.0001,
+          "maximum": 1,
+          "description": "Total readout time (s) for both images; omit to use the sidecars' value, or 0.05 s when they give none"
+        }
+      },
       "artifacts": {
         "field": {
           "type": "neuro:volume",
