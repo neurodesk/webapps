@@ -87,7 +87,7 @@ async function verify({ id, path, ...app }) {
       await picker.selectOption(example.id);
       await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
       if (id === 'limbstack') {
-        await verifyThighReconstruction(page);
+        await verifyThighReconstruction(page, download);
       } else if (id === 'seedseg') {
         const digest = await page.evaluate(async () => {
           const bytes = await window.app.fileIOController.getActiveFile().arrayBuffer();

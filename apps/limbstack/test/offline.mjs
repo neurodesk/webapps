@@ -1,8 +1,8 @@
 import { expect } from "@playwright/test";
 import { verifyThighReconstruction } from "../../../test-utils/public-limb.mjs";
 
-export async function verifyOffline(page) {
+export async function verifyOffline(page, { download }) {
   await page.locator("select[data-neurodesk-example]").selectOption("s0175-slabs");
   await expect(page.locator("#fileInfo")).toContainText("FSE 2", { timeout: 60000 });
-  await verifyThighReconstruction(page);
+  return verifyThighReconstruction(page, download);
 }
