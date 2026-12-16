@@ -7,13 +7,25 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import {
   ALLOWED_DERIVED_MR_TAGS,
+  ALLOWED_SEG_TAGS,
+  ALLOWED_SR_TAGS,
   COERCIBLE_READBACK_ATTRIBUTES,
   IMMUTABLE_READBACK_ATTRIBUTES,
+  SOP_COMPREHENSIVE_SR_STORAGE,
+  SOP_ENHANCED_SR_STORAGE,
   SOP_MR_IMAGE_STORAGE,
+  SOP_SEG_STORAGE,
   TS_EXPLICIT_VR_LE,
   TS_IMPLICIT_VR_LE,
   compareReadBack,
   isAllowedDerivedMrNestedTag,
+  isAllowedSegNestedTag,
+  isAllowedSrNestedTag,
+  itemAscii,
+  itemDsVec,
+  itemF64,
+  itemSeq,
+  itemU16,
   newDicomUid,
   parseDicom,
 } from './pacs-dicom.mjs';
@@ -910,8 +922,20 @@ export function createPacsGateway({
       ...n,
     };
     for (const fam of merged.outputFamilies) {
-      if (fam !== 'derivedMR') {
-        throw new Error(`unsupported PACS outputFamily '${fam}' in Stage 1 (only 'derivedMR' is implemented)`);
+      if (fam === 'derivedMR') {
+        if (!merged.acceptedSopClasses.includes(SOP_MR_IMAGE_STORAGE)) {
+          throw new Error("PACS node outputFamily 'derivedMR' requires MR Image Storage in acceptedSopClasses");
+        }
+      } else if (fam === 'seg') {
+        if (!merged.acceptedSopClasses.includes(SOP_SEG_STORAGE)) {
+          throw new Error("PACS node outputFamily 'seg' requires Segmentation Storage (1.2.840.10008.5.1.4.1.1.66.4) in acceptedSopClasses");
+        }
+      } else if (fam === 'sr') {
+        if (!merged.acceptedSopClasses.includes(SOP_COMPREHENSIVE_SR_STORAGE) && !merged.acceptedSopClasses.includes(SOP_ENHANCED_SR_STORAGE)) {
+          throw new Error("PACS node outputFamily 'sr' requires Comprehensive SR or Enhanced SR in acceptedSopClasses");
+        }
+      } else {
+        throw new Error(`unsupported PACS outputFamily '${fam}' (expected 'derivedMR', 'seg', or 'sr')`);
       }
     }
     if (!Number.isFinite(merged.pixelTolerance) || merged.pixelTolerance < 0) {
@@ -1457,84 +1481,323 @@ export function createPacsGateway({
     : null;
   sweeper?.unref?.();
 
-  const validateDerivedMrObject = (parsed, exp, ret) => {
+  const validateExportObject = (parsed, exp, ret) => {
     if (parsed.hasPrivateTags) {
       throw new PacsHttpError(400, 'invalid-spec', 'private DICOM tags are forbidden');
     }
-    for (const tag of parsed.topLevelTags) {
-      if (!ALLOWED_DERIVED_MR_TAGS.has(tag)) {
-        throw new PacsHttpError(400, 'invalid-spec', `disallowed DICOM tag (${tag})`);
-      }
-    }
-    for (const [parent, child] of parsed.nestedTags || []) {
-      if (!isAllowedDerivedMrNestedTag(parent, child)) {
-        throw new PacsHttpError(400, 'invalid-spec', `disallowed nested DICOM tag (${child}) inside (${parent})`);
-      }
-    }
-    const imageTypeParts = Array.isArray(parsed.imageType)
-      ? parsed.imageType.map(s => String(s).toUpperCase().trim())
-      : String(parsed.imageType || '').toUpperCase().split('\\').map(s => s.trim());
-    if (imageTypeParts[0] !== 'DERIVED') {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object ImageType must begin with DERIVED');
-    }
-    if (!String(parsed.derivationDescription || '').trim()) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object requires non-empty DerivationDescription');
-    }
-    if (!parsed.hasPixelData) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object requires PixelData');
-    }
-    if (!(typeof parsed.rescaleSlope === 'number' && Number.isFinite(parsed.rescaleSlope) && parsed.rescaleSlope > 0)) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR requires finite RescaleSlope > 0');
-    }
-    if (!(typeof parsed.rescaleIntercept === 'number' && Number.isFinite(parsed.rescaleIntercept))) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR requires finite RescaleIntercept');
-    }
-    if (!String(parsed.rescaleType || '').trim()) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR requires non-empty RescaleType');
-    }
-    const allSourceSops = new Set();
+    const allSourceObjs = new Map();
     for (const inp of ret.inputs) {
-      for (const u of inp.expectedSopInstanceUids) allSourceSops.add(u);
-    }
-    if (!parsed.sourceImageSopUids.length) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object requires SourceImageSequence referencing retrieved inputs');
-    }
-    for (const refUid of parsed.sourceImageSopUids) {
-      if (!allSourceSops.has(refUid)) {
-        throw new PacsHttpError(400, 'invalid-spec', `SourceImageSequence references SOPInstanceUID not in retrieval: ${refUid}`);
-      }
+      for (const obj of inp.objects) allSourceObjs.set(obj.sopInstanceUid, obj);
     }
     const refRole = typeof exp.mapping?.spatialReferenceRole === 'string' ? exp.mapping.spatialReferenceRole : '';
     const refInput = ret.inputs.find(i => i.role === refRole);
     if (!refInput || !refInput.objects.length) {
       throw new PacsHttpError(400, 'invalid-spec', 'spatialReferenceRole does not match a retrieved input');
     }
-    const expectedFor = refInput.objects[0]?.frameOfReferenceUid || '';
-    if (!parsed.frameOfReferenceUid || parsed.frameOfReferenceUid !== expectedFor) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR FrameOfReferenceUID does not match spatial reference');
+
+    if (exp.family === 'derivedMR') {
+      if (parsed.sopClassUid !== SOP_MR_IMAGE_STORAGE) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR export requires MR Image Storage SOPClassUID');
+      }
+      for (const tag of parsed.topLevelTags) {
+        if (!ALLOWED_DERIVED_MR_TAGS.has(tag)) {
+          throw new PacsHttpError(400, 'invalid-spec', `disallowed DICOM tag (${tag})`);
+        }
+      }
+      for (const [parent, child] of parsed.nestedTags || []) {
+        if (!isAllowedDerivedMrNestedTag(parent, child)) {
+          throw new PacsHttpError(400, 'invalid-spec', `disallowed nested DICOM tag (${child}) inside (${parent})`);
+        }
+      }
+      const imageTypeParts = Array.isArray(parsed.imageType)
+        ? parsed.imageType.map(s => String(s).toUpperCase().trim())
+        : String(parsed.imageType || '').toUpperCase().split('\\').map(s => s.trim());
+      if (imageTypeParts[0] !== 'DERIVED') {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object ImageType must begin with DERIVED');
+      }
+      if (!String(parsed.derivationDescription || '').trim()) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object requires non-empty DerivationDescription');
+      }
+      if (!parsed.hasPixelData) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object requires PixelData');
+      }
+      if (!(typeof parsed.rescaleSlope === 'number' && Number.isFinite(parsed.rescaleSlope) && parsed.rescaleSlope > 0)) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR requires finite RescaleSlope > 0');
+      }
+      if (!(typeof parsed.rescaleIntercept === 'number' && Number.isFinite(parsed.rescaleIntercept))) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR requires finite RescaleIntercept');
+      }
+      if (!String(parsed.rescaleType || '').trim()) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR requires non-empty RescaleType');
+      }
+      if (!parsed.sourceImageSopUids.length) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR object requires SourceImageSequence referencing retrieved inputs');
+      }
+      for (const refUid of parsed.sourceImageSopUids) {
+        if (!allSourceObjs.has(refUid)) {
+          throw new PacsHttpError(400, 'invalid-spec', `SourceImageSequence references SOPInstanceUID not in retrieval: ${refUid}`);
+        }
+      }
+      const expectedFor = refInput.objects[0]?.frameOfReferenceUid || '';
+      if (!parsed.frameOfReferenceUid || parsed.frameOfReferenceUid !== expectedFor) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR FrameOfReferenceUID does not match spatial reference');
+      }
+      const refObj = parsed.sourceImageSopUids
+        .map(u => refInput.objects.find(o => o.sopInstanceUid === u))
+        .find(Boolean);
+      if (!refObj) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR SourceImageSequence must reference a frame from spatialReferenceRole');
+      }
+      const refFrame = refObj.frames?.[0];
+      if (!refFrame) {
+        throw new PacsHttpError(400, 'invalid-spec', 'referenced source frame geometry missing');
+      }
+      if (parsed.rows !== refFrame.rows || parsed.columns !== refFrame.columns) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR Rows/Columns do not match referenced source frame');
+      }
+      if (!arraysClose(parsed.pixelSpacing, refFrame.pixelSpacing, 1e-4)) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR PixelSpacing does not match referenced source frame');
+      }
+      if (!arraysClose(parsed.imagePositionPatient, refFrame.imagePositionPatient, 1e-3)) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR ImagePositionPatient does not match referenced source frame');
+      }
+      if (!arraysClose(parsed.imageOrientationPatient, refFrame.imageOrientationPatient, 1e-4)) {
+        throw new PacsHttpError(400, 'invalid-spec', 'derivedMR ImageOrientationPatient does not match referenced source frame');
+      }
+      return [...parsed.sourceImageSopUids];
     }
-    const refObj = parsed.sourceImageSopUids
-      .map(u => refInput.objects.find(o => o.sopInstanceUid === u))
-      .find(Boolean);
-    if (!refObj) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR SourceImageSequence must reference a frame from spatialReferenceRole');
+
+    if (exp.family === 'seg') {
+      if (parsed.sopClassUid !== SOP_SEG_STORAGE) {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg export requires Segmentation Storage SOPClassUID');
+      }
+      if (parsed.modality.toUpperCase() !== 'SEG') {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg export requires Modality=SEG');
+      }
+      if (!parsed.hasPixelData) {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg export must contain PixelData');
+      }
+      for (const tag of parsed.topLevelTags) {
+        if (!ALLOWED_SEG_TAGS.has(tag)) {
+          throw new PacsHttpError(400, 'invalid-spec', `disallowed DICOM tag (${tag}) for seg export`);
+        }
+      }
+      for (const [parent, child] of parsed.nestedTags || []) {
+        if (!isAllowedSegNestedTag(parent, child)) {
+          throw new PacsHttpError(400, 'invalid-spec', `disallowed nested DICOM tag (${child}) inside (${parent}) for seg export`);
+        }
+      }
+      if (String(parsed.imageType?.[0] || '').toUpperCase() !== 'DERIVED') {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg ImageType (0008,0008) must begin with DERIVED');
+      }
+      if (parsed.segmentationType !== 'BINARY') {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg export requires SegmentationType=BINARY');
+      }
+      const expectedFor = refInput.objects[0]?.frameOfReferenceUid || '';
+      if (!parsed.frameOfReferenceUid || parsed.frameOfReferenceUid !== expectedFor) {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg FrameOfReferenceUID does not match spatial reference series');
+      }
+      const refFrame0 = refInput.objects[0]?.frames?.[0];
+      if (!refFrame0) throw new PacsHttpError(400, 'invalid-spec', 'referenced source frame geometry missing');
+      if (parsed.rows !== refFrame0.rows || parsed.columns !== refFrame0.columns) {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg dimensions (Rows/Columns) do not match spatial reference series');
+      }
+      const segSeq = parsed.sequences.get('0062,0002') || [];
+      if (!segSeq.length) {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg export requires non-empty SegmentSequence (0062,0002)');
+      }
+      const validSegNums = new Set();
+      for (const segItem of segSeq) {
+        const segNum = itemU16(segItem, '0062,0004');
+        if (!segNum || validSegNums.has(segNum)) {
+          throw new PacsHttpError(400, 'invalid-spec', 'SegmentSequence contains zero or duplicate SegmentNumber');
+        }
+        validSegNums.add(segNum);
+        if (!itemAscii(segItem, '0062,0005')) {
+          throw new PacsHttpError(400, 'invalid-spec', 'SegmentSequence item missing SegmentLabel (0062,0005)');
+        }
+        const hasCode = seqTag => {
+          const c = itemSeq(segItem, seqTag)?.[0];
+          return Boolean(c && itemAscii(c, '0008,0100') && itemAscii(c, '0008,0102') && itemAscii(c, '0008,0104'));
+        };
+        if (!hasCode('0062,0003') || !hasCode('0062,000f')) {
+          throw new PacsHttpError(400, 'invalid-spec', 'SegmentSequence item requires SegmentedPropertyCategoryCodeSequence and SegmentedPropertyTypeCodeSequence');
+        }
+      }
+      const shared = parsed.sequences.get('5200,9229')?.[0];
+      if (!shared) throw new PacsHttpError(400, 'invalid-spec', 'seg export requires SharedFunctionalGroupsSequence (5200,9229)');
+      const segIop = itemDsVec(itemSeq(shared, '0020,9116')?.[0], '0020,0037', 6);
+      const segPs = itemDsVec(itemSeq(shared, '0028,9110')?.[0], '0028,0030', 2);
+      if (!arraysClose(segIop, refFrame0.imageOrientationPatient, 1e-4)) {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg SharedFunctionalGroups ImageOrientationPatient does not match spatial reference series');
+      }
+      if (!arraysClose(segPs, refFrame0.pixelSpacing, 1e-4)) {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg SharedFunctionalGroups PixelSpacing does not match spatial reference series');
+      }
+      const perFrame = parsed.sequences.get('5200,9230') || [];
+      if (perFrame.length !== parsed.numberOfFrames) {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg PerFrameFunctionalGroupsSequence length must match NumberOfFrames');
+      }
+      const spatialObjs = new Map(refInput.objects.map(o => [o.sopInstanceUid, o]));
+      const refSopsSet = new Set();
+      const seenSegPlanes = new Set();
+      for (const pf of perFrame) {
+        const segNum = itemU16(itemSeq(pf, '0062,000a')?.[0], '0062,000b');
+        if (!segNum || !validSegNums.has(segNum)) {
+          throw new PacsHttpError(400, 'invalid-spec', 'seg per-frame ReferencedSegmentNumber is invalid or undefined in SegmentSequence');
+        }
+        const ipp = itemDsVec(itemSeq(pf, '0020,9113')?.[0], '0020,0032', 3);
+        if (!ipp) throw new PacsHttpError(400, 'invalid-spec', 'seg per-frame group missing ImagePositionPatient');
+        const deriv = itemSeq(pf, '0008,9124')?.[0];
+        const srcUid = itemAscii(itemSeq(deriv, '0008,2112')?.[0], '0008,1155');
+        if (!srcUid || !spatialObjs.has(srcUid)) {
+          throw new PacsHttpError(400, 'invalid-spec', `seg frame references unknown source SOPInstanceUID '${srcUid || ''}'`);
+        }
+        const srcFrame = spatialObjs.get(srcUid).frames?.[0];
+        if (!srcFrame || !arraysClose(ipp, srcFrame.imagePositionPatient, 1e-3)) {
+          throw new PacsHttpError(400, 'invalid-spec', 'seg per-frame ImagePositionPatient does not match referenced source frame');
+        }
+        const planeKey = `${segNum}:${ipp.map(v => Math.round(v * 1000)).join(',')}`;
+        if (seenSegPlanes.has(planeKey)) {
+          throw new PacsHttpError(400, 'invalid-spec', 'seg export contains duplicate (SegmentNumber, ImagePositionPatient) frame');
+        }
+        seenSegPlanes.add(planeKey);
+        refSopsSet.add(srcUid);
+      }
+      const refSeriesSeq = parsed.sequences.get('0008,1115') || [];
+      if (!refSeriesSeq.length) {
+        throw new PacsHttpError(400, 'invalid-spec', 'seg export requires ReferencedSeriesSequence (0008,1115)');
+      }
+      for (const serItem of refSeriesSeq) {
+        if (itemAscii(serItem, '0020,000e') !== refInput.seriesInstanceUid) {
+          throw new PacsHttpError(400, 'invalid-spec', 'seg ReferencedSeriesSequence references unexpected SeriesInstanceUID');
+        }
+        for (const inst of itemSeq(serItem, '0008,114a') || []) {
+          const uid = itemAscii(inst, '0008,1155') || '';
+          if (!spatialObjs.has(uid)) {
+            throw new PacsHttpError(400, 'invalid-spec', 'seg ReferencedInstanceSequence contains unknown SOPInstanceUID');
+          }
+        }
+      }
+      return [...refSopsSet].sort();
     }
-    const refFrame = refObj.frames?.[0];
-    if (!refFrame) {
-      throw new PacsHttpError(400, 'invalid-spec', 'referenced source frame geometry missing');
+
+    if (exp.family === 'sr') {
+      if (parsed.sopClassUid !== SOP_COMPREHENSIVE_SR_STORAGE && parsed.sopClassUid !== SOP_ENHANCED_SR_STORAGE) {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr export requires Comprehensive SR or Enhanced SR SOPClassUID');
+      }
+      if (parsed.modality.toUpperCase() !== 'SR') {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr export requires Modality=SR');
+      }
+      if (parsed.hasPixelData) {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr export must not contain PixelData');
+      }
+      for (const tag of parsed.topLevelTags) {
+        if (!ALLOWED_SR_TAGS.has(tag)) {
+          throw new PacsHttpError(400, 'invalid-spec', `disallowed DICOM tag (${tag}) for sr export`);
+        }
+      }
+      for (const [parent, child] of parsed.nestedTags || []) {
+        if (!isAllowedSrNestedTag(parent, child)) {
+          throw new PacsHttpError(400, 'invalid-spec', `disallowed nested DICOM tag (${child}) inside (${parent}) for sr export`);
+        }
+      }
+      if (parsed.valueType !== 'CONTAINER' || parsed.continuityOfContent !== 'SEPARATE') {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr root requires ValueType=CONTAINER and ContinuityOfContent=SEPARATE');
+      }
+      if (parsed.completionFlag !== 'COMPLETE' || parsed.verificationFlag !== 'UNVERIFIED') {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr requires CompletionFlag=COMPLETE and VerificationFlag=UNVERIFIED');
+      }
+      const rootConcept = parsed.sequences.get('0040,a043')?.[0];
+      if (!rootConcept || itemAscii(rootConcept, '0008,0100') !== '126000' || itemAscii(rootConcept, '0008,0102') !== 'DCM') {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr ConceptNameCodeSequence must be (126000, DCM, Imaging Measurement Report)');
+      }
+      const tpl = parsed.sequences.get('0040,a504')?.[0];
+      if (!tpl || itemAscii(tpl, '0008,0105') !== 'DCMR' || itemAscii(tpl, '0040,db00') !== '1500') {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr ContentTemplateSequence must declare MappingResource=DCMR, TemplateIdentifier=1500');
+      }
+      const allowedEvidenceSeries = new Map();
+      for (const [sop, obj] of allSourceObjs.entries()) {
+        allowedEvidenceSeries.set(sop, obj.seriesInstanceUid);
+      }
+      if (exp.referencedSeg) {
+        allowedEvidenceSeries.set(exp.referencedSeg.sopInstanceUid, exp.referencedSeg.seriesInstanceUid);
+      }
+      const evidenceSeq = parsed.sequences.get('0040,a375') || [];
+      if (!evidenceSeq.length) {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr requires CurrentRequestedProcedureEvidenceSequence (0040,A375)');
+      }
+      const evidenceSops = new Set();
+      for (const studyItem of evidenceSeq) {
+        if (itemAscii(studyItem, '0020,000d') !== ret.studyInstanceUid) {
+          throw new PacsHttpError(400, 'invalid-spec', 'sr evidence references mismatched StudyInstanceUID');
+        }
+        for (const serItem of itemSeq(studyItem, '0008,1115') || []) {
+          const serUid = itemAscii(serItem, '0020,000e') || '';
+          for (const sopItem of itemSeq(serItem, '0008,1199') || []) {
+            const uid = itemAscii(sopItem, '0008,1155') || '';
+            if (!allowedEvidenceSeries.has(uid)) {
+              throw new PacsHttpError(400, 'invalid-spec', `sr evidence references unauthorized SOPInstanceUID '${uid}'`);
+            }
+            if (serUid !== allowedEvidenceSeries.get(uid)) {
+              throw new PacsHttpError(400, 'invalid-spec', 'sr evidence SeriesInstanceUID does not match referenced SOPInstanceUID');
+            }
+            evidenceSops.add(uid);
+          }
+        }
+      }
+      if (!evidenceSops.size) {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr evidence must reference at least one source instance');
+      }
+      const contentSeq = parsed.sequences.get('0040,a730');
+      if (!contentSeq) {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr requires ContentSequence (0040,A730)');
+      }
+      let numCount = 0;
+      const contentSops = new Set();
+      const walkSr = items => {
+        for (const item of items) {
+          for (const r of itemSeq(item, '0008,1199') || []) {
+            const uid = itemAscii(r, '0008,1155') || '';
+            if (!allowedEvidenceSeries.has(uid)) {
+              throw new PacsHttpError(400, 'invalid-spec', `sr ContentSequence references unauthorized SOPInstanceUID '${uid}'`);
+            }
+            contentSops.add(uid);
+          }
+          if (itemAscii(item, '0040,a040') === 'NUM') {
+            const mv = itemSeq(item, '0040,a300')?.[0];
+            if (!mv) throw new PacsHttpError(400, 'invalid-spec', 'sr NUM item missing MeasuredValueSequence');
+            const dsRaw = itemAscii(mv, '0040,a30a');
+            const dsVal = dsRaw !== null && dsRaw !== '' ? Number(dsRaw) : NaN;
+            if (!Number.isFinite(dsVal)) {
+              throw new PacsHttpError(400, 'invalid-spec', 'sr NUM item has missing or non-finite NumericValue');
+            }
+            if (mv.has('0040,a161') && itemF64(mv, '0040,a161') === null) {
+              throw new PacsHttpError(400, 'invalid-spec', 'sr NUM item has non-finite FloatingPointValue');
+            }
+            const u = itemSeq(mv, '0040,08ea')?.[0];
+            if (!u || !itemAscii(u, '0008,0100') || itemAscii(u, '0008,0102') !== 'UCUM') {
+              throw new PacsHttpError(400, 'invalid-spec', 'sr NUM item requires UCUM MeasurementUnitsCodeSequence');
+            }
+            numCount += 1;
+          }
+          const children = itemSeq(item, '0040,a730');
+          if (children) walkSr(children);
+        }
+      };
+      walkSr(contentSeq);
+      if (numCount === 0) {
+        throw new PacsHttpError(400, 'invalid-spec', 'sr TID 1500 report must contain at least one coded NUM measurement');
+      }
+      if (exp.referencedSeg) {
+        if (!evidenceSops.has(exp.referencedSeg.sopInstanceUid) || !contentSops.has(exp.referencedSeg.sopInstanceUid)) {
+          throw new PacsHttpError(400, 'invalid-spec', 'sr with mapping.referencedExportId must reference the companion SEG in both evidence and ContentSequence');
+        }
+      }
+      return [...evidenceSops].sort();
     }
-    if (parsed.rows !== refFrame.rows || parsed.columns !== refFrame.columns) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR Rows/Columns do not match referenced source frame');
-    }
-    if (!arraysClose(parsed.pixelSpacing, refFrame.pixelSpacing, 1e-4)) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR PixelSpacing does not match referenced source frame');
-    }
-    if (!arraysClose(parsed.imagePositionPatient, refFrame.imagePositionPatient, 1e-3)) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR ImagePositionPatient does not match referenced source frame');
-    }
-    if (!arraysClose(parsed.imageOrientationPatient, refFrame.imageOrientationPatient, 1e-4)) {
-      throw new PacsHttpError(400, 'invalid-spec', 'derivedMR ImageOrientationPatient does not match referenced source frame');
-    }
+
+    throw new PacsHttpError(400, 'invalid-spec', `unsupported export family '${exp.family}'`);
   };
 
   const runRetrieval = async transferId => {
@@ -2995,9 +3258,10 @@ export function createPacsGateway({
               throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
             }
             if (ret.status !== 'ready') throw new PacsHttpError(409, 'conflict', 'retrieval is not ready');
-            if (body.family === 'derivedMR') {
+            let referencedSeg = null;
+            if (body.family === 'derivedMR' || body.family === 'seg' || body.family === 'sr') {
               const spatialRole = typeof body.mapping?.spatialReferenceRole === 'string' ? body.mapping.spatialReferenceRole : '';
-              if (!spatialRole) throw new PacsHttpError(400, 'invalid-spec', 'mapping.spatialReferenceRole is required for derivedMR');
+              if (!spatialRole) throw new PacsHttpError(400, 'invalid-spec', `mapping.spatialReferenceRole is required for ${body.family}`);
               if (!ret.inputs.some(i => i.role === spatialRole)) {
                 throw new PacsHttpError(400, 'invalid-spec', `mapping.spatialReferenceRole '${spatialRole}' is not in the parent retrieval`);
               }
@@ -3008,6 +3272,30 @@ export function createPacsGateway({
                   }
                 }
               }
+              if ((body.family === 'seg' || body.family === 'sr') && body.objectCount !== 1) {
+                throw new PacsHttpError(400, 'invalid-spec', `${body.family} export requires objectCount == 1`);
+              }
+              if (body.family === 'sr' && body.mapping?.referencedExportId !== undefined) {
+                const refExpId = typeof body.mapping.referencedExportId === 'string' ? body.mapping.referencedExportId.trim() : '';
+                if (!refExpId) throw new PacsHttpError(400, 'invalid-spec', 'mapping.referencedExportId must be a non-empty string');
+                const segExp = state.exports[refExpId];
+                if (!segExp || segExp.owner !== owner) {
+                  throw new PacsHttpError(400, 'invalid-spec', 'mapping.referencedExportId does not refer to a known export owned by this pairing');
+                }
+                if (isExpired(segExp.expiresAt)) {
+                  throw new PacsHttpError(410, 'expired', 'referenced SEG export has expired');
+                }
+                if (segExp.family !== 'seg' || segExp.retrievalId !== ret.retrievalId || segExp.nodeId !== node.id) {
+                  throw new PacsHttpError(400, 'invalid-spec', "mapping.referencedExportId must reference a 'seg' export for the same retrieval and destination node");
+                }
+                referencedSeg = {
+                  exportId: segExp.exportId,
+                  seriesInstanceUid: segExp.seriesInstanceUid,
+                  sopInstanceUid: segExp.slots[0].sopInstanceUid,
+                };
+              }
+            } else {
+              throw new PacsHttpError(400, 'invalid-spec', `unsupported export family '${body.family}'`);
             }
 
             const canonicalSource = ret.inputs
@@ -3049,6 +3337,10 @@ export function createPacsGateway({
               forbiddenUids.add(inp.seriesInstanceUid);
               for (const u of inp.expectedSopInstanceUids) forbiddenUids.add(u);
             }
+            if (referencedSeg) {
+              forbiddenUids.add(referencedSeg.seriesInstanceUid);
+              forbiddenUids.add(referencedSeg.sopInstanceUid);
+            }
             const allocUid = () => {
               let u = newDicomUid();
               while (forbiddenUids.has(u)) u = newDicomUid();
@@ -3081,6 +3373,7 @@ export function createPacsGateway({
               method: body.method,
               resultDigest: body.resultDigest,
               mapping: body.mapping,
+              referencedSeg,
               naturalKeyDigest,
               sourceInventoryDigest,
               requestKeyDigest: sha256Bytes(Buffer.from(key)),
@@ -3131,11 +3424,7 @@ export function createPacsGateway({
           if (parsed.seriesInstanceUid !== exp.seriesInstanceUid || parsed.sopInstanceUid !== slot.sopInstanceUid) {
             throw new PacsHttpError(400, 'invalid-spec', 'DICOM UIDs do not match reserved export slot');
           }
-          if (exp.family === 'derivedMR') {
-            validateDerivedMrObject(parsed, exp, ret);
-          } else if (parsed.hasPrivateTags) {
-            throw new PacsHttpError(400, 'invalid-spec', 'private DICOM tags are forbidden');
-          }
+          const referencedSops = validateExportObject(parsed, exp, ret);
           if (!node.acceptedSopClasses.includes(parsed.sopClassUid)) throw new PacsHttpError(400, 'invalid-spec', 'SOPClassUID not accepted by destination');
           if (!node.acceptedTransferSyntaxes.includes(parsed.transferSyntaxUid)) throw new PacsHttpError(400, 'invalid-spec', 'TransferSyntaxUID not accepted by destination');
           if (
@@ -3163,7 +3452,7 @@ export function createPacsGateway({
           slot.bytes = bytes.length;
           slot.sopClassUid = parsed.sopClassUid;
           slot.transferSyntaxUid = parsed.transferSyntaxUid;
-          slot.sourceImageSopUids = parsed.sourceImageSopUids;
+          slot.sourceImageSopUids = referencedSops;
           persistState();
           return json(response, 200, { exportId: exp.exportId, slot: slotIndex, bytes: slot.bytes, sha256: storedHash, sopInstanceUid: slot.sopInstanceUid });
         }
@@ -3196,8 +3485,8 @@ export function createPacsGateway({
             if (!node.acceptedSopClasses.includes(parsed.sopClassUid) || !node.acceptedTransferSyntaxes.includes(parsed.transferSyntaxUid)) {
               throw new PacsHttpError(409, 'profile-changed', 'destination acceptance profile no longer matches staged object');
             }
+            validateExportObject(parsed, exp, ret);
             if (exp.family === 'derivedMR') {
-              validateDerivedMrObject(parsed, exp, ret);
               if (Array.isArray(parsed.imagePositionPatient) && parsed.imagePositionPatient.length === 3) {
                 const planeKey = parsed.imagePositionPatient.map(v => Math.round(v * 1000)).join(',');
                 if (seenPlanes.has(planeKey)) {

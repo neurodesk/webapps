@@ -9,7 +9,10 @@ use compute_server::pacs::config::{
     AdapterConfig, AuditPolicy, CleanupPolicy, PacsConfig, PacsLimits, PacsNodeConfig,
     PacsOperation, VerificationMethod,
 };
-use compute_server::pacs::dicom::{SOP_MR_IMAGE_STORAGE, TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE};
+use compute_server::pacs::dicom::{
+    SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE, SOP_MR_IMAGE_STORAGE, SOP_SEG_STORAGE,
+    TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE,
+};
 use compute_server::pacs::store::{OwnerGrant, SlotTransferStatus, StudyScope};
 use compute_server::server;
 use reqwest::StatusCode;
@@ -4202,6 +4205,891 @@ async fn stage3_readback_edge_cases_auth_recheck_and_viewer_gating() {
         rec.viewer_confirmation.as_ref().unwrap()["viewerProduct"],
         "Orthanc Stone Web Viewer"
     );
+
+    running.shutdown().await;
+}
+
+#[tokio::test]
+async fn stage4_seg_and_sr_gating_validation_and_readback() {
+    let vr_long: [&[u8; 2]; 12] = [
+        b"OB", b"OD", b"OF", b"OL", b"OV", b"OW", b"SQ", b"SV", b"UC", b"UN", b"UR", b"UT",
+    ];
+    let push_el = |buf: &mut Vec<u8>, g: u16, e: u16, vr: &[u8; 2], data: &[u8]| {
+        buf.extend_from_slice(&g.to_le_bytes());
+        buf.extend_from_slice(&e.to_le_bytes());
+        buf.extend_from_slice(vr);
+        let pad = usize::from(data.len() % 2 == 1);
+        let pad_byte = if vr == b"UI" || vr == b"OB" || vr == b"OW" {
+            0u8
+        } else {
+            b' '
+        };
+        let total = data.len() + pad;
+        if vr_long.contains(&vr) {
+            buf.extend_from_slice(&0u16.to_le_bytes());
+            buf.extend_from_slice(&(total as u32).to_le_bytes());
+        } else {
+            buf.extend_from_slice(&(total as u16).to_le_bytes());
+        }
+        buf.extend_from_slice(data);
+        if pad == 1 {
+            buf.push(pad_byte);
+        }
+    };
+    let wrap_item = |body: &[u8]| -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + body.len());
+        out.extend_from_slice(&0xFFFEu16.to_le_bytes());
+        out.extend_from_slice(&0xE000u16.to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(body);
+        out
+    };
+    let make_code_sq = |code: &str, scheme: &str, meaning: &str| -> Vec<u8> {
+        let mut b = Vec::new();
+        push_el(&mut b, 0x0008, 0x0100, b"SH", code.as_bytes());
+        push_el(&mut b, 0x0008, 0x0102, b"SH", scheme.as_bytes());
+        push_el(&mut b, 0x0008, 0x0104, b"LO", meaning.as_bytes());
+        wrap_item(&b)
+    };
+    let make_part10 = |sop_class: &str, sop_uid: &str, ds: &[u8]| -> Vec<u8> {
+        let mut meta = Vec::new();
+        push_el(&mut meta, 0x0002, 0x0001, b"OB", &[0, 1]);
+        push_el(&mut meta, 0x0002, 0x0002, b"UI", sop_class.as_bytes());
+        push_el(&mut meta, 0x0002, 0x0003, b"UI", sop_uid.as_bytes());
+        push_el(
+            &mut meta,
+            0x0002,
+            0x0010,
+            b"UI",
+            TS_EXPLICIT_VR_LE.as_bytes(),
+        );
+        push_el(
+            &mut meta,
+            0x0002,
+            0x0012,
+            b"UI",
+            b"1.2.826.0.1.3680043.10.1",
+        );
+        let mut out = vec![0u8; 128];
+        out.extend_from_slice(b"DICM");
+        push_el(
+            &mut out,
+            0x0002,
+            0x0000,
+            b"UL",
+            &(meta.len() as u32).to_le_bytes(),
+        );
+        out.extend_from_slice(&meta);
+        out.extend_from_slice(ds);
+        out
+    };
+
+    // 1. Config validation enforces SOP class alignment and immutable read-back protection.
+    let bad_seg_cfg = PacsConfig {
+        limits: PacsLimits {
+            owner_bytes: 50_000_000,
+            installation_bytes: 100_000_000,
+            max_instances: 64,
+            retention_seconds: 3600,
+            search_seconds: 300,
+            max_search_results: 50,
+            receiver_spool_bytes: 50_000_000,
+        },
+        audit: AuditPolicy {
+            enabled: true,
+            retention_days: 30,
+            include_protected_identifiers: false,
+        },
+        cleanup: CleanupPolicy {
+            enabled: true,
+            duplicate_prevention_seconds: 3600,
+            allow_protected_delivery_records: true,
+        },
+        nodes: vec![PacsNodeConfig {
+            id: "bad-seg".into(),
+            profile_revision: "r1".into(),
+            destination_identity: "bad-seg".into(),
+            destination_product: None,
+            viewer_product: None,
+            operations: vec![
+                PacsOperation::Search,
+                PacsOperation::Retrieve,
+                PacsOperation::Store,
+            ],
+            output_families: vec!["seg".into()],
+            verification: vec![VerificationMethod::Query],
+            accepted_sop_classes: vec![SOP_MR_IMAGE_STORAGE.into()],
+            accepted_transfer_syntaxes: vec![TS_EXPLICIT_VR_LE.into()],
+            duplicate_policy: "ignore".into(),
+            coercion_policy: "none".into(),
+            allowed_coercions: vec![],
+            pixel_tolerance: 1e-3,
+            geometry_tolerance_mm: 1e-3,
+            adapter: AdapterConfig::Memory {
+                name: Some("bad-seg".into()),
+            },
+        }],
+    };
+    assert!(
+        bad_seg_cfg.validate().is_err(),
+        "outputFamily 'seg' without Segmentation Storage in acceptedSopClasses must be rejected"
+    );
+
+    let mut bad_coercion_cfg = bad_seg_cfg.clone();
+    bad_coercion_cfg.nodes[0]
+        .accepted_sop_classes
+        .push(SOP_SEG_STORAGE.into());
+    bad_coercion_cfg.nodes[0].coercion_policy = "allowlist".into();
+    bad_coercion_cfg.nodes[0].allowed_coercions = vec!["SegmentSequence".into()];
+    assert!(
+        bad_coercion_cfg.validate().is_err(),
+        "SegmentSequence must be immutable and rejected in allowedCoercions"
+    );
+
+    let mut bad_sr_coercion_cfg = bad_seg_cfg.clone();
+    bad_sr_coercion_cfg.nodes[0].output_families = vec!["sr".into()];
+    bad_sr_coercion_cfg.nodes[0].accepted_sop_classes = vec![SOP_COMPREHENSIVE_SR_STORAGE.into()];
+    bad_sr_coercion_cfg.nodes[0].coercion_policy = "allowlist".into();
+    bad_sr_coercion_cfg.nodes[0].allowed_coercions = vec!["ContentSequence".into()];
+    assert!(
+        bad_sr_coercion_cfg.validate().is_err(),
+        "ContentSequence must be immutable and rejected in allowedCoercions"
+    );
+
+    // 2. Start server with two nodes: `mr-only` (derivedMR only) and `seg-sr` (derivedMR + seg + sr).
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = PacsConfig {
+        limits: bad_seg_cfg.limits.clone(),
+        audit: bad_seg_cfg.audit.clone(),
+        cleanup: bad_seg_cfg.cleanup.clone(),
+        nodes: vec![
+            PacsNodeConfig {
+                id: "mr-only".into(),
+                profile_revision: "r4-mr".into(),
+                destination_identity: "mr-only".into(),
+                destination_product: None,
+                viewer_product: None,
+                operations: vec![
+                    PacsOperation::Search,
+                    PacsOperation::Retrieve,
+                    PacsOperation::Store,
+                ],
+                output_families: vec!["derivedMR".into()],
+                verification: vec![VerificationMethod::Query, VerificationMethod::ReadBack],
+                accepted_sop_classes: vec![SOP_MR_IMAGE_STORAGE.into()],
+                accepted_transfer_syntaxes: vec![
+                    TS_EXPLICIT_VR_LE.into(),
+                    TS_IMPLICIT_VR_LE.into(),
+                ],
+                duplicate_policy: "ignore".into(),
+                coercion_policy: "none".into(),
+                allowed_coercions: vec![],
+                pixel_tolerance: 1e-3,
+                geometry_tolerance_mm: 1e-3,
+                adapter: AdapterConfig::Memory {
+                    name: Some("s4-shared".into()),
+                },
+            },
+            PacsNodeConfig {
+                id: "seg-sr".into(),
+                profile_revision: "r4-full".into(),
+                destination_identity: "seg-sr".into(),
+                destination_product: None,
+                viewer_product: None,
+                operations: vec![
+                    PacsOperation::Search,
+                    PacsOperation::Retrieve,
+                    PacsOperation::Store,
+                ],
+                output_families: vec!["derivedMR".into(), "seg".into(), "sr".into()],
+                verification: vec![VerificationMethod::Query, VerificationMethod::ReadBack],
+                accepted_sop_classes: vec![
+                    SOP_MR_IMAGE_STORAGE.into(),
+                    SOP_SEG_STORAGE.into(),
+                    SOP_COMPREHENSIVE_SR_STORAGE.into(),
+                    SOP_ENHANCED_SR_STORAGE.into(),
+                ],
+                accepted_transfer_syntaxes: vec![
+                    TS_EXPLICIT_VR_LE.into(),
+                    TS_IMPLICIT_VR_LE.into(),
+                ],
+                duplicate_policy: "ignore".into(),
+                coercion_policy: "none".into(),
+                allowed_coercions: vec![],
+                pixel_tolerance: 1e-3,
+                geometry_tolerance_mm: 1e-3,
+                adapter: AdapterConfig::Memory {
+                    name: Some("s4-shared".into()),
+                },
+            },
+        ],
+    };
+    let scfg = serve_config(tmp.path().to_path_buf(), false, cfg);
+    let running = server::start(scfg).await.unwrap();
+    let pacs = running.pacs.clone().unwrap();
+    let base = running.base_url("http");
+    let http = reqwest::Client::new();
+
+    // Seed 2 MR slices into the shared memory PACS.
+    let study_uid = "1.2.826.0.1.3680043.10.400.1";
+    let series_uid = "1.2.826.0.1.3680043.10.400.2";
+    let sop1 = "1.2.826.0.1.3680043.10.400.3.1";
+    let sop2 = "1.2.826.0.1.3680043.10.400.3.2";
+    let mem = pacs.memory_backend("s4-shared").unwrap();
+    mem.insert_remote(make_mr(
+        "PAT400", study_uid, series_uid, sop1, 1, 0.0, None, false,
+    ))
+    .unwrap();
+    mem.insert_remote(make_mr(
+        "PAT400", study_uid, series_uid, sop2, 2, 1.0, None, false,
+    ))
+    .unwrap();
+
+    let (token, owner) = pair(&http, &base).await;
+    pacs.grant_owner(OwnerGrant {
+        owner: owner.clone(),
+        principal: "p-s4".into(),
+        node_id: "mr-only".into(),
+        operations: vec![
+            PacsOperation::Search,
+            PacsOperation::Retrieve,
+            PacsOperation::Store,
+        ],
+        output_families: vec!["derivedMR".into()],
+        study_scope: StudyScope {
+            allow_all_studies: true,
+            ..Default::default()
+        },
+        granted_at: "2026-12-16T00:00:00Z".into(),
+        granted_by: "op".into(),
+    })
+    .unwrap();
+    pacs.grant_owner(OwnerGrant {
+        owner: owner.clone(),
+        principal: "p-s4".into(),
+        node_id: "seg-sr".into(),
+        operations: vec![
+            PacsOperation::Search,
+            PacsOperation::Retrieve,
+            PacsOperation::Store,
+        ],
+        output_families: vec!["derivedMR".into(), "seg".into(), "sr".into()],
+        study_scope: StudyScope {
+            allow_all_studies: true,
+            ..Default::default()
+        },
+        granted_at: "2026-12-16T00:00:00Z".into(),
+        granted_by: "op".into(),
+    })
+    .unwrap();
+
+    // Search & retrieve on `seg-sr`.
+    let search_res: Value = http
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "search-s4")
+        .json(&json!({
+            "nodeId": "seg-sr",
+            "profileRevision": "r4-full",
+            "filters": { "patientId": "PAT400" }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let search_id = search_res["searchId"].as_str().unwrap();
+    let series_id = search_res["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap();
+    let ret_res: Value = http
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "ret-s4")
+        .json(&json!({
+            "searchId": search_id,
+            "inputs": [{ "role": "image", "seriesId": series_id }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let ret_id = ret_res["retrievalId"].as_str().unwrap();
+    for _ in 0..40 {
+        let det: Value = http
+            .get(format!("{base}/api/v1/dicom/retrievals/{ret_id}"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if det["status"] == "ready" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    // 3. Capability gating: `mr-only` MUST reject both `seg` and `sr` with 403!
+    for fam in ["seg", "sr"] {
+        let r = http
+            .post(format!("{base}/api/v1/dicom/exports"))
+            .bearer_auth(&token)
+            .header("Idempotency-Key", format!("forbid-{fam}"))
+            .json(&json!({
+                "retrievalId": ret_id,
+                "nodeId": "mr-only",
+                "profileRevision": "r4-mr",
+                "family": fam,
+                "method": { "app": "brain-extraction" },
+                "resultDigest": "d-forbid",
+                "mapping": { "spatialReferenceRole": "image" },
+                "objectCount": 1
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            r.status(),
+            StatusCode::FORBIDDEN,
+            "derivedMR-only node must reject family '{fam}'"
+        );
+    }
+
+    // 4. Reserve & build a valid 2-frame BINARY DICOM SEG on `seg-sr`.
+    let seg_res: Value = http
+        .post(format!("{base}/api/v1/dicom/exports"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "exp-seg-1")
+        .json(&json!({
+            "retrievalId": ret_id,
+            "nodeId": "seg-sr",
+            "profileRevision": "r4-full",
+            "family": "seg",
+            "method": { "app": "brain-extraction", "version": "0.6" },
+            "resultDigest": "seg-digest-1",
+            "mapping": { "spatialReferenceRole": "image" },
+            "objectCount": 1
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let seg_exp_id = seg_res["exportId"].as_str().unwrap();
+    let seg_series_uid = seg_res["seriesInstanceUid"].as_str().unwrap();
+    let seg_sop_uid = seg_res["slots"][0]["sopInstanceUid"].as_str().unwrap();
+
+    let build_seg = |for_uid: &str, src_sop1: &str, px_bytes: &[u8]| -> Vec<u8> {
+        let mut ds = Vec::new();
+        push_el(&mut ds, 0x0008, 0x0008, b"CS", b"DERIVED\\PRIMARY");
+        push_el(&mut ds, 0x0008, 0x0016, b"UI", SOP_SEG_STORAGE.as_bytes());
+        push_el(&mut ds, 0x0008, 0x0018, b"UI", seg_sop_uid.as_bytes());
+        push_el(&mut ds, 0x0008, 0x0050, b"SH", b"ACC001");
+        push_el(&mut ds, 0x0008, 0x0060, b"CS", b"SEG");
+        push_el(&mut ds, 0x0008, 0x0070, b"LO", b"Neurodesk");
+        push_el(&mut ds, 0x0008, 0x103E, b"LO", b"Brain mask");
+        push_el(&mut ds, 0x0008, 0x1090, b"LO", b"brain-extraction");
+        // ReferencedSeriesSequence (0008,1115)
+        let mut ref_insts = Vec::new();
+        for u in [src_sop1, sop2] {
+            let mut it = Vec::new();
+            push_el(
+                &mut it,
+                0x0008,
+                0x1150,
+                b"UI",
+                SOP_MR_IMAGE_STORAGE.as_bytes(),
+            );
+            push_el(&mut it, 0x0008, 0x1155, b"UI", u.as_bytes());
+            ref_insts.extend_from_slice(&wrap_item(&it));
+        }
+        let mut ref_ser_item = Vec::new();
+        push_el(&mut ref_ser_item, 0x0008, 0x114A, b"SQ", &ref_insts);
+        push_el(
+            &mut ref_ser_item,
+            0x0020,
+            0x000E,
+            b"UI",
+            series_uid.as_bytes(),
+        );
+        push_el(&mut ds, 0x0008, 0x1115, b"SQ", &wrap_item(&ref_ser_item));
+        push_el(&mut ds, 0x0010, 0x0010, b"PN", b"DOE^JANE");
+        push_el(&mut ds, 0x0010, 0x0020, b"LO", b"PAT400");
+        push_el(&mut ds, 0x0010, 0x0021, b"LO", b"HOSP");
+        push_el(&mut ds, 0x0010, 0x0030, b"DA", b"19800101");
+        push_el(&mut ds, 0x0010, 0x0040, b"CS", b"F");
+        push_el(&mut ds, 0x0018, 0x1000, b"LO", b"ND-01");
+        push_el(&mut ds, 0x0018, 0x1020, b"LO", b"brain-extraction 0.6");
+        push_el(&mut ds, 0x0020, 0x000D, b"UI", study_uid.as_bytes());
+        push_el(&mut ds, 0x0020, 0x000E, b"UI", seg_series_uid.as_bytes());
+        push_el(&mut ds, 0x0020, 0x0011, b"IS", b"9010");
+        push_el(&mut ds, 0x0020, 0x0013, b"IS", b"1");
+        push_el(&mut ds, 0x0020, 0x0052, b"UI", for_uid.as_bytes());
+        push_el(&mut ds, 0x0028, 0x0002, b"US", &1u16.to_le_bytes());
+        push_el(&mut ds, 0x0028, 0x0004, b"CS", b"MONOCHROME2");
+        push_el(&mut ds, 0x0028, 0x0008, b"IS", b"2");
+        push_el(&mut ds, 0x0028, 0x0010, b"US", &4u16.to_le_bytes());
+        push_el(&mut ds, 0x0028, 0x0011, b"US", &4u16.to_le_bytes());
+        push_el(&mut ds, 0x0028, 0x0100, b"US", &1u16.to_le_bytes());
+        push_el(&mut ds, 0x0028, 0x0101, b"US", &1u16.to_le_bytes());
+        push_el(&mut ds, 0x0028, 0x0102, b"US", &0u16.to_le_bytes());
+        push_el(&mut ds, 0x0028, 0x0103, b"US", &0u16.to_le_bytes());
+        push_el(&mut ds, 0x0028, 0x2110, b"CS", b"00");
+        push_el(&mut ds, 0x0062, 0x0001, b"CS", b"BINARY");
+        let mut seg_item = Vec::new();
+        push_el(
+            &mut seg_item,
+            0x0062,
+            0x0003,
+            b"SQ",
+            &make_code_sq("123037004", "SCT", "Anatomical Structure"),
+        );
+        push_el(&mut seg_item, 0x0062, 0x0004, b"US", &1u16.to_le_bytes());
+        push_el(&mut seg_item, 0x0062, 0x0005, b"LO", b"Brain");
+        push_el(&mut seg_item, 0x0062, 0x0008, b"CS", b"AUTOMATIC");
+        push_el(&mut seg_item, 0x0062, 0x0009, b"LO", b"BET");
+        push_el(
+            &mut seg_item,
+            0x0062,
+            0x000F,
+            b"SQ",
+            &make_code_sq("12738006", "SCT", "Brain"),
+        );
+        push_el(&mut ds, 0x0062, 0x0002, b"SQ", &wrap_item(&seg_item));
+        push_el(&mut ds, 0x0070, 0x0080, b"CS", b"BRAIN_MASK");
+        // SharedFunctionalGroupsSequence (5200,9229)
+        let mut po_item = Vec::new();
+        push_el(&mut po_item, 0x0020, 0x0037, b"DS", b"1\\0\\0\\0\\1\\0");
+        let mut pm_item = Vec::new();
+        push_el(&mut pm_item, 0x0018, 0x0050, b"DS", b"1");
+        push_el(&mut pm_item, 0x0028, 0x0030, b"DS", b"1\\1");
+        let mut shared_item = Vec::new();
+        push_el(
+            &mut shared_item,
+            0x0020,
+            0x9116,
+            b"SQ",
+            &wrap_item(&po_item),
+        );
+        push_el(
+            &mut shared_item,
+            0x0028,
+            0x9110,
+            b"SQ",
+            &wrap_item(&pm_item),
+        );
+        push_el(&mut ds, 0x5200, 0x9229, b"SQ", &wrap_item(&shared_item));
+        // PerFrameFunctionalGroupsSequence (5200,9230)
+        let mut pf_all = Vec::new();
+        for (src_u, z_str) in [(src_sop1, "0\\0\\0.000"), (sop2, "0\\0\\1.000")] {
+            let mut src_it = Vec::new();
+            push_el(
+                &mut src_it,
+                0x0008,
+                0x1150,
+                b"UI",
+                SOP_MR_IMAGE_STORAGE.as_bytes(),
+            );
+            push_el(&mut src_it, 0x0008, 0x1155, b"UI", src_u.as_bytes());
+            let mut deriv_it = Vec::new();
+            push_el(&mut deriv_it, 0x0008, 0x2112, b"SQ", &wrap_item(&src_it));
+            let mut pp_it = Vec::new();
+            push_el(&mut pp_it, 0x0020, 0x0032, b"DS", z_str.as_bytes());
+            let mut sid_it = Vec::new();
+            push_el(&mut sid_it, 0x0062, 0x000B, b"US", &1u16.to_le_bytes());
+            let mut pf_it = Vec::new();
+            push_el(&mut pf_it, 0x0008, 0x9124, b"SQ", &wrap_item(&deriv_it));
+            push_el(&mut pf_it, 0x0020, 0x9113, b"SQ", &wrap_item(&pp_it));
+            push_el(&mut pf_it, 0x0062, 0x000A, b"SQ", &wrap_item(&sid_it));
+            pf_all.extend_from_slice(&wrap_item(&pf_it));
+        }
+        push_el(&mut ds, 0x5200, 0x9230, b"SQ", &pf_all);
+        push_el(&mut ds, 0x7FE0, 0x0010, b"OB", px_bytes);
+        make_part10(SOP_SEG_STORAGE, seg_sop_uid, &ds)
+    };
+
+    // Reject SEG with wrong FrameOfReferenceUID or fabricated source SOPInstanceUID!
+    let bad_for_seg = build_seg("1.2.999.wrong.for", sop1, &[0x0F, 0x00, 0xF0, 0x00]);
+    assert_eq!(
+        http.post(format!(
+            "{base}/api/v1/dicom/exports/{seg_exp_id}/objects/0"
+        ))
+        .bearer_auth(&token)
+        .header("Content-Type", "application/dicom")
+        .body(bad_for_seg)
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let bad_src_seg = build_seg(
+        "1.2.826.0.1.3680043.10.1.99",
+        "1.2.999.fake.sop",
+        &[0x0F, 0x00, 0xF0, 0x00],
+    );
+    assert_eq!(
+        http.post(format!(
+            "{base}/api/v1/dicom/exports/{seg_exp_id}/objects/0"
+        ))
+        .bearer_auth(&token)
+        .header("Content-Type", "application/dicom")
+        .body(bad_src_seg)
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // Valid SEG uploads, seals, delivers, and passes query + readBack!
+    let good_seg = build_seg(
+        "1.2.826.0.1.3680043.10.1.99",
+        sop1,
+        &[0x0F, 0x00, 0xF0, 0x00],
+    );
+    assert_eq!(
+        http.post(format!(
+            "{base}/api/v1/dicom/exports/{seg_exp_id}/objects/0"
+        ))
+        .bearer_auth(&token)
+        .header("Content-Type", "application/dicom")
+        .body(good_seg.clone())
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+    let sealed_seg: Value = http
+        .post(format!("{base}/api/v1/dicom/exports/{seg_exp_id}/seal"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tx_seg: Value = http
+        .post(format!("{base}/api/v1/dicom/transfers"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "tx-seg-1")
+        .json(&json!({
+            "exportId": seg_exp_id,
+            "manifestDigest": sealed_seg["manifestDigest"],
+            "profileRevision": "r4-full"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tx_seg_id = tx_seg["transferId"].as_str().unwrap();
+    let mut final_seg = Value::Null;
+    for _ in 0..40 {
+        let s: Value = http
+            .get(format!("{base}/api/v1/dicom/transfers/{tx_seg_id}"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if s["state"] == "accepted" {
+            final_seg = s;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(final_seg["verification"]["readBack"]["complete"], true);
+    assert_eq!(final_seg["verification"]["readBack"]["maxPixelDelta"], 0.0);
+    assert_eq!(
+        final_seg["verification"]["readBack"]["escalations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // 5. Companion TID 1500 SR referencing `seg_exp_id`: reject missing SEG ref / non-UCUM, accept valid, escalate on readBack tamper!
+    let sr_res: Value = http
+        .post(format!("{base}/api/v1/dicom/exports"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "exp-sr-1")
+        .json(&json!({
+            "retrievalId": ret_id,
+            "nodeId": "seg-sr",
+            "profileRevision": "r4-full",
+            "family": "sr",
+            "method": { "app": "brain-extraction", "version": "0.6" },
+            "resultDigest": "sr-digest-1",
+            "mapping": { "spatialReferenceRole": "image", "referencedExportId": seg_exp_id },
+            "objectCount": 1
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let sr_exp_id = sr_res["exportId"].as_str().unwrap();
+    let sr_series_uid = sr_res["seriesInstanceUid"].as_str().unwrap();
+    let sr_sop_uid = sr_res["slots"][0]["sopInstanceUid"].as_str().unwrap();
+
+    let build_sr = |include_seg_ref: bool, unit_scheme: &str, vol_val: f64| -> Vec<u8> {
+        let mut ds = Vec::new();
+        push_el(
+            &mut ds,
+            0x0008,
+            0x0016,
+            b"UI",
+            SOP_COMPREHENSIVE_SR_STORAGE.as_bytes(),
+        );
+        push_el(&mut ds, 0x0008, 0x0018, b"UI", sr_sop_uid.as_bytes());
+        push_el(&mut ds, 0x0008, 0x0050, b"SH", b"ACC001");
+        push_el(&mut ds, 0x0008, 0x0060, b"CS", b"SR");
+        push_el(&mut ds, 0x0008, 0x0070, b"LO", b"Neurodesk");
+        push_el(&mut ds, 0x0008, 0x103E, b"LO", b"Brain volume SR");
+        push_el(&mut ds, 0x0010, 0x0010, b"PN", b"DOE^JANE");
+        push_el(&mut ds, 0x0010, 0x0020, b"LO", b"PAT400");
+        push_el(&mut ds, 0x0010, 0x0021, b"LO", b"HOSP");
+        push_el(&mut ds, 0x0010, 0x0030, b"DA", b"19800101");
+        push_el(&mut ds, 0x0010, 0x0040, b"CS", b"F");
+        push_el(&mut ds, 0x0020, 0x000D, b"UI", study_uid.as_bytes());
+        push_el(&mut ds, 0x0020, 0x000E, b"UI", sr_series_uid.as_bytes());
+        push_el(&mut ds, 0x0020, 0x0011, b"IS", b"9020");
+        push_el(&mut ds, 0x0020, 0x0013, b"IS", b"1");
+        push_el(&mut ds, 0x0040, 0xA040, b"CS", b"CONTAINER");
+        push_el(
+            &mut ds,
+            0x0040,
+            0xA043,
+            b"SQ",
+            &make_code_sq("126000", "DCM", "Imaging Measurement Report"),
+        );
+        push_el(&mut ds, 0x0040, 0xA050, b"CS", b"SEPARATE");
+        // CurrentRequestedProcedureEvidenceSequence (0040,A375)
+        let mut mr_sops = Vec::new();
+        for u in [sop1, sop2] {
+            let mut it = Vec::new();
+            push_el(
+                &mut it,
+                0x0008,
+                0x1150,
+                b"UI",
+                SOP_MR_IMAGE_STORAGE.as_bytes(),
+            );
+            push_el(&mut it, 0x0008, 0x1155, b"UI", u.as_bytes());
+            mr_sops.extend_from_slice(&wrap_item(&it));
+        }
+        let mut ser_items = Vec::new();
+        let mut mr_ser = Vec::new();
+        push_el(&mut mr_ser, 0x0008, 0x1199, b"SQ", &mr_sops);
+        push_el(&mut mr_ser, 0x0020, 0x000E, b"UI", series_uid.as_bytes());
+        ser_items.extend_from_slice(&wrap_item(&mr_ser));
+        if include_seg_ref {
+            let mut seg_sop_it = Vec::new();
+            push_el(
+                &mut seg_sop_it,
+                0x0008,
+                0x1150,
+                b"UI",
+                SOP_SEG_STORAGE.as_bytes(),
+            );
+            push_el(
+                &mut seg_sop_it,
+                0x0008,
+                0x1155,
+                b"UI",
+                seg_sop_uid.as_bytes(),
+            );
+            let mut seg_ser = Vec::new();
+            push_el(&mut seg_ser, 0x0008, 0x1199, b"SQ", &wrap_item(&seg_sop_it));
+            push_el(
+                &mut seg_ser,
+                0x0020,
+                0x000E,
+                b"UI",
+                seg_series_uid.as_bytes(),
+            );
+            ser_items.extend_from_slice(&wrap_item(&seg_ser));
+        }
+        let mut ev_study = Vec::new();
+        push_el(&mut ev_study, 0x0008, 0x1115, b"SQ", &ser_items);
+        push_el(&mut ev_study, 0x0020, 0x000D, b"UI", study_uid.as_bytes());
+        push_el(&mut ds, 0x0040, 0xA375, b"SQ", &wrap_item(&ev_study));
+        push_el(&mut ds, 0x0040, 0xA491, b"CS", b"COMPLETE");
+        push_el(&mut ds, 0x0040, 0xA493, b"CS", b"UNVERIFIED");
+        let mut tpl = Vec::new();
+        push_el(&mut tpl, 0x0008, 0x0105, b"CS", b"DCMR");
+        push_el(&mut tpl, 0x0040, 0xDB00, b"CS", b"1500");
+        push_el(&mut ds, 0x0040, 0xA504, b"SQ", &wrap_item(&tpl));
+        // ContentSequence: NUM item + optional Referenced Segment item.
+        let mut content_items = Vec::new();
+        if include_seg_ref {
+            let mut ref_sop = Vec::new();
+            push_el(
+                &mut ref_sop,
+                0x0008,
+                0x1150,
+                b"UI",
+                SOP_SEG_STORAGE.as_bytes(),
+            );
+            push_el(&mut ref_sop, 0x0008, 0x1155, b"UI", seg_sop_uid.as_bytes());
+            push_el(&mut ref_sop, 0x0062, 0x000B, b"US", &1u16.to_le_bytes());
+            let mut img_it = Vec::new();
+            push_el(&mut img_it, 0x0008, 0x1199, b"SQ", &wrap_item(&ref_sop));
+            push_el(&mut img_it, 0x0040, 0xA010, b"CS", b"CONTAINS");
+            push_el(&mut img_it, 0x0040, 0xA040, b"CS", b"IMAGE");
+            push_el(
+                &mut img_it,
+                0x0040,
+                0xA043,
+                b"SQ",
+                &make_code_sq("121191", "DCM", "Referenced Segment"),
+            );
+            content_items.extend_from_slice(&wrap_item(&img_it));
+        }
+        let mut mv = Vec::new();
+        push_el(
+            &mut mv,
+            0x0040,
+            0x08EA,
+            b"SQ",
+            &make_code_sq("mm3", unit_scheme, "cubic millimeter"),
+        );
+        push_el(&mut mv, 0x0040, 0xA161, b"FD", &vol_val.to_le_bytes());
+        push_el(
+            &mut mv,
+            0x0040,
+            0xA30A,
+            b"DS",
+            format!("{vol_val:.4}").as_bytes(),
+        );
+        let mut num_it = Vec::new();
+        push_el(&mut num_it, 0x0040, 0xA010, b"CS", b"CONTAINS");
+        push_el(&mut num_it, 0x0040, 0xA040, b"CS", b"NUM");
+        push_el(
+            &mut num_it,
+            0x0040,
+            0xA043,
+            b"SQ",
+            &make_code_sq("118565006", "SCT", "Volume"),
+        );
+        push_el(&mut num_it, 0x0040, 0xA300, b"SQ", &wrap_item(&mv));
+        content_items.extend_from_slice(&wrap_item(&num_it));
+        push_el(&mut ds, 0x0040, 0xA730, b"SQ", &content_items);
+        make_part10(SOP_COMPREHENSIVE_SR_STORAGE, sr_sop_uid, &ds)
+    };
+
+    // Missing companion SEG ref -> 400; non-UCUM unit -> 400!
+    assert_eq!(
+        http.post(format!("{base}/api/v1/dicom/exports/{sr_exp_id}/objects/0"))
+            .bearer_auth(&token)
+            .header("Content-Type", "application/dicom")
+            .body(build_sr(false, "UCUM", 8.0))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        http.post(format!("{base}/api/v1/dicom/exports/{sr_exp_id}/objects/0"))
+            .bearer_auth(&token)
+            .header("Content-Type", "application/dicom")
+            .body(build_sr(true, "FAKEUNIT", 8.0))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // Upload valid SR, then simulate remote read-back tampering (mutated measurement value)!
+    let good_sr = build_sr(true, "UCUM", 8.0);
+    let tampered_sr = build_sr(true, "UCUM", 9.5);
+    mem.set_store_transform(Some(move |_slot: usize, _bytes: &[u8]| tampered_sr.clone()));
+    assert_eq!(
+        http.post(format!("{base}/api/v1/dicom/exports/{sr_exp_id}/objects/0"))
+            .bearer_auth(&token)
+            .header("Content-Type", "application/dicom")
+            .body(good_sr)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let sealed_sr: Value = http
+        .post(format!("{base}/api/v1/dicom/exports/{sr_exp_id}/seal"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tx_sr: Value = http
+        .post(format!("{base}/api/v1/dicom/transfers"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "tx-sr-1")
+        .json(&json!({
+            "exportId": sr_exp_id,
+            "manifestDigest": sealed_sr["manifestDigest"],
+            "profileRevision": "r4-full"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tx_sr_id = tx_sr["transferId"].as_str().unwrap();
+    let mut final_sr = Value::Null;
+    for _ in 0..40 {
+        let s: Value = http
+            .get(format!("{base}/api/v1/dicom/transfers/{tx_sr_id}"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if s["state"] == "accepted" {
+            final_sr = s;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(final_sr["verification"]["readBack"]["complete"], false);
+    assert!(
+        final_sr["verification"]["readBack"]["escalations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["attribute"] == "ContentSequence"),
+        "tampered SR measurement on read-back must escalate ContentSequence"
+    );
+
+    // Also verify 1-bit SEG read-back tampering escalates PixelData directly!
+    let mut flipped_seg = good_seg.clone();
+    let last = flipped_seg.len() - 1;
+    flipped_seg[last] ^= 0x01;
+    let cmp =
+        compute_server::pacs::dicom::compare_read_back(&good_seg, &flipped_seg, &[], 1e-3, 1e-3);
+    assert!(!cmp.verified);
+    assert_eq!(cmp.max_pixel_delta, 1.0);
+    assert!(cmp.escalations.iter().any(|e| e.attribute == "PixelData"));
 
     running.shutdown().await;
 }

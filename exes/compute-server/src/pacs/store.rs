@@ -25,8 +25,11 @@ use super::adapter::{
 };
 use super::config::{PacsConfig, PacsNodeConfig, PacsOperation};
 use super::dicom::{
-    is_allowed_derived_mr_nested_tag, is_allowed_derived_mr_tag, new_dicom_uid, parse_dicom,
-    FrameGeometry, OriginalAttributes, ParsedDicom,
+    is_allowed_derived_mr_nested_tag, is_allowed_derived_mr_tag, is_allowed_seg_nested_tag,
+    is_allowed_seg_tag, is_allowed_sr_nested_tag, is_allowed_sr_tag, item_ascii, item_ds_vec,
+    item_f64, item_seq, item_u16, new_dicom_uid, parse_dicom, DicomItem, FrameGeometry,
+    OriginalAttributes, ParsedDicom, SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE,
+    SOP_MR_IMAGE_STORAGE, SOP_SEG_STORAGE,
 };
 
 /// Study-level access restriction attached to an operator grant.
@@ -275,6 +278,14 @@ struct ExportSlotRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ReferencedSegRecord {
+    export_id: String,
+    series_instance_uid: String,
+    sop_instance_uid: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ExportRecord {
     export_id: String,
     retrieval_id: String,
@@ -287,6 +298,8 @@ struct ExportRecord {
     method: Value,
     result_digest: String,
     mapping: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    referenced_seg: Option<ReferencedSegRecord>,
     natural_key_digest: String,
     source_inventory_digest: String,
     request_key_digest: String,
@@ -3409,33 +3422,89 @@ impl PacsStore {
             ));
         }
 
-        // Validate mapping for derivedMR: spatialReferenceRole must match a role in the retrieval.
-        if family == "derivedMR" {
-            let spatial_role = mapping
-                .get("spatialReferenceRole")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    ApiError::invalid_spec("mapping.spatialReferenceRole is required for derivedMR")
-                })?;
-            if !ret.inputs.iter().any(|i| i.role == spatial_role) {
-                return Err(ApiError::invalid_spec(format!(
-                    "mapping.spatialReferenceRole '{spatial_role}' is not in the parent retrieval"
-                )));
-            }
-            if let Some(roles) = mapping.get("contributingRoles").and_then(Value::as_array) {
-                for r in roles {
-                    let Some(name) = r.as_str() else {
-                        return Err(ApiError::invalid_spec(
-                            "mapping.contributingRoles entries must be strings",
-                        ));
-                    };
-                    if !ret.inputs.iter().any(|i| i.role == name) {
-                        return Err(ApiError::invalid_spec(format!(
-                            "mapping.contributingRoles references unknown role '{name}'"
-                        )));
+        // Validate mapping and objectCount per output family.
+        let mut referenced_seg: Option<ReferencedSegRecord> = None;
+        match family {
+            "derivedMR" | "seg" | "sr" => {
+                let spatial_role = mapping
+                    .get("spatialReferenceRole")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        ApiError::invalid_spec(format!(
+                            "mapping.spatialReferenceRole is required for {family}"
+                        ))
+                    })?;
+                if !ret.inputs.iter().any(|i| i.role == spatial_role) {
+                    return Err(ApiError::invalid_spec(format!(
+                        "mapping.spatialReferenceRole '{spatial_role}' is not in the parent retrieval"
+                    )));
+                }
+                if let Some(roles) = mapping.get("contributingRoles").and_then(Value::as_array) {
+                    for r in roles {
+                        let Some(name) = r.as_str() else {
+                            return Err(ApiError::invalid_spec(
+                                "mapping.contributingRoles entries must be strings",
+                            ));
+                        };
+                        if !ret.inputs.iter().any(|i| i.role == name) {
+                            return Err(ApiError::invalid_spec(format!(
+                                "mapping.contributingRoles references unknown role '{name}'"
+                            )));
+                        }
                     }
                 }
+                if (family == "seg" || family == "sr") && object_count != 1 {
+                    return Err(ApiError::invalid_spec(format!(
+                        "{family} export requires objectCount == 1"
+                    )));
+                }
+                if family == "sr" {
+                    if let Some(ref_val) = mapping.get("referencedExportId") {
+                        let Some(ref_export_id) = ref_val.as_str().filter(|s| !s.trim().is_empty())
+                        else {
+                            return Err(ApiError::invalid_spec(
+                                "mapping.referencedExportId must be a non-empty string",
+                            ));
+                        };
+                        let st = self.state.lock().unwrap();
+                        let seg_exp = st
+                            .exports
+                            .get(ref_export_id)
+                            .filter(|e| e.owner == owner)
+                            .ok_or_else(|| {
+                                ApiError::invalid_spec(
+                                    "mapping.referencedExportId does not refer to a known export owned by this pairing",
+                                )
+                            })?;
+                        if is_expired(&seg_exp.expires_at) {
+                            return Err(ApiError::expired("referenced SEG export has expired"));
+                        }
+                        if seg_exp.family != "seg"
+                            || seg_exp.retrieval_id != ret.retrieval_id
+                            || seg_exp.node_id != node.id
+                        {
+                            return Err(ApiError::invalid_spec(
+                                "mapping.referencedExportId must reference a 'seg' export for the same retrieval and destination node",
+                            ));
+                        }
+                        let Some(seg_slot) = seg_exp.slots.first() else {
+                            return Err(ApiError::invalid_spec(
+                                "referenced SEG export has no reserved slot",
+                            ));
+                        };
+                        referenced_seg = Some(ReferencedSegRecord {
+                            export_id: seg_exp.export_id.clone(),
+                            series_instance_uid: seg_exp.series_instance_uid.clone(),
+                            sop_instance_uid: seg_slot.sop_instance_uid.clone(),
+                        });
+                    }
+                }
+            }
+            _ => {
+                return Err(ApiError::invalid_spec(format!(
+                    "unsupported export family '{family}'"
+                )));
             }
         }
 
@@ -3535,6 +3604,10 @@ impl PacsStore {
                 forbidden_uids.insert(u.clone());
             }
         }
+        if let Some(ref seg_ref) = referenced_seg {
+            forbidden_uids.insert(seg_ref.series_instance_uid.clone());
+            forbidden_uids.insert(seg_ref.sop_instance_uid.clone());
+        }
         let mut alloc_uid = || {
             let mut uid = new_dicom_uid();
             while forbidden_uids.contains(&uid) {
@@ -3574,6 +3647,7 @@ impl PacsStore {
             method: method.clone(),
             result_digest: result_digest.to_string(),
             mapping: mapping.clone(),
+            referenced_seg,
             natural_key_digest,
             source_inventory_digest,
             request_key_digest: sha256_bytes(key.as_bytes()),
@@ -3600,13 +3674,13 @@ impl PacsStore {
         Ok(resp)
     }
 
-    fn validate_derived_mr_object(
+    fn validate_export_object(
         parsed: &ParsedDicom,
         exp: &ExportRecord,
         slot: &ExportSlotRecord,
         ret: &RetrievalRecord,
         node: &PacsNodeConfig,
-    ) -> Result<(), ApiError> {
+    ) -> Result<Vec<String>, ApiError> {
         if parsed.series_instance_uid != exp.series_instance_uid {
             return Err(ApiError::invalid_spec(
                 "SeriesInstanceUID does not match reserved export series UID",
@@ -3620,11 +3694,6 @@ impl PacsStore {
         if parsed.has_private_tags {
             return Err(ApiError::invalid_spec(
                 "private DICOM tags are not permitted in PACS exports",
-            ));
-        }
-        if !parsed.has_pixel_data {
-            return Err(ApiError::invalid_spec(
-                "exported DICOM object must contain pixel data",
             ));
         }
         if !node.accepted_sop_classes.contains(&parsed.sop_class_uid) {
@@ -3663,151 +3732,649 @@ impl PacsStore {
             }
         }
 
-        if exp.family == "derivedMR" {
-            if let Some(bad) = parsed
-                .top_level_tags
-                .iter()
-                .find(|tag| !is_allowed_derived_mr_tag(**tag))
-            {
-                return Err(ApiError::invalid_spec(format!(
-                    "disallowed DICOM tag ({:04x},{:04x}) for derivedMR export",
-                    bad.0, bad.1
-                )));
-            }
-            if let Some((parent, child)) = parsed
-                .nested_tags
-                .iter()
-                .find(|(p, c)| !is_allowed_derived_mr_nested_tag(*p, *c))
-            {
-                return Err(ApiError::invalid_spec(format!(
-                    "disallowed nested DICOM tag ({:04x},{:04x}) inside sequence ({:04x},{:04x})",
-                    child.0, child.1, parent.0, parent.1
-                )));
-            }
-            if parsed.image_type.first().map(String::as_str) != Some("DERIVED") {
-                return Err(ApiError::invalid_spec(
-                    "derivedMR ImageType (0008,0008) must begin with DERIVED",
-                ));
-            }
-            if parsed.derivation_description.trim().is_empty() {
-                return Err(ApiError::invalid_spec(
-                    "derivedMR requires non-empty DerivationDescription (0008,2111)",
-                ));
-            }
-            if parsed.source_image_sop_uids.is_empty() {
-                return Err(ApiError::invalid_spec(
-                    "derivedMR requires SourceImageSequence (0008,2112) referencing retrieved source instances",
-                ));
-            }
-            // Quantitative scaling check.
-            if !parsed
-                .rescale_slope
-                .is_some_and(|s| s.is_finite() && s > 0.0)
-                || !parsed.rescale_intercept.is_some_and(|i| i.is_finite())
-                || parsed.rescale_type.trim().is_empty()
-            {
-                return Err(ApiError::invalid_spec(
-                    "derivedMR requires finite RescaleSlope (>0), RescaleIntercept and non-empty RescaleType",
-                ));
-            }
+        let spatial_role = exp
+            .mapping
+            .get("spatialReferenceRole")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let spatial_input = ret
+            .inputs
+            .iter()
+            .find(|i| i.role == spatial_role)
+            .ok_or_else(|| {
+                ApiError::invalid_spec("spatialReferenceRole missing from parent retrieval")
+            })?;
+        let all_source_objs: BTreeMap<&str, &RetrievedObjectRecord> = ret
+            .inputs
+            .iter()
+            .flat_map(|i| i.objects.iter())
+            .map(|o| (o.sop_instance_uid.as_str(), o))
+            .collect();
 
-            // Collect all source objects indexed by SOPInstanceUID and check spatial reference input.
-            let spatial_role = exp
-                .mapping
-                .get("spatialReferenceRole")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let spatial_input = ret
-                .inputs
-                .iter()
-                .find(|i| i.role == spatial_role)
-                .ok_or_else(|| {
-                    ApiError::invalid_spec("spatialReferenceRole missing from parent retrieval")
-                })?;
-            let all_source_objs: BTreeMap<&str, &RetrievedObjectRecord> = ret
-                .inputs
-                .iter()
-                .flat_map(|i| i.objects.iter())
-                .map(|o| (o.sop_instance_uid.as_str(), o))
-                .collect();
-
-            for src_uid in &parsed.source_image_sop_uids {
-                if !all_source_objs.contains_key(src_uid.as_str()) {
+        match exp.family.as_str() {
+            "derivedMR" => {
+                if parsed.sop_class_uid != SOP_MR_IMAGE_STORAGE {
+                    return Err(ApiError::invalid_spec(
+                        "derivedMR export requires MR Image Storage SOPClassUID",
+                    ));
+                }
+                if !parsed.has_pixel_data {
+                    return Err(ApiError::invalid_spec(
+                        "exported DICOM object must contain pixel data",
+                    ));
+                }
+                if let Some(bad) = parsed
+                    .top_level_tags
+                    .iter()
+                    .find(|tag| !is_allowed_derived_mr_tag(**tag))
+                {
                     return Err(ApiError::invalid_spec(format!(
-                        "SourceImageSequence references unknown SOPInstanceUID '{src_uid}' not in parent retrieval"
+                        "disallowed DICOM tag ({:04x},{:04x}) for derivedMR export",
+                        bad.0, bad.1
                     )));
                 }
+                if let Some((parent, child)) = parsed
+                    .nested_tags
+                    .iter()
+                    .find(|(p, c)| !is_allowed_derived_mr_nested_tag(*p, *c))
+                {
+                    return Err(ApiError::invalid_spec(format!(
+                        "disallowed nested DICOM tag ({:04x},{:04x}) inside sequence ({:04x},{:04x})",
+                        child.0, child.1, parent.0, parent.1
+                    )));
+                }
+                if parsed.image_type.first().map(String::as_str) != Some("DERIVED") {
+                    return Err(ApiError::invalid_spec(
+                        "derivedMR ImageType (0008,0008) must begin with DERIVED",
+                    ));
+                }
+                if parsed.derivation_description.trim().is_empty() {
+                    return Err(ApiError::invalid_spec(
+                        "derivedMR requires non-empty DerivationDescription (0008,2111)",
+                    ));
+                }
+                if parsed.source_image_sop_uids.is_empty() {
+                    return Err(ApiError::invalid_spec(
+                        "derivedMR requires SourceImageSequence (0008,2112) referencing retrieved source instances",
+                    ));
+                }
+                if !parsed
+                    .rescale_slope
+                    .is_some_and(|s| s.is_finite() && s > 0.0)
+                    || !parsed.rescale_intercept.is_some_and(|i| i.is_finite())
+                    || parsed.rescale_type.trim().is_empty()
+                {
+                    return Err(ApiError::invalid_spec(
+                        "derivedMR requires finite RescaleSlope (>0), RescaleIntercept and non-empty RescaleType",
+                    ));
+                }
+                for src_uid in &parsed.source_image_sop_uids {
+                    if !all_source_objs.contains_key(src_uid.as_str()) {
+                        return Err(ApiError::invalid_spec(format!(
+                            "SourceImageSequence references unknown SOPInstanceUID '{src_uid}' not in parent retrieval"
+                        )));
+                    }
+                }
+                let expected_for = spatial_input
+                    .objects
+                    .first()
+                    .map(|o| o.frame_of_reference_uid.as_str())
+                    .unwrap_or("");
+                if parsed.frame_of_reference_uid.is_empty()
+                    || parsed.frame_of_reference_uid != expected_for
+                {
+                    return Err(ApiError::invalid_spec(
+                        "derivedMR FrameOfReferenceUID does not match spatial reference series",
+                    ));
+                }
+                let ref_obj = parsed
+                    .source_image_sop_uids
+                    .iter()
+                    .find_map(|u| {
+                        spatial_input
+                            .objects
+                            .iter()
+                            .find(|o| o.sop_instance_uid == *u)
+                    })
+                    .ok_or_else(|| {
+                        ApiError::invalid_spec(
+                            "derivedMR SourceImageSequence must reference a frame from the spatialReferenceRole series",
+                        )
+                    })?;
+                let Some(ref_frame) = ref_obj.frames.first() else {
+                    return Err(ApiError::invalid_spec(
+                        "referenced source frame geometry missing",
+                    ));
+                };
+                if parsed.rows != ref_frame.rows || parsed.columns != ref_frame.columns {
+                    return Err(ApiError::invalid_spec(
+                        "derivedMR dimensions (Rows/Columns) do not match referenced source frame",
+                    ));
+                }
+                match (parsed.pixel_spacing, ref_frame.pixel_spacing) {
+                    (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => {}
+                    _ => {
+                        return Err(ApiError::invalid_spec(
+                            "derivedMR PixelSpacing does not match referenced source frame",
+                        ));
+                    }
+                }
+                match (
+                    parsed.image_position_patient,
+                    ref_frame.image_position_patient,
+                ) {
+                    (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-3) => {}
+                    _ => {
+                        return Err(ApiError::invalid_spec(
+                            "derivedMR ImagePositionPatient does not match referenced source frame",
+                        ));
+                    }
+                }
+                match (
+                    parsed.image_orientation_patient,
+                    ref_frame.image_orientation_patient,
+                ) {
+                    (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => {}
+                    _ => {
+                        return Err(ApiError::invalid_spec(
+                            "derivedMR ImageOrientationPatient does not match referenced source frame",
+                        ));
+                    }
+                }
+                Ok(parsed.source_image_sop_uids.clone())
             }
-            // Frame of Reference UID must match spatial reference input.
-            let expected_for = spatial_input
-                .objects
-                .first()
-                .map(|o| o.frame_of_reference_uid.as_str())
-                .unwrap_or("");
-            if parsed.frame_of_reference_uid.is_empty()
-                || parsed.frame_of_reference_uid != expected_for
-            {
-                return Err(ApiError::invalid_spec(
-                    "derivedMR FrameOfReferenceUID does not match spatial reference series",
-                ));
-            }
-            // Geometry check against the first referenced spatial-reference source frame!
-            let ref_obj = parsed
-                .source_image_sop_uids
-                .iter()
-                .find_map(|u| {
-                    spatial_input
-                        .objects
-                        .iter()
-                        .find(|o| o.sop_instance_uid == *u)
-                })
-                .ok_or_else(|| {
+            "seg" => {
+                if parsed.sop_class_uid != SOP_SEG_STORAGE {
+                    return Err(ApiError::invalid_spec(
+                        "seg export requires Segmentation Storage SOPClassUID",
+                    ));
+                }
+                if !parsed.modality.eq_ignore_ascii_case("SEG") {
+                    return Err(ApiError::invalid_spec("seg export requires Modality=SEG"));
+                }
+                if !parsed.has_pixel_data {
+                    return Err(ApiError::invalid_spec("seg export must contain PixelData"));
+                }
+                if let Some(bad) = parsed
+                    .top_level_tags
+                    .iter()
+                    .find(|tag| !is_allowed_seg_tag(**tag))
+                {
+                    return Err(ApiError::invalid_spec(format!(
+                        "disallowed DICOM tag ({:04x},{:04x}) for seg export",
+                        bad.0, bad.1
+                    )));
+                }
+                if let Some((parent, child)) = parsed
+                    .nested_tags
+                    .iter()
+                    .find(|(p, c)| !is_allowed_seg_nested_tag(*p, *c))
+                {
+                    return Err(ApiError::invalid_spec(format!(
+                        "disallowed nested DICOM tag ({:04x},{:04x}) inside sequence ({:04x},{:04x}) for seg export",
+                        child.0, child.1, parent.0, parent.1
+                    )));
+                }
+                if parsed.image_type.first().map(String::as_str) != Some("DERIVED") {
+                    return Err(ApiError::invalid_spec(
+                        "seg ImageType (0008,0008) must begin with DERIVED",
+                    ));
+                }
+                if parsed.segmentation_type != "BINARY" {
+                    return Err(ApiError::invalid_spec(
+                        "seg export requires SegmentationType=BINARY",
+                    ));
+                }
+                let expected_for = spatial_input
+                    .objects
+                    .first()
+                    .map(|o| o.frame_of_reference_uid.as_str())
+                    .unwrap_or("");
+                if parsed.frame_of_reference_uid.is_empty()
+                    || parsed.frame_of_reference_uid != expected_for
+                {
+                    return Err(ApiError::invalid_spec(
+                        "seg FrameOfReferenceUID does not match spatial reference series",
+                    ));
+                }
+                let Some(ref_obj0) = spatial_input.objects.first() else {
+                    return Err(ApiError::invalid_spec(
+                        "spatial reference series has no objects",
+                    ));
+                };
+                let Some(ref_frame0) = ref_obj0.frames.first() else {
+                    return Err(ApiError::invalid_spec(
+                        "referenced source frame geometry missing",
+                    ));
+                };
+                if parsed.rows != ref_frame0.rows || parsed.columns != ref_frame0.columns {
+                    return Err(ApiError::invalid_spec(
+                        "seg dimensions (Rows/Columns) do not match spatial reference series",
+                    ));
+                }
+
+                // Validate SegmentSequence (0062,0002).
+                let Some(seg_seq) = parsed.sequences.get(&(0x0062, 0x0002)) else {
+                    return Err(ApiError::invalid_spec(
+                        "seg export requires non-empty SegmentSequence (0062,0002)",
+                    ));
+                };
+                if seg_seq.is_empty() {
+                    return Err(ApiError::invalid_spec(
+                        "seg export requires at least one segment in SegmentSequence",
+                    ));
+                }
+                let mut valid_segment_numbers = BTreeSet::new();
+                for seg_item in seg_seq {
+                    let Some(seg_num) = item_u16(seg_item, (0x0062, 0x0004)) else {
+                        return Err(ApiError::invalid_spec(
+                            "SegmentSequence item missing SegmentNumber (0062,0004)",
+                        ));
+                    };
+                    if seg_num == 0 || !valid_segment_numbers.insert(seg_num) {
+                        return Err(ApiError::invalid_spec(
+                            "SegmentSequence contains zero or duplicate SegmentNumber",
+                        ));
+                    }
+                    if item_ascii(seg_item, (0x0062, 0x0005))
+                        .map(|s| s.is_empty())
+                        .unwrap_or(true)
+                    {
+                        return Err(ApiError::invalid_spec(
+                            "SegmentSequence item missing SegmentLabel (0062,0005)",
+                        ));
+                    }
+                    let has_code = |seq_tag: (u16, u16)| {
+                        item_seq(seg_item, seq_tag)
+                            .and_then(|s| s.first())
+                            .is_some_and(|c| {
+                                item_ascii(c, (0x0008, 0x0100)).is_some_and(|v| !v.is_empty())
+                                    && item_ascii(c, (0x0008, 0x0102))
+                                        .is_some_and(|v| !v.is_empty())
+                                    && item_ascii(c, (0x0008, 0x0104))
+                                        .is_some_and(|v| !v.is_empty())
+                            })
+                    };
+                    if !has_code((0x0062, 0x0003)) || !has_code((0x0062, 0x000F)) {
+                        return Err(ApiError::invalid_spec(
+                            "SegmentSequence item requires SegmentedPropertyCategoryCodeSequence and SegmentedPropertyTypeCodeSequence",
+                        ));
+                    }
+                }
+
+                // Validate SharedFunctionalGroupsSequence (5200,9229).
+                let shared = parsed
+                    .sequences
+                    .get(&(0x5200, 0x9229))
+                    .and_then(|s| s.first())
+                    .ok_or_else(|| {
+                        ApiError::invalid_spec(
+                            "seg export requires SharedFunctionalGroupsSequence (5200,9229)",
+                        )
+                    })?;
+                let seg_iop = item_seq(shared, (0x0020, 0x9116))
+                    .and_then(|s| s.first())
+                    .and_then(|i| item_ds_vec(i, (0x0020, 0x0037), 6));
+                let seg_ps = item_seq(shared, (0x0028, 0x9110))
+                    .and_then(|s| s.first())
+                    .and_then(|i| item_ds_vec(i, (0x0028, 0x0030), 2));
+                match (seg_iop, ref_frame0.image_orientation_patient) {
+                    (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => {}
+                    _ => {
+                        return Err(ApiError::invalid_spec(
+                            "seg SharedFunctionalGroups ImageOrientationPatient does not match spatial reference series",
+                        ));
+                    }
+                }
+                match (seg_ps, ref_frame0.pixel_spacing) {
+                    (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => {}
+                    _ => {
+                        return Err(ApiError::invalid_spec(
+                            "seg SharedFunctionalGroups PixelSpacing does not match spatial reference series",
+                        ));
+                    }
+                }
+
+                // Validate PerFrameFunctionalGroupsSequence (5200,9230).
+                let per_frame = parsed.sequences.get(&(0x5200, 0x9230)).ok_or_else(|| {
                     ApiError::invalid_spec(
-                        "derivedMR SourceImageSequence must reference a frame from the spatialReferenceRole series",
+                        "seg export requires PerFrameFunctionalGroupsSequence (5200,9230)",
                     )
                 })?;
-            let Some(ref_frame) = ref_obj.frames.first() else {
-                return Err(ApiError::invalid_spec(
-                    "referenced source frame geometry missing",
-                ));
-            };
-            if parsed.rows != ref_frame.rows || parsed.columns != ref_frame.columns {
-                return Err(ApiError::invalid_spec(
-                    "derivedMR dimensions (Rows/Columns) do not match referenced source frame",
-                ));
-            }
-            match (parsed.pixel_spacing, ref_frame.pixel_spacing) {
-                (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => {}
-                _ => {
+                if per_frame.len() != parsed.number_of_frames as usize {
                     return Err(ApiError::invalid_spec(
-                        "derivedMR PixelSpacing does not match referenced source frame",
+                        "seg PerFrameFunctionalGroupsSequence length must match NumberOfFrames",
                     ));
                 }
-            }
-            match (
-                parsed.image_position_patient,
-                ref_frame.image_position_patient,
-            ) {
-                (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-3) => {}
-                _ => {
+                let spatial_objs: BTreeMap<&str, &RetrievedObjectRecord> = spatial_input
+                    .objects
+                    .iter()
+                    .map(|o| (o.sop_instance_uid.as_str(), o))
+                    .collect();
+                let mut ref_sops_set = BTreeSet::new();
+                let mut seen_seg_planes: BTreeSet<(u16, i64, i64, i64)> = BTreeSet::new();
+                for pf in per_frame {
+                    let seg_num = item_seq(pf, (0x0062, 0x000A))
+                        .and_then(|s| s.first())
+                        .and_then(|i| item_u16(i, (0x0062, 0x000B)))
+                        .ok_or_else(|| {
+                            ApiError::invalid_spec(
+                                "seg per-frame group missing ReferencedSegmentNumber (0062,000B)",
+                            )
+                        })?;
+                    if !valid_segment_numbers.contains(&seg_num) {
+                        return Err(ApiError::invalid_spec(
+                            "seg per-frame ReferencedSegmentNumber is not defined in SegmentSequence",
+                        ));
+                    }
+                    let ipp = item_seq(pf, (0x0020, 0x9113))
+                        .and_then(|s| s.first())
+                        .and_then(|i| item_ds_vec(i, (0x0020, 0x0032), 3))
+                        .ok_or_else(|| {
+                            ApiError::invalid_spec(
+                                "seg per-frame group missing PlanePositionSequence ImagePositionPatient",
+                            )
+                        })?;
+                    let src_uid = item_seq(pf, (0x0008, 0x9124))
+                        .and_then(|s| s.first())
+                        .and_then(|d| item_seq(d, (0x0008, 0x2112)))
+                        .and_then(|s| s.first())
+                        .and_then(|r| item_ascii(r, (0x0008, 0x1155)))
+                        .filter(|u| !u.is_empty())
+                        .ok_or_else(|| {
+                            ApiError::invalid_spec(
+                                "seg per-frame group missing DerivationImageSequence -> SourceImageSequence reference",
+                            )
+                        })?;
+                    let Some(src_obj) = spatial_objs.get(src_uid.as_str()) else {
+                        return Err(ApiError::invalid_spec(format!(
+                            "seg frame references unknown source SOPInstanceUID '{src_uid}' not in spatialReferenceRole"
+                        )));
+                    };
+                    let Some(src_frame) = src_obj.frames.first() else {
+                        return Err(ApiError::invalid_spec(
+                            "referenced source frame geometry missing",
+                        ));
+                    };
+                    match src_frame.image_position_patient {
+                        Some(ref_ipp) if approx_eq_slice(&ipp, &ref_ipp, 1e-3) => {}
+                        _ => {
+                            return Err(ApiError::invalid_spec(
+                                "seg per-frame ImagePositionPatient does not match referenced source frame",
+                            ));
+                        }
+                    }
+                    let plane_key = (
+                        seg_num,
+                        (ipp[0] * 1000.0).round() as i64,
+                        (ipp[1] * 1000.0).round() as i64,
+                        (ipp[2] * 1000.0).round() as i64,
+                    );
+                    if !seen_seg_planes.insert(plane_key) {
+                        return Err(ApiError::invalid_spec(
+                            "seg export contains duplicate (SegmentNumber, ImagePositionPatient) frame",
+                        ));
+                    }
+                    ref_sops_set.insert(src_uid);
+                }
+
+                // Validate ReferencedSeriesSequence (0008,1115) references only retrieved series/instances.
+                let ref_series_seq = parsed.sequences.get(&(0x0008, 0x1115)).ok_or_else(|| {
+                    ApiError::invalid_spec(
+                        "seg export requires ReferencedSeriesSequence (0008,1115)",
+                    )
+                })?;
+                if ref_series_seq.is_empty() {
                     return Err(ApiError::invalid_spec(
-                        "derivedMR ImagePositionPatient does not match referenced source frame",
+                        "seg ReferencedSeriesSequence must not be empty",
                     ));
                 }
+                for ser_item in ref_series_seq {
+                    let ser_uid = item_ascii(ser_item, (0x0020, 0x000E)).unwrap_or_default();
+                    if ser_uid != spatial_input.series_instance_uid {
+                        return Err(ApiError::invalid_spec(
+                            "seg ReferencedSeriesSequence references unexpected SeriesInstanceUID",
+                        ));
+                    }
+                    for inst in item_seq(ser_item, (0x0008, 0x114A)).unwrap_or(&[]) {
+                        let uid = item_ascii(inst, (0x0008, 0x1155)).unwrap_or_default();
+                        if !spatial_objs.contains_key(uid.as_str()) {
+                            return Err(ApiError::invalid_spec(
+                                "seg ReferencedInstanceSequence contains unknown SOPInstanceUID",
+                            ));
+                        }
+                    }
+                }
+                Ok(ref_sops_set.into_iter().collect())
             }
-            match (
-                parsed.image_orientation_patient,
-                ref_frame.image_orientation_patient,
-            ) {
-                (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => {}
-                _ => {
+            "sr" => {
+                if parsed.sop_class_uid != SOP_COMPREHENSIVE_SR_STORAGE
+                    && parsed.sop_class_uid != SOP_ENHANCED_SR_STORAGE
+                {
                     return Err(ApiError::invalid_spec(
-                        "derivedMR ImageOrientationPatient does not match referenced source frame",
+                        "sr export requires Comprehensive SR or Enhanced SR SOPClassUID",
                     ));
                 }
+                if !parsed.modality.eq_ignore_ascii_case("SR") {
+                    return Err(ApiError::invalid_spec("sr export requires Modality=SR"));
+                }
+                if parsed.has_pixel_data {
+                    return Err(ApiError::invalid_spec(
+                        "sr export must not contain PixelData",
+                    ));
+                }
+                if let Some(bad) = parsed
+                    .top_level_tags
+                    .iter()
+                    .find(|tag| !is_allowed_sr_tag(**tag))
+                {
+                    return Err(ApiError::invalid_spec(format!(
+                        "disallowed DICOM tag ({:04x},{:04x}) for sr export",
+                        bad.0, bad.1
+                    )));
+                }
+                if let Some((parent, child)) = parsed
+                    .nested_tags
+                    .iter()
+                    .find(|(p, c)| !is_allowed_sr_nested_tag(*p, *c))
+                {
+                    return Err(ApiError::invalid_spec(format!(
+                        "disallowed nested DICOM tag ({:04x},{:04x}) inside sequence ({:04x},{:04x}) for sr export",
+                        child.0, child.1, parent.0, parent.1
+                    )));
+                }
+                if parsed.value_type != "CONTAINER" || parsed.continuity_of_content != "SEPARATE" {
+                    return Err(ApiError::invalid_spec(
+                        "sr root requires ValueType=CONTAINER and ContinuityOfContent=SEPARATE",
+                    ));
+                }
+                if parsed.completion_flag != "COMPLETE" || parsed.verification_flag != "UNVERIFIED"
+                {
+                    return Err(ApiError::invalid_spec(
+                        "sr requires CompletionFlag=COMPLETE and VerificationFlag=UNVERIFIED",
+                    ));
+                }
+                let root_concept = parsed
+                    .sequences
+                    .get(&(0x0040, 0xA043))
+                    .and_then(|s| s.first());
+                let is_tid1500_title = root_concept.is_some_and(|c| {
+                    item_ascii(c, (0x0008, 0x0100)).as_deref() == Some("126000")
+                        && item_ascii(c, (0x0008, 0x0102)).as_deref() == Some("DCM")
+                });
+                if !is_tid1500_title {
+                    return Err(ApiError::invalid_spec(
+                        "sr ConceptNameCodeSequence must be (126000, DCM, Imaging Measurement Report)",
+                    ));
+                }
+                let tpl = parsed
+                    .sequences
+                    .get(&(0x0040, 0xA504))
+                    .and_then(|s| s.first());
+                let is_tid1500_tpl = tpl.is_some_and(|t| {
+                    item_ascii(t, (0x0008, 0x0105)).as_deref() == Some("DCMR")
+                        && item_ascii(t, (0x0040, 0xDB00)).as_deref() == Some("1500")
+                });
+                if !is_tid1500_tpl {
+                    return Err(ApiError::invalid_spec(
+                        "sr ContentTemplateSequence must declare MappingResource=DCMR, TemplateIdentifier=1500",
+                    ));
+                }
+
+                // Collect allowed evidence (SOPInstanceUID -> expected SeriesInstanceUID).
+                let mut allowed_evidence_series: BTreeMap<&str, &str> = all_source_objs
+                    .iter()
+                    .map(|(&sop, obj)| (sop, obj.series_instance_uid.as_str()))
+                    .collect();
+                if let Some(ref seg_ref) = exp.referenced_seg {
+                    allowed_evidence_series.insert(
+                        seg_ref.sop_instance_uid.as_str(),
+                        seg_ref.series_instance_uid.as_str(),
+                    );
+                }
+                let allowed_evidence: BTreeSet<&str> =
+                    allowed_evidence_series.keys().copied().collect();
+
+                // Validate CurrentRequestedProcedureEvidenceSequence (0040,A375).
+                let evidence_seq = parsed.sequences.get(&(0x0040, 0xA375)).ok_or_else(|| {
+                    ApiError::invalid_spec(
+                        "sr requires CurrentRequestedProcedureEvidenceSequence (0040,A375)",
+                    )
+                })?;
+                if evidence_seq.is_empty() {
+                    return Err(ApiError::invalid_spec(
+                        "sr CurrentRequestedProcedureEvidenceSequence must not be empty",
+                    ));
+                }
+                let mut evidence_sops = BTreeSet::new();
+                for study_item in evidence_seq {
+                    if item_ascii(study_item, (0x0020, 0x000D)).as_deref()
+                        != Some(ret.study_instance_uid.as_str())
+                    {
+                        return Err(ApiError::invalid_spec(
+                            "sr evidence references mismatched StudyInstanceUID",
+                        ));
+                    }
+                    for ser_item in item_seq(study_item, (0x0008, 0x1115)).unwrap_or(&[]) {
+                        let ser_uid = item_ascii(ser_item, (0x0020, 0x000E)).unwrap_or_default();
+                        for sop_item in item_seq(ser_item, (0x0008, 0x1199)).unwrap_or(&[]) {
+                            let uid = item_ascii(sop_item, (0x0008, 0x1155)).unwrap_or_default();
+                            let Some(&expected_series) = allowed_evidence_series.get(uid.as_str())
+                            else {
+                                return Err(ApiError::invalid_spec(format!(
+                                    "sr evidence references unauthorized SOPInstanceUID '{uid}'"
+                                )));
+                            };
+                            if ser_uid != expected_series {
+                                return Err(ApiError::invalid_spec(
+                                    "sr evidence SeriesInstanceUID does not match referenced SOPInstanceUID",
+                                ));
+                            }
+                            evidence_sops.insert(uid);
+                        }
+                    }
+                }
+                if evidence_sops.is_empty() {
+                    return Err(ApiError::invalid_spec(
+                        "sr CurrentRequestedProcedureEvidenceSequence must reference at least one source instance",
+                    ));
+                }
+
+                // Walk ContentSequence to verify numeric measurements (with UCUM units) and SOP refs.
+                fn walk_sr_content(
+                    items: &[DicomItem],
+                    allowed_sops: &BTreeSet<&str>,
+                    num_count: &mut usize,
+                    content_sops: &mut BTreeSet<String>,
+                ) -> Result<(), ApiError> {
+                    for item in items {
+                        if let Some(refs) = item_seq(item, (0x0008, 0x1199)) {
+                            for r in refs {
+                                let uid = item_ascii(r, (0x0008, 0x1155)).unwrap_or_default();
+                                if !allowed_sops.contains(uid.as_str()) {
+                                    return Err(ApiError::invalid_spec(format!(
+                                        "sr ContentSequence references unauthorized SOPInstanceUID '{uid}'"
+                                    )));
+                                }
+                                content_sops.insert(uid);
+                            }
+                        }
+                        if item_ascii(item, (0x0040, 0xA040)).as_deref() == Some("NUM") {
+                            let mv = item_seq(item, (0x0040, 0xA300))
+                                .and_then(|s| s.first())
+                                .ok_or_else(|| {
+                                    ApiError::invalid_spec(
+                                        "sr NUM item missing MeasuredValueSequence (0040,A300)",
+                                    )
+                                })?;
+                            let ds_ok = item_ascii(mv, (0x0040, 0xA30A))
+                                .and_then(|s| s.parse::<f64>().ok())
+                                .is_some_and(f64::is_finite);
+                            if !ds_ok {
+                                return Err(ApiError::invalid_spec(
+                                    "sr NUM item has missing or non-finite NumericValue (0040,A30A)",
+                                ));
+                            }
+                            if mv.contains_key(&(0x0040, 0xA161))
+                                && item_f64(mv, (0x0040, 0xA161)).is_none()
+                            {
+                                return Err(ApiError::invalid_spec(
+                                    "sr NUM item has non-finite FloatingPointValue (0040,A161)",
+                                ));
+                            }
+                            let unit_ok = item_seq(mv, (0x0040, 0x08EA))
+                                .and_then(|s| s.first())
+                                .is_some_and(|u| {
+                                    item_ascii(u, (0x0008, 0x0100)).is_some_and(|v| !v.is_empty())
+                                        && item_ascii(u, (0x0008, 0x0102)).as_deref()
+                                            == Some("UCUM")
+                                });
+                            if !unit_ok {
+                                return Err(ApiError::invalid_spec(
+                                    "sr NUM item requires UCUM MeasurementUnitsCodeSequence (0040,08EA)",
+                                ));
+                            }
+                            *num_count += 1;
+                        }
+                        if let Some(children) = item_seq(item, (0x0040, 0xA730)) {
+                            walk_sr_content(children, allowed_sops, num_count, content_sops)?;
+                        }
+                    }
+                    Ok(())
+                }
+
+                let content_seq = parsed.sequences.get(&(0x0040, 0xA730)).ok_or_else(|| {
+                    ApiError::invalid_spec("sr requires ContentSequence (0040,A730)")
+                })?;
+                let mut num_count = 0usize;
+                let mut content_sops = BTreeSet::new();
+                walk_sr_content(
+                    content_seq,
+                    &allowed_evidence,
+                    &mut num_count,
+                    &mut content_sops,
+                )?;
+                if num_count == 0 {
+                    return Err(ApiError::invalid_spec(
+                        "sr TID 1500 report must contain at least one coded NUM measurement",
+                    ));
+                }
+                if let Some(ref seg_ref) = exp.referenced_seg {
+                    if !evidence_sops.contains(&seg_ref.sop_instance_uid)
+                        || !content_sops.contains(&seg_ref.sop_instance_uid)
+                    {
+                        return Err(ApiError::invalid_spec(
+                            "sr with mapping.referencedExportId must reference the companion SEG in both evidence and ContentSequence",
+                        ));
+                    }
+                }
+                Ok(evidence_sops.into_iter().collect())
             }
+            _ => Err(ApiError::invalid_spec(format!(
+                "unsupported export family '{}'",
+                exp.family
+            ))),
         }
-        Ok(())
     }
 
     /// `POST /api/v1/dicom/exports/{id}/objects/{slot}`
@@ -3874,7 +4441,7 @@ impl PacsStore {
             .slots
             .get(slot_index)
             .ok_or_else(|| ApiError::invalid_spec("slot out of range"))?;
-        Self::validate_derived_mr_object(&parsed, &exp, slot, &ret, &node)?;
+        let referenced_sops = Self::validate_export_object(&parsed, &exp, slot, &ret, &node)?;
 
         let digest = sha256_bytes(bytes);
         let mut st = self.state.lock().unwrap();
@@ -3906,7 +4473,7 @@ impl PacsStore {
         slot_mut.bytes = bytes.len() as u64;
         slot_mut.sop_class_uid = Some(parsed.sop_class_uid);
         slot_mut.transfer_syntax_uid = Some(parsed.transfer_syntax_uid);
-        slot_mut.source_image_sop_uids = parsed.source_image_sop_uids;
+        slot_mut.source_image_sop_uids = referenced_sops;
         let resp = json!({
             "exportId": exp_mut.export_id,
             "slot": slot_index,
@@ -3993,7 +4560,7 @@ impl PacsStore {
             }
             let parsed = parse_dicom(&raw)
                 .map_err(|e| ApiError::invalid_spec(format!("invalid DICOM at seal: {e}")))?;
-            Self::validate_derived_mr_object(&parsed, &exp, slot, &ret, &node)?;
+            Self::validate_export_object(&parsed, &exp, slot, &ret, &node)?;
             if exp.family == "derivedMR" {
                 if let Some([x, y, z]) = parsed.image_position_patient {
                     let key = (

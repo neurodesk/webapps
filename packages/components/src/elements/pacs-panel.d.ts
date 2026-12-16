@@ -52,6 +52,32 @@ export interface PacsPanelElement extends HTMLElement {
     windowCenter?: number;
     windowWidth?: number;
   }): Promise<any>;
+  openSendSegReview(options: {
+    data: Uint8Array | Int16Array | Float32Array | Float64Array | number[];
+    dims: number[] | Uint32Array;
+    affine: number[] | number[][] | Float32Array;
+    sourceContext: any;
+    spatialReferenceRole?: string;
+    segments?: Array<Record<string, unknown>>;
+    method?: Record<string, unknown>;
+    seriesDescription?: string;
+    seriesNumber?: number;
+    contentLabel?: string;
+    contentDescription?: string;
+    contentCreatorName?: string;
+    omitEmptyFrames?: boolean;
+  }): Promise<any>;
+  openSendSrReview(options: {
+    sourceContext: any;
+    spatialReferenceRole?: string;
+    measurementGroups: Array<Record<string, unknown>>;
+    referencedSeg?: { seriesInstanceUid: string; sopInstanceUid: string } | null;
+    referencedExportId?: string | null;
+    method?: Record<string, unknown>;
+    sopClassUid?: string;
+    seriesDescription?: string;
+    seriesNumber?: number;
+  }): Promise<any>;
 }
 
 export function definePacsPanel(view?: Window): CustomElementConstructor;

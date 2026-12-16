@@ -4,6 +4,8 @@ import { hasDicomCapability } from '../compute/client.js';
 import { createInfoDialog } from '../ui/renderInfoDialog.js';
 import { buildSourceContext } from '../pacs/source-context.js';
 import { computeResultDigest, serializeDerivedMrSeries } from '../pacs/derived-mr-exporter.js';
+import { computeSegResultDigest, serializeDicomSeg } from '../pacs/seg-exporter.js';
+import { computeSrResultDigest, serializeMeasurementSr } from '../pacs/sr-exporter.js';
 
 let nextPanelId = 0;
 
@@ -18,6 +20,9 @@ function defaultGuessSeriesRole(series, roleIds) {
   if (roleIds.includes('inv2') && /inv-?2|inv2/.test(desc)) return 'inv2';
   if (roleIds.includes('inv1') && /inv-?1|inv1/.test(desc)) return 'inv1';
   if (roleIds.includes('uni') && /(?:^|[^a-z])uni(?:t1|den|_images|\b)/.test(desc)) return 'uni';
+  if (roleIds.length === 1 && roleIds[0] === 'image' && String(series.modality || '').toUpperCase() === 'MR') {
+    return 'image';
+  }
   return '';
 }
 
@@ -337,7 +342,19 @@ export function definePacsPanel(view = globalThis.window) {
         this.#setBusy(false, null);
         this.#onCancelHandler?.(null);
 
-        this.#showReviewModal({ sealed, serialized, sourceContext, node, rescaleType });
+        this.#showReviewModal({
+          sealed,
+          sourceContext,
+          node,
+          dialogTitle: 'Review & send derived series to PACS',
+          sectionTitle: 'Result series',
+          resultRows: [
+            ['Series description', serialized.seriesDescription],
+            ['Series UID', sealed.seriesInstanceUid],
+            ['Slices / Units', `${sealed.objectCount} slices (${rescaleType})`],
+            ['Manifest digest', sealed.manifestDigest],
+          ],
+        });
         return sealed;
       } catch (error) {
         if (gen === this.#sessionGen) {
@@ -345,6 +362,303 @@ export function definePacsPanel(view = globalThis.window) {
           this.#onCancelHandler?.(null);
           this.#onProgress?.(0);
           const msg = error?.name === 'AbortError' ? 'PACS export preparation cancelled.' : `PACS export preparation failed: ${error.message}`;
+          this.#onStatus?.(msg);
+          this.#onLog?.(`PACS: ${msg}`);
+        }
+        throw error;
+      } finally {
+        if (gen === this.#sessionGen) {
+          this.#onCancelHandler?.(null);
+        }
+      }
+    }
+
+    /**
+     * Prepare, validate, upload, seal, and open the explicit review dialog for
+     * sending a source-frame BINARY DICOM SEG mask back to PACS.
+     */
+    async openSendSegReview({
+      data,
+      dims,
+      affine,
+      sourceContext,
+      spatialReferenceRole = 'image',
+      segments,
+      method = { app: 'neurodesk', version: '1' },
+      seriesDescription = 'Brain Segmentation - Neurodesk',
+      seriesNumber = 9010,
+      contentLabel = 'BRAIN_MASK',
+      contentDescription = 'Derived binary segmentation mask',
+      contentCreatorName = 'Neurodesk',
+      omitEmptyFrames = true,
+    }) {
+      this.#initialize();
+      if (!this.archiveEnabled) {
+        throw new Error('Connect to a paired PACS gateway before sending results.');
+      }
+      if (!sourceContext?.retrievalId || !sourceContext?.roles?.[spatialReferenceRole]) {
+        throw new Error('Archive return requires a validated PACS source context.');
+      }
+      const node = this.#info.dicom.nodes.find(n => n.id === sourceContext.nodeId);
+      if (!node || !node.operations?.includes('store') || !node.outputFamilies?.includes('seg')) {
+        throw new Error(`Destination node '${sourceContext.nodeId}' is not authorized for seg store.`);
+      }
+      if (this.#busy) {
+        throw new Error('Another PACS operation is currently in progress.');
+      }
+
+      const gen = this.#sessionGen;
+      const controller = new AbortController();
+      this.#setBusy(true, controller);
+      this.#onCancelHandler?.(() => controller.abort());
+      this.#onStatus?.('Preparing DICOM SEG export…');
+      this.#onProgress?.(0.05);
+
+      try {
+        const resultDigest = await computeSegResultDigest({ data, dims, affine, segments });
+        const mapping = { spatialReferenceRole };
+        this.#onLog?.(`PACS: reserving seg export on node '${node.id}' (${node.profileRevision})`);
+        const reservation = await this.#client.dicomCreateExport({
+          retrievalId: sourceContext.retrievalId,
+          nodeId: node.id,
+          profileRevision: node.profileRevision,
+          family: 'seg',
+          method,
+          resultDigest,
+          mapping,
+          objectCount: 1,
+        }, { signal: controller.signal });
+
+        if (
+          this.#hasUnresolvedDelivery()
+          && this.#activeDelivery?.exportId
+          && this.#activeDelivery.exportId !== reservation.exportId
+        ) {
+          throw new Error(
+            'An earlier PACS delivery is still in progress or unresolved. Check its status before sending another object.',
+          );
+        }
+
+        this.#onStatus?.('Serializing and verifying DICOM SEG…');
+        this.#onProgress?.(0.3);
+        const serialized = await serializeDicomSeg({
+          data,
+          dims,
+          affine,
+          sourceContext,
+          spatialReferenceRole,
+          reservation,
+          segments,
+          method,
+          seriesDescription,
+          seriesNumber,
+          contentLabel,
+          contentDescription,
+          contentCreatorName,
+          omitEmptyFrames,
+        });
+        this.#onLog?.(
+          `PACS: verified DICOM SEG (${serialized.frameCount} active frames, ${serialized.totalForegroundVoxels} foreground voxels)`,
+        );
+
+        if (reservation.status !== 'sealed') {
+          this.#onStatus?.('Uploading DICOM SEG to gateway…');
+          this.#onProgress?.(0.65);
+          await this.#client.dicomUploadExportObject(
+            reservation.exportId,
+            0,
+            serialized.slots[0].bytes,
+            { signal: controller.signal },
+          );
+        }
+
+        this.#onStatus?.('Sealing DICOM SEG export manifest…');
+        this.#onProgress?.(0.9);
+        const sealed = await this.#client.dicomSealExport(reservation.exportId, { signal: controller.signal });
+        if (gen !== this.#sessionGen || controller.signal.aborted) {
+          this.#onProgress?.(0);
+          return null;
+        }
+        this.#onStatus?.('Review DICOM SEG details before sending to PACS.');
+        this.#onProgress?.(1);
+        this.#setBusy(false, null);
+        this.#onCancelHandler?.(null);
+
+        const segSummary = serialized.segments
+          .map(s => `${s.label} (${s.volumeCm3.toFixed(2)} cm³ / ${s.voxelCount} vox)`)
+          .join('; ');
+        this.#showReviewModal({
+          sealed,
+          sourceContext,
+          node,
+          dialogTitle: 'Review & send DICOM SEG to PACS',
+          sectionTitle: 'Segmentation (DICOM SEG)',
+          resultRows: [
+            ['Series description', serialized.seriesDescription],
+            ['Segments', segSummary],
+            ['Active frames', `${serialized.frameCount} binary frame(s)`],
+            ['Series UID', sealed.seriesInstanceUid],
+            ['SOP Instance UID', serialized.sopInstanceUid],
+            ['Manifest digest', sealed.manifestDigest],
+          ],
+        });
+        return {
+          sealed,
+          serialized: {
+            exportId: sealed.exportId,
+            seriesInstanceUid: serialized.seriesInstanceUid,
+            sopInstanceUid: serialized.sopInstanceUid,
+            frameCount: serialized.frameCount,
+            segments: serialized.segments,
+          },
+        };
+      } catch (error) {
+        if (gen === this.#sessionGen) {
+          this.#setBusy(false, null);
+          this.#onCancelHandler?.(null);
+          this.#onProgress?.(0);
+          const msg = error?.name === 'AbortError' ? 'PACS SEG export preparation cancelled.' : `PACS SEG export preparation failed: ${error.message}`;
+          this.#onStatus?.(msg);
+          this.#onLog?.(`PACS: ${msg}`);
+        }
+        throw error;
+      } finally {
+        if (gen === this.#sessionGen) {
+          this.#onCancelHandler?.(null);
+        }
+      }
+    }
+
+    /**
+     * Prepare, validate, upload, seal, and open the explicit review dialog for
+     * sending a coded TID 1500 Measurement Report DICOM SR back to PACS.
+     */
+    async openSendSrReview({
+      sourceContext,
+      spatialReferenceRole = 'image',
+      measurementGroups,
+      referencedSeg = null,
+      referencedExportId = null,
+      method = { app: 'neurodesk', version: '1', algorithmName: 'Neurodesk' },
+      sopClassUid = undefined,
+      seriesDescription = 'Quantitative Measurements (TID 1500 SR) - Neurodesk',
+      seriesNumber = 9020,
+    }) {
+      this.#initialize();
+      if (!this.archiveEnabled) {
+        throw new Error('Connect to a paired PACS gateway before sending results.');
+      }
+      if (!sourceContext?.retrievalId || !sourceContext?.roles?.[spatialReferenceRole]) {
+        throw new Error('Archive return requires a validated PACS source context.');
+      }
+      const node = this.#info.dicom.nodes.find(n => n.id === sourceContext.nodeId);
+      if (!node || !node.operations?.includes('store') || !node.outputFamilies?.includes('sr')) {
+        throw new Error(`Destination node '${sourceContext.nodeId}' is not authorized for sr store.`);
+      }
+      if (this.#busy) {
+        throw new Error('Another PACS operation is currently in progress.');
+      }
+
+      const gen = this.#sessionGen;
+      const controller = new AbortController();
+      this.#setBusy(true, controller);
+      this.#onCancelHandler?.(() => controller.abort());
+      this.#onStatus?.('Preparing DICOM SR measurement report…');
+      this.#onProgress?.(0.05);
+
+      try {
+        const resultDigest = await computeSrResultDigest({ measurementGroups, method, referencedSeg });
+        const mapping = {
+          spatialReferenceRole,
+          ...(referencedExportId ? { referencedExportId } : {}),
+        };
+        this.#onLog?.(`PACS: reserving sr export on node '${node.id}' (${node.profileRevision})`);
+        const reservation = await this.#client.dicomCreateExport({
+          retrievalId: sourceContext.retrievalId,
+          nodeId: node.id,
+          profileRevision: node.profileRevision,
+          family: 'sr',
+          method,
+          resultDigest,
+          mapping,
+          objectCount: 1,
+        }, { signal: controller.signal });
+
+        if (
+          this.#hasUnresolvedDelivery()
+          && this.#activeDelivery?.exportId
+          && this.#activeDelivery.exportId !== reservation.exportId
+        ) {
+          throw new Error(
+            'An earlier PACS delivery is still in progress or unresolved. Check its status before sending another object.',
+          );
+        }
+
+        this.#onStatus?.('Serializing and verifying DICOM TID 1500 SR…');
+        this.#onProgress?.(0.35);
+        const serialized = await serializeMeasurementSr({
+          sourceContext,
+          spatialReferenceRole,
+          reservation,
+          measurementGroups,
+          referencedSeg,
+          method,
+          ...(sopClassUid ? { sopClassUid } : {}),
+          seriesDescription,
+          seriesNumber,
+        });
+        this.#onLog?.(
+          `PACS: verified DICOM TID 1500 SR (${serialized.measurementCount} coded measurements, ${serialized.evidenceCount} evidence refs)`,
+        );
+
+        if (reservation.status !== 'sealed') {
+          this.#onStatus?.('Uploading DICOM SR to gateway…');
+          this.#onProgress?.(0.65);
+          await this.#client.dicomUploadExportObject(
+            reservation.exportId,
+            0,
+            serialized.slots[0].bytes,
+            { signal: controller.signal },
+          );
+        }
+
+        this.#onStatus?.('Sealing DICOM SR export manifest…');
+        this.#onProgress?.(0.9);
+        const sealed = await this.#client.dicomSealExport(reservation.exportId, { signal: controller.signal });
+        if (gen !== this.#sessionGen || controller.signal.aborted) {
+          this.#onProgress?.(0);
+          return null;
+        }
+        this.#onStatus?.('Review DICOM SR details before sending to PACS.');
+        this.#onProgress?.(1);
+        this.#setBusy(false, null);
+        this.#onCancelHandler?.(null);
+
+        const measurementSummary = serialized.measurementGroups
+          .flatMap(g => g.measurements.map(m => `${g.trackingId} ${m.quantity.codeMeaning}: ${Number(m.value.toPrecision(6))} ${m.unit.codeValue}`))
+          .join('; ');
+        this.#showReviewModal({
+          sealed,
+          sourceContext,
+          node,
+          dialogTitle: 'Review & send measurement SR to PACS',
+          sectionTitle: 'Measurement report (TID 1500 SR)',
+          resultRows: [
+            ['Series description', serialized.seriesDescription],
+            ['Measurements', measurementSummary],
+            ['Linked DICOM SEG', referencedSeg?.sopInstanceUid || 'None (source MR evidence only)'],
+            ['Series UID', sealed.seriesInstanceUid],
+            ['SOP Instance UID', serialized.sopInstanceUid],
+            ['Manifest digest', sealed.manifestDigest],
+          ],
+        });
+        return { sealed, serialized };
+      } catch (error) {
+        if (gen === this.#sessionGen) {
+          this.#setBusy(false, null);
+          this.#onCancelHandler?.(null);
+          this.#onProgress?.(0);
+          const msg = error?.name === 'AbortError' ? 'PACS SR export preparation cancelled.' : `PACS SR export preparation failed: ${error.message}`;
           this.#onStatus?.(msg);
           this.#onLog?.(`PACS: ${msg}`);
         }
@@ -365,7 +679,14 @@ export function definePacsPanel(view = globalThis.window) {
       );
     }
 
-    #showReviewModal({ sealed, serialized, sourceContext, node, rescaleType }) {
+    #showReviewModal({
+      sealed,
+      sourceContext,
+      node,
+      dialogTitle = 'Review & send derived series to PACS',
+      sectionTitle = 'Result series',
+      resultRows = [],
+    }) {
       const doc = this.ownerDocument;
       if (!this.#reviewDialog) {
         this.#reviewDialog = createInfoDialog({ id: `${this.id || 'pacs'}-review-dialog` }, doc);
@@ -413,12 +734,7 @@ export function definePacsPanel(view = globalThis.window) {
           ['Accession', rm.accessionNumber || sourceContext.originalAttributes.accessionNumber],
           ['Input roles', roleSummary],
         ]),
-        section('Result series', [
-          ['Series description', serialized.seriesDescription],
-          ['Series UID', sealed.seriesInstanceUid],
-          ['Slices / Units', `${sealed.objectCount} slices (${rescaleType})`],
-          ['Manifest digest', sealed.manifestDigest],
-        ]),
+        section(sectionTitle, resultRows),
         section('Destination', [
           ['Node', sealed.nodeId],
           ['Profile revision', sealed.profileRevision],
@@ -454,7 +770,7 @@ export function definePacsPanel(view = globalThis.window) {
       actions.append(cancelBtn, confirmBtn);
       container.append(actions);
 
-      this.#reviewDialog.open('Review & send derived series to PACS', container, { wide: true });
+      this.#reviewDialog.open(dialogTitle, container, { wide: true });
     }
 
     async #startDelivery(sealed) {

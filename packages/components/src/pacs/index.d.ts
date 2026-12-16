@@ -1,13 +1,26 @@
 export const TS_IMPLICIT_VR_LE: string;
 export const TS_EXPLICIT_VR_LE: string;
 export const SOP_MR_IMAGE_STORAGE: string;
+export const SOP_SEG_STORAGE: string;
+export const SOP_ENHANCED_SR_STORAGE: string;
+export const SOP_COMPREHENSIVE_SR_STORAGE: string;
 export const IMPLEMENTATION_CLASS_UID: string;
 export const IMPLEMENTATION_VERSION_NAME: string;
 export const ALLOWED_DERIVED_MR_TAGS: Set<string>;
 export const ALLOWED_SOURCE_IMAGE_SEQ_TAGS: Set<string>;
+export const ALLOWED_SEG_TAGS: Set<string>;
+export const ALLOWED_SEG_NESTED_TAGS: Map<string, Set<string>>;
+export const ALLOWED_SR_TAGS: Set<string>;
+export const ALLOWED_SR_NESTED_TAGS: Map<string, Set<string>>;
 export const DEFAULT_GEOMETRY_TOLERANCE_MM: number;
 export const DEFAULT_ORIENTATION_TOLERANCE: number;
 export const DEFAULT_QUANTIZATION_TOLERANCE_MS: number;
+export const DEFAULT_BRAIN_SEGMENT: Record<string, unknown>;
+export const SR_CODE_IMAGING_MEASUREMENT_REPORT: Record<string, string>;
+export const SR_CODE_VOLUME: Record<string, string>;
+export const SR_UNIT_MM3: Record<string, string>;
+export const SR_UNIT_CM3: Record<string, string>;
+export const SR_METHOD_SUM_OF_SEGMENTED_VOXEL_VOLUMES: Record<string, string>;
 
 export interface ParsedDicomInstance {
   transferSyntaxUid: string;
@@ -56,3 +69,13 @@ export function computeResultDigest(options: { data: Float32Array | Float64Array
 export function verifySerializedSlice(options: { bytes: Uint8Array | ArrayBuffer; expectedPlane: Float64Array; expectedMeta: any; quantizationTolerance?: number; geometryToleranceMm?: number; orientationTolerance?: number }): { decoded: ParsedDicomInstance; maxAbsError: number; worstIndex: number };
 export function serializeDerivedMrSeries(options: any): Promise<any>;
 export function verifyReadBackSeries(options: any): any;
+export function voxelVolumeMm3(affine: number[] | number[][] | Float32Array): number;
+export function computeSegmentVolumes(options: any): any;
+export function computeSegResultDigest(options: any): Promise<string>;
+export function verifySerializedSeg(options: any): any;
+export function serializeDicomSeg(options: any): Promise<any>;
+export function verifyReadBackSeg(options: any): any;
+export function computeSrResultDigest(options: any): Promise<string>;
+export function verifySerializedSr(options: any): any;
+export function serializeMeasurementSr(options: any): Promise<any>;
+export function verifyReadBackSr(options: any): any;

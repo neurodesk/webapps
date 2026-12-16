@@ -4,9 +4,11 @@ import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from '@niivue/niivu
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createAgentControl, createResultList, createInfoDialog, createConsole, createFileField, createViewerToolbar } from '@neurodesk/webapp-components/ui';
 import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-editor';
+import { createPacsPanel } from '@neurodesk/webapp-components/elements/pacs-panel';
+import { DEFAULT_BRAIN_SEGMENT, SR_CODE_VOLUME, SR_UNIT_CM3, SR_UNIT_MM3, computeSegmentVolumes } from '@neurodesk/webapp-components/pacs';
 import { downloadBlob, downloadFile } from '@neurodesk/webapp-components/file-io';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
-import { readVolume } from '@neurodesk/synthsr';
+import { readVolume, writeVolume } from '@neurodesk/synthsr';
 import { outputNames } from '@neurodesk/brain-extraction/outputs';
 import examples from '../examples.json';
 import { editedResult, extractionOutputs } from './outputs.js';
@@ -85,6 +87,16 @@ const results = createResultList({
 let source = null;
 let outputs = {};
 let state = { phase: 'idle' };
+let pacsPanel = null;
+let pacsCancelFn = null;
+let activePacsContext = null;
+let lastExtraction = null;
+let lastSealedSeg = null;
+const METHOD_LABELS = {
+  bet: 'BET',
+  mindgrab: 'MindGrab',
+  synthstrip: 'SynthStrip',
+};
 const methodHints = {
   mindgrab: 'Brainchop neural network. Runs on the GPU when available, with a CPU fallback.',
   synthstrip: 'SynthStrip runs on the CPU and can need several GB of memory.',
@@ -105,14 +117,28 @@ function status(message, error = false) {
   log.log(message, error ? 'error' : 'info');
   runs.message(message);
 }
+function refreshPacsSendButtons() {
+  const segBtn = $('sendPacsSegBtn');
+  const srBtn = $('sendPacsSrBtn');
+  if (!segBtn || !srBtn) return;
+  const ready = Boolean(activePacsContext && lastExtraction && outputs.mask?.file && state.phase === 'idle' && !editing);
+  const canSeg = Boolean(ready && pacsPanel?.canSendToNode(activePacsContext.nodeId, 'seg'));
+  const canSr = Boolean(ready && pacsPanel?.canSendToNode(activePacsContext.nodeId, 'sr'));
+  const lock = Boolean(pacsPanel?.busy);
+  segBtn.hidden = !canSeg;
+  segBtn.disabled = !canSeg || lock;
+  srBtn.hidden = !canSr;
+  srBtn.disabled = !canSr || lock;
+}
 function refreshControls() {
-  const busy = state.phase !== 'idle';
+  const busy = state.phase !== 'idle' || Boolean(pacsPanel?.busy);
   exampleControl.setDisabled(busy);
   picker.disabled = busy;
   for (const id of ['folderInput', 'folderButton', 'method', 'threshold', 'mindgrabBackend', 'noCsf']) $(id).disabled = busy;
   $('runButton').disabled = busy || !source;
-  $('cancelButton').hidden = !busy;
+  $('cancelButton').hidden = state.phase === 'idle' && !pacsCancelFn;
   $('reportBtn').disabled = busy || runs.snapshot().state !== 'succeeded';
+  refreshPacsSendButtons();
 }
 function start(phase, context) {
   const job = { phase, run: runs.begin(phase, context), worker: null, started: performance.now() };
@@ -139,12 +165,14 @@ function closeEdit() {
   editing = null;
   results.setEditingEnabled(!editor || editor.session.state === 'idle');
   if (outputs[previous]) show(outputs[previous].file, previous);
+  refreshPacsSendButtons();
 }
 async function editResult(stage, result) {
   if (state.phase !== 'idle' || editing || !source) return;
   const session = { previous: displayedStage ?? 'original' };
   editing = session;
   results.setEditingEnabled(false);
+  refreshPacsSendButtons();
   try {
     await show(source, stage, { overlay: result.file, throwOnError: true });
     if (editing !== session) return;
@@ -157,12 +185,15 @@ async function editResult(stage, result) {
 }
 function resetOutputs() {
   editing = null;
+  lastExtraction = null;
+  lastSealedSeg = null;
   const cancelled = editor?.cancel();
   results.setEditingEnabled(!editor || editor.session.state === 'idle');
   outputs = source ? { original: { description: 'Original', isInput: true, file: source } } : {};
   results.render(outputs);
   $('outputSection').open = false;
   $('reportBtn').disabled = true;
+  refreshPacsSendButtons();
   return cancelled;
 }
 async function ensureViewer() {
@@ -177,6 +208,10 @@ async function ensureViewer() {
         nv: viewer,
         onApply: (stage, file, { original }) => {
           outputs[stage] = editedResult(outputs[stage], file, original);
+          if (stage === 'mask' && lastExtraction) {
+            lastExtraction.edited = true;
+            lastSealedSeg = null;
+          }
           results.render(outputs);
           status(`${outputs[stage].description} edited`);
           closeEdit();
@@ -232,7 +267,10 @@ function show(file, stage, { throwOnError = false, overlay = null } = {}) {
 }
 async function importImages(filesSource, signal) {
   if (!signal) exampleControl.cancel();
-  if (state.phase !== 'idle') return;
+  if (state.phase !== 'idle' || pacsPanel?.busy) return;
+  activePacsContext = null;
+  lastExtraction = null;
+  lastSealedSeg = null;
   const job = start('loading');
   const abort = () => {
     if (state !== job) return;
@@ -290,7 +328,7 @@ $('folderInput').onchange = event => {
   if (files.length) importImages(Promise.resolve(files));
 };
 async function extractBrain(parameters, { signal, progress = () => {} } = {}) {
-  if (!source || state.phase !== 'idle') throw new Error('Load an image before starting brain extraction.');
+  if (!source || state.phase !== 'idle' || pacsPanel?.busy) throw new Error('Load an image before starting brain extraction.');
   signal?.throwIfAborted();
   const cancelled = resetOutputs();
   const { method, threshold = 0.5, backend: requestedBackend = 'auto' } = parameters;
@@ -347,6 +385,8 @@ async function extractBrain(parameters, { signal, progress = () => {} } = {}) {
               });
               if (!succeeded) throw new DOMException('Cancelled', 'AbortError');
               Object.assign(outputs, extractionOutputs(brain, mask));
+              lastExtraction = { method, parameters: effective, edited: false };
+              lastSealedSeg = null;
               results.render(outputs);
               $('outputSection').open = true;
               $('progress').value = 1;
@@ -395,7 +435,10 @@ const agentParam = new URLSearchParams(location.search).get('agent');
 if (agentParam !== null) toolbar.after(createAgentControl(automation.agentConnection({ port: Number(agentParam) || undefined }), { onStatus: status }));
 function cancel() {
   exampleControl.cancel();
-  if (state.phase === 'idle') return;
+  if (state.phase === 'idle') {
+    if (pacsCancelFn) void pacsCancelFn();
+    return;
+  }
   const job = state;
   runs.cancel();
   finish(job);
@@ -409,4 +452,182 @@ $('reportBtn').onclick = () => {
   const filename = report.artifacts.brain.filename.replace(/\.nii$/, '.json');
   downloadBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), filename);
 };
+
+function flatAffineToMatrix4(flat) {
+  return [
+    [flat[0], flat[1], flat[2], flat[3]],
+    [flat[4], flat[5], flat[6], flat[7]],
+    [flat[8], flat[9], flat[10], flat[11]],
+    [flat[12], flat[13], flat[14], flat[15]],
+  ];
+}
+
+function buildPacsSegmentSpec() {
+  const methodLabel = METHOD_LABELS[lastExtraction?.method] || lastExtraction?.method || 'Neurodesk';
+  return {
+    ...DEFAULT_BRAIN_SEGMENT,
+    algorithmType: lastExtraction?.edited ? 'SEMIAUTOMATIC' : 'AUTOMATIC',
+    algorithmName: `Neurodesk Brain Extraction (${methodLabel})`,
+  };
+}
+
+function setupPacsPanel() {
+  const host = $('pacsPanelHost');
+  if (!host) return;
+  pacsPanel = createPacsPanel({
+    id: 'brainExtractionPacs',
+    storageKey: 'brain-extraction.pacs',
+    roles: [{ id: 'image', label: 'MR image' }],
+    onLog: message => log.log(message),
+    onStatus: message => {
+      $('statusText').textContent = message;
+      $('statusText').classList.remove('error');
+    },
+    onProgress: fraction => {
+      $('progress').value = Math.max(0, Math.min(1, Number(fraction) || 0));
+    },
+    onCancelHandler: handler => {
+      pacsCancelFn = handler || null;
+      refreshControls();
+    },
+    onBusyChange: () => refreshControls(),
+    onRetrieved: async ({ sourceContext }) => {
+      if (state.phase !== 'idle' || editing) {
+        throw new Error('Finish or cancel the active operation before loading a PACS study.');
+      }
+      const series = sourceContext.roles.image;
+      if (!series || series.dims.length !== 3) {
+        throw new Error('Brain extraction requires a single 3D MR series from PACS.');
+      }
+      const niftiBuffer = writeVolume(
+        { data: series.data, dims: series.dims, affine: flatAffineToMatrix4(series.affine) },
+        series.seriesDescription || 'PACS MR',
+      );
+      const safeStem = (series.seriesDescription || 'pacs_mr').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 48) || 'pacs_mr';
+      const file = new File([niftiBuffer], `${safeStem}.nii`);
+      source = file;
+      activePacsContext = sourceContext;
+      resetOutputs();
+      $('fileInfo').hidden = false;
+      $('fileInfo').textContent = `${series.seriesDescription || file.name} [PACS] · ${series.dims.join(' × ')} voxels`;
+      picker.setHasFiles(true);
+      await show(source, 'original');
+      refreshControls();
+      status('PACS image loaded · ready to extract brain');
+    },
+    onDiscarded: () => {
+      activePacsContext = null;
+      lastSealedSeg = null;
+      refreshPacsSendButtons();
+    },
+    onCapabilityChange: ({ enabled }) => {
+      if (!enabled) {
+        activePacsContext = null;
+        lastSealedSeg = null;
+      }
+      refreshPacsSendButtons();
+    },
+  });
+  host.append(pacsPanel);
+
+  $('sendPacsSegBtn').onclick = async () => {
+    if (!activePacsContext || !lastExtraction || !outputs.mask?.file) return;
+    try {
+      const maskVol = readVolume(await outputs.mask.file.arrayBuffer());
+      const segSpec = buildPacsSegmentSpec();
+      const methodLabel = METHOD_LABELS[lastExtraction.method] || lastExtraction.method;
+      const prepared = await pacsPanel.openSendSegReview({
+        data: maskVol.data,
+        dims: maskVol.dims,
+        affine: maskVol.affine,
+        sourceContext: activePacsContext,
+        spatialReferenceRole: 'image',
+        segments: [segSpec],
+        method: {
+          app: 'brain-extraction',
+          version: appPackage.version,
+          method: lastExtraction.method,
+          edited: lastExtraction.edited,
+          parameters: lastExtraction.parameters,
+        },
+        seriesDescription: `Brain mask (${methodLabel}) - Neurodesk`,
+        contentLabel: 'BRAIN_MASK',
+        contentDescription: `Brain extraction mask (${methodLabel}${lastExtraction.edited ? ', edited' : ''})`,
+      });
+      if (prepared?.sealed && prepared?.serialized) {
+        lastSealedSeg = {
+          exportId: prepared.sealed.exportId,
+          seriesInstanceUid: prepared.serialized.seriesInstanceUid,
+          sopInstanceUid: prepared.serialized.sopInstanceUid,
+          maskFile: outputs.mask.file,
+          retrievalId: activePacsContext.retrievalId,
+        };
+      }
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        status(`PACS SEG export failed: ${error.message}`, true);
+        log.open();
+      }
+    } finally {
+      refreshPacsSendButtons();
+    }
+  };
+
+  $('sendPacsSrBtn').onclick = async () => {
+    if (!activePacsContext || !lastExtraction || !outputs.mask?.file) return;
+    try {
+      const maskVol = readVolume(await outputs.mask.file.arrayBuffer());
+      const segSpec = buildPacsSegmentSpec();
+      const volumes = computeSegmentVolumes({
+        data: maskVol.data,
+        dims: maskVol.dims,
+        affine: maskVol.affine,
+        segments: [segSpec],
+      });
+      const brainMetrics = volumes.segments[0];
+      const methodLabel = METHOD_LABELS[lastExtraction.method] || lastExtraction.method;
+      const linkedSeg = lastSealedSeg
+        && lastSealedSeg.maskFile === outputs.mask.file
+        && lastSealedSeg.retrievalId === activePacsContext.retrievalId
+        ? lastSealedSeg
+        : null;
+      const paramStr = Object.entries(lastExtraction.parameters || {})
+        .map(([k, v]) => `${k}=${v}`)
+        .join(', ');
+      await pacsPanel.openSendSrReview({
+        sourceContext: activePacsContext,
+        spatialReferenceRole: 'image',
+        referencedSeg: linkedSeg
+          ? { seriesInstanceUid: linkedSeg.seriesInstanceUid, sopInstanceUid: linkedSeg.sopInstanceUid }
+          : null,
+        referencedExportId: linkedSeg ? linkedSeg.exportId : null,
+        measurementGroups: [{
+          trackingId: 'Brain',
+          finding: segSpec.type,
+          findingSite: segSpec.anatomicRegion,
+          referencedSegmentNumber: 1,
+          measurements: [
+            { quantity: SR_CODE_VOLUME, value: brainMetrics.volumeMm3, unit: SR_UNIT_MM3 },
+            { quantity: SR_CODE_VOLUME, value: brainMetrics.volumeCm3, unit: SR_UNIT_CM3 },
+          ],
+        }],
+        method: {
+          app: 'brain-extraction',
+          version: appPackage.version,
+          algorithmName: `${methodLabel}${lastExtraction.edited ? ' (edited)' : ''}`,
+          parameters: paramStr,
+        },
+        seriesDescription: `Brain volume SR (${methodLabel}) - Neurodesk`,
+      });
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        status(`PACS SR export failed: ${error.message}`, true);
+        log.open();
+      }
+    } finally {
+      refreshPacsSendButtons();
+    }
+  };
+}
+setupPacsPanel();
 window.addEventListener('pagehide', cancel);

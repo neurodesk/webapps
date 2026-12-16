@@ -1,4 +1,4 @@
-# PACS Destination Qualification (Stage 3 of #988)
+# PACS Destination Qualification (Stages 3–4 of #988)
 
 This document defines the destination qualification procedure required before
 enabling `store` on any PACS node in `neurodesk-compute`, and records the first
@@ -19,7 +19,7 @@ these checks and been bound to an explicit `profileRevision` in `--pacs-config`.
 | **DICOMweb Endpoints** | QIDO-RS / WADO-RS / STOW-RS at `/dicom-web/`; Stone Web Viewer at `/stone-webviewer/index.html?study=<StudyInstanceUID>` |
 | **Authentication** | Browser → gateway: pairing-mode per-owner Bearer token (`ownership: "pairing"`) over HTTPS; gateway → private Orthanc: HTTP Basic Auth; gateway Orthanc → PACS: DIMSE AE title mapping |
 | **Retrieval Methods Tested** | DIMSE `C-MOVE` (Orthanc adapter) and `WADO-RS` (DICOMweb adapter, multipart/related `application/dicom`) |
-| **Accepted SOP Classes** | `1.2.840.10008.5.1.4.1.1.4` (Classic MR Image Storage, `derivedMR`) |
+| **Accepted SOP Classes** | `1.2.840.10008.5.1.4.1.1.4` (Classic MR Image Storage, `derivedMR`); Stage 4 profile also qualifies `1.2.840.10008.5.1.4.1.1.66.4` (Segmentation Storage, `seg`) and `1.2.840.10008.5.1.4.1.1.88.33` / `.88.22` (Comprehensive / Enhanced SR Storage, `sr`) |
 | **Accepted Transfer Syntaxes** | `1.2.840.10008.1.2.1` (Explicit VR Little Endian), `1.2.840.10008.1.2` (Implicit VR Little Endian) |
 | **Duplicate-UID Behavior** | Default `OverwriteInstances: false` returns `Status: "AlreadyStored"` on identical SOP Instance UID re-submission without creating a duplicate series or mutating stored bytes. Gateway protected delivery records independently block duplicate reservations after export expiry. (Tested against both `ignore-duplicate` on Orthanc and `reject-duplicate` 409 STOW-RS / memory adapters.) |
 | **Attribute Coercion Policy** | `coercionPolicy: "none"`, `allowedCoercions: []` on Orthanc 1.12.8 (0 coerced attributes observed on 18/18 delivered slices). Gateway read-back validates `allowedCoercions` against a strict allowlist (forbidding immutable identity/geometry/pixel/unit/reference attributes including `PatientID`, `IssuerOfPatientID`, `Modality`, `BitsStored`, `HighBit`, `SpacingBetweenSlices`, `RescaleSlope`/`RescaleIntercept`/`RescaleType`, `SourceImageSequence`, and `PixelData`), compares all remaining dataset tags/sequences generically, uses a dedicated unitless direction-cosine tolerance (`1e-4`) for `ImageOrientationPatient`, classifies permitted coercions without echoing raw PHI or remote free text, and escalates any non-allowlisted or non-finite difference. |
@@ -120,3 +120,54 @@ neurodesk-compute pacs record-viewer-confirmation \
    requires bumping `profileRevision`, re-running qualification, and authorizing
    any paused transfers explicitly through `neurodesk-compute pacs
    authorize-revision`.
+
+## 4. Stage 4 Qualification: DICOM SEG and TID 1500 Measurement Report SR
+
+Enabling `seg` or `sr` on a destination requires explicit opt-in in **both** the
+node's `outputFamilies` and `acceptedSopClasses` (config load fails closed when
+they disagree) and per-owner grants (`--output-families`). A destination
+authorized only for `derivedMR` never exposes SEG or SR return controls and
+rejects `seg`/`sr` export reservations (`403`).
+
+### Reference Orthanc 1.12.8 (`orthancteam/orthanc:25.6.3`) Qualification
+
+Verified end-to-end in `test/pacs-stage4-orthanc-seg-sr.smoke.mjs` (included in
+`make -C exes/compute-server pacs-orthanc`) driving the built
+`apps/brain-extraction` web application in headless Chromium against the Rust
+`neurodesk-compute` gateway and two real Orthanc 1.12.8 containers (`GWORTHANC`
+↔ `TESTPACS` over DIMSE C-MOVE / C-STORE):
+
+- **Capability gating in browser:** Loading the 95-slice T1w MR study from a
+  `derivedMR`-only node (`orthanc-mr-only`) runs BET and keeps local NIfTI/JSON
+  downloads working while keeping `#sendPacsSegBtn` and `#sendPacsSrBtn` hidden.
+  Switching to the SEG/SR-authorized node (`orthanc-dimse`) exposes both return
+  actions after extraction.
+- **DICOM SEG (`1.2.840.10008.5.1.4.1.1.66.4`, `BINARY`, multi-frame):**
+  Serialized from the BET brain mask in source-MR frame geometry with SNOMED-CT
+  segment coding (`Brain`, `12738006`), explicit review modal confirmation,
+  DIMSE C-STORE delivery, and `query` + `readBack` verification (`1/1` verified,
+  69 non-empty frames, 234,671 foreground voxels, bit-exact `PixelData` and
+  per-frame geometry match, 0 coercions, 0 escalations).
+- **TID 1500 Measurement Report SR (`1.2.840.10008.5.1.4.1.1.88.33`):**
+  Serialized with coded `Volume` measurements in UCUM `mm3` and `cm3`,
+  `Tracking Identifier` / `Tracking Unique Identifier`, `Algorithm Name` /
+  `Algorithm Version`, and `CurrentRequestedProcedureEvidenceSequence`
+  referencing all 95 source MR SOP instances plus the sealed companion DICOM SEG
+  instance (96 evidence references total). Verified on Orthanc via `query` +
+  `readBack` (`1/1` verified, exact `ContentSequence` and numeric measurement
+  parity, 0 coercions, 0 escalations).
+- **Archive & `pydicom` checks:** Remote Orthanc (`TESTPACS`) stores 1 study
+  with 3 series (`MR`, `SEG`, `SR`), leaves source MR bytes untouched, returns
+  `Status: "AlreadyStored"` on duplicate SEG/SR re-submission without creating
+  a fourth series, leaves 0 leaked temporary instances in `GWORTHANC`, and passes
+  independent `pydicom` validation on the archived SEG and SR objects.
+- **Observed Orthanc Stone Web Viewer behavior:** Opening the qualified study in
+  Orthanc Stone Web Viewer (`libStoneWebViewer.so`) renders without JavaScript
+  errors, shows patient identity (`ORTH-STG4` / `ORTHANC^STAGE4`), and lists
+  the 95-slice source MR series (`#1 - 95`), **but does not display DICOM SEG
+  overlays or DICOM SR reports in its series list** (`seriesItemCount: 1`,
+  `segSeriesListed: false`, `srSeriesListed: false`). Sites enabling `seg` or
+  `sr` must therefore confirm their target clinical viewer (for example OHIF or
+  the hospital PACS workstation) renders SEG overlays aligned with the source MR
+  and displays coded TID 1500 SR measurements with UCUM units before recording
+  viewer confirmation and promoting the node for clinical use.

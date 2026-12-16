@@ -70,6 +70,8 @@ echo "== PACS Stage 2 Easy-MP2RAGE workflow (Node reference server + Rust neurod
 COMPUTE_SERVER_BINARY="$binary" node --test test/pacs-stage2-easy-mp2rage.test.mjs || status=1
 echo "== PACS Stage 3 destination qualification (CA-trusted HTTPS, strict-origins CORS, read-back coercion, viewer confirmation)"
 COMPUTE_SERVER_BINARY="$binary" node --test test/pacs-stage3-destination.test.mjs || status=1
+echo "== PACS Stage 4 SEG & TID 1500 SR workflow (BET WASM, capability gating, pydicom, read-back)"
+COMPUTE_SERVER_BINARY="$binary" node --test test/pacs-stage4-seg-sr.test.mjs || status=1
 if [ "$status" -ne 0 ]; then
   echo "== server logs" >&2
   tail -n 50 "$work/pairing.log" "$work/hpc.log" >&2
