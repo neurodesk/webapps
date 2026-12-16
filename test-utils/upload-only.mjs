@@ -21,7 +21,7 @@ export async function verifyUploadPicker(page) {
 // Exercise the dormant download lifecycle only in tests that simulate a
 // cancellation or retry. Normal workflow tests use the local file inputs.
 export async function installTestExample(page, example) {
-  const control = page.locator('nd-example-selector[data-upload-only]');
+  const control = page.locator('nd-example-selector');
   await expect(control).toHaveCount(1);
   await control.evaluate((element, fixture) => { element.examples = [fixture]; }, example);
 }

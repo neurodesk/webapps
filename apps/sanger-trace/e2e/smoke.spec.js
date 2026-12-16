@@ -1,8 +1,8 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
-import { readFileSync } from "node:fs";
 import { syntheticAb1Upload } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('sanger-trace');
 
 test("boots on workspace with disabled run button and collapsed log", async ({ page }) => {
   await page.goto("./");
@@ -24,8 +24,10 @@ test("failed example download can retry cleanly", async ({ page }) => {
   await page.context().route(example.files[1].url, (route) => route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: ref.buffer }));
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
   await expect(page.locator("#runButton")).toBeEnabled();

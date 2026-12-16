@@ -9,4 +9,4 @@ export function syntheticOcclusionPairFiles() {
   };
 }
 
-export const verifyOffline = dentalReportWorkflow("occlusion-map", "synthetic-articulated-arches", "Contact 2.6 mm²");
+export const verifyOffline = dentalReportWorkflow("occlusion-map", "serial-casts", "Contact");

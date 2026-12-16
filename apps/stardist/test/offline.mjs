@@ -1,3 +1,4 @@
+import reference from '../validation/reference.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { writeLabelTiff } from '@neurodesk/webapp-components/file-io/tiff';
@@ -25,21 +26,22 @@ export function syntheticNuclei() {
 // The installed desktop app segments the synthetic image with the bundled model and returns a
 // label image and a table with one row per disc.
 export async function verifyOffline(page, { download }) {
-  await page.locator('#imageInput').setInputFiles(syntheticNuclei());
-  await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60000 });
+  await page.locator('select[data-neurodesk-example]').selectOption('dsb2018-nuclei');
+  await expect(page.locator('#runButton')).toBeEnabled({ timeout: 90000 });
   await page.locator('#runButton').click();
-  await expect(page.locator('#statusText')).toHaveText('9 nuclei segmented', { timeout: 300000 });
-  const row = (name) => `#resultList .nd-volume-toggle:has-text("${name}") .nd-download-btn`;
+  const nuclei = reference.example['1x1'].nuclei;
+  await expect(page.locator('#statusText')).toHaveText(`${nuclei.length} nuclei segmented`, { timeout: 180000 });
+  const row = name => `#resultList .nd-volume-toggle:has-text("${name}") .nd-download-btn`;
   const table = await download(row('Nucleus table'));
-  assert.equal(table.filename, 'synthetic-nuclei_stardist_nuclei.csv');
-  const rows = table.bytes.toString('utf8').trim().split('\n').slice(1).map((line) => line.split(',').map(Number));
-  assert.equal(rows.length, 9);
-  for (const [, x, y, area] of rows) {
-    assert.ok(Math.abs((x - 30) % 50) < 1.5 || Math.abs((x - 30) % 50 - 50) < 1.5, `centroid x ${x}`);
-    assert.ok(Math.abs((y - 30) % 50) < 1.5 || Math.abs((y - 30) % 50 - 50) < 1.5, `centroid y ${y}`);
-    assert.ok(area > 150 && area < 260, `area ${area} of a radius-8 disc`);
+  assert.equal(table.filename, 'dsb2018-nuclei-2d_stardist_nuclei.csv');
+  const rows = table.bytes.toString('utf8').trim().split('\n').slice(1).map(line => line.split(',').map(Number));
+  assert.equal(rows.length, nuclei.length);
+  for (const [i, [id, x, y, area]] of rows.entries()) {
+    const [expectedId, cx, cy, pixels] = nuclei[i];
+    assert.deepEqual([id, area], [expectedId, pixels]);
+    assert.ok(Math.abs(x - cx) < 0.0005 && Math.abs(y - cy) < 0.0005);
   }
   const labels = await download(row('Nucleus labels'));
-  assert.equal(labels.filename, 'synthetic-nuclei_stardist_labels.tif');
+  assert.equal(labels.filename, 'dsb2018-nuclei-2d_stardist_labels.tif');
   return { filename: table.filename, nuclei: rows.length };
 }

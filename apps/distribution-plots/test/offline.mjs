@@ -1,3 +1,3 @@
 import { verifyExampleTable } from '../../../test-utils/analysis-workflow.mjs';
 
-export const verifyOffline = verifyExampleTable('synthetic-measurements', 'median', 2, 'Groups', 2);
+export const verifyOffline = verifyExampleTable('orthodont-growth', 'median', 4, 'Groups', 4);

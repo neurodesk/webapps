@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-sanger-ab1",
+    "label": "Synthetic Sanger AB1 chromatogram + reference FASTA",
+    "description": "Synthetic 102-bp ABIF chromatogram with low-quality 5-bp ends, one planted heterozygous peak at base 26, and a reference FASTA carrying 1 planted substitution; synthetic fixture, not a real sequencer trace.",
+    "expectedResult": "Mott-trims to 92 high-quality bases (Q42), flags 1 mixed peak at position 26, aligns against the reference with 1 mismatch, and exports trimmed FASTA, calls TSV, and PNG.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-sanger.ab1",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-sanger.ab1",
+        "sha256": "9bcf63719de77354fba1b5554e4f2a6c17e8f6a032a5002de51e433a3e624608",
+        "bytes": 10916
+      },
+      {
+        "role": "dataset",
+        "name": "synthetic-sanger-ref.fasta",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-sanger-ref.fasta",
+        "sha256": "e96ec62c2a43de0b2dfc21258e6c72c97f34e1081416e5941288f6aaf7745ddc",
+        "bytes": 131
+      }
+    ]
+  }
+]

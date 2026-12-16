@@ -1,4 +1,110 @@
-# Public example review, 15 December 2026
+# Public example review, 16 December 2026
+
+The 213 application manifests contain 282 choices across 206 apps. The
+[upload-only register](../../registry/upload-only.json) records the seven
+exceptions. This review removed 48 simulated choices from 47 apps, including
+optional ones. Missing Data now demonstrates gaps in the observations of 344
+Palmer penguins. Eight previously upload-only apps gained a measured example.
+A scan of a physical quality-control object counts as measured data.
+
+The numerical regression suite still has test-only fixtures. The catalogue
+tests check their URLs and file digests against every public example and
+the offline lock. They also reject generated cases and simulation labels.
+Source review is still required for each new study.
+
+## Measurements and provenance
+
+Seven large examples read the [publisher files](../../packages/components/src/worker/publisherExample.js)
+directly. All three releases use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The web app requests only the required archive members, checks lengths and
+SHA-256 digests, and creates the inputs in memory. It skips persistent
+caching and checks the resulting file digests against the manifest. The
+desktop and disconnected pickers keep local file selection. No clinical
+volumes or crops were redistributed. All coordinates below use zero-based
+voxel indices and exclusive upper bounds. Guide points are editable estimates
+for demonstrating the software. They have no clinical adjudication.
+
+### Mandibular Canal Tracer, Third Molar Risk and Airway & Sinus Volumetry
+
+[Zhou, Xu and Tarce, DentVoxel v4](https://doi.org/10.6084/m9.figshare.31239889.v4)
+provides matching 0.3 mm volumes and anatomical masks. The extractor reverses
+the two negative axes for RAS, preserves spacing and region position and
+writes a fresh header without patient metadata.
+
+| App | Case and source region (i, j, k) | Browser check |
+| --- | --- | --- |
+| Canal Tracer | 1, `[274:390,80:284,40:202]` | Average each 2 × 2 × 2 block. Trace from mask-derived endpoints and check the exported 69 samples. Changing side clears the guides. |
+| Third Molar | 1, `[278:371,136:248,68:179]` | Use native voxels, guides on the adjacent molars and a sampled canal path. Changing tooth clears the guides. |
+| Dental Airway | 37, `[248:354,106:258,210:344]` | Grow from the interior of the sinus label. The selected bounds isolate a pocket of 217,491 air voxels. This is a partial region. |
+
+### CBCT–IOS Fuse
+
+[Xiang Li, paired CBCT and oral scans v3](https://doi.org/10.6084/m9.figshare.26965903.v3)
+provides both inputs from one record. The example takes the volume region
+`[156:474,290:516,44:162]`, reverses the negative first axis, and removes
+the free-text header from the lower arch STL. It retains all 196,614 triangles.
+Four approximate matches between the measured surface and the thresholded
+volume initialize the fit. The browser test checks both input hashes,
+convergence and the exported surface discrepancy. Fit residuals alone
+cannot establish registration accuracy.
+
+### CBCT-to-Ceph, Ceph 3D and PA Ceph
+
+[Thomas Kirchner, A micro-CT of a human skull](https://zenodo.org/records/6108435)
+includes a corrected bone segmentation, detector exposures and scanner
+geometry. This ex vivo specimen lacks a mandible.
+
+- CBCT-to-Ceph and Ceph 3D aggregate each 10 × 10 × 10 block of 0.125 mm
+  voxels to a count of bone voxels per thousand. An independent NumPy
+  calculation agreed at every output voxel and retained all 179,318,081
+  labelled voxels. The 115 × 170 × 140 volume has 1.25 mm spacing. It
+  describes bone occupancy. It cannot provide calibrated attenuation.
+- CBCT-to-Ceph uses an orthogonal ray sum with a zero background. Ceph 3D
+  establishes a reference frame from six guides read from the sections.
+  The points S, N, PoR, PoL, OrR and OrL are at (55,104,56), (55,155,69),
+  (98,89,44), (14,80,43), (83,149,44) and (26,145,42) in the reduced grid.
+  The report leaves mandibular measurements empty.
+- PA Ceph reads the acquired `halle_skull_1251.tif` exposure. Its 0.2 mm
+  detector pitch, 626.111785888672 mm source-to-object distance and
+  1001.8 mm source-to-detector distance give 8.00017 px/mm at isocenter.
+  Magnification varies with depth. Comparing the measured image with the
+  segmentation under both beam directions and both horizontal orientations
+  gave the closest match for a posterior source and anatomical right on
+  viewer left (correlation 0.990, rotation 4.96°). The browser test checks
+  that the X-ray renders, six upper facial guides load and the missing jaw
+  contributes no width.
+
+### Smile Design
+
+[Adult human teeth](https://commons.wikimedia.org/wiki/File:Adult_human_teeth.jpg)
+by Genusfotografen (Tomas Gunnarsson) / Wikimedia is available under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The
+[offline copy](https://huggingface.co/datasets/neurodeskorg/webapps/tree/706d18511cfcee5bc219b8da98e498f17a1e1057/education/wikimedia-adult-teeth)
+preserves Wikimedia’s 500 × 333 preview byte for byte. The 13 guides use
+visible lip corners and tooth outlines. The photograph has no ruler or
+pupil reference. The test verifies the exported ratios and absence of
+millimetre offsets and pupil-based cant.
+
+## Evidence still needed
+
+- Ceph Superimpose, Periapical CBCT and Root Resorption require longitudinal
+  images of the same anatomy. Separate views of one visit cannot demonstrate
+  longitudinal change. The [AAOF collection](https://www.aaoflegacycollection.org/aaof_help.html)
+  requires a request for high-resolution material.
+- NeSVoR needs actual multi-orientation stacks from one examination with
+  known slice thickness. The [FetMRQC release](https://zenodo.org/records/10118981)
+  provides quality-control data. Re-slicing an already reconstructed volume
+  would create an artificial acquisition.
+- Prep Checker requires a calibrated prepared tooth mesh. The
+  [preparation study](https://data.mendeley.com/datasets/v4fmg35844/1)
+  does not provide a verified surface for the example.
+- TMJ Joint Space has a plausible [ScienceDB dataset](https://doi.org/10.57760/sciencedb.37727).
+  The [protocol](https://doi.org/10.1038/s41597-026-08592-3) documents maximum
+  intercuspation. The public record lists CC BY 4.0. Individual DICOM files,
+  their checksums and browser access could not be verified.
+- Plasmid Verify retains its local input menu.
+
+## Earlier review, 15 December 2026
 
 This review covers the 16 apps that offered only simulated inputs. One now has
 an acquired example. Fifteen accept local files while a suitable public study
@@ -6,7 +112,7 @@ remains unavailable. The [upload-only register](../../registry/upload-only.json)
 records the missing evidence for each. Apps that already paired a public case
 with an optional simulation were outside this review.
 
-## CBCT QA
+### CBCT QA
 
 Hatamikia and colleagues published [RadRepro CBCT v2](https://doi.org/10.5281/zenodo.16943510)
 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). A radiotherapy
@@ -46,7 +152,7 @@ insert count, mean, SD and contrast-to-noise ratio at report precision.
 There is no nominal HU assignment, slanted-edge measurement or bead-spacing
 measurement for this protocol.
 
-## Six dental workflows
+### Six dental workflows
 
 [DentVoxel v4](https://doi.org/10.6084/m9.figshare.31239889.v4) provides
 100 paired scans and segmentations. The screen used public labels and

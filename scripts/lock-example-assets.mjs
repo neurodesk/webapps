@@ -22,6 +22,7 @@ for (const app of (await loadAppsRegistry()).apps) {
   manifests.push({ app, path, examples });
   for (const example of examples) {
     for (const file of example.files) {
+      if (file.publisher) continue; // In-memory extracts must never enter redistributed packages.
       if (!file.url.startsWith('https://')) throw new Error(`${app.id}: examples require HTTPS`);
       assets.push({ ...file, app: app.id, kind: 'example' });
     }

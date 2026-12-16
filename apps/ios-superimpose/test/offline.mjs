@@ -9,4 +9,4 @@ export function syntheticWearPairFiles() {
   };
 }
 
-export const verifyOffline = dentalReportWorkflow("ios-superimpose", "synthetic-wear-pair", "Max loss 792 µm");
+export const verifyOffline = dentalReportWorkflow("ios-superimpose", "serial-growth", "Wear withheld (check alignment)");

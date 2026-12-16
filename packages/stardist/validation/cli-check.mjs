@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { regressionFixtures } from '../../../test-utils/example-fixtures.mjs';
 // Portable release validation for @neurodesk/stardist.
 // Uses only Node built-ins (no package imports). Prefetches pinned examples from
 // apps/stardist/examples.json into tmpdir(), runs the packaged CLI offline (under
@@ -13,7 +14,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const examples = JSON.parse(await readFile(new URL("../../../apps/stardist/examples.json", import.meta.url), "utf8"));
+const examples = [...JSON.parse(await readFile(new URL("../../../apps/stardist/examples.json", import.meta.url), "utf8")), ...regressionFixtures('stardist')];
 const reference = JSON.parse(await readFile(new URL("../../../apps/stardist/validation/reference.json", import.meta.url), "utf8"));
 
 const { values } = parseArgs({ options: { executable: { type: "string" } } });

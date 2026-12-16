@@ -1,11 +1,13 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('tree-view');
 
 test("pinned synthetic Newick tree renders, reroots at midpoint, switches to radial, and downloads Newick", async ({ page }) => {
   const example = examples[0];
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-vertebrates.nwk", { timeout: 60000 });
   await page.locator("#rootingSelect").selectOption("midpoint");

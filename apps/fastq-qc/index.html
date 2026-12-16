@@ -77,11 +77,11 @@
 
     <template id="aboutContent">
       <p>FASTQ QC streams plain, gzip, concatenated multi-member gzip, and BGZF FASTQ files inside a local Web Worker to compute per-base Phred quality distributions, A/C/G/T composition, read GC content, read length and N50, sequence duplication, and common adapter hits.</p>
-      <p><strong>Methods &amp; limits.</strong> Quality modules follow FastQC (Andrews 2010), adapter screening uses exact k-mer matching (Chen et al. 2018), and read-length N50 supports both short-read and long-read runs (De Coster et al. 2018). Streaming keeps working memory bounded; set Max reads to cap runtime on multi-gigabyte FASTQ files. Bundled examples include a deterministic synthetic multi-member gzipped FASTQ fixture and real SARS-CoV-2 Illumina MiSeq reads (SRR11140744).</p>
+      <p><strong>Methods &amp; limits.</strong> Quality modules follow FastQC (Andrews 2010), adapter screening uses exact k-mer matching (Chen et al. 2018), and read-length N50 supports both short-read and long-read runs (De Coster et al. 2018). Streaming keeps working memory bounded; set Max reads to cap runtime on multi-gigabyte FASTQ files. The public example uses SARS-CoV-2 Illumina MiSeq reads (SRR11140744).</p>
       <p>For research use only; not validated for clinical diagnosis.</p>
     </template>
     <template id="privacyContent">
-      <p>FASTQ files are streamed and analyzed locally in your browser inside a Web Worker and are never uploaded. Only optional synthetic and public biological examples are downloaded from the Neurodesk dataset on Hugging Face.</p>
+      <p>FASTQ files are streamed and analyzed locally in your browser inside a Web Worker and are never uploaded. Only optional public examples are downloaded from the Neurodesk dataset on Hugging Face.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

@@ -1,6 +1,5 @@
 // DOM-independent configuration and validated settings for Occlusion Map.
 import automation from "../automation.json" with { type: "json" };
-import examples from "../examples.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 import { DENTAL_DISCLAIMER } from "@neurodesk/dental-core/report";
 
@@ -19,12 +18,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   xAxisConvention: "right-positive",
 });
 
-const upperAsset = examples[0]?.files?.find((f) => f.role === "upper");
-const lowerAsset = examples[0]?.files?.find((f) => f.role === "lower");
-
 export const PHANTOM_GUARDS = Object.freeze({
-  upper: Object.freeze({ name: upperAsset?.name ?? "synthetic-upper-arch.stl", sha256: upperAsset?.sha256 ?? "" }),
-  lower: Object.freeze({ name: lowerAsset?.name ?? "synthetic-lower-arch.stl", sha256: lowerAsset?.sha256 ?? "" }),
+  upper: Object.freeze({ name: "synthetic-upper-arch.stl", sha256: "6340b194c3f1e927ceca40d33a826c51ce1f96d8fcfd605c04d09b236e5e2e67" }),
+  lower: Object.freeze({ name: "synthetic-lower-arch.stl", sha256: "5bf427d8233102f67cfe90b8785e895046e8a3955ac348415a47eb5c44e5442f" }),
 });
 
 export function readOcclusionSettings(raw = {}) {

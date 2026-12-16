@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // End-to-end workflow tests for Mandible Indices against the production build:
 // real pinned synthetic OPG example loading, exact bilateral MI/PMI/Habets computation,
 // Klemetti MCI selection, automatic gradient cortical edge refinement toggle,
@@ -9,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { syntheticOpgPng } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('mandible-indices');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadStage(page, stage) {
@@ -32,6 +33,7 @@ test("pinned synthetic OPG example pre-places 10 landmarks, computes MI/PMI/Habe
   const example = examples[0];
   await page.goto("./");
 
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeEnabled();

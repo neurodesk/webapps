@@ -1,10 +1,11 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { syntheticOcclusionPairFiles } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('occlusion-map');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 test("boots cleanly, runs pinned synthetic occlusion map, and exports 4 verified artifacts", async ({ page }) => {
@@ -15,6 +16,7 @@ test("boots cleanly, runs pinned synthetic occlusion map, and exports 4 verified
   await expect(page.locator("#statusText")).toHaveText("Drag and drop files");
   await expect(page.locator("#runButton")).toBeDisabled();
 
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#upperFileInfo")).toContainText("synthetic-upper-arch.stl", { timeout: 60000 });
   await expect(page.locator("#lowerFileInfo")).toContainText("synthetic-lower-arch.stl", { timeout: 60000 });
@@ -55,8 +57,10 @@ test("example failure retries cleanly and neurodeskAutomation exports checksum-v
 
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
 
@@ -90,6 +94,7 @@ test("example loading can be cancelled cleanly from the footer cancel control", 
 
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("#cancelButton")).toBeVisible();
   await page.locator("#cancelButton").click();

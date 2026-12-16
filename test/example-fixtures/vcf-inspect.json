@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-vcf-chr20-21",
+    "label": "Synthetic two-sample BGZF VCF (12 variants, Ts/Tv 2.00)",
+    "description": "Synthetic BGZF-compressed VCFv4.3 across chr20 and chr21 with 11 PASS variants (6 transitions, 3 transversions, 1 insertion, 1 deletion) and 1 LowQual record; synthetic fixture, not clinical data.",
+    "expectedResult": "Reports 11 PASS variants out of 12 total, Ts/Tv 2.00, 9 SNVs, 2 indels, and per-sample het/hom summaries with filtered VCF, TSV, and JSON exports.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-chr20-21.vcf.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0fc2981aa63426f9e5c6ee1f8c90ac4c31759aa3/genomics/wave-1/synthetic-chr20-21.vcf.gz",
+        "sha256": "d1213c67dd3d25114d2b4ca48a3138be6eaab006b85ab021e472ebfe4f886399",
+        "bytes": 663
+      }
+    ]
+  }
+]

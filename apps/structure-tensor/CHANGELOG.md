@@ -1,5 +1,12 @@
 # structure-tensor
 
+## 0.1.20261216
+
+### Patch Changes
+
+- Keep only public, measured inputs in the example menu and offline inventory.
+  - @neurodesk/structure-tensor@0.1.20261216
+
 ## 0.1.20261124
 
 ### Patch Changes

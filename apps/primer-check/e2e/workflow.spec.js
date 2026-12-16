@@ -1,11 +1,13 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...regressionFixtures('primer-check'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
 test("pinned synthetic PCR template predicts 420 bp amplicon, shows structures, and downloads FASTA", async ({ page }) => {
   const example = examples[0];
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-pcr-template.fasta", { timeout: 60000 });
   await page.locator("#runButton").click();
@@ -35,6 +37,7 @@ test("real pUC19 M77789.2 example auto-populates M13 primers and predicts 103 bp
   await expect(page.locator("#statusText")).toContainText("1 amplicon(s) · 103 bp", { timeout: 60000 });
 
   // Switching back to the synthetic example restores default synthetic primers cleanly
+  await addRegressionFixture(page, examples[0]);
   await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
   await expect(page.locator("#fileInfo")).toContainText(examples[0].files[0].name, { timeout: 60000 });
   await expect(page.locator("#fwdPrimer")).not.toHaveValue("GTAAAACGACGGCCAGT");

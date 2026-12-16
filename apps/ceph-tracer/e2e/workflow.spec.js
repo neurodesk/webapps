@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // End-to-end workflow tests for Ceph Tracer against the production build:
 // real pinned synthetic cephalogram example loading, multi-school analysis,
 // Report/Original/Overlay views, interactive landmark B movement confirming
@@ -10,9 +11,9 @@ import { join } from "node:path";
 import { decode } from "fast-png";
 import { syntheticCephPng } from "../test/offline.mjs";
 
-const examples = JSON.parse(
+const examples = [...regressionFixtures('ceph-tracer'), ...JSON.parse(
   readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
-);
+)];
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadRow(page, label) {
@@ -36,6 +37,7 @@ test("real pinned synthetic example computes all 6 schools, updates SNB/ANB when
   const example = examples[0];
   await page.goto("./");
 
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,

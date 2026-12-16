@@ -41,7 +41,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
+const PHANTOM_SHA256 = "fe18958f10f3fe1c72768cfedc8941bf6f85ea9a3134af282895c0a9bb12a844";
 const ADVANCED_FIELDS = new Set(["pixelsPerMm", "notation", "toothId"]);
 const EXAMPLE_SYNTHETIC_ID = "synthetic-curved-canal";
 let cachedPhantomTruth = null;

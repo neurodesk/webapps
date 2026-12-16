@@ -1,8 +1,9 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { verifyThighReconstruction } from "../../../test-utils/public-limb.mjs";
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...regressionFixtures('limbstack'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
 test.describe("LimbStack MRI", () => {
   test("boots into workspace with COOP/COEP cross-origin isolation active", async ({ page }) => {
@@ -24,6 +25,7 @@ test.describe("LimbStack MRI", () => {
     // Select hosted synthetic 3-stack limb example
     const selector = page.locator("select[data-neurodesk-example]");
     await expect(selector).toBeVisible();
+    await addRegressionFixture(page, regressionFixtures('limbstack')[0]);
     await selector.selectOption("synthetic-lower-limb");
 
     // Wait for classification summary to appear and Run to enable
@@ -105,12 +107,14 @@ test.describe("LimbStack MRI", () => {
 
     await page.goto("./");
     const selector = page.locator("select[data-neurodesk-example]");
+    await addRegressionFixture(page, example);
     await selector.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 20_000 });
     await expect(page.locator("#runButton")).toBeDisabled();
 
     // Retry should succeed once network recovers
     shouldFail = false;
+    await addRegressionFixture(page, example);
     await selector.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 30_000 });
     await expect(page.locator("#fileInfo")).toContainText("3 stacks");
@@ -131,6 +135,7 @@ test.describe("LimbStack MRI", () => {
 
     await page.goto("./");
     const selector = page.locator("select[data-neurodesk-example]");
+    await addRegressionFixture(page, example);
     await selector.selectOption(example.id);
 
     const cancelBtn = page.getByRole("button", { name: "Cancel example download" });
@@ -142,6 +147,7 @@ test.describe("LimbStack MRI", () => {
     await expect(selector).toBeEnabled({ timeout: 10_000 });
 
     // Retry after cancellation succeeds
+    await addRegressionFixture(page, example);
     await selector.selectOption(example.id);
     await expect(page.locator("#fileInfo")).toContainText("3 stacks", { timeout: 30_000 });
     await expect(page.locator("#runButton")).toBeEnabled();

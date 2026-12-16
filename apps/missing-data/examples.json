@@ -1,16 +1,17 @@
 [
   {
-    "id": "synthetic-missing",
-    "label": "Synthetic · Incomplete measurements",
-    "description": "96 rows with periodic gaps in two columns. Synthetic demonstration only. This example cannot establish accuracy.",
-    "expectedResult": "Inspect 20 missing cells and compare the filled table.",
+    "id": "palmer-penguins",
+    "label": "Palmer Penguins · 344 observations",
+    "description": "Palmer Station LTER, 2007–2009. Three penguin species from the Palmer Archipelago. Original missing values retained (Gorman et al., palmerpenguins, CC0).",
+    "expectedResult": "Inspect and fill missing measurements across 344 records, then download the completed table.",
+    "license": "CC0-1.0",
     "files": [
       {
         "role": "dataset",
-        "name": "missing.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/missing.csv",
-        "sha256": "1d6b65b4daecc5e300d91fe5cf0ca9f5a99eba97a9f5eefdf16be5b8f9b9631b",
-        "bytes": 2652
+        "name": "penguins.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv",
+        "sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+        "bytes": 15241
       }
     ]
   },

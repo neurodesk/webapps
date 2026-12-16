@@ -1,0 +1,20 @@
+[
+  {
+    "id": "stardist-3d-demo",
+    "label": "3D fluorescent nuclei (Synthetic)",
+    "description": "Synthetic 57 × 61 × 31 3D nuclei stack from StarDist (3D_demo is a synthetic demo model and does not establish accuracy on real tissue).",
+    "expectedResult": "About 30 3D nuclei are segmented across slices; inspect all three planes and download the 3D label TIFF and CSV table.",
+    "parameters": {
+      "model": "3D_demo"
+    },
+    "files": [
+      {
+        "role": "image",
+        "name": "stardist-demo-nuclei-3d.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/2cc5042a0fad34811857bbdf89b1172bda338af4/stardist/example/stardist-demo-nuclei-3d.tif",
+        "sha256": "f5626d500c7a738cd321698f43df36e2ac149d98456579c5cbcf8af48c7253e8",
+        "bytes": 138925
+      }
+    ]
+  }
+]

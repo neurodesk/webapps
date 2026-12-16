@@ -486,12 +486,15 @@ async function loadFiles(
 
     const { volume, sha256 } = decoded;
     const verifiedPhantom = isVerifiedSkullPhantom(file.name, sha256);
+    const boneExample = examples.find(({ files }) => files[0].name === file.name && files[0].sha256 === sha256);
+    if (boneExample) applyFormSettings(readSettings(boneExample.automation.parameters));
 
     input = {
       file,
       volume,
       sha256,
       isVerifiedPhantom: verifiedPhantom,
+      boneFraction: Boolean(boneExample),
     };
     customFrankfortLandmarks = null;
 
@@ -505,7 +508,7 @@ async function loadFiles(
     syncCommittedFiles(false);
 
     const spStr = volume.spacing.map((s) => s.toFixed(2)).join("×");
-    const fhTag = verifiedPhantom ? "demo FH landmarks available" : "manual Euler reorientation";
+    const fhTag = boneExample ? "bone fraction · no mandible" : verifiedPhantom ? "demo FH landmarks available" : "manual Euler reorientation";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${volume.dims.join("×")} · ${spStr} mm (${volume.affineSource}) · ${fhTag}`;
     $("dropZone").classList.add("has-files");
@@ -594,6 +597,7 @@ async function synthesizeCephalogram(signal, rawSettings = formValues()) {
         action: "synthesize",
         volume: input.volume,
         options: {
+          boneFraction: input.boneFraction,
           view: effectiveSettings.view,
           geometry: effectiveSettings.geometry,
           mode: effectiveSettings.mode,

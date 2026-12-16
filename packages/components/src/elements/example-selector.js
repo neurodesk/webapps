@@ -1,6 +1,7 @@
 import { exampleMenuOrder } from './example-order.js';
 import { defineElement, upgradeProperties } from './define.js';
 import { bindInfoTooltips, renderInfoIcon } from '../ui/bindInfoTooltips.js';
+import { fetchExampleFile } from '../worker/publisherExample.js';
 import { fetchModel } from '../worker/fetchModel.js';
 import { bindPageDrop, deliverFiles, primaryInput } from '../ui/pageDrop.js';
 import { filesFromDirectoryHandle } from '../file-io/detectFiles.js';
@@ -370,7 +371,7 @@ export function defineExampleSelector(view = globalThis.window) {
               assertCurrent();
               let bytes;
               try {
-                bytes = await fetchModel({ url: asset.url, integrity: { bytes: asset.bytes, sha256: asset.sha256 } }, {
+                bytes = await fetchExampleFile(asset, fetchModel, {
                   signal: controller.signal,
                   retries: 4,
                   onRetry,
