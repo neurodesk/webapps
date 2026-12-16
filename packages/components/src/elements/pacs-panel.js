@@ -857,9 +857,27 @@ export function definePacsPanel(view = globalThis.window) {
     #formatDeliverySummary(snap) {
       const c = snap.counts || {};
       const acc = (c.accepted || 0) + (c.acceptedWithWarning || 0);
+      const parts = [];
       const q = snap.verification?.query;
-      const verified = q ? ` · query verified ${q.found}/${q.expected}` : '';
-      return `PACS delivery ${snap.state}: ${acc}/${c.total || 0} accepted, ${c.rejected || 0} rejected, ${c.unknown || 0} unknown${verified}.`;
+      if (q) parts.push(`query verified ${q.found}/${q.expected}`);
+      const rb = snap.verification?.readBack;
+      if (rb) {
+        if (rb.complete && (!rb.escalations || rb.escalations.length === 0)) {
+          const coerced = rb.coercions?.length ? ` (${rb.coercions.length} permitted coercion${rb.coercions.length === 1 ? '' : 's'})` : '';
+          parts.push(`read-back verified ${rb.verified}/${rb.expected}${coerced}`);
+        } else {
+          const count = rb.escalations?.length || Math.max(0, (rb.expected || 0) - (rb.verified || 0));
+          parts.push(`read-back escalated (${count} difference${count === 1 ? '' : 's'})`);
+        }
+      }
+      const v = snap.verification?.viewer;
+      if (v) {
+        parts.push(v.complete
+          ? `viewer confirmed (${v.viewerProduct} ${v.viewerVersion})`
+          : `viewer review partial (${v.viewerProduct} ${v.viewerVersion})`);
+      }
+      const suffix = parts.length ? ` · ${parts.join(' · ')}` : '';
+      return `PACS delivery ${snap.state}: ${acc}/${c.total || 0} accepted, ${c.rejected || 0} rejected, ${c.unknown || 0} unknown${suffix}.`;
     }
 
     #renderDeliveryStatus(snap) {
@@ -869,9 +887,13 @@ export function definePacsPanel(view = globalThis.window) {
         return;
       }
       this.#deliveryStatus.hidden = false;
-      const tone = snap.state === 'accepted'
+      const rbEscalated = Boolean(
+        snap.verification?.readBack
+        && (!snap.verification.readBack.complete || (snap.verification.readBack.escalations?.length || 0) > 0),
+      );
+      const tone = snap.state === 'accepted' && !rbEscalated
         ? 'success'
-        : (snap.state === 'paused' || snap.state === 'partial' || snap.state === 'unknown' || snap.state === 'cancelled')
+        : (snap.state === 'accepted' && rbEscalated) || (snap.state === 'paused' || snap.state === 'partial' || snap.state === 'unknown' || snap.state === 'cancelled')
           ? 'warning'
           : snap.state === 'failed'
             ? 'error'

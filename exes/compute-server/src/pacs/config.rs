@@ -102,6 +102,52 @@ fn default_accepted_transfer_syntaxes() -> Vec<String> {
     vec![TS_EXPLICIT_VR_LE.to_string(), TS_IMPLICIT_VR_LE.to_string()]
 }
 
+fn default_pixel_tolerance() -> f64 {
+    1e-3
+}
+
+fn default_geometry_tolerance_mm() -> f64 {
+    1e-3
+}
+
+/// Product and version record for a qualified PACS archive or clinical viewer.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductRecord {
+    pub name: String,
+    pub version: String,
+}
+
+/// Immutable DICOM attributes that a destination profile may NEVER allowlist
+/// for silent coercion because altering them compromises patient identity,
+/// study/series linkage, geometry, scaling/units, derivation provenance, or pixels.
+pub const IMMUTABLE_READBACK_ATTRIBUTES: &[&str] = &[
+    "SOPClassUID",
+    "SOPInstanceUID",
+    "SeriesInstanceUID",
+    "StudyInstanceUID",
+    "PatientID",
+    "FrameOfReferenceUID",
+    "Rows",
+    "Columns",
+    "SamplesPerPixel",
+    "PhotometricInterpretation",
+    "BitsAllocated",
+    "BitsStored",
+    "HighBit",
+    "PixelRepresentation",
+    "PixelSpacing",
+    "ImagePositionPatient",
+    "ImageOrientationPatient",
+    "SliceThickness",
+    "RescaleSlope",
+    "RescaleIntercept",
+    "RescaleType",
+    "ImageType",
+    "SourceImageSequence",
+    "PixelData",
+];
+
 /// Private configuration of one PACS destination profile.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +156,10 @@ pub struct PacsNodeConfig {
     pub profile_revision: String,
     /// Stable destination archive identity (independent of `profile_revision`).
     pub destination_identity: String,
+    #[serde(default)]
+    pub destination_product: Option<ProductRecord>,
+    #[serde(default)]
+    pub viewer_product: Option<ProductRecord>,
     pub operations: Vec<PacsOperation>,
     #[serde(default)]
     pub output_families: Vec<String>,
@@ -123,6 +173,16 @@ pub struct PacsNodeConfig {
     pub duplicate_policy: String,
     #[serde(default)]
     pub coercion_policy: String,
+    /// Explicit list of non-immutable DICOM attribute names permitted to be
+    /// coerced by this destination during read-back verification.
+    #[serde(default)]
+    pub allowed_coercions: Vec<String>,
+    /// Maximum allowed physical pixel delta (in scaled units, e.g. ms) during read-back.
+    #[serde(default = "default_pixel_tolerance")]
+    pub pixel_tolerance: f64,
+    /// Maximum allowed geometric position/spacing delta in millimetres during read-back.
+    #[serde(default = "default_geometry_tolerance_mm")]
+    pub geometry_tolerance_mm: f64,
     pub adapter: AdapterConfig,
 }
 
@@ -246,6 +306,26 @@ impl PacsConfig {
                     return refuse(
                         "unsupported PACS outputFamily in Stage 1 (only 'derivedMR' is implemented)",
                     );
+                }
+            }
+            if !node.pixel_tolerance.is_finite() || node.pixel_tolerance < 0.0 {
+                return refuse("PACS node pixelTolerance must be finite and >= 0");
+            }
+            if !node.geometry_tolerance_mm.is_finite() || node.geometry_tolerance_mm < 0.0 {
+                return refuse("PACS node geometryToleranceMm must be finite and >= 0");
+            }
+            for attr in &node.allowed_coercions {
+                let trimmed = attr.trim();
+                if trimmed.is_empty() {
+                    return refuse("PACS node allowedCoercions entries must be non-empty");
+                }
+                if IMMUTABLE_READBACK_ATTRIBUTES
+                    .iter()
+                    .any(|immut| immut.eq_ignore_ascii_case(trimmed))
+                {
+                    return Err(io::Error::other(format!(
+                        "PACS node allowedCoercions cannot permit immutable attribute '{trimmed}'"
+                    )));
                 }
             }
         }

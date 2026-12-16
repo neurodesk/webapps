@@ -1992,3 +1992,143 @@ test('nd-pacs-panel Round 5: retry stores snapshot before watch, handles lost re
   assert.equal(checkBtn.hidden, false);
   assert.equal(retryBtn.hidden, true);
 });
+
+test('nd-pacs-panel renders read-back verification, coercion counts, escalation warning tone, and viewer confirmation', async () => {
+  const { window } = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/' });
+  const { document } = window;
+  window.HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+  window.HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+
+  const sliceBytes = [
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.970.3.1', ipp: [0, 0, 0], instanceNumber: 1, rows: 4, cols: 4 }),
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.970.3.2', ipp: [0, 0, 1], instanceNumber: 2, rows: 4, cols: 4 }),
+  ];
+  const hashes = await Promise.all(sliceBytes.map(b => sha256Hex(b)));
+  const snapshots = [
+    {
+      transferId: 'tr-v1',
+      state: 'accepted',
+      counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 },
+      verification: {
+        query: { expected: 2, found: 2, complete: true },
+        readBack: { expected: 2, verified: 2, complete: true, coercions: [{ attribute: 'StationName' }], escalations: [] },
+        viewer: { viewerProduct: 'Orthanc Stone Web Viewer', viewerVersion: '25.6.3', complete: true },
+      },
+    },
+    {
+      transferId: 'tr-v2',
+      state: 'accepted',
+      counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 },
+      verification: {
+        query: { expected: 2, found: 2, complete: true },
+        readBack: { expected: 2, verified: 1, complete: false, coercions: [], escalations: [{ attribute: 'PixelData' }] },
+        viewer: null,
+      },
+    },
+  ];
+  let idx = 0;
+  const client = {
+    baseUrl: 'http://127.0.0.1:9999',
+    token: 'tok-1',
+    async pair() { return { token: 'tok-1', clientId: 'owner-1' }; },
+    async disconnect() {},
+    async info() {
+      return {
+        service: 'neurodesk-compute',
+        ownership: 'pairing',
+        tools: [],
+        dicom: {
+          version: 1,
+          nodes: [{ id: 'lab', profileRevision: 'r1', operations: ['search', 'retrieve', 'store'], outputFamilies: ['derivedMR'], verification: ['query', 'readBack'] }],
+          limits: { ownerBytes: 1e8, maxInstances: 512, retentionSeconds: 3600, searchSeconds: 300 },
+        },
+      };
+    },
+    async dicomCreateExport() {
+      return {
+        exportId: `exp-v-${idx}`,
+        status: 'sealed',
+        seriesInstanceUid: '2.25.555555555555555555555555555550001',
+        slots: [
+          { slot: 0, sopInstanceUid: '2.25.555555555555555555555555555550101' },
+          { slot: 1, sopInstanceUid: '2.25.555555555555555555555555555550102' },
+        ],
+      };
+    },
+    async dicomSealExport() {
+      return {
+        exportId: `exp-v-${idx}`,
+        retrievalId: 'ret-v',
+        status: 'sealed',
+        manifestDigest: `md-v-${idx}`,
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        seriesInstanceUid: '2.25.555555555555555555555555555550001',
+        objectCount: 2,
+        reviewMetadata: { patientId: 'PAT001', issuerOfPatientId: 'HOSP', patientName: 'DOE^JANE', patientBirthDate: '', patientSex: '', accessionNumber: '', studyInstanceUid: '1.2.826.0.1.3680043.10.200.1' },
+        priorDeliveries: [],
+      };
+    },
+    async dicomCreateTransfer() { return { transferId: snapshots[idx].transferId, state: 'queued', sequence: 1 }; },
+    async dicomWatchTransfer(_id, handlers) {
+      const snap = snapshots[idx++];
+      handlers.onState?.(snap);
+      return snap;
+    },
+  };
+
+  const panel = createPacsPanel({ id: 'testPacsVerify', storageKey: 'test.pacs.verify', createClient: () => client }, document);
+  document.body.append(panel);
+  panel.connection.address = 'http://127.0.0.1:9999';
+  panel.connection.token = 'pair-code';
+  await panel.connection.connect();
+
+  const ctx = await buildSourceContext({
+    retrieval: {
+      retrievalId: 'ret-v',
+      status: 'ready',
+      expiresAt: '2099-01-01T00:00:00Z',
+      manifest: {
+        retrievalId: 'ret-v',
+        manifestDigest: 'md-ret-v',
+        nodeId: 'lab',
+        profileRevision: 'r1',
+        destinationIdentity: 'lab',
+        patientId: 'PAT001',
+        issuerOfPatientId: 'HOSP',
+        studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+        originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+        inputs: [{
+          role: 'uni',
+          seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+          expectedSopInstanceUids: ['1.2.826.0.1.3680043.10.970.3.1', '1.2.826.0.1.3680043.10.970.3.2'],
+          objects: [
+            { objectId: 'o0', sopInstanceUid: '1.2.826.0.1.3680043.10.970.3.1', sha256: hashes[0] },
+            { objectId: 'o1', sopInstanceUid: '1.2.826.0.1.3680043.10.970.3.2', sha256: hashes[1] },
+          ],
+        }],
+      },
+    },
+    roleSeriesBytes: { uni: sliceBytes },
+  });
+  const t1Data = Float32Array.from({ length: 4 * 4 * 2 }, (_, i) => 1100 + i);
+
+  // 1. Clean read-back with 1 permitted coercion + viewer confirmation -> success tone.
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 30));
+  const msg1 = [...panel.querySelectorAll('.nd-message')].find(el => el.textContent.includes('PACS delivery accepted'));
+  assert.ok(msg1, 'delivery status message should be rendered');
+  assert.match(msg1.className, /\bsuccess\b/);
+  assert.match(msg1.textContent, /read-back verified 2\/2 \(1 permitted coercion\)/);
+  assert.match(msg1.textContent, /viewer confirmed \(Orthanc Stone Web Viewer 25\.6\.3\)/);
+
+  // 2. Read-back escalation -> MUST downgrade tone from success to warning!
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 30));
+  const msg2 = [...panel.querySelectorAll('.nd-message')].find(el => el.textContent.includes('read-back escalated'));
+  assert.ok(msg2, 'escalated read-back status message should be rendered');
+  assert.match(msg2.className, /\bwarning\b/, 'read-back escalation must use warning tone, not success');
+  assert.match(msg2.textContent, /read-back escalated \(1 difference\)/);
+});

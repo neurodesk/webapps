@@ -34,7 +34,7 @@ async function waitForOrthanc(url, headers = {}, timeoutMs = 45_000) {
  * - `testPacs` (AET `TESTPACS`): acts as the hospital PACS
  * - `gwOrthanc` (AET `GWORTHANC`, Basic Auth protected): acts as the private gateway Orthanc
  */
-export async function startTwoOrthancPair() {
+export async function startTwoOrthancPair({ enableViewer = false, pacsExtraConfig = {} } = {}) {
   const suffix = randomBytes(4).toString('hex');
   const network = `nd-pacs-net-${suffix}`;
   const pacsName = `nd-test-pacs-${suffix}`;
@@ -59,9 +59,18 @@ export async function startTwoOrthancPair() {
     DicomAlwaysAllowMove: true,
     DicomAlwaysAllowGet: true,
     DicomAlwaysAllowStore: true,
+    ...(enableViewer ? {
+      Plugins: [
+        '/usr/share/orthanc/plugins-available/libOrthancDicomWeb.so',
+        '/usr/share/orthanc/plugins-available/libStoneWebViewer.so',
+      ],
+      DicomWeb: { Enable: true, Root: '/dicom-web/', EnableWado: true, WadoRoot: '/wado', Ssl: false },
+      StoneWebViewer: { ExpectedMessageOrigin: '*' },
+    } : {}),
     DicomModalities: {
       gw: ['GWORTHANC', gwName, 4242],
     },
+    ...pacsExtraConfig,
   }, null, 2));
 
   writeFileSync(gwCfgPath, JSON.stringify({

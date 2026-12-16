@@ -85,13 +85,23 @@ pub struct ParsedDicom {
     pub series_number: Option<i32>,
     pub instance_number: Option<i32>,
     pub modality: String,
+    pub specific_character_set: String,
+    pub manufacturer: String,
+    pub institution_name: String,
+    pub station_name: String,
+    pub software_versions: String,
     pub image_type: Vec<String>,
     pub derivation_description: String,
     pub rows: u16,
     pub columns: u16,
     pub samples_per_pixel: u16,
+    pub photometric_interpretation: String,
     pub bits_allocated: u16,
+    pub bits_stored: Option<u16>,
+    pub high_bit: Option<u16>,
+    pub pixel_representation: u16,
     pub number_of_frames: u32,
+    pub slice_thickness: Option<f64>,
     pub pixel_spacing: Option<[f64; 2]>,
     pub image_position_patient: Option<[f64; 3]>,
     pub image_orientation_patient: Option<[f64; 6]>,
@@ -101,6 +111,7 @@ pub struct ParsedDicom {
     pub source_image_sop_uids: Vec<String>,
     pub has_private_tags: bool,
     pub has_pixel_data: bool,
+    pub pixel_data_offset: Option<usize>,
     pub pixel_data_bytes: usize,
     pub top_level_tags: BTreeSet<(u16, u16)>,
     /// All `(parent_seq_tag, child_tag)` pairs observed inside sequences.
@@ -496,6 +507,7 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
                 if l > bytes.len().saturating_sub(pos) {
                     return Err("truncated DICOM pixel data".into());
                 }
+                out.pixel_data_offset = Some(pos);
                 out.pixel_data_bytes = l;
                 pos += l;
             }
@@ -529,6 +541,7 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
         match (g, e) {
             (0x0008, 0x0005) => {
                 charset = parse_specific_charset(v)?;
+                out.specific_character_set = ascii_trim(v);
             }
             (0x0008, 0x0008) => {
                 out.image_type = ascii_trim(v)
@@ -542,6 +555,9 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
             (0x0008, 0x0020) => out.study_date = ascii_trim(v),
             (0x0008, 0x0050) => out.original_attributes.accession_number = decode_text(v, charset)?,
             (0x0008, 0x0060) => out.modality = ascii_trim(v),
+            (0x0008, 0x0070) => out.manufacturer = decode_text(v, charset)?,
+            (0x0008, 0x0080) => out.institution_name = decode_text(v, charset)?,
+            (0x0008, 0x1010) => out.station_name = decode_text(v, charset)?,
             (0x0008, 0x1030) => out.study_description = decode_text(v, charset)?,
             (0x0008, 0x103E) => out.series_description = decode_text(v, charset)?,
             (0x0008, 0x2111) => out.derivation_description = decode_text(v, charset)?,
@@ -550,6 +566,8 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
             (0x0010, 0x0021) => out.issuer_of_patient_id = decode_text(v, charset)?,
             (0x0010, 0x0030) => out.original_attributes.patient_birth_date = ascii_trim(v),
             (0x0010, 0x0040) => out.original_attributes.patient_sex = ascii_trim(v),
+            (0x0018, 0x0050) => out.slice_thickness = ascii_trim(v).parse().ok(),
+            (0x0018, 0x1020) => out.software_versions = decode_text(v, charset)?,
             (0x0020, 0x000D) => out.study_instance_uid = ascii_trim(v),
             (0x0020, 0x000E) => out.series_instance_uid = ascii_trim(v),
             (0x0020, 0x0011) => out.series_number = ascii_trim(v).parse().ok(),
@@ -573,6 +591,7 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
                     out.samples_per_pixel = u16le(v, 0);
                 }
             }
+            (0x0028, 0x0004) => out.photometric_interpretation = ascii_trim(v),
             (0x0028, 0x0008) => {
                 let n = ascii_trim(v)
                     .parse::<u32>()
@@ -603,6 +622,21 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
             (0x0028, 0x0100) => {
                 if v.len() >= 2 {
                     out.bits_allocated = u16le(v, 0);
+                }
+            }
+            (0x0028, 0x0101) => {
+                if v.len() >= 2 {
+                    out.bits_stored = Some(u16le(v, 0));
+                }
+            }
+            (0x0028, 0x0102) => {
+                if v.len() >= 2 {
+                    out.high_bit = Some(u16le(v, 0));
+                }
+            }
+            (0x0028, 0x0103) => {
+                if v.len() >= 2 {
+                    out.pixel_representation = u16le(v, 0);
                 }
             }
             (0x0028, 0x1052) => out.rescale_intercept = ascii_trim(v).parse().ok(),
@@ -764,6 +798,454 @@ pub fn is_allowed_derived_mr_nested_tag(parent: (u16, u16), child: (u16, u16)) -
                 | (0x0008, 0x1155) // ReferencedSOPInstanceUID
                 | (0x0008, 0x1160) // ReferencedFrameNumber
         )
+}
+
+/// Decodes uncompressed 8-bit or 16-bit single-frame DICOM pixels into physical
+/// scaled values (`raw * RescaleSlope + RescaleIntercept`), respecting
+/// `BitsStored`, `HighBit`, and two's-complement `PixelRepresentation`.
+pub fn decode_scaled_pixels(bytes: &[u8], parsed: &ParsedDicom) -> Result<Vec<f64>, String> {
+    if !parsed.has_pixel_data {
+        return Err("DICOM object has no PixelData".into());
+    }
+    if parsed.transfer_syntax_uid != TS_EXPLICIT_VR_LE
+        && parsed.transfer_syntax_uid != TS_IMPLICIT_VR_LE
+    {
+        return Err(format!(
+            "unsupported transfer syntax for read-back pixel decode: {}",
+            parsed.transfer_syntax_uid
+        ));
+    }
+    let offset = parsed.pixel_data_offset.ok_or_else(|| {
+        "compressed or undefined-length PixelData not supported for read-back".to_string()
+    })?;
+    let bits_alloc = parsed.bits_allocated;
+    if bits_alloc != 8 && bits_alloc != 16 {
+        return Err(format!(
+            "unsupported BitsAllocated={bits_alloc} for read-back pixel decode"
+        ));
+    }
+    let bits_stored = parsed.bits_stored.unwrap_or(bits_alloc);
+    if bits_stored == 0 || bits_stored > bits_alloc {
+        return Err(format!(
+            "invalid BitsStored={bits_stored} for BitsAllocated={bits_alloc}"
+        ));
+    }
+    let high_bit = parsed.high_bit.unwrap_or(bits_stored - 1);
+    if high_bit < bits_stored - 1 || high_bit >= bits_alloc {
+        return Err(format!(
+            "invalid HighBit={high_bit} for BitsStored={bits_stored}, BitsAllocated={bits_alloc}"
+        ));
+    }
+    let count = (parsed.rows as usize)
+        .checked_mul(parsed.columns as usize)
+        .and_then(|v| v.checked_mul(parsed.samples_per_pixel as usize))
+        .ok_or_else(|| "pixel count overflow".to_string())?;
+    let bytes_per_sample = (bits_alloc as usize) / 8;
+    let needed = count
+        .checked_mul(bytes_per_sample)
+        .ok_or_else(|| "pixel byte length overflow".to_string())?;
+    if offset + needed > bytes.len() || needed > parsed.pixel_data_bytes {
+        return Err("pixel data truncated during read-back decode".into());
+    }
+    let raw_slice = &bytes[offset..offset + needed];
+    let shift = u32::from(high_bit + 1 - bits_stored);
+    let mask = (1u32 << bits_stored) - 1;
+    let sign_bit = 1u32 << (bits_stored - 1);
+    let signed_mod = 1i32 << bits_stored;
+    let signed = parsed.pixel_representation == 1;
+    let slope = parsed.rescale_slope.unwrap_or(1.0);
+    let intercept = parsed.rescale_intercept.unwrap_or(0.0);
+
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let word = if bits_alloc == 16 {
+            u32::from(u16le(raw_slice, i * 2))
+        } else {
+            u32::from(raw_slice[i])
+        };
+        let masked = (word >> shift) & mask;
+        let sample = if signed && (masked & sign_bit) != 0 {
+            f64::from((masked as i32) - signed_mod)
+        } else {
+            f64::from(masked)
+        };
+        out.push(sample * slope + intercept);
+    }
+    Ok(out)
+}
+
+/// Non-PHI difference entry recorded during read-back verification.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadBackDifference {
+    pub attribute: String,
+    pub kind: String,
+    pub detail: String,
+}
+
+/// Result of comparing a sealed local DICOM object against its read-back remote copy.
+#[derive(Debug, Clone, Default)]
+pub struct ReadBackComparison {
+    pub verified: bool,
+    pub max_pixel_delta: f64,
+    pub max_geometry_delta_mm: f64,
+    pub coercions: Vec<ReadBackDifference>,
+    pub escalations: Vec<ReadBackDifference>,
+}
+
+/// Compares a sealed local derived DICOM instance against bytes read back from
+/// the destination archive. Immutable identity, geometry, scaling/units,
+/// references, and physical pixels are always enforced; metadata differences
+/// listed in `allowed_coercions` are recorded separately without echoing PHI.
+pub fn compare_read_back(
+    sealed_bytes: &[u8],
+    remote_bytes: &[u8],
+    allowed_coercions: &[String],
+    pixel_tol: f64,
+    geom_tol_mm: f64,
+) -> ReadBackComparison {
+    let mut cmp = ReadBackComparison::default();
+    let sealed = match parse_dicom(sealed_bytes) {
+        Ok(p) => p,
+        Err(e) => {
+            cmp.escalations.push(ReadBackDifference {
+                attribute: "LocalObject".into(),
+                kind: "local-unparseable".into(),
+                detail: e,
+            });
+            return cmp;
+        }
+    };
+    let remote = match parse_dicom(remote_bytes) {
+        Ok(p) => p,
+        Err(e) => {
+            cmp.escalations.push(ReadBackDifference {
+                attribute: "RemoteObject".into(),
+                kind: "remote-unparseable".into(),
+                detail: e,
+            });
+            return cmp;
+        }
+    };
+
+    let mut escalate = |attr: &str, kind: &str, detail: String| {
+        cmp.escalations.push(ReadBackDifference {
+            attribute: attr.into(),
+            kind: kind.into(),
+            detail,
+        });
+    };
+
+    // 1. Immutable identity and linkage (never coercible).
+    if sealed.sop_class_uid != remote.sop_class_uid {
+        escalate(
+            "SOPClassUID",
+            "identity-mismatch",
+            "SOPClassUID differs on read-back".into(),
+        );
+    }
+    if sealed.sop_instance_uid != remote.sop_instance_uid {
+        escalate(
+            "SOPInstanceUID",
+            "identity-mismatch",
+            "SOPInstanceUID differs on read-back".into(),
+        );
+    }
+    if sealed.series_instance_uid != remote.series_instance_uid {
+        escalate(
+            "SeriesInstanceUID",
+            "identity-mismatch",
+            "SeriesInstanceUID differs on read-back".into(),
+        );
+    }
+    if sealed.study_instance_uid != remote.study_instance_uid {
+        escalate(
+            "StudyInstanceUID",
+            "identity-mismatch",
+            "StudyInstanceUID differs on read-back".into(),
+        );
+    }
+    if sealed.patient_id != remote.patient_id {
+        escalate(
+            "PatientID",
+            "identity-mismatch",
+            "PatientID differs on read-back".into(),
+        );
+    }
+    if sealed.frame_of_reference_uid != remote.frame_of_reference_uid {
+        escalate(
+            "FrameOfReferenceUID",
+            "geometry-mismatch",
+            "FrameOfReferenceUID differs on read-back".into(),
+        );
+    }
+    if sealed.rows != remote.rows
+        || sealed.columns != remote.columns
+        || sealed.samples_per_pixel != remote.samples_per_pixel
+    {
+        escalate(
+            "ImageMatrix",
+            "geometry-mismatch",
+            format!(
+                "matrix {}x{}x{} vs {}x{}x{}",
+                sealed.rows,
+                sealed.columns,
+                sealed.samples_per_pixel,
+                remote.rows,
+                remote.columns,
+                remote.samples_per_pixel
+            ),
+        );
+    }
+    if !sealed
+        .photometric_interpretation
+        .eq_ignore_ascii_case(&remote.photometric_interpretation)
+    {
+        escalate(
+            "PhotometricInterpretation",
+            "pixel-mismatch",
+            "PhotometricInterpretation differs on read-back".into(),
+        );
+    }
+    if sealed.image_type != remote.image_type {
+        escalate(
+            "ImageType",
+            "derivation-mismatch",
+            "ImageType differs on read-back".into(),
+        );
+    }
+    if !sealed
+        .rescale_type
+        .eq_ignore_ascii_case(&remote.rescale_type)
+    {
+        escalate(
+            "RescaleType",
+            "units-mismatch",
+            format!(
+                "RescaleType '{}' vs '{}'",
+                sealed.rescale_type, remote.rescale_type
+            ),
+        );
+    }
+
+    // 2. Geometry within tolerance.
+    let mut check_vec = |attr: &str, a: Option<&[f64]>, b: Option<&[f64]>| match (a, b) {
+        (Some(va), Some(vb)) if va.len() == vb.len() => {
+            let max_d = va
+                .iter()
+                .zip(vb.iter())
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0_f64, f64::max);
+            if max_d > cmp.max_geometry_delta_mm {
+                cmp.max_geometry_delta_mm = max_d;
+            }
+            if max_d > geom_tol_mm {
+                escalate(
+                    attr,
+                    "geometry-mismatch",
+                    format!("max delta {max_d:.6} exceeds tolerance {geom_tol_mm}"),
+                );
+            }
+        }
+        (None, None) => {}
+        _ => escalate(
+            attr,
+            "geometry-mismatch",
+            format!("{attr} missing or altered on read-back"),
+        ),
+    };
+    check_vec(
+        "ImagePositionPatient",
+        sealed.image_position_patient.as_ref().map(|v| v.as_slice()),
+        remote.image_position_patient.as_ref().map(|v| v.as_slice()),
+    );
+    check_vec(
+        "ImageOrientationPatient",
+        sealed
+            .image_orientation_patient
+            .as_ref()
+            .map(|v| v.as_slice()),
+        remote
+            .image_orientation_patient
+            .as_ref()
+            .map(|v| v.as_slice()),
+    );
+    check_vec(
+        "PixelSpacing",
+        sealed.pixel_spacing.as_ref().map(|v| v.as_slice()),
+        remote.pixel_spacing.as_ref().map(|v| v.as_slice()),
+    );
+    match (sealed.slice_thickness, remote.slice_thickness) {
+        (Some(a), Some(b)) => {
+            let d = (a - b).abs();
+            if d > cmp.max_geometry_delta_mm {
+                cmp.max_geometry_delta_mm = d;
+            }
+            if d > geom_tol_mm {
+                escalate(
+                    "SliceThickness",
+                    "geometry-mismatch",
+                    format!("delta {d:.6} exceeds tolerance {geom_tol_mm}"),
+                );
+            }
+        }
+        (None, None) => {}
+        _ => escalate(
+            "SliceThickness",
+            "geometry-mismatch",
+            "SliceThickness missing or altered".into(),
+        ),
+    }
+
+    // 3. SourceImageSequence references.
+    let sealed_refs: BTreeSet<&str> = sealed
+        .source_image_sop_uids
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let remote_refs: BTreeSet<&str> = remote
+        .source_image_sop_uids
+        .iter()
+        .map(String::as_str)
+        .collect();
+    if sealed_refs != remote_refs {
+        escalate(
+            "SourceImageSequence",
+            "reference-mismatch",
+            format!(
+                "source references differ (sealed {} vs read-back {})",
+                sealed_refs.len(),
+                remote_refs.len()
+            ),
+        );
+    }
+
+    // 4. Physical decoded pixel values within tolerance.
+    match (
+        decode_scaled_pixels(sealed_bytes, &sealed),
+        decode_scaled_pixels(remote_bytes, &remote),
+    ) {
+        (Ok(sp), Ok(rp)) => {
+            if sp.len() != rp.len() {
+                escalate(
+                    "PixelData",
+                    "pixel-mismatch",
+                    format!("pixel count {} vs {}", sp.len(), rp.len()),
+                );
+            } else {
+                let mut max_d = 0.0_f64;
+                for (a, b) in sp.iter().zip(rp.iter()) {
+                    let d = (a - b).abs();
+                    if d > max_d {
+                        max_d = d;
+                    }
+                }
+                cmp.max_pixel_delta = max_d;
+                if !max_d.is_finite() || max_d > pixel_tol {
+                    escalate(
+                        "PixelData",
+                        "pixel-mismatch",
+                        format!(
+                            "max physical pixel delta {max_d:.6} exceeds tolerance {pixel_tol}"
+                        ),
+                    );
+                }
+            }
+        }
+        (Err(e), _) | (_, Err(e)) => {
+            escalate("PixelData", "pixel-decode-error", e);
+        }
+    }
+
+    // 5. Coercible metadata attributes checked against `allowed_coercions` (zero PHI echoed).
+    let is_allowed = |attr: &str| {
+        allowed_coercions
+            .iter()
+            .any(|a| a.trim().eq_ignore_ascii_case(attr))
+    };
+    let mut check_meta = |attr: &str, changed: bool| {
+        if !changed {
+            return;
+        }
+        if is_allowed(attr) {
+            cmp.coercions.push(ReadBackDifference {
+                attribute: attr.into(),
+                kind: "permitted-coercion".into(),
+                detail: "attribute coerced within destination allowedCoercions policy".into(),
+            });
+        } else {
+            cmp.escalations.push(ReadBackDifference {
+                attribute: attr.into(),
+                kind: "unexpected-coercion".into(),
+                detail: "attribute altered outside destination allowedCoercions policy".into(),
+            });
+        }
+    };
+
+    check_meta(
+        "PatientName",
+        sealed.original_attributes.patient_name != remote.original_attributes.patient_name,
+    );
+    check_meta(
+        "IssuerOfPatientID",
+        sealed.issuer_of_patient_id != remote.issuer_of_patient_id,
+    );
+    check_meta(
+        "PatientBirthDate",
+        sealed.original_attributes.patient_birth_date
+            != remote.original_attributes.patient_birth_date,
+    );
+    check_meta(
+        "PatientSex",
+        sealed.original_attributes.patient_sex != remote.original_attributes.patient_sex,
+    );
+    check_meta(
+        "AccessionNumber",
+        sealed.original_attributes.accession_number != remote.original_attributes.accession_number,
+    );
+    check_meta(
+        "SpecificCharacterSet",
+        sealed.specific_character_set != remote.specific_character_set,
+    );
+    check_meta("StudyDate", sealed.study_date != remote.study_date);
+    check_meta(
+        "StudyDescription",
+        sealed.study_description != remote.study_description,
+    );
+    check_meta(
+        "SeriesDescription",
+        sealed.series_description != remote.series_description,
+    );
+    check_meta("SeriesNumber", sealed.series_number != remote.series_number);
+    check_meta(
+        "InstanceNumber",
+        sealed.instance_number != remote.instance_number,
+    );
+    check_meta("Manufacturer", sealed.manufacturer != remote.manufacturer);
+    check_meta(
+        "InstitutionName",
+        sealed.institution_name != remote.institution_name,
+    );
+    check_meta("StationName", sealed.station_name != remote.station_name);
+    check_meta(
+        "SoftwareVersions",
+        sealed.software_versions != remote.software_versions,
+    );
+    check_meta(
+        "DerivationDescription",
+        sealed.derivation_description != remote.derivation_description,
+    );
+    check_meta(
+        "TransferSyntaxUID",
+        sealed.transfer_syntax_uid != remote.transfer_syntax_uid,
+    );
+    check_meta(
+        "PrivateTags",
+        remote.has_private_tags && !sealed.has_private_tags,
+    );
+
+    cmp.verified = cmp.escalations.is_empty();
+    cmp
 }
 
 #[cfg(test)]

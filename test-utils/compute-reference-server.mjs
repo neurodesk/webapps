@@ -136,6 +136,7 @@ export function startReferenceServer({
   localProfile = { cpus: availableParallelism(), gpus: 0 },
   clock = Date.now,
   pacs = null,
+  strictOrigins = false,
 } = {}) {
   const jobs = new Map();
   const sessions = new Map();
@@ -212,8 +213,11 @@ export function startReferenceServer({
 
   const allowed = origin => {
     if (!origin) return true;
-    if (ALWAYS_ALLOWED.includes(origin) || allowOrigins.includes(origin)) return true;
-    return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+    const normalized = origin.replace(/\/+$/, '').toLowerCase();
+    if (allowOrigins.some(o => o.replace(/\/+$/, '').toLowerCase() === normalized)) return true;
+    if (strictOrigins) return false;
+    if (ALWAYS_ALLOWED.includes(normalized)) return true;
+    return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized);
   };
 
   const cors = (request, response) => {

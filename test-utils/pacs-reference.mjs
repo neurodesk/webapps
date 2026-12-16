@@ -7,9 +7,11 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import {
   ALLOWED_DERIVED_MR_TAGS,
+  IMMUTABLE_READBACK_ATTRIBUTES,
   SOP_MR_IMAGE_STORAGE,
   TS_EXPLICIT_VR_LE,
   TS_IMPLICIT_VR_LE,
+  compareReadBack,
   isAllowedDerivedMrNestedTag,
   newDicomUid,
   parseDicom,
@@ -749,7 +751,13 @@ function createMemoryAdapter(mem, key) {
       const opId = `mem-op-${mem.nextOp}`;
       const localId = `mem-stage-${mem.nextOp}`;
       mem.localCopies.set(localId, Buffer.from(bytes));
+      const storedBytes = typeof mem.storeTransform === 'function'
+        ? Buffer.from(mem.storeTransform(slot, bytes))
+        : Buffer.from(bytes);
       const b = mem.storeBehavior || { type: 'accept_all' };
+      if (b.type === 'reject_duplicate' && mem.remote.has(sopUid)) {
+        return { outcome: 'rejected', adapterOperationId: opId, adapterLocalId: localId, warning: null, error: `duplicate SOPInstanceUID rejected: ${sopUid}` };
+      }
       if (b.type === 'reject_slot' && b.slot === slot) {
         return { outcome: 'rejected', adapterOperationId: opId, adapterLocalId: localId, warning: null, error: `simulated rejection for slot ${slot}` };
       }
@@ -757,10 +765,10 @@ function createMemoryAdapter(mem, key) {
         return { outcome: 'unknown', adapterOperationId: opId, adapterLocalId: localId, warning: null, error: 'lost destination acknowledgement' };
       }
       if (b.type === 'warn_slot' && b.slot === slot) {
-        mem.remote.set(sopUid, Buffer.from(bytes));
+        mem.remote.set(sopUid, storedBytes);
         return { outcome: 'accepted_with_warning', adapterOperationId: opId, adapterLocalId: localId, warning: 'destination coerced optional attribute', error: null };
       }
-      mem.remote.set(sopUid, Buffer.from(bytes));
+      mem.remote.set(sopUid, storedBytes);
       return { outcome: 'accepted', adapterOperationId: opId, adapterLocalId: localId, warning: null, error: null };
     },
     async verifyQuery(_studyUid, _seriesUid, sopUid) {
@@ -849,11 +857,28 @@ export function createPacsGateway({
       acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
       verification: ['query'],
       outputFamilies: ['derivedMR'],
+      allowedCoercions: [],
+      pixelTolerance: 1e-3,
+      geometryToleranceMm: 1e-3,
       ...n,
     };
     for (const fam of merged.outputFamilies) {
       if (fam !== 'derivedMR') {
         throw new Error(`unsupported PACS outputFamily '${fam}' in Stage 1 (only 'derivedMR' is implemented)`);
+      }
+    }
+    if (!Number.isFinite(merged.pixelTolerance) || merged.pixelTolerance < 0) {
+      throw new Error('PACS node pixelTolerance must be finite and >= 0');
+    }
+    if (!Number.isFinite(merged.geometryToleranceMm) || merged.geometryToleranceMm < 0) {
+      throw new Error('PACS node geometryToleranceMm must be finite and >= 0');
+    }
+    const immutableSet = new Set(IMMUTABLE_READBACK_ATTRIBUTES.map(a => a.toLowerCase()));
+    for (const attr of merged.allowedCoercions || []) {
+      const trimmed = String(attr ?? '').trim();
+      if (!trimmed) throw new Error('PACS node allowedCoercions entries must be non-empty');
+      if (immutableSet.has(trimmed.toLowerCase())) {
+        throw new Error(`PACS node allowedCoercions cannot permit immutable attribute '${trimmed}'`);
       }
     }
     return merged;
@@ -1903,7 +1928,9 @@ export function createPacsGateway({
 
       const node = nodes.find(n => n.id === t.nodeId);
       const verifyAdapter = adapters.get(t.nodeId) || adapter;
-      const allAccepted = t.objects.every(o => o.status === 'accepted' || o.status === 'accepted_with_warning');
+      const allAccepted = t.state !== 'paused'
+        && t.objects.length > 0
+        && t.objects.every(o => o.status === 'accepted' || o.status === 'accepted_with_warning');
       if (allAccepted && node?.verification?.includes('query') && verifyAdapter) {
         let found = 0;
         for (const o of t.objects) {
@@ -1918,12 +1945,176 @@ export function createPacsGateway({
         };
       }
 
+      let readBackCoerced = false;
+      let readBackEscalated = false;
+      if (allAccepted && node?.verification?.includes('readBack') && verifyAdapter) {
+        const expected = t.objects.length;
+        const sops = t.objects.map(o => o.sopInstanceUid);
+        const staleLocalIds = t.objects.map(o => o.adapterLocalId).filter(Boolean);
+        let staleCleanupErr = null;
+        if (staleLocalIds.length) {
+          try {
+            await verifyAdapter.deleteLocal(staleLocalIds);
+            for (const o of t.objects) o.adapterLocalId = null;
+            persistState();
+          } catch (err) {
+            staleCleanupErr = err.message;
+          }
+        }
+        if (staleCleanupErr) {
+          readBackEscalated = true;
+          t.verification.readBack = {
+            verifiedAt: isoNow(clock),
+            source: verifyAdapter.kind,
+            expected,
+            verified: 0,
+            complete: false,
+            maxPixelDelta: 0,
+            maxGeometryDeltaMm: 0,
+            coercions: [],
+            escalations: [{
+              slot: null,
+              sopInstanceUid: null,
+              attribute: 'LocalAdapterCopy',
+              kind: 'local-copy-cleanup-failed',
+              detail: staleCleanupErr,
+            }],
+          };
+        } else {
+          try {
+            const remoteInstances = await verifyAdapter.retrieveInstances(
+              ret.studyInstanceUid,
+              exp.seriesInstanceUid,
+              sops,
+              config.limits.receiverSpoolBytes,
+            );
+            const rbLocalIds = remoteInstances.map(inst => inst.adapterLocalId).filter(Boolean);
+            if (rbLocalIds.length) {
+              try {
+                await verifyAdapter.deleteLocal(rbLocalIds);
+              } catch {
+                state.pendingCleanups.push({
+                  id: newId(),
+                  owner: t.owner,
+                  nodeId: t.nodeId,
+                  adapterLocalIds: rbLocalIds,
+                  blobHashes: [],
+                  estimatedBytes: 0,
+                  tombstoneKeys: [],
+                  createdAt: isoNow(clock),
+                });
+                persistState();
+              }
+            }
+            const remoteMap = new Map(remoteInstances.map(inst => [inst.sopInstanceUid, inst.bytes]));
+            let verified = 0;
+            let maxPixelDelta = 0;
+            let maxGeometryDeltaMm = 0;
+            const coercions = [];
+            const escalations = [];
+            for (const o of t.objects) {
+              const remoteBytes = remoteMap.get(o.sopInstanceUid);
+              if (!remoteBytes) {
+                escalations.push({
+                  slot: o.slot,
+                  sopInstanceUid: o.sopInstanceUid,
+                  attribute: 'RemoteObject',
+                  kind: 'missing-remote-instance',
+                  detail: 'delivered SOPInstanceUID was not returned by destination read-back',
+                });
+                continue;
+              }
+              const sealedHash = exp.slots[o.slot]?.sha256;
+              let sealedBytes;
+              try {
+                sealedBytes = readFileSync(join(blobsDir, sealedHash));
+              } catch {
+                escalations.push({
+                  slot: o.slot,
+                  sopInstanceUid: o.sopInstanceUid,
+                  attribute: 'LocalObject',
+                  kind: 'local-blob-missing',
+                  detail: 'sealed local object could not be read for read-back comparison',
+                });
+                continue;
+              }
+              const cmp = compareReadBack(
+                sealedBytes,
+                remoteBytes,
+                node.allowedCoercions || [],
+                node.pixelTolerance ?? 1e-3,
+                node.geometryToleranceMm ?? 1e-3,
+              );
+              if (cmp.maxPixelDelta > maxPixelDelta) maxPixelDelta = cmp.maxPixelDelta;
+              if (cmp.maxGeometryDeltaMm > maxGeometryDeltaMm) maxGeometryDeltaMm = cmp.maxGeometryDeltaMm;
+              for (const diff of cmp.coercions) coercions.push({ slot: o.slot, sopInstanceUid: o.sopInstanceUid, ...diff });
+              for (const diff of cmp.escalations) escalations.push({ slot: o.slot, sopInstanceUid: o.sopInstanceUid, ...diff });
+              if (cmp.verified) verified += 1;
+            }
+            readBackCoerced = coercions.length > 0;
+            readBackEscalated = escalations.length > 0 || verified < expected;
+            t.verification.readBack = {
+              verifiedAt: isoNow(clock),
+              source: verifyAdapter.kind,
+              expected,
+              verified,
+              complete: verified === expected && escalations.length === 0,
+              maxPixelDelta,
+              maxGeometryDeltaMm,
+              coercions,
+              escalations,
+            };
+          } catch (err) {
+            if (err?.partialLocalIds?.length) {
+              try {
+                await verifyAdapter.deleteLocal(err.partialLocalIds);
+              } catch {
+                state.pendingCleanups.push({
+                  id: newId(),
+                  owner: t.owner,
+                  nodeId: t.nodeId,
+                  adapterLocalIds: err.partialLocalIds,
+                  blobHashes: [],
+                  estimatedBytes: 0,
+                  tombstoneKeys: [],
+                  createdAt: isoNow(clock),
+                });
+                persistState();
+              }
+            }
+            readBackEscalated = true;
+            t.verification.readBack = {
+              verifiedAt: isoNow(clock),
+              source: verifyAdapter.kind,
+              expected,
+              verified: 0,
+              complete: false,
+              maxPixelDelta: 0,
+              maxGeometryDeltaMm: 0,
+              coercions: [],
+              escalations: [{
+                slot: null,
+                sopInstanceUid: null,
+                attribute: 'ReadBackRetrieve',
+                kind: err?.code || 'retrieve-failed',
+                detail: err?.message || 'read-back retrieval failed',
+              }],
+            };
+          }
+        }
+        if (readBackEscalated) {
+          t.warnings.push('read-back verification escalated unexpected differences');
+        }
+      }
+
       if (t.state !== 'paused') {
         t.state = computeDeliveryOutcome(t.objects, t.cancellationRequested);
       }
       t.sequence += 1;
       persistState();
       emitTransfer(t, true);
+      if (readBackCoerced) writeAudit(t.owner, 'delivery-readback-coercion', t.nodeId, t.transferId, 'coerced');
+      if (readBackEscalated) writeAudit(t.owner, 'delivery-readback-escalated', t.nodeId, t.transferId, 'escalated');
       writeAudit(t.owner, 'delivery-complete', t.nodeId, t.transferId, t.state);
     } finally {
       activeTransfers.delete(transferId);
@@ -2211,6 +2402,40 @@ export function createPacsGateway({
       t.sequence += 1;
       persistState();
       writeAudit(operator, 'record-slot-evidence', t.nodeId, transferId, 'reconciled');
+      return transferSnapshot(t);
+    },
+
+    recordViewerConfirmation(transferId, {
+      operator,
+      viewerProduct,
+      viewerVersion,
+      patientVerified = false,
+      studyVerified = false,
+      geometryVerified = false,
+      unitsVerified = false,
+      notes = '',
+    }) {
+      if (!String(operator || '').trim() || !String(viewerProduct || '').trim() || !String(viewerVersion || '').trim()) {
+        throw new PacsHttpError(400, 'invalid-spec', 'operator, viewerProduct and viewerVersion are required');
+      }
+      const t = state.transfers[transferId];
+      if (!t || t.direction !== 'delivery') throw new PacsHttpError(404, 'not-found', 'no such delivery transfer');
+      const complete = Boolean(patientVerified && studyVerified && geometryVerified && unitsVerified);
+      t.verification.viewer = {
+        confirmedAt: isoNow(clock),
+        operator: String(operator).trim(),
+        viewerProduct: String(viewerProduct).trim(),
+        viewerVersion: String(viewerVersion).trim(),
+        patientVerified: Boolean(patientVerified),
+        studyVerified: Boolean(studyVerified),
+        geometryVerified: Boolean(geometryVerified),
+        unitsVerified: Boolean(unitsVerified),
+        complete,
+        notes: String(notes || '').trim(),
+      };
+      t.sequence += 1;
+      persistState();
+      writeAudit(String(operator).trim(), 'delivery-viewer-confirmed', t.nodeId, transferId, complete ? 'confirmed' : 'partial');
       return transferSnapshot(t);
     },
 

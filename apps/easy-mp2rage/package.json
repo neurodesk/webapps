@@ -14,7 +14,7 @@
     "runtime-support": "node ../../scripts/vendor-runtime-support.mjs",
     "test": "cargo test --release && node web/test/bids_test.mjs && node web/test/e2e_node.mjs && node --test web/test/examples_test.mjs web/test/orientation_test.mjs web/test/run-state_test.mjs",
     "test:examples": "node --test web/test/examples_test.mjs web/test/orientation_test.mjs web/test/run-state_test.mjs",
-    "test:e2e": "node ../../test-utils/run-browser-tests.mjs \"playwright test && node ../../test/examples.smoke.mjs --app easy-mp2rage && node ../../test/easy-mp2rage-workspace.smoke.mjs && node ../../test/easy-mp2rage-pacs.smoke.mjs\"",
+    "test:e2e": "node ../../test-utils/run-browser-tests.mjs \"playwright test && node ../../test/examples.smoke.mjs --app easy-mp2rage && node ../../test/easy-mp2rage-workspace.smoke.mjs && node ../../test/easy-mp2rage-pacs.smoke.mjs && node ../../test/pacs-stage3-browser-security.smoke.mjs\"",
     "predev": "pnpm run build"
   },
   "dependencies": {

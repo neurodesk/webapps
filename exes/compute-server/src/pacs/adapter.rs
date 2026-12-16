@@ -106,19 +106,29 @@ pub enum MemoryStoreBehavior {
     RejectSlot(usize),
     UnknownSlot(usize),
     WarnSlot(usize),
+    RejectDuplicate,
 }
 
+type StoreTransform = Arc<dyn Fn(usize, &[u8]) -> Vec<u8> + Send + Sync>;
+
 /// Shared state for an in-memory remote PACS (used by unit & conformance tests).
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct MemoryPacs {
     inner: Mutex<MemoryPacsInner>,
 }
 
-#[derive(Debug, Default)]
+impl std::fmt::Debug for MemoryPacs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MemoryPacs").finish()
+    }
+}
+
+#[derive(Default)]
 struct MemoryPacsInner {
     remote: BTreeMap<String, Vec<u8>>,
     local_copies: BTreeMap<String, Vec<u8>>,
     store_behavior: MemoryStoreBehavior,
+    store_transform: Option<StoreTransform>,
     delay_ms: u64,
     next_op: u64,
 }
@@ -157,6 +167,17 @@ impl MemoryPacs {
 
     pub fn set_delay_ms(&self, delay_ms: u64) {
         self.inner.lock().unwrap().delay_ms = delay_ms;
+    }
+
+    /// Installs a deterministic byte transform applied when objects are stored
+    /// to the simulated remote archive (for testing permitted/unexpected attribute
+    /// coercion and pixel tampering during read-back verification).
+    pub fn set_store_transform<F>(&self, transform: Option<F>)
+    where
+        F: Fn(usize, &[u8]) -> Vec<u8> + Send + Sync + 'static,
+    {
+        self.inner.lock().unwrap().store_transform =
+            transform.map(|f| Arc::new(f) as StoreTransform);
     }
 }
 
@@ -297,6 +318,20 @@ impl NodeAdapter {
             NodeAdapter::DicomWeb(a) => a.verify_query(study_uid, series_uid, sop_uid).await,
             NodeAdapter::Memory(m) => Ok(m.remote_contains(sop_uid)),
         }
+    }
+
+    /// Reads delivered SOP instances back from the remote destination archive
+    /// so the gateway can verify decoded pixels, geometry, identity, references,
+    /// units and attribute coercion against the sealed local objects.
+    pub async fn read_back_instances(
+        &self,
+        study_uid: &str,
+        series_uid: &str,
+        sop_uids: &[String],
+        spool_limit_bytes: u64,
+    ) -> Result<Vec<RetrievedInstance>, RetrieveFailure> {
+        self.retrieve_instances(study_uid, series_uid, sop_uids, spool_limit_bytes)
+            .await
     }
 
     pub async fn delete_local(&self, local_ids: &[String]) -> Result<(), String> {
@@ -516,7 +551,21 @@ async fn memory_store(
     let local_id = format!("mem-stage-{}", guard.next_op);
     guard.local_copies.insert(local_id.clone(), bytes.to_vec());
 
+    let stored_bytes = match &guard.store_transform {
+        Some(transform) => transform(slot, bytes),
+        None => bytes.to_vec(),
+    };
+
     match guard.store_behavior {
+        MemoryStoreBehavior::RejectDuplicate if guard.remote.contains_key(sop_uid) => {
+            Ok(StoreReceipt {
+                outcome: StoreSlotOutcome::Rejected,
+                adapter_operation_id: Some(op_id),
+                adapter_local_id: Some(local_id),
+                warning: None,
+                error: Some(format!("duplicate SOPInstanceUID rejected: {sop_uid}")),
+            })
+        }
         MemoryStoreBehavior::RejectSlot(target) if target == slot => Ok(StoreReceipt {
             outcome: StoreSlotOutcome::Rejected,
             adapter_operation_id: Some(op_id),
@@ -532,7 +581,7 @@ async fn memory_store(
             error: Some("lost destination acknowledgement".into()),
         }),
         MemoryStoreBehavior::WarnSlot(target) if target == slot => {
-            guard.remote.insert(sop_uid.to_string(), bytes.to_vec());
+            guard.remote.insert(sop_uid.to_string(), stored_bytes);
             Ok(StoreReceipt {
                 outcome: StoreSlotOutcome::AcceptedWithWarning,
                 adapter_operation_id: Some(op_id),
@@ -542,7 +591,7 @@ async fn memory_store(
             })
         }
         _ => {
-            guard.remote.insert(sop_uid.to_string(), bytes.to_vec());
+            guard.remote.insert(sop_uid.to_string(), stored_bytes);
             Ok(StoreReceipt {
                 outcome: StoreSlotOutcome::Accepted,
                 adapter_operation_id: Some(op_id),

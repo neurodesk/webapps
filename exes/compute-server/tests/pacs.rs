@@ -197,6 +197,8 @@ fn pacs_config(revision: &str, owner_bytes: u64, max_instances: usize) -> PacsCo
             id: "lab".into(),
             profile_revision: revision.into(),
             destination_identity: "orthanc-lab-1".into(),
+            destination_product: None,
+            viewer_product: None,
             operations: vec![
                 PacsOperation::Search,
                 PacsOperation::Retrieve,
@@ -208,6 +210,9 @@ fn pacs_config(revision: &str, owner_bytes: u64, max_instances: usize) -> PacsCo
             accepted_transfer_syntaxes: vec![TS_EXPLICIT_VR_LE.into(), TS_IMPLICIT_VR_LE.into()],
             duplicate_policy: "reject".into(),
             coercion_policy: "none".into(),
+            allowed_coercions: Vec::new(),
+            pixel_tolerance: 1e-3,
+            geometry_tolerance_mm: 1e-3,
             adapter: AdapterConfig::Memory {
                 name: Some("lab".into()),
             },
@@ -2729,4 +2734,406 @@ fn r3_utf8_and_latin1_patient_names_preserved() {
     // Charsetless non-ASCII bytes are rejected under strict ASCII default.
     let no_cs_non_ascii = build_with_cs(None, b"M\xE9LLER^A");
     assert!(compute_server::pacs::dicom::parse_dicom(&no_cs_non_ascii).is_err());
+}
+
+#[tokio::test]
+async fn stage3_readback_coercion_duplicate_viewer_and_strict_origins() {
+    // 1. Config validation rejects immutable attributes in allowedCoercions.
+    for bad_attr in [
+        "PatientID",
+        "SOPInstanceUID",
+        "ImagePositionPatient",
+        "PixelData",
+        "RescaleSlope",
+    ] {
+        let mut cfg = pacs_config("r1", 10_000_000, 32);
+        cfg.nodes[0].allowed_coercions = vec![bad_attr.to_string()];
+        assert!(
+            cfg.validate().is_err(),
+            "allowedCoercions must reject immutable attribute {bad_attr}"
+        );
+    }
+
+    // 2. Start server with ReadBack verification, allowedCoercions=["PatientName"], and strict_origins=true.
+    let dir = tempfile::tempdir().unwrap();
+    let mut pcfg = pacs_config("r3", 20_000_000, 64);
+    pcfg.nodes[0].verification = vec![VerificationMethod::Query, VerificationMethod::ReadBack];
+    pcfg.nodes[0].allowed_coercions = vec!["PatientName".to_string()];
+    pcfg.nodes[0].duplicate_policy = "reject-duplicate".to_string();
+    let mut scfg = serve_config(dir.path().to_path_buf(), false, pcfg);
+    scfg.strict_origins = true;
+    scfg.allow_origins = vec!["https://pacs.hospital.example".to_string()];
+
+    let running = server::start(scfg).await.unwrap();
+    let base = running.base_url("http");
+    let http = reqwest::Client::new();
+
+    // 3. Strict-origin CORS isolation: built-in Neurodesk and loopback origins are denied;
+    //    only explicit --allow-origin receives CORS + Access-Control-Allow-Private-Network.
+    for denied in [
+        "https://webapps.neurodesk.org",
+        "http://localhost:5173",
+        "https://evil.example",
+    ] {
+        let pre = http
+            .request(reqwest::Method::OPTIONS, format!("{base}/api/v1/info"))
+            .header("Origin", denied)
+            .header("Access-Control-Request-Method", "GET")
+            .header("Access-Control-Request-Private-Network", "true")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(pre.status(), StatusCode::NO_CONTENT);
+        assert!(pre.headers().get("access-control-allow-origin").is_none());
+        assert!(pre
+            .headers()
+            .get("access-control-allow-private-network")
+            .is_none());
+        let get = http
+            .get(format!("{base}/api/v1/info"))
+            .header("Origin", denied)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(get.status(), StatusCode::FORBIDDEN);
+    }
+    let allowed_pre = http
+        .request(reqwest::Method::OPTIONS, format!("{base}/api/v1/info"))
+        .header("Origin", "https://pacs.hospital.example")
+        .header("Access-Control-Request-Method", "POST")
+        .header("Access-Control-Request-Private-Network", "true")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(allowed_pre.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        allowed_pre
+            .headers()
+            .get("access-control-allow-origin")
+            .and_then(|v| v.to_str().ok()),
+        Some("https://pacs.hospital.example")
+    );
+    assert_eq!(
+        allowed_pre
+            .headers()
+            .get("access-control-allow-private-network")
+            .and_then(|v| v.to_str().ok()),
+        Some("true")
+    );
+
+    // Pair + grant + insert source instance.
+    let (token, owner) = pair(&http, &base).await;
+    let pacs = running.pacs.as_ref().unwrap().clone();
+    pacs.grant_owner(OwnerGrant {
+        owner: owner.clone(),
+        principal: "clinic-principal".into(),
+        node_id: "lab".into(),
+        operations: vec![
+            PacsOperation::Search,
+            PacsOperation::Retrieve,
+            PacsOperation::Store,
+        ],
+        output_families: vec!["derivedMR".into()],
+        study_scope: StudyScope {
+            allow_all_studies: true,
+            ..Default::default()
+        },
+        granted_by: "ops".into(),
+        granted_at: "2026-01-01T00:00:00Z".into(),
+    })
+    .unwrap();
+    let mem: std::sync::Arc<MemoryPacs> = pacs.memory_backend("lab").unwrap();
+    let study_uid = "1.2.826.0.1.3680043.10.300.1";
+    let series_uid = "1.2.826.0.1.3680043.10.300.2";
+    let src_sop = "1.2.826.0.1.3680043.10.300.3.1";
+    mem.insert_remote(make_mr(
+        "PAT001", study_uid, series_uid, src_sop, 1, 0.0, None, false,
+    ))
+    .unwrap();
+
+    // Retrieve source once.
+    let search: Value = http
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "s3-search")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r3", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let search_id = search["searchId"].as_str().unwrap();
+    let ser_id = search["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap();
+    let ret: Value = http
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "s3-ret")
+        .json(&json!({ "searchId": search_id, "inputs": [{ "role": "uni", "seriesId": ser_id }] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let ret_id = ret["retrievalId"].as_str().unwrap();
+    for _ in 0..40 {
+        let r: Value = http
+            .get(format!("{base}/api/v1/dicom/retrievals/{ret_id}"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if r["status"] == "ready" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    let run_export_and_deliver = |key_prefix: &'static str, digest: &'static str| {
+        let http = http.clone();
+        let base = base.clone();
+        let token = token.clone();
+        let ret_id = ret_id.to_string();
+        async move {
+            let exp: Value = http
+                .post(format!("{base}/api/v1/dicom/exports"))
+                .bearer_auth(&token)
+                .header("Idempotency-Key", format!("{key_prefix}-exp"))
+                .json(&json!({
+                    "retrievalId": ret_id,
+                    "nodeId": "lab",
+                    "profileRevision": "r3",
+                    "family": "derivedMR",
+                    "method": { "name": "easy-mp2rage", "version": "0.8.20261124" },
+                    "resultDigest": digest,
+                    "mapping": { "spatialReferenceRole": "uni" },
+                    "objectCount": 1
+                }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            let exp_id = exp["exportId"].as_str().unwrap().to_string();
+            let out_series = exp["seriesInstanceUid"].as_str().unwrap().to_string();
+            let out_sop = exp["slots"][0]["sopInstanceUid"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let dcm = make_mr(
+                "PAT001",
+                study_uid,
+                &out_series,
+                &out_sop,
+                1,
+                0.0,
+                Some(src_sop),
+                false,
+            );
+            let up = http
+                .post(format!("{base}/api/v1/dicom/exports/{exp_id}/objects/0"))
+                .bearer_auth(&token)
+                .header("Content-Type", "application/dicom")
+                .body(dcm)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(up.status(), StatusCode::OK);
+            let seal: Value = http
+                .post(format!("{base}/api/v1/dicom/exports/{exp_id}/seal"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            let tx: Value = http
+                .post(format!("{base}/api/v1/dicom/transfers"))
+                .bearer_auth(&token)
+                .header("Idempotency-Key", format!("{key_prefix}-tx"))
+                .json(&json!({
+                    "exportId": exp_id,
+                    "manifestDigest": seal["manifestDigest"],
+                    "profileRevision": "r3"
+                }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            let tid = tx["transferId"].as_str().unwrap().to_string();
+            for _ in 0..80 {
+                let snap: Value = http
+                    .get(format!("{base}/api/v1/dicom/transfers/{tid}"))
+                    .bearer_auth(&token)
+                    .send()
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
+                if matches!(
+                    snap["state"].as_str(),
+                    Some("accepted" | "partial" | "failed" | "cancelled" | "unknown")
+                ) {
+                    return snap;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            panic!("transfer {tid} did not settle");
+        }
+    };
+
+    // 4a. Clean read-back verification.
+    let clean_snap = run_export_and_deliver("s3-clean", "sha256:clean-1").await;
+    assert_eq!(clean_snap["state"], "accepted");
+    assert_eq!(clean_snap["verification"]["query"]["complete"], true);
+    assert_eq!(clean_snap["verification"]["readBack"]["complete"], true);
+    assert_eq!(clean_snap["verification"]["readBack"]["verified"], 1);
+    assert_eq!(
+        clean_snap["verification"]["readBack"]["coercions"],
+        json!([])
+    );
+    assert_eq!(
+        clean_snap["verification"]["readBack"]["escalations"],
+        json!([])
+    );
+    assert_eq!(clean_snap["verification"]["readBack"]["maxPixelDelta"], 0.0);
+
+    // 4b. Operator viewer confirmation via live operator.sock!
+    let tid_clean = clean_snap["transferId"].as_str().unwrap().to_string();
+    let op_resp = compute_server::pacs::operator::try_send(
+        dir.path(),
+        &compute_server::pacs::operator::OperatorRequest::RecordViewerConfirmation {
+            transfer_id: tid_clean.clone(),
+            operator: "physicist-1".into(),
+            viewer_product: "Orthanc Stone Web Viewer".into(),
+            viewer_version: "25.6.3".into(),
+            patient_verified: true,
+            study_verified: true,
+            geometry_verified: true,
+            units_verified: true,
+            notes: "Rendered T1 map under PAT001 with ms windowing".into(),
+        },
+    )
+    .await
+    .unwrap()
+    .expect("live operator.sock should answer");
+    assert!(op_resp.ok);
+    let after_viewer: Value = http
+        .get(format!("{base}/api/v1/dicom/transfers/{tid_clean}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(after_viewer["verification"]["viewer"]["complete"], true);
+    assert_eq!(
+        after_viewer["verification"]["viewer"]["viewerProduct"],
+        "Orthanc Stone Web Viewer"
+    );
+
+    // 4c. Permitted coercion (PatientName in allowedCoercions): complete=true, recorded WITHOUT leaking raw PHI!
+    mem.set_store_transform(Some(|_slot: usize, raw: &[u8]| {
+        let mut out = raw.to_vec();
+        let needle = b"DOE^JANE";
+        let repl = b"DOE^MOD1";
+        if let Some(idx) = out.windows(needle.len()).position(|w| w == needle) {
+            out[idx..idx + repl.len()].copy_from_slice(repl);
+        }
+        out
+    }));
+    let coerced_snap = run_export_and_deliver("s3-coerced", "sha256:coerced-1").await;
+    assert_eq!(coerced_snap["state"], "accepted");
+    assert_eq!(coerced_snap["verification"]["readBack"]["complete"], true);
+    assert_eq!(
+        coerced_snap["verification"]["readBack"]["coercions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        coerced_snap["verification"]["readBack"]["coercions"][0]["attribute"],
+        "PatientName"
+    );
+    assert_eq!(
+        coerced_snap["verification"]["readBack"]["escalations"],
+        json!([])
+    );
+    let serialized_coerced = serde_json::to_string(&coerced_snap).unwrap();
+    assert!(
+        !serialized_coerced.contains("DOE^MOD1") && !serialized_coerced.contains("DOE^JANE"),
+        "read-back coercion records must never echo raw PatientName PHI"
+    );
+
+    // 4d. Unexpected pixel corruption + disallowed attribute coercion -> escalated!
+    mem.set_store_transform(Some(|_slot: usize, raw: &[u8]| {
+        let mut out = raw.to_vec();
+        // Tamper SeriesDescription (NOT in allowedCoercions) AND last pixel word.
+        let needle = b"UNI_Images";
+        let repl = b"BAD_Series";
+        if let Some(idx) = out.windows(needle.len()).position(|w| w == needle) {
+            out[idx..idx + repl.len()].copy_from_slice(repl);
+        }
+        let n = out.len();
+        out[n - 2] ^= 0xFF;
+        out
+    }));
+    let escalated_snap = run_export_and_deliver("s3-escalated", "sha256:escalated-1").await;
+    assert_eq!(
+        escalated_snap["verification"]["readBack"]["complete"],
+        false
+    );
+    assert_eq!(escalated_snap["verification"]["readBack"]["verified"], 0);
+    let esc_attrs: Vec<&str> = escalated_snap["verification"]["readBack"]["escalations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["attribute"].as_str())
+        .collect();
+    assert!(
+        esc_attrs.contains(&"PixelData"),
+        "pixel tamper must escalate: {esc_attrs:?}"
+    );
+    assert!(
+        esc_attrs.contains(&"SeriesDescription"),
+        "disallowed coercion must escalate: {esc_attrs:?}"
+    );
+    assert!(
+        escalated_snap["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap_or("").contains("read-back")),
+        "read-back escalation must surface a transfer warning"
+    );
+
+    // 4e. Duplicate-UID behavior: RejectDuplicate rejects storing an already-existing SOP UID.
+    mem.set_store_transform(None::<fn(usize, &[u8]) -> Vec<u8>>);
+    mem.set_store_behavior(MemoryStoreBehavior::RejectDuplicate);
+    let dup_bytes = make_mr(
+        "PAT001", study_uid, series_uid, src_sop, 1, 0.0, None, false,
+    );
+    let dup_receipt = compute_server::pacs::adapter::NodeAdapter::Memory(mem.clone())
+        .store_object(0, src_sop, &dup_bytes)
+        .await
+        .unwrap();
+    assert_eq!(
+        dup_receipt.outcome,
+        compute_server::pacs::adapter::StoreSlotOutcome::Rejected
+    );
+
+    running.shutdown().await;
 }

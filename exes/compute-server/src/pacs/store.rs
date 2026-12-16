@@ -1384,6 +1384,69 @@ impl PacsStore {
         Ok(snapshot)
     }
 
+    /// Operator console: record clinical viewer verification evidence for a delivery transfer.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_viewer_confirmation(
+        &self,
+        transfer_id: &str,
+        operator: &str,
+        viewer_product: &str,
+        viewer_version: &str,
+        patient_verified: bool,
+        study_verified: bool,
+        geometry_verified: bool,
+        units_verified: bool,
+        notes: &str,
+    ) -> Result<Value, ApiError> {
+        if operator.trim().is_empty()
+            || viewer_product.trim().is_empty()
+            || viewer_version.trim().is_empty()
+        {
+            return Err(ApiError::invalid_spec(
+                "operator, viewerProduct and viewerVersion are required",
+            ));
+        }
+        let outcome = if patient_verified && study_verified && geometry_verified && units_verified {
+            "confirmed"
+        } else {
+            "partial"
+        };
+        let snapshot = {
+            let mut st = self.state.lock().unwrap();
+            let t = st
+                .transfers
+                .get_mut(transfer_id)
+                .filter(|t| t.direction == TransferDirection::Delivery)
+                .ok_or_else(|| ApiError::not_found("no such delivery transfer"))?;
+            let node_id = t.node_id.clone();
+            t.verification.viewer = Some(json!({
+                "confirmedAt": iso(now_utc()),
+                "operator": operator.trim(),
+                "viewerProduct": viewer_product.trim(),
+                "viewerVersion": viewer_version.trim(),
+                "patientVerified": patient_verified,
+                "studyVerified": study_verified,
+                "geometryVerified": geometry_verified,
+                "unitsVerified": units_verified,
+                "complete": patient_verified && study_verified && geometry_verified && units_verified,
+                "notes": notes.trim(),
+            }));
+            t.sequence += 1;
+            let snap = transfer_snapshot(t);
+            self.persist_state(&st)?;
+            (snap, node_id)
+        };
+        self.write_audit(
+            operator.trim(),
+            "delivery-viewer-confirmed",
+            Some(&snapshot.1),
+            Some(transfer_id),
+            outcome,
+            None,
+        )?;
+        Ok(snapshot.0)
+    }
+
     /// Operator console: resolve a protected delivery record after remediation.
     pub fn resolve_protected_delivery(
         &self,
@@ -4429,25 +4492,45 @@ impl PacsStore {
             }
         }
 
-        let verify_query = {
+        let (verify_query, verify_read_back, read_back_cfg, spool_limit) = {
             let st = self.state.lock().unwrap();
             let all_acc = st.transfers.get(transfer_id).is_some_and(|t| {
-                t.objects.iter().all(|o| {
-                    matches!(
-                        o.status,
-                        SlotTransferStatus::Accepted | SlotTransferStatus::AcceptedWithWarning
-                    )
-                })
+                t.state != TransferState::Paused
+                    && !t.objects.is_empty()
+                    && t.objects.iter().all(|o| {
+                        matches!(
+                            o.status,
+                            SlotTransferStatus::Accepted | SlotTransferStatus::AcceptedWithWarning
+                        )
+                    })
             });
-            let node_supports = self.node_config_cached(&node_id).is_some_and(|n| {
+            let node_cfg = self.node_config_cached(&node_id);
+            let supports_query = node_cfg.as_ref().is_some_and(|n| {
                 n.verification
                     .contains(&super::config::VerificationMethod::Query)
             });
-            all_acc && node_supports
+            let supports_rb = node_cfg.as_ref().is_some_and(|n| {
+                n.verification
+                    .contains(&super::config::VerificationMethod::ReadBack)
+            });
+            let rb_params = node_cfg.map(|n| {
+                (
+                    n.allowed_coercions,
+                    n.pixel_tolerance,
+                    n.geometry_tolerance_mm,
+                )
+            });
+            let spool = self.config.lock().unwrap().limits.receiver_spool_bytes;
+            (
+                all_acc && supports_query,
+                all_acc && supports_rb,
+                rb_params,
+                spool,
+            )
         };
+        let verify_adapter = self.adapter(&node_id).unwrap_or(last_adapter);
         let mut query_evidence = None;
         if verify_query {
-            let verify_adapter = self.adapter(&node_id).unwrap_or(last_adapter);
             let sops: Vec<String> = {
                 let st = self.state.lock().unwrap();
                 st.transfers
@@ -4479,6 +4562,239 @@ impl PacsStore {
             }));
         }
 
+        let mut read_back_evidence = None;
+        let mut read_back_coerced = false;
+        let mut read_back_escalated = false;
+        if verify_read_back {
+            let (allowed_coercions, pixel_tol, geom_tol_mm) =
+                read_back_cfg.unwrap_or_else(|| (Vec::new(), 1e-3, 1e-3));
+            let slot_infos: Vec<(usize, String, Option<String>, Option<String>)> = {
+                let st = self.state.lock().unwrap();
+                let exp = st.exports.get(&export_id);
+                st.transfers
+                    .get(transfer_id)
+                    .map(|t| {
+                        t.objects
+                            .iter()
+                            .map(|o| {
+                                let hash = exp
+                                    .and_then(|e| e.slots.get(o.slot))
+                                    .and_then(|s| s.sha256.clone());
+                                (
+                                    o.slot,
+                                    o.sop_instance_uid.clone(),
+                                    hash,
+                                    o.adapter_local_id.clone(),
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let expected = slot_infos.len();
+            let sops: Vec<String> = slot_infos
+                .iter()
+                .map(|(_, sop, _, _)| sop.clone())
+                .collect();
+            let stale_local_ids: Vec<String> = slot_infos
+                .iter()
+                .filter_map(|(_, _, _, lid)| lid.clone())
+                .collect();
+
+            // Purge transient local C-STORE staging copies from the gateway's private
+            // Orthanc BEFORE pulling remote copies back so Orthanc cannot return a stale
+            // local copy instead of the archive's actual stored bytes.
+            let mut stale_cleanup_err: Option<String> = None;
+            if !stale_local_ids.is_empty() {
+                match verify_adapter.delete_local(&stale_local_ids).await {
+                    Ok(()) => {
+                        let mut st = self.state.lock().unwrap();
+                        if let Some(t) = st.transfers.get_mut(transfer_id) {
+                            for o in &mut t.objects {
+                                o.adapter_local_id = None;
+                            }
+                            let _ = self.persist_state(&st);
+                        }
+                    }
+                    Err(err) => {
+                        stale_cleanup_err = Some(err);
+                    }
+                }
+            }
+
+            if let Some(err) = stale_cleanup_err {
+                read_back_escalated = true;
+                read_back_evidence = Some(json!({
+                    "verifiedAt": iso(now_utc()),
+                    "source": verify_adapter.kind_name(),
+                    "expected": expected,
+                    "verified": 0,
+                    "complete": false,
+                    "maxPixelDelta": 0.0,
+                    "maxGeometryDeltaMm": 0.0,
+                    "coercions": [],
+                    "escalations": [{
+                        "slot": null,
+                        "sopInstanceUid": null,
+                        "attribute": "LocalAdapterCopy",
+                        "kind": "local-copy-cleanup-failed",
+                        "detail": err,
+                    }],
+                }));
+            } else {
+                match verify_adapter
+                    .read_back_instances(&study_uid, &series_uid, &sops, spool_limit)
+                    .await
+                {
+                    Ok(remote_instances) => {
+                        let rb_local_ids: Vec<String> = remote_instances
+                            .iter()
+                            .filter_map(|inst| inst.adapter_local_id.clone())
+                            .collect();
+                        if !rb_local_ids.is_empty()
+                            && verify_adapter.delete_local(&rb_local_ids).await.is_err()
+                        {
+                            let mut st = self.state.lock().unwrap();
+                            st.pending_cleanups.push(PendingCleanup {
+                                id: new_job_id(),
+                                owner: owner.clone(),
+                                node_id: Some(node_id.clone()),
+                                adapter_local_ids: rb_local_ids,
+                                blob_hashes: Vec::new(),
+                                estimated_bytes: 0,
+                                tombstone_keys: Vec::new(),
+                                created_at: iso(now_utc()),
+                            });
+                            let _ = self.persist_state(&st);
+                        }
+                        let mut remote_map: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+                        for inst in remote_instances {
+                            remote_map.insert(inst.sop_instance_uid, inst.bytes);
+                        }
+                        let mut verified = 0usize;
+                        let mut max_pixel_delta = 0.0_f64;
+                        let mut max_geom_delta_mm = 0.0_f64;
+                        let mut coercions = Vec::new();
+                        let mut escalations = Vec::new();
+                        for (slot, sop_uid, sealed_hash, _) in &slot_infos {
+                            let Some(remote_bytes) = remote_map.get(sop_uid) else {
+                                escalations.push(json!({
+                                    "slot": slot,
+                                    "sopInstanceUid": sop_uid,
+                                    "attribute": "RemoteObject",
+                                    "kind": "missing-remote-instance",
+                                    "detail": "delivered SOPInstanceUID was not returned by destination read-back",
+                                }));
+                                continue;
+                            };
+                            let sealed_bytes = match sealed_hash
+                                .as_deref()
+                                .map(|h| std::fs::read(self.blobs_dir.join(h)))
+                            {
+                                Some(Ok(b)) => b,
+                                _ => {
+                                    escalations.push(json!({
+                                        "slot": slot,
+                                        "sopInstanceUid": sop_uid,
+                                        "attribute": "LocalObject",
+                                        "kind": "local-blob-missing",
+                                        "detail": "sealed local object could not be read for read-back comparison",
+                                    }));
+                                    continue;
+                                }
+                            };
+                            let cmp = super::dicom::compare_read_back(
+                                &sealed_bytes,
+                                remote_bytes,
+                                &allowed_coercions,
+                                pixel_tol,
+                                geom_tol_mm,
+                            );
+                            if cmp.max_pixel_delta > max_pixel_delta {
+                                max_pixel_delta = cmp.max_pixel_delta;
+                            }
+                            if cmp.max_geometry_delta_mm > max_geom_delta_mm {
+                                max_geom_delta_mm = cmp.max_geometry_delta_mm;
+                            }
+                            for diff in cmp.coercions {
+                                coercions.push(json!({
+                                    "slot": slot,
+                                    "sopInstanceUid": sop_uid,
+                                    "attribute": diff.attribute,
+                                    "kind": diff.kind,
+                                    "detail": diff.detail,
+                                }));
+                            }
+                            for diff in cmp.escalations {
+                                escalations.push(json!({
+                                    "slot": slot,
+                                    "sopInstanceUid": sop_uid,
+                                    "attribute": diff.attribute,
+                                    "kind": diff.kind,
+                                    "detail": diff.detail,
+                                }));
+                            }
+                            if cmp.verified {
+                                verified += 1;
+                            }
+                        }
+                        read_back_coerced = !coercions.is_empty();
+                        read_back_escalated = !escalations.is_empty() || verified < expected;
+                        read_back_evidence = Some(json!({
+                            "verifiedAt": iso(now_utc()),
+                            "source": verify_adapter.kind_name(),
+                            "expected": expected,
+                            "verified": verified,
+                            "complete": verified == expected && escalations.is_empty(),
+                            "maxPixelDelta": max_pixel_delta,
+                            "maxGeometryDeltaMm": max_geom_delta_mm,
+                            "coercions": coercions,
+                            "escalations": escalations,
+                        }));
+                    }
+                    Err(failure) => {
+                        if !failure.partial_local_ids.is_empty()
+                            && verify_adapter
+                                .delete_local(&failure.partial_local_ids)
+                                .await
+                                .is_err()
+                        {
+                            let mut st = self.state.lock().unwrap();
+                            st.pending_cleanups.push(PendingCleanup {
+                                id: new_job_id(),
+                                owner: owner.clone(),
+                                node_id: Some(node_id.clone()),
+                                adapter_local_ids: failure.partial_local_ids,
+                                blob_hashes: Vec::new(),
+                                estimated_bytes: 0,
+                                tombstone_keys: Vec::new(),
+                                created_at: iso(now_utc()),
+                            });
+                            let _ = self.persist_state(&st);
+                        }
+                        read_back_escalated = true;
+                        read_back_evidence = Some(json!({
+                            "verifiedAt": iso(now_utc()),
+                            "source": verify_adapter.kind_name(),
+                            "expected": expected,
+                            "verified": 0,
+                            "complete": false,
+                            "maxPixelDelta": 0.0,
+                            "maxGeometryDeltaMm": 0.0,
+                            "coercions": [],
+                            "escalations": [{
+                                "slot": null,
+                                "sopInstanceUid": null,
+                                "attribute": "ReadBackRetrieve",
+                                "kind": failure.code,
+                                "detail": failure.message,
+                            }],
+                        }));
+                    }
+                }
+            }
+        }
+
         let final_snap = {
             let mut st = self.state.lock().unwrap();
             let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
@@ -4487,6 +4803,14 @@ impl PacsStore {
                 }
                 if let Some(ev) = query_evidence {
                     t.verification.query = Some(ev);
+                }
+                if let Some(ev) = read_back_evidence {
+                    if read_back_escalated {
+                        t.warnings.push(
+                            "read-back verification escalated unexpected differences".to_string(),
+                        );
+                    }
+                    t.verification.read_back = Some(ev);
                 }
                 t.sequence += 1;
                 Some(t.clone())
@@ -4498,6 +4822,26 @@ impl PacsStore {
         };
         if let Some(t) = final_snap {
             self.emit_transfer_state(&t, true);
+            if read_back_coerced {
+                let _ = self.write_audit(
+                    &owner,
+                    "delivery-readback-coercion",
+                    Some(&node_id),
+                    Some(transfer_id),
+                    "coerced",
+                    None,
+                );
+            }
+            if read_back_escalated {
+                let _ = self.write_audit(
+                    &owner,
+                    "delivery-readback-escalated",
+                    Some(&node_id),
+                    Some(transfer_id),
+                    "escalated",
+                    None,
+                );
+            }
             let _ = self.write_audit(
                 &owner,
                 "delivery-complete",
