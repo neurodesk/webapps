@@ -1,5 +1,45 @@
 # samsrf
 
+## 0.8.20261216
+
+### Minor Changes
+
+- a1885c1: - Add customisable per-map lower and upper colour-scheme scale bounds in the **Colours** panel (with one-sided or two-sided overrides, clamping of passing values outside the bounds to the scheme ends, legend/location feedback, and persistence in `localStorage` and `SamSrf_defaults.json`).
+  - Add in-browser **Batch** analysis mode for multi-participant and multi-session study folders (supporting flat, BIDS-like, and mixed 1/2/3-session layouts, **One job per session** vs **Combine sessions per participant** with collision-safe bilateral pairing, run filtering, manual queue snapshots, per-job failure isolation, cancel/resume, in-viewer inspection, flat batch ZIP export, and optional direct folder saving via File System Access).
+- 76dd2b0: Add customisable colour schemes, hemisphere-mirrored polar-angle colour wheels, and direct bilateral cortical surface support to SamSrf.
+
+  - **`@neurodesk/samsrf/bilateral`**: add pure bilateral assembly helpers (`combineMeshes`, `combineScalars`, `combineLabels`, `combinePreprocessed`, `splitMaps`, `pairHemisphereRuns`, `nvertLhFromFaces`, `BILATERAL_X_SHIFTS`) matching SamSrf's `samsrf_bilat_srf` convention.
+  - **Customisable colour schemes & legends (`apps/samsrf`)**: bundle all 13 upstream SamSrf `41ed1e96` colour tables (9 exact 256-row copies and 4 linearly resampled from 360 rows; defaulting to CVD-friendly `-romao`, `fire`, and `hawaii`), SurfAnnotate palettes (`ybgr`, `rygbp`, `rybc`, `rygbp-ecc`, `rybc-ecc`), and classic palettes; support loading custom RGB(A) tables (`.csv`, `.txt`, `.tsv`, `.lut`, `.cmap`), NiiVue `.json`/`.clut` colormaps, and `SamSrf_defaults.json` round-trip with `localStorage` persistence; add a live colour-scale legend strip with visual-field polar wheel(s) and scalar colour bar.
+  - **Hemisphere-mirrored polar wheel**: mirror right-hemisphere polar angles (`θ → 180° − θ`) per vertex so contralateral visual-field locations share identical colours in left, right, and bilateral views, with an optional toggle in the Colours section.
+  - **Bilateral surfaces & analyses**: pair `lh` and `rh` runs, `.label` ROIs, and display surfaces directly for `prf` and `rc` analyses (with bilateral toolbar cameras, side-by-side LH/RH polar wheels, split `lh_*`/`rh_*` GIfTI exports alongside `bi_*_lossless.bin`, and bilateral saved-result reload).
+
+- e181c51: Add the Aqil, Knapen & Dumoulin (2021) divisive-normalisation (DN) pRF model (`Divisive_Normalisation: true`, preset `divnorm`) to the SamSrf engine, package, Inspector, and web app. Uses the identifiable formulation `p(t) = (E - Delta * N) / (N + NormConst)` (algebraically equivalent to Aqil et al.'s `(a*E + b)/(c*N + d) - b/d` up to overall GLM `Beta` for `Delta >= 0` with `Delta = b * c / (a * d)` and `NormConst = d / c` in % pRF overlap, extending `Delta` to `Only_Positive: 0` so compression-dominated vertices near `Delta = 0` are not zeroed, with exact zero response on blank frames), cached `(E, N)` search-space generation, Gaussian/DoG fine-fit auto-seeding, exact Inspect time-course replay with linear-regime 2D spatial profile rendering, and full support across Nelder-Mead, Hooke-Jeeves, BOBYQA, Bounded LM, concurrent HRF fitting, and single precision.
+- a35238d: Align DoG fine-fit auto-seeding with SamSrf's balanced zero-DC `FitDoG.m` triple (`Centre = Sigma * sqrt(2)`, `Surround = Sigma * 2`, `Delta = 0.5`) when falling back from Gaussian `Sigma`, and enable `Data_Precision: "single"` for reverse-correlation 2D `Prf_Function` fits across the Rust/WASM core, CLI, and web app (including "Use MATLAB fit settings"), while keeping connective-field Gaussian (`Fit_pRF = 1`) fits double-only.
+- 98c8824: Fix Hooke-Jeeves fine fitting for compressive spatial summation (`Compressive_Nonlinearity`) and concurrent HRF (`Hrf: "Inf"`), and add opt-in bounded forward-pRF fine-fit optimizers (`Fine_Fit_Optimizer`: `"bobyqa"` and `"bounded-lm"` for BOBYQA-style bounded quadratic approximation after Powell 2009 and variable-projection bounded Levenberg-Marquardt) with fine-fit provenance metadata and UI selector controls.
+- 59665d9: Add an interactive SamSrf inspection workspace (`Inspect` view tab and sidebar disclosure) backed by `@neurodesk/samsrf/inspect`:
+
+  - Inspect observed vs. predicted BOLD time series (forward pRF with canonical, subject, custom, or fitted HRF, CSS, and downsampling; CF target vs. peak seed `Vx` with ROI-scoped global-signal correction; RC peak-pixel OLS replay), 2D pRF / CF seed spatial profiles, cross-vertex summary scatters, two-result map comparisons (with circular error for polar angle and physical-unit checks), and CSV time-series export.
+  - Load saved SamSrf results (`_maps.zip`, standalone `_lossless.bin`, or loose scalar GIfTI maps with optional `_provenance.json` / `_model.json`) directly without re-running an analysis, and attach matching runs/apertures (or CF seed/template) afterwards to unlock time-series replay.
+  - Pick vertices directly on the 3D cortical surface with click-without-drag depth picking and a synchronized vertex marker layer.
+
+- 6a40698: Improve out-of-the-box MATLAB SamSrf parity and workflow hardening: default forward pRF runs to the standard scaled exponential `2D Gaussian` grid (`gaussian`) while keeping `example-gaussian` selectable, add a **Use MATLAB fit settings** action in Advanced settings (`Data_Precision: "single"` for supported models and `Css_Convention: "samsrf"` when CSS is active, with immediate single-precision refusal validation and no-op preservation), prefer stored `nR^2` over raw `R^2` for `Seed_Fine_Fit` quality gating (`buildSeedMatrix`, `qualityRow: 'auto'`), viewer map thresholding (evaluated in float64 to stay consistent with Inspect), and inspector scatters/comparisons (matching MATLAB `samsrf_surf` and row-1 gating while keeping raw `R^2` for Peak R² and R²-vs-ceiling plots), and harden bilateral run preprocessing and provenance to use the paired sorted order returned by `pairHemisphereRuns`.
+- ed3f4a9: Add fine-fit seeding (`Seed_Fine_Fit`) and vertex-wise HRF support (`RLat`, `ULat`, `RDisp`, `UDisp`, `AmpRat`, with legacy `R/U` alias) across the Rust/WASM core, `@neurodesk/samsrf` package and CLI (`--seed-maps`, `--seed-map`, vertex-wise `--hrf`, lossless v2), and the SamSrf web app (one-click "Use last results", `_maps.zip`, `_lossless.bin`, loose `.gii`/3D `.nii` maps, bilateral LH+RH pairs, per-parameter seed mapping, and Inspect replay).
+- cccf6de: Remove the general "Drop surfaces" input from SamSrf's Data section and expose targeted Connective Fields geometry inputs (`area` and conditional `white` when `Smoothing > 0`) inside the CF controls, keeping optional cortical preview surfaces separate from scientific analysis validation. Automatically save `<prefix>_model.json` (SamSrf analysis parameters) alongside unified `<prefix>_provenance.json` in Output, the `.zip` download, automation artifacts, and the `samsrf` CLI.
+- ca885df: Add end-to-end volumetric NIfTI support (4D `.nii`/`.nii.gz` runs and 3D NIfTI ROI masks) across `@neurodesk/samsrf` (library + CLI) and the SamSrf web application: streaming per-run double-precision preprocessing, 3D float32 NIfTI map export, lossless and provenance volume geometry round-trips, NiiVue multiplanar slice viewing with inverse-affine voxel picking and crosshair synchronisation, Inspect voxel `(i, j, k)` / world mm readouts, and typed volumetric automation operations (`prf-volume`, `rc-volume`).
+
+### Patch Changes
+
+- Updated dependencies [76dd2b0]
+- Updated dependencies [e181c51]
+- Updated dependencies [a35238d]
+- Updated dependencies [98c8824]
+- Updated dependencies [59665d9]
+- Updated dependencies [6a40698]
+- Updated dependencies [ed3f4a9]
+- Updated dependencies [cccf6de]
+- Updated dependencies [ca885df]
+  - @neurodesk/samsrf@0.8.20261216
+
 ## 0.7.20261124
 
 ### Patch Changes
