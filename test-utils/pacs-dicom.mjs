@@ -210,8 +210,16 @@ export function buildSyntheticMrDicom({
   return Buffer.concat(parts);
 }
 
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
+
 function asciiTrim(buf) {
-  return buf.toString('latin1').replace(/[\0 ]+$/g, '').replace(/^[\0 ]+/g, '');
+  let decoded;
+  try {
+    decoded = UTF8_STRICT.decode(buf);
+  } catch {
+    decoded = buf.toString('latin1');
+  }
+  return decoded.replace(/[\0 ]+$/g, '').replace(/^[\0 ]+/g, '');
 }
 
 function parseDs(buf) {

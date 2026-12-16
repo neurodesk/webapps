@@ -1736,6 +1736,22 @@ export function createPacsGateway({
 
       await quarantineUnsolicitedForNode(r.nodeId).catch(() => {});
 
+      if (!state.retrievals[r.retrievalId] || !state.transfers[transferId]) {
+        return;
+      }
+      if (t.cancellationRequested || t.state === 'paused') {
+        clearRetrievalAndQueueCleanup([]);
+        if (t.state !== 'paused') {
+          r.status = 'cancelled';
+          t.state = 'cancelled';
+        }
+        t.sequence += 1;
+        persistState();
+        emitTransfer(t, true);
+        void runCleanups();
+        return;
+      }
+
       r.status = 'validating';
       t.state = 'validating';
       t.sequence += 1;

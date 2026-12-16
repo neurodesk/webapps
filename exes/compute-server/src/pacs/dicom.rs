@@ -151,11 +151,14 @@ fn u32le(b: &[u8], o: usize) -> u32 {
 }
 
 fn ascii_trim(b: &[u8]) -> String {
-    // Decode single-byte DICOM text losslessly as ISO-8859-1 (Latin-1) so distinct
-    // non-UTF-8 patient names never collapse into U+FFFD and falsely compare equal.
-    b.iter()
-        .map(|&byte| byte as char)
-        .collect::<String>()
+    // Prefer exact UTF-8 (preserving ISO_IR 192 / UTF-8 patient names such as "MÜL^JAN");
+    // for non-UTF-8 legacy single-byte DICOM text, fall back losslessly to ISO-8859-1
+    // so distinct byte sequences never collapse into U+FFFD and falsely compare equal.
+    let decoded = match std::str::from_utf8(b) {
+        Ok(s) => s.to_string(),
+        Err(_) => b.iter().map(|&byte| byte as char).collect(),
+    };
+    decoded
         .trim_matches(|c: char| c == '\0' || c == ' ')
         .to_string()
 }

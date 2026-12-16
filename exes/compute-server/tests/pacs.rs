@@ -1735,3 +1735,939 @@ async fn round2_regressions_multiseries_retry_long_datadir_search_replay_duplica
     );
     restarted.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r3_cancel_single_series_during_commit_settles_and_allows_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let running = server::start(serve_config(
+        dir.path().to_path_buf(),
+        false,
+        pacs_config("r1", 256 * 1024 * 1024, 4096),
+    ))
+    .await
+    .unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+    seed_study(&mem, 120);
+
+    let client = reqwest::Client::new();
+    let (tok, owner) = pair(&client, &base).await;
+    pacs.grant_owner(grant_all(&owner, "dr-r3-cancel")).unwrap();
+
+    let search: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-cancel-s")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let series_id = search["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap();
+
+    mem.set_delay_ms(40);
+    let ret: Value = client
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-cancel-r")
+        .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tid = ret["transferId"].as_str().unwrap().to_string();
+
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let cancel_resp = client
+        .post(format!("{base}/api/v1/dicom/transfers/{tid}/cancel"))
+        .bearer_auth(&tok)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cancel_resp.status(), StatusCode::OK);
+
+    let settled = wait_transfer(&client, &base, &tok, &tid).await;
+    assert_eq!(
+        settled["state"], "cancelled",
+        "single-series retrieval cancelled mid-flight must settle to cancelled, got {settled}"
+    );
+    mem.set_delay_ms(0);
+    pacs.run_cleanups().await;
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("pacs/blobs"))
+            .unwrap()
+            .count(),
+        0,
+        "cancelled retrieval must leave zero blobs on disk"
+    );
+
+    // Retry must succeed after cancellation settles.
+    let retry_resp = client
+        .post(format!("{base}/api/v1/dicom/transfers/{tid}/retry"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-cancel-retry")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(retry_resp.status(), StatusCode::ACCEPTED);
+    let retried = wait_transfer(&client, &base, &tok, &tid).await;
+    assert_eq!(retried["state"], "ready");
+
+    running.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r3_delete_during_retrieval_commit_leaves_zero_leaks() {
+    let dir = tempfile::tempdir().unwrap();
+    let running = server::start(serve_config(
+        dir.path().to_path_buf(),
+        false,
+        pacs_config("r1", 256 * 1024 * 1024, 4096),
+    ))
+    .await
+    .unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+    seed_study(&mem, 120);
+
+    let client = reqwest::Client::new();
+    let (tok, owner) = pair(&client, &base).await;
+    pacs.grant_owner(grant_all(&owner, "dr-r3-del")).unwrap();
+
+    let search: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-del-s")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let series_id = search["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap();
+
+    for i in 0..4u64 {
+        mem.set_delay_ms(30);
+        let ret: Value = client
+            .post(format!("{base}/api/v1/dicom/retrievals"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", format!("r3-del-r-{i}"))
+            .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let rid = ret["retrievalId"].as_str().unwrap().to_string();
+        tokio::time::sleep(Duration::from_millis(10 + i * 8)).await;
+        let del = client
+            .delete(format!("{base}/api/v1/dicom/retrievals/{rid}"))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(del.status(), StatusCode::ACCEPTED);
+        mem.set_delay_ms(0);
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        pacs.sweep_expired().await;
+        pacs.run_cleanups().await;
+
+        let st: Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("pacs/state.json")).unwrap())
+                .unwrap();
+        assert_eq!(st["retrievals"].as_object().unwrap().len(), 0);
+        assert_eq!(
+            st["blobRefs"].as_object().unwrap().len(),
+            0,
+            "iter {i}: leaked blobRefs"
+        );
+        assert_eq!(
+            st["pendingCleanups"].as_array().unwrap().len(),
+            0,
+            "iter {i}: leftover pendingCleanups"
+        );
+        assert_eq!(
+            st["pendingUnlinks"].as_array().unwrap().len(),
+            0,
+            "iter {i}: leftover pendingUnlinks"
+        );
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("pacs/blobs"))
+                .unwrap()
+                .count(),
+            0,
+            "iter {i}: leaked blob files on disk"
+        );
+        assert_eq!(
+            mem.local_copy_count(),
+            0,
+            "iter {i}: leaked adapter local copies"
+        );
+    }
+
+    running.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r3_shared_blob_cleanup_race_preserves_all_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let running = server::start(serve_config(
+        dir.path().to_path_buf(),
+        false,
+        pacs_config("r1", 256 * 1024 * 1024, 4096),
+    ))
+    .await
+    .unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+    seed_study(&mem, 120);
+
+    let client = reqwest::Client::new();
+    let (tok, owner) = pair(&client, &base).await;
+    pacs.grant_owner(grant_all(&owner, "dr-r3-race")).unwrap();
+
+    let search: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-race-s")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let series_id = search["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap();
+
+    for i in 0..8u64 {
+        let r1: Value = client
+            .post(format!("{base}/api/v1/dicom/retrievals"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", format!("r3-race-a-{i}"))
+            .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let r1_id = r1["retrievalId"].as_str().unwrap().to_string();
+        assert_eq!(
+            wait_transfer(&client, &base, &tok, r1["transferId"].as_str().unwrap()).await["state"],
+            "ready"
+        );
+
+        mem.set_delay_ms(30);
+        let r2: Value = client
+            .post(format!("{base}/api/v1/dicom/retrievals"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", format!("r3-race-b-{i}"))
+            .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let r2_id = r2["retrievalId"].as_str().unwrap().to_string();
+
+        tokio::time::sleep(Duration::from_millis(25 + i * 3)).await;
+        assert_eq!(
+            client
+                .delete(format!("{base}/api/v1/dicom/retrievals/{r1_id}"))
+                .bearer_auth(&tok)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::ACCEPTED
+        );
+
+        let v2 = wait_transfer(&client, &base, &tok, r2["transferId"].as_str().unwrap()).await;
+        mem.set_delay_ms(0);
+        assert_eq!(v2["state"], "ready");
+        pacs.run_cleanups().await;
+
+        let det: Value = client
+            .get(format!("{base}/api/v1/dicom/retrievals/{r2_id}"))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let objs = det["manifest"]["inputs"][0]["objects"].as_array().unwrap();
+        assert_eq!(objs.len(), 120);
+        for o in objs {
+            let hash = o["sha256"].as_str().unwrap();
+            assert!(
+                dir.path().join("pacs/blobs").join(hash).exists(),
+                "iter {i}: shared blob {hash} missing after concurrent cleanup"
+            );
+        }
+        let first_oid = objs[0]["objectId"].as_str().unwrap();
+        assert_eq!(
+            client
+                .get(format!(
+                    "{base}/api/v1/dicom/retrievals/{r2_id}/instances/{first_oid}"
+                ))
+                .bearer_auth(&tok)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        assert_eq!(
+            client
+                .delete(format!("{base}/api/v1/dicom/retrievals/{r2_id}"))
+                .bearer_auth(&tok)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::ACCEPTED
+        );
+        pacs.run_cleanups().await;
+    }
+
+    running.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r3_concurrent_transfer_create_returns_single_transfer() {
+    let dir = tempfile::tempdir().unwrap();
+    let running = server::start(serve_config(
+        dir.path().to_path_buf(),
+        false,
+        pacs_config("r1", 64 * 1024 * 1024, 512),
+    ))
+    .await
+    .unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+    let (study_uid, _, sops) = seed_study(&mem, 2);
+
+    let client = reqwest::Client::new();
+    let (tok, owner) = pair(&client, &base).await;
+    pacs.grant_owner(grant_all(&owner, "dr-r3-conc")).unwrap();
+
+    let search: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-conc-s")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let series_id = search["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap();
+    let ret: Value = client
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-conc-r")
+        .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let rid = ret["retrievalId"].as_str().unwrap().to_string();
+    assert_eq!(
+        wait_transfer(&client, &base, &tok, ret["transferId"].as_str().unwrap()).await["state"],
+        "ready"
+    );
+
+    for i in 0..10 {
+        let exp: Value = client
+            .post(format!("{base}/api/v1/dicom/exports"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", format!("r3-conc-e-{i}"))
+            .json(&json!({
+                "retrievalId": rid,
+                "nodeId": "lab",
+                "profileRevision": "r1",
+                "family": "derivedMR",
+                "method": { "app": "r3" },
+                "resultDigest": format!("conc-{i}"),
+                "mapping": { "spatialReferenceRole": "uni" },
+                "objectCount": 2
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let eid = exp["exportId"].as_str().unwrap().to_string();
+        let ser = exp["seriesInstanceUid"].as_str().unwrap();
+        for idx in 0..2 {
+            let b = make_mr(
+                "PAT001",
+                &study_uid,
+                ser,
+                exp["slots"][idx]["sopInstanceUid"].as_str().unwrap(),
+                (idx + 1) as u32,
+                (idx + 1) as f64,
+                Some(&sops[idx]),
+                false,
+            );
+            assert_eq!(
+                client
+                    .post(format!("{base}/api/v1/dicom/exports/{eid}/objects/{idx}"))
+                    .bearer_auth(&tok)
+                    .header("Content-Type", "application/dicom")
+                    .body(b)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+        }
+        let sealed: Value = client
+            .post(format!("{base}/api/v1/dicom/exports/{eid}/seal"))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let body = json!({
+            "exportId": eid,
+            "manifestDigest": sealed["manifestDigest"],
+            "profileRevision": "r1"
+        });
+        let req1 = client
+            .post(format!("{base}/api/v1/dicom/transfers"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", format!("r3-conc-t1-{i}"))
+            .json(&body)
+            .send();
+        let req2 = client
+            .post(format!("{base}/api/v1/dicom/transfers"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", format!("r3-conc-t2-{i}"))
+            .json(&body)
+            .send();
+        let (r1, r2) = tokio::join!(req1, req2);
+        let r1 = r1.unwrap();
+        let r2 = r2.unwrap();
+        assert_eq!(r1.status(), StatusCode::ACCEPTED);
+        assert_eq!(r2.status(), StatusCode::ACCEPTED);
+        let j1: Value = r1.json().await.unwrap();
+        let j2: Value = r2.json().await.unwrap();
+        assert_eq!(
+            j1["transferId"], j2["transferId"],
+            "iter {i}: concurrent POST /transfers with distinct keys must return a single transferId"
+        );
+        let done = wait_transfer(&client, &base, &tok, j1["transferId"].as_str().unwrap()).await;
+        assert_eq!(done["state"], "accepted");
+    }
+
+    running.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r3_delete_export_during_seal_never_poisons_gateway() {
+    let dir = tempfile::tempdir().unwrap();
+    let running = server::start(serve_config(
+        dir.path().to_path_buf(),
+        false,
+        pacs_config("r1", 64 * 1024 * 1024, 512),
+    ))
+    .await
+    .unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+    let (study_uid, _, sops) = seed_study(&mem, 12);
+
+    let client = reqwest::Client::new();
+    let (tok, owner) = pair(&client, &base).await;
+    pacs.grant_owner(grant_all(&owner, "dr-r3-seal")).unwrap();
+
+    let search: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-seal-s")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let series_id = search["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap();
+    let ret: Value = client
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-seal-r")
+        .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let rid = ret["retrievalId"].as_str().unwrap().to_string();
+    assert_eq!(
+        wait_transfer(&client, &base, &tok, ret["transferId"].as_str().unwrap()).await["state"],
+        "ready"
+    );
+
+    for i in 0..25u64 {
+        let exp: Value = client
+            .post(format!("{base}/api/v1/dicom/exports"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", format!("r3-seal-e-{i}"))
+            .json(&json!({
+                "retrievalId": rid,
+                "nodeId": "lab",
+                "profileRevision": "r1",
+                "family": "derivedMR",
+                "method": { "app": "r3" },
+                "resultDigest": format!("seal-{i}"),
+                "mapping": { "spatialReferenceRole": "uni" },
+                "objectCount": 10
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let eid = exp["exportId"].as_str().unwrap().to_string();
+        let ser = exp["seriesInstanceUid"].as_str().unwrap();
+        for idx in 0..10 {
+            let b = make_mr(
+                "PAT001",
+                &study_uid,
+                ser,
+                exp["slots"][idx]["sopInstanceUid"].as_str().unwrap(),
+                (idx + 1) as u32,
+                (idx + 1) as f64,
+                Some(&sops[idx]),
+                false,
+            );
+            assert_eq!(
+                client
+                    .post(format!("{base}/api/v1/dicom/exports/{eid}/objects/{idx}"))
+                    .bearer_auth(&tok)
+                    .header("Content-Type", "application/dicom")
+                    .body(b)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+        }
+
+        let seal_handle = tokio::spawn(
+            client
+                .post(format!("{base}/api/v1/dicom/exports/{eid}/seal"))
+                .bearer_auth(&tok)
+                .send(),
+        );
+        tokio::time::sleep(Duration::from_micros(200 + i * 150)).await;
+        let _ = client
+            .delete(format!("{base}/api/v1/dicom/exports/{eid}"))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap();
+        let seal_res = seal_handle.await.unwrap().unwrap();
+        assert!(
+            matches!(seal_res.status(), StatusCode::OK | StatusCode::NOT_FOUND),
+            "iter {i}: unexpected seal status {}",
+            seal_res.status()
+        );
+
+        let health = client
+            .get(format!("{base}/api/v1/dicom/retrievals/{rid}"))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            health.status(),
+            StatusCode::OK,
+            "iter {i}: gateway must remain healthy after concurrent export delete during seal"
+        );
+    }
+
+    running.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r3_cancel_paused_delivery_then_authorize_settles_partial() {
+    let dir = tempfile::tempdir().unwrap();
+    let running = server::start(serve_config(
+        dir.path().to_path_buf(),
+        false,
+        pacs_config("r1", 64 * 1024 * 1024, 512),
+    ))
+    .await
+    .unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+    let (study_uid, _, sops) = seed_study(&mem, 2);
+
+    let client = reqwest::Client::new();
+    let (tok, owner) = pair(&client, &base).await;
+    pacs.grant_owner(grant_all(&owner, "dr-r3-paused")).unwrap();
+
+    let search: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-p-s")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let series_id = search["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap();
+    let ret: Value = client
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-p-r")
+        .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let rid = ret["retrievalId"].as_str().unwrap().to_string();
+    assert_eq!(
+        wait_transfer(&client, &base, &tok, ret["transferId"].as_str().unwrap()).await["state"],
+        "ready"
+    );
+
+    let exp: Value = client
+        .post(format!("{base}/api/v1/dicom/exports"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-p-e")
+        .json(&json!({
+            "retrievalId": rid,
+            "nodeId": "lab",
+            "profileRevision": "r1",
+            "family": "derivedMR",
+            "method": { "app": "r3" },
+            "resultDigest": "paused-cancel",
+            "mapping": { "spatialReferenceRole": "uni" },
+            "objectCount": 2
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let eid = exp["exportId"].as_str().unwrap().to_string();
+    let ser = exp["seriesInstanceUid"].as_str().unwrap();
+    for idx in 0..2 {
+        let b = make_mr(
+            "PAT001",
+            &study_uid,
+            ser,
+            exp["slots"][idx]["sopInstanceUid"].as_str().unwrap(),
+            (idx + 1) as u32,
+            (idx + 1) as f64,
+            Some(&sops[idx]),
+            false,
+        );
+        assert_eq!(
+            client
+                .post(format!("{base}/api/v1/dicom/exports/{eid}/objects/{idx}"))
+                .bearer_auth(&tok)
+                .header("Content-Type", "application/dicom")
+                .body(b)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
+    let sealed: Value = client
+        .post(format!("{base}/api/v1/dicom/exports/{eid}/seal"))
+        .bearer_auth(&tok)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    // Reject slot 1 -> transfer becomes partial.
+    mem.set_store_behavior(MemoryStoreBehavior::RejectSlot(1));
+    let created: Value = client
+        .post(format!("{base}/api/v1/dicom/transfers"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-p-t")
+        .json(&json!({
+            "exportId": eid,
+            "manifestDigest": sealed["manifestDigest"],
+            "profileRevision": "r1"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tid = created["transferId"].as_str().unwrap().to_string();
+    assert_eq!(
+        wait_transfer(&client, &base, &tok, &tid).await["state"],
+        "partial"
+    );
+
+    // Bump profile revision -> retry pauses transfer (wait briefly for ActiveTransferGuard to drop).
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    pacs.update_node_profile_revision("lab", "r2").unwrap();
+    let retry_paused = client
+        .post(format!("{base}/api/v1/dicom/transfers/{tid}/retry"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-p-retry")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(retry_paused.status(), StatusCode::CONFLICT);
+    let retry_paused_body: Value = retry_paused.json().await.unwrap();
+    assert_eq!(retry_paused_body["error"]["code"], "transfer-paused");
+
+    // Cancel while paused, then authorize revision -> must settle to `partial`, NOT hang in `reconciling`!
+    mem.set_store_behavior(MemoryStoreBehavior::AcceptAll);
+    let cancel_v: Value = client
+        .post(format!("{base}/api/v1/dicom/transfers/{tid}/cancel"))
+        .bearer_auth(&tok)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(cancel_v["state"], "paused");
+    assert_eq!(cancel_v["cancellationRequested"], true);
+
+    pacs.authorize_revision(&tid, "op", "reviewed").unwrap();
+    let settled = wait_transfer(&client, &base, &tok, &tid).await;
+    assert_eq!(
+        settled["state"], "partial",
+        "cancelled-while-paused delivery must settle to partial after authorize_revision, got {settled}"
+    );
+    assert_eq!(settled["counts"]["accepted"], 1);
+    assert_eq!(settled["counts"]["unsent"], 1);
+
+    running.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r3_quota_exceeded_and_mixed_identity_leave_zero_orphan_blobs() {
+    // Part A: Tiny 1-byte owner quota (with generous spool limit so store_blob itself rejects)
+    // must fail with `too-large` and write ZERO blob files to disk!
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = pacs_config("r1", 1, 64);
+        cfg.limits.receiver_spool_bytes = 64 * 1024 * 1024;
+        let running = server::start(serve_config(dir.path().to_path_buf(), false, cfg))
+            .await
+            .unwrap();
+        let base = running.base_url("http");
+        let pacs = running.pacs.clone().unwrap();
+        let mem = pacs.memory_backend("lab").unwrap();
+        seed_study(&mem, 3);
+
+        let client = reqwest::Client::new();
+        let (tok, owner) = pair(&client, &base).await;
+        pacs.grant_owner(grant_all(&owner, "dr-r3-quota")).unwrap();
+
+        let search: Value = client
+            .post(format!("{base}/api/v1/dicom/searches"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", "r3-q-s")
+            .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let series_id = search["studies"][0]["series"][0]["seriesId"]
+            .as_str()
+            .unwrap();
+        let ret: Value = client
+            .post(format!("{base}/api/v1/dicom/retrievals"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", "r3-q-r")
+            .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let settled =
+            wait_transfer(&client, &base, &tok, ret["transferId"].as_str().unwrap()).await;
+        assert_eq!(settled["state"], "failed");
+        assert_eq!(settled["error"]["code"], "too-large");
+        pacs.run_cleanups().await;
+
+        let st: Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("pacs/state.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("pacs/blobs"))
+                .unwrap()
+                .count(),
+            0,
+            "quota-exceeded retrieval must leave zero orphan blob files"
+        );
+        assert_eq!(st["blobRefs"].as_object().unwrap().len(), 0);
+        assert_eq!(st["pendingCleanups"].as_array().unwrap().len(), 0);
+        assert_eq!(st["pendingUnlinks"].as_array().unwrap().len(), 0);
+        assert_eq!(mem.local_copy_count(), 0);
+        running.shutdown().await;
+    }
+
+    // Part B: Mixed-patient series batch error must leave ZERO orphan blobs and ZERO local copies!
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let running = server::start(serve_config(
+            dir.path().to_path_buf(),
+            false,
+            pacs_config("r1", 64 * 1024 * 1024, 512),
+        ))
+        .await
+        .unwrap();
+        let base = running.base_url("http");
+        let pacs = running.pacs.clone().unwrap();
+        let mem = pacs.memory_backend("lab").unwrap();
+        let (study_uid, series_uid, sops) = seed_study(&mem, 20);
+        mem.insert_remote(make_mr(
+            "PAT999",
+            &study_uid,
+            &series_uid,
+            &sops[8],
+            9,
+            9.0,
+            None,
+            false,
+        ))
+        .unwrap();
+
+        let client = reqwest::Client::new();
+        let (tok, owner) = pair(&client, &base).await;
+        pacs.grant_owner(grant_all(&owner, "dr-r3-mixed")).unwrap();
+
+        let search: Value = client
+            .post(format!("{base}/api/v1/dicom/searches"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", "r3-m-s")
+            .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let series_id = search["studies"][0]["series"][0]["seriesId"]
+            .as_str()
+            .unwrap();
+        let ret: Value = client
+            .post(format!("{base}/api/v1/dicom/retrievals"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", "r3-m-r")
+            .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let settled =
+            wait_transfer(&client, &base, &tok, ret["transferId"].as_str().unwrap()).await;
+        assert_eq!(settled["state"], "failed");
+        assert_eq!(settled["error"]["code"], "mixed-identity");
+        pacs.run_cleanups().await;
+
+        let st: Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("pacs/state.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("pacs/blobs"))
+                .unwrap()
+                .count(),
+            0,
+            "mixed-identity failed batch must leave zero orphan blob files"
+        );
+        assert_eq!(st["blobRefs"].as_object().unwrap().len(), 0);
+        assert_eq!(st["pendingCleanups"].as_array().unwrap().len(), 0);
+        assert_eq!(st["pendingUnlinks"].as_array().unwrap().len(), 0);
+        assert_eq!(mem.local_copy_count(), 0);
+        running.shutdown().await;
+    }
+}
+
+#[test]
+fn r3_utf8_and_latin1_patient_names_preserved() {
+    let mut utf8_bytes = make_mr("PAT001", "1.2", "1.3", "1.4", 1, 1.0, None, false);
+    let pos = utf8_bytes
+        .windows(8)
+        .position(|w| w == b"DOE^JANE")
+        .unwrap();
+    utf8_bytes[pos..pos + 8].copy_from_slice("MÜL^JAN".as_bytes());
+    let parsed_utf8 = compute_server::pacs::dicom::parse_dicom(&utf8_bytes).unwrap();
+    assert_eq!(parsed_utf8.original_attributes.patient_name, "MÜL^JAN");
+
+    let mut latin1_a = make_mr("PAT001", "1.2", "1.3", "1.4", 1, 1.0, None, false);
+    let pos_a = latin1_a.windows(8).position(|w| w == b"DOE^JANE").unwrap();
+    latin1_a[pos_a..pos_a + 8].copy_from_slice(b"M\xFCLLER^A");
+    let mut latin1_b = make_mr("PAT001", "1.2", "1.3", "1.4", 1, 1.0, None, false);
+    let pos_b = latin1_b.windows(8).position(|w| w == b"DOE^JANE").unwrap();
+    latin1_b[pos_b..pos_b + 8].copy_from_slice(b"M\xF6LLER^A");
+    let name_a = compute_server::pacs::dicom::parse_dicom(&latin1_a)
+        .unwrap()
+        .original_attributes
+        .patient_name;
+    let name_b = compute_server::pacs::dicom::parse_dicom(&latin1_b)
+        .unwrap()
+        .original_attributes
+        .patient_name;
+    assert_eq!(name_a, "M\u{00fc}LLER^A");
+    assert_eq!(name_b, "M\u{00f6}LLER^A");
+    assert_ne!(name_a, name_b);
+}

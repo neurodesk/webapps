@@ -1029,8 +1029,14 @@ impl PacsStore {
                 let mut mem_reg = self.memory_backends.lock().unwrap();
                 let mut adapters = self.adapters.lock().unwrap();
                 for node in rebuild_nodes {
-                    if let Ok(adapter) = NodeAdapter::from_node(&node, &mut mem_reg) {
-                        adapters.insert(node.id.clone(), adapter);
+                    match NodeAdapter::from_node(&node, &mut mem_reg) {
+                        Ok(adapter) => {
+                            adapters.insert(node.id.clone(), adapter);
+                        }
+                        Err(e) => {
+                            tracing::warn!(node = %node.id, error = %e, "failed to rebuild PACS adapter on config reload; removing stale adapter");
+                            adapters.remove(&node.id);
+                        }
                     }
                 }
                 adapters.retain(|id, _| valid_node_ids.contains(id));
@@ -1272,6 +1278,11 @@ impl PacsStore {
         )?;
         let snapshot = {
             let mut st = self.state.lock().unwrap();
+            if self.active_transfers.lock().unwrap().contains(transfer_id) {
+                return Err(ApiError::conflict(
+                    "delivery transfer worker is currently active; wait for it to pause before authorizing",
+                ));
+            }
             let export_id = st
                 .transfers
                 .get(transfer_id)
@@ -1282,7 +1293,13 @@ impl PacsStore {
                 .get(&export_id)
                 .and_then(|e| e.manifest_digest.clone())
                 .ok_or_else(|| ApiError::conflict("export is not sealed"))?;
-            let t = st.transfers.get_mut(transfer_id).unwrap();
+            let t = st
+                .transfers
+                .get_mut(transfer_id)
+                .ok_or_else(|| ApiError::not_found("no such delivery transfer"))?;
+            if t.state != TransferState::Paused {
+                return Err(ApiError::conflict("transfer is not paused"));
+            }
             if t.objects
                 .iter()
                 .any(|o| o.status == SlotTransferStatus::Unknown)
@@ -2164,6 +2181,7 @@ impl PacsStore {
                 &owner,
                 &node_id,
                 vec![],
+                0,
                 "adapter-unavailable",
                 "PACS adapter unavailable",
             );
@@ -2181,6 +2199,17 @@ impl PacsStore {
             RetrievalStatus::Receiving,
             TransferState::Receiving,
         ) {
+            if self.is_transfer_cancelled_not_paused(transfer_id) {
+                self.cancel_retrieval_cleanup(
+                    transfer_id,
+                    &retrieval_id,
+                    &owner,
+                    &node_id,
+                    vec![],
+                    0,
+                )
+                .await;
+            }
             return;
         }
 
@@ -2223,8 +2252,17 @@ impl PacsStore {
             // Recheck live grant, scope, and pause/cancel between series!
             self.reload_external_files();
             if self.is_transfer_cancelled_or_paused(transfer_id) {
-                self.cancel_retrieval_cleanup(transfer_id, &retrieval_id, &owner, &node_id, vec![])
+                if self.is_transfer_cancelled_not_paused(transfer_id) {
+                    self.cancel_retrieval_cleanup(
+                        transfer_id,
+                        &retrieval_id,
+                        &owner,
+                        &node_id,
+                        vec![],
+                        0,
+                    )
                     .await;
+                }
                 return;
             }
             let current_grant = match self
@@ -2248,6 +2286,7 @@ impl PacsStore {
                     &owner,
                     &node_id,
                     vec![],
+                    0,
                     "adapter-unavailable",
                     "PACS adapter unavailable",
                 );
@@ -2266,6 +2305,7 @@ impl PacsStore {
                         &owner,
                         &node_id,
                         failure.partial_local_ids,
+                        0,
                         failure.code,
                         &failure.message,
                     );
@@ -2273,26 +2313,42 @@ impl PacsStore {
                 }
             };
 
-            // Collect ALL adapter local IDs from this batch up front so none are leaked if a mid-batch error occurs!
+            // Collect ALL adapter local IDs & adapter-copy bytes from this batch up front!
             let batch_local_ids: Vec<String> = retrieved
                 .iter()
                 .filter_map(|item| item.adapter_local_id.clone())
                 .collect();
+            let batch_adapter_bytes: u64 = retrieved
+                .iter()
+                .filter(|item| item.adapter_local_id.is_some())
+                .map(|item| item.bytes.len() as u64)
+                .sum();
 
             if self.is_transfer_cancelled_or_paused(transfer_id) {
-                self.cancel_retrieval_cleanup(
-                    transfer_id,
-                    &retrieval_id,
-                    &owner,
-                    &node_id,
-                    batch_local_ids,
-                )
-                .await;
+                if self.is_transfer_cancelled_not_paused(transfer_id) {
+                    self.cancel_retrieval_cleanup(
+                        transfer_id,
+                        &retrieval_id,
+                        &owner,
+                        &node_id,
+                        batch_local_ids,
+                        batch_adapter_bytes,
+                    )
+                    .await;
+                } else {
+                    self.queue_orphan_local_cleanup(
+                        &owner,
+                        &node_id,
+                        batch_local_ids,
+                        batch_adapter_bytes,
+                    );
+                }
                 return;
             }
 
-            // Parse DICOM objects and write blob files to disk OUTSIDE `self.state.lock()`!
-            let mut prepared: Vec<(super::dicom::ParsedDicom, String, u64, Option<String>)> =
+            // Parse DICOM objects and validate identity/scope OUTSIDE `self.state.lock()`
+            // with ZERO unlocked disk writes (eliminating blob-cleanup races and quota leaks!).
+            let mut prepared: Vec<(super::dicom::ParsedDicom, Vec<u8>, Option<String>)> =
                 Vec::with_capacity(retrieved.len());
             let mut batch_error: Option<(&'static str, String)> = None;
             let mut batch_identity = established_identity.clone();
@@ -2349,12 +2405,7 @@ impl PacsStore {
                     }
                     Some(_) => {}
                 }
-                let hash = sha256_bytes(&item.bytes);
-                if let Err(api_err) = self.write_blob_file(&hash, &item.bytes) {
-                    batch_error = Some(("storage-error", api_err.message));
-                    break;
-                }
-                prepared.push((parsed, hash, item.bytes.len() as u64, item.adapter_local_id));
+                prepared.push((parsed, item.bytes, item.adapter_local_id));
             }
 
             if let Some((code, msg)) = batch_error {
@@ -2364,124 +2415,213 @@ impl PacsStore {
                     &owner,
                     &node_id,
                     batch_local_ids,
+                    batch_adapter_bytes,
                     code,
                     &msg,
                 );
                 return;
             }
 
-            let (commit_error, snap) = {
+            enum CommitOutcome {
+                Committed(Option<TransferRecord>),
+                Terminal {
+                    snap: Option<TransferRecord>,
+                    queued_cleanup: bool,
+                },
+            }
+
+            let commit_outcome = {
                 let mut st = self.state.lock().unwrap();
-                let limits = self.config.lock().unwrap().limits.clone();
-                let mut commit_error: Option<(&'static str, String)> = None;
-                let mut added_hashes: Vec<(String, u64)> = Vec::new();
-
-                for (parsed, hash, byte_len, adapter_local_id) in prepared {
-                    let existing_match = st.retrievals.get(&retrieval_id).and_then(|ret| {
-                        ret.inputs[input_idx]
-                            .objects
-                            .iter()
-                            .find(|o| o.sop_instance_uid == parsed.sop_instance_uid)
-                            .map(|o| o.sha256.clone())
-                    });
-                    if let Some(prev_hash) = existing_match {
-                        if prev_hash != hash {
-                            commit_error = Some((
-                                "conflict",
-                                "conflicting bytes received for already-recorded SOPInstanceUID"
-                                    .into(),
-                            ));
-                            break;
-                        }
-                        continue;
-                    }
-                    let adapter_weight = if adapter_local_id.is_some() {
-                        byte_len
-                    } else {
-                        0
-                    };
-                    let add_bytes = byte_len.saturating_add(adapter_weight);
-                    let (owner_used, install_used) = self.staged_bytes(&st, &owner);
-                    if owner_used.saturating_add(add_bytes) > limits.owner_bytes {
-                        commit_error =
-                            Some(("quota-exceeded", "owner PACS staging quota exceeded".into()));
-                        break;
-                    }
-                    if install_used.saturating_add(add_bytes) > limits.installation_bytes {
-                        commit_error = Some((
-                            "quota-exceeded",
-                            "installation PACS staging quota exceeded".into(),
-                        ));
-                        break;
-                    }
-                    st.pending_unlinks.remove(&hash);
-                    *st.blob_refs.entry(hash.clone()).or_insert(0) += 1;
-                    added_hashes.push((hash.clone(), add_bytes));
-
-                    if let Some(ret) = st.retrievals.get_mut(&retrieval_id) {
-                        if ret.inputs[input_idx].modality.is_empty() {
-                            ret.inputs[input_idx].modality = parsed.modality.clone();
-                        }
-                        ret.inputs[input_idx]
-                            .received_sop_instance_uids
-                            .push(parsed.sop_instance_uid.clone());
-                        let frames = parsed.frames();
-                        ret.inputs[input_idx].objects.push(RetrievedObjectRecord {
-                            object_id: new_job_id(),
-                            bytes: byte_len,
-                            sha256: hash,
-                            series_instance_uid: parsed.series_instance_uid,
-                            sop_class_uid: parsed.sop_class_uid,
-                            sop_instance_uid: parsed.sop_instance_uid.clone(),
-                            frame_of_reference_uid: parsed.frame_of_reference_uid,
-                            transfer_syntax_uid: parsed.transfer_syntax_uid,
-                            frames,
-                            adapter_local_id,
+                let transfer_state = st
+                    .transfers
+                    .get(transfer_id)
+                    .map(|t| (t.cancellation_requested, t.state));
+                if !st.retrievals.contains_key(&retrieval_id)
+                    || transfer_state.is_none()
+                    || matches!(transfer_state, Some((_, TransferState::Paused)))
+                {
+                    let queued_cleanup = if !batch_local_ids.is_empty() {
+                        st.pending_cleanups.push(PendingCleanup {
+                            id: new_job_id(),
+                            owner: owner.clone(),
+                            node_id: Some(node_id.clone()),
+                            adapter_local_ids: batch_local_ids,
+                            blob_hashes: Vec::new(),
+                            estimated_bytes: batch_adapter_bytes,
+                            tombstone_keys: Vec::new(),
+                            created_at: iso(now_utc()),
                         });
+                        let _ = self.persist_state(&st);
+                        true
+                    } else {
+                        false
+                    };
+                    CommitOutcome::Terminal {
+                        snap: None,
+                        queued_cleanup,
                     }
-                    if let Some(t) = st.transfers.get_mut(transfer_id) {
-                        if let Some(o) = t
-                            .objects
-                            .iter_mut()
-                            .find(|o| o.sop_instance_uid == parsed.sop_instance_uid)
-                        {
-                            o.status = SlotTransferStatus::Accepted;
+                } else if matches!(transfer_state, Some((true, _))) {
+                    let queued_cleanup = Self::clear_retrieval_and_queue_cleanup(
+                        &mut st,
+                        &retrieval_id,
+                        &owner,
+                        &node_id,
+                        batch_local_ids,
+                        batch_adapter_bytes,
+                    );
+                    if let Some(ret) = st.retrievals.get_mut(&retrieval_id) {
+                        ret.status = RetrievalStatus::Cancelled;
+                    }
+                    let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
+                        for o in &mut t.objects {
+                            o.status = SlotTransferStatus::Unsent;
+                        }
+                        if t.state != TransferState::Paused {
+                            t.state = TransferState::Cancelled;
                         }
                         t.sequence += 1;
+                        Some(t.clone())
+                    } else {
+                        None
+                    };
+                    let _ = self.persist_state(&st);
+                    CommitOutcome::Terminal {
+                        snap,
+                        queued_cleanup,
                     }
-                }
-                if commit_error.is_some() {
-                    let _ = added_hashes;
-                    (commit_error, None)
                 } else {
-                    if let Some((ref pid, ref issuer, ref orig)) = batch_identity {
+                    let mut commit_error: Option<(&'static str, String)> = None;
+                    for (parsed, bytes, adapter_local_id) in prepared {
+                        let existing_match = st.retrievals.get(&retrieval_id).and_then(|ret| {
+                            ret.inputs[input_idx]
+                                .objects
+                                .iter()
+                                .find(|o| o.sop_instance_uid == parsed.sop_instance_uid)
+                                .map(|o| o.sha256.clone())
+                        });
+                        if let Some(prev_hash) = existing_match {
+                            if prev_hash != sha256_bytes(&bytes) {
+                                commit_error = Some((
+                                    "conflict",
+                                    "conflicting bytes received for already-recorded SOPInstanceUID"
+                                        .into(),
+                                ));
+                                break;
+                            }
+                            continue;
+                        }
+                        let byte_len = bytes.len() as u64;
+                        let adapter_weight = if adapter_local_id.is_some() {
+                            byte_len
+                        } else {
+                            0
+                        };
+                        let hash = match self.store_blob(&mut st, &owner, &bytes, adapter_weight) {
+                            Ok(h) => h,
+                            Err(api_err) => {
+                                commit_error = Some((api_err.code, api_err.message));
+                                break;
+                            }
+                        };
                         if let Some(ret) = st.retrievals.get_mut(&retrieval_id) {
-                            ret.patient_id = pid.clone();
-                            ret.issuer_of_patient_id = issuer.clone();
-                            ret.original_attributes = orig.clone();
-                            ret.identity_established = true;
+                            if ret.inputs[input_idx].modality.is_empty() {
+                                ret.inputs[input_idx].modality = parsed.modality.clone();
+                            }
+                            ret.inputs[input_idx]
+                                .received_sop_instance_uids
+                                .push(parsed.sop_instance_uid.clone());
+                            let frames = parsed.frames();
+                            ret.inputs[input_idx].objects.push(RetrievedObjectRecord {
+                                object_id: new_job_id(),
+                                bytes: byte_len,
+                                sha256: hash,
+                                series_instance_uid: parsed.series_instance_uid,
+                                sop_class_uid: parsed.sop_class_uid,
+                                sop_instance_uid: parsed.sop_instance_uid.clone(),
+                                frame_of_reference_uid: parsed.frame_of_reference_uid,
+                                transfer_syntax_uid: parsed.transfer_syntax_uid,
+                                frames,
+                                adapter_local_id,
+                            });
+                        }
+                        if let Some(t) = st.transfers.get_mut(transfer_id) {
+                            if let Some(o) = t
+                                .objects
+                                .iter_mut()
+                                .find(|o| o.sop_instance_uid == parsed.sop_instance_uid)
+                            {
+                                o.status = SlotTransferStatus::Accepted;
+                            }
+                            t.sequence += 1;
                         }
                     }
-                    let snap = st.transfers.get(transfer_id).cloned();
-                    let _ = self.persist_state(&st);
-                    (None, snap)
+                    if let Some((code, msg)) = commit_error {
+                        let queued_cleanup = Self::clear_retrieval_and_queue_cleanup(
+                            &mut st,
+                            &retrieval_id,
+                            &owner,
+                            &node_id,
+                            batch_local_ids,
+                            batch_adapter_bytes,
+                        );
+                        let err = ErrorDetail {
+                            code: code.to_string(),
+                            message: msg,
+                        };
+                        if let Some(r) = st.retrievals.get_mut(&retrieval_id) {
+                            r.status = RetrievalStatus::Failed;
+                            r.error = Some(err.clone());
+                        }
+                        let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
+                            for o in &mut t.objects {
+                                o.status = SlotTransferStatus::Unsent;
+                            }
+                            t.state = TransferState::Failed;
+                            t.error = Some(err);
+                            t.sequence += 1;
+                            Some(t.clone())
+                        } else {
+                            None
+                        };
+                        let _ = self.persist_state(&st);
+                        CommitOutcome::Terminal {
+                            snap,
+                            queued_cleanup,
+                        }
+                    } else {
+                        if let Some((ref pid, ref issuer, ref orig)) = batch_identity {
+                            if let Some(ret) = st.retrievals.get_mut(&retrieval_id) {
+                                ret.patient_id = pid.clone();
+                                ret.issuer_of_patient_id = issuer.clone();
+                                ret.original_attributes = orig.clone();
+                                ret.identity_established = true;
+                            }
+                        }
+                        let snap = st.transfers.get(transfer_id).cloned();
+                        let _ = self.persist_state(&st);
+                        CommitOutcome::Committed(snap)
+                    }
                 }
             };
-            if let Some((code, msg)) = commit_error {
-                self.fail_retrieval_and_cleanup(
-                    transfer_id,
-                    &retrieval_id,
-                    &owner,
-                    &node_id,
-                    batch_local_ids,
-                    code,
-                    &msg,
-                );
-                return;
-            }
-            established_identity = batch_identity;
-            if let Some(t) = snap {
-                self.emit_transfer_state(&t, false);
+            match commit_outcome {
+                CommitOutcome::Terminal {
+                    snap,
+                    queued_cleanup,
+                } => {
+                    if queued_cleanup {
+                        let _ = self.work_tx.send(WorkItem::Cleanup);
+                    }
+                    if let Some(t) = snap {
+                        self.emit_transfer_state(&t, true);
+                    }
+                    return;
+                }
+                CommitOutcome::Committed(snap) => {
+                    established_identity = batch_identity;
+                    if let Some(t) = snap {
+                        self.emit_transfer_state(&t, false);
+                    }
+                }
             }
         }
 
@@ -2495,62 +2635,110 @@ impl PacsStore {
             RetrievalStatus::Validating,
             TransferState::Validating,
         ) {
+            if self.is_transfer_cancelled_not_paused(transfer_id) {
+                self.cancel_retrieval_cleanup(
+                    transfer_id,
+                    &retrieval_id,
+                    &owner,
+                    &node_id,
+                    vec![],
+                    0,
+                )
+                .await;
+            }
             return;
         }
 
-        let final_snap = {
+        enum FinalOutcome {
+            Ready(Box<TransferRecord>),
+            Incomplete,
+            Cancelled,
+            Stop,
+        }
+
+        let final_outcome = {
             let mut st = self.state.lock().unwrap();
-            let Some(ret) = st.retrievals.get_mut(&retrieval_id) else {
+            let Some(t_state) = st
+                .transfers
+                .get(transfer_id)
+                .map(|t| (t.cancellation_requested, t.state))
+            else {
                 return;
             };
-            let mut complete = true;
-            for inp in &mut ret.inputs {
-                inp.received_sop_instance_uids.sort();
-                inp.objects
-                    .sort_by(|a, b| a.sop_instance_uid.cmp(&b.sop_instance_uid));
-                if inp.received_sop_instance_uids != inp.expected_sop_instance_uids {
-                    complete = false;
+            if t_state.1 == TransferState::Paused {
+                FinalOutcome::Stop
+            } else if t_state.0 {
+                FinalOutcome::Cancelled
+            } else if let Some(ret) = st.retrievals.get_mut(&retrieval_id) {
+                let mut complete = true;
+                for inp in &mut ret.inputs {
+                    inp.received_sop_instance_uids.sort();
+                    inp.objects
+                        .sort_by(|a, b| a.sop_instance_uid.cmp(&b.sop_instance_uid));
+                    if inp.received_sop_instance_uids != inp.expected_sop_instance_uids {
+                        complete = false;
+                    }
                 }
+                if !complete {
+                    FinalOutcome::Incomplete
+                } else {
+                    if let Some((pid, issuer, orig)) = established_identity {
+                        ret.patient_id = pid;
+                        ret.issuer_of_patient_id = issuer;
+                        ret.original_attributes = orig;
+                        ret.identity_established = true;
+                    }
+                    let digest = sha256_json(&retrieval_manifest_value(ret, None));
+                    ret.manifest_digest = Some(digest);
+                    ret.status = RetrievalStatus::Ready;
+                    ret.error = None;
+                    let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
+                        t.state = TransferState::Ready;
+                        t.sequence += 1;
+                        Some(t.clone())
+                    } else {
+                        None
+                    };
+                    let _ = self.persist_state(&st);
+                    match snap {
+                        Some(s) => FinalOutcome::Ready(Box::new(s)),
+                        None => FinalOutcome::Stop,
+                    }
+                }
+            } else {
+                FinalOutcome::Stop
             }
-            if !complete {
-                drop(st);
+        };
+        match final_outcome {
+            FinalOutcome::Stop => return,
+            FinalOutcome::Cancelled => {
+                self.cancel_retrieval_cleanup(
+                    transfer_id,
+                    &retrieval_id,
+                    &owner,
+                    &node_id,
+                    vec![],
+                    0,
+                )
+                .await;
+                return;
+            }
+            FinalOutcome::Incomplete => {
                 self.fail_retrieval_and_cleanup(
                     transfer_id,
                     &retrieval_id,
                     &owner,
                     &node_id,
                     vec![],
+                    0,
                     "incomplete-inventory",
                     "received SOP inventory does not match frozen expected inventory",
                 );
                 return;
             }
-            // Authoritative source context comes from the validated instances!
-            if let Some((pid, issuer, orig)) = established_identity {
-                ret.patient_id = pid;
-                ret.issuer_of_patient_id = issuer;
-                ret.original_attributes = orig;
-                ret.identity_established = true;
+            FinalOutcome::Ready(t) => {
+                self.emit_transfer_state(&t, true);
             }
-            let digest = sha256_json(&retrieval_manifest_value(ret, None));
-            ret.manifest_digest = Some(digest);
-            ret.status = RetrievalStatus::Ready;
-            ret.error = None;
-            let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
-                if t.cancellation_requested || t.state == TransferState::Paused {
-                    return;
-                }
-                t.state = TransferState::Ready;
-                t.sequence += 1;
-                Some(t.clone())
-            } else {
-                None
-            };
-            let _ = self.persist_state(&st);
-            snap
-        };
-        if let Some(t) = final_snap {
-            self.emit_transfer_state(&t, true);
         }
         let _ = self.write_audit(
             &owner,
@@ -2562,26 +2750,65 @@ impl PacsStore {
         );
     }
 
+    fn queue_orphan_local_cleanup(
+        &self,
+        owner: &str,
+        node_id: &str,
+        local_ids: Vec<String>,
+        estimated_bytes: u64,
+    ) {
+        if local_ids.is_empty() {
+            return;
+        }
+        {
+            let mut st = self.state.lock().unwrap();
+            st.pending_cleanups.push(PendingCleanup {
+                id: new_job_id(),
+                owner: owner.to_string(),
+                node_id: Some(node_id.to_string()),
+                adapter_local_ids: local_ids,
+                blob_hashes: Vec::new(),
+                estimated_bytes,
+                tombstone_keys: Vec::new(),
+                created_at: iso(now_utc()),
+            });
+            let _ = self.persist_state(&st);
+        }
+        let _ = self.work_tx.send(WorkItem::Cleanup);
+    }
+
+    fn is_transfer_cancelled_not_paused(&self, transfer_id: &str) -> bool {
+        let st = self.state.lock().unwrap();
+        st.transfers
+            .get(transfer_id)
+            .is_some_and(|t| t.cancellation_requested && t.state != TransferState::Paused)
+    }
+
     /// Atomically clears all stored objects from a failed/cancelled retrieval
     /// record and queues their blobs + adapter local copies (plus any extra
-    /// batch local IDs) for cleanup with exact owner and byte accounting.
+    /// batch local IDs & bytes) for cleanup with exact owner and byte accounting.
     fn clear_retrieval_and_queue_cleanup(
         st: &mut PersistedState,
         retrieval_id: &str,
         owner: &str,
         node_id: &str,
         extra_local_ids: Vec<String>,
+        extra_bytes: u64,
     ) -> bool {
         let mut local_ids: BTreeSet<String> = extra_local_ids.into_iter().collect();
         let mut blob_hashes = Vec::new();
-        let mut estimated_bytes = 0u64;
+        let mut estimated_bytes = extra_bytes;
         if let Some(ret) = st.retrievals.get_mut(retrieval_id) {
             ret.identity_established = false;
             for inp in &mut ret.inputs {
                 for o in &inp.objects {
                     if let Some(lid) = &o.adapter_local_id {
-                        local_ids.insert(lid.clone());
-                        estimated_bytes = estimated_bytes.saturating_add(o.bytes.saturating_mul(2));
+                        if local_ids.insert(lid.clone()) {
+                            estimated_bytes =
+                                estimated_bytes.saturating_add(o.bytes.saturating_mul(2));
+                        } else {
+                            estimated_bytes = estimated_bytes.saturating_add(o.bytes);
+                        }
                     } else {
                         estimated_bytes = estimated_bytes.saturating_add(o.bytes);
                     }
@@ -2615,6 +2842,7 @@ impl PacsStore {
         owner: &str,
         node_id: &str,
         extra_local_ids: Vec<String>,
+        extra_bytes: u64,
     ) {
         let (snap, queued) = {
             let mut st = self.state.lock().unwrap();
@@ -2624,6 +2852,7 @@ impl PacsStore {
                 owner,
                 node_id,
                 extra_local_ids,
+                extra_bytes,
             );
             if let Some(ret) = st.retrievals.get_mut(retrieval_id) {
                 ret.status = RetrievalStatus::Cancelled;
@@ -2659,6 +2888,7 @@ impl PacsStore {
         owner: &str,
         node_id: &str,
         extra_local_ids: Vec<String>,
+        extra_bytes: u64,
         code: &str,
         message: &str,
     ) {
@@ -2670,6 +2900,7 @@ impl PacsStore {
                 owner,
                 node_id,
                 extra_local_ids,
+                extra_bytes,
             );
             let err = ErrorDetail {
                 code: code.to_string(),
@@ -3489,7 +3720,10 @@ impl PacsStore {
         }
 
         let stored_hash = self.store_blob(&mut st, owner, bytes, 0)?;
-        let exp_mut = st.exports.get_mut(export_id).unwrap();
+        let exp_mut = st
+            .exports
+            .get_mut(export_id)
+            .ok_or_else(|| ApiError::not_found("no such export"))?;
         let slot_mut = &mut exp_mut.slots[slot_index];
         slot_mut.sha256 = Some(stored_hash.clone());
         slot_mut.bytes = bytes.len() as u64;
@@ -3627,7 +3861,19 @@ impl PacsStore {
         )?;
 
         let mut st = self.state.lock().unwrap();
-        let exp_mut = st.exports.get_mut(export_id).unwrap();
+        let exp_mut = st
+            .exports
+            .get_mut(export_id)
+            .filter(|e| e.owner == owner)
+            .ok_or_else(|| ApiError::not_found("no such export"))?;
+        if exp_mut.status == ExportStatus::Sealed {
+            let sealed = exp_mut.clone();
+            let priors = self.prior_deliveries(&st, &sealed);
+            return Ok(sealed_export_response(&sealed, &ret, priors));
+        }
+        if exp_mut.status != ExportStatus::Staging {
+            return Err(ApiError::conflict("export cannot be sealed"));
+        }
         exp_mut.status = ExportStatus::Sealed;
         exp_mut.manifest_digest = Some(manifest_digest);
         let sealed = exp_mut.clone();
@@ -3856,25 +4102,61 @@ impl PacsStore {
             revision_authorizations: Vec::new(),
             operator_authorized_resume: false,
         };
-        let resp = delivery_created_response(&transfer);
+        let mut resp = delivery_created_response(&transfer);
+        let mut should_enqueue = false;
         {
             let mut st = self.state.lock().unwrap();
-            if let Some(e) = st.exports.get_mut(export_id) {
-                e.transfer_id = Some(transfer_id.clone());
+            let existing_tid = {
+                let e = st
+                    .exports
+                    .get(export_id)
+                    .filter(|e| e.owner == owner)
+                    .ok_or_else(|| ApiError::not_found("no such export"))?;
+                if e.status != ExportStatus::Sealed {
+                    return Err(ApiError::conflict("export must be sealed before transfer"));
+                }
+                e.transfer_id.clone()
+            };
+            if let Some(tid) = existing_tid {
+                if let Some(existing_t) = st.transfers.get(&tid).cloned() {
+                    if existing_t.state == TransferState::Paused {
+                        return Err(ApiError::transfer_paused(
+                            "delivery transfer is paused; operator authorization is required to resume",
+                        ));
+                    }
+                    resp = delivery_created_response(&existing_t);
+                    Self::save_idempotency(
+                        &mut st,
+                        owner,
+                        "transfers",
+                        key,
+                        &req_digest,
+                        &tid,
+                        &existing_t.expires_at,
+                    );
+                    self.persist_state(&st)?;
+                }
+            } else {
+                if let Some(e) = st.exports.get_mut(export_id) {
+                    e.transfer_id = Some(transfer_id.clone());
+                }
+                Self::save_idempotency(
+                    &mut st,
+                    owner,
+                    "transfers",
+                    key,
+                    &req_digest,
+                    &transfer_id,
+                    &transfer.expires_at,
+                );
+                st.transfers.insert(transfer_id.clone(), transfer);
+                self.persist_state(&st)?;
+                should_enqueue = true;
             }
-            Self::save_idempotency(
-                &mut st,
-                owner,
-                "transfers",
-                key,
-                &req_digest,
-                &transfer_id,
-                &transfer.expires_at,
-            );
-            st.transfers.insert(transfer_id.clone(), transfer);
-            self.persist_state(&st)?;
         }
-        let _ = self.work_tx.send(WorkItem::Deliver { transfer_id });
+        if should_enqueue {
+            let _ = self.work_tx.send(WorkItem::Deliver { transfer_id });
+        }
         Ok(resp)
     }
 
@@ -4023,29 +4305,33 @@ impl PacsStore {
             let Some(t) = st.transfers.get_mut(transfer_id) else {
                 return;
             };
-            if t.cancellation_requested || t.state == TransferState::Paused {
+            if t.state == TransferState::Paused {
                 return;
             }
-            t.state = TransferState::Sending;
-            t.sequence += 1;
-            // Only send slots that are truly unsent with NO prior persisted dispatch intent!
-            let mut pending = Vec::new();
-            for o in &mut t.objects {
-                if o.status == SlotTransferStatus::Unsent {
-                    if o.dispatch_intent_persisted {
-                        o.status = SlotTransferStatus::Unknown;
-                        o.error = Some("prior dispatch intent unresolved".into());
-                    } else if let Some(hash) = exp.slots.get(o.slot).and_then(|s| s.sha256.clone())
-                    {
-                        pending.push((o.slot, o.sop_instance_uid.clone(), hash));
+            if t.cancellation_requested {
+                (Vec::new(), ret.study_instance_uid, exp.series_instance_uid)
+            } else {
+                t.state = TransferState::Sending;
+                t.sequence += 1;
+                let mut pending = Vec::new();
+                for o in &mut t.objects {
+                    if o.status == SlotTransferStatus::Unsent {
+                        if o.dispatch_intent_persisted {
+                            o.status = SlotTransferStatus::Unknown;
+                            o.error = Some("prior dispatch intent unresolved".into());
+                        } else if let Some(hash) =
+                            exp.slots.get(o.slot).and_then(|s| s.sha256.clone())
+                        {
+                            pending.push((o.slot, o.sop_instance_uid.clone(), hash));
+                        }
                     }
                 }
+                let snap = t.clone();
+                let _ = self.persist_state(&st);
+                drop(st);
+                self.emit_transfer_state(&snap, false);
+                (pending, ret.study_instance_uid, exp.series_instance_uid)
             }
-            let snap = t.clone();
-            let _ = self.persist_state(&st);
-            drop(st);
-            self.emit_transfer_state(&snap, false);
-            (pending, ret.study_instance_uid, exp.series_instance_uid)
         };
 
         let mut last_op_id: Option<String> = None;
@@ -4323,23 +4609,30 @@ impl PacsStore {
                 return Err(ApiError::expired("transfer has expired"));
             }
             let mut emit_done = false;
+            let mut rid_to_cancel: Option<String> = None;
+            let mut need_persist = false;
             if !t.cancellation_requested {
                 t.cancellation_requested = true;
                 if t.state == TransferState::Queued {
                     t.state = TransferState::Cancelled;
                     emit_done = true;
                     if t.direction == TransferDirection::Retrieval {
-                        let rid = t.resource_id.clone();
-                        if let Some(r) = st.retrievals.get_mut(&rid) {
-                            r.status = RetrievalStatus::Cancelled;
-                        }
+                        rid_to_cancel = Some(t.resource_id.clone());
                     }
                 }
-                let t = st.transfers.get_mut(id).unwrap();
                 t.sequence += 1;
+                need_persist = true;
+            }
+            let snap = t.clone();
+            if let Some(rid) = rid_to_cancel {
+                if let Some(r) = st.retrievals.get_mut(&rid) {
+                    r.status = RetrievalStatus::Cancelled;
+                }
+            }
+            if need_persist {
                 self.persist_state(&st)?;
             }
-            (st.transfers.get(id).unwrap().clone(), emit_done)
+            (snap, emit_done)
         };
         if emit_done {
             self.emit_transfer_state(&snap, true);
@@ -4421,7 +4714,11 @@ impl PacsStore {
             TransferDirection::Retrieval => {
                 if !matches!(state, TransferState::Failed | TransferState::Cancelled) {
                     let st = self.state.lock().unwrap();
-                    return Ok(transfer_snapshot(st.transfers.get(id).unwrap()));
+                    let t = st
+                        .transfers
+                        .get(id)
+                        .ok_or_else(|| ApiError::not_found("no such transfer"))?;
+                    return Ok(transfer_snapshot(t));
                 }
                 let (grant, node) =
                     self.require_grant_cached(owner, &node_id, PacsOperation::Retrieve, None)?;
@@ -4432,7 +4729,10 @@ impl PacsStore {
                 }
                 let (study_uid, pat_id, mods, expected_series) = {
                     let st = self.state.lock().unwrap();
-                    let r = st.retrievals.get(&resource_id).unwrap();
+                    let r = st
+                        .retrievals
+                        .get(&resource_id)
+                        .ok_or_else(|| ApiError::not_found("no such retrieval"))?;
                     (
                         r.study_instance_uid.clone(),
                         r.patient_id.clone(),
@@ -4472,11 +4772,17 @@ impl PacsStore {
                 }
                 let snap = {
                     let mut st = self.state.lock().unwrap();
+                    if !st.retrievals.contains_key(&resource_id) {
+                        return Err(ApiError::not_found("no such retrieval"));
+                    }
                     if let Some(r) = st.retrievals.get_mut(&resource_id) {
                         r.status = RetrievalStatus::Queued;
                         r.error = None;
                     }
-                    let t = st.transfers.get_mut(id).unwrap();
+                    let t = st
+                        .transfers
+                        .get_mut(id)
+                        .ok_or_else(|| ApiError::not_found("no such transfer"))?;
                     t.state = TransferState::Queued;
                     t.cancellation_requested = false;
                     t.error = None;
@@ -4545,7 +4851,10 @@ impl PacsStore {
                 }
                 let snap = {
                     let mut st = self.state.lock().unwrap();
-                    let t = st.transfers.get_mut(id).unwrap();
+                    let t = st
+                        .transfers
+                        .get_mut(id)
+                        .ok_or_else(|| ApiError::not_found("no such transfer"))?;
                     if t.objects.iter().any(|o| {
                         o.status == SlotTransferStatus::Unknown
                             || (o.status == SlotTransferStatus::Unsent
