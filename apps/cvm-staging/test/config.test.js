@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { regressionFixtures } from "../../../test-utils/example-fixtures.mjs";
 import {
   APP,
   LANDMARK_IDS,
@@ -64,13 +65,23 @@ test("strict phantom guard requires BOTH exact filename and exact SHA-256", () =
   assert.equal(matchesPinnedExample(PINNED_EXAMPLE.filename, ""), false);
 });
 
-test("examples.json matches pinned phantom metadata and automation.json omits default on optional calibration overrides", () => {
-  assert.equal(examples.length, 2);
-  assert.equal(examples[0].files[0].name, PINNED_EXAMPLE.filename);
-  assert.equal(examples[0].files[0].sha256, PINNED_EXAMPLE.sha256);
-  assert.equal(examples[0].files[0].bytes, PINNED_EXAMPLE.bytes);
-  assert.equal(examples[1].id, "aariz-clinical-cvm-cs5");
+test("the public menu opens with Aariz and excludes the CVM regression phantom", () => {
+  assert.equal(examples[0].id, "aariz-clinical-cvm-cs5");
+  assert.equal(examples[0].files[0].name, "aariz-clinical-lateral-ceph.png");
+  for (const file of examples.flatMap(example => example.files)) {
+    assert.notEqual(file.sha256, PINNED_EXAMPLE.sha256);
+  }
+});
 
+test("the test-only CVM fixture matches the pinned phantom metadata", () => {
+  const [phantom] = regressionFixtures(APP.id);
+  const [file] = phantom.files;
+  assert.equal(file.name, PINNED_EXAMPLE.filename);
+  assert.equal(file.sha256, PINNED_EXAMPLE.sha256);
+  assert.equal(file.bytes, PINNED_EXAMPLE.bytes);
+});
+
+test("automation omits defaults on optional calibration overrides", () => {
   const params = automation.operations.analyze.parameters;
   assert.equal("default" in params.pixelsPerMm, false);
   assert.equal("default" in params.knownMm, false);
