@@ -1,5 +1,5 @@
 [workspace]
-members = ["gradients", "tensor", "amico", "dmipy", "degibbs", "denoise", "gp", "hmc", "noddi-toolbox", "noddi-wasm", "hmc-wasm", "degibbs-wasm", "denoise-wasm", "shore", "ec-distortion", "slice-outliers", "pe-field", "shoreline", "shoreline-wasm", "sdc", "sdc-wasm"]
+members = ["gradients", "tensor", "amico", "dmipy", "degibbs", "denoise", "gp", "hmc", "noddi-toolbox", "noddi-wasm", "hmc-wasm", "degibbs-wasm", "denoise-wasm", "shore", "ec-distortion", "slice-outliers", "pe-field", "shoreline", "shoreline-wasm", "sdc", "sdc-wasm", "pepolar", "pepolar-wasm"]
 resolver = "2"
 
 [workspace.package]
@@ -20,4 +20,7 @@ codegen-units = 1
 opt-level = 2
 
 [profile.dev.package.dwi-shore]
+opt-level = 2
+
+[profile.dev.package.dwi-pepolar]
 opt-level = 2

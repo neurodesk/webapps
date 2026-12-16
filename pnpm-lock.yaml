@@ -3660,6 +3660,9 @@ importers:
       '@neurodesk/hmc-registration':
         specifier: workspace:*
         version: link:../../packages/hmc-registration
+      '@neurodesk/pepolar':
+        specifier: workspace:*
+        version: link:../../packages/pepolar
       '@neurodesk/runtime-support':
         specifier: workspace:*
         version: link:../../packages/runtime-support
@@ -5558,6 +5561,8 @@ importers:
         version: 8.20.0
 
   packages/openads: {}
+
+  packages/pepolar: {}
 
   packages/pet-kinetics: {}
 

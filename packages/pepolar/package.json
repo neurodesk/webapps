@@ -1,0 +1,31 @@
+{
+  "name": "@neurodesk/pepolar",
+  "version": "0.1.0",
+  "description": "Clean-room reverse phase-encoding B-spline susceptibility field and movement estimation (Andersson et al. 2003) in WebAssembly",
+  "type": "module",
+  "license": "Apache-2.0 AND BSD-3-Clause",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./worker": "./src/worker.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/index.js && node --check src/worker.js && node --check scripts/build-wasm.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/pepolar"
+  }
+}
