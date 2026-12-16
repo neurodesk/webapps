@@ -384,7 +384,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
           const confirmGroup=state.cupGroup;
           if(e.kind==='football'){
             const tutorial=tutorials[confirmGroup]?.[1];
-            if(!tutorial || !confirm('Close Week '+e.week+' football for '+tutorial+'? At least three entries will record the result permanently. Cancel if the tutorial is incorrect.'))return;
+            if(!tutorial || !confirm('Close Week '+e.week+' football for '+tutorial+'? At least three entries will record the result permanently. If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
           }
           if (!transmit('sealCampaign',e.kind==='football'?{confirmGroup}:{})) return;
           // Only a changed stage or closed flag confirms this request. A tally

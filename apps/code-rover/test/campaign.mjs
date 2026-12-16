@@ -107,6 +107,7 @@ try {
   await teacher.locator('#codeAlong').fill('print(801)');
   await see(a, 'campaignStage', 'print(801)');
   await click(teacher, 'sealCampaign');
+  await see(a, 'campaignStage', 'closed');
   await expect(a.locator('#campaignCopies')).toContainText('MY_LOCAL_ONLY');
   await teacher.locator('#campaignCopies > summary').click();
   const saved = teacher.waitForEvent('download');

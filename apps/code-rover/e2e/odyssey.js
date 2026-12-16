@@ -3,6 +3,45 @@ import { emergency } from '../src/odyssey.js';
 import { playbook, petBook } from '../src/football.js';
 import { previousSemester, semesterKey, progressKey } from '../src/save-keys.js';
 const mode = (p, key) => p.selectOption('#todayMode', key);
+test('Odyssey · mobile entry actions precede the example picker and follow the screen size', async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 320, height: 740 });
+  await p.goto('./?today=home');
+  await expect(p.locator('#controls #dayChoices button')).toHaveCount(3);
+  await expect(p.locator('select[data-neurodesk-example]')).toBeVisible();
+  await expect(p.locator('#prepare')).toBeInViewport();
+  await p.setViewportSize({ width: 1260, height: 820 });
+  await expect(p.locator('#today #dayChoices')).toBeVisible();
+  await p.setViewportSize({ width: 390, height: 830 });
+  await expect(p.locator('#controls #dayChoices')).toBeVisible();
+  await p.click('#prepare');
+  await expect(p.locator('#dayChoices')).toHaveCount(0);
+  await expect(p.locator('#todayMode')).toHaveValue('journey');
+});
+test('Odyssey · students can type a date one digit at a time without losing a saved deadline', async ({
+  page: p,
+}) => {
+  await p.goto('./?today=revision');
+  const date = p.locator('#assessment5');
+  const textOnly = await date.evaluate((el) => el.type === 'text');
+  await date.focus();
+  await date.pressSequentially(textOnly ? '2030-02-02' : '02022030');
+  await date.blur();
+  await expect(date).toHaveValue('2030-02-02');
+  await expect(p.locator('#calendar5')).toBeVisible();
+  if (textOnly) {
+    await date.fill('2030-02-30');
+    await date.blur();
+    await expect(date).toHaveValue('2030-02-30');
+    await expect(p.locator('#today')).toContainText('saved plan is unchanged');
+  }
+  await p.reload();
+  await expect(date).toHaveValue('2030-02-02');
+  await date.fill('');
+  await date.blur();
+  await expect(p.locator('#calendar5')).toHaveCount(0);
+});
 test('Odyssey · real games, branching emergency, snapshot isolation and an unfamiliar paper', async ({
   page: p,
 }) => {

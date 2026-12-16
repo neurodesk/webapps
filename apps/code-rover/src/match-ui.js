@@ -6,7 +6,7 @@ import { action, box, codeBlock, field, group, node, note } from './study-tools.
 
 export function comparisonInfo() {
   return note(
-    'Voluntary, ungraded classroom practice. Participants receive one of two explanations by chance after the first answer. Your seat links both responses in the room. Only grouped results are saved by the lecturer. Both groups need at least ' +
+    'Voluntary, ungraded classroom practice. Participants receive one of two explanations by chance after the first answer. Your seat links both responses in the room. The lecturer sees live participation totals and saves only grouped results. Both groups need at least ' +
       groupFloor +
       ' matched replies. You can watch without voting. Small groups may make choices recognisable.',
   );

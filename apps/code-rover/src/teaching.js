@@ -363,19 +363,24 @@ export function revision(panel, { player, week, open }) {
           ),
         );
     }
-    date.onchange = () => {
-      const d=assessmentDay(date.value);
-      if (d===null || !date.validity.valid){
-        date.value=data.date?iso(data.date):'';
-        update();
-        list.prepend(note('Enter a real date as YYYY-MM-DD. Your saved plan is unchanged.'));
-      } else {
-        data.date=d;
-        player.save();
-        update();
-      }
-    };
-    panel.append(box(node('strong', label), date, list));
+    // Native pickers can emit change for every year digit. Text fallbacks may
+    // not emit it until blur. Never replace a value while the user is typing.
+    const warning = node('span', '', 'rover-meta');
+    warning.setAttribute('role', 'status');
+    function readDate(commit) {
+      const day = assessmentDay(date.value);
+      const valid = day !== null && date.validity.valid;
+      warning.textContent = !valid && commit
+        ? 'Enter a complete, valid date. Your saved plan is unchanged.'
+        : '';
+      if (!valid || (!day && !commit) || day === data.date) return;
+      data.date = day;
+      player.save();
+      update();
+    }
+    date.oninput = () => readDate(false);
+    date.onchange = () => readDate(true);
+    panel.append(box(node('strong', label), date, warning, list));
     update();
   }
   const records = node('div', '', 'rover-stack');

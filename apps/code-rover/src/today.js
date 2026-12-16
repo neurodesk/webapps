@@ -333,7 +333,26 @@ export function todayPanel(deps) {
     const panel = node('div', '', 'rover-stack');
     host.append(tabs, panel);
     cleanup = start[mode](panel, { ...deps, week, index, mode, execute, open, stop });
-    if (mode === 'home') panel.firstElementChild.after(tabs);
+    if (mode === 'home') {
+      const choices = panel.firstElementChild;
+      choices.after(tabs);
+      // Put the entry points first on a phone without hiding the shared example picker.
+      const phone = matchMedia('(max-width: 780px)');
+      const place = () => {
+        const focused = choices.contains(document.activeElement) && document.activeElement;
+        choices.className = phone.matches ? 'rover-stack' : 'nd-stat-grid';
+        if (phone.matches) $('controls').prepend(choices);
+        else tabs.before(choices);
+        if (focused) focused.focus({ preventScroll: true });
+      };
+      place();
+      if (phone.matches) choices.scrollIntoView({ block: 'nearest' });
+      phone.addEventListener('change', place);
+      cleanup = () => {
+        phone.removeEventListener('change', place);
+        choices.remove();
+      };
+    }
     $('today').scrollTop = 0;
     if (mode !== 'home' && matchMedia('(max-width: 780px)').matches)
       $('viewer').scrollIntoView({ block: 'start' });
