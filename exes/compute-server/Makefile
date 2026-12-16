@@ -34,6 +34,7 @@ conformance: build
 pacs-orthanc: build
 	COMPUTE_SERVER_BINARY=$(abspath $(BIN)) node --test ../../test/remote-compute-pacs-orthanc.smoke.mjs
 	COMPUTE_SERVER_BINARY=$(abspath $(BIN)) node --test ../../test/pacs-stage2-orthanc.smoke.mjs
+	COMPUTE_SERVER_BINARY=$(abspath $(BIN)) node --test ../../test/pacs-stage3-orthanc-viewer.smoke.mjs
 
 run-simulated:
 	cargo run -- serve --runner simulate --insecure-http --listen 127.0.0.1:8765 --token dev

@@ -216,12 +216,12 @@ function parseSpecificCharset(buf) {
   const raw = buf.toString('ascii').replace(/^[\0 ]+|[\0 ]+$/g, '');
   if (!raw) return 'ascii';
   const terms = raw.split('\\').map(s => s.trim());
-  if (terms.length > 1) throw new Error(`unsupported multi-valued SpecificCharacterSet '${raw}'`);
+  if (terms.length > 1) throw new Error('unsupported multi-valued SpecificCharacterSet');
   const term = terms[0];
   if (term === '' || term === 'ISO_IR 6' || term === 'ISO 2022 IR 6') return 'ascii';
   if (term === 'ISO_IR 100') return 'latin1';
   if (term === 'ISO_IR 192') return 'utf8';
-  throw new Error(`unsupported SpecificCharacterSet '${term}'`);
+  throw new Error('unsupported SpecificCharacterSet');
 }
 
 function decodeTextByCharset(buf, charset) {
@@ -258,8 +258,37 @@ function asciiTrim(buf) {
   return decoded.replace(/[\0 ]+$/g, '').replace(/^[\0 ]+/g, '');
 }
 
-function parseDs(buf) {
-  return asciiTrim(buf).split('\\').map(s => Number(s.trim())).filter(Number.isFinite);
+const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+function parseStrictFloat(buf) {
+  const s = asciiTrim(buf);
+  if (!s || !STRICT_DECIMAL_RE.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseStrictDsVec(buf, expectedLen) {
+  const raw = asciiTrim(buf);
+  if (!raw) return null;
+  const parts = raw.split('\\');
+  if (parts.length !== expectedLen) return null;
+  const out = [];
+  for (const part of parts) {
+    const t = part.trim();
+    if (!t || !STRICT_DECIMAL_RE.test(t)) return null;
+    const n = Number(t);
+    if (!Number.isFinite(n)) return null;
+    out.push(n);
+  }
+  return out;
+}
+
+function trimDicomPadding(buf) {
+  let start = 0;
+  let end = buf.length;
+  while (start < end && (buf[start] === 0x00 || buf[start] === 0x20)) start += 1;
+  while (end > start && (buf[end - 1] === 0x00 || buf[end - 1] === 0x20)) end -= 1;
+  return buf.subarray(start, end);
 }
 
 function tagKey(g, e) {
@@ -306,22 +335,37 @@ export function parseDicom(input) {
     seriesNumber: null,
     instanceNumber: null,
     modality: '',
+    specificCharacterSet: '',
+    manufacturer: '',
+    institutionName: '',
+    stationName: '',
+    softwareVersions: '',
     imageType: [],
     derivationDescription: '',
     rows: 0,
     columns: 0,
     samplesPerPixel: 1,
+    photometricInterpretation: '',
     bitsAllocated: 16,
+    bitsStored: null,
+    highBit: null,
+    pixelRepresentation: 0,
     numberOfFrames: 1,
+    sliceThickness: null,
+    spacingBetweenSlices: null,
     pixelSpacing: null,
     imagePositionPatient: null,
     imageOrientationPatient: null,
     rescaleIntercept: null,
     rescaleSlope: null,
     rescaleType: '',
+    invalidNumericTags: [],
+    datasetElements: new Map(),
     sourceImageSopUids: [],
+    sourceImageItems: [],
     hasPrivateTags: false,
     hasPixelData: false,
+    pixelDataOffset: null,
     pixelDataBytes: 0,
     topLevelTags: new Set(),
     nestedTags: [],
@@ -370,6 +414,7 @@ export function parseDicom(input) {
       const itemEnd = undefinedItem ? end : pos + hdr.len;
       if (itemEnd > end) throw new Error('truncated sequence item');
       const seenItemTags = new Set();
+      const itemFields = captureSource ? new Map() : null;
       let sawItemDelim = false;
       while (pos < itemEnd) {
         const inner = readHeader(seqImplicit);
@@ -390,20 +435,28 @@ export function parseDicom(input) {
           || inner.len === 0xFFFFFFFF
           || (seqImplicit && (STANDARD_SQ_TAGS.has(innerKey) || (pos + inner.len <= itemEnd && looksLikeImplicitSequence(buf.subarray(pos, pos + inner.len)))));
         if (isNestedSq) {
+          const nestedStart = pos;
           const childImplicit = seqImplicit || (inner.vr === 'UN' && inner.len === 0xFFFFFFFF);
           parseSeq(innerKey, inner.len, false, childImplicit, depth + 1);
+          if (itemFields) itemFields.set(innerKey, buf.subarray(nestedStart, pos).toString('hex'));
           continue;
         }
         if (pos + inner.len > itemEnd) throw new Error('truncated sequence element');
         const val = buf.subarray(pos, pos + inner.len);
-        if (captureSource && inner.g === 0x0008 && inner.e === 0x1155) {
-          const uid = asciiTrim(val);
-          if (uid) out.sourceImageSopUids.push(uid);
+        if (captureSource) {
+          if (inner.g === 0x0008 && inner.e === 0x1155) {
+            const uid = asciiTrim(val);
+            if (uid) out.sourceImageSopUids.push(uid);
+          }
+          itemFields.set(innerKey, trimDicomPadding(val).toString('hex'));
         }
         pos += inner.len;
       }
       if (undefinedItem && !sawItemDelim) {
         throw new Error('unterminated undefined-length DICOM sequence item');
+      }
+      if (itemFields) {
+        out.sourceImageItems.push([...itemFields.entries()].sort(([a], [b]) => a.localeCompare(b)));
       }
     }
     if (seqLen === 0xFFFFFFFF) {
@@ -460,6 +513,7 @@ export function parseDicom(input) {
         out.pixelDataBytes = total;
       } else {
         if (pos + hdr.len > buf.length) throw new Error('truncated pixel data');
+        out.pixelDataOffset = pos;
         out.pixelDataBytes = hdr.len;
         pos += hdr.len;
       }
@@ -469,19 +523,31 @@ export function parseDicom(input) {
       || hdr.len === 0xFFFFFFFF
       || (implicit && (STANDARD_SQ_TAGS.has(key) || (pos + hdr.len <= buf.length && looksLikeImplicitSequence(buf.subarray(pos, pos + hdr.len)))));
     if (isSeq) {
+      const seqStart = pos;
       const seqImplicit = implicit || (hdr.vr === 'UN' && hdr.len === 0xFFFFFFFF);
       parseSeq(key, hdr.len, key === '0008,2112', seqImplicit);
+      if (hdr.g >= 0x0008) {
+        out.datasetElements.set(key, buf.subarray(seqStart, pos));
+      }
       continue;
     }
     if (pos + hdr.len > buf.length) throw new Error(`truncated DICOM element ${key}`);
     const v = buf.subarray(pos, pos + hdr.len);
-    if (key === '0008,0005') charset = parseSpecificCharset(v);
-    else if (key === '0008,0008') out.imageType = asciiTrim(v).split('\\').map(s => s.trim()).filter(Boolean);
+    if (hdr.g >= 0x0008) {
+      out.datasetElements.set(key, v);
+    }
+    if (key === '0008,0005') {
+      charset = parseSpecificCharset(v);
+      out.specificCharacterSet = asciiTrim(v);
+    } else if (key === '0008,0008') out.imageType = asciiTrim(v).split('\\').map(s => s.trim()).filter(Boolean);
     else if (key === '0008,0016') out.sopClassUid = asciiTrim(v);
     else if (key === '0008,0018') out.sopInstanceUid = asciiTrim(v);
     else if (key === '0008,0020') out.studyDate = asciiTrim(v);
     else if (key === '0008,0050') out.originalAttributes.accessionNumber = decodeTextByCharset(v, charset);
     else if (key === '0008,0060') out.modality = asciiTrim(v);
+    else if (key === '0008,0070') out.manufacturer = decodeTextByCharset(v, charset);
+    else if (key === '0008,0080') out.institutionName = decodeTextByCharset(v, charset);
+    else if (key === '0008,1010') out.stationName = decodeTextByCharset(v, charset);
     else if (key === '0008,1030') out.studyDescription = decodeTextByCharset(v, charset);
     else if (key === '0008,103e') out.seriesDescription = decodeTextByCharset(v, charset);
     else if (key === '0008,2111') out.derivationDescription = decodeTextByCharset(v, charset);
@@ -490,6 +556,15 @@ export function parseDicom(input) {
     else if (key === '0010,0021') out.issuerOfPatientId = decodeTextByCharset(v, charset);
     else if (key === '0010,0030') out.originalAttributes.patientBirthDate = asciiTrim(v);
     else if (key === '0010,0040') out.originalAttributes.patientSex = asciiTrim(v);
+    else if (key === '0018,0050') {
+      const n = parseStrictFloat(v);
+      if (n !== null) out.sliceThickness = n;
+      else out.invalidNumericTags.push('SliceThickness');
+    } else if (key === '0018,0088') {
+      const n = parseStrictFloat(v);
+      if (n !== null) out.spacingBetweenSlices = n;
+      else out.invalidNumericTags.push('SpacingBetweenSlices');
+    } else if (key === '0018,1020') out.softwareVersions = decodeTextByCharset(v, charset);
     else if (key === '0020,000d') out.studyInstanceUid = asciiTrim(v);
     else if (key === '0020,000e') out.seriesInstanceUid = asciiTrim(v);
     else if (key === '0020,0011') {
@@ -499,13 +574,16 @@ export function parseDicom(input) {
       const n = Number.parseInt(asciiTrim(v), 10);
       if (Number.isFinite(n)) out.instanceNumber = n;
     } else if (key === '0020,0032') {
-      const a = parseDs(v);
-      if (a.length === 3) out.imagePositionPatient = a;
+      const a = parseStrictDsVec(v, 3);
+      if (a) out.imagePositionPatient = a;
+      else out.invalidNumericTags.push('ImagePositionPatient');
     } else if (key === '0020,0037') {
-      const a = parseDs(v);
-      if (a.length === 6) out.imageOrientationPatient = a;
+      const a = parseStrictDsVec(v, 6);
+      if (a) out.imageOrientationPatient = a;
+      else out.invalidNumericTags.push('ImageOrientationPatient');
     } else if (key === '0020,0052') out.frameOfReferenceUid = asciiTrim(v);
     else if (key === '0028,0002' && v.length >= 2) out.samplesPerPixel = v.readUInt16LE(0);
+    else if (key === '0028,0004') out.photometricInterpretation = asciiTrim(v);
     else if (key === '0028,0008') {
       const n = Number(asciiTrim(v));
       if (!Number.isInteger(n) || n !== 1) {
@@ -515,15 +593,21 @@ export function parseDicom(input) {
     } else if (key === '0028,0010' && v.length >= 2) out.rows = v.readUInt16LE(0);
     else if (key === '0028,0011' && v.length >= 2) out.columns = v.readUInt16LE(0);
     else if (key === '0028,0030') {
-      const a = parseDs(v);
-      if (a.length === 2) out.pixelSpacing = a;
+      const a = parseStrictDsVec(v, 2);
+      if (a) out.pixelSpacing = a;
+      else out.invalidNumericTags.push('PixelSpacing');
     } else if (key === '0028,0100' && v.length >= 2) out.bitsAllocated = v.readUInt16LE(0);
+    else if (key === '0028,0101' && v.length >= 2) out.bitsStored = v.readUInt16LE(0);
+    else if (key === '0028,0102' && v.length >= 2) out.highBit = v.readUInt16LE(0);
+    else if (key === '0028,0103' && v.length >= 2) out.pixelRepresentation = v.readUInt16LE(0);
     else if (key === '0028,1052') {
-      const n = Number(asciiTrim(v));
-      if (Number.isFinite(n)) out.rescaleIntercept = n;
+      const n = parseStrictFloat(v);
+      if (n !== null) out.rescaleIntercept = n;
+      else out.invalidNumericTags.push('RescaleIntercept');
     } else if (key === '0028,1053') {
-      const n = Number(asciiTrim(v));
-      if (Number.isFinite(n)) out.rescaleSlope = n;
+      const n = parseStrictFloat(v);
+      if (n !== null) out.rescaleSlope = n;
+      else out.invalidNumericTags.push('RescaleSlope');
     } else if (key === '0028,1054') out.rescaleType = asciiTrim(v);
     pos += hdr.len;
   }
@@ -552,4 +636,386 @@ export function parseDicom(input) {
     }
   }
   return out;
+}
+
+export const IMMUTABLE_READBACK_ATTRIBUTES = [
+  'SOPClassUID',
+  'SOPInstanceUID',
+  'SeriesInstanceUID',
+  'StudyInstanceUID',
+  'PatientID',
+  'IssuerOfPatientID',
+  'Modality',
+  'FrameOfReferenceUID',
+  'Rows',
+  'Columns',
+  'SamplesPerPixel',
+  'PhotometricInterpretation',
+  'BitsAllocated',
+  'BitsStored',
+  'HighBit',
+  'PixelRepresentation',
+  'PixelSpacing',
+  'ImagePositionPatient',
+  'ImageOrientationPatient',
+  'SliceThickness',
+  'SpacingBetweenSlices',
+  'RescaleSlope',
+  'RescaleIntercept',
+  'RescaleType',
+  'ImageType',
+  'SourceImageSequence',
+  'PixelData',
+];
+
+export const COERCIBLE_READBACK_ATTRIBUTES = [
+  'PatientName',
+  'PatientBirthDate',
+  'PatientSex',
+  'AccessionNumber',
+  'SpecificCharacterSet',
+  'StudyDate',
+  'StudyTime',
+  'StudyDescription',
+  'ReferringPhysicianName',
+  'SeriesDate',
+  'SeriesTime',
+  'SeriesDescription',
+  'SeriesNumber',
+  'InstanceNumber',
+  'Manufacturer',
+  'ManufacturerModelName',
+  'InstitutionName',
+  'StationName',
+  'SoftwareVersions',
+  'DerivationDescription',
+  'WindowCenter',
+  'WindowWidth',
+  'TransferSyntaxUID',
+  'PrivateTags',
+];
+
+const ORIENTATION_COSINE_TOLERANCE = 1e-4;
+
+const EXPLICIT_IMMUTABLE_TAG_NAMES = new Map([
+  ['0008,0008', 'ImageType'],
+  ['0008,0016', 'SOPClassUID'],
+  ['0008,0018', 'SOPInstanceUID'],
+  ['0008,0060', 'Modality'],
+  ['0008,2112', 'SourceImageSequence'],
+  ['0010,0020', 'PatientID'],
+  ['0010,0021', 'IssuerOfPatientID'],
+  ['0018,0050', 'SliceThickness'],
+  ['0018,0088', 'SpacingBetweenSlices'],
+  ['0020,000d', 'StudyInstanceUID'],
+  ['0020,000e', 'SeriesInstanceUID'],
+  ['0020,0032', 'ImagePositionPatient'],
+  ['0020,0037', 'ImageOrientationPatient'],
+  ['0020,0052', 'FrameOfReferenceUID'],
+  ['0028,0002', 'SamplesPerPixel'],
+  ['0028,0004', 'PhotometricInterpretation'],
+  ['0028,0010', 'Rows'],
+  ['0028,0011', 'Columns'],
+  ['0028,0030', 'PixelSpacing'],
+  ['0028,0100', 'BitsAllocated'],
+  ['0028,0101', 'BitsStored'],
+  ['0028,0102', 'HighBit'],
+  ['0028,0103', 'PixelRepresentation'],
+  ['0028,1052', 'RescaleIntercept'],
+  ['0028,1053', 'RescaleSlope'],
+  ['0028,1054', 'RescaleType'],
+]);
+const EXPLICIT_IMMUTABLE_TAGS = new Set(EXPLICIT_IMMUTABLE_TAG_NAMES.keys());
+
+const COERCIBLE_TAG_MAP = new Map([
+  ['0008,0005', 'SpecificCharacterSet'],
+  ['0008,0020', 'StudyDate'],
+  ['0008,0021', 'SeriesDate'],
+  ['0008,0030', 'StudyTime'],
+  ['0008,0031', 'SeriesTime'],
+  ['0008,0050', 'AccessionNumber'],
+  ['0008,0070', 'Manufacturer'],
+  ['0008,0080', 'InstitutionName'],
+  ['0008,0090', 'ReferringPhysicianName'],
+  ['0008,1010', 'StationName'],
+  ['0008,1030', 'StudyDescription'],
+  ['0008,103e', 'SeriesDescription'],
+  ['0008,1090', 'ManufacturerModelName'],
+  ['0008,2111', 'DerivationDescription'],
+  ['0010,0010', 'PatientName'],
+  ['0010,0030', 'PatientBirthDate'],
+  ['0010,0040', 'PatientSex'],
+  ['0018,1020', 'SoftwareVersions'],
+  ['0020,0011', 'SeriesNumber'],
+  ['0020,0013', 'InstanceNumber'],
+  ['0028,1050', 'WindowCenter'],
+  ['0028,1051', 'WindowWidth'],
+]);
+
+export function decodeScaledPixels(input, parsed) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  if (!parsed.hasPixelData) throw new Error('DICOM object has no PixelData');
+  if (parsed.transferSyntaxUid !== TS_EXPLICIT_VR_LE && parsed.transferSyntaxUid !== TS_IMPLICIT_VR_LE) {
+    throw new Error('unsupported transfer syntax for read-back pixel decode');
+  }
+  if (parsed.pixelDataOffset === null) {
+    throw new Error('compressed or undefined-length PixelData not supported for read-back');
+  }
+  const bitsAlloc = parsed.bitsAllocated;
+  if (bitsAlloc !== 8 && bitsAlloc !== 16) {
+    throw new Error(`unsupported BitsAllocated=${bitsAlloc} for read-back pixel decode`);
+  }
+  const bitsStored = parsed.bitsStored ?? bitsAlloc;
+  if (bitsStored <= 0 || bitsStored > bitsAlloc) {
+    throw new Error(`invalid BitsStored=${bitsStored} for BitsAllocated=${bitsAlloc}`);
+  }
+  const highBit = parsed.highBit ?? (bitsStored - 1);
+  if (highBit < bitsStored - 1 || highBit >= bitsAlloc) {
+    throw new Error(`invalid HighBit=${highBit} for BitsStored=${bitsStored}, BitsAllocated=${bitsAlloc}`);
+  }
+  const count = parsed.rows * parsed.columns * parsed.samplesPerPixel;
+  const bytesPerSample = bitsAlloc / 8;
+  const needed = count * bytesPerSample;
+  if (parsed.pixelDataOffset + needed > buf.length || needed > parsed.pixelDataBytes) {
+    throw new Error('pixel data truncated during read-back decode');
+  }
+  const shift = highBit + 1 - bitsStored;
+  const mask = (1 << bitsStored) - 1;
+  const signBit = 1 << (bitsStored - 1);
+  const signedMod = 1 << bitsStored;
+  const signed = parsed.pixelRepresentation === 1;
+  const slope = parsed.rescaleSlope ?? 1.0;
+  const intercept = parsed.rescaleIntercept ?? 0.0;
+  if (!Number.isFinite(slope) || !Number.isFinite(intercept)) {
+    throw new Error('non-finite RescaleSlope or RescaleIntercept during read-back decode');
+  }
+  const out = new Float64Array(count);
+  for (let i = 0; i < count; i += 1) {
+    const word = bitsAlloc === 16
+      ? buf.readUInt16LE(parsed.pixelDataOffset + i * 2)
+      : buf[parsed.pixelDataOffset + i];
+    const masked = (word >>> shift) & mask;
+    const sample = signed && (masked & signBit) !== 0 ? masked - signedMod : masked;
+    const v = sample * slope + intercept;
+    if (!Number.isFinite(v)) {
+      throw new Error('non-finite scaled pixel value during read-back decode');
+    }
+    out[i] = v;
+  }
+  return out;
+}
+
+export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [], pixelTol = 1e-3, geomTolMm = 1e-3) {
+  const coercions = [];
+  const escalations = [];
+  let maxPixelDelta = 0;
+  let maxGeometryDeltaMm = 0;
+  let sealed;
+  let remote;
+  try {
+    sealed = parseDicom(sealedBytes);
+  } catch (err) {
+    escalations.push({ attribute: 'LocalObject', kind: 'local-unparseable', detail: err.message });
+    return { verified: false, maxPixelDelta, maxGeometryDeltaMm, coercions, escalations };
+  }
+  try {
+    remote = parseDicom(remoteBytes);
+  } catch {
+    escalations.push({ attribute: 'RemoteObject', kind: 'remote-unparseable', detail: 'read-back DICOM object could not be parsed' });
+    return { verified: false, maxPixelDelta, maxGeometryDeltaMm, coercions, escalations };
+  }
+
+  const escalate = (attribute, kind, detail) => escalations.push({ attribute, kind, detail });
+  for (const attr of sealed.invalidNumericTags) {
+    escalate(attr, 'invalid-numeric-attribute', 'sealed object contains non-finite or malformed numeric attribute');
+  }
+  for (const attr of remote.invalidNumericTags) {
+    escalate(attr, 'invalid-numeric-attribute', 'read-back object contains non-finite or malformed numeric attribute');
+  }
+
+  // Presence parity for every skip-listed immutable tag (catches dropped required tags
+  // such as BitsAllocated/SamplesPerPixel/PixelRepresentation whose defaults would match).
+  for (const [tag, attrName] of EXPLICIT_IMMUTABLE_TAG_NAMES.entries()) {
+    if (sealed.datasetElements.has(tag) !== remote.datasetElements.has(tag)) {
+      escalate(attrName, 'immutable-attribute-presence-mismatch', `${attrName} added or removed on read-back`);
+    }
+  }
+
+  if (sealed.sopClassUid !== remote.sopClassUid) escalate('SOPClassUID', 'identity-mismatch', 'SOPClassUID differs on read-back');
+  if (sealed.sopInstanceUid !== remote.sopInstanceUid) escalate('SOPInstanceUID', 'identity-mismatch', 'SOPInstanceUID differs on read-back');
+  if (sealed.seriesInstanceUid !== remote.seriesInstanceUid) escalate('SeriesInstanceUID', 'identity-mismatch', 'SeriesInstanceUID differs on read-back');
+  if (sealed.studyInstanceUid !== remote.studyInstanceUid) escalate('StudyInstanceUID', 'identity-mismatch', 'StudyInstanceUID differs on read-back');
+  if (sealed.patientId !== remote.patientId) escalate('PatientID', 'identity-mismatch', 'PatientID differs on read-back');
+  if (sealed.issuerOfPatientId !== remote.issuerOfPatientId) escalate('IssuerOfPatientID', 'identity-mismatch', 'IssuerOfPatientID differs on read-back');
+  if (sealed.modality.toLowerCase() !== remote.modality.toLowerCase()) escalate('Modality', 'identity-mismatch', 'Modality differs on read-back');
+  if (sealed.frameOfReferenceUid !== remote.frameOfReferenceUid) escalate('FrameOfReferenceUID', 'geometry-mismatch', 'FrameOfReferenceUID differs on read-back');
+  if (sealed.rows !== remote.rows || sealed.columns !== remote.columns || sealed.samplesPerPixel !== remote.samplesPerPixel) {
+    escalate('ImageMatrix', 'geometry-mismatch', `matrix ${sealed.rows}x${sealed.columns}x${sealed.samplesPerPixel} vs ${remote.rows}x${remote.columns}x${remote.samplesPerPixel}`);
+  }
+  if (sealed.photometricInterpretation.toLowerCase() !== remote.photometricInterpretation.toLowerCase()) {
+    escalate('PhotometricInterpretation', 'pixel-mismatch', 'PhotometricInterpretation differs on read-back');
+  }
+  if (sealed.bitsAllocated !== remote.bitsAllocated) escalate('BitsAllocated', 'pixel-mismatch', 'BitsAllocated differs on read-back');
+  if (sealed.bitsStored !== remote.bitsStored) escalate('BitsStored', 'pixel-mismatch', 'BitsStored differs on read-back');
+  if (sealed.highBit !== remote.highBit) escalate('HighBit', 'pixel-mismatch', 'HighBit differs on read-back');
+  if (sealed.pixelRepresentation !== remote.pixelRepresentation) escalate('PixelRepresentation', 'pixel-mismatch', 'PixelRepresentation differs on read-back');
+  if (JSON.stringify(sealed.imageType) !== JSON.stringify(remote.imageType)) {
+    escalate('ImageType', 'derivation-mismatch', 'ImageType differs on read-back');
+  }
+
+  const checkExactScalar = (attr, kind, a, b, tol) => {
+    if (a !== null && b !== null) {
+      const d = Math.abs(a - b);
+      if (!Number.isFinite(d) || d > tol) {
+        escalate(attr, kind, `${attr} differs on read-back`);
+      }
+    } else if (a !== null || b !== null) {
+      escalate(attr, kind, `${attr} missing or added on read-back`);
+    }
+  };
+  checkExactScalar('RescaleSlope', 'units-mismatch', sealed.rescaleSlope, remote.rescaleSlope, 1e-9);
+  checkExactScalar('RescaleIntercept', 'units-mismatch', sealed.rescaleIntercept, remote.rescaleIntercept, 1e-9);
+  if (sealed.rescaleType.toLowerCase() !== remote.rescaleType.toLowerCase()) {
+    // Do NOT echo arbitrary remote free text into transfer snapshots/audit.
+    escalate('RescaleType', 'units-mismatch', 'RescaleType differs on read-back');
+  }
+
+  const checkMmVec = (attr, a, b) => {
+    if (a && b && a.length === b.length) {
+      let maxD = 0;
+      let nonFinite = false;
+      for (let i = 0; i < a.length; i += 1) {
+        const d = Math.abs(a[i] - b[i]);
+        if (!Number.isFinite(d)) {
+          nonFinite = true;
+          break;
+        }
+        if (d > maxD) maxD = d;
+      }
+      if (nonFinite) {
+        escalate(attr, 'geometry-mismatch', `${attr} contains non-finite value`);
+      } else {
+        if (maxD > maxGeometryDeltaMm) maxGeometryDeltaMm = maxD;
+        if (maxD > geomTolMm) escalate(attr, 'geometry-mismatch', `max delta ${maxD.toFixed(6)} exceeds tolerance ${geomTolMm}`);
+      }
+    } else if (a || b) {
+      escalate(attr, 'geometry-mismatch', `${attr} missing or altered on read-back`);
+    }
+  };
+  checkMmVec('ImagePositionPatient', sealed.imagePositionPatient, remote.imagePositionPatient);
+  checkMmVec('PixelSpacing', sealed.pixelSpacing, remote.pixelSpacing);
+
+  // Unitless direction cosines use a dedicated angular/cosine tolerance, NOT geometryToleranceMm!
+  if (sealed.imageOrientationPatient && remote.imageOrientationPatient) {
+    let maxCosD = 0;
+    let nonFinite = false;
+    for (let i = 0; i < 6; i += 1) {
+      const d = Math.abs(sealed.imageOrientationPatient[i] - remote.imageOrientationPatient[i]);
+      if (!Number.isFinite(d)) {
+        nonFinite = true;
+        break;
+      }
+      if (d > maxCosD) maxCosD = d;
+    }
+    if (nonFinite || maxCosD > ORIENTATION_COSINE_TOLERANCE) {
+      escalate('ImageOrientationPatient', 'geometry-mismatch', `direction cosine delta ${maxCosD.toFixed(6)} exceeds tolerance ${ORIENTATION_COSINE_TOLERANCE}`);
+    }
+  } else if (sealed.imageOrientationPatient || remote.imageOrientationPatient) {
+    escalate('ImageOrientationPatient', 'geometry-mismatch', 'ImageOrientationPatient missing or altered on read-back');
+  }
+
+  const checkMmScalar = (attr, a, b) => {
+    if (a !== null && b !== null) {
+      const d = Math.abs(a - b);
+      if (!Number.isFinite(d)) {
+        escalate(attr, 'geometry-mismatch', `${attr} contains non-finite value`);
+      } else {
+        if (d > maxGeometryDeltaMm) maxGeometryDeltaMm = d;
+        if (d > geomTolMm) escalate(attr, 'geometry-mismatch', `delta ${d.toFixed(6)} exceeds tolerance ${geomTolMm}`);
+      }
+    } else if (a !== null || b !== null) {
+      escalate(attr, 'geometry-mismatch', `${attr} missing or altered on read-back`);
+    }
+  };
+  checkMmScalar('SliceThickness', sealed.sliceThickness, remote.sliceThickness);
+  checkMmScalar('SpacingBetweenSlices', sealed.spacingBetweenSlices, remote.spacingBetweenSlices);
+
+  const sealedItems = sealed.sourceImageItems.map(item => JSON.stringify(item)).sort();
+  const remoteItems = remote.sourceImageItems.map(item => JSON.stringify(item)).sort();
+  if (JSON.stringify(sealedItems) !== JSON.stringify(remoteItems)) {
+    escalate('SourceImageSequence', 'reference-mismatch', `source image sequence items differ (sealed ${sealedItems.length} vs read-back ${remoteItems.length})`);
+  }
+
+  try {
+    const sp = decodeScaledPixels(sealedBytes, sealed);
+    const rp = decodeScaledPixels(remoteBytes, remote);
+    if (sp.length !== rp.length) {
+      escalate('PixelData', 'pixel-mismatch', `pixel count ${sp.length} vs ${rp.length}`);
+    } else {
+      let maxD = 0;
+      let nonFinite = false;
+      for (let i = 0; i < sp.length; i += 1) {
+        const d = Math.abs(sp[i] - rp[i]);
+        if (!Number.isFinite(d)) {
+          nonFinite = true;
+          break;
+        }
+        if (d > maxD) maxD = d;
+      }
+      if (nonFinite) {
+        escalate('PixelData', 'pixel-mismatch', 'non-finite pixel delta on read-back');
+      } else {
+        maxPixelDelta = maxD;
+        if (maxD > pixelTol) {
+          escalate('PixelData', 'pixel-mismatch', `max physical pixel delta ${maxD.toFixed(6)} exceeds tolerance ${pixelTol}`);
+        }
+      }
+    }
+  } catch {
+    escalate('PixelData', 'pixel-decode-error', 'read-back pixel data could not be decoded');
+  }
+
+  const allowedSet = new Set(allowedCoercions.map(a => String(a).trim().toLowerCase()));
+  const recordCoercible = attribute => {
+    if (allowedSet.has(attribute.toLowerCase())) {
+      coercions.push({ attribute, kind: 'permitted-coercion', detail: 'attribute coerced within destination allowedCoercions policy' });
+    } else {
+      escalations.push({ attribute, kind: 'unexpected-coercion', detail: 'attribute altered outside destination allowedCoercions policy' });
+    }
+  };
+
+  if (sealed.transferSyntaxUid !== remote.transferSyntaxUid) {
+    recordCoercible('TransferSyntaxUID');
+  }
+
+  const allTags = [...new Set([...sealed.datasetElements.keys(), ...remote.datasetElements.keys()])].sort();
+  let privateTagsChanged = false;
+  for (const tag of allTags) {
+    if (EXPLICIT_IMMUTABLE_TAGS.has(tag)) continue;
+    const sRaw = sealed.datasetElements.get(tag);
+    const rRaw = remote.datasetElements.get(tag);
+    const sTrim = sRaw ? trimDicomPadding(sRaw) : null;
+    const rTrim = rRaw ? trimDicomPadding(rRaw) : null;
+    if (sTrim && rTrim && sTrim.equals(rTrim)) continue;
+    const group = Number.parseInt(tag.slice(0, 4), 16);
+    if (group % 2 === 1) {
+      privateTagsChanged = true;
+      continue;
+    }
+    const coercibleName = COERCIBLE_TAG_MAP.get(tag);
+    if (coercibleName) {
+      recordCoercible(coercibleName);
+    } else {
+      escalations.push({
+        attribute: `(${tag.toUpperCase()})`,
+        kind: 'unexpected-tag-change',
+        detail: 'dataset attribute added, removed, or altered on read-back',
+      });
+    }
+  }
+  if (privateTagsChanged || remote.hasPrivateTags !== sealed.hasPrivateTags) {
+    recordCoercible('PrivateTags');
+  }
+
+  return { verified: escalations.length === 0, maxPixelDelta, maxGeometryDeltaMm, coercions, escalations };
 }

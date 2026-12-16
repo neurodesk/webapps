@@ -115,6 +115,14 @@ test('describeConnectionError explains mixed content, certificates, tokens and u
   assert.equal(tls.code, 'unreachable');
   assert.match(tls.message, /accept the certificate/);
   assert.match(tls.message, /192\.168\.1\.20:8765\/api\/v1\/info/);
+  assert.match(tls.message, /Local network access/i);
+  assert.match(tls.message, /--allow-origin/);
+  const desktop = describeConnectionError(failed, { pageOrigin: 'http://127.0.0.1:41234', baseUrl: 'https://pacs.clinic.local:8765', isDesktopOffline: true });
+  assert.equal(desktop.code, 'unreachable');
+  assert.match(desktop.message, /NEURODESK_COMPUTE_ORIGINS/);
+  const originDenied = describeConnectionError(new ComputeError('http-403', '403 Forbidden', { status: 403 }), {});
+  assert.equal(originDenied.code, 'origin-denied');
+  assert.match(originDenied.message, /--allow-origin/);
   const token = describeConnectionError(new ComputeError('unauthorized', 'nope', { status: 401 }), {});
   assert.equal(token.code, 'unauthorized');
   const invalid = describeConnectionError(new ComputeError('invalid-address', 'bad'), {});

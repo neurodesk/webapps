@@ -92,6 +92,8 @@ pub struct ServeConfig {
     pub retain: Duration,
     /// Extra origins allowed by CORS.
     pub allow_origins: Vec<String>,
+    /// When true, admit only explicit `--allow-origin` entries and the server's own origin.
+    pub strict_origins: bool,
     /// TLS mode.
     pub tls: TlsMode,
     /// Directory with static files served at `/`.
@@ -136,6 +138,7 @@ impl ServeConfig {
             parallel: 1,
             retain: Duration::from_secs(3600),
             allow_origins: Vec::new(),
+            strict_origins: false,
             tls: TlsMode::Insecure,
             www: None,
             max_upload_bytes: 4 * 1024 * 1024 * 1024,

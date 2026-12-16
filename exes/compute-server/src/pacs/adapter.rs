@@ -106,19 +106,33 @@ pub enum MemoryStoreBehavior {
     RejectSlot(usize),
     UnknownSlot(usize),
     WarnSlot(usize),
+    RejectDuplicate,
 }
 
+type StoreTransform = Arc<dyn Fn(usize, &[u8]) -> Vec<u8> + Send + Sync>;
+type HookCallback = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// Shared state for an in-memory remote PACS (used by unit & conformance tests).
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct MemoryPacs {
     inner: Mutex<MemoryPacsInner>,
 }
 
-#[derive(Debug, Default)]
+impl std::fmt::Debug for MemoryPacs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MemoryPacs").finish()
+    }
+}
+
+#[derive(Default)]
 struct MemoryPacsInner {
     remote: BTreeMap<String, Vec<u8>>,
     local_copies: BTreeMap<String, Vec<u8>>,
     store_behavior: MemoryStoreBehavior,
+    store_transform: Option<StoreTransform>,
+    on_verify_query: Option<HookCallback>,
+    retrieve_calls: usize,
+    read_back_calls: usize,
     delay_ms: u64,
     next_op: u64,
 }
@@ -157,6 +171,34 @@ impl MemoryPacs {
 
     pub fn set_delay_ms(&self, delay_ms: u64) {
         self.inner.lock().unwrap().delay_ms = delay_ms;
+    }
+
+    /// Installs a deterministic byte transform applied when objects are stored
+    /// to the simulated remote archive (for testing permitted/unexpected attribute
+    /// coercion and pixel tampering during read-back verification).
+    pub fn set_store_transform<F>(&self, transform: Option<F>)
+    where
+        F: Fn(usize, &[u8]) -> Vec<u8> + Send + Sync + 'static,
+    {
+        self.inner.lock().unwrap().store_transform =
+            transform.map(|f| Arc::new(f) as StoreTransform);
+    }
+
+    /// Installs a test callback invoked during `verify_query` (e.g. to simulate
+    /// owner disconnect or grant revocation mid-verification).
+    pub fn set_on_verify_query<F>(&self, hook: Option<F>)
+    where
+        F: Fn(&str) + Send + Sync + 'static,
+    {
+        self.inner.lock().unwrap().on_verify_query = hook.map(|f| Arc::new(f) as HookCallback);
+    }
+
+    pub fn read_back_calls(&self) -> usize {
+        self.inner.lock().unwrap().read_back_calls
+    }
+
+    pub fn retrieve_calls(&self) -> usize {
+        self.inner.lock().unwrap().retrieve_calls
     }
 }
 
@@ -295,7 +337,59 @@ impl NodeAdapter {
         match self {
             NodeAdapter::Orthanc(a) => a.verify_query(study_uid, series_uid, sop_uid).await,
             NodeAdapter::DicomWeb(a) => a.verify_query(study_uid, series_uid, sop_uid).await,
-            NodeAdapter::Memory(m) => Ok(m.remote_contains(sop_uid)),
+            NodeAdapter::Memory(m) => {
+                let hook = m.inner.lock().unwrap().on_verify_query.clone();
+                if let Some(cb) = hook {
+                    cb(sop_uid);
+                }
+                Ok(m.remote_contains(sop_uid))
+            }
+        }
+    }
+
+    /// Reads delivered SOP instances back from the remote destination archive
+    /// so the gateway can verify decoded pixels, geometry, identity, references,
+    /// units and attribute coercion against the sealed local objects.
+    pub async fn read_back_instances(
+        &self,
+        study_uid: &str,
+        series_uid: &str,
+        sop_uids: &[String],
+        spool_limit_bytes: u64,
+    ) -> Result<Vec<RetrievedInstance>, RetrieveFailure> {
+        if let NodeAdapter::Memory(m) = self {
+            m.inner.lock().unwrap().read_back_calls += 1;
+        }
+        self.retrieve_instances(study_uid, series_uid, sop_uids, spool_limit_bytes)
+            .await
+    }
+
+    /// Fail-closed purge of any transient local copies matching `sop_uids` or
+    /// `extra_local_ids` from the gateway's private adapter store BEFORE
+    /// read-back retrieval, so a post-crash stale staging copy cannot mask the
+    /// remote destination's stored bytes when `OverwriteInstances` is disabled.
+    pub async fn purge_local_sops(
+        &self,
+        sop_uids: &[String],
+        extra_local_ids: &[String],
+    ) -> Result<(), String> {
+        match self {
+            NodeAdapter::Orthanc(a) => a.purge_local_sops(sop_uids, extra_local_ids).await,
+            NodeAdapter::DicomWeb(_) => Ok(()),
+            NodeAdapter::Memory(m) => {
+                let mut guard = m.inner.lock().unwrap();
+                for id in extra_local_ids {
+                    guard.local_copies.remove(id);
+                }
+                let sop_set: std::collections::BTreeSet<&str> =
+                    sop_uids.iter().map(String::as_str).collect();
+                guard.local_copies.retain(|_, bytes| {
+                    parse_dicom(bytes)
+                        .map(|p| !sop_set.contains(p.sop_instance_uid.as_str()))
+                        .unwrap_or(true)
+                });
+                Ok(())
+            }
         }
     }
 
@@ -461,6 +555,7 @@ async fn memory_retrieve(
         tokio::time::sleep(Duration::from_millis(delay)).await;
     }
     let mut guard = mem.inner.lock().unwrap();
+    guard.retrieve_calls += 1;
     let mut out = Vec::with_capacity(sop_uids.len());
     let mut created_ids: Vec<String> = Vec::new();
     let mut spool: u64 = guard.local_copies.values().map(|v| v.len() as u64).sum();
@@ -516,7 +611,21 @@ async fn memory_store(
     let local_id = format!("mem-stage-{}", guard.next_op);
     guard.local_copies.insert(local_id.clone(), bytes.to_vec());
 
+    let stored_bytes = match &guard.store_transform {
+        Some(transform) => transform(slot, bytes),
+        None => bytes.to_vec(),
+    };
+
     match guard.store_behavior {
+        MemoryStoreBehavior::RejectDuplicate if guard.remote.contains_key(sop_uid) => {
+            Ok(StoreReceipt {
+                outcome: StoreSlotOutcome::Rejected,
+                adapter_operation_id: Some(op_id),
+                adapter_local_id: Some(local_id),
+                warning: None,
+                error: Some(format!("duplicate SOPInstanceUID rejected: {sop_uid}")),
+            })
+        }
         MemoryStoreBehavior::RejectSlot(target) if target == slot => Ok(StoreReceipt {
             outcome: StoreSlotOutcome::Rejected,
             adapter_operation_id: Some(op_id),
@@ -532,7 +641,7 @@ async fn memory_store(
             error: Some("lost destination acknowledgement".into()),
         }),
         MemoryStoreBehavior::WarnSlot(target) if target == slot => {
-            guard.remote.insert(sop_uid.to_string(), bytes.to_vec());
+            guard.remote.insert(sop_uid.to_string(), stored_bytes);
             Ok(StoreReceipt {
                 outcome: StoreSlotOutcome::AcceptedWithWarning,
                 adapter_operation_id: Some(op_id),
@@ -542,7 +651,7 @@ async fn memory_store(
             })
         }
         _ => {
-            guard.remote.insert(sop_uid.to_string(), bytes.to_vec());
+            guard.remote.insert(sop_uid.to_string(), stored_bytes);
             Ok(StoreReceipt {
                 outcome: StoreSlotOutcome::Accepted,
                 adapter_operation_id: Some(op_id),
@@ -1182,6 +1291,60 @@ impl OrthancAdapter {
     async fn delete_local(&self, local_ids: &[String]) -> Result<(), String> {
         for id in local_ids {
             self.delete_path(&format!("/instances/{id}")).await?;
+        }
+        Ok(())
+    }
+
+    async fn find_all_local_ids_for_sop(&self, sop_uid: &str) -> Result<Vec<String>, String> {
+        let found = self
+            .post_json(
+                "/tools/find",
+                &json!({
+                    "Level": "Instance",
+                    "Query": {
+                        "SOPInstanceUID": sop_uid
+                    }
+                }),
+            )
+            .await?;
+        let arr = found
+            .as_array()
+            .ok_or_else(|| "PACS adapter /tools/find returned non-array".to_string())?;
+        let mut ids = Vec::with_capacity(arr.len());
+        for entry in arr {
+            let id = entry
+                .as_str()
+                .ok_or_else(|| "PACS adapter /tools/find returned non-string ID".to_string())?;
+            ids.push(id.to_string());
+        }
+        Ok(ids)
+    }
+
+    async fn purge_local_sops(
+        &self,
+        sop_uids: &[String],
+        extra_local_ids: &[String],
+    ) -> Result<(), String> {
+        let mut deleted = std::collections::BTreeSet::new();
+        for id in extra_local_ids {
+            if deleted.insert(id.clone()) {
+                self.delete_path(&format!("/instances/{id}")).await?;
+            }
+        }
+        for sop_uid in sop_uids {
+            let ids = self.find_all_local_ids_for_sop(sop_uid).await?;
+            for id in ids {
+                if deleted.insert(id.clone()) {
+                    self.delete_path(&format!("/instances/{id}")).await?;
+                }
+            }
+            let remaining = self.find_all_local_ids_for_sop(sop_uid).await?;
+            if !remaining.is_empty() {
+                return Err(format!(
+                    "gateway local Orthanc still retains {} stale copy(ies) of SOP {sop_uid}",
+                    remaining.len()
+                ));
+            }
         }
         Ok(())
     }

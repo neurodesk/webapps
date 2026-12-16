@@ -8,7 +8,14 @@ configuration (`--pacs-config` / `pacs`). Stage 2 (shared `SourceContext`,
 per-frame affine-to-source-plane validator, pure `derivedMR` serializer with
 decoded pixel self-check, shared `nd-pacs-panel` review UI, and Easy-MP2RAGE
 T1 integration) is implemented in `@neurodesk/webapp-components` (`pacs`,
-`elements/pacs-panel`) and `apps/easy-mp2rage`. Both servers omit the `dicom`
+`elements/pacs-panel`) and `apps/easy-mp2rage`. Stage 3 (destination
+qualification: structured product/coercion profile metadata, gateway-side
+`readBack` pixel/geometry/identity/units/coercion verification, operator
+`record-viewer-confirmation`, `--strict-origins` isolated CORS enforcement,
+CA-trusted HTTPS, browser Local Network Access / desktop `NEURODESK_COMPUTE_ORIGINS`
+policy verification, and Orthanc 1.12.8 + Stone Web Viewer qualification) is
+documented in [pacs-destination-qualification.md](pacs-destination-qualification.md).
+Both servers omit the `dicom`
 capability unless explicitly configured and granted. A client must keep archive
 operations disabled when discovery omits it. Existing compute jobs and local
 downloads remain unchanged.

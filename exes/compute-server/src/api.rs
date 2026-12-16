@@ -140,6 +140,7 @@ impl IntoResponse for ApiError {
 pub fn router(state: AppState) -> Router {
     let policy = CorsPolicy {
         extra: state.config.allow_origins.clone(),
+        strict_origins: state.config.strict_origins,
         scheme: state.config.scheme(),
     };
     let max_body = usize::try_from(state.config.max_upload_bytes).unwrap_or(usize::MAX);

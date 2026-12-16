@@ -42,16 +42,34 @@ export function isLoopback(baseUrl) {
   }
 }
 
+function isPrivateOrLocalHost(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  if (LOOPBACK.has(h) || LOOPBACK.has(`[${h}]`)) return true;
+  if (h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.lan')) return true;
+  if (/^10\.\d+\.\d+\.\d+$/.test(h)) return true;
+  if (/^192\.168\.\d+\.\d+$/.test(h)) return true;
+  const m172 = /^172\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  return false;
+}
+
 /**
  * Explain a failed connection in words a clinician can act on. Browsers report
- * blocked mixed content, untrusted certificates and unreachable hosts with the
- * same opaque TypeError, so the explanation is derived from the two origins.
+ * blocked mixed content, untrusted certificates, denied local-network permissions,
+ * CORS origin rejections and unreachable hosts with the same opaque TypeError, so
+ * the explanation is derived from the two origins and environment.
  */
-export function describeConnectionError(error, { pageOrigin = '', baseUrl = '' } = {}) {
+export function describeConnectionError(error, { pageOrigin = '', baseUrl = '', isDesktopOffline = false } = {}) {
   if (error instanceof ComputeError && error.code === 'invalid-address') return { code: error.code, message: error.message };
   if (error?.name === 'AbortError') return { code: 'cancelled', message: 'Connection cancelled' };
   if (error instanceof ComputeError && error.status === 401) {
     return { code: 'unauthorized', message: 'The server rejected the access token. Copy the token printed when the server started.' };
+  }
+  if (error instanceof ComputeError && error.status === 403 && error.code === 'http-403') {
+    return {
+      code: 'origin-denied',
+      message: 'This origin is not permitted by the compute server. Add this site with --allow-origin on neurodesk-compute.',
+    };
   }
   if (error instanceof ComputeError && error.status) {
     return { code: error.code, message: `The server answered with an error: ${error.message}` };
@@ -71,15 +89,25 @@ export function describeConnectionError(error, { pageOrigin = '', baseUrl = '' }
         + 'Start the server with its HTTPS address (it makes its own certificate) or open the app from the server\'s own address.',
     };
   }
+  const crossOrigin = Boolean(page && target && page.origin !== target.origin);
+  const privateTarget = Boolean(target && isPrivateOrLocalHost(target.hostname));
+  const desktopHint = isDesktopOffline
+    ? ' In the desktop suite, confirm this server origin is listed in NEURODESK_COMPUTE_ORIGINS.'
+    : '';
+  const pnaHint = crossOrigin && privateTarget && !isDesktopOffline
+    ? ' Also confirm browser Local network access permission is allowed for this site and this origin is permitted by --allow-origin.'
+    : crossOrigin && !isDesktopOffline
+      ? ' Also confirm this origin is permitted by --allow-origin.'
+      : '';
   if (target?.protocol === 'https:') {
     return {
       code: 'unreachable',
       message: `Could not reach ${target.host}. If the server uses its own certificate, open ${baseUrl}/api/v1/info in a new tab once, `
-        + 'accept the certificate, then connect again. Otherwise check the address, port and firewall.',
+        + `accept the certificate, then connect again. Otherwise check the address, port and firewall.${pnaHint}${desktopHint}`,
     };
   }
   return {
     code: 'unreachable',
-    message: `Could not reach ${target?.host || 'the server'}. Check that neurodesk-compute is running and that the address, port and firewall allow this connection.`,
+    message: `Could not reach ${target?.host || 'the server'}. Check that neurodesk-compute is running and that the address, port and firewall allow this connection.${pnaHint}${desktopHint}`,
   };
 }

@@ -19,6 +19,9 @@ pub const BUILTIN_ORIGINS: &[&str] = &[
 pub struct CorsPolicy {
     /// Additional origins from `--allow-origin`.
     pub extra: Vec<String>,
+    /// When true, built-in Neurodesk and loopback origins are NOT automatically
+    /// admitted; only `--allow-origin` entries and the server's own origin are allowed.
+    pub strict_origins: bool,
     /// Scheme of this server, used to compute its own origin.
     pub scheme: &'static str,
 }
@@ -28,7 +31,7 @@ impl CorsPolicy {
     /// header, so that the server's own origin is allowed.
     pub fn allows(&self, origin: &str, host: Option<&str>) -> bool {
         let origin_lower = origin.to_ascii_lowercase();
-        if BUILTIN_ORIGINS.contains(&origin_lower.as_str()) {
+        if !self.strict_origins && BUILTIN_ORIGINS.contains(&origin_lower.as_str()) {
             return true;
         }
         if self
@@ -44,7 +47,7 @@ impl CorsPolicy {
                 return true;
             }
         }
-        is_loopback_origin(&origin_lower)
+        !self.strict_origins && is_loopback_origin(&origin_lower)
     }
 }
 
@@ -145,6 +148,7 @@ mod tests {
     fn origin_policy() {
         let policy = CorsPolicy {
             extra: vec!["https://mirror.example".to_string()],
+            strict_origins: false,
             scheme: "http",
         };
         assert!(policy.allows("https://webapps.neurodesk.org", None));
@@ -157,5 +161,20 @@ mod tests {
         assert!(!policy.allows("https://evil.example", None));
         assert!(!policy.allows("http://localhost.evil.example", None));
         assert!(!policy.allows("http://localhost:abc", None));
+
+        let strict = CorsPolicy {
+            extra: vec!["https://pacs-apps.hospital.example".to_string()],
+            strict_origins: true,
+            scheme: "https",
+        };
+        assert!(strict.allows("https://pacs-apps.hospital.example", None));
+        assert!(strict.allows(
+            "https://gw.hospital.example:8765",
+            Some("gw.hospital.example:8765")
+        ));
+        assert!(!strict.allows("https://webapps.neurodesk.org", None));
+        assert!(!strict.allows("https://neurodesk.github.io", None));
+        assert!(!strict.allows("http://localhost:5173", None));
+        assert!(!strict.allows("http://127.0.0.1:8080", None));
     }
 }

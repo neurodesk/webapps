@@ -137,6 +137,31 @@ enum PacsAction {
         #[arg(long)]
         note: String,
     },
+    /// Record clinical viewer confirmation evidence for a delivery transfer.
+    RecordViewerConfirmation {
+        #[arg(long)]
+        data_dir: PathBuf,
+        #[arg(long)]
+        pacs_config: PathBuf,
+        #[arg(long)]
+        transfer_id: String,
+        #[arg(long)]
+        operator: String,
+        #[arg(long)]
+        viewer_product: String,
+        #[arg(long)]
+        viewer_version: String,
+        #[arg(long)]
+        patient_verified: bool,
+        #[arg(long)]
+        study_verified: bool,
+        #[arg(long)]
+        geometry_verified: bool,
+        #[arg(long)]
+        units_verified: bool,
+        #[arg(long, default_value = "")]
+        notes: String,
+    },
     /// List protected delivery records retained after expiry or revocation.
     ListProtected {
         #[arg(long)]
@@ -261,6 +286,9 @@ struct ServeArgs {
     /// Additional origin allowed by CORS (repeatable).
     #[arg(long = "allow-origin")]
     allow_origin: Vec<String>,
+    /// Admit only explicit `--allow-origin` entries and the server's own origin (blocks built-in public/loopback origins).
+    #[arg(long)]
+    strict_origins: bool,
     /// Site certificate (PEM); requires --tls-key.
     #[arg(long, requires = "tls_key")]
     tls_cert: Option<PathBuf>,
@@ -582,6 +610,7 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
             parallel: args.parallel.max(1),
             retain,
             allow_origins: args.allow_origin.clone(),
+            strict_origins: args.strict_origins,
             tls: tls_mode,
             www,
             max_upload_bytes: args.max_upload_bytes,
@@ -1379,6 +1408,68 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
             let (_locks, store, _single_owner) = open_offline(&data_dir, &pacs_config)?;
             let snap = store
                 .record_slot_evidence(&transfer_id, slot, outcome, &op_name, &note)
+                .map_err(|e| e.message)?;
+            store.shutdown();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&snap).map_err(|e| e.to_string())?
+            );
+            Ok(())
+        }
+        PacsAction::RecordViewerConfirmation {
+            data_dir,
+            pacs_config,
+            transfer_id,
+            operator: op_name,
+            viewer_product,
+            viewer_version,
+            patient_verified,
+            study_verified,
+            geometry_verified,
+            units_verified,
+            notes,
+        } => {
+            if let Some(resp) = operator::try_send(
+                &data_dir,
+                &OperatorRequest::RecordViewerConfirmation {
+                    transfer_id: transfer_id.clone(),
+                    operator: op_name.clone(),
+                    viewer_product: viewer_product.clone(),
+                    viewer_version: viewer_version.clone(),
+                    patient_verified,
+                    study_verified,
+                    geometry_verified,
+                    units_verified,
+                    notes: notes.clone(),
+                },
+            )
+            .await?
+            {
+                if resp.ok {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp.result.unwrap_or_default())
+                            .map_err(|e| e.to_string())?
+                    );
+                    return Ok(());
+                }
+                return Err(resp
+                    .error
+                    .unwrap_or_else(|| "record-viewer-confirmation failed".into()));
+            }
+            let (_locks, store, _single_owner) = open_offline(&data_dir, &pacs_config)?;
+            let snap = store
+                .record_viewer_confirmation(
+                    &transfer_id,
+                    &op_name,
+                    &viewer_product,
+                    &viewer_version,
+                    patient_verified,
+                    study_verified,
+                    geometry_verified,
+                    units_verified,
+                    &notes,
+                )
                 .map_err(|e| e.message)?;
             store.shutdown();
             println!(

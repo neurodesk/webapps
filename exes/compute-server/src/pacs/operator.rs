@@ -74,6 +74,17 @@ pub enum OperatorRequest {
         operator: String,
         note: String,
     },
+    RecordViewerConfirmation {
+        transfer_id: String,
+        operator: String,
+        viewer_product: String,
+        viewer_version: String,
+        patient_verified: bool,
+        study_verified: bool,
+        geometry_verified: bool,
+        units_verified: bool,
+        notes: String,
+    },
     ListProtected,
     ResolveProtected {
         record_id: String,
@@ -248,6 +259,29 @@ async fn handle_request(
             note,
         } => store
             .record_slot_evidence(&transfer_id, slot, status, &operator, &note)
+            .map_err(|e| e.message),
+        OperatorRequest::RecordViewerConfirmation {
+            transfer_id,
+            operator,
+            viewer_product,
+            viewer_version,
+            patient_verified,
+            study_verified,
+            geometry_verified,
+            units_verified,
+            notes,
+        } => store
+            .record_viewer_confirmation(
+                &transfer_id,
+                &operator,
+                &viewer_product,
+                &viewer_version,
+                patient_verified,
+                study_verified,
+                geometry_verified,
+                units_verified,
+                &notes,
+            )
             .map_err(|e| e.message),
         OperatorRequest::ListProtected => {
             serde_json::to_value(store.protected_deliveries()).map_err(|e| e.to_string())

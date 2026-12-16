@@ -138,4 +138,7 @@ export function hasDicomCapability(info: ComputeInfo | null | undefined): boolea
 export function createComputeClient(options: ComputeClientOptions): ComputeClient;
 export function normalizeBaseUrl(input: string): string;
 export function isLoopback(baseUrl: string): boolean;
-export function describeConnectionError(error: unknown, context?: { pageOrigin?: string; baseUrl?: string }): { code: string; message: string };
+export function describeConnectionError(
+  error: unknown,
+  context?: { pageOrigin?: string; baseUrl?: string; isDesktopOffline?: boolean },
+): { code: string; message: string };

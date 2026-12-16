@@ -166,7 +166,8 @@ export function defineComputeConnection(view = globalThis.window) {
         if (controller.signal.aborted) return null;
         if (error.status === 401) this.#session(baseUrl, '');
         const pageOrigin = this.ownerDocument.defaultView?.location?.origin || '';
-        this.#set('error', describeConnectionError(error, { pageOrigin, baseUrl }).message);
+        const isDesktopOffline = Boolean(this.ownerDocument.documentElement?.hasAttribute('data-neurodesk-offline'));
+        this.#set('error', describeConnectionError(error, { pageOrigin, baseUrl, isDesktopOffline }).message);
         return null;
       }
     }
