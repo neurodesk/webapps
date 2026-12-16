@@ -377,3 +377,35 @@ test('an SDC pipeline release keeps the app and package on the same UTC version'
   assert.equal((await json('packages/sdc')).version, '0.1.20261020');
   assert.match(await readFile(join(root, 'packages/sdc/CHANGELOG.md'), 'utf8'), /Validate reverse-pair metadata/);
 });
+
+test('scoped --only releases consume only targeted changesets, keep linked pairs together, and reject mixed changesets', async (t) => {
+  const { root, put, json } = await fixture(t);
+  await put('.changeset/synthsr-feature.md', '---\n"@neurodesk/synthsr": minor\n---\n\nAdd new SynthSR model.\n');
+  await put('.changeset/zarro-fix.md', '---\n"zarro": patch\n---\n\nUnrelated Zarro fix.\n');
+  await put('.changeset/shared-ui.md', '---\n"@neurodesk/webapp-components": patch\n---\n\nUnselected shared update.\n');
+
+  // Unknown targets fail before touching anything.
+  await assert.rejects(planRelease(root, { date: '20261001', only: ['does-not-exist'] }), /Unknown release target: does-not-exist/);
+
+  // Scoped release moves synthsr + @neurodesk/synthsr together and leaves other changesets intact.
+  const scoped = await planRelease(root, { date: '20261001', only: ['synthsr'] });
+  assert.deepEqual(scoped.plan.changesets.map((cs) => cs.id), ['synthsr-feature']);
+  assert.deepEqual(
+    scoped.plan.releases.map(({ name, newVersion }) => [name, newVersion]).sort(),
+    [['@neurodesk/synthsr', '0.3.20261001'], ['synthsr', '0.3.20261001']],
+  );
+  await applyRelease(scoped);
+  assert.equal((await json('apps/synthsr')).version, '0.3.20261001');
+  assert.equal((await json('packages/synthsr')).version, '0.3.20261001');
+  assert.equal((await json('apps/zarro')).version, '0.1.20260930');
+  assert.equal((await json('packages/components')).version, '0.1.3');
+  const remaining = (await readdir(join(root, '.changeset'))).filter((name) => name.endsWith('.md')).sort();
+  assert.deepEqual(remaining, ['shared-ui.md', 'zarro-fix.md']);
+
+  // A mixed changeset spanning inside and outside --only is rejected with the widened --only list.
+  await put('.changeset/mixed.md', '---\n"synthsr": patch\n"zarro": patch\n---\n\nCross-app change.\n');
+  await assert.rejects(
+    planRelease(root, { date: '20261002', only: ['synthsr'] }),
+    /also name packages outside --only.*--only synthsr,zarro/,
+  );
+});
