@@ -2,7 +2,7 @@
 // pairing each input's b = 0 mean into a two-volume 4D stack (the benchmarked configuration),
 // building acquisition parameters, parsing progress lines, naming outputs, and recording metadata.
 import { acqparamsText } from "@neurodesk/pepolar";
-import { bidsStem } from "./pipeline.js";
+import { bidsStem, readoutNote } from "./pipeline.js";
 
 export const PEPOLAR_METHOD = "pepolar-bspline-clean-room";
 
@@ -11,19 +11,20 @@ export const PEPOLAR_METHOD = "pepolar-bspline-clean-room";
  * and builds the matching file-voxel-axis acqparams text. Supports unequal TotalReadoutTime,
  * 6-DOF head movement between the two images, and odd spatial dimensions directly.
  * @param inputs [{ dims, mean: Float64Array, used, sidecar }] image 1 first
+ * @param readouts [{ readout, source }] each image's readout time (s) and where it came from
  */
-export function pepolarInput([first, second]) {
+export function pepolarInput([first, second], readouts) {
   const dims = first.dims.slice(0, 3);
   const voxels = dims[0] * dims[1] * dims[2];
   const data = new Float32Array(voxels * 2);
   data.set(first.mean, 0);
   data.set(second.mean, voxels);
-  const acqparams = acqparamsText([first, second].map((input) => ({
+  const acqparams = acqparamsText([first, second].map((input, k) => ({
     direction: input.sidecar.PhaseEncodingDirection,
-    readout: Number(input.sidecar.TotalReadoutTime),
+    readout: readouts[k].readout,
     volumes: 1,
   })));
-  return { data, dims: [...dims, 2], acqparams, averaged: [first.used, second.used] };
+  return { data, dims: [...dims, 2], acqparams, averaged: [first.used, second.used], readouts };
 }
 
 /** Parses a `level i/n: knots ...` start line from dwi-pepolar into { level, total, message, fraction }. */
@@ -56,24 +57,27 @@ export function pepolarOutputNames(name1, name2) {
 }
 
 /** Automation provenance for one B-spline PE-polar run. */
-export function pepolarProvenance({ reference, averaged, threads, phaseEncodingDirection, totalReadoutTime }) {
+export function pepolarProvenance({ reference, averaged, threads, phaseEncodingDirection, readouts }) {
   return {
     method: PEPOLAR_METHOD,
     reference,
     averaged,
     threads,
     phaseEncodingDirection,
-    totalReadoutTime,
+    totalReadoutTime: readouts[0].readout,
+    totalReadoutTimes: readouts.map((r) => r.readout),
+    totalReadoutTimeSources: readouts.map((r) => r.source),
   };
 }
 
 /** Field map JSON sidecar. */
-export function pepolarSidecar({ image1, image2, phaseEncodingDirection, totalReadoutTime, averaged }) {
+export function pepolarSidecar({ image1, image2, phaseEncodingDirection, readouts, averaged }) {
   return {
     Units: "Hz",
     Sources: [image1, image2],
     PhaseEncodingDirection: phaseEncodingDirection,
-    TotalReadoutTime: totalReadoutTime,
-    Description: `Susceptibility field from a reverse phase-encoding b = 0 mean pair (averaged from ${averaged[0]} and ${averaged[1]} b <= 50 volumes): dwi-pepolar (clean-room cubic B-spline and rigid-motion estimator following Andersson, Skare & Ashburner 2003, Apache-2.0). Sign convention: corrected1(x) = image1(x + field * TotalReadoutTime * PE sign) * J.`,
+    TotalReadoutTime: readouts[0].readout,
+    TotalReadoutTimeSource: readouts[0].source,
+    Description: `Susceptibility field from a reverse phase-encoding b = 0 mean pair (averaged from ${averaged[0]} and ${averaged[1]} b <= 50 volumes): dwi-pepolar (clean-room cubic B-spline and rigid-motion estimator following Andersson, Skare & Ashburner 2003, Apache-2.0). Sign convention: corrected1(x) = image1(x + field * TotalReadoutTime * PE sign) * J.${readoutNote(readouts.map((r) => r.source))}`,
   };
 }

@@ -1,6 +1,7 @@
 // Browser tests of the clean-room B-spline PE-polar method (@neurodesk/pepolar, Apache-2.0)
 // against `vite preview`: spatially varying phantom field agreement with PyHySCO (sign and
-// correlation), intent_code 2016 coefficients, unequal readout times + odd dimensions, the
+// correlation), intent_code 2016 coefficients, unequal readout times + odd dimensions, the readout
+// box's 0.05 s default, the
 // pinned ds005134-slab example with pepolar selected, and the `pepolar` automation operation.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -8,6 +9,12 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { createNiftiFromData, createNiftiHeaderFromVolume, readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import examples from "../examples.json" with { type: "json" };
 import { TRT, adoptPair, routeExample, syntheticPair } from "./fixtures.mjs";
+
+async function downloadText(page, label) {
+  const event = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: label }).getByRole("button", { name: "Download" }).click();
+  return readFileSync(await (await event).path(), "utf8");
+}
 
 async function downloadVolume(page, label) {
   const event = page.waitForEvent("download");
@@ -117,6 +124,26 @@ test("B-spline PE-polar handles unequal readout times and odd spatial dimensions
   const field = readNiftiFrames(await downloadVolume(page, "Field map (Hz)"));
   expect(field.dims).toEqual([9, 41, 5]);
   expect(field.data.every(Number.isFinite)).toBe(true);
+  // Unequal sidecar values are each image's own, so there is no shared box to edit.
+  await expect(page.locator("#pairReadoutField")).toBeHidden();
+  expect(await downloadText(page, "Acquisition parameters")).toBe("0 -1 0 0.05\n0 1 0 0.075\n");
+  // Swapping the field reference swaps each image's readout time along with it.
+  await page.locator("#reference").selectOption({ label: "sub-01_dir-PA_epi.nii.gz" });
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Field estimated with B-spline PE-polar", { timeout: 120000 });
+  expect(await downloadText(page, "Acquisition parameters")).toBe("0 1 0 0.075\n0 -1 0 0.05\n");
+  expect(JSON.parse(await downloadText(page, "Field map sidecar"))).toMatchObject({ TotalReadoutTime: 0.075, TotalReadoutTimeSource: "sidecar" });
+});
+
+test("B-spline PE-polar runs without TotalReadoutTime with the box's 0.05 s", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#method").selectOption("pepolar");
+  await page.locator("#imageInput").setInputFiles(syntheticPair({ readout: null }));
+  await expect(page.locator("#pairReadout")).toHaveValue("0.05");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Field estimated with B-spline PE-polar", { timeout: 120000 });
+  expect(await downloadText(page, "Acquisition parameters")).toBe("0 -1 0 0.05\n0 1 0 0.05\n");
+  expect(JSON.parse(await downloadText(page, "Field map sidecar"))).toMatchObject({ TotalReadoutTime: 0.05, TotalReadoutTimeSource: "default" });
 });
 
 test("loading the reverse-PE example while B-spline PE-polar is selected keeps the method and estimates the slab field", async ({ page, context }) => {
@@ -137,12 +164,21 @@ test("loading the reverse-PE example while B-spline PE-polar is selected keeps t
 
 test("the pepolar automation operation estimates the field and returns all seven artifacts", async ({ page }) => {
   const snapshot = () => page.evaluate(() => globalThis.neurodeskAutomation.dispatch("snapshot"));
-  const start = () => page.evaluate(() => globalThis.neurodeskAutomation.dispatch("start", { operation: "pepolar", parameters: {} }));
+  const start = () => page.evaluate(() => globalThis.neurodeskAutomation.dispatch("start", { operation: "pepolar", parameters: { totalReadoutTime: 0.07 } }));
   await page.goto("/");
   await adoptPair(page);
   await start();
   await expect.poll(async () => (await snapshot()).state, { timeout: 120000 }).toBe("succeeded");
   const { report } = await snapshot();
-  expect(report.provenance).toMatchObject({ method: "pepolar-bspline-clean-room", reference: "image1_sub-01_dir-AP_dwi.nii.gz" });
+  expect(report.provenance).toMatchObject({ method: "pepolar-bspline-clean-room", reference: "image1_sub-01_dir-AP_dwi.nii.gz", totalReadoutTimes: [0.07, 0.07], totalReadoutTimeSources: ["entered", "entered"] });
   expect(Object.keys(report.artifacts).sort()).toEqual(["acqparams", "corrected1", "corrected2", "field", "fieldcoef", "movpar", "sidecar"]);
+
+  // An explicit totalReadoutTime also overrides unequal sidecar readout times.
+  const unequal = syntheticPair();
+  unequal[4] = { ...unequal[4], buffer: Buffer.from(JSON.stringify({ PhaseEncodingDirection: "j", TotalReadoutTime: 0.075 })) };
+  await page.reload();
+  await adoptPair(page, unequal);
+  await start();
+  await expect.poll(async () => (await snapshot()).state, { timeout: 120000 }).toBe("succeeded");
+  expect((await snapshot()).report.provenance).toMatchObject({ totalReadoutTimes: [0.07, 0.07], totalReadoutTimeSources: ["entered", "entered"] });
 });

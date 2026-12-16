@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { b0Frames, bidsStem, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, selectPair, voxelSizes } from "../src/pipeline.js";
+import { DEFAULT_READOUT, b0Frames, bidsStem, chosenReadout, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, pairReadout, selectPair, sidecarReadout, voxelSizes } from "../src/pipeline.js";
 
 const entry = (name, pe, bval = null) => ({ image: { name }, sidecar: pe ? { PhaseEncodingDirection: pe, TotalReadoutTime: 0.04 } : null, bval });
 
@@ -20,20 +20,24 @@ test("pairs are refused unless the directions are opposite on one in-plane axis"
   assert.throws(() => selectPair([entry("a.nii.gz", "j"), entry("b.nii.gz", "j-"), entry("c.nii.gz", "j")]), /this selection has 3/);
 });
 
-test("both images need finite positive and equal readout times", () => {
-  const first = entry("sub-01_dir-AP_dwi.nii.gz", "j-");
-  const second = entry("sub-01_dir-PA_epi.nii.gz", "j");
-  for (const value of [undefined, null, 0, -0.04, Infinity, NaN, "0.04"]) {
-    second.sidecar.TotalReadoutTime = value;
-    assert.throws(() => selectPair([first, second]), /sub-01_dir-PA_epi.nii.gz.*finite positive TotalReadoutTime/);
-  }
-  second.sidecar.TotalReadoutTime = 0.08;
-  assert.throws(() => selectPair([first, second]), /same TotalReadoutTime/);
-  // B-spline PE-polar models each series' own readout time.
-  assert.equal(selectPair([first, second], { equalReadout: false }).length, 2);
-  second.sidecar.TotalReadoutTime = 0.04;
-  first.sidecar.TotalReadoutTime = undefined;
-  assert.throws(() => selectPair([first, second]), /sub-01_dir-AP_dwi.nii.gz.*finite positive TotalReadoutTime/);
+test("the readout box starts from the sidecars, else 0.05 s, and keeps its source until edited", () => {
+  const dims = [8, 40, 4];
+  const sidecar = (fields) => ({ PhaseEncodingDirection: "j-", ...fields });
+  assert.equal(DEFAULT_READOUT, 0.05);
+  assert.equal(sidecarReadout(sidecar({ TotalReadoutTime: 0.04, EffectiveEchoSpacing: 0.001 }), dims), 0.04);
+  assert.equal(sidecarReadout(sidecar({ EffectiveEchoSpacing: 0.001 }), dims), 0.039);
+  for (const bad of [undefined, null, 0, -0.04, Infinity, NaN, "0.04"]) assert.equal(sidecarReadout(sidecar({ TotalReadoutTime: bad }), dims), null);
+  assert.deepEqual(pairReadout([sidecar({ TotalReadoutTime: 0.04 }), sidecar({ TotalReadoutTime: 0.04 })], dims), { values: [0.04, 0.04], value: 0.04, source: "sidecar", unequal: false });
+  assert.deepEqual(pairReadout([sidecar({}), sidecar({ TotalReadoutTime: 0.06 })], dims), { values: [null, 0.06], value: 0.06, source: "sidecar", unequal: false });
+  assert.deepEqual(pairReadout([sidecar({ TotalReadoutTime: 0.04 }), sidecar({ TotalReadoutTime: 0.08 })], dims).unequal, true);
+  const none = pairReadout([sidecar({}), sidecar({})], dims);
+  assert.deepEqual(none, { values: [null, null], value: 0.05, source: "default", unequal: false });
+  assert.deepEqual(chosenReadout("0.05", none), { value: 0.05, source: "default" });
+  assert.deepEqual(chosenReadout(" 0.0632 ", none), { value: 0.0632, source: "entered" });
+  for (const bad of ["", "0", "-1", "abc"]) assert.throws(() => chosenReadout(bad, none), /positive number of seconds/);
+  // selectPair no longer refuses a pair for its readout times.
+  const missing = { image: { name: "sub-01_dir-PA_epi.nii.gz" }, sidecar: { PhaseEncodingDirection: "j" }, bval: null };
+  assert.equal(selectPair([entry("sub-01_dir-AP_dwi.nii.gz", "j-"), missing]).length, 2);
 });
 
 test("b = 0 volumes come from the bval, or are all volumes without one", () => {
@@ -62,9 +66,15 @@ test("outputs are named from image 1's BIDS stem", () => {
     corrected2: "sub-01_dir-PA_desc-pyhyscoQC_b0.nii.gz",
   });
   assert.equal(outputNames("b0.nii", "b0.nii.gz").corrected2, "b0_rev_desc-pyhyscoQC_b0.nii.gz");
-  const meta = fieldSidecar({ image1: "a.nii.gz", image2: "b.nii.gz", phaseEncodingDirection: "j-", totalReadoutTime: 0.04, iterations: 5 });
+  const meta = fieldSidecar({ image1: "a.nii.gz", image2: "b.nii.gz", phaseEncodingDirection: "j-", totalReadoutTime: 0.04, totalReadoutTimeSource: "sidecar", iterations: 5 });
   assert.equal(meta.Units, "Hz");
   assert.deepEqual(meta.Sources, ["a.nii.gz", "b.nii.gz"]);
+  assert.equal(meta.TotalReadoutTimeSource, "sidecar");
+  assert.doesNotMatch(meta.Description, /No sidecar gave|entered in the app/);
+  const assumed = fieldSidecar({ image1: "a.nii.gz", image2: "b.nii.gz", phaseEncodingDirection: "j-", totalReadoutTime: 0.05, totalReadoutTimeSource: "default", iterations: 5 });
+  assert.match(assumed.Description, /No sidecar gave TotalReadoutTime, so the default 0.05 s was used/);
+  const entered = fieldSidecar({ image1: "a.nii.gz", image2: "b.nii.gz", phaseEncodingDirection: "j-", totalReadoutTime: 0.07, totalReadoutTimeSource: "entered", iterations: 5 });
+  assert.match(entered.Description, /entered in the app/);
 });
 
 test("the downloaded sidecar preserves the actual backend, adapter and fallback reason", () => {

@@ -9,10 +9,10 @@ export const B0_MAX = 50;
 /**
  * The two series of a reverse phase-encoding pair. Image 1 is the field's reference: the DWI
  * series (the one with a bval) when exactly one has a bval, otherwise the first by name.
- * `equalReadout` (PyHySCO) requires one TotalReadoutTime; B-spline PE-polar models each series' own.
+ * The readout time is not checked here: pairReadout gives the sidebar box its starting value.
  * @param series [{ image: File, sidecar, bval: File|null }]
  */
-export function selectPair(series, { ordered = false, equalReadout = true } = {}) {
+export function selectPair(series, { ordered = false } = {}) {
   const candidates = series.filter((entry) => entry.sidecar?.PhaseEncodingDirection);
   const missing = series.filter((entry) => !entry.sidecar?.PhaseEncodingDirection).map((entry) => entry.image.name);
   if (candidates.length !== 2) {
@@ -26,16 +26,70 @@ export function selectPair(series, { ordered = false, equalReadout = true } = {}
   if (!isReversePair(a.sidecar.PhaseEncodingDirection, b.sidecar.PhaseEncodingDirection)) {
     throw new Error(`The images need opposite directions on one axis, not ${a.sidecar.PhaseEncodingDirection} and ${b.sidecar.PhaseEncodingDirection}.`);
   }
-  for (const entry of [a, b]) {
-    const readout = entry.sidecar.TotalReadoutTime;
-    if (typeof readout !== "number" || !Number.isFinite(readout) || readout <= 0) {
-      throw new Error(`${entry.image.name} needs a finite positive TotalReadoutTime in its sidecar.`);
-    }
-  }
-  if (equalReadout && a.sidecar.TotalReadoutTime !== b.sidecar.TotalReadoutTime) {
-    throw new Error("The images need the same TotalReadoutTime: PyHySCO assumes equal and opposite displacements.");
-  }
   return ordered || a.bval || !b.bval ? [a, b] : [b, a];
+}
+
+/** The readout box's starting value for one series: its sidecar's readout time, else DEFAULT_READOUT. */
+export function seriesReadout(sidecar, dims) {
+  const value = sidecarReadout(sidecar, dims);
+  return value === null ? { value: DEFAULT_READOUT, source: "default" } : { value, source: "sidecar" };
+}
+
+/** The readout time (s) the sidebar box starts with when no sidecar gives one. It scales the field
+ * in Hz; the corrected images, and a correction of the DWI series with the same value, do not
+ * depend on it. */
+export const DEFAULT_READOUT = 0.05;
+
+const positive = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
+
+/**
+ * A sidecar's total readout time: TotalReadoutTime, else EffectiveEchoSpacing × (N_PE − 1) as
+ * sdcflows computes it (and SyN-SDC does), else null.
+ */
+export function sidecarReadout(sidecar, dims) {
+  if (positive(sidecar?.TotalReadoutTime)) return sidecar.TotalReadoutTime;
+  const axis = "ijk".indexOf(String(sidecar?.PhaseEncodingDirection ?? "")[0]);
+  const lines = dims?.[axis];
+  // 12 significant digits: the box shows 0.0195, not 0.019499999999999997.
+  if (positive(sidecar?.EffectiveEchoSpacing) && axis >= 0 && lines > 1) return Number((sidecar.EffectiveEchoSpacing * (lines - 1)).toPrecision(12));
+  return null;
+}
+
+/**
+ * The readout times of a loaded pair. `value` starts the sidebar box: the sidecars' readout time,
+ * else DEFAULT_READOUT. `unequal` is true when both sidecars give one and they differ: PyHySCO
+ * refuses that pair, and B-spline PE-polar uses each image's own value.
+ * @returns {{ values: (number|null)[], value: number, source: "sidecar" | "default", unequal: boolean }}
+ */
+export function pairReadout(sidecars, dims) {
+  const values = sidecars.map((sidecar) => sidecarReadout(sidecar, dims));
+  const known = values.filter((value) => value !== null);
+  return {
+    values,
+    value: known[0] ?? DEFAULT_READOUT,
+    source: known.length ? "sidecar" : "default",
+    unequal: known.length === 2 && known[0] !== known[1],
+  };
+}
+
+/**
+ * The readout time to run with, from the box's text. It keeps the starting value's source while
+ * the user has not changed it, and is "entered" otherwise.
+ * @param text the box's value
+ * @param initial pairReadout's result
+ */
+export function chosenReadout(text, initial) {
+  const trimmed = String(text ?? "").trim();
+  const value = Number(trimmed);
+  if (!trimmed || !positive(value)) throw new Error("Enter the total readout time as a positive number of seconds.");
+  return { value, source: value === initial.value ? initial.source : "entered" };
+}
+
+/** One sentence for a field map sidecar's Description when the readout time is not the sidecars'. */
+export function readoutNote(sources) {
+  if (sources.includes("default")) return ` No sidecar gave TotalReadoutTime, so the default ${DEFAULT_READOUT} s was used; it scales the field in Hz but not the corrected images.`;
+  if (sources.includes("entered")) return " TotalReadoutTime was entered in the app.";
+  return "";
 }
 
 /** Give flat BIDS-named files their declared subject/session layout for the shared reader. */
@@ -55,7 +109,7 @@ export function bidsFile(file) {
  * associated fieldmaps takes precedence over the DWI; one fieldmap pairs with its DWI.
  * Returns null for a loose selection that the shared NIfTI/DICOM reader must read instead.
  */
-export async function selectBidsPair(files, { equalReadout = true } = {}) {
+export async function selectBidsPair(files) {
   const layout = files.map(bidsFile);
   const { runs } = await readBidsDiffusion(layout);
   if (!runs.length) return null;
@@ -79,12 +133,12 @@ export async function selectBidsPair(files, { equalReadout = true } = {}) {
     const entries = run.fieldmaps.map((fieldmap) => ({ image: fieldmap.file, sidecar: fieldmap.sidecar, bval: null, path: `${run.root}/${fieldmap.path}` }));
     if (entries.length === 1) entries.unshift({ image: run.dwi, sidecar: run.sidecar, bval: run.bval, path: `${run.root}/${run.path}` });
     if (entries.length !== 2) throw new Error("IntendedFor identifies more than one reverse pair; choose one pair explicitly.");
-    const pair = selectPair(entries, { equalReadout });
+    const pair = selectPair(entries);
     candidates.set(pair.map((entry) => entry.path).sort().join("\0"), pair);
   }
   if (candidates.size > 1) throw new Error("IntendedFor identifies more than one reverse pair; choose one pair explicitly.");
   if (candidates.size === 1) return candidates.values().next().value;
-  if (runs.length === 2) return selectPair(runs.map((run) => ({ image: run.dwi, sidecar: run.sidecar, bval: run.bval })), { equalReadout });
+  if (runs.length === 2) return selectPair(runs.map((run) => ({ image: run.dwi, sidecar: run.sidecar, bval: run.bval })));
   if (files.some((file) => file.webkitRelativePath || file._webkitRelativePath)) {
     throw new Error("No unambiguous reverse pair: fieldmaps need IntendedFor naming their DWI.");
   }
@@ -147,18 +201,19 @@ export function fieldExecution({ backend, adapter, gpuError }) {
 }
 
 /** The automation report's provenance for one field estimate. */
-export function fieldProvenance({ iterations, reference, phaseEncodingDirection, totalReadoutTime, execution }) {
-  return { method: "pyhysco-0.0.4-port", alpha: 300, beta: 1e-4, maxIterations: 50, iterations, reference, phaseEncodingDirection, totalReadoutTime, execution };
+export function fieldProvenance({ iterations, reference, phaseEncodingDirection, totalReadoutTime, totalReadoutTimeSource, execution }) {
+  return { method: "pyhysco-0.0.4-port", alpha: 300, beta: 1e-4, maxIterations: 50, iterations, reference, phaseEncodingDirection, totalReadoutTime, totalReadoutTimeSource, execution };
 }
 
 /** The field map's sidecar. */
-export function fieldSidecar({ image1, image2, phaseEncodingDirection, totalReadoutTime, iterations, execution }) {
+export function fieldSidecar({ image1, image2, phaseEncodingDirection, totalReadoutTime, totalReadoutTimeSource, iterations, execution }) {
   return {
     Units: "Hz",
     Sources: [image1, image2],
     PhaseEncodingDirection: phaseEncodingDirection,
     TotalReadoutTime: totalReadoutTime,
+    TotalReadoutTimeSource: totalReadoutTimeSource,
     Execution: execution,
-    Description: `Susceptibility field from a reverse phase-encoding pair: PyHySCO 0.0.4 defaults (sdc app port), ${iterations} Gauss-Newton iterations. Sign as FSL topup: image 1 corrected is image1(x + field * TotalReadoutTime * PE sign) voxels.`,
+    Description: `Susceptibility field from a reverse phase-encoding pair: PyHySCO 0.0.4 defaults (sdc app port), ${iterations} Gauss-Newton iterations. Sign as FSL topup: image 1 corrected is image1(x + field * TotalReadoutTime * PE sign) voxels.${readoutNote([totalReadoutTimeSource])}`,
   };
 }

@@ -13,7 +13,7 @@ const input = (direction, readout, used, value, dims = [3, 2, 1]) => {
 };
 
 test("pepolarInput stacks the two b = 0 means without padding odd dimensions", () => {
-  const run = pepolarInput([input("j-", 0.05, 13, 10), input("j", 0.06, 8, 20)]);
+  const run = pepolarInput([input("j-", 0.05, 13, 10), input("j", 0.06, 8, 20)], [{ readout: 0.05, source: "sidecar" }, { readout: 0.06, source: "sidecar" }]);
   assert.deepEqual(run.dims, [3, 2, 1, 2]);
   assert.deepEqual(run.averaged, [13, 8]);
   assert.equal(run.acqparams, "0 -1 0 0.05\n0 1 0 0.06\n");
@@ -46,8 +46,11 @@ test("outputs, provenance and sidecar record the clean-room B-spline PE-polar me
     averaged: [13, 8],
     threads: 4,
     phaseEncodingDirection: "j-",
-    totalReadoutTime: 0.05,
+    readouts: [{ readout: 0.05, source: "sidecar" }, { readout: 0.06, source: "sidecar" }],
   });
+  assert.equal(provenance.totalReadoutTime, 0.05);
+  assert.deepEqual(provenance.totalReadoutTimes, [0.05, 0.06]);
+  assert.deepEqual(provenance.totalReadoutTimeSources, ["sidecar", "sidecar"]);
   assert.equal(provenance.method, "pepolar-bspline-clean-room");
   assert.deepEqual(provenance.averaged, [13, 8]);
   assert.equal(provenance.threads, 4);
@@ -55,9 +58,19 @@ test("outputs, provenance and sidecar record the clean-room B-spline PE-polar me
     image1: "a",
     image2: "b",
     phaseEncodingDirection: "j-",
-    totalReadoutTime: 0.05,
+    readouts: [{ readout: 0.05, source: "sidecar" }, { readout: 0.06, source: "sidecar" }],
     averaged: [13, 8],
   });
+  assert.equal(sidecar.TotalReadoutTimeSource, "sidecar");
+  const assumed = pepolarSidecar({
+    image1: "a",
+    image2: "b",
+    phaseEncodingDirection: "j-",
+    readouts: [{ readout: 0.05, source: "default" }, { readout: 0.05, source: "default" }],
+    averaged: [13, 8],
+  });
+  assert.equal(assumed.TotalReadoutTimeSource, "default");
+  assert.match(assumed.Description, /default 0.05 s was used/);
   assert.equal(sidecar.Units, "Hz");
   assert.match(sidecar.Description, /Andersson, Skare & Ashburner 2003/);
   assert.match(sidecar.Description, /Apache-2\.0/);

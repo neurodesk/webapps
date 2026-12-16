@@ -1,5 +1,5 @@
 // Browser tests against `vite preview` of the production build: boot, the shared shell, a
-// synthetic pair through estimation and download, refusals, cancellation, the hosted example
+// synthetic pair through estimation and download, the readout box, refusals, cancellation, the hosted example
 // against the native command line's field (the port gate), its failure and retry paths, and the
 // automation operation.
 import { test, expect } from "@playwright/test";
@@ -163,22 +163,49 @@ test("images on different grids are refused", async ({ page }) => {
   await expect(page.locator("#runButton")).toBeDisabled();
 });
 
-for (const readout of [undefined, 0, 0.1]) {
-  test(`the reverse image's readout ${readout ?? "missing"} is refused`, async ({ page }) => {
-    const files = syntheticPair();
-    const sidecar = files.find((file) => file.name.endsWith("PA_epi.json"));
-    const metadata = JSON.parse(sidecar.buffer);
-    if (readout === undefined) delete metadata.TotalReadoutTime;
-    else metadata.TotalReadoutTime = readout;
-    sidecar.buffer = Buffer.from(JSON.stringify(metadata));
-    await page.goto("/");
-    await page.locator("#imageInput").setInputFiles(files);
-    const message = readout === 0.1 ? /same TotalReadoutTime/ : /finite positive TotalReadoutTime/;
-    await expect(page.locator("#statusText")).toContainText(message);
-    await expect(page.locator("#runButton")).toBeDisabled();
-    await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
-  });
-}
+test("a pair without TotalReadoutTime starts the readout box at 0.05 s, and the sidecar records the default", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#imageInput").setInputFiles(syntheticPair({ readout: null }));
+  await expect(page.locator("#statusText")).toHaveText("No sidecar gives the total readout time; 0.05 s is used unless you change it");
+  await expect(page.locator("#pairReadoutField")).toBeVisible();
+  await expect(page.locator("#pairReadout")).toHaveValue("0.05");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Field estimated", { timeout: 60000 });
+  const meta = JSON.parse(readFileSync(await (await download(page, "Field map sidecar")).path(), "utf8"));
+  expect(meta).toMatchObject({ TotalReadoutTime: 0.05, TotalReadoutTimeSource: "default" });
+});
+
+test("the readout box shows the sidecars' value, and PyHySCO uses an edited one", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#imageInput").setInputFiles(syntheticPair({ readout: 0.04 }));
+  await expect(page.locator("#pairReadout")).toHaveValue("0.04");
+  await page.locator("#pairReadout").fill("0.08");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Field estimated", { timeout: 60000 });
+  const field = await volume(download(page, "Field map (Hz)"));
+  const middle = [];
+  for (let z = 0; z < 4; z++) for (let x = 0; x < 8; x++) middle.push(field.data[x + 8 * (20 + 40 * z)]);
+  middle.sort((a, b) => a - b);
+  // The same 1.5-voxel shift read with 0.08 s instead of the sidecars' 0.04 s.
+  const expected = -1.5 / 0.08;
+  expect(Math.abs(middle[middle.length >> 1] - expected)).toBeLessThan(0.1 * Math.abs(expected));
+  const meta = JSON.parse(readFileSync(await (await download(page, "Field map sidecar")).path(), "utf8"));
+  expect(meta).toMatchObject({ TotalReadoutTime: 0.08, TotalReadoutTimeSource: "entered" });
+  await page.locator("#pairReadout").fill("0");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Enter the total readout time as a positive number of seconds");
+});
+
+test("PyHySCO refuses a pair whose sidecars give different readout times", async ({ page }) => {
+  const files = syntheticPair();
+  const sidecar = files.find((file) => file.name.endsWith("PA_epi.json"));
+  sidecar.buffer = Buffer.from(JSON.stringify({ ...JSON.parse(sidecar.buffer), TotalReadoutTime: 0.1 }));
+  await page.goto("/");
+  await page.locator("#imageInput").setInputFiles(files);
+  await expect(page.locator("#statusText")).toContainText("different readout times (0.05 and 0.1 s)");
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+});
 
 test("a DWI plus IntendedFor AP/PA fieldmaps estimates the associated pair", async ({ page }) => {
   const files = syntheticPair();
@@ -236,6 +263,15 @@ test("the automation operation estimates the field from two images", async ({ pa
   expect(report.provenance).toMatchObject({ method: "pyhysco-0.0.4-port", reference: "image1_sub-01_dir-AP_dwi.nii.gz" });
   expect(["cpu", "webgpu"]).toContain(report.provenance.execution.backend);
   expect(Object.keys(report.artifacts).sort()).toEqual(["corrected1", "corrected2", "field", "sidecar"]);
+});
+
+test("the automation operation's totalReadoutTime replaces the sidecars' value", async ({ page }) => {
+  await page.goto("/");
+  await adoptPair(page, syntheticPair());
+  await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("start", { operation: "pyhysco", parameters: { totalReadoutTime: 0.07 } }));
+  await expect.poll(() => page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state), { timeout: 60000 }).toBe("succeeded");
+  const report = await page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).report);
+  expect(report.provenance).toMatchObject({ totalReadoutTime: 0.07, totalReadoutTimeSource: "entered" });
 });
 
 for (const example of examples.filter((entry) => entry.method === "pyhysco")) {

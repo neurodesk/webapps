@@ -51,28 +51,38 @@ async function chooseSyn(page) {
   await expect(page.locator("#runButton")).toHaveText("Correct distortion");
 }
 
-test("SyN-SDC asks for a missing phase-encoding direction and readout time and refuses to run without them", async ({ page }) => {
+test("SyN-SDC asks only for a missing direction, and its readout box starts from the sidecar or 0.05 s", async ({ page }) => {
   await chooseSyn(page);
   await page.locator("#imageInput").setInputFiles(synFiles({ EchoTime: 0.09 }));
   await expect(page.locator("#fileInfo")).toHaveText("DWI: sub-01_dir-AP_dwi.nii.gz · 8×40×4×3 · b = 0 mean of 2");
   await expect(page.locator("#pairInfo")).toHaveText("T1w: sub-01_T1w.nii.gz");
-  await expect(page.locator("#statusText")).toHaveText("No sidecar gives the phase-encoding direction or the total readout time; enter it");
+  await expect(page.locator("#statusText")).toHaveText("No sidecar gives the phase-encoding direction; enter it; the total readout time is 0.05 s unless you change it");
   await expect(page.locator("#directionField")).toBeVisible();
   await expect(page.locator("#readoutField")).toBeVisible();
+  await expect(page.locator("#readout")).toHaveValue("0.05");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("The phase-encoding direction is missing");
   await expect(page.locator("#statusText")).toHaveClass(/error/);
   await page.locator("#direction").selectOption("j-");
+  await page.locator("#readout").fill("");
   await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toContainText("The total readout time is missing");
+  await expect(page.locator("#statusText")).toContainText("Enter the total readout time as a positive number of seconds");
   await expect(page.locator("#cancelButton")).toBeHidden();
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
 
-  // A sidecar with both hides the fields again.
+  // EffectiveEchoSpacing without a direction: loading resets the direction and the readout follows the chosen axis (40 lines).
+  await page.locator("#imageInput").setInputFiles(synFiles({ EffectiveEchoSpacing: 0.0005 }));
+  await expect(page.locator("#direction")).toHaveValue("");
+  await expect(page.locator("#readout")).toHaveValue("0.05");
+  await page.locator("#direction").selectOption("j-");
+  await expect(page.locator("#readout")).toHaveValue("0.0195");
+
+  // A sidecar with both hides the direction and fills the box.
   await page.locator("#imageInput").setInputFiles(synFiles({ PhaseEncodingDirection: "j-", EffectiveEchoSpacing: 0.0005 }));
   await expect(page.locator("#statusText")).toHaveText("sub-01_dir-AP_dwi.nii.gz and sub-01_T1w.nii.gz loaded");
   await expect(page.locator("#directionField")).toBeHidden();
-  await expect(page.locator("#readoutField")).toBeHidden();
+  await expect(page.locator("#readoutField")).toBeVisible();
+  await expect(page.locator("#readout")).toHaveValue("0.0195");
 });
 
 test("a page drop keeps a DWI series and its T1w together, and PyHySCO pairs never reach the masks", async ({ page }) => {
