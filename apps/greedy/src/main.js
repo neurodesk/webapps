@@ -1,7 +1,7 @@
 import examples from '../examples.json';
 import templateCatalogue from '../../../registry/templates.json';
 import { bindInfoTooltips } from '@neurodesk/webapp-components/ui';
-import NiiVueGPU, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
+import NiiVue, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createImagePair, templatesFor, createResultList, createInfoDialog, renderCommand, createConsole, createViewerToolbar } from "@neurodesk/webapp-components/ui";
@@ -14,9 +14,9 @@ import { createRegistrationRunner } from "./registration-runner.js";
 const $ = (id) => document.getElementById(id);
 const extractButtons = { fixed: $("fixedExtractButton"), moving: $("movingExtractButton") };
 const viewers = {
-  fixed: new NiiVueGPU({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] }),
-  moving: new NiiVueGPU({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] }),
-  resliced: new NiiVueGPU({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] }),
+  fixed: new NiiVue({ backend: "webgl2", isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] }),
+  moving: new NiiVue({ backend: "webgl2", isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] }),
+  resliced: new NiiVue({ backend: "webgl2", isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] }),
 };
 const contexts = [];
 let currentLayout = "multiplanar";

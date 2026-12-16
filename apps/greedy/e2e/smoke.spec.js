@@ -165,6 +165,44 @@ test("the viewers start on WebGL2 without WebGPU", async ({ page }) => {
   await expect(page.locator("#viewerError")).toBeHidden();
 });
 
+test("the viewers initialize directly on WebGL2 without probing WebGPU", async ({ page }) => {
+  const errors = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+  await page.addInitScript(() => {
+    window.__greedyCanvasContexts = [];
+    window.__greedyWebGpuAdapterCalls = 0;
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+      window.__greedyCanvasContexts.push({ id: this.id, type });
+      return origGetContext.call(this, type, ...rest);
+    };
+    if (navigator.gpu && typeof navigator.gpu.requestAdapter === "function") {
+      const origRequestAdapter = navigator.gpu.requestAdapter.bind(navigator.gpu);
+      navigator.gpu.requestAdapter = (...args) => {
+        window.__greedyWebGpuAdapterCalls += 1;
+        return origRequestAdapter(...args);
+      };
+    }
+  });
+  await page.goto("/");
+  await configureExampleFixtures(page);
+  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  const { contexts, adapterCalls } = await page.evaluate(() => ({
+    contexts: window.__greedyCanvasContexts,
+    adapterCalls: window.__greedyWebGpuAdapterCalls,
+  }));
+  expect(adapterCalls).toBe(0);
+  for (const id of ["glFixed", "glMoving", "glResliced"]) {
+    const types = contexts.filter((entry) => entry.id === id).map((entry) => entry.type);
+    expect(types).toContain("webgl2");
+    expect(types).not.toContain("webgpu");
+  }
+  expect(errors.filter((line) => /webgpu|niivue-error/i.test(line))).toEqual([]);
+});
+
 test("threaded browser WASM supports affine/rigid NCC, multichannel registration, inverse warps, and B-spline/Gaussian reslicing", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/");
