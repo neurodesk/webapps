@@ -215,7 +215,7 @@ export function openStandalone({ title, app, installed = false }, doc = globalTh
     for (const text of [
       'Open the printed server address once in this browser if it uses a self-signed certificate; trust it only after confirming it is your own server. A site-trusted certificate is needed for routine deployment.',
       'Return to this webapp, open Compute server, enter the full https:// address (including :8765) and pairing code, and select Connect.',
-      'Choose Run on compute server to run registration in the container.',
+      'Choose Run on local computer to run registration in the container.',
     ]) steps.append(element('li', text));
     root.append(steps);
     const details = element('details');

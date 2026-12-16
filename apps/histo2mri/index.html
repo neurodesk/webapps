@@ -12,7 +12,7 @@
         <div class="nd-section-content">
           <div class="nd-field">
             <label for="inputMode">Input mode
-              <span class="nd-info-icon" tabindex="0" aria-label="About input mode">i<span class="nd-info-tooltip">A BIDS folder can hold several subjects and sections. Run in browser and Run on compute server register the selected section, one at a time. To register the whole dataset, run histo2mri bids in the Neurodesk container.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About input mode">i<span class="nd-info-tooltip">A BIDS folder can hold several subjects and sections. Run in browser and Run on local computer register the selected section, one at a time. To register the whole dataset, run histo2mri bids in the Neurodesk container.</span></span>
             </label>
             <select id="inputMode">
               <option value="files">Individual files</option>
@@ -165,7 +165,7 @@
             <div class="nd-section-content">
               <div id="computeControl"></div>
               <p id="remoteRunMessage" class="nd-hint" aria-live="polite" hidden></p>
-              <button id="remoteRunButton" class="nd-btn nd-btn-secondary" type="button" disabled>Run on compute server</button>
+              <button id="remoteRunButton" class="nd-btn nd-btn-secondary" type="button" disabled>Run on local computer</button>
             </div>
           </details>
         </div>
@@ -387,7 +387,7 @@
       </ul>
 
       <p>
-        <strong>Run on compute server</strong> also provides QC images and,
+        <strong>Run on local computer</strong> also provides QC images and,
         when enabled, cleanslide outputs. <strong>Export CLI</strong> saves
         a runnable shell script.
       </p>
@@ -403,7 +403,7 @@
 
       <p>
         For very high-resolution MRIs or full-resolution slide cleaning,
-        choose <strong>Run on compute server</strong> or
+        choose <strong>Run on local computer</strong> or
         <strong>Export CLI</strong> to run the registration in the container.
       </p>
 
@@ -422,7 +422,7 @@
     </template>
     <template id="privacyContent">
       <p>Images are read locally in this browser. Run in browser, the default, registers them on this computer and uploads nothing.</p>
-      <p>Run on compute server uploads the MRI, the brain mask, the slide and, without <code>--cleanslide</code>, the tissue mask, with the settings you entered, only to the neurodesk-compute server whose address you enter under Compute server. They go straight from this browser to that server and never pass through Neurodesk or other third parties. histo2mri runs there in the pinned container, and the server deletes the job's files after its retention period or when the job is deleted; cancelling stops processing. The compute server records no analytics. The shared hosted page may collect page-view analytics.</p>
+      <p>Run on local computer uploads the MRI, the brain mask, the slide and, without <code>--cleanslide</code>, the tissue mask, with the settings you entered, only to the neurodesk-compute server whose address you enter under Compute server. They go straight from this browser to that server and never pass through Neurodesk or other third parties. histo2mri runs there in the pinned container, and the server deletes the job's files after its retention period or when the job is deleted; cancelling stops processing. The compute server records no analytics. The shared hosted page may collect page-view analytics.</p>
       <p>Only connect to a server that you or your IT department set up. The server address is remembered in this browser. A paired credential stays in this tab's session storage so you can reconnect after a reload; Disconnect clears it and asks the server to revoke it.</p>
       <p>The exported command, the transform grid and the run logs contain your file names and the values you entered.</p>
     </template>

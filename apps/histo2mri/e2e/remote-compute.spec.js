@@ -94,6 +94,10 @@ test("the compute server section is closed, secondary, and says what blocks it",
   await expect(page.locator("#remoteRunMessage")).toHaveText("Connect to a compute server first.");
   await expect(page.locator("#browserRunButton")).toBeEnabled();
   expect(probes).toEqual([]);
+  // Not connected: Run in browser is the one primary action.
+  await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
+  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
   const panel = await connect(page, "wrong");
   await expect(panel.locator(".nd-message")).toContainText("rejected the access token");
   await expect(page.locator("#remoteRunButton")).toBeDisabled();
@@ -102,10 +106,12 @@ test("the compute server section is closed, secondary, and says what blocks it",
   await expect(panel.locator(".nd-message")).toContainText("histo2mri 0.1.0");
   await expect(page.locator("#remoteRunButton")).toBeEnabled();
   await expect(page.locator("#remoteRunMessage")).toBeHidden();
-  // Connecting enables the compute action while retaining the sidebar's primary action.
+  // Connected to a server offering histo2mri, the compute route is primary beside Run in browser.
+  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-primary/);
+  await expect(page.locator("#remoteRunButton")).not.toHaveClass(/nd-btn-secondary/);
   await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
-  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator("#browserRunButton")).not.toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(2);
   await expect(page.locator("#technicalLog")).toContainText(`histo2mri 0.1.0 in ${HISTO2MRI_IMAGE}`);
   await expect(page.locator("#technicalLog")).toContainText("CPU, no GPU visible");
   // The form's own errors are listed above the run buttons, not repeated under this one.
@@ -117,7 +123,7 @@ test("the compute server section is closed, secondary, and says what blocks it",
   await expect(page.locator("#infoDialog")).toContainText("never pass through Neurodesk");
   await page.locator("#infoDialog").getByRole("button", { name: "Close" }).click();
   await expect(page.locator("#infoDialog")).toBeHidden();
-  // Disconnected, the compute route is secondary again; Run in browser stays primary.
+  // Disconnected, the compute route is secondary again and Run in browser the one primary.
   await panel.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(panel).toHaveAttribute("data-state", "idle");
   await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-secondary/);
@@ -253,6 +259,16 @@ test("a run on the compute server loads its grid in the 3D panel and the MRI on 
   expect(nii.readInt32LE(0)).toBe(348);
   expect(nii.subarray(344, 348).toString("latin1")).toBe("n+1\0");
   await expect(page.locator("#technicalLog")).toContainText(`Download all ${sectionStem}_outputs.zip: ${listed.length} file(s)`);
+
+  // Remove result takes every Output row with it, and Download all outputs goes.
+  expect(listed.length).toBeGreaterThan(1);
+  await expect(button).toBeVisible();
+  await page.locator("#clearResult").click();
+  await expect(page.locator("#statusText")).toHaveText("Result removed");
+  await expect(page.locator("#resultInfo")).toBeHidden();
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+  await expect(button).toBeHidden();
+  await expect(page.locator("#mriInfo")).not.toBeEmpty();
 });
 
 test("a generic grid follows the loaded slide even when the grey overlay is cached", async ({ page }) => {
@@ -337,7 +353,9 @@ test("BIDS compute run submits the selected section and current mounting through
   await page.locator("#flip").selectOption("x");
   await page.locator("#pixelSize").fill("4");
   await connect(page);
-  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
+  await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
+  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-primary/);
+  await expect(page.locator("#remoteRunButton")).not.toHaveClass(/nd-btn-secondary/);
   await page.locator("#remoteRunButton").click();
   await expect(page.locator("#resultInfo")).toContainText("sub-02_sample-A_stain-HE_transform_grid.npz", { timeout: 60000 });
   const log = await download(page, "log");

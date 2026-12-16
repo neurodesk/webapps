@@ -330,7 +330,7 @@ test('histo2mri Standalone shows Docker compute server (optional GPU) and histo2
   assert.equal(compute.querySelector('#compute-doctor').textContent, './neurodesk-compute doctor');
   assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.1.0:20261201');
   assert.equal(compute.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://preview.example'");
-  assert.match(compute.textContent, /Run on compute server/);
+  assert.match(compute.textContent, /Run on local computer/);
   const containers = dialog.root.querySelector('#standalone-neurodesk').parentElement;
   assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.1\.0:20261201/);
   assert.match(containers.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/histo2mri_0\.1\.0_20261201\.simg/);

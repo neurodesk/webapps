@@ -1021,6 +1021,10 @@ function updateRemoteRun() {
   $("remoteRunMessage").hidden = !anything || !readiness.blocker;
   $("remoteRunMessage").textContent = readiness.blocker ? readiness.reason : "";
   connection.disabled = busy;
+  // Primary, beside Run in browser, while a connected server offers histo2mri register.
+  const offered = Boolean(connection.client && remoteTool(connection.info));
+  $("remoteRunButton").classList.toggle("nd-btn-primary", offered);
+  $("remoteRunButton").classList.toggle("nd-btn-secondary", !offered);
 }
 
 const results = createResultList({
@@ -1878,6 +1882,13 @@ async function openResult(file, signal) {
 function clearResult() {
   if (busy) return;
   Object.assign(result, { file: null, grid: null, match: null, mriGrey: null, stain: null, grey: null, centre: null, span: null });
+  // Every Output row goes with the result: the run's files, the overlay and the exported command.
+  result.overlay = null;
+  exported = null;
+  browserRun = null;
+  remoteRun = null;
+  mohExport = null;
+  mohAuto = null;
   showInfo("resultInfo", null);
   $("clearResult").hidden = true;
   resultField.setHasFiles(false);
