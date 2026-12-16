@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Deface, scrub and rename a whole MRI study for sharing." />
-    <title>Study Deface · Neurodesk</title>
+    <meta name="description" content="De-identify, deface and rename an MRI study for sharing." />
+    <title>Study De-identify · Neurodesk</title>
   </head>
   <body>
     <!--
@@ -270,7 +270,7 @@
     </footer>
 
     <template id="aboutContent">
-      <p>Study Deface prepares a whole MRI study for sharing in one pass. It reads a folder of DICOM or NIfTI files for any number of participants, converts each series to NIfTI, removes the face from anatomical scans, scrubs identifying metadata, and saves the result under new names.</p>
+      <p>Study De-identify prepares a whole MRI study for sharing in one pass. It reads a folder of DICOM or NIfTI files for any number of participants, converts each series to NIfTI, removes the face from anatomical scans, scrubs identifying metadata, and saves the result under new names.</p>
       <p><strong>Names.</strong> Load a naming CSV with the four columns <em>patient name, DOB, UR number, research ID</em>, or the full study CSV that the app exports for per-series control. A row matched by UR number is checked against the patient name and date of birth in the files; a mismatch stops that participant. Without a CSV, participants are numbered. Output follows a BIDS-style layout that is not validated against the BIDS specification.</p>
       <p><strong>Metadata.</strong> Strict keeps only technical acquisition fields. Clinical research replaces the patient ID with the research ID, keeps study and series dates, reduces times to the date, and replaces study, series and instance UIDs consistently within a run. Custom sets each field group. Under every policy the patient name, date of birth, address, telephone number, other patient IDs, physicians and operators are removed.</p>
       <p><strong>Defacing.</strong> The allineate methods register an MNI template with niimath and remove the voxels under its face mask. The MindGrab methods keep the brain and remove everything else. On scans cut tight at the skull base, allineate can clip the inferior cerebellum and brainstem; choose mindgrab (8 mm border) or a robustfov method for posterior-fossa, brainstem or upper-cord work. A series whose defacing fails is never saved undefaced, and a series is saved without defacing only when you tick "Allow exporting without defacing".</p>
@@ -278,8 +278,8 @@
       <p><strong>Limits.</strong> Text burned into the image pixels cannot be detected; series marked as screenshots, secondary captures or burned-in annotation are left out by default. Defacing reduces, but does not eliminate, the chance of re-identification. Review the 3D view of each anatomical scan and the report before sharing, and follow your ethics approval.</p>
     </template>
     <template id="privacyContent">
-      <p>Study Deface reads, converts, defaces and scrubs your files on this computer. No image, file name or identifier is uploaded. The MNI template, face mask and MindGrab model are downloaded from pinned addresses and cached.</p>
-      <p>Original identifiers are held in memory only while the page is open, to match your naming CSV and to check that none remains in the output. They are not written to the output, the report, the technical log or persistent browser storage. When you open a series from DICOM View via "Open in another webapp", the browser's IndexedDB handoff store temporarily holds the files until Study Deface reads and removes them. The naming key, which links original identifiers to new names, is saved only when you ask for it and is never part of the output.</p>
+      <p>Study De-identify reads, converts, defaces and scrubs your files on this computer. No image, file name or identifier is uploaded. The MNI template, face mask and MindGrab model are downloaded from pinned addresses and cached.</p>
+      <p>Original identifiers are held in memory only while the page is open, to match your naming CSV and to check that none remains in the output. They are not written to the output, the report, the technical log or persistent browser storage. When you open a series from DICOM View via "Open in another webapp", the browser's IndexedDB handoff store temporarily holds the files until Study De-identify reads and removes them. The naming key, which links original identifiers to new names, is saved only when you ask for it and is never part of the output.</p>
       <p>Choosing a folder gives this page permission to write a new subfolder there until you close it. The app cannot promise complete de-identification: inspect the output before sharing it.</p>
     </template>
 

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { METHODS } from "@neurodesk/deface";
-import { REASON_CODES, buildReport, defaultPolicy } from "@neurodesk/study-deface";
+import { REASON_CODES, buildReport, defaultPolicy } from "@neurodesk/study-deidentify";
 import {
   ACTION_CONTROLS,
   APP,
@@ -366,7 +366,7 @@ test("non-magnitude flag, normalized match warnings and multi-output comparison 
 
 test("browser converter passes raw sidecar text so malformed echo-1 JSON still harvests echo-2 identifiers", async () => {
   const { collectConvertedVolumes } = await import("../src/converter-outputs.js");
-  const { buildPlan, runStudy } = await import("@neurodesk/study-deface");
+  const { buildPlan, runStudy } = await import("@neurodesk/study-deidentify");
   const nifti = new Uint8Array(400);
   const view = new DataView(nifti.buffer);
   view.setInt32(0, 348, true);

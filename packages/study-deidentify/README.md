@@ -1,4 +1,4 @@
-# @neurodesk/study-deface
+# @neurodesk/study-deidentify
 
 Local study indexing, CSV matching, defacing and checked NIfTI export for Node 22+
 and browser hosts. The host supplies DICOM conversion and defacing runtimes.
@@ -10,7 +10,7 @@ The package does not fetch data or persist the source-to-research ID mapping.
 import {
   filesToEntries, indexStudy, parseDelimited, readMapping, createLedger,
   buildPlan, defaultPolicy, runStudy, createZipSink,
-} from '@neurodesk/study-deface';
+} from '@neurodesk/study-deidentify';
 
 const study = await indexStudy(filesToEntries(files), { signal });
 const mapping = csvBytes ? readMapping(parseDelimited(csvBytes)) : undefined;

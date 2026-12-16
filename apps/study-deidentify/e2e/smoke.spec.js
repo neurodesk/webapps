@@ -26,7 +26,7 @@ const namingCsv = (rows) => ({
 // Fetch the 120 pinned slices in bounded batches and verify each before serving it
 // at its original URL. Page routes can still hold or fail a request to test recovery.
 async function routeStudyExample(page) {
-  const directory = join(process.env.RUNNER_TEMP || tmpdir(), "neurodesk-study-deface-examples");
+  const directory = join(process.env.RUNNER_TEMP || tmpdir(), "neurodesk-study-deidentify-examples");
   const assets = Object.fromEntries(example.files.map(file => [file.url, file]));
   await fillExampleCache(example.files, { directory, assets });
   await page.context().route(url => Object.hasOwn(assets, url.href), route => route.fulfill({
@@ -77,7 +77,7 @@ async function downloadArchive(page) {
   const downloadPromise = page.waitForEvent("download");
   await page.locator("#resultList").getByRole("button", { name: "Download", exact: true }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe("study-deface.zip");
+  expect(download.suggestedFilename()).toBe("study-deidentify.zip");
   return new Uint8Array(readFileSync(await download.path()));
 }
 
@@ -210,7 +210,7 @@ test(`example ${example.id} is converted, defaced, scrubbed and downloaded as on
   const downloadPromise = page.waitForEvent("download");
   await page.locator("#resultList").getByRole("button", { name: "Download", exact: true }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe("study-deface.zip");
+  expect(download.suggestedFilename()).toBe("study-deidentify.zip");
   const entries = unzipSync(new Uint8Array(readFileSync(await download.path())));
   expect(Object.keys(entries).sort()).toEqual([
     "dataset_description.json",
@@ -623,10 +623,10 @@ test("the folder destination writes nested files, and a stopped run says what be
   await page.locator("#actionFreeText").selectOption("clean");
   await page.locator("#runButton").click();
   await expect(page.locator("#keyButton")).toBeVisible({ timeout: RUN_TIMEOUT });
-  await expect(page.locator("#statusText")).toHaveText(/^Study saved · 1 series in study-deface-\d{8}-\d{6}-[0-9a-f]{8}$/);
+  await expect(page.locator("#statusText")).toHaveText(/^Study saved · 1 series in study-deidentify-\d{8}-\d{6}-[0-9a-f]{8}$/);
   const saved = await folderState();
   const [root] = saved.files[0].split("/");
-  expect(root).toMatch(/^study-deface-\d{8}-\d{6}-[0-9a-f]{8}$/);
+  expect(root).toMatch(/^study-deidentify-\d{8}-\d{6}-[0-9a-f]{8}$/);
   expect(saved.files).toEqual([
     "dataset_description.json",
     "deidentification_report.json",
@@ -675,8 +675,8 @@ test("the folder destination writes nested files, and a stopped run says what be
   await page.evaluate(() => { window.__folder.failRemove = true; });
   await hold();
   await cancelHeldRun();
-  await expect(page.locator("#statusText")).toHaveText(/^Cancelled — 3 files remain in study-deface-\d{8}-\d{6}-[0-9a-f]{8}\.$/);
-  expect(await logText(page)).toMatch(/Cancelled — 3 files remain in study-deface-/);
+  await expect(page.locator("#statusText")).toHaveText(/^Cancelled — 3 files remain in study-deidentify-\d{8}-\d{6}-[0-9a-f]{8}\.$/);
+  expect(await logText(page)).toMatch(/Cancelled — 3 files remain in study-deidentify-/);
   const left = await folderState();
   expect(left.files.length).toBe(saved.files.length + 2);
   await expectCleanChrome(page, words, "folder runs");

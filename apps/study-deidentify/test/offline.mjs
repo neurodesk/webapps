@@ -16,7 +16,7 @@ export async function verifyOffline(page, { download }) {
   await page.locator('#runButton').click();
   await expect(page.locator('#statusText')).toContainText('Study saved · 1 series', { timeout: 420000 });
   const result = await download('#resultList .nd-volume-toggle[data-stage="archive"] .nd-download-btn');
-  assert.equal(result.filename, 'study-deface.zip');
+  assert.equal(result.filename, 'study-deidentify.zip');
   const entries = unzipSync(new Uint8Array(result.bytes));
   const names = Object.keys(entries).sort();
   const image = names.find(name => /^sub-01\/anat\/sub-01_[A-Za-z0-9]+\.nii\.gz$/.test(name));
