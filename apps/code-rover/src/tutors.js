@@ -1,3 +1,4 @@
+import {zones} from './live-rescue.js';
 import {tutorExcerpts} from './consult.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { roomClient, validCode } from './room-client.js';
@@ -112,17 +113,17 @@ export function tutorPage() {
       const send = (payload) => client.send({ phase: s.phase, round: s.round, ...payload });
       list.replaceChildren(node('strong', 'Raised hands · 40 at a time, yours first'));
       if (!s.requests.length) list.append(note('No requests waiting.'));
-      for (const { name, id, assigned } of s.requests) {
+      for (const { name, id, assigned, zone } of s.requests) {
         const mine = s.tutor === assigned;
         const claim = action('assist' + id, mine ? 'Resolve' : 'Claim', () => {
-          if (send({ type: 'assist', id, tutor: mine ? 0 : s.tutor })) {
+          if (send({ type: s.rescueStep?'routeAid':'assist', id, step:s.rescueStep,stage:1,tutor: mine ? 0 : s.tutor })) {
             claim.disabled = true;
             claim.textContent = 'Confirming…';
             signature = null;
           }
         });
         claim.disabled = !!assigned && !mine;
-        list.append(group(node('span', name + (assigned ? ' · Tutor ' + assigned : '')), claim));
+        list.append(group(node('span', name + (zone==null?'':' · '+zones[zone]) + (assigned ? ' · Tutor ' + assigned : '')), claim));
       }
       list.append(node('strong', 'Class questions'));
       if (!s.questions.length) list.append(note('No questions yet.'));

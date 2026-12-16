@@ -1,3 +1,4 @@
+import {isWorking} from '../src/live-rescue.js';
 // A tutor has a separate socket and sees only the work queue. Never attach a
 // seat or lecturer id, or derive this frame from the host snapshot.
 export function tutorFeed(room, tutor, queue) {
@@ -6,9 +7,10 @@ export function tutorFeed(room, tutor, queue) {
     phase: room.phase,
     round: room.weeks.length,
     paused: !!room.hold,
+    ...(isWorking(room)?{rescueStep:room.campaign.id}:{}),
     requests: [...queue.filter((r) => r.assigned === tutor), ...queue.filter((r) => r.assigned !== tutor)]
       .slice(0, 40)
-      .map(({ id, name, assigned }) => ({ id, name, assigned })),
+      .map(({ id, name, assigned, zone }) => ({ id, name, assigned, ...(zone==null?{}:{zone}) })),
     questions: (room.wall || []).map(({ id, text, approved }) => ({ id, text, approved })),
   };
 }

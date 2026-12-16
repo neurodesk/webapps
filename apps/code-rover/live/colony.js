@@ -1,3 +1,4 @@
+import {isWorking} from '../src/live-rescue.js';
 import { evaluate } from '../src/orbit-data.js';
 
 export const games = ['colony', 'race', 'golf', 'escape', 'storm', 'project'];
@@ -159,6 +160,11 @@ export function support(room, seats, connections) {
   const queue = [],
     bins = Array(9).fill(0);
   for (const s of seats) {
+    if(isWorking(room)){
+      const item=room.campaign.aid?.[s.id];
+      if(item)queue.push({id:s.id,name:s.name,...item,order:s.id});
+      continue;
+    }
     const turn = s.turns[room.weeks.length - 1];
     if (!turn) continue;
     if (turn.help) queue.push({ id: s.id, name: s.name, assigned: turn.assigned || 0, order: turn.order || 0 });
@@ -168,7 +174,7 @@ export function support(room, seats, connections) {
   return {
     signals: signals >= 3 ? signals : 0,
     bins: bins.map((n) => (n >= 3 ? n : 0)),
-    queue: queue.map(({ id, name, assigned }) => ({ id, name, assigned })),
+    queue: queue.map(({ id, name, assigned, zone }) => ({ id, name, assigned, ...(zone==null?{}:{zone}) })),
   };
 }
 export function dispatch(room, seat, msg) {

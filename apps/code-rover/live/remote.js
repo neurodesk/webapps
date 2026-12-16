@@ -1,3 +1,4 @@
+import {inStudio,studioButton} from '../src/live-rescue.js';
 import {advanceControl} from '../src/mission-control.js';
 import { manifest } from './academy.js';
 import { more } from '../src/league.js';
@@ -13,10 +14,10 @@ export function remoteFrame(room, connected) {
     round = room.weeks.length;
   const workshop = e?.kind === 'makers' && !e.stage && !e.closed;
   const final = e?.kind === 'spaceport' && e.week === 14 && !e.closed;
-  const blocked = !!((workshop && e.proposals.length) || (final && manifest(room, e).includes(0)));
+  const blocked = !!((e?.kind==='grandprix'&&!e.stage&&e.offers.length)||(workshop && e.proposals.length) || (final && manifest(room, e).includes(0)));
   const tag = [round, phase, step, room.pauseId || 0, e?.stage, !!e?.closed, blocked].join('/');
   const next = e && !e.closed ? 'seal' : !['lobby', 'results'].includes(phase) ? 'round' : 'next';
-  const label = e?.kind==='football'&&!e.closed?'Confirm tutorial on lecturer screen':workshop
+  const label = inStudio(e?.kind)&&!e.closed?(blocked?'Review courses on lecturer screen':studioButton(e)):e?.kind==='football'&&!e.closed?'Confirm tutorial on lecturer screen':workshop
     ? blocked
       ? 'Review designs on the lecturer screen'
       : 'Close without publishing'

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const base = 'http://127.0.0.1:49771/';
 const flightCases=Array.from({length:14},(_,i)=>contract(i+1,0).answer);
 const total = Number(process.argv[2] || 800);
-assert.ok([24, 800, 1000].includes(total));
+assert.ok([24, 30, 800, 1000].includes(total));
 const source = await build({
   entryPoints: [fileURLToPath(new URL('../src/room-client.js', import.meta.url))],
   format: 'iife', globalName: 'rover', bundle: true, write: false,
@@ -85,11 +85,34 @@ try {
                 seat.trip=e.stage;
                 const tile=(s.me.id-1)%35;
                 const values=[1,tile%7,Math.floor(tile/7),...(e.stage?[]:[2,1,0]),3,0,0,5,s.me.id%4+1,0];
-                if(e.stage && !e.bonus.every(n=>n===2))window.traffic.errors.push('unsettled cargo');
+                const crewSize=i=>Math.floor((total+3-i)/4);
+                if(e.stage && !e.bonus.every((n,j)=>n===Math.floor(2*crewSize((j+3)%4)/crewSize(j))))window.traffic.errors.push('unsettled cargo');
                 client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:e.stage,values});
               }
               if(s.me.cadet?.sent)seat['trip'+e.stage]=true;
               if(e.closed && e.entries===total && e.atlas.split('2').length-1===Math.min(total,35))seat.settled=true;
+            }
+            if (s.campaign?.kind==='lifeline'){
+              const e=s.campaign;
+              if(s.campaignDesk||e.reports||e.aid||e.seed||e.question?.key!=null||(!e.closed&&e.lastAnswer!=null))window.traffic.errors.push('rescue disclosure');
+              if(!e.closed&&seat.distress!==e.stage){
+                seat.distress=e.stage;
+                const k=4+Math.floor(e.caseId/11)%3,a=2+e.caseId%11,b=a+2+Math.floor(e.caseId/121)%5;
+                const entry=e.stage===1?{lane:0,values:[(b+1+a)*k,0]}:{answer:0,route:1};
+                client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:e.stage,part:e.stage,...entry});
+              }
+              if(s.me.cadet?.sent)seat['rescue'+e.stage]=true;
+              if(e.closed&&e.entries===total&&s.me.cadet?.work===2)seat.returned=true;
+            }
+            if(s.campaign?.kind==='grandprix'){
+              const e=s.campaign;
+              if(e.leaders||e.offers||e.seed||(!e.closed&&e.result))window.traffic.errors.push('race disclosure');
+              if(!e.closed&&e.stage&&!seat.driving){
+                seat.driving=true;
+                client.send({type:'contribute',round:s.round,phase:s.phase,step:e.id,stage:1,mod:i%4,version:1,consent:true,policies:Array(4).fill('00000001'.repeat(5))});
+              }
+              if(e.stage&&s.me.cadet?.sent)seat.enteredRace=true;
+              if(e.closed&&e.entries===total&&e.result?.cards.length===7)seat.sawFinal=true;
             }
             if (s.campaign?.kind==='football'){
               const e=s.campaign;
@@ -283,6 +306,26 @@ try {
     await all(done);
     console.log(total,kind,'students completed',n,'stages');
   }
+  await host.locator('#liveWeek').selectOption('8');
+  await host.locator('#campaignGame').selectOption('lifeline');
+  await host.locator('#launchCampaign').click();
+  for(let stage=0;stage<3;stage++){
+    await all('rescue'+stage);
+    await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+    await host.locator('#sealCampaign').click();
+  }
+  await all('returned');
+  console.log(total,'Week 8 rescue submissions verified across three stages');
+  await host.locator('#liveWeek').selectOption('1');
+  await host.locator('#campaignGame').selectOption('grandprix');
+  await host.locator('#launchCampaign').click();
+  await host.locator('#campaignStage').filter({hasText:'Design the qualifier'}).waitFor();
+  await host.locator('#sealCampaign').click();
+  await all('enteredRace');
+  await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+  await host.locator('#sealCampaign').click();
+  await all('sawFinal');
+  console.log(total,'robot championship entries confirmed, bracket received by all');
   await host.locator('#liveWeek').selectOption('14');
   await host.locator('#campaignGame').selectOption('football');
   await host.locator('#tutorialGroup').selectOption('3');

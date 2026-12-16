@@ -34,7 +34,7 @@ try {
   await expect(cold.locator('#labResult')).toContainText('Alarms', { timeout: 100000 });
   await expect(cold.locator('#studyPanel img')).toBeVisible();
   console.log('Cold offline page executed NumPy and plotted a Matplotlib chart.');
-  for(const mode of ['story','graph','football','critter','crossing','library']){
+  for(const mode of ['story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
     await cold.goto(url+'?today='+mode+'&week=8');
     await expect(cold.locator('#todayMode')).toHaveValue(mode);
     if(mode==='story'){

@@ -38,7 +38,7 @@ export const lectures = [
 ];
 export const route = (w) => ['diagnose', ...lectures[w - 1][1].split(' '), 'paper', 'exit'];
 export const minutes = (id) =>
-  ({ diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
+  ({ lifeline:13,grandprix:12,fork:5,diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
 export function advise(s, plan, cursor, left, used) {
   const next = plan.steps[cursor],
     end = plan.steps.indexOf('exit', cursor),

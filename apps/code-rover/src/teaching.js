@@ -300,7 +300,7 @@ export function revisionPlan(data, w, last, day = today()) {
   const rows = weakest(data, Math.min(w, last), last, day, last);
   const weight = (r) => {
     const x = data['flight-' + r.w] || {};
-    return (data['crossing-'+r.w]?.needsReview?8:0)+Math.min(3, Math.max(0, (x.issue0 || 0) + (x.issue1 || 0) - (x.hits || 0))) + (x.handScore < 3 ? 2 : 0)+(transferState(data,r.w).needsWork?6:0);
+    return (data['drill-'+r.w]?.needsReview?9:0)+(data['crossing-'+r.w]?.needsReview?8:0)+Math.min(3, Math.max(0, (x.issue0 || 0) + (x.issue1 || 0) - (x.hits || 0))) + (x.handScore < 3 ? 2 : 0)+(transferState(data,r.w).needsWork?6:0);
   };
   rows.sort((a, b) => weight(b) - weight(a));
   const days = Math.max(1, end - day);

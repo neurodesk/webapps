@@ -112,7 +112,7 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press, 
       if (state.patch) {
         if (!snapshot || state.round !== snapshot.round || state.phase !== snapshot.phase) return;
         const gallery = state.gallery;
-        if (gallery && snapshot.campaign?.id === gallery.id && snapshot.campaign.kind === 'gallery' &&
+        if (gallery && snapshot.campaign?.id === gallery.id && ['gallery','grandprix'].includes(snapshot.campaign.kind) &&
             snapshot.campaign.stage === 1 && !snapshot.campaign.closed) {
           state.campaign = { ...snapshot.campaign, entries: gallery.entries, participants: gallery.participants };
         }

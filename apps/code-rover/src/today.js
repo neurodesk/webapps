@@ -1,3 +1,6 @@
+import {cockpit, exercisePanel, teachPip, debrief,latestRecord} from './rescue-school.js';
+import {stationArt} from './station-art.js';
+import {garage} from './circuit-ui.js';
 import {graph,crossing} from './crossing.js';
 import {traceLab} from './trace-lab.js';
 import {companion} from './companion.js';
@@ -34,6 +37,11 @@ import { watchRecording } from './studio.js';
 
 const modes = [
   ['home', 'My day'],
+  ['circuit','Robot workshop · Gale Circuit'],
+  ['drill','Incident practice · generated cases'],
+  ['teach','Teach Pip'],
+  ['evidence','Exam readiness map'],
+  ['debrief','My rescue debrief'],
   ['graph','My knowledge graph'],
   ['crossing','Transfer to paper'],
   ['story','Radio story · Emergency response'],
@@ -88,6 +96,7 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
+  circuit:garage, drill:exercisePanel, teach:teachPip, evidence:cockpit, debrief,
   graph,crossing,football:footballLab,critter,story:storyLab,library,snapshot,
   traceLab, world, career, time:machine, cup:championship, notes, creator,
   memory: memoryLab,
@@ -193,7 +202,16 @@ function overview(panel, ctx) {
   );
   if (recent)
     next.append(action('lastLecture', 'My latest lecture recap · Week ' + recent, () => open('recap', recent)));
-  now.append(story,lecture);
+  const record=latestRecord(data);
+  const panorama=stationArt(w,levels.filter(Boolean).length,record?.log[3]);
+  const stationTitle=node('strong','Aster Station · week '+w,'rover-title');
+  stationTitle.id='asterTitle';
+  panorama.canvas.id='asterScene';
+  const featured=box(stationTitle,panorama.canvas,
+    group(action('garageNow','Build a robot',()=>open('circuit',w)),action('incidentNow','Investigate a fault',()=>open('drill',w))),
+    group(action('teachNow','Teach Pip',()=>open('teach',w)),action('readinessNow','Exam readiness map',()=>open('evidence',w))));
+  if(record)featured.append(action('reviewRescue','My rescue recap · W'+record.week,()=>open('debrief',record.week)));
+  now.append(featured,story,lecture);
   const other = node('div', '', 'rover-stack');
   other.append(next, practical);
   layout.append(now, other);
@@ -216,6 +234,7 @@ function overview(panel, ctx) {
     list('Engineering, projects and portfolio', 'matrix race robots projects datasets tycoon survey showcase'),
     list('Recordings and device setup', 'recording playback ready'),
   );
+  return panorama.stop;
 }
 function friends(panel, { view, open, player }) {
   const record = (player.data['trail-1'] ??= {});
@@ -341,14 +360,21 @@ export function todayPanel(deps) {
       const place = () => {
         const focused = choices.contains(document.activeElement) && document.activeElement;
         choices.className = phone.matches ? 'rover-stack' : 'nd-stat-grid';
-        if (phone.matches) $('controls').prepend(choices);
-        else tabs.before(choices);
+        if (phone.matches) {
+          choices.prepend($('asterScene'));
+          $('controls').prepend(choices);
+        } else {
+          $('asterTitle').after($('asterScene'));
+          tabs.before(choices);
+        }
         if (focused) focused.focus({ preventScroll: true });
       };
       place();
       if (phone.matches) choices.scrollIntoView({ block: 'nearest' });
       phone.addEventListener('change', place);
+      const stopScene=cleanup;
       cleanup = () => {
+        stopScene?.();
         phone.removeEventListener('change', place);
         choices.remove();
       };

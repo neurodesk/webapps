@@ -1,3 +1,4 @@
+import {inStudio} from './live-rescue.js';
 import {screenCampaign} from './campaign.js';
 import {publicCampaign} from './live-campaign.js';
 import qrcode from 'qrcode-generator';
@@ -125,7 +126,7 @@ export function projectorPage(token) {
   screen.append(root);
   document.body.replaceChildren(screen);
   document.title = 'ENGG1001 · Classroom display';
-  let expiry, previous, step, game, headerText, publicNotes, voyage, replay;
+  let expiry, previous, step, game, headerText, publicNotes, voyage, replay, wide=false;
   function blank() {
     voyage=null;
     previous = replay = null;
@@ -148,12 +149,18 @@ export function projectorPage(token) {
     const tally=s.online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
     const questions=s.questions.map(q=>node('div','▲ '+q.votes+' · '+q.text,'rover-choice'));
     // A changing join count or question must not restart a sealed design replay.
-    if(s.campaign?.closed && (s.campaign.best||s.campaign.launched) && replay===s.campaign.id){
+    const stable = !s.hold && s.campaign && (inStudio(s.campaign.kind)||s.campaign.kind==='demo'||(s.campaign.closed&&(s.campaign.best||s.campaign.launched)));
+    const viewId=stable?[now,s.campaign.stage,s.campaign.closed,s.campaign.version].join('/'):null;
+    if(viewId && replay===viewId){
+      if(inStudio(s.campaign.kind)){
+        const count=root.querySelector('[data-info]');
+        if(count)count.textContent=s.campaign.entries+' submitted'+(s.campaign.closed?' · closed':'');
+      }
       headerText.textContent=tally;
       publicNotes.replaceChildren(...questions);
       return;
     }
-    replay=s.campaign?.closed&&(s.campaign.best||s.campaign.launched)?s.campaign.id:null;
+    replay=viewId;
     if(s.voyage && voyage?.id===s.voyage.id && voyage.closed===s.voyage.closed){
       headerText.textContent=tally;
       publicNotes.replaceChildren(...questions);
@@ -178,11 +185,21 @@ export function projectorPage(token) {
     headerText=node('span',tally,'rover-goal');
     header.append(node('strong', 'ENGG1001 · Room ' + s.room, 'rover-title'),
       headerText,
-      action('fullScreen', 'Full screen', () => document.documentElement.requestFullscreen?.()));
+      action('fullScreen', 'Full screen', () => {if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>{});}));
     const grid = node('div', '', 'rover-grid');
     const body = node('div', '', 'rover-stack');
     const join = box(image, node('strong', location.host + ' → Live'), node('strong', s.room, 'rover-title'));
+    const applyWide=()=>{
+      join.hidden=wide;
+      body.classList.toggle('nd-report-presentation',wide);
+      grid.className=wide?'rover-stack':'rover-grid';
+      mode.textContent=wide?'Show join code':'Presentation mode';
+      mode.setAttribute('aria-pressed',String(wide));
+    };
+    const mode=action('bigStage','Presentation mode',()=>{wide=!wide;applyWide()});
+    header.append(mode);
     grid.append(body, join);
+    applyWide();
     if(s.hold)body.append(pausedActivity(s.hold));
     else if(s.campaign)body.append(publicCampaign(s.campaign));
     else if(s.voyage){
@@ -208,7 +225,24 @@ export function projectorPage(token) {
     publicNotes=node('div','','rover-stack');
     publicNotes.append(...questions);
     body.append(publicNotes);
+    const focusId=document.activeElement?.id==='fullScreen'?'fullScreen':'bigStage';
+    const restore=root.contains(document.activeElement)&&document.activeElement.id===focusId;
+    if(s.campaign?.kind==='demo'){
+      const code=body.querySelector('[data-demo]');
+      if(code){
+        const lines=code.textContent.split('\n');
+        const viewer=node('div','','rover-stack');
+        let active=-1;
+        const highlight=i=>{
+          active=Math.min(lines.length-1,Math.max(0,i));
+          code.replaceChildren(...lines.map((line,n)=>node(n===active?'mark':'span',line+(n===lines.length-1?'':'\n'))));
+        };
+        viewer.append(group(action('previousCode','Previous line',()=>highlight(active-1)),action('nextCode','Next line',()=>highlight(active+1)),action('allCode','Clear highlight',()=>{active=-1;code.textContent=lines.join('\n')})));
+        code.before(viewer);
+      }
+    }
     root.replaceChildren(header, grid);
+    if(restore)$(focusId).focus({preventScroll:true});
     if (prior?.open && !s.hold) {
       const details = body.querySelector('details');
       if (details) details.open = true;

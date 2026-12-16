@@ -1,3 +1,5 @@
+import {decisionPanel} from './lesson-flow.js';
+import {tutorMap} from './studio-ui.js';
 import {director} from './director.js';
 import {kits} from './teaching-kit.js';
 import {recorder} from './lecture.js';
@@ -8,7 +10,7 @@ import { $, action, field, group, box, node, note, disclose } from './study-tool
 import { chapters, modes, fields, courses } from './orbit-data.js';
 import { topics, errorKinds } from './inference.js';
 import { diorama } from './mars-art.js';
-import { semester, choices } from './semester.js';
+import { semester, choices,readTerm } from './semester.js';
 import { liveVoyage } from './live-voyage.js';
 import { operations } from './voyage-data.js';
 import { games, standings, squadSeed } from '../live/colony.js';
@@ -181,7 +183,7 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
   function begin(lesson,projected=false) {
     if (active() || pending) return;
     if(projected === true){project();launchWeek=lesson.week}
-    pending = lesson;
+    pending = structuredClone(lesson);
     view('live');
     startRoom();
   }
@@ -214,11 +216,24 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
       cups: book.cups(state.expires),
     });
   }
-  function advance({extra,jump,evidence}={}) {
+  function advance({extra,jump,evidence,chosen}={}) {
     if (!plan || !state.host || waiting || campaign.sealing() || !['results', 'lobby'].includes(state.phase)) return;
     if(state.campaign&&!state.campaign.closed && !confirm('Leave this activity without revealing the results? Cancel to close it first.'))return;
     const index=jump??cursor;
-    const mode = extra||plan.steps[index];
+    const mode = extra||chosen||plan.steps[index];
+    if(mode==='fork'){
+      $('desk').open=true;
+      $('branchDecision')?.remove();
+      const step=state.segment?.id||0;
+      const before=plan,position=cursor;
+      const options=plan.forks[index];
+      const decision=decisionPanel(options,state,id=>{
+        if(before===plan&&cursor===position&&step===(state.segment?.id||0)&&options.includes(id)&&!state.hold)advance({jump:index,chosen:id});
+      });
+      resources.prepend(decision);
+      decision.querySelector('button').focus();
+      return;
+    }
     if (!mode) return;
     $('liveWeek').value = plan.week;
     if (play(mode, plan.week, plan.discipline)) {
@@ -230,6 +245,10 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
         refreshPlan();
       }, 7500);
     }
+  }
+  function persistPlan(){
+    if(!plan||!state?.host)return;
+    try{sessionStorage.setItem('engg1001:plan:'+state.expires,JSON.stringify([plan.week,cursor,[...guided],plan]))}catch{/* Continue in memory. */}
   }
   function setup() {
     const gamesBox = disclose(
@@ -262,6 +281,7 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
     const restart = action('followPlan', 'Load weekly plan', () => {
       plan = book.plan(Number($('liveWeek').value));
       cursor = 0;
+      persistPlan();
       advance();
     });
     resources.replaceChildren();
@@ -280,11 +300,8 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
       if(waiting.evidence)guided.add(waiting.evidence);
       clearTimeout(unlock);
       waiting = null;
-      try {
-        sessionStorage.setItem('engg1001:plan:' + s.expires, JSON.stringify([plan.week, cursor,[...guided]]));
-      } catch {
-        /* in memory */
-      }
+      $('branchDecision')?.remove();
+      persistPlan();
     }
     refreshPlan();
   }
@@ -306,11 +323,15 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
     twin.update(s,book.timeline(s.expires),s.campaign?.week||s.voyage?.week||s.segment?.week||s.week||plan?.week||1);
     const parent = $('supportDesk'),
       data = s.support;
-    const signature = JSON.stringify([data, s.phase, s.misses, $('desk').open, s.responses,s.campaign?.id,s.voyage?.id,s.colony?.step]);
+    const signature = JSON.stringify([data, s.phase, s.misses, $('desk').open, s.responses,s.campaign?.id,s.campaign?.stage,s.staff,s.voyage?.id,s.colony?.step]);
     if (helpKey === signature) return;
     helpKey = signature;
     parent.replaceChildren();
     if (!data || !$('desk').open) return;
+    if(s.campaign?.kind==='lifeline'){
+      if(s.campaign.stage===1&&!s.campaign.closed)tutorMap(parent,s,send);
+      return;
+    }
     const { signals, bins, queue } = data;
     const max = Math.max(...bins);
     const heat = box(
@@ -404,12 +425,13 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
           plan = pending;
           pending = null;
           cursor = 0;
+          persistPlan();
           advance();
         } else
           try {
-            const [week, step,used] = JSON.parse(sessionStorage.getItem('engg1001:plan:' + s.expires) || '[]');
+            const [week, step,used,snapshot] = JSON.parse(sessionStorage.getItem('engg1001:plan:' + s.expires) || '[]');
             if (Number.isInteger(week) && week >= 1 && week <= 14 && Number.isInteger(step) && step >= 0) {
-              plan = book.plan(week);
+              plan = snapshot ? { week,...readTerm(JSON.stringify({schema:1,goal:5,records:{},plans:{[week]:snapshot}})).plans[week] } : book.plan(week);
               cursor = step;
               if(Array.isArray(used))guided=new Set(used.filter(k=>typeof k==='string'));
             }

@@ -12,7 +12,7 @@ export const score = progress => {
     const r=progress['casebook-'+week];
     return sum + (week>=8 && progress['base-'+week]?.solved?40:0) + (r?.decoded?15:0) + (r?.guided?5:0) + (r?.practised?10:0);
   },0);
-  const labXp=Object.keys(progress).filter(key=>/^(soccer|fauna|odyssey|crossing|peer|assignment|ai|sim|time|job[0-4]|academy)-/.test(key)&&progress[key]?.solved).length*20;
+  const labXp=Object.keys(progress).filter(key=>/^(sortie|teaching|drill|circuit|soccer|fauna|odyssey|crossing|peer|assignment|ai|sim|time|job[0-4]|academy)-/.test(key)&&progress[key]?.solved).length*20;
   const medals=missions.reduce((sum,m)=>sum+5*Math.min(4,progress['cup-'+m.week]?.best||0),0);
   const puzzleXp = missions.filter(m => progress[m.id]?.scrambled).length * 20;
   const fieldXp = missions.filter(m => progress[m.id]?.expedition).length * 40;

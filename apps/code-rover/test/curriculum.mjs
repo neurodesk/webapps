@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import {specimen,checkpoint} from '../src/rescue-cases.js';
+import {programs,routeExample,stock,fleetRunner,decode,race} from '../src/circuit.js';
 import {comparisonQuestion} from '../live/explanations.js';
 import {crossingTask} from '../src/crossing.js';
 import {emergency} from '../src/odyssey.js';
@@ -52,6 +55,39 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 const samples=code=>run(code,'list(map(float,samples))')[1];
+for(let w=1;w<=14;w++)for(const route of [1,2])for(const seed of [0,15,32,128,159,99990]){
+ const tasks=[0,1,2].map(level=>specimen(w,seed,level,route));
+ for(const t of tasks){
+  assert.deepEqual(samples(t.solution+t.runner),t.answer,'Rescue W'+w+' seed '+seed);
+  assert.notDeepEqual(samples(t.starter+t.runner),t.answer,'starter W'+w);
+ }
+ for(const offset of [12,24]){
+  const q=checkpoint(w,seed,route,offset);
+  assert(!tasks[2].inputs.some(x=>JSON.stringify(x)===q.input),'Reused W'+w);
+  assert.equal(run(tasks[1].solution,'int(solve('+q.input+'))')[1],q.key);
+ }
+}
+const patterns=programs(samples(routeExample+fleetRunner([1,2,3,4].map(stock))));
+assert(race(stock(1),decode(patterns[0])).win);
+console.log('504 rescue solutions, 504 starters, 336 unseen prediction cases and four robot policies checked in Python.');
+py.runPython("import json");py.runPython(readFileSync(new URL('../src/trace.py',import.meta.url),'utf8'));
+for(const source of [
+ 'a = [1, 3]\nb = a\nprint(b[0])',
+ 'class Tank: pass\na = Tank()\na.volume = 1\nprint(a.volume)',
+ 'a = {"litres":1}\nprint(a["litres"])',
+ 'import numpy as np\na = np.array([1, 3])\nb = a[:1]\nprint(b[0])',
+ 'a = 1\nprint(a)'
+]){
+ const trace=control=>JSON.parse(py.runPython('_rover_trace('+JSON.stringify(source)+', {}, dict(memory=True,'+control+'))'));
+ const original=trace('');
+ const index=original.events.findLastIndex(f=>f.event==='line');
+ const {cells,line}=original.events[index];
+ const changed=trace('index='+index+', line='+line+', value=37, cell=json.loads('+JSON.stringify(JSON.stringify(cells[0]))+')');
+ assert.equal(changed.changed,index);
+ assert.equal(changed.events.at(-1).output.trim(),'37');
+ assert.equal(original.events.at(-1).output.trim(),'1');
+}
+console.log('Five replay edits passed in Python, including a NumPy view and a Tank instance.');
 const policy=samples(playbook.example+playbook.run);
 const fox=samples(petBook.example+petBook.run);
 for(let w=1;w<=14;w++){

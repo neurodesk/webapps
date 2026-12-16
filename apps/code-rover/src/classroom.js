@@ -327,7 +327,11 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
         result.textContent = event.kind==='makers'&&!event.stage?'Offer declined. A matching design may already be waiting or the queue may be full. Change a number, retest and offer it again.':event.kind==='labEscape'?'Check the code, clock and whose turn it is. Try again.':event.kind==='battle'?'Check the invitation and your latest results. Try again.':'Submission declined. Check the latest instructions and try again.';
       }
     }
-    if (!online) lecture.suspend();
+    if (!online) {
+      lecture.suspend();
+      if(event?.kind==='grandprix' && $('campaignFeedback')?.textContent==='Waiting for confirmation…')
+        $('campaignFeedback').textContent='Connection lost. Check your receipt after reconnecting. If there is none, review and resubmit.';
+    }
     else if (text) lecture.questionError();
     if (!online || text) runNumber = state?.me?.runs || 0;
     connected = online;

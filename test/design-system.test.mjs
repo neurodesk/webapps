@@ -383,6 +383,8 @@ test(`the status bar starts with "${IDLE_STATUS}"`, async () => {
   assert.match(css, /\.nd-table-right :is\(th, td\)\s*\{\s*text-align: right;/);
   assert.match(css, /\.nd-viewer-canvas-wrapper canvas:not\(\.nd-plot-canvas\)/);
   assert.match(css, /\.nd-plot-canvas-box\s*\{/);
+  assert.match(css, /\.nd-report-presentation :is\(pre, p, li, \[data-info\]\)\s*\{\s*font-size: clamp/);
+  assert.match(css, /\.nd-report-presentation \.nd-plot-canvas\s*\{[^}]*object-fit: contain/);
   assert.match(css, /\.nd-sequence-block\s*\{/);
 });
 

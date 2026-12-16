@@ -50,6 +50,7 @@ jobs:
           curl -fsS http://127.0.0.1:49771/api/health | jq -e '.ok and .last.rooms'
           CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/voyage.spec.js e2e/launchpad.spec.js e2e/autopilot.spec.js e2e/pathways.spec.js e2e/frontier.spec.js --workers=1
           node apps/code-rover/test/offline-practice.mjs
+          node apps/code-rover/test/station.mjs
           node apps/code-rover/test/homeward.mjs
           node apps/code-rover/test/campaign.mjs
           node apps/code-rover/test/autopilot.mjs
@@ -156,7 +157,7 @@ jobs:
               fi
             done
           }
-          verify_rooms fleet frontier colony live crew &
+          verify_rooms fleet frontier colony live crew station &
           first=$!
           verify_rooms homeward campaign autopilot seminar rescue &
           second=$!

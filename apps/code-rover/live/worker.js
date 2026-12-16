@@ -1,3 +1,4 @@
+import {manageAid} from './studio.js';
 import { campusPeers } from './campus.js';
 import {remoteFrame,remotePress} from './remote.js';
 import {tutorFeed,tutorAction,consult} from './tutors.js';
@@ -97,7 +98,7 @@ export class Classroom {
   }
 
   save(key, data) {
-    if (key === 'room' && ['gallery','battle','makers'].includes(data.campaign?.kind) && (data.campaign.id !== data.segment?.id || !['lobby','results'].includes(data.phase))) {
+    if (key === 'room' && ['gallery','battle','makers','grandprix','lifeline'].includes(data.campaign?.kind) && (data.campaign.id !== data.segment?.id || !['lobby','results'].includes(data.phase))) {
       delete data.campaign;
     }
     const { key: privateKey, ...value } = data;
@@ -118,7 +119,7 @@ export class Classroom {
 
   reclaim(now) {
     for (const [id, seat] of this.seats) {
-      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight || seat.submission || seat.proposals || seat.cadet) continue;
+      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight || seat.submission || seat.proposals || seat.cadet || this.room?.campaign?.aid?.[seat.id]) continue;
       if (this.ctx.getWebSockets('seat-' + id).some(s => s.readyState === 1)) continue;
       this.keys.delete(seat.key);
       this.seats.delete(id);
@@ -256,7 +257,7 @@ export class Classroom {
     if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony, season: lesson.season,voyage:lesson.voyage,campaign:lesson.campaign });
     // Approved excerpts are immutable during voting. New seats and transitions
     // get the full snapshot. Existing seats only need the two changing totals.
-    if (patch.campaign?.kind === 'gallery' && patch.campaign.stage === 1 && !patch.campaign.closed) {
+    if (['gallery','grandprix'].includes(patch.campaign?.kind) && patch.campaign.stage === 1 && !patch.campaign.closed) {
       const { id, entries, participants } = patch.campaign;
       patch.gallery = { id, entries, participants };
       delete patch.campaign;
@@ -374,6 +375,13 @@ export class Classroom {
       }
       return;
     }
+    if(msg.type==='raiseAid'||msg.type==='routeAid'){
+      const student=this.seats.get(msg.type==='raiseAid'?auth.id:msg.id);
+      if(!manageAid(this.room,auth,student,msg))return send(ws,{error:'Help request changed. Check the current activity.'});
+      this.save('room',this.room);
+      this.changedPeers.add(student.id);
+      return this.queue();
+    }
     if(auth.tutor){
       if(this.room.tutors?.[auth.tutor-1]!==auth.key)return;
       msg=tutorAction(this.room,auth.tutor,msg,this.seats);
@@ -390,6 +398,9 @@ export class Classroom {
       const i=msg.slot-1;
       if(!Number.isInteger(msg.slot)||i<0||i>=8||typeof msg.enable!=='boolean')return;
       this.closeTutor('tutor-'+msg.slot);
+      for(const [id,item] of Object.entries(this.room.campaign?.aid||{})){
+        if(item.assigned===msg.slot){item.assigned=0;this.changedPeers.add(+id)}
+      }
       for(const s of this.seats.values()){
         const t=s.turns[this.room.weeks.length-1];
         if(!t?.help||t.assigned!==msg.slot)continue;
@@ -438,6 +449,7 @@ export class Classroom {
     }
     const seat = auth.id === 0 || auth.tutor ? null : this.seats.get(auth.id);
     if (seat === undefined) return;
+    if(auth.tutor&&!['moderate','assist'].includes(msg.type))return;
     if(['react','campaign','contribute','sealCampaign','moderateTool','publishDemo','curate','radio'].includes(msg.type)) {
       const close=msg.type==='sealCampaign' && !seat;
       const contribution=seat && msg.type==='contribute';

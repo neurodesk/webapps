@@ -110,6 +110,35 @@ def _rover_trace(source, initial, control=None):
                 break
         return rows
 
+    def editable(mapping, local):
+        # Recompute targets from the current frame on every run. Never eval
+        # student-supplied attribute paths or use an address as an identifier.
+        for name, obj in islice(mapping.items(), 32):
+            if type(name) is not str or name.startswith("__") or len(name) > 48:
+                continue
+            kind = type(obj)
+            slots = []
+            if kind in (int, float):
+                slots = [(None, obj, mapping, name)]
+            elif kind is list:
+                slots = [(i, v, obj, i) for i, v in enumerate(obj[:6])]
+            elif kind is dict or (kind.__module__ == "__main__" and kind is not type
+                                  and hasattr(obj, "__dict__")):
+                fields = obj if kind is dict else vars(obj)
+                slots = [(k, v, fields, k) for k, v in islice(fields.items(), 6)
+                         if type(k) is str and len(k) <= 32 and not k.startswith("_")]
+            elif (kind.__module__ == "numpy" and kind.__name__ == "ndarray"
+                  and obj.flags.writeable and obj.dtype.kind in "iuf"):
+                slots = [(i, v.item(), obj.flat, i) for i, v in enumerate(islice(obj.flat, 6))]
+            for slot, v, container, pos in slots:
+                if type(v) in (int, float) and -1000000 <= v <= 1000000:
+                    yield [name, slot, local, kind.__name__[:24], v], container, pos
+
+    def targets(frame):
+        if frame.f_code.co_name != "<module>":
+            yield from editable(frame.f_locals, True)
+        yield from editable(scope, False)
+
     def visit(frame, event, arg):
         nonlocal changed
         if frame.f_code.co_filename != file:
@@ -137,7 +166,17 @@ def _rover_trace(source, initial, control=None):
             target = frame.f_locals if control.get("local") else scope
             key, value = control.get("name"), control.get("value")
             scalars = (int, float, bool, str, type(None))
-            if (key in target and type(target[key]) in scalars and type(value) in scalars
+            if control.get("memory") and type(control.get("cell")) is list:
+                for spec, container, pos in islice(targets(frame), 16):
+                    if spec == control["cell"] and type(value) is int and abs(value) <= 1000000:
+                        try:
+                            container[pos] = value
+                            changed = len(events)
+                            detail = "Changed " + spec[0]
+                        except (ValueError, TypeError, OverflowError):
+                            pass
+                        break
+            elif (key in target and type(target[key]) in scalars and type(value) in scalars
                     and not key.startswith("__")):
                 target[key] = value
                 changed = len(events)
@@ -154,6 +193,8 @@ def _rover_trace(source, initial, control=None):
         events.append(dict(event=event, line=line, stack=stack[::-1], detail=detail,
                            local=[] if top else snapshot(frame.f_locals),
                            names=snapshot(scope), output=out.text))
+        if event == "line" and control.get("memory"):
+            events[-1]["cells"] = [spec for spec, _, _ in islice(targets(frame), 16)]
         if event == "line" and line == control.get("pause"):
             raise PauseHere
         return visit

@@ -1139,6 +1139,12 @@ nd-result-list {
   color: var(--nd-color-text);
   font-size: 0.8rem;
 }
+/* Project a report or demonstration without enlarging the presenter controls. */
+.nd-report-presentation, .nd-report-presentation :is(pre, p, li, [data-info]) {
+  font-size: clamp(1.1rem, 2.25vw, 2.2rem);
+}
+.nd-report-presentation :is(h2, h3, strong) { font-size: clamp(1.4rem, 3vw, 2.9rem); }
+.nd-report-presentation .nd-plot-canvas { max-height: 46vh; object-fit: contain; }
 .nd-viewer-report[hidden] { display: none; }
 /* Editable report forms use the same field spacing as the workflow sidebar. */
 .nd-report-form .nd-section-content { display: grid; gap: var(--nd-space-sm); }

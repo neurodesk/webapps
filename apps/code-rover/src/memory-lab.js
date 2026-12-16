@@ -111,10 +111,11 @@ export function memoryLab(panel, { week, player, execute, stop }) {
       },
       10,
     );
-    const run = action('traceMemory', 'Run and inspect memory', async () => {
+    const run = action('traceMemory', 'Run and inspect memory', () => trace());
+    async function trace(change) {
       const source = cell.value;
       run.disabled = true;
-      const result = await execute(source, output, [], { memory: true });
+      const result = await execute(source, output, [], { memory: true, ...change });
       run.disabled = false;
       if (!cell.isConnected || source !== cell.value || !result?.events?.length) return;
       const frames = result.events;
@@ -128,6 +129,7 @@ export function memoryLab(panel, { week, player, execute, stop }) {
       const back = action('memoryBack', 'Previous', () => show(j - 1));
       const forward = action('memoryForward', 'Next line', () => show(j + 1));
       const screen = box();
+      const adjust=box();
       function show(n) {
         j = Math.max(0, Math.min(n, frames.length - 1));
         back.disabled = !j;
@@ -141,6 +143,23 @@ export function memoryLab(panel, { week, player, execute, stop }) {
             : f.event === 'return'
             ? 'Return from ' + f.stack.at(-1)
             : f.event + ' · line ' + f.line;
+        adjust.hidden=!f.cells?.length;
+        adjust.replaceChildren();
+        if(f.cells?.length){
+          let selected=0;
+          const value=node('input');
+          value.type='number';
+          value.min=-1000000;
+          value.max=1000000;
+          value.id='memoryValue';
+          value.setAttribute('aria-label','New integer');
+          value.value=f.cells[0][4];
+          const options=f.cells.map(([name,k,local,kind,v],i)=>[i,(local?'Local · ':'')+name+(k==null?'':kind==='ndarray'?'.flat['+k+']':kind==='dict'?'['+JSON.stringify(k)+']':typeof k==='string'?'.'+k:'['+k+']')+' = '+v]);
+          adjust.append(node('strong','What if this value changed?'),field('memoryCell','Edit a number before line '+f.line,options,0,v=>{selected=+v;value.value=f.cells[selected][4]}),value,action('applyMemory','Change and replay',()=>{
+            if(!value.value||!value.validity.valid||!Number.isInteger(+value.value)){output.textContent='Use a whole number between −1000000 and 1000000.';return}
+            if(!run.disabled)trace({index:j,line:f.line,cell:f.cells[selected],value:+value.value});
+          }),note('Replays your original program with one change at this step. Source and marks stay the same. Up to 16 numeric targets are shown.'));
+        }
         screen.replaceChildren(
           node('strong', j + 1 + ' / ' + frames.length + ' · ' + step),
           codeBlock(lines[f.line - 1] || ''),
@@ -157,11 +176,12 @@ export function memoryLab(panel, { week, player, execute, stop }) {
           action('memoryEnd', 'Final state', () => show(frames.length - 1)),
         ),
         slide,
-        screen,
+        screen,adjust,
       );
-      show(frames.findIndex((f) => f.names.length > 0));
+      show(change?result.changed??change.index:frames.findIndex((f) => f.names.length > 0));
+      if(change)output.textContent=result.changed==null?'That step changed or the value did not fit. Inspect the new trace.':'Applied before line '+change.line+' · inspect the aliases or advance to see the result.';
       forward.focus();
-    });
+    }
     output.textContent = '';
     const grid = node('div', '', 'rover-grid rover-experiment');
     grid.append(
