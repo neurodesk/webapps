@@ -865,6 +865,13 @@ export function definePacsPanel(view = globalThis.window) {
       return Boolean(node?.verification?.includes('readBack') && !snap.verification?.readBack);
     }
 
+    #canRetryReadBack(snap = this.#activeDelivery?.snapshot) {
+      if (!snap || snap.state !== 'accepted') return false;
+      const node = this.#deliveryNode(snap);
+      if (!node?.verification?.includes('readBack')) return false;
+      return !snap.verification?.readBack || snap.verification.readBack.retryable === true;
+    }
+
     #needsViewerConfirmation(snap = this.#activeDelivery?.snapshot) {
       if (!snap || snap.state !== 'accepted') return false;
       const node = this.#deliveryNode(snap);
@@ -923,8 +930,9 @@ export function definePacsPanel(view = globalThis.window) {
             : 'info';
       this.#deliveryStatus.className = `nd-message ${tone}`;
       this.#deliveryStatus.textContent = this.#formatDeliverySummary(snap);
-      const canRetry = (['partial', 'failed', 'cancelled'].includes(snap.state) && (snap.counts?.unknown || 0) === 0) || rbMissing;
-      this.#retryDeliveryBtn.textContent = rbMissing ? 'Verify read-back' : 'Retry PACS delivery';
+      const canRetryRb = this.#canRetryReadBack(snap);
+      const canRetry = (['partial', 'failed', 'cancelled'].includes(snap.state) && (snap.counts?.unknown || 0) === 0) || canRetryRb;
+      this.#retryDeliveryBtn.textContent = canRetryRb ? 'Verify read-back' : 'Retry PACS delivery';
       this.#retryDeliveryBtn.hidden = !canRetry;
     }
 
@@ -1381,16 +1389,16 @@ export function definePacsPanel(view = globalThis.window) {
       this.#loadBtn.disabled = lock || this.#roleSelections.size === 0;
       this.#discardBtn.hidden = !this.#activeRetrieval;
       this.#discardBtn.disabled = lock;
-      const rbMissing = this.#needsReadBack(this.#activeDelivery?.snapshot);
+      const canRetryRb = this.#canRetryReadBack(this.#activeDelivery?.snapshot);
       const canRetry = Boolean(
         this.#activeDelivery
         && (
           (['partial', 'failed', 'cancelled'].includes(this.#activeDelivery.state)
             && (this.#activeDelivery.snapshot?.counts?.unknown || 0) === 0)
-          || rbMissing
+          || canRetryRb
         ),
       );
-      this.#retryDeliveryBtn.textContent = rbMissing ? 'Verify read-back' : 'Retry PACS delivery';
+      this.#retryDeliveryBtn.textContent = canRetryRb ? 'Verify read-back' : 'Retry PACS delivery';
       this.#retryDeliveryBtn.hidden = !canRetry;
       this.#retryDeliveryBtn.disabled = lock;
       const canCheckStatus = Boolean(

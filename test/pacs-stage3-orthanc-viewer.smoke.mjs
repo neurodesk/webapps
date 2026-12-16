@@ -401,32 +401,61 @@ test('Stage 3: Orthanc 25.6.3 + Stone Web Viewer destination qualification (DIMS
     );
     await new Promise(r => setTimeout(r, 800));
 
-    // 6d. Capture the actual composited main viewport #canvas1 PNG and verify real non-uniform image pixels!
-    const canvasLocator = page.locator('#canvas1');
-    const pngBuf = await canvasLocator.screenshot({ type: 'png' });
-    const pixelStats = await page.evaluate(async b64 => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${b64}`;
-      await img.decode();
-      const c = document.createElement('canvas');
-      c.width = img.width;
-      c.height = img.height;
-      const g = c.getContext('2d');
-      g.drawImage(img, 0, 0);
-      const { data } = g.getImageData(0, 0, c.width, c.height);
-      const distinct = new Set();
-      let nonBlack = 0;
-      let minLuma = 255;
-      let maxLuma = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const luma = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
-        if (luma > 8) nonBlack += 1;
-        if (luma < minLuma) minLuma = luma;
-        if (luma > maxLuma) maxLuma = luma;
-        distinct.add(luma);
-      }
-      return { width: c.width, height: c.height, nonBlack, distinctCount: distinct.size, minLuma, maxLuma };
-    }, pngBuf.toString('base64'));
+    // 6d. Hide Stone Web Viewer HUD overlays inside the viewport before screenshotting
+    //     #canvas1 so ONLY rendered WebGL image pixels are measured (proving also that
+    //     hiding #canvas1 itself drops non-black pixels to 0!).
+    const overlayStyle = await page.addStyleTag({
+      content: `
+        #canvas1 ~ *,
+        .wvViewport__overlay,
+        .wvLayout__overlay,
+        [class*="overlay"],
+        [class*="Overlay"],
+        input[type="range"] {
+          visibility: hidden !important;
+          opacity: 0 !important;
+        }
+      `,
+    });
+    const sampleCanvasPixels = async () => {
+      const pngBuf = await page.locator('#canvas1').screenshot({ type: 'png' });
+      return page.evaluate(async b64 => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const { data } = g.getImageData(0, 0, c.width, c.height);
+        const distinct = new Set();
+        let nonBlack = 0;
+        let minLuma = 255;
+        let maxLuma = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const luma = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+          if (luma > 8) nonBlack += 1;
+          if (luma < minLuma) minLuma = luma;
+          if (luma > maxLuma) maxLuma = luma;
+          distinct.add(luma);
+        }
+        return { width: c.width, height: c.height, nonBlack, distinctCount: distinct.size, minLuma, maxLuma };
+      }, pngBuf.toString('base64'));
+    };
+
+    const pixelStats = await sampleCanvasPixels();
+    // Negative control: hiding #canvas1 itself must drop non-black pixels to 0 (proving zero HUD bleed!).
+    await page.evaluate(() => { document.getElementById('canvas1').style.opacity = '0'; });
+    const hiddenCanvasStats = await sampleCanvasPixels();
+    await page.evaluate(() => { document.getElementById('canvas1').style.opacity = ''; });
+    await overlayStyle.evaluate(el => el.remove());
+
+    assert.equal(
+      hiddenCanvasStats.nonBlack,
+      0,
+      `overlay-stripped capture must have 0 non-black pixels when #canvas1 is hidden, got ${JSON.stringify(hiddenCanvasStats)}`,
+    );
     assert.ok(
       pixelStats.nonBlack > 1000 && pixelStats.distinctCount >= 16 && (pixelStats.maxLuma - pixelStats.minLuma) >= 30,
       `Stone Web Viewer #canvas1 must render real non-uniform T1 image pixels, got ${JSON.stringify(pixelStats)}`,
@@ -619,7 +648,7 @@ test('Stage 3: Orthanc 25.6.3 + Stone Web Viewer destination qualification (DIMS
       assert.equal(await sha256Hex(storedBytes), origHashes.get(s.sopUid));
     }
 
-    console.log(`Stage 3 Orthanc ${sys.Version} + Stone Web Viewer ${stonePlugin.Version} qualification PASSED (18/18 read-back verified, 0 coercions, 0 escalations, viewer confirmed)`);
+    console.log(`Stage 3 Orthanc ${sys.Version} + Stone Web Viewer ${stonePlugin.Version} qualification PASSED (18/18 read-back verified, 0 coercions, 0 escalations, viewer patient+study verified, post-crash stale-copy purge verified)`);
   } finally {
     await browser?.close();
     if (child) {

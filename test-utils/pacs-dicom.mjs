@@ -216,12 +216,12 @@ function parseSpecificCharset(buf) {
   const raw = buf.toString('ascii').replace(/^[\0 ]+|[\0 ]+$/g, '');
   if (!raw) return 'ascii';
   const terms = raw.split('\\').map(s => s.trim());
-  if (terms.length > 1) throw new Error(`unsupported multi-valued SpecificCharacterSet '${raw}'`);
+  if (terms.length > 1) throw new Error('unsupported multi-valued SpecificCharacterSet');
   const term = terms[0];
   if (term === '' || term === 'ISO_IR 6' || term === 'ISO 2022 IR 6') return 'ascii';
   if (term === 'ISO_IR 100') return 'latin1';
   if (term === 'ISO_IR 192') return 'utf8';
-  throw new Error(`unsupported SpecificCharacterSet '${term}'`);
+  throw new Error('unsupported SpecificCharacterSet');
 }
 
 function decodeTextByCharset(buf, charset) {
@@ -258,9 +258,11 @@ function asciiTrim(buf) {
   return decoded.replace(/[\0 ]+$/g, '').replace(/^[\0 ]+/g, '');
 }
 
+const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
 function parseStrictFloat(buf) {
   const s = asciiTrim(buf);
-  if (!s) return null;
+  if (!s || !STRICT_DECIMAL_RE.test(s)) return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 }
@@ -273,7 +275,7 @@ function parseStrictDsVec(buf, expectedLen) {
   const out = [];
   for (const part of parts) {
     const t = part.trim();
-    if (!t) return null;
+    if (!t || !STRICT_DECIMAL_RE.test(t)) return null;
     const n = Number(t);
     if (!Number.isFinite(n)) return null;
     out.push(n);
@@ -360,6 +362,7 @@ export function parseDicom(input) {
     invalidNumericTags: [],
     datasetElements: new Map(),
     sourceImageSopUids: [],
+    sourceImageItems: [],
     hasPrivateTags: false,
     hasPixelData: false,
     pixelDataOffset: null,
@@ -411,6 +414,7 @@ export function parseDicom(input) {
       const itemEnd = undefinedItem ? end : pos + hdr.len;
       if (itemEnd > end) throw new Error('truncated sequence item');
       const seenItemTags = new Set();
+      const itemFields = captureSource ? new Map() : null;
       let sawItemDelim = false;
       while (pos < itemEnd) {
         const inner = readHeader(seqImplicit);
@@ -431,20 +435,28 @@ export function parseDicom(input) {
           || inner.len === 0xFFFFFFFF
           || (seqImplicit && (STANDARD_SQ_TAGS.has(innerKey) || (pos + inner.len <= itemEnd && looksLikeImplicitSequence(buf.subarray(pos, pos + inner.len)))));
         if (isNestedSq) {
+          const nestedStart = pos;
           const childImplicit = seqImplicit || (inner.vr === 'UN' && inner.len === 0xFFFFFFFF);
           parseSeq(innerKey, inner.len, false, childImplicit, depth + 1);
+          if (itemFields) itemFields.set(innerKey, buf.subarray(nestedStart, pos).toString('hex'));
           continue;
         }
         if (pos + inner.len > itemEnd) throw new Error('truncated sequence element');
         const val = buf.subarray(pos, pos + inner.len);
-        if (captureSource && inner.g === 0x0008 && inner.e === 0x1155) {
-          const uid = asciiTrim(val);
-          if (uid) out.sourceImageSopUids.push(uid);
+        if (captureSource) {
+          if (inner.g === 0x0008 && inner.e === 0x1155) {
+            const uid = asciiTrim(val);
+            if (uid) out.sourceImageSopUids.push(uid);
+          }
+          itemFields.set(innerKey, trimDicomPadding(val).toString('hex'));
         }
         pos += inner.len;
       }
       if (undefinedItem && !sawItemDelim) {
         throw new Error('unterminated undefined-length DICOM sequence item');
+      }
+      if (itemFields) {
+        out.sourceImageItems.push([...itemFields.entries()].sort(([a], [b]) => a.localeCompare(b)));
       }
     }
     if (seqLen === 0xFFFFFFFF) {
@@ -663,59 +675,72 @@ export const COERCIBLE_READBACK_ATTRIBUTES = [
   'AccessionNumber',
   'SpecificCharacterSet',
   'StudyDate',
+  'StudyTime',
   'StudyDescription',
+  'ReferringPhysicianName',
+  'SeriesDate',
+  'SeriesTime',
   'SeriesDescription',
   'SeriesNumber',
   'InstanceNumber',
   'Manufacturer',
+  'ManufacturerModelName',
   'InstitutionName',
   'StationName',
   'SoftwareVersions',
   'DerivationDescription',
+  'WindowCenter',
+  'WindowWidth',
   'TransferSyntaxUID',
   'PrivateTags',
 ];
 
 const ORIENTATION_COSINE_TOLERANCE = 1e-4;
 
-const EXPLICIT_IMMUTABLE_TAGS = new Set([
-  '0008,0008', // ImageType
-  '0008,0016', // SOPClassUID
-  '0008,0018', // SOPInstanceUID
-  '0008,0060', // Modality
-  '0008,2112', // SourceImageSequence
-  '0010,0020', // PatientID
-  '0010,0021', // IssuerOfPatientID
-  '0018,0050', // SliceThickness
-  '0018,0088', // SpacingBetweenSlices
-  '0020,000d', // StudyInstanceUID
-  '0020,000e', // SeriesInstanceUID
-  '0020,0032', // ImagePositionPatient
-  '0020,0037', // ImageOrientationPatient
-  '0020,0052', // FrameOfReferenceUID
-  '0028,0002', // SamplesPerPixel
-  '0028,0004', // PhotometricInterpretation
-  '0028,0010', // Rows
-  '0028,0011', // Columns
-  '0028,0030', // PixelSpacing
-  '0028,0100', // BitsAllocated
-  '0028,0101', // BitsStored
-  '0028,0102', // HighBit
-  '0028,0103', // PixelRepresentation
-  '0028,1052', // RescaleIntercept
-  '0028,1053', // RescaleSlope
-  '0028,1054', // RescaleType
+const EXPLICIT_IMMUTABLE_TAG_NAMES = new Map([
+  ['0008,0008', 'ImageType'],
+  ['0008,0016', 'SOPClassUID'],
+  ['0008,0018', 'SOPInstanceUID'],
+  ['0008,0060', 'Modality'],
+  ['0008,2112', 'SourceImageSequence'],
+  ['0010,0020', 'PatientID'],
+  ['0010,0021', 'IssuerOfPatientID'],
+  ['0018,0050', 'SliceThickness'],
+  ['0018,0088', 'SpacingBetweenSlices'],
+  ['0020,000d', 'StudyInstanceUID'],
+  ['0020,000e', 'SeriesInstanceUID'],
+  ['0020,0032', 'ImagePositionPatient'],
+  ['0020,0037', 'ImageOrientationPatient'],
+  ['0020,0052', 'FrameOfReferenceUID'],
+  ['0028,0002', 'SamplesPerPixel'],
+  ['0028,0004', 'PhotometricInterpretation'],
+  ['0028,0010', 'Rows'],
+  ['0028,0011', 'Columns'],
+  ['0028,0030', 'PixelSpacing'],
+  ['0028,0100', 'BitsAllocated'],
+  ['0028,0101', 'BitsStored'],
+  ['0028,0102', 'HighBit'],
+  ['0028,0103', 'PixelRepresentation'],
+  ['0028,1052', 'RescaleIntercept'],
+  ['0028,1053', 'RescaleSlope'],
+  ['0028,1054', 'RescaleType'],
 ]);
+const EXPLICIT_IMMUTABLE_TAGS = new Set(EXPLICIT_IMMUTABLE_TAG_NAMES.keys());
 
 const COERCIBLE_TAG_MAP = new Map([
   ['0008,0005', 'SpecificCharacterSet'],
   ['0008,0020', 'StudyDate'],
+  ['0008,0021', 'SeriesDate'],
+  ['0008,0030', 'StudyTime'],
+  ['0008,0031', 'SeriesTime'],
   ['0008,0050', 'AccessionNumber'],
   ['0008,0070', 'Manufacturer'],
   ['0008,0080', 'InstitutionName'],
+  ['0008,0090', 'ReferringPhysicianName'],
   ['0008,1010', 'StationName'],
   ['0008,1030', 'StudyDescription'],
   ['0008,103e', 'SeriesDescription'],
+  ['0008,1090', 'ManufacturerModelName'],
   ['0008,2111', 'DerivationDescription'],
   ['0010,0010', 'PatientName'],
   ['0010,0030', 'PatientBirthDate'],
@@ -723,13 +748,15 @@ const COERCIBLE_TAG_MAP = new Map([
   ['0018,1020', 'SoftwareVersions'],
   ['0020,0011', 'SeriesNumber'],
   ['0020,0013', 'InstanceNumber'],
+  ['0028,1050', 'WindowCenter'],
+  ['0028,1051', 'WindowWidth'],
 ]);
 
 export function decodeScaledPixels(input, parsed) {
   const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
   if (!parsed.hasPixelData) throw new Error('DICOM object has no PixelData');
   if (parsed.transferSyntaxUid !== TS_EXPLICIT_VR_LE && parsed.transferSyntaxUid !== TS_IMPLICIT_VR_LE) {
-    throw new Error(`unsupported transfer syntax for read-back pixel decode: ${parsed.transferSyntaxUid}`);
+    throw new Error('unsupported transfer syntax for read-back pixel decode');
   }
   if (parsed.pixelDataOffset === null) {
     throw new Error('compressed or undefined-length PixelData not supported for read-back');
@@ -793,8 +820,8 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
   }
   try {
     remote = parseDicom(remoteBytes);
-  } catch (err) {
-    escalations.push({ attribute: 'RemoteObject', kind: 'remote-unparseable', detail: err.message });
+  } catch {
+    escalations.push({ attribute: 'RemoteObject', kind: 'remote-unparseable', detail: 'read-back DICOM object could not be parsed' });
     return { verified: false, maxPixelDelta, maxGeometryDeltaMm, coercions, escalations };
   }
 
@@ -804,6 +831,14 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
   }
   for (const attr of remote.invalidNumericTags) {
     escalate(attr, 'invalid-numeric-attribute', 'read-back object contains non-finite or malformed numeric attribute');
+  }
+
+  // Presence parity for every skip-listed immutable tag (catches dropped required tags
+  // such as BitsAllocated/SamplesPerPixel/PixelRepresentation whose defaults would match).
+  for (const [tag, attrName] of EXPLICIT_IMMUTABLE_TAG_NAMES.entries()) {
+    if (sealed.datasetElements.has(tag) !== remote.datasetElements.has(tag)) {
+      escalate(attrName, 'immutable-attribute-presence-mismatch', `${attrName} added or removed on read-back`);
+    }
   }
 
   if (sealed.sopClassUid !== remote.sopClassUid) escalate('SOPClassUID', 'identity-mismatch', 'SOPClassUID differs on read-back');
@@ -905,10 +940,10 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
   checkMmScalar('SliceThickness', sealed.sliceThickness, remote.sliceThickness);
   checkMmScalar('SpacingBetweenSlices', sealed.spacingBetweenSlices, remote.spacingBetweenSlices);
 
-  const sealedRefs = [...new Set(sealed.sourceImageSopUids)].sort();
-  const remoteRefs = [...new Set(remote.sourceImageSopUids)].sort();
-  if (JSON.stringify(sealedRefs) !== JSON.stringify(remoteRefs)) {
-    escalate('SourceImageSequence', 'reference-mismatch', `source references differ (sealed ${sealedRefs.length} vs read-back ${remoteRefs.length})`);
+  const sealedItems = sealed.sourceImageItems.map(item => JSON.stringify(item)).sort();
+  const remoteItems = remote.sourceImageItems.map(item => JSON.stringify(item)).sort();
+  if (JSON.stringify(sealedItems) !== JSON.stringify(remoteItems)) {
+    escalate('SourceImageSequence', 'reference-mismatch', `source image sequence items differ (sealed ${sealedItems.length} vs read-back ${remoteItems.length})`);
   }
 
   try {
@@ -936,8 +971,8 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
         }
       }
     }
-  } catch (err) {
-    escalate('PixelData', 'pixel-decode-error', err.message);
+  } catch {
+    escalate('PixelData', 'pixel-decode-error', 'read-back pixel data could not be decoded');
   }
 
   const allowedSet = new Set(allowedCoercions.map(a => String(a).trim().toLowerCase()));

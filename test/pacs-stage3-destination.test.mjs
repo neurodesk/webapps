@@ -609,9 +609,80 @@ test('Stage 3: Node reference gateway enforces read-back coercion/escalation, vi
     assert.equal(unitsCmp.verified, false);
     assert.doesNotMatch(JSON.stringify(unitsCmp), /SECRET_PHI_TEXT/, 'RescaleType escalation must not echo remote text');
 
-    // 5b. Pixel tampering on remote archive -> readBack escalated!
+    // Round 2 parity vectors: SourceImageSequence structural checks, dropped pixel tags,
+    // empty & hex DS strings, zero remote echo on charset error, and allowlisted StudyTime/WindowCenter!
+    const makeSeqElem = items => {
+      const chunks = items.map(item => {
+        const hdr = Buffer.alloc(8);
+        hdr.writeUInt16LE(0xFFFE, 0);
+        hdr.writeUInt16LE(0xE000, 2);
+        hdr.writeUInt32LE(item.length, 4);
+        return Buffer.concat([hdr, item]);
+      });
+      return encodeElement(0x0008, 0x2112, 'SQ', Buffer.concat(chunks));
+    };
+    const mrItem = Buffer.concat([
+      encodeElement(0x0008, 0x1150, 'UI', SOP_MR_IMAGE_STORAGE),
+      encodeElement(0x0008, 0x1155, 'UI', '1.2.826.0.1.3680043.10.901.9.1'),
+    ]);
+    const ctItem = Buffer.concat([
+      encodeElement(0x0008, 0x1150, 'UI', '1.2.840.10008.5.1.4.1.1.2'),
+      encodeElement(0x0008, 0x1155, 'UI', '1.2.826.0.1.3680043.10.901.9.1'),
+    ]);
+    const noClassItem = encodeElement(0x0008, 0x1155, 'UI', '1.2.826.0.1.3680043.10.901.9.1');
+    const frameItem = Buffer.concat([mrItem, encodeElement(0x0008, 0x1160, 'IS', '1')]);
+    const withSq = items => Buffer.concat([baseVec.subarray(0, baseVec.length - 44), makeSeqElem(items), baseVec.subarray(baseVec.length - 44)]);
+    const sealedSq = withSq([mrItem]);
+    for (const [label, remoteBuf] of [
+      ['SourceImageSequence MR->CT', withSq([ctItem])],
+      ['SourceImageSequence missing SOPClassUID', withSq([noClassItem])],
+      ['SourceImageSequence added ReferencedFrameNumber', withSq([frameItem])],
+      ['SourceImageSequence duplicate item', withSq([mrItem, mrItem])],
+    ]) {
+      const c = compareReadBack(sealedSq, remoteBuf, [], 1e-3, 1e-3);
+      assert.equal(c.verified, false, `Node must reject ${label}`);
+      assert.ok(c.escalations.some(e => e.attribute === 'SourceImageSequence'));
+    }
+
+    assert.equal(compareReadBack(baseVec, makeVec({ sliceThickness: '' }), [], 1e-3, 1e-3).verified, false, 'empty SliceThickness must escalate');
+    assert.equal(compareReadBack(baseVec, makeVec({ slope: '0x1' }), [], 1e-3, 1e-3).verified, false, 'hex DS string 0x1 must escalate');
+
+    const baseNodeBuf = Buffer.from(baseVec);
+    for (const [label, g, e] of [
+      ['BitsAllocated dropped', 0x0028, 0x0100],
+      ['SamplesPerPixel dropped', 0x0028, 0x0002],
+      ['PixelRepresentation dropped', 0x0028, 0x0103],
+    ]) {
+      const needle = Buffer.from([g & 0xff, g >> 8, e & 0xff, e >> 8, 0x55, 0x53, 2, 0]);
+      const idx = baseNodeBuf.indexOf(needle);
+      assert.ok(idx > 0, `${label} needle must exist`);
+      const stripped = Buffer.concat([baseNodeBuf.subarray(0, idx), baseNodeBuf.subarray(idx + 10)]);
+      assert.equal(compareReadBack(baseNodeBuf, stripped, [], 1e-3, 1e-3).verified, false, `Node must reject ${label}`);
+    }
+
+    const badCsCmp = compareReadBack(baseVec, makeVec({ extra: [{ group: 0x0008, elem: 0x0005, vr: 'CS', value: 'SECRET_PHI_CHARSET' }] }), [], 1e-3, 1e-3);
+    assert.equal(badCsCmp.verified, false);
+    assert.doesNotMatch(JSON.stringify(badCsCmp), /SECRET_PHI_CHARSET/);
+
+    const allowedCoerceCmp = compareReadBack(
+      baseVec,
+      makeVec({
+        extra: [
+          { group: 0x0008, elem: 0x0030, vr: 'TM', value: '120000' },
+          { group: 0x0028, elem: 0x1050, vr: 'DS', value: '500' },
+        ],
+      }),
+      ['StudyTime', 'WindowCenter'],
+      1e-3,
+      1e-3,
+    );
+    assert.equal(allowedCoerceCmp.verified, true, 'allowlisted StudyTime/WindowCenter must pass in Node');
+    assert.equal(allowedCoerceCmp.coercions.length, 2);
+
+    // 5b. Pixel tampering on remote archive -> readBack escalated and FINAL (retryable=false)!
     const tampered = await runDelivery({ kind: 'tamper-pixel' }, 'tampered');
     assert.equal(tampered.verification.readBack.complete, false);
+    assert.equal(tampered.verification.readBack.retryable, false);
     assert.equal(tampered.verification.readBack.verified, 0);
     assert.ok(tampered.verification.readBack.escalations.some(e => e.attribute === 'PixelData'));
     assert.ok(tampered.warnings.some(w => w.includes('read-back')));
@@ -978,9 +1049,20 @@ test('Stage 3: Node reference gateway rechecks authorization before readBack and
     const settled = srv.pacs.recordSlotEvidence(tx2.transferId, 0, 'accepted', 'ops-1', 'confirmed on archive');
     assert.equal(settled.state, 'accepted');
     assert.equal(settled.verification.readBack, null);
+
+    // Transient unavailable instance on readBack -> retryable=true; restoring & retrying succeeds and clears warning!
+    mem.removeRemote(ser2.slots[0].sopInstanceUid);
+    await client2.dicomRetryTransfer(tx2.transferId);
+    const rbMiss = await client2.dicomWatchTransfer(tx2.transferId);
+    assert.equal(rbMiss.verification.readBack.complete, false);
+    assert.equal(rbMiss.verification.readBack.retryable, true);
+
+    mem.insertRemote(ser2.slots[0].bytes);
     await client2.dicomRetryTransfer(tx2.transferId);
     const rbDone = await client2.dicomWatchTransfer(tx2.transferId);
     assert.equal(rbDone.verification.readBack.complete, true);
+    assert.equal(rbDone.verification.readBack.retryable, false);
+    assert.equal(rbDone.warnings.some(w => w.includes('read-back')), false, 'stale read-back warning must clear on retry success');
     srv.pacs.recordViewerConfirmation(tx2.transferId, {
       operator: 'physicist-1',
       viewerProduct: 'Orthanc Stone Web Viewer',

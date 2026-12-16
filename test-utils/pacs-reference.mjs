@@ -1933,10 +1933,24 @@ export function createPacsGateway({
           }
         }
         const node = nodes.find(n => n.id === t.nodeId);
-        const reconcileAdapter = adapters.get(t.nodeId);
-        if (node?.verification?.includes('query') && reconcileAdapter) {
+        if (node?.verification?.includes('query')) {
           for (const obj of t.objects) {
             if (obj.status === 'unknown') {
+              if (!checkDispatchAuth()) {
+                t.state = 'paused';
+                t.sequence += 1;
+                persistState();
+                emitTransfer(t, true);
+                return;
+              }
+              const reconcileAdapter = adapters.get(t.nodeId);
+              if (!reconcileAdapter) {
+                t.state = 'paused';
+                t.sequence += 1;
+                persistState();
+                emitTransfer(t, true);
+                return;
+              }
               const found = await reconcileAdapter.verifyQuery(ret.studyInstanceUid, exp.seriesInstanceUid, obj.sopInstanceUid).catch(() => false);
               if (found) {
                 obj.status = 'accepted';
@@ -2069,6 +2083,7 @@ export function createPacsGateway({
             expected,
             verified: 0,
             complete: false,
+            retryable: true,
             maxPixelDelta: 0,
             maxGeometryDeltaMm: 0,
             coercions: [],
@@ -2097,6 +2112,7 @@ export function createPacsGateway({
               expected,
               verified: 0,
               complete: false,
+              retryable: true,
               maxPixelDelta: 0,
               maxGeometryDeltaMm: 0,
               coercions: [],
@@ -2196,12 +2212,15 @@ export function createPacsGateway({
               }
               readBackCoerced = coercions.length > 0;
               readBackEscalated = escalations.length > 0 || verified < expected;
+              const onlyMissingRemote = escalations.length > 0
+                && escalations.every(e => e.attribute === 'RemoteObject' && e.kind === 'missing-remote-instance');
               t.verification.readBack = {
                 verifiedAt: isoNow(clock),
                 source: rbAdapterLive.kind,
                 expected,
                 verified,
                 complete: verified === expected && escalations.length === 0,
+                retryable: onlyMissingRemote,
                 maxPixelDelta,
                 maxGeometryDeltaMm,
                 coercions,
@@ -2232,6 +2251,7 @@ export function createPacsGateway({
                 expected,
                 verified: 0,
                 complete: false,
+                retryable: true,
                 maxPixelDelta: 0,
                 maxGeometryDeltaMm: 0,
                 coercions: [],
@@ -2246,8 +2266,11 @@ export function createPacsGateway({
             }
           }
         }
+        const rbWarn = 'read-back verification escalated unexpected differences';
         if (readBackEscalated) {
-          t.warnings.push('read-back verification escalated unexpected differences');
+          if (!t.warnings.includes(rbWarn)) t.warnings.push(rbWarn);
+        } else {
+          t.warnings = t.warnings.filter(w => w !== rbWarn);
         }
       }
 
@@ -3464,7 +3487,8 @@ export function createPacsGateway({
               throw new PacsHttpError(409, 'conflict', 'cannot retry delivery while a slot has persisted dispatch intent without confirmed outcome');
             }
             if (t.state === 'accepted') {
-              const needsReadBack = (node.verification || []).includes('readBack') && !t.verification?.readBack;
+              const needsReadBack = (node.verification || []).includes('readBack')
+                && (!t.verification?.readBack || t.verification.readBack.retryable === true);
               if (!needsReadBack) return json(response, 202, transferSnapshot(t));
             }
             for (const o of t.objects) {

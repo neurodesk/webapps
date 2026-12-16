@@ -3596,6 +3596,173 @@ async fn stage3_readback_edge_cases_auth_recheck_and_viewer_gating() {
         );
     }
 
+    // Round 2 vectors: SourceImageSequence structural integrity, dropped required pixel
+    // attributes (BitsAllocated / SamplesPerPixel / PixelRepresentation), empty numeric tag,
+    // zero remote free-text echo on parse error, and permitted coercion on StudyTime/WindowCenter!
+    let make_sq = |items: &[Vec<u8>]| -> Vec<u8> {
+        let mut body = Vec::new();
+        for item in items {
+            body.extend_from_slice(&0xFFFEu16.to_le_bytes());
+            body.extend_from_slice(&0xE000u16.to_le_bytes());
+            body.extend_from_slice(&(item.len() as u32).to_le_bytes());
+            body.extend_from_slice(item);
+        }
+        elem(0x0008, 0x2112, b"SQ", &body)
+    };
+    let mr_item = [
+        elem(0x0008, 0x1150, b"UI", b"1.2.840.10008.5.1.4.1.1.4"),
+        elem(0x0008, 0x1155, b"UI", b"1.2.826.0.1.3680043.10.900.9.1"),
+    ]
+    .concat();
+    let ct_item = [
+        elem(0x0008, 0x1150, b"UI", b"1.2.840.10008.5.1.4.1.1.2"),
+        elem(0x0008, 0x1155, b"UI", b"1.2.826.0.1.3680043.10.900.9.1"),
+    ]
+    .concat();
+    let no_class_item = elem(0x0008, 0x1155, b"UI", b"1.2.826.0.1.3680043.10.900.9.1");
+    let frame_item = [mr_item.clone(), elem(0x0008, 0x1160, b"IS", b"1")].concat();
+    let with_src_sq = |items: &[Vec<u8>]| {
+        build_vec_dcm(
+            "MR",
+            "HOSP",
+            Some("1"),
+            Some("1"),
+            "1\\0\\0\\0\\1\\0",
+            16,
+            15,
+            Some("1"),
+            "ms",
+            false,
+            &make_sq(items),
+        )
+    };
+    let sealed_with_sq = with_src_sq(std::slice::from_ref(&mr_item));
+    for (label, remote) in [
+        (
+            "SourceImageSequence ReferencedSOPClassUID MR->CT",
+            with_src_sq(&[ct_item]),
+        ),
+        (
+            "SourceImageSequence ReferencedSOPClassUID removed",
+            with_src_sq(&[no_class_item]),
+        ),
+        (
+            "SourceImageSequence ReferencedFrameNumber added",
+            with_src_sq(&[frame_item]),
+        ),
+        (
+            "SourceImageSequence duplicated item",
+            with_src_sq(&[mr_item.clone(), mr_item]),
+        ),
+    ] {
+        let cmp = compare_read_back(&sealed_with_sq, &remote, &[], 1e-3, 1e-3);
+        assert!(!cmp.verified, "{label} must escalate");
+        assert!(
+            cmp.escalations
+                .iter()
+                .any(|e| e.attribute == "SourceImageSequence"),
+            "{label} must escalate SourceImageSequence: {:?}",
+            cmp.escalations
+        );
+    }
+
+    // Empty numeric tag (SliceThickness = "") must escalate!
+    let empty_st = build_vec_dcm(
+        "MR",
+        "HOSP",
+        Some(""),
+        Some("1"),
+        "1\\0\\0\\0\\1\\0",
+        16,
+        15,
+        Some("1"),
+        "ms",
+        false,
+        &[],
+    );
+    let cmp_empty_st = compare_read_back(&base_dcm, &empty_st, &[], 1e-3, 1e-3);
+    assert!(!cmp_empty_st.verified, "empty SliceThickness must escalate");
+
+    // Dropping BitsAllocated, SamplesPerPixel, or PixelRepresentation must escalate even though parser defaults match!
+    for (label, drop_tag) in [
+        ("BitsAllocated dropped", (0x0028u16, 0x0100u16)),
+        ("SamplesPerPixel dropped", (0x0028u16, 0x0002u16)),
+        ("PixelRepresentation dropped", (0x0028u16, 0x0103u16)),
+    ] {
+        let needle = [
+            drop_tag.0.to_le_bytes()[0],
+            drop_tag.0.to_le_bytes()[1],
+            drop_tag.1.to_le_bytes()[0],
+            drop_tag.1.to_le_bytes()[1],
+            b'U',
+            b'S',
+            2,
+            0,
+        ];
+        let pos = base_dcm
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .expect("tag must exist in base_dcm");
+        let mut stripped = Vec::with_capacity(base_dcm.len() - 10);
+        stripped.extend_from_slice(&base_dcm[..pos]);
+        stripped.extend_from_slice(&base_dcm[pos + 10..]);
+        let cmp = compare_read_back(&base_dcm, &stripped, &[], 1e-3, 1e-3);
+        assert!(!cmp.verified, "{label} must fail read-back verification");
+    }
+
+    // Unsupported SpecificCharacterSet must NOT echo remote value!
+    let bad_cs = build_vec_dcm(
+        "MR",
+        "HOSP",
+        Some("1"),
+        Some("1"),
+        "1\\0\\0\\0\\1\\0",
+        16,
+        15,
+        Some("1"),
+        "ms",
+        false,
+        &elem(0x0008, 0x0005, b"CS", b"SECRET_PHI_CHARSET"),
+    );
+    let cmp_cs = compare_read_back(&base_dcm, &bad_cs, &[], 1e-3, 1e-3);
+    assert!(!cmp_cs.verified);
+    assert!(
+        !format!("{cmp_cs:?}").contains("SECRET_PHI_CHARSET"),
+        "parse error must not echo remote SpecificCharacterSet"
+    );
+
+    // Explicitly allowlisted StudyTime + WindowCenter pass as permitted coercions!
+    let coerced_extra = [
+        elem(0x0008, 0x0030, b"TM", b"120000"),
+        elem(0x0028, 0x1050, b"DS", b"500"),
+    ]
+    .concat();
+    let coerced_dcm = build_vec_dcm(
+        "MR",
+        "HOSP",
+        Some("1"),
+        Some("1"),
+        "1\\0\\0\\0\\1\\0",
+        16,
+        15,
+        Some("1"),
+        "ms",
+        false,
+        &coerced_extra,
+    );
+    let cmp_allowed = compare_read_back(
+        &base_dcm,
+        &coerced_dcm,
+        &["StudyTime".into(), "WindowCenter".into()],
+        1e-3,
+        1e-3,
+    );
+    assert!(
+        cmp_allowed.verified,
+        "allowlisted StudyTime/WindowCenter should verify cleanly"
+    );
+    assert_eq!(cmp_allowed.coercions.len(), 2);
+
     let bad_units = build_vec_dcm(
         "MR",
         "HOSP",
@@ -3897,8 +4064,8 @@ async fn stage3_readback_edge_cases_auth_recheck_and_viewer_gating() {
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    mem.insert_remote(dcm2).unwrap();
-    mem.set_store_behavior(MemoryStoreBehavior::AcceptAll);
+    // Transient read-back failure (remote instance temporarily absent) -> retryable=true;
+    // restoring remote instance and retrying settles complete=true and clears stale warning!
     let settled = pacs
         .record_slot_evidence(
             &tid2,
@@ -3911,6 +4078,39 @@ async fn stage3_readback_edge_cases_auth_recheck_and_viewer_gating() {
     assert_eq!(settled["state"], "accepted");
     assert!(settled["verification"]["readBack"].is_null());
 
+    // First retry while remote instance is missing -> transient ReadBackRetrieve (retryable=true).
+    mem.remove_remote(&out_sop2);
+    mem.set_store_behavior(MemoryStoreBehavior::AcceptAll);
+    let retry_miss = http
+        .post(format!("{base}/api/v1/dicom/transfers/{tid2}/retry"))
+        .bearer_auth(&token2)
+        .header("Idempotency-Key", "settle-retry-rb-miss")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(retry_miss.status(), StatusCode::ACCEPTED);
+    let mut miss_rb = Value::Null;
+    for _ in 0..80 {
+        let s: Value = http
+            .get(format!("{base}/api/v1/dicom/transfers/{tid2}"))
+            .bearer_auth(&token2)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if s["state"] == "accepted" && s["verification"]["readBack"].is_object() {
+            miss_rb = s;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(miss_rb["verification"]["readBack"]["complete"], false);
+    assert_eq!(miss_rb["verification"]["readBack"]["retryable"], true);
+
+    // Restore remote instance and retry -> succeeds with complete=true, retryable=false, warning cleared!
+    mem.insert_remote(dcm2).unwrap();
     let retry_resp = http
         .post(format!("{base}/api/v1/dicom/transfers/{tid2}/retry"))
         .bearer_auth(&token2)
@@ -3930,13 +4130,22 @@ async fn stage3_readback_edge_cases_auth_recheck_and_viewer_gating() {
             .json()
             .await
             .unwrap();
-        if s["state"] == "accepted" && s["verification"]["readBack"].is_object() {
+        if s["state"] == "accepted" && s["verification"]["readBack"]["complete"] == true {
             verified_rb = s;
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     assert_eq!(verified_rb["verification"]["readBack"]["complete"], true);
+    assert_eq!(verified_rb["verification"]["readBack"]["retryable"], false);
+    assert!(
+        !verified_rb["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap_or("").contains("read-back")),
+        "stale read-back warning must clear once retry succeeds"
+    );
 
     let wrong_viewer = pacs.record_viewer_confirmation(
         &tid2,

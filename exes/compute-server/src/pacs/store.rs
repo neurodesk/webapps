@@ -4429,10 +4429,10 @@ impl PacsStore {
                 .then_some(())
         };
 
-        let Some(init_adapter) = check_dispatch_auth() else {
+        if check_dispatch_auth().is_none() {
             self.pause_transfer(transfer_id);
             return;
-        };
+        }
 
         // If reconciling, first promote any unresolved persisted dispatch intent to Unknown,
         // then probe destination by reserved UIDs (positive match -> Accepted).
@@ -4474,7 +4474,12 @@ impl PacsStore {
                 (ret.study_instance_uid, exp.series_instance_uid, list)
             };
             for (slot, sop) in unknown_slots {
-                if init_adapter
+                self.reload_external_files();
+                let Some(reconcile_adapter) = check_dispatch_auth() else {
+                    self.pause_transfer(transfer_id);
+                    return;
+                };
+                if reconcile_adapter
                     .verify_query(&study_uid, &series_uid, &sop)
                     .await
                     .unwrap_or(false)
@@ -4749,6 +4754,7 @@ impl PacsStore {
                     "expected": expected,
                     "verified": 0,
                     "complete": false,
+                    "retryable": true,
                     "maxPixelDelta": 0.0,
                     "maxGeometryDeltaMm": 0.0,
                     "coercions": [],
@@ -4789,6 +4795,7 @@ impl PacsStore {
                         "expected": expected,
                         "verified": 0,
                         "complete": false,
+                        "retryable": true,
                         "maxPixelDelta": 0.0,
                         "maxGeometryDeltaMm": 0.0,
                         "coercions": [],
@@ -4909,12 +4916,18 @@ impl PacsStore {
                             }
                             read_back_coerced = !coercions.is_empty();
                             read_back_escalated = !escalations.is_empty() || verified < expected;
+                            let only_missing_remote = !escalations.is_empty()
+                                && escalations.iter().all(|e| {
+                                    e["attribute"] == "RemoteObject"
+                                        && e["kind"] == "missing-remote-instance"
+                                });
                             read_back_evidence = Some(json!({
                                 "verifiedAt": iso(now_utc()),
                                 "source": rb_adapter_live.kind_name(),
                                 "expected": expected,
                                 "verified": verified,
                                 "complete": verified == expected && escalations.is_empty(),
+                                "retryable": only_missing_remote,
                                 "maxPixelDelta": max_pixel_delta,
                                 "maxGeometryDeltaMm": max_geom_delta_mm,
                                 "coercions": coercions,
@@ -4948,6 +4961,7 @@ impl PacsStore {
                                 "expected": expected,
                                 "verified": 0,
                                 "complete": false,
+                                "retryable": true,
                                 "maxPixelDelta": 0.0,
                                 "maxGeometryDeltaMm": 0.0,
                                 "coercions": [],
@@ -4975,10 +4989,13 @@ impl PacsStore {
                     t.verification.query = Some(ev);
                 }
                 if let Some(ev) = read_back_evidence {
+                    const RB_WARN: &str = "read-back verification escalated unexpected differences";
                     if read_back_escalated {
-                        t.warnings.push(
-                            "read-back verification escalated unexpected differences".to_string(),
-                        );
+                        if !t.warnings.iter().any(|w| w == RB_WARN) {
+                            t.warnings.push(RB_WARN.to_string());
+                        }
+                    } else {
+                        t.warnings.retain(|w| w != RB_WARN);
                     }
                     t.verification.read_back = Some(ev);
                 }
@@ -5384,10 +5401,17 @@ impl PacsStore {
                         ));
                     }
                     if t.state == TransferState::Accepted {
+                        let rb_retryable = t
+                            .verification
+                            .read_back
+                            .as_ref()
+                            .and_then(|v| v.get("retryable"))
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
                         let needs_read_back = node
                             .verification
                             .contains(&super::config::VerificationMethod::ReadBack)
-                            && t.verification.read_back.is_none();
+                            && (t.verification.read_back.is_none() || rb_retryable);
                         if !needs_read_back {
                             return Ok(transfer_snapshot(t));
                         }

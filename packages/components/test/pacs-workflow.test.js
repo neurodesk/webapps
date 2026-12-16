@@ -2023,7 +2023,18 @@ test('nd-pacs-panel renders read-back verification, coercion counts, escalation 
       counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 },
       verification: {
         query: { expected: 2, found: 2, complete: true },
-        readBack: { expected: 2, verified: 1, complete: false, coercions: [], escalations: [{ attribute: 'PixelData' }] },
+        readBack: { expected: 2, verified: 1, complete: false, retryable: false, coercions: [], escalations: [{ attribute: 'PixelData' }] },
+        viewer: null,
+      },
+    },
+    {
+      transferId: 'tr-v2b',
+      nodeId: 'lab',
+      state: 'accepted',
+      counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 },
+      verification: {
+        query: { expected: 2, found: 2, complete: true },
+        readBack: { expected: 2, verified: 0, complete: false, retryable: true, coercions: [], escalations: [{ attribute: 'ReadBackRetrieve' }] },
         viewer: null,
       },
     },
@@ -2163,7 +2174,7 @@ test('nd-pacs-panel renders read-back verification, coercion counts, escalation 
   assert.match(msg1.textContent, /read-back verified 2\/2 \(1 permitted coercion\)/);
   assert.match(msg1.textContent, /viewer confirmed \(Orthanc Stone Web Viewer 25\.6\.3\)/);
 
-  // 2. Read-back escalation -> MUST downgrade tone from success to warning!
+  // 2. Final read-back content escalation (retryable=false) -> warning tone, Verify read-back HIDDEN!
   await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
   document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
   await new Promise(r => setTimeout(r, 30));
@@ -2171,6 +2182,15 @@ test('nd-pacs-panel renders read-back verification, coercion counts, escalation 
   assert.ok(msg2, 'escalated read-back status message should be rendered');
   assert.match(msg2.className, /\bwarning\b/, 'read-back escalation must use warning tone, not success');
   assert.match(msg2.textContent, /read-back escalated \(1 difference\)/);
+  const retryBtnFinal = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Retry PACS delivery' || b.textContent === 'Verify read-back');
+  assert.equal(retryBtnFinal.hidden, true, 'final content mismatch must keep Verify read-back hidden');
+
+  // 2b. Transient read-back failure (retryable=true) -> warning tone AND Verify read-back VISIBLE!
+  await panel.openSendReview({ data: t1Data, dims: [4, 4, 2], affine: ctx.roles.uni.affine, sourceContext: ctx, spatialReferenceRole: 'uni' });
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 30));
+  const verifyBtnTransient = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Verify read-back');
+  assert.ok(verifyBtnTransient && !verifyBtnTransient.hidden, 'transient read-back failure must show Verify read-back button');
 
   // 3. Accepted delivery with missing readBack (e.g. settled via record-slot-evidence) ->
   // MUST warn 'read-back not verified', offer 'Verify read-back', and allow refreshing viewer confirmation!
