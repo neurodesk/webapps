@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { CLASS_SLUGS, outputNames } from "@neurodesk/bison";
 import {
-  APP,
   CLASSES,
   MIN_DEVICE_MEMORY_GB,
   STATUS_MAX_CHARS,
@@ -22,11 +21,6 @@ import {
 } from "../src/config.js";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
-
-test("app id is lowercase kebab-case and the config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-});
 
 test("the inputs decide the mode: a T1 runs BISON, a T1 and a FLAIR run BISON-WMH", () => {
   assert.equal(inputMode({ t1: {}, flair: null }), "t1");

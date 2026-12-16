@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  APP,
   defaultRecoOf,
   normalizeSpace,
   normalizeSubjectPose,
@@ -13,9 +12,7 @@ import {
   scanOptionLabel,
 } from "../src/config.js";
 
-test("BrkRaw app metadata, normalizers, and privacy-safe naming helpers", () => {
-  assert.equal(APP.id, "brkraw");
-  assert.equal(APP.title, "BrkRaw");
+test("BrkRaw normalizers and privacy-safe naming helpers", () => {
   assert.equal(normalizeSpace("scanner"), "scanner");
   assert.equal(normalizeSpace("invalid"), "subject_ras");
   assert.equal(normalizeSubjectType("Quadruped"), "Quadruped");

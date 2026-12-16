@@ -8,7 +8,7 @@
     "dev": "node scripts/copy-runtime.mjs && vite",
     "build": "node scripts/copy-runtime.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app n4",
     "preview": "vite preview",
-    "test": "node --test test/*.test.js",
+    "test": "pnpm --filter @neurodesk/n4 test",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },

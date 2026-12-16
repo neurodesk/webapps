@@ -7,9 +7,6 @@ export const EMBEDDED_VERSION_SITES = Object.freeze({
   'microscope-qc': [
     { file: 'apps/microscope-qc/src/config.js', pattern: /(version: ")[^"]+(")/, replace: '$1{version}$2' },
   ],
-  hmc: [
-    { file: 'apps/hmc/src/config.js', pattern: /(version: ")[^"]+(")/, replace: '$1{version}$2' },
-  ],
   brain2print: [
     { file: 'apps/brain2print/src/config.js', pattern: /(version: ")[^"]+(")/, replace: '$1{version}$2' },
   ],

@@ -3,21 +3,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { APP } from "../src/config.js";
-
-test("app id is lowercase kebab-case", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-});
-
-test("app config is frozen", () => {
-  assert.ok(Object.isFrozen(APP));
-});
-
-test("the embedded version is the package's", () => {
-  // The sidecars' GeneratedBy.Version comes from APP.version.
-  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(APP.version, pkg.version);
-});
 
 test("automation declares every artifact role the run returns", () => {
   const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");

@@ -123,7 +123,6 @@ const REQUIRED = [
   'src/config.js',
   'examples.json',
   'automation.json',
-  'test/config.test.js',
   'test/offline.mjs',
   'e2e/smoke.spec.js',
 ];

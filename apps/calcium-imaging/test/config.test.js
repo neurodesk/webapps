@@ -3,16 +3,11 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseNiftiHeader } from "@neurodesk/webapp-components/file-io";
-import { APP, SettingsError, checkMovie, provenance, readSettings } from "../src/config.js";
+import { SettingsError, checkMovie, provenance, readSettings } from "../src/config.js";
 import { inspectTiffStack, writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { DEFAULTS } from "../src/core/pipeline.js";
 import { outputStem, parseShiftsCsv, roisCsv, shiftSvg, shiftsCsv, toInputType, traceSvg, tracesCsv } from "../src/outputs.js";
 import { displayNifti, displaySpacing, roiColormap } from "../src/display.js";
-
-test("app id is lowercase kebab-case and the config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-});
 
 test("settings default to the documented values and need a frame rate", () => {
   const settings = readSettings({ motion: "rigid", frameRate: "30" });

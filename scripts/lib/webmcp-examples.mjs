@@ -4,6 +4,15 @@ import { operationParametersSchema } from '../../packages/components/src/automat
 import { exampleInputs } from '../../packages/components/src/webmcp/examples.js';
 import { repoRoot } from './apps-registry.mjs';
 
+const EXTENSION_FORMATS = new Set([
+  'csv', 'tsv', 'json', 'xlsx', 'parquet', 'txt', 'bed', 'gff', 'gff3', 'gtf', 'vcf',
+  'fastq', 'fq', 'fa', 'fasta', 'fna', 'gb', 'gbk', 'gbff', 'ab1', 'paf', 'bam', 'bai',
+  'nwk', 'tre', 'tree', 'mtx', 'swc', 'stl', 'ply', 'obj', 'png', 'jpg', 'jpeg', 'gif',
+  'tif', 'tiff', 'svg', 'zip', 'gz', 'mat', 'edf', 'bdf', 'dcm', 'gii', 'bval', 'bvec',
+  'tck', 'trk', 'trx',
+]);
+const EXTENSION_ALIASES = { tif: 'tiff', jpg: 'jpeg' };
+
 // How each example of one app reaches a browser agent's inputs_load_example and its run tool, and what in
 // examples.json would make an example silently disappear from app_describe or fail its run.
 export async function auditAppExamples(appId, root = repoRoot) {
@@ -34,6 +43,27 @@ export async function auditAppExamples(appId, root = repoRoot) {
       const untranslated = Object.keys(example.parameters ?? {}).filter(name => !parameterNames.has(name));
       if (untranslated.length && !Object.keys(parameters).length) problems.push(`${example.id}: its parameters ${untranslated.join(', ')} name no contract parameter; translate them in automation.parameters`);
       const operation = contract.operations[outcome.operation];
+      const counts = new Map();
+      for (const file of outcome.files) counts.set(file.role, (counts.get(file.role) ?? 0) + 1);
+      for (const [role, field] of Object.entries(operation.inputs)) {
+        if (field.source !== 'files') continue;
+        const count = counts.get(role) ?? 0;
+        if (field.minimum !== undefined && count < field.minimum) {
+          problems.push(`${example.id}: ${outcome.operation} requires at least ${field.minimum} ${role} file(s), got ${count}`);
+        }
+        if (field.maximum !== undefined && count > field.maximum) {
+          problems.push(`${example.id}: ${outcome.operation} accepts at most ${field.maximum} ${role} file(s), got ${count}`);
+        }
+      }
+      for (const file of outcome.files) {
+        const formats = operation.inputs[file.role]?.formats;
+        if (!formats?.length || !formats.every(fmt => EXTENSION_FORMATS.has(fmt.toLowerCase()))) continue;
+        const ext = file.name.split('.').at(-1)?.toLowerCase() ?? '';
+        const canonical = EXTENSION_ALIASES[ext] ?? ext;
+        if (!formats.some(fmt => { const lower = fmt.toLowerCase(); return lower === ext || (EXTENSION_ALIASES[lower] ?? lower) === canonical; })) {
+          problems.push(`${example.id}: ${file.name} extension .${ext} is not in ${file.role}.formats (${formats.join(', ')})`);
+        }
+      }
       const missing = Object.keys(operation.parameters).filter(name => operation.parameters[name].required && !Object.hasOwn(outcome.parameters ?? {}, name));
       if (missing.length) problems.push(`${example.id}: ${outcome.operation} requires ${missing.join(', ')}, which the example does not give`);
       const checked = operationParametersSchema(operation.parameters).safeParse(outcome.parameters ?? {});

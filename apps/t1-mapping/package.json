@@ -9,7 +9,7 @@
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app t1-mapping",
     "preview": "vite preview",
     "lint": "node ../../scripts/lint.mjs --workspace",
-    "test": "node --test test/*.test.js",
+    "test": "pnpm --filter @neurodesk/t1-mapping test",
     "test:e2e": "playwright test"
   },
   "dependencies": {

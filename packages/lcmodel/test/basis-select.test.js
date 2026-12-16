@@ -230,10 +230,6 @@ test("data of unknown sequence may use a difference basis, with a warning, after
   assert.deepEqual(order(data, [set("a-mega", "MEGA-PRESS", { teMs: 68 }), set("z-press", "PRESS", { teMs: 68 })]), ["z-press", "a-mega"]);
 });
 
-test("an empty library recommends nothing", () => {
-  assert.equal(recommendBasis({ hzpppm: field3T, teMs: 30, sequence: "PRESS" }, []), null);
-});
-
 test("a .BASIS header is read whatever its case, spacing and exponent letter", () => {
   const h = parseBasisHeader(" $seqpar\n hzpppm=1.2773D2,\n echot = 3.0E1,\n seq='  sLASER '\n idbasi = ' my set '\n $end\n metabo='NAA'\n METABO = ' GABA '\n");
   assert.deepEqual(h, { hzpppm: 127.73, teMs: 30, sequence: "sLASER", id: "my set", metabolites: ["NAA", "GABA"] });

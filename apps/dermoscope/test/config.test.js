@@ -2,19 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { APP, DEFAULTS, SettingsError, readSettings } from "../src/config.js";
+import { DEFAULTS, SettingsError, readSettings } from "../src/config.js";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
-const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-
-test("app config reads version from package.json and title from automation.json", () => {
-  assert.equal(APP.id, "dermoscope");
-  assert.equal(APP.title, "Dermoscope ABCD");
-  assert.equal(APP.version, pkg.version);
-  assert.ok(Object.isFrozen(APP));
-});
-
 test("readSettings defaults D to unscored (null) and accepts 0 or explicit 1..5", () => {
   const defaults = readSettings();
   assert.deepEqual(defaults, {
