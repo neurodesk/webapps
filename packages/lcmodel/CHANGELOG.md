@@ -1,5 +1,7 @@
 # @neurodesk/lcmodel
 
+## 0.9.20261216
+
 ## 0.9.20261124
 
 ### Minor Changes

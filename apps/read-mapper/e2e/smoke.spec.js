@@ -1,8 +1,8 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
-import { readFileSync } from "node:fs";
 import { syntheticReadMapperUpload } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('read-mapper');
 
 test("boots on workspace with collapsed log and disabled run button", async ({ page }) => {
   await page.goto("./");
@@ -26,8 +26,10 @@ test("failed example download can retry cleanly", async ({ page }) => {
   ));
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
   await expect(page.locator("#runButton")).toBeEnabled();

@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // Comprehensive browser E2E tests for Dental Age against the production build (`vite preview`):
 // - Workspace boot, shared app bar, About/Privacy/theme, COOP/COEP isolation, touch-action
 // - Corrupt upload recovery & nd-files Undo hygiene
@@ -13,7 +14,7 @@ import { decode } from "fast-png";
 import { syntheticPediatricOpgPng } from "../test/offline.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...regressionFixtures('dental-age'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadStage(page, stage) {
@@ -163,11 +164,13 @@ for (const failure of ["download", "corrupt image"]) {
 
     await page.goto("./");
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
+    await addRegressionFixture(page, example);
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
 
+    await addRegressionFixture(page, example);
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
     await expect(page.locator("#runButton")).toBeEnabled();
@@ -201,6 +204,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   });
 
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await page.waitForFunction(() => typeof window.finishExampleRead === "function");
   await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
@@ -209,6 +213,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
 
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -230,6 +235,7 @@ test("pinned synthetic pediatric OPG runs end-to-end, renders report, and downlo
   );
 
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-pediatric-opg.png", {
     timeout: 60000,

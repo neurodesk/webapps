@@ -48,7 +48,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
+const PHANTOM_SHA256 = "863210f1cadbe334137b4cb8eaaf8f8cf421b36ca3ccf04fa9e17ddb3d0f27af";
 const ADVANCED_FIELDS = new Set(["physiologicAllowanceMm", "patientAgeYears"]);
 const PERMANENT_FDI = listPermanentFdi();
 const CORE_LANDMARK_IDS = LANDMARK_SPECS.filter((s) => s.required).map((s) => s.id);

@@ -477,13 +477,18 @@ async function loadFiles(
     }
     current.throwIfAborted();
 
+    const demo = examples.find(({ files }) => files[0].name === file.name && files[0].sha256 === sha256);
+    if (input?.demo && !demo) $("maxIntensity").value = String(DEFAULTS.maxIntensity);
     const verifiedPinned = isVerifiedPinnedExample(file.name, sha256);
-    input = { file, sourceFiles: filesList, vol, sha256, isPinnedExample: verifiedPinned };
+    input = { file, sourceFiles: filesList, demo: Boolean(demo), vol, sha256, isPinnedExample: verifiedPinned };
 
     clearRun();
     mpr.setVolume(vol);
 
-    if (verifiedPinned) {
+    if (demo) {
+      applyFormSettings(readSettings(demo.automation.parameters));
+      zBoundsAutoApplied = true;
+    } else if (verifiedPinned) {
       applyPinnedReferenceForMode($("mode").value);
     } else {
       // Never fabricate seeds on arbitrary user CBCT uploads; only clear auto-applied phantom Z bounds.
@@ -511,7 +516,9 @@ async function loadFiles(
     $("dropZone").classList.add("has-files");
     progress.setProgress(0);
 
-    const readyMsg = verifiedPinned
+    const readyMsg = demo
+      ? "DentVoxel loaded · review the sinus seed and upper bound"
+      : verifiedPinned
       ? `${file.name} loaded with reference seed · ready to segment`
       : `${file.name} loaded · click inside the target cavity to place a seed`;
     status(readyMsg);

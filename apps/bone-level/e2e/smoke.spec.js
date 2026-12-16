@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // Browser smoke tests against the production build (`vite preview`):
 // workspace boot, shared app bar & About/Privacy/theme, COOP/COEP isolation,
 // corrupt local upload recovery & Undo hygiene, example failure/retry,
@@ -7,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { syntheticPeriapicalPng } from "../test/offline.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...regressionFixtures('bone-level'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
 test("app boots on its workspace with measurement disabled and default tooth FDI 46", async ({ page }) => {
   await page.goto("./");
@@ -109,12 +110,14 @@ for (const failure of ["download", "corrupt image"]) {
 
     await page.goto("./");
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
+    await addRegressionFixture(page, example);
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
     expect(await page.locator("#progress").evaluate((el) => el.hasAttribute("value"))).toBe(true);
 
+    await addRegressionFixture(page, example);
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
     await expect(page.locator("#runButton")).toBeEnabled();
@@ -149,6 +152,7 @@ test("example download disables Run from the start and can be cancelled via foot
   await expect(page.locator("#runButton")).toBeEnabled();
 
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await startedPromise;
 
@@ -189,6 +193,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   });
 
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await page.waitForFunction(() => typeof window.finishExampleRead === "function");
   await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
@@ -197,6 +202,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
 
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
   await expect(page.locator("#runButton")).toBeEnabled();

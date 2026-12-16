@@ -3,7 +3,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { encode as encodePng } from "fast-png";
-import { examples } from "./reference.mjs";
+import examples from "../examples.json" with { type: "json" };
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const [example] = examples;
@@ -93,8 +93,11 @@ test("cancelling the example download leaves no input and permits a retry", asyn
   let attempts = 0;
   await page.route(exampleFile.url, async (route) => {
     attempts++;
-    if (attempts === 1) await held;
-    return route.fulfill({ response: await route.fetch() }).catch(() => {});
+    if (attempts === 1) {
+      await held;
+      return route.abort('aborted');
+    }
+    return route.continue();
   });
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });

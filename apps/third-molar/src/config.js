@@ -201,17 +201,17 @@ export function cloneLandmarks(src) {
 
 /**
  * Reconcile 3D landmarks when `toothFdi` changes or WebMCP supplies overrides.
- * Switching away from FDI #48 clears pinned #48 synthetic example landmarks so a #38
- * assessment never reuses #48's reference coordinates.
+ * Switching away from the preset tooth clears its reference coordinates.
  */
 export function resolveLandmarksForToothFdi({
   landmarks,
   toothFdi = DEFAULTS.toothFdi,
   fromPinnedPreset = false,
+  presetToothFdi = DEFAULTS.toothFdi,
   landmarkOverrides = null,
 }) {
   const fdi = String(toothFdi ?? DEFAULTS.toothFdi);
-  const clearedPinnedPreset = Boolean(fromPinnedPreset && fdi !== DEFAULTS.toothFdi);
+  const clearedPinnedPreset = Boolean(fromPinnedPreset && fdi !== presetToothFdi);
   const next = clearedPinnedPreset ? createEmptyLandmarks() : cloneLandmarks(landmarks);
   let nextFromPinnedPreset = clearedPinnedPreset ? false : Boolean(fromPinnedPreset);
 

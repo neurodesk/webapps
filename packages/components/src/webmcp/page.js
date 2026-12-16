@@ -1,3 +1,4 @@
+import { exampleMenuOrder } from '../elements/example-order.js';
 import { createAgentPrompts } from '../ui/agentPrompt.js';
 import { createToolInputs } from './tool-inputs.js';
 import { registerWebMcpTools, webMcpTools } from './tools.js';
@@ -23,7 +24,7 @@ function pageExamples(doc) {
       for (const example of selector.examples ?? []) if (!examples.has(example.id)) examples.set(example.id, example);
     }
     for (const example of await published) if (!examples.has(example.id)) examples.set(example.id, example);
-    return [...examples.values()];
+    return exampleMenuOrder([...examples.values()]);
   };
 }
 

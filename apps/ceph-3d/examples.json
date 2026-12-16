@@ -1,1 +1,25 @@
-[]
+[
+  {
+    "id": "halle-skull-bone",
+    "label": "Ex vivo skull · estimated landmarks (37 MB online)",
+    "description": "Thomas Kirchner, A micro-CT of a human skull, CC BY 4.0 (https://doi.org/10.5281/zenodo.6108435). Each 1.25 mm block stores the count of bone voxels in the published, manually corrected segmentation. The specimen lacks the mandible.",
+    "expectedResult": "Review the six editable cranial guides and measure the S–N inclination. The guides are visual estimates from the scan. Mandibular measurements are unavailable.",
+    "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.5281/zenodo.6108435",
+    "files": [
+      {
+        "publisher": "ceph-3d",
+        "role": "cbct",
+        "name": "halle-skull-bone.nii",
+        "url": "https://zenodo.org/api/records/6108435/files/halle_skull_segmented.nrrd/content",
+        "bytes": 5474352,
+        "sha256": "3a84829e4dc4a6b9fa607222757d72d83549b56c78fb407751b785f2359beaa5"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "landmarksJson": "{\"S\": [-2.5, 24.375, -16.875], \"N\": [-2.5, 88.125, -0.625], \"PoR\": [51.25, 5.625, -31.875], \"PoL\": [-53.75, -5.625, -33.125], \"OrR\": [32.5, 80.625, -31.875], \"OrL\": [-38.75, 75.625, -34.375]}"
+      }
+    }
+  }
+]

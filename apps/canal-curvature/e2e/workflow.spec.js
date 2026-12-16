@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // End-to-end scientific workflow tests for Canal Curvature:
 // 1. Real pinned synthetic curved canal phantom example -> exact 30.0° Schneider & 8.0 mm Pruett oracle
 // 2. Interactive curve-point movement on the canvas -> updated angle/radius in CSV & JSON exports
@@ -7,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { syntheticCanalPng, verifyOffline } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('canal-curvature');
 
 async function downloadResult(page, label) {
   const row = page.locator(`#resultList .nd-volume-toggle:has-text("${label}") .nd-download-btn`);
@@ -25,6 +26,7 @@ test("pinned synthetic curved canal example computes exact 30.0° Schneider and 
 
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
 
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });

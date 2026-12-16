@@ -46,7 +46,7 @@ import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const PHANTOM_SHA256 = examples[0]?.files?.[0]?.sha256 ?? "";
+const PHANTOM_SHA256 = "45ebc43372602196e457446735495eccbaaf48473828431969f9cdd37b7e6c5b";
 const ADVANCED_FIELDS = new Set([
   "notation",
   "axisMode",

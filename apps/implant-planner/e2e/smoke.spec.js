@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // Browser smoke tests for Implant Site Planner against the production build (`vite preview`):
 // workspace boot, shared app bar & About/Privacy/theme, COOP/COEP isolation,
 // corrupt upload recovery & nd-files restoration, strict non-example landmark guard,
@@ -9,9 +10,7 @@ import { generateMandibleCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
 const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
 );
-const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
-);
+const examples = regressionFixtures('implant-planner');
 
 let cachedPhantomBuffer = null;
 async function getPhantomBuffer() {
@@ -153,6 +152,7 @@ for (const failure of ["download", "corrupt volume"]) {
 
     await page.goto("./");
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
+    await addRegressionFixture(page, example);
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
       "data-example-state",
@@ -161,6 +161,7 @@ for (const failure of ["download", "corrupt volume"]) {
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
 
+    await addRegressionFixture(page, example);
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
       "data-example-state",

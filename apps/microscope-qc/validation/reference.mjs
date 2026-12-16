@@ -1,3 +1,4 @@
+import { regressionFixtures } from '../../../test-utils/example-fixtures.mjs';
 // Records test/fixtures/metroloj-reference.json: ImageJ and MetroloJ_QC numbers for the bead
 // example, the small synthetic bead stack and the small synthetic field image, computed in Fiji
 // by metroloj_reference.groovy (the Fiji Docker image and MetroloJ_QC 1.3.1.2 jar pinned below).
@@ -24,7 +25,7 @@ const [examplesDir, jar, scratchArg] = process.argv.slice(2);
 if (!scratchArg) throw new Error("usage: node validation/reference.mjs <examples-dir> <MetroloJ_QC.jar> <scratch-dir>");
 const scratch = resolve(scratchArg);
 await mkdir(scratch, { recursive: true });
-const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8")), ...regressionFixtures('microscope-qc')];
 const here = new URL(".", import.meta.url).pathname;
 if (createHash("sha256").update(await readFile(jar)).digest("hex") !== METROLOJ_JAR_SHA256) throw new Error(`${jar}: SHA-256 differs from MetroloJ_QC 1.3.1.2`);
 

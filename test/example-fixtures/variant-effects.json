@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-vep-vcf",
+    "label": "Synthetic VEP-annotated VCF (16 variants across 6 genes)",
+    "description": "Synthetic BGZF VCF with Ensembl VEP INFO/CSQ annotations spanning HIGH, MODERATE, LOW, and MODIFIER Sequence Ontology terms; synthetic research fixture, not real patient data.",
+    "expectedResult": "Summarizes 16 annotated variants (3 HIGH, 6 MODERATE, 3 LOW, 4 MODIFIER) and exports annotated variants CSV, PNG, and JSON.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-vep.vcf.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f6b98051dceb8cb6cf99a391de9281b304860bf0/genomics/wave-3/synthetic-vep.vcf.gz",
+        "sha256": "459fffe7f5c00204ce35e4362b3fdf9b706d1f614e4ef3ef1830c22d8bb9c98b",
+        "bytes": 1155
+      }
+    ]
+  }
+]

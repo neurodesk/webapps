@@ -1,3 +1,4 @@
+import { regressionFixtures } from '../../../test-utils/example-fixtures.mjs';
 // Test images for the browser tests: the pinned examples and synthetic images with known angles,
 // written as TIFF or NIfTI the way a user would drop them.
 import { createHash } from "node:crypto";
@@ -7,7 +8,7 @@ import { createNiftiFromData, createNiftiHeaderFromVolume } from "@neurodesk/web
 import { readTiff, writeTiff } from "../src/io.js";
 import { cylinders3d, grating2d } from "../test/synthetic.mjs";
 
-export const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
+export const examples = [...JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8")), ...regressionFixtures('structure-tensor')];
 export const reference = JSON.parse(await readFile(new URL("../validation/reference.json", import.meta.url), "utf8"));
 
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");

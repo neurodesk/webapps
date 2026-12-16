@@ -1,5 +1,12 @@
 # lcmodel
 
+## 0.9.20261216
+
+### Patch Changes
+
+- Keep only public, measured inputs in the example menu and offline inventory.
+  - @neurodesk/lcmodel@0.9.20261216
+
 ## 0.9.20261124
 
 ### Minor Changes

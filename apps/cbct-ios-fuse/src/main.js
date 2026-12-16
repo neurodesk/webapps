@@ -100,6 +100,18 @@ let cbctState = null;
 let iosState = null;
 let cbctFiducials = {};
 let iosFiducials = {};
+let pairPreset = null;
+
+function clearPairPreset() {
+  if (!pairPreset) return;
+  cbctFiducials = {};
+  iosFiducials = {};
+  for (const key of Object.keys(DEFAULTS)) {
+    const control = $(key === 'mode' ? 'modeSelect' : key);
+    if (control.value === String(pairPreset[key])) control.value = String(DEFAULTS[key]);
+  }
+  pairPreset = null;
+}
 let lastRun = null;
 let activeWorker = null;
 let activeWorkerCancel = null;
@@ -356,6 +368,7 @@ async function loadCbctFiles(files, { signal = null } = {}) {
   if (seq !== loadSeq) return;
   runSeq += 1;
   activeWorkerCancel?.();
+  clearPairPreset();
   cbctState = { vol, meta: { name, sha256, size: bytes.byteLength } };
   $('emptyState').hidden = true;
   cbctFiducials = {};
@@ -376,6 +389,7 @@ async function loadIosFile(file) {
   const mesh = decodeMeshBytes(bytes, file.name);
   runSeq += 1;
   activeWorkerCancel?.();
+  clearPairPreset();
   iosState = { mesh, meta: { name: file.name, sha256, size: bytes.byteLength } };
   iosFiducials = {};
   clearRunOutput();
@@ -615,6 +629,27 @@ const exampleSelector = createExampleSelector({
       assertCurrent();
       await loadIosFile(iosFile);
       assertCurrent();
+      if (example.id === 'paired-lower-arch') {
+        const matched = example.files.every(({ role, name, sha256 }) => {
+          const meta = role === 'cbct' ? cbctState?.meta : iosState?.meta;
+          return meta?.name === name && meta.sha256 === sha256;
+        });
+        if (!matched) throw new Error('The selected pair changed during loading. Check the inputs.');
+        const { parameters } = example.automation;
+        const opts = validateFusionOptions(parameters);
+        cbctFiducials = parseFiducialsParam(parameters.cbctFiducialsJson, 'cbctFiducialsJson');
+        iosFiducials = parseFiducialsParam(parameters.iosFiducialsJson, 'iosFiducialsJson');
+        pairPreset = opts;
+        $('modeSelect').value = opts.mode;
+        $('thresholdHu').value = String(opts.thresholdHu);
+        $('trimFraction').value = String(opts.trimFraction);
+        $('maxIterations').value = String(opts.maxIterations);
+        populateFiducialSelect();
+        refreshMeshViewer();
+        renderMprCanvas();
+        updateRunButton();
+        log.log('Estimated surface matches initialized. Check the overlay in all planes.');
+      }
       progress.end(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);
     } catch (err) {

@@ -1,9 +1,12 @@
 import uploadOnly from '../registry/upload-only.json' with { type: 'json' };
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { exampleMenuOrder } from '../packages/components/src/elements/example-order.js';
+import { fetchModel } from '../packages/components/src/worker/fetchModel.js';
+import { fetchExampleFile, publisherSpec } from '../packages/components/src/worker/publisherExample.js';
 import { genomicsStudies } from '../test-utils/public-genomics.mjs';
 import { penguinResults, studyResults } from '../test-utils/public-tables.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
@@ -26,8 +29,10 @@ test('new apps cannot omit examples or browser coverage', async t => {
   await assert.rejects(loadAppExamples(app, root), /provide examples.json/);
   for (const [value, message] of [
     [[], /at least one/],
+    [[example, { ...example, id: 'synthetic-session' }], /must use measured data/],
+    [[{ ...example, label: 'Simulated MRI' }], /must use measured data/],
     [[{ ...example, files: [] }], /complete files bundle/],
-    [[{ ...example, generated: { generator: 'phantom-v1' }, files: [] }], /export synthetic examples/],
+    [[{ ...example, generated: { generator: 'phantom-v1' }, files: [] }], /must use measured data/],
     [[{ ...example, files: [{ ...example.files[0], url: example.files[0].url.replace(/[a-f0-9]{40}/, 'main') }] }], /pin example URLs/],
     [[{ ...example, files: [{ ...example.files[0], url: example.files[0].url.replace('/neurodeskorg/webapps/', '/another/dataset/') }] }], /pin example URLs/],
     [[{ ...example, label: 'TODO' }], /descriptive label/],
@@ -59,12 +64,19 @@ test('rotations name concrete cases and declare their first complete bundle', as
   await assert.rejects(loadAppExamples(app, root), /rotation files must match/);
 });
 
-test('every declared example is available in the locked offline inventory', async () => {
+test('redistributable examples are locked offline and publisher extracts stay online', async () => {
   const { apps } = await loadAppsRegistry();
   const sources = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.sources.json')));
   const lock = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json')));
   for (const app of apps) {
     for (const example of exampleAssets(await loadAppExamples(app))) {
+      if (example.publisher) {
+        assert.equal(example.publisher, app.id);
+        assert.equal(lock.assets[example.url], undefined);
+        assert.ok(!sources.apps[app.id].some(asset => asset.url === example.url));
+        assert.ok(!lock.apps[app.id].includes(example.url));
+        continue;
+      }
       assert.ok(sources.apps[app.id].some(asset => asset.url === example.url), `${app.id}: register ${example.name} offline source`);
       assert.ok(lock.apps[app.id].includes(example.url), `${app.id}: register ${example.name} offline lock`);
       assert.match(lock.assets[example.url].sha256, /^[a-f0-9]{64}$/);
@@ -193,14 +205,83 @@ test('offline examples include source notices and the terms for redistributed pa
   }
 });
 
-test('menus cannot consist entirely of simulations and upload-only fixtures stay out of public bundles', async () => {
+test('publisher examples stay out of disconnected pickers and have two integrity checks', async () => {
+  const { apps } = await loadAppsRegistry();
+  for (const app of apps) {
+    const manifest = await loadAppExamples(app);
+    const offline = exampleMenuOrder(manifest, true);
+    assert.ok(exampleAssets(offline).every(file => !file.publisher), app.id);
+    for (const item of manifest.filter(e => e.files.some(file => file.publisher))) {
+      assert.ok(exampleMenuOrder(manifest, false).includes(item));
+      for (const file of item.files) {
+        const spec = publisherSpec(file);
+        assert.equal(spec.url, file.url);
+        assert.equal(spec.source, item.source);
+        assert.match(spec.member.sha256, /^[a-f0-9]{64}$/);
+        assert.ok(spec.member.bytes > 0);
+        if (spec.archiveBytes) {
+          assert.ok(spec.member.offset >= 0 && spec.member.length > 0);
+          assert.ok(spec.member.offset + spec.member.length <= spec.archiveBytes);
+        }
+      }
+    }
+  }
+});
+
+test('publisher downloads reject replacements, cancellation, whole archives and wrong ranges', async t => {
+  const { apps } = await loadAppsRegistry();
+  const [asset] = exampleAssets(await loadAppExamples(apps.find(app => app.id === 'canal-tracer')));
+  const fetches = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, asset.url);
+    assert.equal(init.headers.Range, 'bytes=6088810762-6176739193');
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.referrerPolicy, 'no-referrer');
+    assert.equal(init.cache, 'no-store');
+    return new Response(null, { status: 200 });
+  });
+  const load = (file, options = {}) => fetchExampleFile(file, fetchModel, options);
+  await assert.rejects(load({ ...asset, role: 'ios' }), /Unrecognised/);
+  await assert.rejects(load({ ...asset, url: example.files[0].url }), /Unrecognised/);
+  await assert.rejects(load(asset, { signal: AbortSignal.abort() }), { name: 'AbortError' });
+  assert.equal(fetches.mock.callCount(), 0);
+  await assert.rejects(load(asset), /requested archive member/);
+  fetches.mock.mockImplementation(async () => new Response(null, {
+    status: 206,
+    headers: { 'Content-Range': 'bytes 0-87928431/8799308259', 'Content-Length': '87928432' },
+  }));
+  await assert.rejects(load(asset), /requested archive member/);
+});
+
+test('retired fixture URLs and digests cannot be republished under new labels', async () => {
+  const fixtures = join(repoRoot, 'test/example-fixtures');
+  const retired = new Set();
+  for (const name of await readdir(fixtures)) {
+    if (!name.endsWith('.json')) continue;
+    for (const file of exampleAssets(JSON.parse(await readFile(join(fixtures, name))))) {
+      retired.add(file.url);
+      retired.add(file.sha256);
+    }
+  }
+  const { apps } = await loadAppsRegistry();
+  for (const app of apps) {
+    for (const file of exampleAssets(await loadAppExamples(app))) {
+      assert.ok(!retired.has(file.url) && !retired.has(file.sha256), app.id + '/' + file.name);
+    }
+  }
+  const { assets } = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json')));
+  for (const [url, entry] of Object.entries(assets)) {
+    assert.ok(!retired.has(url) && !retired.has(entry.sha256), url);
+  }
+});
+
+test('menus cannot include simulations and upload-only fixtures stay out of public bundles', async () => {
   const { apps } = await loadAppsRegistry();
   const sources = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.sources.json')));
   const lock = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.lock.json')));
   for (const app of apps) {
     const examples = await loadAppExamples(app);
     if (examples.length) {
-      assert.ok(examples.some(item => !/synthetic|simulated/i.test(item.id + ' ' + item.label)), app.id);
+      assert.ok(examples.every(item => !/\b(?:synthetic|simulated|simulation)\b/i.test(item.id + ' ' + item.label)), app.id);
     }
   }
   for (const [id, reason] of Object.entries(uploadOnly)) {

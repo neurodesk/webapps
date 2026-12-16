@@ -77,10 +77,12 @@
     <template id="aboutContent">
       <p>Ceph 3D performs true 3D CBCT cephalometry locally in your browser using the Swennen et al. (2006) anatomical reference system.</p>
       <p><strong>Methods.</strong> Constructs an orthonormal right-handed 3D anatomical frame from Frankfort Horizontal (PoR/PoL/Or) and the Midsagittal Plane (S–N), ensuring strict invariance to head pose. Computes 3D sagittal angles (SNA, SNB, ANB, FMA), bilateral ramal and mandibular body lengths with asymmetry indices, signed midline deviations (Me, B, Pg, U1), and occlusal/gonial roll-pitch-yaw cants.</p>
+      <p>The online example uses Thomas Kirchner’s <a href="https://doi.org/10.5281/zenodo.6108435" target="_blank" rel="noopener noreferrer">Halle skull</a> (CC BY 4.0). Each block records the fraction of segmented bone. Six editable guides were estimated from these slices. The specimen has no mandible.</p>
       <p>Research and educational tool only; not a medical device or clinical diagnosis.</p>
     </template>
 
     <template id="privacyContent">
+      <p>Selecting the example downloads a public segmentation from Zenodo for local processing.</p>
       <p>Dental CBCT volumes are decoded and analyzed locally in your browser and are never uploaded to any server.</p>
     </template>
 

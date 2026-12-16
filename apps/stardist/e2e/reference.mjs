@@ -1,3 +1,4 @@
+import { regressionFixtures } from '../../../test-utils/example-fixtures.mjs';
 // Python StarDist's result on the examples (validation/reference.json) and the IoU matching
 // stardist.matching uses, for comparing the browser's labels with it.
 import { readFileSync } from "node:fs";
@@ -5,7 +6,7 @@ import { fromArrayBuffer } from "geotiff";
 import { renderLabels } from "../src/stardist.js";
 
 export const reference = JSON.parse(readFileSync(new URL("../validation/reference.json", import.meta.url), "utf8"));
-export const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+export const examples = [...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8")), ...regressionFixtures('stardist')];
 
 function decode(base64, Type) {
   const bytes = Buffer.from(base64, "base64");

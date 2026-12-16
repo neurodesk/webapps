@@ -289,41 +289,6 @@
     }
   },
   {
-    "id": "lcmodel-test",
-    "label": "LCModel test spectrum (Synthetic)",
-    "description": "Synthetic: LCModel's own test case, a 3 T spectrum simulated with spant, with its basis set and control file. It checks the fit, not preprocessing.",
-    "expectedResult": "The fit reproduces LCModel's reference output for this spectrum; the table matches LCModel run natively.",
-    "files": [
-      {
-        "role": "spectrum",
-        "name": "data.raw",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fdd562269124c0465a3e6ac25180db51d1695e0f/lcmodel/examples/lcmodel-test/data.raw",
-        "sha256": "b5c55a2b43249a15a2eb19620833e631ba3986d463006dd0e2ff792eddfec560",
-        "bytes": 31835
-      },
-      {
-        "role": "basis",
-        "name": "3t.basis",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fdd562269124c0465a3e6ac25180db51d1695e0f/lcmodel/examples/lcmodel-test/3t.basis",
-        "sha256": "bdad9e7fbf607c39d269a03e6f16a0f726f47553f3b76006f65633f643c36671",
-        "bytes": 468081
-      },
-      {
-        "role": "control",
-        "name": "control.file",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fdd562269124c0465a3e6ac25180db51d1695e0f/lcmodel/examples/lcmodel-test/control.file",
-        "sha256": "ee1547fe2d46116aff671652aba39d41e13c89266a3a8435c748774104627184",
-        "bytes": 121
-      }
-    ],
-    "automation": {
-      "roles": {
-        "spectrum": "spectra",
-        "control": "spectra"
-      }
-    }
-  },
-  {
     "id": "bruker-press-7t",
     "label": "Bruker PRESS 7 T, TE 11.1 ms (preclinical, ParaVision 5.1)",
     "description": "Bruker BioSpec 70/30 ParaVision 5.1 raw data from FID-A (BSD-3-Clause): in vivo rodent PRESS at 7.05 T (300.3 MHz), TE 11.12 ms, TR 3000 ms, 256 averages and a paired 16-average water reference in one archive. 1.8 MB.",

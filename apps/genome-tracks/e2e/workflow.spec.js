@@ -1,11 +1,13 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...regressionFixtures('genome-tracks'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
 test("pinned synthetic chr1 tracks render 3 tracks, zoom cleanly, and download BED", async ({ page }) => {
   const example = examples[0];
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-genes.gff3", { timeout: 60000 });
   await page.locator("#runButton").click();
@@ -40,6 +42,7 @@ test("pinned synthetic chr1 tracks render 3 tracks, zoom cleanly, and download B
 test("pinned indexed BigWig and Tabix VCF tracks load via File.slice random access and zoom cleanly", async ({ page }) => {
   const indexedExample = examples.find((e) => e.id === "synthetic-indexed-chr1");
   await page.goto("./");
+  await addRegressionFixture(page, indexedExample);
   await page.locator("select[data-neurodesk-example]").selectOption(indexedExample.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-chip.bw", { timeout: 60000 });
   await page.locator("#runButton").click();
@@ -62,6 +65,7 @@ test("real Ensembl GRCh38 TP53 GFF3 example auto-focuses chr17 locus and renders
   await expect(page.locator("#viewerPrimary")).toContainText("17:7,661,000-7,704,000");
 
   // Switching back to the synthetic example clears the TP53 chr17 region cleanly
+  await addRegressionFixture(page, examples[0]);
   await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-genes.gff3", { timeout: 60000 });
   await expect(page.locator("#regionInput")).toHaveValue("");

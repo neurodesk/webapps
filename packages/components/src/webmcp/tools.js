@@ -1,3 +1,4 @@
+import { fetchExampleFile } from '../worker/publisherExample.js';
 import { fetchModel } from '../worker/fetchModel.js';
 import { convertsDicom } from '../automation/files.js';
 import { exampleInputs } from './examples.js';
@@ -373,7 +374,7 @@ export function webMcpTools({ contract, inputs, ...pageIo }) {
       if (entry.unavailable) throw new Error(`Example ${exampleId} cannot be loaded here: ${entry.unavailable}`);
       const files = new Map();
       for (const asset of entry.files) {
-        const bytes = await call.fetchAsset({ url: asset.url, integrity: { bytes: asset.bytes, sha256: asset.sha256 } }, { signal: call.waits, retries: 4 });
+        const bytes = await fetchExampleFile(asset, call.fetchAsset, { signal: call.waits, retries: 4 });
         const file = new File([bytes], asset.name);
         if (asset.sha256) inputs.verified(file, `sha256:${asset.sha256.toLowerCase()}`);
         files.set(asset.role, [...(files.get(asset.role) ?? []), file]);
