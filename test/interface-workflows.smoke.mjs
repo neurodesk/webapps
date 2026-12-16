@@ -265,7 +265,7 @@ try {
     await pending;
     await expect(page.locator('#statusText')).toHaveText('BIDS dataset ready');
   });
-  await check('study-deface', async page => {
+  await check('study-deidentify', async page => {
     const advanced = page.locator('#advancedSettings > summary');
     await advanced.tap();
     await page.locator('#datasetName').fill('Research cohort');

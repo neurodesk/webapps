@@ -2249,7 +2249,7 @@
         "license": "ICBM152 copyright notice of the Montreal Neurological Institute"
       }
     ],
-    "study-deface": [
+    "study-deidentify": [
       {
         "url": "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/deface/avg152T1mask.nii.gz",
         "sha256": "adc275e26e5217189d70acfd43311bc3f66f316321ac61defc88505d2f91a0aa",

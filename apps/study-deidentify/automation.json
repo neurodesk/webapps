@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "app": "study-deface",
-  "title": "Study Deface",
+  "app": "study-deidentify",
+  "title": "Study De-identify",
   "description": "Deface, scrub and rename a whole MRI study, and export it as a ZIP archive.",
   "defaultOperation": "deidentify-study",
   "operations": {

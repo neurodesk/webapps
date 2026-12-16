@@ -543,7 +543,7 @@ function participantKey(record, groupBy, index) {
 
 export const GENERIC_FOLDERS = new Set(`anat dwi func fmap other dicom dicoms dcm nifti nii mri mr t1 t1w t2 t2w flair bold epi
   raw rawdata sourcedata derivatives phenotype deidentified data study studies scan scans series image images export exports
-  input inputs output outputs subject subjects participant participants session sessions patient patients deface study-deface
+  input inputs output outputs subject subjects participant participants session sessions patient patients deface study-deface study-deidentify
   dataset bids localizer scout mprage space sag cor tra ax axial coronal sagittal sub ses`.split(/\s+/));
 const genericFolders = GENERIC_FOLDERS;
 

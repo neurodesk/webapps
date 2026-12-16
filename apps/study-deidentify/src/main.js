@@ -1,6 +1,6 @@
-// Study Deface: read a study, plan its new names, then convert, deface, scrub and save it.
+// Study De-identify: read a study, plan its new names, then convert, deface, scrub and save it.
 // The interface is assembled from the shared workspace vocabulary; the pipeline is
-// @neurodesk/study-deface, driven here with the browser tools in browser-tools.js.
+// @neurodesk/study-deidentify, driven here with the browser tools in browser-tools.js.
 //
 // Privacy invariants this file keeps (see AGENTS.md):
 // - Original identifiers live in memory only: the study index, the naming CSV and the ledger.
@@ -38,7 +38,7 @@ import {
   runStudy,
   studyCsv,
   templateCsv,
-} from "@neurodesk/study-deface";
+} from "@neurodesk/study-deidentify";
 import {
   ACTION_CONTROLS,
   APP,
@@ -875,7 +875,7 @@ $("destination").addEventListener("change", () => {
 // The picker needs the click's user activation, so it opens here and never inside the run.
 $("folderButton").addEventListener("click", async () => {
   try {
-    folder = await window.showDirectoryPicker({ mode: "readwrite", id: "study-deface-output" });
+    folder = await window.showDirectoryPicker({ mode: "readwrite", id: "study-deidentify-output" });
     status("Output folder chosen");
   } catch (error) {
     // "Folder" stays selected: the run waits for a folder, or for the user to choose the ZIP archive.

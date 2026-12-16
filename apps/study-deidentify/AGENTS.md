@@ -1,6 +1,6 @@
-# study-deface
+# study-deidentify
 
-Deface, scrub and rename a whole MRI study. The pipeline is `packages/study-deface`
+De-identify, deface, scrub and rename a whole MRI study. The pipeline is `packages/study-deidentify`
 (pure, tools injected); this app adds the interface, the browser tools and the viewer.
 
 ## Privacy invariants

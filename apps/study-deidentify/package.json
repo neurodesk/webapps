@@ -1,5 +1,5 @@
 {
-  "name": "study-deface",
+  "name": "study-deidentify",
   "version": "0.0.20261215",
   "private": true,
   "type": "module",
@@ -7,7 +7,7 @@
   "description": "Deface, scrub and rename a whole MRI study for sharing, entirely in the browser.",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app study-deface",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app study-deidentify",
     "preview": "vite preview",
     "test": "node --test test/*.test.js",
     "test:e2e": "playwright test",
@@ -17,7 +17,7 @@
     "@neurodesk/deface": "workspace:*",
     "@neurodesk/mri2vid": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
-    "@neurodesk/study-deface": "workspace:*",
+    "@neurodesk/study-deidentify": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niivue": "1.0.0-rc.26"
   },

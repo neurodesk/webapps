@@ -1,5 +1,5 @@
 {
-  "name": "@neurodesk/study-deface",
+  "name": "@neurodesk/study-deidentify",
   "version": "0.1.20261215",
   "description": "Local study indexing, research ID mapping, defacing and checked NIfTI export",
   "type": "module",
@@ -23,6 +23,6 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/neurodesk/webapps.git",
-    "directory": "packages/study-deface"
+    "directory": "packages/study-deidentify"
   }
 }

@@ -80,7 +80,7 @@ function randomSuffix() {
 
 async function newDirectory(parent, now) {
   const stamp = now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-  const base = 'study-deface-' + stamp;
+  const base = 'study-deidentify-' + stamp;
   let claimed = allocatedByParent.get(parent);
   if (!claimed) {
     claimed = new Set();
