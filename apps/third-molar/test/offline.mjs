@@ -1,4 +1,5 @@
 import { uploadFiles } from '../../../test-utils/upload-only.mjs';
+import { pinnedDentalGzip } from '../../../test-utils/dental-offline.mjs';
 import { generateThirdMolarCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
 // Offline desktop verification for Third Molar Risk: uploads a generated
 // synthetic impacted third molar CBCT phantom through the UI and validates exports.
@@ -12,7 +13,7 @@ export async function syntheticThirdMolar() {
   return {
     name: examples[0].files[0].name,
     mimeType: "application/gzip",
-    buffer: Buffer.from(phantom.niiGz),
+    buffer: pinnedDentalGzip(phantom.niiGz, examples[0].files[0]),
   };
 }
 

@@ -1,5 +1,6 @@
 import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
-import { verifyThighReconstruction } from "../../../test-utils/public-limb.mjs";
+import { download } from "../../../test-utils/analysis-workflow.mjs";
+import { verifyOffline } from "../test/offline.mjs";
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
@@ -159,7 +160,6 @@ test("public thigh slabs reconstruct the 34-slice anatomical grid", async ({ pag
   await page.goto("./");
   const picker = page.locator("select[data-neurodesk-example]");
   await expect(picker.locator("option").nth(1)).toHaveAttribute("value", "s0175-slabs");
-  await picker.selectOption("s0175-slabs");
-  await expect(page.locator("#fileInfo")).toContainText("FSE 2", { timeout: 60000 });
-  await verifyThighReconstruction(page);
+  const result = await verifyOffline(page, { download: selector => download(page, selector) });
+  expect(result.filename).toBe("FSE_stitched_native.nii.gz");
 });

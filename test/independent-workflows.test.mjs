@@ -4,7 +4,7 @@ import { access, readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import YAML from 'yaml';
-import { loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
+import { catalogApps, loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
 import { createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { commandLineClosure } from '../scripts/lib/module-closure.mjs';
 import { pathGlob, pullRequestFilters, sharedPaths, swept } from '../scripts/lib/workflow-gate.mjs';
@@ -152,6 +152,30 @@ async function packagesWithReleaseSpec() {
   return packages;
 }
 
+test('the desktop build reuses main CI cache entries without saving duplicates', async () => {
+  const flow = await workflow('standalone');
+  const cache = flow.jobs.bundle.steps.find(step => step.id === 'turbo-cache');
+  assert.deepEqual(cache.with['restore-keys'].trim().split('\n'), [
+    'turbo-ci-${{ runner.os }}-${{ github.sha }}',
+    'standalone-turbo-${{ runner.os }}-',
+  ]);
+  const prune = flow.jobs.bundle.steps.find(step => step.id === 'prune-turbo');
+  const save = flow.jobs.bundle.steps.find(step => step.uses?.startsWith('actions/cache/save@'));
+  const shouldSave = (key, hit = false, ref = 'refs/heads/main') => {
+    const steps = { 'turbo-cache': { outputs: { 'cache-matched-key': key, 'cache-hit': String(hit) } } };
+    const evaluate = expr => runInNewContext(expr.replace(/\.(\w+-[\w-]+)/g, '["$1"]'), {
+      github: { ref }, steps, startsWith: (value, prefix) => value.startsWith(prefix),
+    });
+    steps['prune-turbo'] = { outcome: evaluate(prune.if) ? 'success' : 'skipped' };
+    return evaluate(save.if);
+  };
+  assert.equal(shouldSave('turbo-ci-Linux-current'), false);
+  assert.equal(shouldSave('standalone-turbo-Linux-current', true), false);
+  assert.equal(shouldSave('standalone-turbo-Linux-old'), true);
+  assert.equal(shouldSave(''), true);
+  assert.equal(shouldSave('', false, 'refs/heads/test'), false);
+});
+
 test('the desktop workflow builds, tests and publishes one suite per catalogue independently from one build', async () => {
   const flow = await workflow('standalone');
   const suiteFlow = await workflow('desktop-suite');
@@ -186,10 +210,42 @@ test('the desktop workflow builds, tests and publishes one suite per catalogue i
   const modelsUpload = suiteFlow.jobs.assemble.steps.find(step => step.with?.name === 'desktop-${{ inputs.catalog }}-models-pack');
   assert.equal(modelsUpload.if, 'inputs.has_models');
   assert.ok(run('publish', /publish\.mjs release-artifacts --catalog "\$CATALOG"/));
-  assert.equal(run('desktop', /ci-apps\.mjs --catalog "\$CATALOG"\)/).env.CATALOG, '${{ inputs.catalog }}');
-  assert.equal(run('models-offline', /ci-apps\.mjs --catalog "\$CATALOG" --models/).env.CATALOG, '${{ inputs.catalog }}');
+  const coverage = suiteFlow.jobs.assemble.steps.find(step => step.id === 'coverage');
+  assert.equal(coverage.env.CATALOG, '${{ inputs.catalog }}');
+  assert.equal(coverage.run, 'node scripts/desktop/ci-apps.mjs --catalog "$CATALOG" --matrix >> "$GITHUB_OUTPUT"');
+  assert.equal(suiteFlow.jobs['models-offline'].if, 'inputs.has_models');
+  assert.deepEqual(suiteFlow.jobs.desktop.strategy.matrix.os, ['ubuntu-22.04', 'macos-15', 'windows-latest']);
+  for (const [job, output] of [['desktop', 'desktop_tests'], ['models-offline', 'model_tests']]) {
+    assert.equal(suiteFlow.jobs.assemble.outputs[output], `\${{ steps.coverage.outputs.${output} }}`);
+    assert.equal(suiteFlow.jobs[job].strategy.matrix.shard, `\${{ fromJSON(needs.assemble.outputs.${output}) }}`);
+    assert.equal(suiteFlow.jobs[job].strategy['fail-fast'], false);
+    const steps = suiteFlow.jobs[job].steps;
+    const smoke = steps.find(step => step.env?.NEURODESK_WORKFLOWS === '1');
+    assert.match(smoke.run, /node scripts\/desktop\/smoke\.mjs/);
+    assert.equal(smoke.env.NEURODESK_TEST_APP, "${{ join(matrix.shard.workflows, ',') }}");
+    assert.equal(smoke.env.NEURODESK_BUNDLE, '${{ github.workspace }}/packages/desktop/resources-light');
+    assert.ok(!steps.some(step => step.run?.includes('without-models.mjs')));
+    const upload = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+    const platform = job === 'desktop' ? '${{ matrix.os }}' : 'models-offline';
+    assert.equal(upload.with.name, 'desktop-${{ inputs.catalog }}-' + platform + '${{ matrix.shard.suffix }}');
+    assert.ok(upload.with.path.includes('reports/'));
+    assert.equal(smoke.env.NEURODESK_TEST_REPORT, 'reports/desktop-workflow-reports');
+  }
+  const archive = run('assemble', /without-models\.mjs/);
+  assert.equal(archive.if, undefined, 'model-free catalogues also ship the light bundle');
+  assert.match(archive.run, /without-models\.mjs\s+tar -czf offline-resources\.tar\.gz -C packages\/desktop resources-light$/m);
+  const startup = suiteFlow.jobs.desktop.steps.find(step => step.env?.NEURODESK_TEST_REPORT === 'desktop-reports');
+  assert.equal(startup.if, "join(matrix.shard.startup, ',') != ''");
+  assert.equal(startup.env.NEURODESK_TEST_APP, "${{ join(matrix.shard.startup, ',') }}");
+  assert.equal(suiteFlow.jobs.desktop.env?.NEURODESK_TEST_APP, undefined);
+  const pack = suiteFlow.jobs.desktop.steps.filter(step => /scripts\/desktop\/(pack|container)\.mjs/.test(step.run || ''));
+  assert.equal(pack.length, 3);
+  for (const step of pack) {
+    assert.match(step.if, /matrix\.shard\.suffix == ''/);
+    assert.equal(step.env?.NEURODESK_TEST_APP, undefined, 'installed suites retain every app');
+  }
   const container = suiteFlow.jobs.desktop.steps.find(step => step.run === 'node scripts/desktop/container.mjs');
-  assert.equal(container.if, "runner.os == 'Linux' && inputs.catalog == inputs.primary_catalog");
+  assert.equal(container.if, "runner.os == 'Linux' && matrix.shard.suffix == '' && inputs.catalog == inputs.primary_catalog");
   const download = suiteFlow.jobs.publish.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
   assert.equal(download.with.pattern, 'desktop-${{ inputs.catalog }}-*');
   // Primary suite macOS and models-offline get 150 min headroom, Linux gets 180 min.
@@ -202,6 +258,28 @@ test('the desktop workflow builds, tests and publishes one suite per catalogue i
   assert.equal(evalTimeout(desktopTimeout, { inputs: { catalog: 'msk', primary_catalog: 'neuro' }, matrix: { os: 'macos-15' } }), 100);
   assert.equal(evalTimeout(modelsTimeout, { inputs: { catalog: 'neuro', primary_catalog: 'neuro' } }), 150);
   assert.equal(evalTimeout(modelsTimeout, { inputs: { catalog: 'msk', primary_catalog: 'neuro' } }), 100);
+});
+
+test('desktop shards exercise each hosted workflow once and launch every served app before packaging', async () => {
+  const { catalogWorkflowApps, modelWorkflowApps } = await import('../scripts/desktop/ci-apps.mjs');
+  const registry = await loadAppsRegistry();
+  const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
+  for (const catalog of registry.site.catalogs) {
+    const matrix = execFileSync(process.execPath, ['scripts/desktop/ci-apps.mjs', '--catalog', catalog.id, '--matrix'], { cwd: repoRoot, encoding: 'utf8' });
+    const { desktop_tests: local, model_tests: offline } = Object.fromEntries(matrix.trim().split('\n').map(line => {
+      const [name, json] = line.split('=');
+      return [name, JSON.parse(json)];
+    }));
+    const expectedModels = modelWorkflowApps(registry, catalog, sources);
+    const suffixes = catalog.id === 'neuro' ? ['', '-long'] : [''];
+    assert.deepEqual(local.map(shard => shard.suffix), suffixes);
+    assert.deepEqual(offline.map(shard => shard.suffix), expectedModels.length ? suffixes : []);
+    assert.deepEqual(local.flatMap(shard => shard.workflows).sort(), catalogWorkflowApps(registry, catalog).sort());
+    assert.deepEqual(local.flatMap(shard => [...shard.startup, ...shard.workflows]).sort(), catalogApps(registry, catalog).map(app => app.id).sort());
+    assert.deepEqual(offline.flatMap(shard => shard.workflows).sort(), expectedModels.sort());
+    assert.ok(offline.every(shard => shard.workflows.length && !shard.startup.length));
+    assert.ok(local.slice(1).every(shard => shard.workflows.length && !shard.startup.length));
+  }
 });
 
 test('desktop builds run on the daily schedule or by hand, and each suite gates its own publish', async () => {

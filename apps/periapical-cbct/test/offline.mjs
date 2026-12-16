@@ -1,5 +1,5 @@
 import { uploadFiles } from '../../../test-utils/upload-only.mjs';
-import { dentalReportWorkflow } from '../../../test-utils/dental-offline.mjs';
+import { dentalReportWorkflow, pinnedDentalGzip } from '../../../test-utils/dental-offline.mjs';
 import { generatePeriapicalCbctPhantom } from '@neurodesk/dental-core';
 import examples from '../../../test/example-fixtures/periapical-cbct.json' with { type: 'json' };
 
@@ -7,8 +7,8 @@ async function fixtureInputs() {
   const phantom = await generatePeriapicalCbctPhantom();
   const files = examples[0].files;
   return [
-    ['#t1Input', { name: files[0].name, mimeType: 'application/gzip', buffer: Buffer.from(phantom.t1NiftiGzBytes) }, '#statusText'],
-    ['#t2Input', { name: files[1].name, mimeType: 'application/gzip', buffer: Buffer.from(phantom.t2NiftiGzBytes) }, '#statusText'],
+    ['#t1Input', { name: files[0].name, mimeType: 'application/gzip', buffer: pinnedDentalGzip(phantom.t1NiftiGzBytes, files[0]) }, '#statusText'],
+    ['#t2Input', { name: files[1].name, mimeType: 'application/gzip', buffer: pinnedDentalGzip(phantom.t2NiftiGzBytes, files[1]) }, '#statusText'],
   ];
 }
 

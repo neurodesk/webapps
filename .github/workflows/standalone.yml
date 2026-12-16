@@ -86,10 +86,24 @@ jobs:
         with:
           path: .turbo
           key: standalone-turbo-${{ runner.os }}-${{ github.sha }}
-          restore-keys: standalone-turbo-${{ runner.os }}-
+          # Main CI builds the same apps more often. Prefer its cache for
+          # this commit to a previous nightly. Turbo checks each task hash.
+          restore-keys: |
+            turbo-ci-${{ runner.os }}-${{ github.sha }}
+            standalone-turbo-${{ runner.os }}-
       - run: pnpm build
+      - name: Prune stale Turborepo cache entries
+        id: prune-turbo
+        # A same-commit CI fallback already holds this build. Avoid saving a
+        # duplicate under the standalone key in the shared repository cache.
+        if: >-
+          github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
+          && !startsWith(steps.turbo-cache.outputs.cache-matched-key, 'turbo-ci-')
+        env:
+          PRUNE_BEST_EFFORT: '1'
+        run: node scripts/prune-turbo-cache.mjs
       - name: Save Turborepo build cache
-        if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.prune-turbo.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .turbo

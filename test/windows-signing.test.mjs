@@ -42,7 +42,11 @@ test('Windows producers get OIDC permission and suppress activation in pull requ
     const job = flow.jobs[jobName];
     assert.equal(job.permissions['id-token'], 'write', name);
     const setup = job.steps.find(step => step.uses === './.github/actions/windows-signing');
-    assert.equal(setup.if, "runner.os == 'Windows'", name);
+    // The long desktop shard runs tests only. Only the packaging shard signs.
+    const signingCondition = name === 'desktop-suite'
+      ? "runner.os == 'Windows' && matrix.shard.suffix == ''"
+      : "runner.os == 'Windows'";
+    assert.equal(setup.if, signingCondition, name);
     assert.equal(setup.with.enabled, "${{ github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}");
     assert.equal(flow.env.WINDOWS_SIGNING_ENABLED, setup.with.enabled);
     for (const producer of Object.values(flow.jobs)) {

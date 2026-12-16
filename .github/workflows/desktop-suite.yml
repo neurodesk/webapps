@@ -55,6 +55,9 @@ jobs:
   assemble:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    outputs:
+      desktop_tests: ${{ steps.coverage.outputs.desktop_tests }}
+      model_tests: ${{ steps.coverage.outputs.model_tests }}
     steps:
       - name: Free Linux runner storage for the suite archives
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
@@ -73,12 +76,20 @@ jobs:
         with:
           name: desktop-dist
       - run: tar -xf desktop-dist.tar && rm desktop-dist.tar
+      - name: Select this catalogue's desktop and model workflows
+        id: coverage
+        env:
+          CATALOG: ${{ inputs.catalog }}
+        run: node scripts/desktop/ci-apps.mjs --catalog "$CATALOG" --matrix >> "$GITHUB_OUTPUT"
       - name: Assemble the catalogue suite
         run: node scripts/desktop/assemble.mjs --catalog "$CATALOG"
         env:
           CATALOG: ${{ inputs.catalog }}
-      - name: Archive complete offline resources
-        run: tar -czf offline-resources.tar.gz -C packages/desktop resources
+      # The full bundle is only needed here to build and verify the separate model pack.
+      - name: Prepare and archive the package without models
+        run: |
+          node scripts/desktop/without-models.mjs
+          tar -czf offline-resources.tar.gz -C packages/desktop resources-light
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: offline-resources-${{ inputs.catalog }}
@@ -88,9 +99,7 @@ jobs:
           retention-days: 1
       - name: Build the platform-independent model pack
         if: inputs.has_models
-        run: |
-          node scripts/desktop/without-models.mjs
-          node scripts/desktop/models-pack.mjs
+        run: node scripts/desktop/models-pack.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: inputs.has_models
         with:
@@ -101,10 +110,12 @@ jobs:
           retention-days: 1
 
   desktop:
+    name: desktop (${{ inputs.catalog }}${{ matrix.shard.suffix }}, ${{ matrix.os }})
     needs: [assemble]
     strategy:
       fail-fast: false
       matrix:
+        shard: ${{ fromJSON(needs.assemble.outputs.desktop_tests) }}
         os: [ubuntu-22.04, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     # The primary suite has hit 100 minutes on macOS, Linux and Windows before finishing
@@ -122,7 +133,7 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/windows-signing
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.shard.suffix == ''
         with:
           enabled: ${{ github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -143,52 +154,36 @@ jobs:
           DESKTOP_RELEASE_DATE: ${{ inputs.release_date }}
       - run: node packages/desktop/node_modules/electron/install.js
       - name: Test native source approval paths
+        if: matrix.shard.suffix == ''
         run: node --test packages/desktop/test/source-approval.test.js
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: offline-resources-${{ inputs.catalog }}
       - run: tar -xzf offline-resources.tar.gz -C packages/desktop
-      - name: Prepare the package without models
+      # Step-scoped selections never restrict the installed suite or the containers.
+      - name: Test startup for apps without a workflow on this runner
+        if: join(matrix.shard.startup, ',') != ''
         shell: bash
-        run: |
-          node scripts/desktop/without-models.mjs
-          echo "NEURODESK_BUNDLE=$GITHUB_WORKSPACE/packages/desktop/resources-light" >> "$GITHUB_ENV"
-      - name: Exercise every app with fresh profiles and network denied
-        if: runner.os != 'Linux'
-        run: node scripts/desktop/smoke.mjs
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}node scripts/desktop/smoke.mjs
         env:
+          NEURODESK_BUNDLE: ${{ github.workspace }}/packages/desktop/resources-light
+          NEURODESK_TEST_APP: ${{ join(matrix.shard.startup, ',') }}
           NEURODESK_TEST_REPORT: desktop-reports
-      - name: Exercise Linux desktop under Xvfb
-        if: runner.os == 'Linux'
-        run: xvfb-run -a node scripts/desktop/smoke.mjs
-        env:
-          NEURODESK_TEST_REPORT: desktop-reports
-          NEURODESK_SOFTWARE_RENDERING: '1'
-      # A copy runs its workflow in its home catalogue's suite; a suite of copies only runs none.
-      - name: Select workflow coverage from the catalogue's own apps
-        shell: bash
-        run: echo "NEURODESK_TEST_APP=$(node scripts/desktop/ci-apps.mjs --catalog "$CATALOG")" >> "$GITHUB_ENV"
-        env:
-          CATALOG: ${{ inputs.catalog }}
+          NEURODESK_SMOKE_DIAGNOSTICS: ${{ runner.os == 'Windows' && '1' || '' }}
+          NEURODESK_SOFTWARE_RENDERING: ${{ runner.os == 'Linux' && '1' || '' }}
       - name: Test offline computations and exports
-        if: runner.os != 'Linux' && env.NEURODESK_TEST_APP != ''
-        run: node scripts/desktop/smoke.mjs
+        if: join(matrix.shard.workflows, ',') != ''
+        shell: bash
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}node scripts/desktop/smoke.mjs
         env:
-          NEURODESK_TEST_REPORT: desktop-workflow-reports
+          NEURODESK_BUNDLE: ${{ github.workspace }}/packages/desktop/resources-light
+          NEURODESK_TEST_APP: ${{ join(matrix.shard.workflows, ',') }}
+          NEURODESK_TEST_REPORT: reports/desktop-workflow-reports
           NEURODESK_WORKFLOWS: '1'
           NEURODESK_SMOKE_DIAGNOSTICS: ${{ runner.os == 'Windows' && '1' || '' }}
-      - name: Test Linux offline computations and exports
-        if: runner.os == 'Linux' && env.NEURODESK_TEST_APP != ''
-        run: xvfb-run -a node scripts/desktop/smoke.mjs
-        env:
-          NEURODESK_TEST_REPORT: desktop-workflow-reports
-          NEURODESK_WORKFLOWS: '1'
-          NEURODESK_SOFTWARE_RENDERING: '1'
-      - name: Restore full catalog coverage for installed-package tests
-        shell: bash
-        run: echo "NEURODESK_TEST_APP=" >> "$GITHUB_ENV"
+          NEURODESK_SOFTWARE_RENDERING: ${{ runner.os == 'Linux' && '1' || '' }}
       - name: Package and test the installed suite
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' && matrix.shard.suffix == ''
         run: node scripts/desktop/pack.mjs
         env:
           NEURODESK_TEST_REPORT: packaged-desktop-reports
@@ -199,27 +194,27 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && github.event_name != 'pull_request' && secrets.APPLEIDPASS || '' }}
           APPLE_TEAM_ID: ${{ runner.os == 'macOS' && github.event_name != 'pull_request' && secrets.APPLE_TEAM_ID || '' }}
       - name: Package and test the Linux suite
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.shard.suffix == ''
         run: xvfb-run -a node scripts/desktop/pack.mjs
         env:
           NEURODESK_TEST_REPORT: packaged-desktop-reports
           NEURODESK_SOFTWARE_RENDERING: '1'
       - name: Install pinned Apptainer
-        if: runner.os == 'Linux' && inputs.catalog == inputs.primary_catalog
+        if: runner.os == 'Linux' && matrix.shard.suffix == '' && inputs.catalog == inputs.primary_catalog
         run: |
           curl --retry 5 --retry-all-errors --retry-delay 5 -fL https://github.com/apptainer/apptainer/releases/download/v1.5.3/apptainer_1.5.3_amd64.deb -o "$RUNNER_TEMP/apptainer.deb"
           echo "82b0bdddf459087d202383360b8318d526ad6826c748a2f669913cc6aef9ee40  $RUNNER_TEMP/apptainer.deb" | sha256sum -c -
           sudo apt-get -o Acquire::Retries=5 install -y "$RUNNER_TEMP/apptainer.deb"
       - name: Build and test offline Docker and Apptainer distributions
-        if: runner.os == 'Linux' && inputs.catalog == inputs.primary_catalog
+        if: runner.os == 'Linux' && matrix.shard.suffix == '' && inputs.catalog == inputs.primary_catalog
         run: node scripts/desktop/container.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
-          name: desktop-${{ inputs.catalog }}-${{ matrix.os }}
+          name: desktop-${{ inputs.catalog }}-${{ matrix.os }}${{ matrix.shard.suffix }}
           path: |
             desktop-reports/
-            desktop-workflow-reports/
+            reports/
             packaged-desktop-reports/
             container-reports/
             packages/desktop/release/github/
@@ -228,8 +223,13 @@ jobs:
           retention-days: 1
 
   models-offline:
+    name: models-offline (${{ inputs.catalog }}${{ matrix.shard.suffix }})
     needs: [assemble]
     if: inputs.has_models
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.assemble.outputs.model_tests) }}
     runs-on: ubuntu-22.04
     timeout-minutes: ${{ inputs.catalog == inputs.primary_catalog && 150 || 100 }}
     steps:
@@ -251,7 +251,6 @@ jobs:
         with:
           name: offline-resources-${{ inputs.catalog }}
       - run: tar -xzf offline-resources.tar.gz -C packages/desktop
-      - run: node scripts/desktop/without-models.mjs
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: desktop-${{ inputs.catalog }}-models-pack
@@ -262,17 +261,13 @@ jobs:
           cat $(ls models-release | grep -E 'models\.tar\.gz(\.part[0-9]+)?$' | sort | sed 's|^|models-release/|') > models.tar.gz
           tar -xzf models.tar.gz -C models-pack
           rm models.tar.gz
-      # Every app of the suite that reads a pinned model, copies included: the pack is the suite's own.
-      - name: Select the workflows that read the model pack
-        run: echo "NEURODESK_TEST_APP=$(node scripts/desktop/ci-apps.mjs --catalog "$CATALOG" --models)" >> "$GITHUB_ENV"
-        env:
-          CATALOG: ${{ inputs.catalog }}
       # A model served from the pack is read in place, so an empty profile cache
       # after a completed workflow is the proof that nothing was downloaded.
       - name: Test offline computations and exports against the extracted model pack
         run: xvfb-run -a node scripts/desktop/smoke.mjs
         env:
           NEURODESK_BUNDLE: ${{ github.workspace }}/packages/desktop/resources-light
+          NEURODESK_TEST_APP: ${{ join(matrix.shard.workflows, ',') }}
           NEURODESK_MODELS_DIR: ${{ github.workspace }}/models-pack
           NEURODESK_TEST_REPORT: reports/desktop-workflow-reports
           NEURODESK_WORKFLOWS: '1'
@@ -282,7 +277,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
-          name: desktop-${{ inputs.catalog }}-models-offline
+          name: desktop-${{ inputs.catalog }}-models-offline${{ matrix.shard.suffix }}
           path: reports/
           compression-level: 0
           if-no-files-found: error

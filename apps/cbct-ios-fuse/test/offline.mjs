@@ -1,5 +1,5 @@
 import { uploadFiles } from '../../../test-utils/upload-only.mjs';
-import { dentalReportWorkflow } from '../../../test-utils/dental-offline.mjs';
+import { dentalReportWorkflow, pinnedDentalGzip } from '../../../test-utils/dental-offline.mjs';
 import { generateCbctIosFusePhantom } from '@neurodesk/dental-core';
 import examples from '../../../test/example-fixtures/cbct-ios-fuse.json' with { type: 'json' };
 
@@ -7,7 +7,7 @@ async function fixtureInputs() {
   const phantom = await generateCbctIosFusePhantom();
   const files = examples[0].files;
   return [
-    ['#cbctInput', { name: files[0].name, mimeType: 'application/gzip', buffer: Buffer.from(phantom.cbctNiftiGzBytes) }, '#statusText'],
+    ['#cbctInput', { name: files[0].name, mimeType: 'application/gzip', buffer: pinnedDentalGzip(phantom.cbctNiftiGzBytes, files[0]) }, '#statusText'],
     ['#iosInput', { name: files[1].name, mimeType: 'model/stl', buffer: Buffer.from(phantom.iosStlBytes) }, '#statusText'],
   ];
 }
