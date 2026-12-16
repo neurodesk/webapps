@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "app": "sdc",
   "title": "SDC",
-  "description": "Susceptibility field from a reverse phase-encoding b = 0 pair (PyHySCO 0.0.4 port).",
+  "description": "Susceptibility field from a reverse phase-encoding b = 0 pair (PyHySCO 0.0.4 port, or clean-room B-spline PE-polar).",
   "defaultOperation": "pyhysco",
   "operations": {
     "pyhysco": {
@@ -101,6 +101,129 @@
           "type": "neuro:volume",
           "mediaType": "application/gzip",
           "space": "input",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    },
+    "pepolar": {
+      "title": "Estimate field with B-spline PE-polar",
+      "description": "Estimate a cubic B-spline susceptibility field and head movement jointly from every b \u2264 50 volume of both opposite phase-encoding inputs (clean-room Andersson et al. 2003).",
+      "mode": "batch",
+      "inputs": {
+        "image1": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "minimum": 1,
+          "maximum": 1,
+          "description": "Image 1 of the opposite phase-encoding pair; image 1 defines the field reference"
+        },
+        "sidecar1": {
+          "source": "files",
+          "type": "neuro:metadata",
+          "formats": [
+            "json"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Acquisition JSON for image 1; required unless DICOM supplies it"
+        },
+        "bval1": {
+          "source": "files",
+          "type": "neuro:gradients",
+          "formats": [
+            "bval",
+            "bvals"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Optional b-values for image 1; use only b \u2264 50 volumes"
+        },
+        "image2": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "minimum": 1,
+          "maximum": 1,
+          "description": "Image 2 of the opposite phase-encoding pair; image 1 defines the field reference"
+        },
+        "sidecar2": {
+          "source": "files",
+          "type": "neuro:metadata",
+          "formats": [
+            "json"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Acquisition JSON for image 2; required unless DICOM supplies it"
+        },
+        "bval2": {
+          "source": "files",
+          "type": "neuro:gradients",
+          "formats": [
+            "bval",
+            "bvals"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Optional b-values for image 2; use only b \u2264 50 volumes"
+        }
+      },
+      "parameters": {},
+      "artifacts": {
+        "field": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "space": "input",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sidecar": {
+          "type": "neuro:metadata",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "corrected1": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "space": "input",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "corrected2": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "space": "input",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "fieldcoef": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "space": "input",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "movpar": {
+          "type": "neuro:metadata",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "acqparams": {
+          "type": "neuro:metadata",
+          "mediaType": "text/plain",
           "minimum": 1,
           "maximum": 1
         }

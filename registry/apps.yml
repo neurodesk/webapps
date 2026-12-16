@@ -1319,7 +1319,7 @@ apps:
     support_status: experimental
     shell: imaging-workspace
     ci:
-      toolchains: [node]
+      toolchains: [node, rust-wasm]
       shared_runtime: false
       browser_test: true
       hardware_gpu: true
