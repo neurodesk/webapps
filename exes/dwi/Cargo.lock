@@ -165,6 +165,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dwi-pepolar"
+version = "0.1.0"
+dependencies = [
+ "dwi-pe-field",
+ "flate2",
+ "rayon",
+]
+
+[[package]]
 name = "dwi-sdc"
 version = "0.1.0"
 dependencies = [
@@ -337,6 +346,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "pepolar-wasm"
+version = "0.1.0"
+dependencies = [
+ "dwi-pepolar",
+ "js-sys",
+ "rayon",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-rayon",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -425,6 +447,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]

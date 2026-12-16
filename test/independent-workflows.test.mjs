@@ -152,22 +152,8 @@ async function packagesWithReleaseSpec() {
   return packages;
 }
 
-test('the desktop workflow builds, tests and publishes one suite per catalogue from one build', async () => {
+test('the desktop build reuses main CI cache entries without saving duplicates', async () => {
   const flow = await workflow('standalone');
-  const registry = await loadAppsRegistry();
-  const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
-  const { suiteHasModels } = await import('../scripts/desktop/suite.mjs');
-  const outputs = Object.fromEntries(execFileSync(process.execPath, ['scripts/desktop/suite.mjs'], { cwd: repoRoot, encoding: 'utf8' })
-    .trim().split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
-  const expectedSuites = registry.site.catalogs.map(catalog => ({
-    catalog: catalog.id,
-    release: catalog.desktop.release,
-    has_models: suiteHasModels(registry, catalog, sources),
-  }));
-  assert.deepEqual(JSON.parse(outputs.suites), expectedSuites);
-  assert.deepEqual(JSON.parse(outputs.model_suites), expectedSuites.filter(suite => suite.has_models));
-  assert.equal(outputs.primary, 'neuro');
-  assert.equal(flow.jobs.bundle.outputs.suites, '${{ steps.suites.outputs.suites }}');
   const cache = flow.jobs.bundle.steps.find(step => step.id === 'turbo-cache');
   assert.deepEqual(cache.with['restore-keys'].trim().split('\n'), [
     'turbo-ci-${{ runner.os }}-${{ github.sha }}',
@@ -188,63 +174,102 @@ test('the desktop workflow builds, tests and publishes one suite per catalogue f
   assert.equal(shouldSave('standalone-turbo-Linux-old'), true);
   assert.equal(shouldSave(''), true);
   assert.equal(shouldSave('', false, 'refs/heads/test'), false);
-  for (const name of ['assemble', 'publish']) {
-    assert.equal(flow.jobs[name].strategy.matrix.suite, '${{ fromJSON(needs.bundle.outputs.suites) }}', name);
-  }
-  assert.match(flow.jobs.bundle.steps.find(step => step.id === 'suites').run, /node scripts\/desktop\/ci-apps\.mjs --matrix >> "\$GITHUB_OUTPUT"/);
+});
+
+test('the desktop workflow builds, tests and publishes one suite per catalogue independently from one build', async () => {
+  const flow = await workflow('standalone');
+  const suiteFlow = await workflow('desktop-suite');
+  const registry = await loadAppsRegistry();
+  const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
+  const { selectSuiteCatalogs, suiteHasModels } = await import('../scripts/desktop/suite.mjs');
+  const outputs = Object.fromEntries(execFileSync(process.execPath, ['scripts/desktop/suite.mjs'], { cwd: repoRoot, encoding: 'utf8' })
+    .trim().split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+  const expectedSuites = registry.site.catalogs.map(catalog => ({
+    catalog: catalog.id,
+    release: catalog.desktop.release,
+    has_models: suiteHasModels(registry, catalog, sources),
+  }));
+  assert.deepEqual(JSON.parse(outputs.suites), expectedSuites);
+  assert.deepEqual(JSON.parse(outputs.model_suites), expectedSuites.filter(suite => suite.has_models));
+  assert.equal(outputs.primary, 'neuro');
+  assert.deepEqual(selectSuiteCatalogs(registry, 'neuro,msk').map(c => c.id), ['neuro', 'msk']);
+  assert.throws(() => selectSuiteCatalogs(registry, 'neuro,nonexistent'), /Unknown catalogue ids: nonexistent/);
+  const filtered = Object.fromEntries(execFileSync(process.execPath, ['scripts/desktop/suite.mjs', '--catalogs', 'neuro'], { cwd: repoRoot, encoding: 'utf8' })
+    .trim().split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+  assert.deepEqual(JSON.parse(filtered.suites).map(s => s.catalog), ['neuro']);
+  assert.equal(flow.jobs.bundle.outputs.suites, '${{ steps.suites.outputs.suites }}');
+  assert.equal(flow.jobs.bundle.outputs.model_suites, '${{ steps.suites.outputs.model_suites }}');
+  assert.equal(flow.jobs.suite.uses, './.github/workflows/desktop-suite.yml');
+  assert.equal(flow.jobs.suite.strategy['fail-fast'], false);
+  assert.equal(flow.jobs.suite.strategy.matrix.suite, '${{ fromJSON(needs.bundle.outputs.suites) }}');
+  assert.equal(flow.jobs.suite.secrets, 'inherit');
+  assert.deepEqual(flow.jobs.suite.permissions, { contents: 'write', 'id-token': 'write' });
+  const run = (job, pattern) => suiteFlow.jobs[job].steps.find(step => pattern.test(step.run || ''));
+  assert.ok(run('assemble', /assemble\.mjs --catalog "\$CATALOG"/));
+  assert.equal(run('assemble', /models-pack\.mjs/).if, 'inputs.has_models');
+  const modelsUpload = suiteFlow.jobs.assemble.steps.find(step => step.with?.name === 'desktop-${{ inputs.catalog }}-models-pack');
+  assert.equal(modelsUpload.if, 'inputs.has_models');
+  assert.ok(run('publish', /publish\.mjs release-artifacts --catalog "\$CATALOG"/));
+  const coverage = suiteFlow.jobs.assemble.steps.find(step => step.id === 'coverage');
+  assert.equal(coverage.env.CATALOG, '${{ inputs.catalog }}');
+  assert.equal(coverage.run, 'node scripts/desktop/ci-apps.mjs --catalog "$CATALOG" --matrix >> "$GITHUB_OUTPUT"');
+  assert.equal(suiteFlow.jobs['models-offline'].if, 'inputs.has_models');
+  assert.deepEqual(suiteFlow.jobs.desktop.strategy.matrix.os, ['ubuntu-22.04', 'macos-15', 'windows-latest']);
   for (const [job, output] of [['desktop', 'desktop_tests'], ['models-offline', 'model_tests']]) {
-    assert.equal(flow.jobs.bundle.outputs[output], `\${{ steps.suites.outputs.${output} }}`);
-    assert.equal(flow.jobs[job].strategy.matrix.suite, `\${{ fromJSON(needs.bundle.outputs.${output}) }}`);
-    assert.equal(flow.jobs[job].strategy['fail-fast'], false);
-    const steps = flow.jobs[job].steps;
+    assert.equal(suiteFlow.jobs.assemble.outputs[output], `\${{ steps.coverage.outputs.${output} }}`);
+    assert.equal(suiteFlow.jobs[job].strategy.matrix.shard, `\${{ fromJSON(needs.assemble.outputs.${output}) }}`);
+    assert.equal(suiteFlow.jobs[job].strategy['fail-fast'], false);
+    const steps = suiteFlow.jobs[job].steps;
     const smoke = steps.find(step => step.env?.NEURODESK_WORKFLOWS === '1');
     assert.match(smoke.run, /node scripts\/desktop\/smoke\.mjs/);
-    assert.equal(smoke.env.NEURODESK_TEST_APP, "${{ join(matrix.suite.workflows, ',') }}");
+    assert.equal(smoke.env.NEURODESK_TEST_APP, "${{ join(matrix.shard.workflows, ',') }}");
     assert.equal(smoke.env.NEURODESK_BUNDLE, '${{ github.workspace }}/packages/desktop/resources-light');
     assert.ok(!steps.some(step => step.run?.includes('without-models.mjs')));
     const upload = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
     const platform = job === 'desktop' ? '${{ matrix.os }}' : 'models-offline';
-    assert.equal(upload.with.name, 'desktop-${{ matrix.suite.catalog }}-' + platform + '${{ matrix.suite.suffix }}');
+    assert.equal(upload.with.name, 'desktop-${{ inputs.catalog }}-' + platform + '${{ matrix.shard.suffix }}');
     assert.ok(upload.with.path.includes('reports/'));
     assert.equal(smoke.env.NEURODESK_TEST_REPORT, 'reports/desktop-workflow-reports');
   }
-  const run = (job, pattern) => flow.jobs[job].steps.find(step => pattern.test(step.run || ''));
-  assert.ok(run('assemble', /assemble\.mjs --catalog "\$CATALOG"/));
-  assert.equal(run('assemble', /models-pack\.mjs/).if, 'matrix.suite.has_models');
-  const modelsUpload = flow.jobs.assemble.steps.find(step => step.with?.name === 'desktop-${{ matrix.suite.catalog }}-models-pack');
-  assert.equal(modelsUpload.if, 'matrix.suite.has_models');
-  assert.ok(run('publish', /publish\.mjs release-artifacts --catalog "\$CATALOG"/));
   const archive = run('assemble', /without-models\.mjs/);
   assert.equal(archive.if, undefined, 'model-free catalogues also ship the light bundle');
   assert.match(archive.run, /without-models\.mjs\s+tar -czf offline-resources\.tar\.gz -C packages\/desktop resources-light$/m);
-  const startup = flow.jobs.desktop.steps.find(step => step.env?.NEURODESK_TEST_REPORT === 'desktop-reports');
-  assert.equal(startup.if, "join(matrix.suite.startup, ',') != ''");
-  assert.equal(startup.env.NEURODESK_TEST_APP, "${{ join(matrix.suite.startup, ',') }}");
-  assert.equal(flow.jobs.desktop.env?.NEURODESK_TEST_APP, undefined);
-  const pack = flow.jobs.desktop.steps.filter(step => /scripts\/desktop\/(pack|container)\.mjs/.test(step.run || ''));
+  const startup = suiteFlow.jobs.desktop.steps.find(step => step.env?.NEURODESK_TEST_REPORT === 'desktop-reports');
+  assert.equal(startup.if, "join(matrix.shard.startup, ',') != ''");
+  assert.equal(startup.env.NEURODESK_TEST_APP, "${{ join(matrix.shard.startup, ',') }}");
+  assert.equal(suiteFlow.jobs.desktop.env?.NEURODESK_TEST_APP, undefined);
+  const pack = suiteFlow.jobs.desktop.steps.filter(step => /scripts\/desktop\/(pack|container)\.mjs/.test(step.run || ''));
   assert.equal(pack.length, 3);
   for (const step of pack) {
-    assert.match(step.if, /matrix\.suite\.suffix == ''/);
+    assert.match(step.if, /matrix\.shard\.suffix == ''/);
     assert.equal(step.env?.NEURODESK_TEST_APP, undefined, 'installed suites retain every app');
   }
-  const container = run('desktop', /container\.mjs/);
-  assert.equal(container.if, "runner.os == 'Linux' && matrix.suite.suffix == '' && matrix.suite.catalog == needs.bundle.outputs.primary_catalog");
-  const download = flow.jobs.publish.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
-  assert.equal(download.with.pattern, 'desktop-${{ matrix.suite.catalog }}-*');
+  const container = suiteFlow.jobs.desktop.steps.find(step => step.run === 'node scripts/desktop/container.mjs');
+  assert.equal(container.if, "runner.os == 'Linux' && matrix.shard.suffix == '' && inputs.catalog == inputs.primary_catalog");
+  const download = suiteFlow.jobs.publish.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
+  assert.equal(download.with.pattern, 'desktop-${{ inputs.catalog }}-*');
+  // Primary suite macOS and models-offline get 150 min headroom, Linux gets 180 min.
+  const desktopTimeout = suiteFlow.jobs.desktop['timeout-minutes'];
+  const modelsTimeout = suiteFlow.jobs['models-offline']['timeout-minutes'];
+  const evalTimeout = (expr, ctx) => runInNewContext(expr.replace(/^\$\{\{\s*|\s*\}\}$/g, ''), { startsWith: (s, p) => s.startsWith(p), ...ctx });
+  assert.equal(evalTimeout(desktopTimeout, { inputs: { catalog: 'neuro', primary_catalog: 'neuro' }, matrix: { os: 'ubuntu-22.04' } }), 180);
+  assert.equal(evalTimeout(desktopTimeout, { inputs: { catalog: 'neuro', primary_catalog: 'neuro' }, matrix: { os: 'macos-15' } }), 150);
+  assert.equal(evalTimeout(desktopTimeout, { inputs: { catalog: 'neuro', primary_catalog: 'neuro' }, matrix: { os: 'windows-latest' } }), 150);
+  assert.equal(evalTimeout(desktopTimeout, { inputs: { catalog: 'msk', primary_catalog: 'neuro' }, matrix: { os: 'macos-15' } }), 100);
+  assert.equal(evalTimeout(modelsTimeout, { inputs: { catalog: 'neuro', primary_catalog: 'neuro' } }), 150);
+  assert.equal(evalTimeout(modelsTimeout, { inputs: { catalog: 'msk', primary_catalog: 'neuro' } }), 100);
 });
 
 test('desktop shards exercise each hosted workflow once and launch every served app before packaging', async () => {
   const { catalogWorkflowApps, modelWorkflowApps } = await import('../scripts/desktop/ci-apps.mjs');
   const registry = await loadAppsRegistry();
   const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
-  const matrix = execFileSync(process.execPath, ['scripts/desktop/ci-apps.mjs', '--matrix'], { cwd: repoRoot, encoding: 'utf8' });
-  const { desktop_tests: desktop, model_tests: models } = Object.fromEntries(matrix.trim().split('\n').map(line => {
-    const [name, json] = line.split('=');
-    return [name, JSON.parse(json)];
-  }));
   for (const catalog of registry.site.catalogs) {
-    const local = desktop.filter(shard => shard.catalog === catalog.id);
-    const offline = models.filter(shard => shard.catalog === catalog.id);
+    const matrix = execFileSync(process.execPath, ['scripts/desktop/ci-apps.mjs', '--catalog', catalog.id, '--matrix'], { cwd: repoRoot, encoding: 'utf8' });
+    const { desktop_tests: local, model_tests: offline } = Object.fromEntries(matrix.trim().split('\n').map(line => {
+      const [name, json] = line.split('=');
+      return [name, JSON.parse(json)];
+    }));
     const expectedModels = modelWorkflowApps(registry, catalog, sources);
     const suffixes = catalog.id === 'neuro' ? ['', '-long'] : [''];
     assert.deepEqual(local.map(shard => shard.suffix), suffixes);
@@ -257,33 +282,50 @@ test('desktop shards exercise each hosted workflow once and launch every served 
   }
 });
 
-test('desktop builds run on the daily schedule or by hand, and publish only on schedule unless asked', async () => {
+test('desktop builds run on the daily schedule or by hand, and each suite gates its own publish', async () => {
   const flow = await workflow('standalone');
+  const suiteFlow = await workflow('desktop-suite');
   assert.deepEqual(flow.on, {
     schedule: [{ cron: '23 3 * * *' }],
     workflow_dispatch: { inputs: {
-      publish: { description: 'Publish the desktop release when every job passes', type: 'boolean', default: false },
+      publish: { description: 'Publish the desktop release when every job of a suite passes', type: 'boolean', default: false },
+      catalogs: { description: 'Comma-separated catalogue ids, or "all"', type: 'string', default: 'all' },
       source_approval_only: { description: 'Run only the native Windows source approval tests', type: 'boolean', default: false },
     } },
   });
   assert.equal(flow.concurrency['cancel-in-progress'], false);
-  assert.equal(flow.jobs.publish.if, "!inputs.source_approval_only && (github.event_name == 'schedule' || inputs.publish)");
-  assert.deepEqual(flow.jobs.publish.needs, ['bundle', 'assemble', 'desktop', 'models-offline']);
+  assert.equal(flow.jobs.suite.with.publish, "${{ github.event_name == 'schedule' || inputs.publish }}");
+  assert.deepEqual(suiteFlow.jobs.publish.needs, ['assemble', 'desktop', 'models-offline']);
+  assert.deepEqual(suiteFlow.jobs.publish.concurrency, { group: 'desktop-publish-${{ inputs.catalog }}', 'cancel-in-progress': false });
+  // Truth table for per-suite publish gating.
+  const publishIf = suiteFlow.jobs.publish.if.replaceAll('needs.models-offline.', "needs['models-offline'].");
+  const evalPublish = (ctx) => runInNewContext(publishIf, { cancelled: () => false, ...ctx });
+  assert.equal(evalPublish({ inputs: { publish: true, has_models: true }, needs: { assemble: { result: 'success' }, desktop: { result: 'success' }, 'models-offline': { result: 'success' } } }), true);
+  assert.equal(evalPublish({ inputs: { publish: true, has_models: false }, needs: { assemble: { result: 'success' }, desktop: { result: 'success' }, 'models-offline': { result: 'skipped' } } }), true);
+  assert.equal(evalPublish({ inputs: { publish: true, has_models: true }, needs: { assemble: { result: 'success' }, desktop: { result: 'success' }, 'models-offline': { result: 'skipped' } } }), false, 'model suite requires models-offline to succeed');
+  assert.equal(evalPublish({ inputs: { publish: true, has_models: true }, needs: { assemble: { result: 'success' }, desktop: { result: 'failure' }, 'models-offline': { result: 'success' } } }), false, 'desktop failure blocks that suite publish');
+  assert.equal(evalPublish({ inputs: { publish: true, has_models: true }, needs: { assemble: { result: 'success' }, desktop: { result: 'success' }, 'models-offline': { result: 'failure' } } }), false, 'models-offline failure blocks that suite publish');
+  assert.equal(evalPublish({ inputs: { publish: false, has_models: false }, needs: { assemble: { result: 'success' }, desktop: { result: 'success' }, 'models-offline': { result: 'skipped' } } }), false, 'dry-run dispatch never publishes');
+  assert.equal(evalPublish({ cancelled: () => true, inputs: { publish: true, has_models: false }, needs: { assemble: { result: 'success' }, desktop: { result: 'success' }, 'models-offline': { result: 'skipped' } } }), false, 'cancelled run never publishes');
   assert.ok(flow.jobs.bundle.steps.some(step => step.run === 'pnpm build'));
   assert.equal(flow.jobs.bundle.outputs.release_date, '${{ steps.date.outputs.release_date }}');
   for (const name of ['assemble', 'desktop', 'models-offline', 'publish']) {
-    assert.ok(!flow.jobs[name].steps.some(step => /pnpm build/.test(step.run || '')), `${name} reuses the one build`);
+    assert.ok(!suiteFlow.jobs[name].steps.some(step => /pnpm build/.test(step.run || '')), `${name} reuses the one build`);
   }
   for (const [name, job] of Object.entries(flow.jobs)) {
     if (job.uses || name === 'turbo-cache-retention' || name === 'announce') continue;
     const checkout = job.steps.find(step => step.uses?.startsWith('actions/checkout@'));
     assert.equal(checkout.with?.ref, undefined, 'use the scheduled run commit for every job');
     const stamp = job.steps.find(step => step.run === 'node scripts/desktop/daily-version.mjs');
-    assert.equal(stamp.env.DESKTOP_RELEASE_DATE, name === 'bundle'
-      ? '${{ steps.date.outputs.release_date }}'
-      : '${{ needs.bundle.outputs.release_date }}');
+    assert.equal(stamp.env.DESKTOP_RELEASE_DATE, '${{ steps.date.outputs.release_date }}');
   }
-  assert.deepEqual(flow.jobs.announce.needs, ['bundle', 'publish']);
+  for (const [name, job] of Object.entries(suiteFlow.jobs)) {
+    const checkout = job.steps.find(step => step.uses?.startsWith('actions/checkout@'));
+    assert.equal(checkout.with?.ref, undefined, `${name}: use the scheduled run commit`);
+    const stamp = job.steps.find(step => step.run === 'node scripts/desktop/daily-version.mjs');
+    assert.equal(stamp.env.DESKTOP_RELEASE_DATE, '${{ inputs.release_date }}', name);
+  }
+  assert.deepEqual(flow.jobs.announce.needs, ['bundle', 'suite']);
   assert.equal(flow.jobs.bundle.outputs.desktop_version, '${{ steps.desktop-version.outputs.version }}');
 });
 
@@ -410,7 +452,8 @@ test('desktop source approval runs on Windows without an offline bundle or depen
         const context = { github: { event_name: event }, inputs: { source_approval_only: only, publish } };
         assert.equal(runInNewContext(standalone.jobs['source-approval'].if, context), event === 'workflow_dispatch' && only);
         assert.equal(runInNewContext(standalone.jobs.bundle.if, context), event !== 'workflow_dispatch' || !only);
-        assert.equal(runInNewContext(standalone.jobs.publish.if, context), !only && (event === 'schedule' || publish));
+        assert.equal(runInNewContext(standalone.jobs.suite.if, context), !only);
+        assert.equal(runInNewContext(standalone.jobs.suite.with.publish.replace(/^\$\{\{\s*|\s*\}\}$/g, ''), context), event === 'schedule' || publish);
       }
     }
   }

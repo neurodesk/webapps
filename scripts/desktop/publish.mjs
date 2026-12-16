@@ -1,4 +1,4 @@
-import { readDraftRelease } from '../lib/github-release.mjs';
+import { isPublishedSuiteMatch, readExistingRelease } from '../lib/github-release.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
@@ -157,8 +157,14 @@ await writeFile(notesPath, `# ${desktop.product_name} ${version}\n\nAll ${apps.l
 if (options['prepare-only']) {
   console.log(metadataPath);
 } else {
-  const existing = readDraftRelease(gh, tag);
-  if (existing && !existing.isDraft) throw new Error('Refusing to replace an already published release');
+  const existing = readExistingRelease(gh, tag);
+  if (existing && !existing.isDraft) {
+    if (await isPublishedSuiteMatch(existing, { catalogId: catalog.id, version, revision })) {
+      console.log(`Already published ${tag} at ${revision}; keeping existing release`);
+      process.exit(0);
+    }
+    throw new Error('Refusing to replace an already published release');
+  }
   if (!existing) gh(['release', 'create', tag, '--draft', '--target', revision, '--title', `${desktop.product_name} ${version}`, '--notes-file', notesPath]);
   // The release-asset API returns transient 500s under load, and each suite
   // carries gigabytes per platform. Resume completed uploads and retry the rest.

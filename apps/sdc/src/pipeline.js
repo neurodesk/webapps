@@ -9,9 +9,10 @@ export const B0_MAX = 50;
 /**
  * The two series of a reverse phase-encoding pair. Image 1 is the field's reference: the DWI
  * series (the one with a bval) when exactly one has a bval, otherwise the first by name.
+ * `equalReadout` (PyHySCO) requires one TotalReadoutTime; B-spline PE-polar models each series' own.
  * @param series [{ image: File, sidecar, bval: File|null }]
  */
-export function selectPair(series, { ordered = false } = {}) {
+export function selectPair(series, { ordered = false, equalReadout = true } = {}) {
   const candidates = series.filter((entry) => entry.sidecar?.PhaseEncodingDirection);
   const missing = series.filter((entry) => !entry.sidecar?.PhaseEncodingDirection).map((entry) => entry.image.name);
   if (candidates.length !== 2) {
@@ -31,7 +32,7 @@ export function selectPair(series, { ordered = false } = {}) {
       throw new Error(`${entry.image.name} needs a finite positive TotalReadoutTime in its sidecar.`);
     }
   }
-  if (a.sidecar.TotalReadoutTime !== b.sidecar.TotalReadoutTime) {
+  if (equalReadout && a.sidecar.TotalReadoutTime !== b.sidecar.TotalReadoutTime) {
     throw new Error("The images need the same TotalReadoutTime: PyHySCO assumes equal and opposite displacements.");
   }
   return ordered || a.bval || !b.bval ? [a, b] : [b, a];
@@ -54,7 +55,7 @@ export function bidsFile(file) {
  * associated fieldmaps takes precedence over the DWI; one fieldmap pairs with its DWI.
  * Returns null for a loose selection that the shared NIfTI/DICOM reader must read instead.
  */
-export async function selectBidsPair(files) {
+export async function selectBidsPair(files, { equalReadout = true } = {}) {
   const layout = files.map(bidsFile);
   const { runs } = await readBidsDiffusion(layout);
   if (!runs.length) return null;
@@ -78,12 +79,12 @@ export async function selectBidsPair(files) {
     const entries = run.fieldmaps.map((fieldmap) => ({ image: fieldmap.file, sidecar: fieldmap.sidecar, bval: null, path: `${run.root}/${fieldmap.path}` }));
     if (entries.length === 1) entries.unshift({ image: run.dwi, sidecar: run.sidecar, bval: run.bval, path: `${run.root}/${run.path}` });
     if (entries.length !== 2) throw new Error("IntendedFor identifies more than one reverse pair; choose one pair explicitly.");
-    const pair = selectPair(entries);
+    const pair = selectPair(entries, { equalReadout });
     candidates.set(pair.map((entry) => entry.path).sort().join("\0"), pair);
   }
   if (candidates.size > 1) throw new Error("IntendedFor identifies more than one reverse pair; choose one pair explicitly.");
   if (candidates.size === 1) return candidates.values().next().value;
-  if (runs.length === 2) return selectPair(runs.map((run) => ({ image: run.dwi, sidecar: run.sidecar, bval: run.bval })));
+  if (runs.length === 2) return selectPair(runs.map((run) => ({ image: run.dwi, sidecar: run.sidecar, bval: run.bval })), { equalReadout });
   if (files.some((file) => file.webkitRelativePath || file._webkitRelativePath)) {
     throw new Error("No unambiguous reverse pair: fieldmaps need IntendedFor naming their DWI.");
   }

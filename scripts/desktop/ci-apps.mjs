@@ -52,27 +52,28 @@ export function testShards(registry, catalog, modelSources) {
   const long = modelSources ? longModelTests : longDesktopTests;
   const extra = catalog.id === primaryCatalog(registry).id ? workflows.filter(id => long.has(id)) : [];
   const main = workflows.filter(id => !extra.includes(id));
-  if (!main.length || !extra.length) return [{ catalog: catalog.id, suffix: '', startup, workflows }];
+  if (!main.length || !extra.length) return [{ suffix: '', startup, workflows }];
   return [
-    { catalog: catalog.id, suffix: '', startup, workflows: main },
-    { catalog: catalog.id, suffix: '-long', startup: [], workflows: extra },
+    { suffix: '', startup, workflows: main },
+    { suffix: '-long', startup: [], workflows: extra },
   ];
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({ options: { catalog: { type: 'string' }, models: { type: 'boolean' }, matrix: { type: 'boolean' } } });
   const registry = await loadAppsRegistry();
-  if (values.matrix) {
-    const sources = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.sources.json'), 'utf8'));
-    const catalogs = registry.site.catalogs;
-    const withModels = catalogs.filter(catalog => suiteHasModels(registry, catalog, sources));
-    console.log(`desktop_tests=${JSON.stringify(catalogs.flatMap(catalog => testShards(registry, catalog)))}`);
-    console.log(`model_tests=${JSON.stringify(withModels.flatMap(catalog => testShards(registry, catalog, sources)))}`);
-  } else if (values.catalog === undefined) {
+  if (values.catalog === undefined) {
+    if (values.matrix) throw new Error('--matrix requires --catalog');
     console.log(ciWorkflowApps(registry).join(','));
   } else {
     const catalog = findCatalog(registry, values.catalog);
     const sources = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.sources.json'), 'utf8'));
-    console.log((values.models ? modelWorkflowApps(registry, catalog, sources) : catalogWorkflowApps(registry, catalog)).join(','));
+    if (values.matrix) {
+      const models = suiteHasModels(registry, catalog, sources) ? testShards(registry, catalog, sources) : [];
+      console.log(`desktop_tests=${JSON.stringify(testShards(registry, catalog))}`);
+      console.log(`model_tests=${JSON.stringify(models)}`);
+    } else {
+      console.log((values.models ? modelWorkflowApps(registry, catalog, sources) : catalogWorkflowApps(registry, catalog)).join(','));
+    }
   }
 }

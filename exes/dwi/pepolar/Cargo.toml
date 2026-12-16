@@ -1,0 +1,16 @@
+[package]
+name = "dwi-pepolar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pepolar"
+path = "src/main.rs"
+
+[dependencies]
+dwi-pe-field = { path = "../pe-field" }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+rayon = "1"

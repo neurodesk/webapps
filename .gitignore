@@ -39,6 +39,9 @@ apps/*/web/wasm/
 packages/greedy/wasm/
 packages/shoreline/wasm/
 packages/shoreline/.wasm-build.lock/
+packages/pepolar/wasm/
+packages/pepolar/.wasm-build.lock/
+apps/sdc/public/pepolar-wasm/
 packages/fastprep/wasm/
 packages/syncro/wasm/
 packages/greedy/.wasm-build.lock/

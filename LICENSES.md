@@ -139,6 +139,10 @@ canonical source commit and declared licence for each app are recorded in
   `packages/deconvolution/THIRD_PARTY_NOTICES.md` (generated from the Cargo lock with their licence
   texts); libm's Bessel functions carry the FreeBSD msun / Sun Microsystems notice
   (`packages/deconvolution/NOTICE`). `apps/deconvolution` stages these files in its build under `licenses/`.
+- `packages/pepolar`: Apache-2.0 AND BSD-3-Clause (`packages/pepolar/LICENSE`,
+  `packages/pepolar/NOTICE`); the WebAssembly build of `exes/dwi/pepolar` (clean-room
+  Andersson et al. 2003 reverse-PE cubic B-spline estimator, Apache-2.0, no FSL code)
+  and its `exes/dwi/pe-field` dependency (QSIPrep BSD-3-Clause)
 - `packages/shoreline`: Apache-2.0 AND BSD-3-Clause (`packages/shoreline/LICENSE`,
   `packages/shoreline/NOTICE`); the WebAssembly build of `exes/dwi/shoreline`, whose 3dSHORE
   and topup displacement crates port QSIPrep and DIPY code (BSD-3-Clause)
@@ -306,6 +310,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/noddi` | `Apache-2.0 AND BSD-3-Clause AND MIT AND Artistic-2.0` | `packages/noddi/LICENSE`, `packages/noddi/NOTICE` |
 | `packages/omezarr-convert` | `Apache-2.0` | `packages/omezarr-convert/LICENSE`, `packages/omezarr-convert/NOTICE` |
 | `packages/openads` | `SEE LICENSE IN LICENSE` | `packages/openads/LICENSE`, `packages/openads/NOTICE` |
+| `packages/pepolar` | `Apache-2.0 AND BSD-3-Clause` | `packages/pepolar/LICENSE`, `packages/pepolar/NOTICE` |
 | `packages/petpvc` | `Apache-2.0` | `packages/petpvc/LICENSE`, `packages/petpvc/NOTICE` |
 | `packages/phantomkit` | `Apache-2.0` | `packages/phantomkit/LICENSE` |
 | `packages/pipeline-drivers` | `Apache-2.0` | `packages/pipeline-drivers/LICENSE` |
