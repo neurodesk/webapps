@@ -54,10 +54,12 @@ On NextBrain `NB_EX9-19` (`sub-NBEX919_sample-P2306_stain-HE`), provisioned with
 
 - `e2e/nextbrain-clean.spec.js`: with a prepared MRI and brain mask, the browser writes the
   pinned reference transform grid byte for byte, and requests nothing for preprocessing.
-- `e2e/nextbrain-webgpu.spec.js` (full scan, hardware WebGPU): raw MRI preparation against the
-  CPU reference gives brain mask Dice 1.0 and a 95th-percentile relative T1w difference of
-  2.82e-5; the section registered on that MRI has a 95th-percentile grid displacement of
-  0.776 mm from the CPU reference grid (the test requires Dice ≥ 0.9999, < 1e-4 and < 1 mm).
+- `e2e/nextbrain-webgpu.spec.js` (full scan, hardware WebGPU) compares the browser run with
+  the reference Python container run (`histo2mri 0.2.0` on CPU) on the same scan. The browser
+  prepares the raw MRI with WebGPU SynthSeg 2.0 and WebAssembly N4, then registers the section.
+  - Brain mask Dice: 1.0 (limit ≥ 0.9999).
+  - Prepared T1w, 95th-percentile relative difference: 2.82e-5 (limit < 1e-4).
+  - Registered sheets, 95th-percentile 3D displacement: 0.776 mm (limit < 1 mm).
 
 Step-by-step parity of the engine with the histo2mri container is in
 [`packages/histo2mri`](../../packages/histo2mri/README.md) and
