@@ -27,6 +27,7 @@ import {
   itemF64,
   itemSeq,
   itemU16,
+  itemU16Vec,
   itemU32Vec,
   newDicomUid,
   parseDicom,
@@ -1483,8 +1484,22 @@ export function createPacsGateway({
     : null;
   sweeper?.unref?.();
 
-  const isValidDicomDate = s => typeof s === 'string' && /^\d{8}$/.test(s);
-  const isValidDicomTime = s => typeof s === 'string' && /^\d{6}(\.\d{1,6})?$/.test(s);
+  const isValidDicomDate = s => {
+    if (typeof s !== 'string' || !/^\d{8}$/.test(s)) return false;
+    const year = Number(s.slice(0, 4));
+    const month = Number(s.slice(4, 6));
+    const day = Number(s.slice(6, 8));
+    if (year < 1900 || month < 1 || month > 12 || day < 1) return false;
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+  };
+  const isValidDicomTime = s => {
+    if (typeof s !== 'string' || !/^\d{6}(\.\d{1,6})?$/.test(s)) return false;
+    const hour = Number(s.slice(0, 2));
+    const minute = Number(s.slice(2, 4));
+    const second = Number(s.slice(4, 6));
+    return hour <= 23 && minute <= 59 && second <= 60;
+  };
 
   const validateExportObject = (parsed, exp, ret, node) => {
     if (parsed.hasPrivateTags) {
@@ -1805,6 +1820,9 @@ export function createPacsGateway({
             if (serUid !== allowedEvidenceSeries.get(uid)) {
               throw new PacsHttpError(400, 'invalid-spec', 'sr evidence SeriesInstanceUID does not match referenced SOPInstanceUID');
             }
+            if (exp.referencedSeg && uid === exp.referencedSeg.sopInstanceUid && itemAscii(sopItem, '0008,1150') !== SOP_SEG_STORAGE) {
+              throw new PacsHttpError(400, 'invalid-spec', 'sr evidence entry for companion SEG must declare Segmentation Storage SOPClassUID');
+            }
             evidenceSops.add(uid);
           }
         }
@@ -1871,16 +1889,27 @@ export function createPacsGateway({
               throw new PacsHttpError(400, 'invalid-spec', `sr ContentSequence references SOPInstanceUID '${uid}' absent from CurrentRequestedProcedureEvidenceSequence`);
             }
             const refCls = itemAscii(r, '0008,1150') || '';
-            if (refCls === SOP_SEG_STORAGE || r.has('0062,000b')) {
+            const isSegRef = refCls === SOP_SEG_STORAGE
+              || r.has('0062,000b')
+              || Boolean(exp.referencedSeg && uid === exp.referencedSeg.sopInstanceUid);
+            if (isSegRef) {
               if (!exp.referencedSeg) {
                 throw new PacsHttpError(400, 'invalid-spec', 'sr ContentSequence references a SEG instance without mapping.referencedExportId');
               }
               if (uid !== exp.referencedSeg.sopInstanceUid) {
                 throw new PacsHttpError(400, 'invalid-spec', 'sr ContentSequence SEG reference does not match companion SEG SOPInstanceUID');
               }
-              const segNum = itemU16(r, '0062,000b');
-              if (segNum !== null && exp.referencedSeg.segmentNumbers?.length && !exp.referencedSeg.segmentNumbers.includes(segNum)) {
-                throw new PacsHttpError(400, 'invalid-spec', `sr ContentSequence references non-existent SegmentNumber ${segNum} in companion SEG`);
+              if (refCls !== SOP_SEG_STORAGE) {
+                throw new PacsHttpError(400, 'invalid-spec', 'sr ContentSequence SEG reference must declare Segmentation Storage SOPClassUID');
+              }
+              const segNums = itemU16Vec(r, '0062,000b');
+              if (!segNums) {
+                throw new PacsHttpError(400, 'invalid-spec', 'sr ContentSequence SEG reference requires valid ReferencedSegmentNumber (0062,000B)');
+              }
+              for (const segNum of segNums) {
+                if (segNum === 0 || (exp.referencedSeg.segmentNumbers?.length && !exp.referencedSeg.segmentNumbers.includes(segNum))) {
+                  throw new PacsHttpError(400, 'invalid-spec', `sr ContentSequence references non-existent SegmentNumber ${segNum} in companion SEG`);
+                }
               }
             }
             contentSops.add(uid);
@@ -3427,8 +3456,13 @@ export function createPacsGateway({
                 if (isExpired(segExp.expiresAt)) {
                   throw new PacsHttpError(410, 'expired', 'referenced SEG export has expired');
                 }
-                if (segExp.family !== 'seg' || segExp.retrievalId !== ret.retrievalId || segExp.nodeId !== node.id) {
-                  throw new PacsHttpError(400, 'invalid-spec', "mapping.referencedExportId must reference a 'seg' export for the same retrieval and destination node");
+                if (
+                  segExp.family !== 'seg'
+                  || segExp.retrievalId !== ret.retrievalId
+                  || segExp.nodeId !== node.id
+                  || segExp.destinationIdentity !== node.destinationIdentity
+                ) {
+                  throw new PacsHttpError(400, 'invalid-spec', "mapping.referencedExportId must reference a 'seg' export for the same retrieval, node, and destination identity");
                 }
                 if (segExp.status !== 'sealed' || !segExp.manifestDigest || !segExp.slots[0]?.sha256) {
                   throw new PacsHttpError(409, 'conflict', "mapping.referencedExportId must reference a sealed 'seg' export");
@@ -3437,6 +3471,7 @@ export function createPacsGateway({
                   exportId: segExp.exportId,
                   seriesInstanceUid: segExp.seriesInstanceUid,
                   sopInstanceUid: segExp.slots[0].sopInstanceUid,
+                  destinationIdentity: segExp.destinationIdentity,
                   manifestDigest: segExp.manifestDigest,
                   segmentNumbers: [...(segExp.slots[0].segmentNumbers || [])],
                 };
@@ -3731,17 +3766,22 @@ export function createPacsGateway({
                 && t.nodeId === exp.nodeId
                 && t.resourceId === segRef.exportId
                 && t.state === 'accepted'
+                && state.exports[segRef.exportId]?.destinationIdentity === node.destinationIdentity
               ));
               const protAccepted = protectedDeliveries.some(p => (
                 p.owner === owner
-                && p.destinationIdentity === exp.destinationIdentity
+                && p.destinationIdentity === node.destinationIdentity
                 && p.family === 'seg'
                 && p.seriesInstanceUid === segRef.seriesInstanceUid
                 && (p.sopInstanceUids || []).includes(segRef.sopInstanceUid)
                 && p.outcome === 'accepted'
               ));
-              if (!liveAccepted && !protAccepted) {
-                throw new PacsHttpError(409, 'conflict', 'companion SEG export must be accepted by the destination before delivering a referencing SR');
+              if (
+                (!liveAccepted && !protAccepted)
+                || exp.destinationIdentity !== node.destinationIdentity
+                || (segRef.destinationIdentity && segRef.destinationIdentity !== node.destinationIdentity)
+              ) {
+                throw new PacsHttpError(409, 'conflict', 'companion SEG export must be accepted by the same destination identity before delivering a referencing SR');
               }
             }
 

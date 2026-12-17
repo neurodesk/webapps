@@ -1512,13 +1512,12 @@ export function definePacsPanel(view = globalThis.window) {
         } catch (hookErr) {
           if (gen === this.#sessionGen) {
             this.#activeRetrieval = prevActive;
-            this.#onDiscarded?.();
           }
           throw hookErr;
         }
         if (gen !== this.#sessionGen || controller.signal.aborted) {
           if (gen === this.#sessionGen) {
-            this.#activeRetrieval = prevActive;
+            this.#activeRetrieval = null;
             this.#onDiscarded?.();
           }
           throw new DOMException('PACS retrieval cancelled', 'AbortError');

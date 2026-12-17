@@ -954,6 +954,16 @@ export function itemU16(item, tag) {
   return v?.kind === 'leaf' && v.bytes.length >= 2 ? v.bytes.readUInt16LE(0) : null;
 }
 
+export function itemU16Vec(item, tag) {
+  const v = item?.get(tag);
+  if (v?.kind !== 'leaf' || v.bytes.length === 0 || (v.bytes.length % 2) !== 0) return null;
+  const out = [];
+  for (let i = 0; i < v.bytes.length; i += 2) {
+    out.push(v.bytes.readUInt16LE(i));
+  }
+  return out;
+}
+
 export function itemU32Vec(item, tag) {
   const v = item?.get(tag);
   if (v?.kind !== 'leaf' || v.bytes.length === 0 || (v.bytes.length % 4) !== 0) return null;

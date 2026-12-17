@@ -4424,7 +4424,10 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
             },
         ],
     };
-    let scfg = serve_config(tmp.path().to_path_buf(), false, cfg);
+    let cfg_path = tmp.path().join("pacs.json");
+    std::fs::write(&cfg_path, serde_json::to_vec_pretty(&cfg).unwrap()).unwrap();
+    let mut scfg = serve_config(tmp.path().to_path_buf(), false, cfg.clone());
+    scfg.pacs_config_path = Some(cfg_path.clone());
     let running = server::start(scfg).await.unwrap();
     let pacs = running.pacs.clone().unwrap();
     let base = running.base_url("http");
@@ -4616,7 +4619,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
     let build_seg = |for_uid: &str,
                      src_sop1: &str,
                      px_bytes: &[u8],
-                     include_date: bool,
+                     content_dt: Option<(&str, &str)>,
                      seg_num: u16,
                      slice_thickness: &str,
                      second_dim_idx: u32|
@@ -4625,9 +4628,9 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         push_el(&mut ds, 0x0008, 0x0008, b"CS", b"DERIVED\\PRIMARY");
         push_el(&mut ds, 0x0008, 0x0016, b"UI", SOP_SEG_STORAGE.as_bytes());
         push_el(&mut ds, 0x0008, 0x0018, b"UI", seg_sop_uid.as_bytes());
-        if include_date {
-            push_el(&mut ds, 0x0008, 0x0023, b"DA", b"20261216");
-            push_el(&mut ds, 0x0008, 0x0033, b"TM", b"120000");
+        if let Some((dt, tm)) = content_dt {
+            push_el(&mut ds, 0x0008, 0x0023, b"DA", dt.as_bytes());
+            push_el(&mut ds, 0x0008, 0x0033, b"TM", tm.as_bytes());
         }
         push_el(&mut ds, 0x0008, 0x0050, b"SH", b"ACC001");
         push_el(&mut ds, 0x0008, 0x0060, b"CS", b"SEG");
@@ -4771,7 +4774,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         make_part10(SOP_SEG_STORAGE, seg_sop_uid, &ds)
     };
 
-    // Reject SEG with wrong FrameOfReferenceUID, fabricated source SOP, missing ContentDate,
+    // Reject SEG with wrong FrameOfReferenceUID, fabricated source SOP, missing/invalid ContentDate/Time,
     // non-contiguous SegmentNumber=5, wrong SliceThickness, or invalid DimensionIndexValues=99!
     for (label, bad_bytes) in [
         (
@@ -4780,7 +4783,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
                 "1.2.999.wrong.for",
                 sop1,
                 &[0x0F, 0x00, 0xF0, 0x00],
-                true,
+                Some(("20261216", "120000")),
                 1,
                 "1",
                 2,
@@ -4792,7 +4795,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
                 "1.2.826.0.1.3680043.10.1.99",
                 "1.2.999.fake.sop",
                 &[0x0F, 0x00, 0xF0, 0x00],
-                true,
+                Some(("20261216", "120000")),
                 1,
                 "1",
                 2,
@@ -4804,7 +4807,31 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
                 "1.2.826.0.1.3680043.10.1.99",
                 sop1,
                 &[0x0F, 0x00, 0xF0, 0x00],
-                false,
+                None,
+                1,
+                "1",
+                2,
+            ),
+        ),
+        (
+            "impossible ContentDate 20260230",
+            build_seg(
+                "1.2.826.0.1.3680043.10.1.99",
+                sop1,
+                &[0x0F, 0x00, 0xF0, 0x00],
+                Some(("20260230", "120000")),
+                1,
+                "1",
+                2,
+            ),
+        ),
+        (
+            "impossible ContentTime 250000",
+            build_seg(
+                "1.2.826.0.1.3680043.10.1.99",
+                sop1,
+                &[0x0F, 0x00, 0xF0, 0x00],
+                Some(("20261216", "250000")),
                 1,
                 "1",
                 2,
@@ -4816,7 +4843,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
                 "1.2.826.0.1.3680043.10.1.99",
                 sop1,
                 &[0x0F, 0x00, 0xF0, 0x00],
-                true,
+                Some(("20261216", "120000")),
                 5,
                 "1",
                 2,
@@ -4828,7 +4855,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
                 "1.2.826.0.1.3680043.10.1.99",
                 sop1,
                 &[0x0F, 0x00, 0xF0, 0x00],
-                true,
+                Some(("20261216", "120000")),
                 1,
                 "9.5",
                 2,
@@ -4840,7 +4867,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
                 "1.2.826.0.1.3680043.10.1.99",
                 sop1,
                 &[0x0F, 0x00, 0xF0, 0x00],
-                true,
+                Some(("20261216", "120000")),
                 1,
                 "1",
                 99,
@@ -4868,7 +4895,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         "1.2.826.0.1.3680043.10.1.99",
         sop1,
         &[0x0F, 0x00, 0xF0, 0x00],
-        true,
+        Some(("20261216", "120000")),
         1,
         "1",
         2,
@@ -4963,14 +4990,17 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
     let sr_series_uid = sr_res["seriesInstanceUid"].as_str().unwrap();
     let sr_sop_uid = sr_res["slots"][0]["sopInstanceUid"].as_str().unwrap();
 
-    let build_sr = |include_seg_ref: bool,
-                    unit_scheme: &str,
-                    vol_val: f64,
-                    fd_val: f64,
-                    ref_seg_num: u16,
-                    include_date: bool,
-                    include_obs_ctx: bool,
-                    omit_sop2_from_evidence: bool|
+    let build_sr_for = |target_sr_series_uid: &str,
+                        target_sr_sop_uid: &str,
+                        include_seg_ref: bool,
+                        unit_scheme: &str,
+                        vol_val: f64,
+                        fd_val: f64,
+                        ref_seg_nums: Option<&[u16]>,
+                        seg_ref_sop_class: &str,
+                        content_dt: Option<(&str, &str)>,
+                        include_obs_ctx: bool,
+                        omit_sop2_from_evidence: bool|
      -> Vec<u8> {
         let mut ds = Vec::new();
         push_el(
@@ -4980,10 +5010,10 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
             b"UI",
             SOP_COMPREHENSIVE_SR_STORAGE.as_bytes(),
         );
-        push_el(&mut ds, 0x0008, 0x0018, b"UI", sr_sop_uid.as_bytes());
-        if include_date {
-            push_el(&mut ds, 0x0008, 0x0023, b"DA", b"20261216");
-            push_el(&mut ds, 0x0008, 0x0033, b"TM", b"120500");
+        push_el(&mut ds, 0x0008, 0x0018, b"UI", target_sr_sop_uid.as_bytes());
+        if let Some((dt, tm)) = content_dt {
+            push_el(&mut ds, 0x0008, 0x0023, b"DA", dt.as_bytes());
+            push_el(&mut ds, 0x0008, 0x0033, b"TM", tm.as_bytes());
         }
         push_el(&mut ds, 0x0008, 0x0050, b"SH", b"ACC001");
         push_el(&mut ds, 0x0008, 0x0060, b"CS", b"SR");
@@ -4995,7 +5025,13 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         push_el(&mut ds, 0x0010, 0x0030, b"DA", b"19800101");
         push_el(&mut ds, 0x0010, 0x0040, b"CS", b"F");
         push_el(&mut ds, 0x0020, 0x000D, b"UI", study_uid.as_bytes());
-        push_el(&mut ds, 0x0020, 0x000E, b"UI", sr_series_uid.as_bytes());
+        push_el(
+            &mut ds,
+            0x0020,
+            0x000E,
+            b"UI",
+            target_sr_series_uid.as_bytes(),
+        );
         push_el(&mut ds, 0x0020, 0x0011, b"IS", b"9020");
         push_el(&mut ds, 0x0020, 0x0013, b"IS", b"1");
         push_el(&mut ds, 0x0040, 0xA040, b"CS", b"CONTAINER");
@@ -5174,16 +5210,16 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
                 0x0008,
                 0x1150,
                 b"UI",
-                SOP_SEG_STORAGE.as_bytes(),
+                seg_ref_sop_class.as_bytes(),
             );
             push_el(&mut ref_sop, 0x0008, 0x1155, b"UI", seg_sop_uid.as_bytes());
-            push_el(
-                &mut ref_sop,
-                0x0062,
-                0x000B,
-                b"US",
-                &ref_seg_num.to_le_bytes(),
-            );
+            if let Some(nums) = ref_seg_nums {
+                let mut raw = Vec::with_capacity(nums.len() * 2);
+                for n in nums {
+                    raw.extend_from_slice(&n.to_le_bytes());
+                }
+                push_el(&mut ref_sop, 0x0062, 0x000B, b"US", &raw);
+            }
             let mut img_it = Vec::new();
             push_el(&mut img_it, 0x0008, 0x1199, b"SQ", &wrap_item(&ref_sop));
             push_el(&mut img_it, 0x0040, 0xA010, b"CS", b"CONTAINS");
@@ -5260,39 +5296,203 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         root_items.extend_from_slice(&wrap_item(&img_meas));
 
         push_el(&mut ds, 0x0040, 0xA730, b"SQ", &root_items);
-        make_part10(SOP_COMPREHENSIVE_SR_STORAGE, sr_sop_uid, &ds)
+        make_part10(SOP_COMPREHENSIVE_SR_STORAGE, target_sr_sop_uid, &ds)
+    };
+    let build_sr = |include_seg_ref: bool,
+                    unit_scheme: &str,
+                    vol_val: f64,
+                    fd_val: f64,
+                    ref_seg_nums: Option<&[u16]>,
+                    seg_ref_sop_class: &str,
+                    content_dt: Option<(&str, &str)>,
+                    include_obs_ctx: bool,
+                    omit_sop2_from_evidence: bool| {
+        build_sr_for(
+            sr_series_uid,
+            sr_sop_uid,
+            include_seg_ref,
+            unit_scheme,
+            vol_val,
+            fd_val,
+            ref_seg_nums,
+            seg_ref_sop_class,
+            content_dt,
+            include_obs_ctx,
+            omit_sop2_from_evidence,
+        )
     };
 
-    // Reject missing SEG ref, non-UCUM unit, contradictory DS/FD, invalid SegmentNumber=7,
-    // missing ContentDate/Time, missing observation context, and out-of-evidence IMAGE ref!
+    // Reject missing SEG ref, non-UCUM unit, contradictory DS/FD, invalid/multi-valued/missing
+    // ReferencedSegmentNumber, mislabelled SEG SOP class, missing/impossible ContentDate/Time,
+    // missing observation context, and out-of-evidence IMAGE ref!
     for (label, bad_sr) in [
         (
             "missing SEG ref",
-            build_sr(false, "UCUM", 8.0, 8.0, 1, true, true, false),
+            build_sr(
+                false,
+                "UCUM",
+                8.0,
+                8.0,
+                Some(&[1]),
+                SOP_SEG_STORAGE,
+                Some(("20261216", "120500")),
+                true,
+                false,
+            ),
         ),
         (
             "non-UCUM unit",
-            build_sr(true, "FAKEUNIT", 8.0, 8.0, 1, true, true, false),
+            build_sr(
+                true,
+                "FAKEUNIT",
+                8.0,
+                8.0,
+                Some(&[1]),
+                SOP_SEG_STORAGE,
+                Some(("20261216", "120500")),
+                true,
+                false,
+            ),
         ),
         (
             "contradictory DS vs FD",
-            build_sr(true, "UCUM", 2.0, 99.0, 1, true, true, false),
+            build_sr(
+                true,
+                "UCUM",
+                2.0,
+                99.0,
+                Some(&[1]),
+                SOP_SEG_STORAGE,
+                Some(("20261216", "120500")),
+                true,
+                false,
+            ),
         ),
         (
             "non-existent SegmentNumber 7",
-            build_sr(true, "UCUM", 8.0, 8.0, 7, true, true, false),
+            build_sr(
+                true,
+                "UCUM",
+                8.0,
+                8.0,
+                Some(&[7]),
+                SOP_SEG_STORAGE,
+                Some(("20261216", "120500")),
+                true,
+                false,
+            ),
+        ),
+        (
+            "multi-valued ReferencedSegmentNumber [1, 999]",
+            build_sr(
+                true,
+                "UCUM",
+                8.0,
+                8.0,
+                Some(&[1, 999]),
+                SOP_SEG_STORAGE,
+                Some(("20261216", "120500")),
+                true,
+                false,
+            ),
+        ),
+        (
+            "missing ReferencedSegmentNumber on SEG ref",
+            build_sr(
+                true,
+                "UCUM",
+                8.0,
+                8.0,
+                None,
+                SOP_SEG_STORAGE,
+                Some(("20261216", "120500")),
+                true,
+                false,
+            ),
+        ),
+        (
+            "SEG UID mislabelled as MR Image Storage",
+            build_sr(
+                true,
+                "UCUM",
+                8.0,
+                8.0,
+                None,
+                SOP_MR_IMAGE_STORAGE,
+                Some(("20261216", "120500")),
+                true,
+                false,
+            ),
         ),
         (
             "missing ContentDate/Time",
-            build_sr(true, "UCUM", 8.0, 8.0, 1, false, true, false),
+            build_sr(
+                true,
+                "UCUM",
+                8.0,
+                8.0,
+                Some(&[1]),
+                SOP_SEG_STORAGE,
+                None,
+                true,
+                false,
+            ),
+        ),
+        (
+            "impossible ContentDate 20260230",
+            build_sr(
+                true,
+                "UCUM",
+                8.0,
+                8.0,
+                Some(&[1]),
+                SOP_SEG_STORAGE,
+                Some(("20260230", "120500")),
+                true,
+                false,
+            ),
+        ),
+        (
+            "impossible ContentTime 250000",
+            build_sr(
+                true,
+                "UCUM",
+                8.0,
+                8.0,
+                Some(&[1]),
+                SOP_SEG_STORAGE,
+                Some(("20261216", "250000")),
+                true,
+                false,
+            ),
         ),
         (
             "missing observation context",
-            build_sr(true, "UCUM", 8.0, 8.0, 1, true, false, false),
+            build_sr(
+                true,
+                "UCUM",
+                8.0,
+                8.0,
+                Some(&[1]),
+                SOP_SEG_STORAGE,
+                Some(("20261216", "120500")),
+                false,
+                false,
+            ),
         ),
         (
             "content image absent from evidence",
-            build_sr(true, "UCUM", 8.0, 8.0, 1, true, true, true),
+            build_sr(
+                true,
+                "UCUM",
+                8.0,
+                8.0,
+                Some(&[1]),
+                SOP_SEG_STORAGE,
+                Some(("20261216", "120500")),
+                true,
+                true,
+            ),
         ),
     ] {
         assert_eq!(
@@ -5310,8 +5510,28 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
     }
 
     // Upload valid SR, then simulate remote read-back tampering (mutated measurement value)!
-    let good_sr = build_sr(true, "UCUM", 8.0, 8.0, 1, true, true, false);
-    let tampered_sr = build_sr(true, "UCUM", 9.5, 9.5, 1, true, true, false);
+    let good_sr = build_sr(
+        true,
+        "UCUM",
+        8.0,
+        8.0,
+        Some(&[1]),
+        SOP_SEG_STORAGE,
+        Some(("20261216", "120500")),
+        true,
+        false,
+    );
+    let tampered_sr = build_sr(
+        true,
+        "UCUM",
+        9.5,
+        9.5,
+        Some(&[1]),
+        SOP_SEG_STORAGE,
+        Some(("20261216", "120500")),
+        true,
+        false,
+    );
     mem.set_store_transform(Some(move |_slot: usize, _bytes: &[u8]| tampered_sr.clone()));
     assert_eq!(
         http.post(format!("{base}/api/v1/dicom/exports/{sr_exp_id}/objects/0"))
@@ -5385,6 +5605,125 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
     assert!(!cmp.verified);
     assert_eq!(cmp.max_pixel_delta, 1.0);
     assert!(cmp.escalations.iter().any(|e| e.attribute == "PixelData"));
+
+    // 6. Destination-identity binding for companion SEG:
+    //    Reserve & seal a second SR on the original destinationIdentity, then retarget `seg-sr`
+    //    to a new destinationIdentity (keeping the same nodeId and even the same profileRevision).
+    //    Both delivering the pre-sealed SR (409) and reserving a new SR against the old SEG (400)
+    //    must be rejected!
+    let sr2_res: Value = http
+        .post(format!("{base}/api/v1/dicom/exports"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "exp-sr-dest-check")
+        .json(&json!({
+            "retrievalId": ret_id,
+            "nodeId": "seg-sr",
+            "profileRevision": "r4-full",
+            "family": "sr",
+            "method": { "app": "brain-extraction", "version": "0.6" },
+            "resultDigest": "sr-digest-dest-check",
+            "mapping": { "spatialReferenceRole": "image", "referencedExportId": seg_exp_id },
+            "objectCount": 1
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let sr2_exp_id = sr2_res["exportId"].as_str().unwrap();
+    let sr2_bytes = build_sr_for(
+        sr2_res["seriesInstanceUid"].as_str().unwrap(),
+        sr2_res["slots"][0]["sopInstanceUid"].as_str().unwrap(),
+        true,
+        "UCUM",
+        8.0,
+        8.0,
+        Some(&[1]),
+        SOP_SEG_STORAGE,
+        Some(("20261216", "120600")),
+        true,
+        false,
+    );
+    assert_eq!(
+        http.post(format!(
+            "{base}/api/v1/dicom/exports/{sr2_exp_id}/objects/0"
+        ))
+        .bearer_auth(&token)
+        .header("Content-Type", "application/dicom")
+        .body(sr2_bytes)
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+    let sealed_sr2: Value = http
+        .post(format!("{base}/api/v1/dicom/exports/{sr2_exp_id}/seal"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    let mut cfg_retargeted = cfg.clone();
+    cfg_retargeted.nodes[1].destination_identity = "s4-seg-sr-replaced".into();
+    std::fs::write(
+        &cfg_path,
+        serde_json::to_vec_pretty(&cfg_retargeted).unwrap(),
+    )
+    .unwrap();
+    // Trigger config reload.
+    assert_eq!(
+        http.get(format!("{base}/api/v1/info"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    // Transfer of pre-sealed SR must be rejected with 409 because companion SEG was not delivered to s4-seg-sr-replaced.
+    assert_eq!(
+        http.post(format!("{base}/api/v1/dicom/transfers"))
+            .bearer_auth(&token)
+            .header("Idempotency-Key", "tx-sr-retargeted")
+            .json(&json!({
+                "exportId": sr2_exp_id,
+                "manifestDigest": sealed_sr2["manifestDigest"],
+                "profileRevision": "r4-full"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT,
+        "SR delivery must fail with 409 when node destinationIdentity changed since companion SEG delivery"
+    );
+    // Reserving a new SR pointing to the old destinationIdentity SEG must also fail with 400.
+    assert_eq!(
+        http.post(format!("{base}/api/v1/dicom/exports"))
+            .bearer_auth(&token)
+            .header("Idempotency-Key", "exp-sr-retargeted")
+            .json(&json!({
+                "retrievalId": ret_id,
+                "nodeId": "seg-sr",
+                "profileRevision": "r4-full",
+                "family": "sr",
+                "method": { "app": "brain-extraction", "version": "0.6" },
+                "resultDigest": "sr-digest-retargeted",
+                "mapping": { "spatialReferenceRole": "image", "referencedExportId": seg_exp_id },
+                "objectCount": 1
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST,
+        "SR reservation must reject companion SEG bound to a different destinationIdentity"
+    );
 
     running.shutdown().await;
 }

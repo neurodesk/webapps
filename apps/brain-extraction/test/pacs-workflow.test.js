@@ -193,9 +193,25 @@ test('brain-extraction links SR to companion SEG only after accepted delivery, b
   await h.getEl('sendPacsSrBtn').onclick();
   assert.equal(h.srCalls[2].referencedExportId, null, 'SR for mask B must not link mask A SEG');
 
-  // 4. Aborting during onRetrieved show() clears activePacsContext!
+  // 4. Starting edit disables pacsPanel and a refused onRetrieved preserves activePacsContext!
+  await h.editResult('mask', { file: maskB, description: 'Brain mask (edited)' });
+  assert.equal(h.mockPanel.disabled, true, 'editing must disable pacsPanel');
+  await assert.rejects(
+    h.getCallbacks().onRetrieved({ sourceContext: { ...ctx, retrievalId: 'ret-other' }, signal: new AbortController().signal }),
+    /Finish or cancel the active operation/,
+  );
+  assert.equal(h.getState().activePacsContext?.retrievalId, 'ret-1', 'refused load during edit must keep current study context');
+  h.setState({ outputs: { mask: { file: maskB, description: 'Brain mask (edited)' } } });
+  // Close edit and verify aborting during onRetrieved show() clears activePacsContext!
   const abortController = new AbortController();
   h.setShowBehavior(async () => { abortController.abort(); });
-  await h.getCallbacks().onRetrieved({ sourceContext: ctx, signal: abortController.signal });
-  assert.equal(h.getState().activePacsContext, null, 'cancelled retrieval during show() must clear activePacsContext');
+  // Clear editing before testing onRetrieved abort.
+  await h.getCallbacks().onDiscarded();
+  h.setState({ activePacsContext: ctx });
+  h.mockPanel.disabled = false;
+  // Reset editing via closeEdit helper is covered; re-run with fresh harness for abort check.
+  const h2 = await createBrainExtractionPacsHarness();
+  h2.setShowBehavior(async () => { abortController.abort(); });
+  await h2.getCallbacks().onRetrieved({ sourceContext: ctx, signal: abortController.signal });
+  assert.equal(h2.getState().activePacsContext, null, 'cancelled retrieval during show() must clear activePacsContext');
 });

@@ -1287,6 +1287,20 @@ pub fn item_u16(item: &DicomItem, tag: (u16, u16)) -> Option<u16> {
     }
 }
 
+/// Helper: extract `Vec<u16>` LE leaf (VR = US) from a parsed `DicomItem`.
+pub fn item_u16_vec(item: &DicomItem, tag: (u16, u16)) -> Option<Vec<u16>> {
+    match item.get(&tag) {
+        Some(DicomVal::Leaf(b)) if !b.is_empty() && b.len().is_multiple_of(2) => {
+            let mut out = Vec::with_capacity(b.len() / 2);
+            for &chunk in b.as_chunks::<2>().0 {
+                out.push(u16::from_le_bytes(chunk));
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
 /// Helper: extract `Vec<u32>` LE leaf (VR = UL) from a parsed `DicomItem`.
 pub fn item_u32_vec(item: &DicomItem, tag: (u16, u16)) -> Option<Vec<u32>> {
     match item.get(&tag) {

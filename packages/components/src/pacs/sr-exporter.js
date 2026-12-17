@@ -65,7 +65,7 @@ function hasNonAscii(str) {
 
 function clampString(str, maxLen) {
   const s = String(str ?? '').trim();
-  return s.length > maxLen ? s.slice(0, maxLen) : s;
+  return (s.length > maxLen ? s.slice(0, maxLen) : s).trim();
 }
 
 function sameOriginalAttributes(a, b) {
@@ -98,6 +98,24 @@ function encodeCodeSeqItem(code) {
   ];
 }
 
+function isValidDicomDate(s) {
+  if (typeof s !== 'string' || !/^\d{8}$/.test(s)) return false;
+  const year = Number(s.slice(0, 4));
+  const month = Number(s.slice(4, 6));
+  const day = Number(s.slice(6, 8));
+  if (year < 1900 || month < 1 || month > 12 || day < 1) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+}
+
+function isValidDicomTime(s) {
+  if (typeof s !== 'string' || !/^\d{6}(\.\d{1,6})?$/.test(s)) return false;
+  const hour = Number(s.slice(0, 2));
+  const minute = Number(s.slice(2, 4));
+  const second = Number(s.slice(4, 6));
+  return hour <= 23 && minute <= 59 && second <= 60;
+}
+
 function resolveDicomDateTime({ contentDate, contentTime, createdAt, contextLabel }) {
   let effDate = contentDate ? String(contentDate).trim() : null;
   let effTime = contentTime ? String(contentTime).trim() : null;
@@ -113,10 +131,10 @@ function resolveDicomDateTime({ contentDate, contentTime, createdAt, contextLabe
       }
     }
   }
-  if (!effDate || !/^\d{8}$/.test(effDate)) {
+  if (!isValidDicomDate(effDate)) {
     throw new Error(`${contextLabel} requires a valid Type 1 ContentDate (YYYYMMDD) via contentDate or reservation.createdAt`);
   }
-  if (!effTime || !/^\d{6}(\.\d{1,6})?$/.test(effTime)) {
+  if (!isValidDicomTime(effTime)) {
     throw new Error(`${contextLabel} requires a valid Type 1 ContentTime (HHMMSS) via contentTime or reservation.createdAt`);
   }
   return { effDate, effTime };
@@ -433,10 +451,10 @@ export function verifySerializedSr({
     throw new Error('Decoded SR ContentTemplateSequence must declare MappingResource=DCMR, TemplateIdentifier=1500');
   }
 
-  if (!decoded.contentDate || !/^\d{8}$/.test(decoded.contentDate)) {
+  if (!isValidDicomDate(decoded.contentDate)) {
     throw new Error('Decoded SR is missing valid Type 1 ContentDate (0008,0023)');
   }
-  if (!decoded.contentTime || !/^\d{6}(\.\d{1,6})?$/.test(decoded.contentTime)) {
+  if (!isValidDicomTime(decoded.contentTime)) {
     throw new Error('Decoded SR is missing valid Type 1 ContentTime (0008,0033)');
   }
   if (expectedMeta.contentDate && decoded.contentDate !== expectedMeta.contentDate) {
@@ -523,9 +541,18 @@ export function verifySerializedSr({
       ) {
         throw new Error(`Decoded SR Measurement Group ${gi} missing Referenced Segment (121191, DCM) for companion SEG`);
       }
+      const segNumRaw = segRefSop.get('0062,000b')?.raw;
+      if (!segNumRaw || segNumRaw.length === 0 || (segNumRaw.length % 2) !== 0) {
+        throw new Error(`Decoded SR Measurement Group ${gi} missing or invalid ReferencedSegmentNumber`);
+      }
+      const segNumView = new DataView(segNumRaw.buffer, segNumRaw.byteOffset, segNumRaw.byteLength);
+      const segNums = [];
+      for (let off = 0; off < segNumRaw.length; off += 2) {
+        segNums.push(segNumView.getUint16(off, true));
+      }
       if (expectedGroups?.[gi]) {
         const expSegNum = expectedGroups[gi].referencedSegmentNumber ?? 1;
-        if (readSeqU16(segRefSop, '0062,000b') !== expSegNum) {
+        if (segNums.length !== 1 || segNums[0] !== expSegNum) {
           throw new Error(`Decoded SR Measurement Group ${gi} ReferencedSegmentNumber mismatch`);
         }
       }
@@ -704,7 +731,7 @@ export async function serializeMeasurementSr({
   const appName = clampString(method?.app || 'neurodesk', 64);
   const appVersion = clampString(method?.version || '1', 64);
   const algorithmName = clampString(method?.algorithmName || appName, 64);
-  const algorithmParams = method?.parameters ? String(method.parameters) : '';
+  const algorithmParams = method?.parameters ? String(method.parameters).trim() : '';
   const softwareVersions = clampString(`${appName} ${appVersion}`, 64);
   const cleanSeriesDescription = clampString(seriesDescription, 64);
   const studyDescVal = refSlice0.studyDescription ? clampString(refSlice0.studyDescription, 64) : '';
@@ -1079,9 +1106,9 @@ export function verifyReadBackSr({
       originalAttributes: sourceContext.originalAttributes,
       referencedSegSopUid: referencedSeg?.sopInstanceUid || null,
       expectedGroups,
-      algorithmName: expectedMethod?.algorithmName ?? (expectedMethod?.app ? clampString(expectedMethod.app, 64) : null),
+      algorithmName: expectedMethod?.algorithmName ? clampString(expectedMethod.algorithmName, 64) : (expectedMethod?.app ? clampString(expectedMethod.app, 64) : null),
       algorithmVersion: expectedMethod?.version ? clampString(expectedMethod.version, 64) : null,
-      algorithmParameters: expectedMethod?.parameters ? String(expectedMethod.parameters) : null,
+      algorithmParameters: expectedMethod?.parameters ? String(expectedMethod.parameters).trim() : null,
     },
     expectedMeasurements: flatMeasurements,
     expectedEvidenceUids,

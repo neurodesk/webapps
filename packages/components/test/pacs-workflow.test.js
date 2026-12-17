@@ -2947,4 +2947,151 @@ test('Stage 4 Round 1 regressions: Type 1 dates, custom match volumes, >16-char 
     measurementGroups: [{ trackingId: 'Brain', measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }] }],
   });
   assert.deepEqual(uploadedClasses, [SOP_ENHANCED_SR_STORAGE], 'Enhanced-SR-only node must auto-select SOP_ENHANCED_SR_STORAGE');
+
+  // 7. Impossible calendar dates & clock times MUST be rejected by both SEG and SR exporters!
+  for (const [badDate, badTime] of [['20261340', '120000'], ['20260230', '120000'], ['20261216', '250000'], ['20261216', '236100']]) {
+    await assert.rejects(
+      serializeDicomSeg({
+        data: mask,
+        dims: [4, 4, 3],
+        affine,
+        sourceContext: ctx,
+        spatialReferenceRole: 'image',
+        reservation: { seriesInstanceUid: '2.25.88101', slots: [{ slot: 0, sopInstanceUid: '2.25.88102' }] },
+        segments: [DEFAULT_BRAIN_SEGMENT],
+        contentDate: badDate,
+        contentTime: badTime,
+      }),
+      /ContentDate|ContentTime/i,
+    );
+    await assert.rejects(
+      serializeMeasurementSr({
+        sourceContext: ctx,
+        spatialReferenceRole: 'image',
+        reservation: { seriesInstanceUid: '2.25.88103', slots: [{ slot: 0, sopInstanceUid: '2.25.88104' }] },
+        measurementGroups: [{ trackingId: 'Brain', measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }] }],
+        contentDate: badDate,
+        contentTime: badTime,
+      }),
+      /ContentDate|ContentTime/i,
+    );
+  }
+
+  // 8. Trailing space in algorithmParams and 64th-char space in algorithmName trim cleanly without self-check failure!
+  const spacedAlg = `${'A'.repeat(63)} B`;
+  const trimmedSeg = await serializeDicomSeg({
+    data: mask,
+    dims: [4, 4, 3],
+    affine,
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.88111', slots: [{ slot: 0, sopInstanceUid: '2.25.88112' }], createdAt: '2026-12-16T12:00:00Z' },
+    segments: [{ ...DEFAULT_BRAIN_SEGMENT, algorithmName: spacedAlg }],
+  });
+  assert.equal(trimmedSeg.frameCount, 2);
+  const trimmedSr = await serializeMeasurementSr({
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.88113', slots: [{ slot: 0, sopInstanceUid: '2.25.88114' }], createdAt: '2026-12-16T12:00:00Z' },
+    measurementGroups: [{ trackingId: 'Brain', measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }] }],
+    method: { app: 'brain-extraction', version: '0.6', algorithmName: spacedAlg, parameters: 't=0.5 ' },
+  });
+  assert.equal(trimmedSr.measurementCount, 1);
+
+  // 9. Refused onRetrieved (throwing before changing study) preserves activeRetrieval and MUST NOT call onDiscarded!
+  let discardCount = 0;
+  let refuseNext = false;
+  const refuseClient = {
+    async info() {
+      return {
+        version: 1,
+        ownership: 'pairing',
+        dicom: {
+          version: 1,
+          nodes: [{ id: 'n1', profileRevision: 'r1', operations: ['search', 'retrieve'], outputFamilies: [] }],
+        },
+      };
+    },
+    async dicomSearch() {
+      return {
+        searchId: 'srch-refuse',
+        studies: [{
+          studyHandle: 'st1',
+          patientId: 'PAT001',
+          patientName: 'DOE^JANE',
+          studyDate: '20261216',
+          series: [{ seriesId: 'ser1', modality: 'MR', seriesDescription: 'T1', instanceCount: 3 }],
+        }],
+      };
+    },
+    async dicomRetrieve() {
+      return { retrievalId: refuseNext ? 'ret-refused-2' : 'ret-kept-1', transferId: 'tr-1' };
+    },
+    async dicomWatchTransfer() {
+      return { state: 'ready', counts: { total: 3, accepted: 3 } };
+    },
+    async dicomRetrieval(rid) {
+      return {
+        retrievalId: rid,
+        status: 'ready',
+        expiresAt: '2099-01-01T00:00:00Z',
+        manifest: {
+          retrievalId: rid,
+          manifestDigest: `md-${rid}`,
+          nodeId: 'n1',
+          profileRevision: 'r1',
+          destinationIdentity: 'n1',
+          patientId: 'PAT001',
+          issuerOfPatientId: 'HOSP',
+          studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+          originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+          inputs: [{
+            role: 'image',
+            seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+            expectedSopInstanceUids: [
+              '1.2.826.0.1.3680043.10.995.3.1',
+              '1.2.826.0.1.3680043.10.995.3.2',
+              '1.2.826.0.1.3680043.10.995.3.3',
+            ],
+            objects: slices.map((_, idx) => ({
+              objectId: `o${idx}`,
+              sopInstanceUid: `1.2.826.0.1.3680043.10.995.3.${idx + 1}`,
+              sha256: hashes[idx],
+            })),
+          }],
+        },
+      };
+    },
+    async dicomInstance(_rid, oid) {
+      const idx = Number(oid.slice(1));
+      return { async arrayBuffer() { return slices[idx].buffer.slice(slices[idx].byteOffset, slices[idx].byteOffset + slices[idx].byteLength); } };
+    },
+    async dicomDeleteRetrieval() { return { deleted: true }; },
+  };
+  const refusePanel = createPacsPanel({
+    id: 'refusePanel',
+    roles: [{ id: 'image', label: 'MR' }],
+    createClient: () => refuseClient,
+    onRetrieved: async () => {
+      if (refuseNext) throw new Error('Finish or cancel the active operation');
+    },
+    onDiscarded: () => { discardCount += 1; },
+  }, document);
+  document.body.append(refusePanel);
+  refusePanel.connection.dispatchEvent(new window.CustomEvent('nd-compute-change', {
+    detail: { client: refuseClient, info: await refuseClient.info() },
+  }));
+  refusePanel.querySelector('input[placeholder="e.g. PAT001"]').value = 'PAT001';
+  const rSearchBtn = [...refusePanel.querySelectorAll('button')].find(b => b.textContent === 'Search PACS');
+  const rLoadBtn = [...refusePanel.querySelectorAll('button')].find(b => b.textContent === 'Load from PACS');
+  rSearchBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  rLoadBtn.click();
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(refusePanel.activeRetrieval?.retrievalId, 'ret-kept-1');
+  refuseNext = true;
+  rLoadBtn.click();
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(refusePanel.activeRetrieval?.retrievalId, 'ret-kept-1', 'refused load must preserve activeRetrieval');
+  assert.equal(discardCount, 0, 'refused onRetrieved must NOT invoke onDiscarded');
 });

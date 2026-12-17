@@ -54,7 +54,7 @@ function hasNonAscii(str) {
 
 function clampString(str, maxLen) {
   const s = String(str ?? '').trim();
-  return s.length > maxLen ? s.slice(0, maxLen) : s;
+  return (s.length > maxLen ? s.slice(0, maxLen) : s).trim();
 }
 
 function sanitizeContentLabel(str) {
@@ -114,6 +114,24 @@ function deriveDimensionOrgUid(sopInstanceUid, hashHex) {
   return uid;
 }
 
+function isValidDicomDate(s) {
+  if (typeof s !== 'string' || !/^\d{8}$/.test(s)) return false;
+  const year = Number(s.slice(0, 4));
+  const month = Number(s.slice(4, 6));
+  const day = Number(s.slice(6, 8));
+  if (year < 1900 || month < 1 || month > 12 || day < 1) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+}
+
+function isValidDicomTime(s) {
+  if (typeof s !== 'string' || !/^\d{6}(\.\d{1,6})?$/.test(s)) return false;
+  const hour = Number(s.slice(0, 2));
+  const minute = Number(s.slice(2, 4));
+  const second = Number(s.slice(4, 6));
+  return hour <= 23 && minute <= 59 && second <= 60;
+}
+
 function resolveDicomDateTime({ contentDate, contentTime, createdAt, contextLabel }) {
   let effDate = contentDate ? String(contentDate).trim() : null;
   let effTime = contentTime ? String(contentTime).trim() : null;
@@ -129,10 +147,10 @@ function resolveDicomDateTime({ contentDate, contentTime, createdAt, contextLabe
       }
     }
   }
-  if (!effDate || !/^\d{8}$/.test(effDate)) {
+  if (!isValidDicomDate(effDate)) {
     throw new Error(`${contextLabel} requires a valid Type 1 ContentDate (YYYYMMDD) via contentDate or reservation.createdAt`);
   }
-  if (!effTime || !/^\d{6}(\.\d{1,6})?$/.test(effTime)) {
+  if (!isValidDicomTime(effTime)) {
     throw new Error(`${contextLabel} requires a valid Type 1 ContentTime (HHMMSS) via contentTime or reservation.createdAt`);
   }
   return { effDate, effTime };
@@ -418,10 +436,10 @@ export function verifySerializedSeg({
     throw new Error(`Decoded SEG NumberOfFrames (${decoded.numberOfFrames}) !== expected (${expectedFrames.length})`);
   }
 
-  if (!decoded.contentDate || !/^\d{8}$/.test(decoded.contentDate)) {
+  if (!isValidDicomDate(decoded.contentDate)) {
     throw new Error('Decoded SEG is missing valid Type 1 ContentDate (0008,0023)');
   }
-  if (!decoded.contentTime || !/^\d{6}(\.\d{1,6})?$/.test(decoded.contentTime)) {
+  if (!isValidDicomTime(decoded.contentTime)) {
     throw new Error('Decoded SEG is missing valid Type 1 ContentTime (0008,0033)');
   }
   if (expectedMeta.contentDate && decoded.contentDate !== expectedMeta.contentDate) {

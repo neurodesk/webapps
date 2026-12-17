@@ -66,6 +66,7 @@ compute file counts and GPU availability.
         "profileRevision": "r3",
         "operations": ["search", "retrieve", "store"],
         "outputFamilies": ["derivedMR"],
+        "acceptedSopClasses": ["1.2.840.10008.5.1.4.1.1.4"],
         "verification": ["query", "readBack"]
       }
     ],
@@ -312,17 +313,18 @@ with `manifest: null` until `status === "ready"`.
 
 `POST /api/v1/dicom/exports` accepts
 `{ retrievalId, nodeId, profileRevision, family, method, resultDigest, mapping, objectCount }`
-and returns `201` with `{ exportId, retrievalId, nodeId, profileRevision, family, status, seriesInstanceUid, slots: [{ slot, sopInstanceUid }], expiresAt }`.
-Supported `family` values are gated independently on both node profile (`outputFamilies`) and owner grant (`outputFamilies`):
+and returns `201` with `{ exportId, retrievalId, nodeId, profileRevision, family, status, seriesInstanceUid, slots: [{ slot, sopInstanceUid }], createdAt, expiresAt }`.
+`createdAt` is the persisted UTC ISO-8601 reservation timestamp used by browser exporters to derive deterministic Type 1 `ContentDate` (`0008,0023`) and `ContentTime` (`0008,0033`) across retries.
+Supported `family` values are gated independently on both node profile (`outputFamilies`, aligned with `acceptedSopClasses` exposed per granted family in discovery) and owner grant (`outputFamilies`):
 
 - `derivedMR`: classic single-frame derived MR series (`1.2.840.10008.5.1.4.1.1.4`, `objectCount >= 1`, `mapping.spatialReferenceRole` required, optional `mapping.contributingRoles`).
-- `seg`: source-frame multi-frame `BINARY` DICOM Segmentation (`1.2.840.10008.5.1.4.1.1.66.4`, `objectCount == 1`, `mapping.spatialReferenceRole` required). Gateway validates `SegmentSequence` (contiguous segment numbers, labels, SNOMED-CT/coded category and type), `SharedFunctionalGroupsSequence` / `PerFrameFunctionalGroupsSequence` source-frame alignment and non-duplicate `(SegmentNumber, ImagePositionPatient)` frames, `ReferencedSeriesSequence`, bit-packed 1-bit `PixelData` bounds and zero padding bits, and strict tag/sequence allowlists. Read-back verifies decoded mask bits bit-for-bit plus canonical functional-group geometry and segment metadata.
-- `sr`: coded TID 1500 Measurement Report DICOM SR (`1.2.840.10008.5.1.4.1.1.88.33` Comprehensive SR or `1.2.840.10008.5.1.4.1.1.88.22` Enhanced SR, `objectCount == 1`, `mapping.spatialReferenceRole` required, optional `mapping.referencedExportId` linking a same-owner/same-retrieval/same-node `seg` export). Gateway rejects `PixelData`, validates TID 1500 title/template (`DCMR 1500`), `CurrentRequestedProcedureEvidenceSequence` (source series + companion SEG series when linked), UCUM-coded numeric measurements (`NUM`), and strict tag/sequence allowlists. Read-back verifies evidence, canonical `ContentSequence` structure, and numeric `DS`/`FD` values within `1e-9`.
+- `seg`: source-frame multi-frame `BINARY` DICOM Segmentation (`1.2.840.10008.5.1.4.1.1.66.4`, `objectCount == 1`, `mapping.spatialReferenceRole` required). Gateway validates valid calendar/clock Type 1 `ContentDate`/`ContentTime`, `SegmentSequence` (contiguous `1..N` segment numbers, labels, SNOMED-CT/coded category and type), `SharedFunctionalGroupsSequence` (`ImageOrientationPatient`, `PixelSpacing`, `SliceThickness`) and `PerFrameFunctionalGroupsSequence` (source-frame alignment, contiguous 1-based `DimensionIndexValues`, non-duplicate `(SegmentNumber, ImagePositionPatient)` frames), `ReferencedSeriesSequence`, bit-packed 1-bit `PixelData` bounds and zero padding bits, and strict tag/sequence allowlists. Read-back verifies decoded mask bits bit-for-bit plus canonical functional-group geometry and segment metadata.
+- `sr`: coded TID 1500 Measurement Report DICOM SR (`1.2.840.10008.5.1.4.1.1.88.33` Comprehensive SR or `1.2.840.10008.5.1.4.1.1.88.22` Enhanced SR, `objectCount == 1`, `mapping.spatialReferenceRole` required, optional `mapping.referencedExportId` linking a same-owner/same-retrieval/same-node/same-`destinationIdentity` `seg` export). If `mapping.referencedExportId` is supplied, reservation requires the companion SEG to already be `sealed` (`409 conflict` otherwise), and `POST /api/v1/dicom/transfers` requires an `accepted` delivery of that companion SEG to the same `destinationIdentity` (`409 conflict` otherwise). Gateway rejects `PixelData`, validates valid calendar/clock Type 1 `ContentDate`/`ContentTime`, TID 1500 title/template (`DCMR 1500`), root observation context, `Imaging Measurements` → `Measurement Group` structure, TID 1500 relationships (`HAS CONCEPT MOD` for `Finding Site` and `Algorithm Name`/`Version`/`Parameters`; `121232` only with a `Referenced Segment`), `CurrentRequestedProcedureEvidenceSequence` (backing every `IMAGE` content reference and requiring `SOP_SEG_STORAGE` + valid `ReferencedSegmentNumber` entries for companion SEG citations), UCUM-coded numeric measurements (`NUM` with `DS`/`FD` agreement), and strict tag/sequence allowlists. Read-back verifies evidence, canonical `ContentSequence` structure, and numeric `DS`/`FD` values within `1e-9`.
 
 `POST /api/v1/dicom/exports/{id}/objects/{slot}` accepts `application/dicom` bytes
 and returns `200` with `{ exportId, slot, bytes, sha256, sopInstanceUid }`.
 `POST /api/v1/dicom/exports/{id}/seal` returns `200` with
-`{ exportId, status, manifestDigest, nodeId, profileRevision, family, seriesInstanceUid, objectCount, reviewMetadata, priorDeliveries, expiresAt }`.
+`{ exportId, status, manifestDigest, nodeId, profileRevision, family, seriesInstanceUid, objectCount, reviewMetadata, priorDeliveries, createdAt, expiresAt }`.
 
 ### Transfers and events
 

@@ -27,9 +27,9 @@ use super::config::{PacsConfig, PacsNodeConfig, PacsOperation};
 use super::dicom::{
     is_allowed_derived_mr_nested_tag, is_allowed_derived_mr_tag, is_allowed_seg_nested_tag,
     is_allowed_seg_tag, is_allowed_sr_nested_tag, is_allowed_sr_tag, is_valid_uid, item_ascii,
-    item_ds_vec, item_f64, item_seq, item_u16, item_u32_vec, new_dicom_uid, parse_dicom, DicomItem,
-    FrameGeometry, OriginalAttributes, ParsedDicom, SOP_COMPREHENSIVE_SR_STORAGE,
-    SOP_ENHANCED_SR_STORAGE, SOP_MR_IMAGE_STORAGE, SOP_SEG_STORAGE,
+    item_ds_vec, item_f64, item_seq, item_u16, item_u16_vec, item_u32_vec, new_dicom_uid,
+    parse_dicom, DicomItem, FrameGeometry, OriginalAttributes, ParsedDicom,
+    SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE, SOP_MR_IMAGE_STORAGE, SOP_SEG_STORAGE,
 };
 
 /// Study-level access restriction attached to an operator grant.
@@ -288,6 +288,8 @@ struct ReferencedSegRecord {
     export_id: String,
     series_instance_uid: String,
     sop_instance_uid: String,
+    #[serde(default)]
+    destination_identity: String,
     #[serde(default)]
     manifest_digest: String,
     #[serde(default)]
@@ -631,12 +633,36 @@ fn approx_eq_slice(a: &[f64], b: &[f64], tol: f64) -> bool {
 }
 
 fn is_valid_dicom_date(s: &str) -> bool {
-    s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit())
+    if s.len() != 8 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(year) = s[0..4].parse::<i32>() else {
+        return false;
+    };
+    let Ok(month) = s[4..6].parse::<u32>() else {
+        return false;
+    };
+    let Ok(day) = s[6..8].parse::<u32>() else {
+        return false;
+    };
+    year >= 1900 && chrono::NaiveDate::from_ymd_opt(year, month, day).is_some()
 }
 
 fn is_valid_dicom_time(s: &str) -> bool {
     let (whole, frac) = s.split_once('.').map_or((s, None), |(w, f)| (w, Some(f)));
     if whole.len() != 6 || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(hour) = whole[0..2].parse::<u32>() else {
+        return false;
+    };
+    let Ok(minute) = whole[2..4].parse::<u32>() else {
+        return false;
+    };
+    let Ok(second) = whole[4..6].parse::<u32>() else {
+        return false;
+    };
+    if hour > 23 || minute > 59 || second > 60 {
         return false;
     }
     match frac {
@@ -3524,9 +3550,10 @@ impl PacsStore {
                         if seg_exp.family != "seg"
                             || seg_exp.retrieval_id != ret.retrieval_id
                             || seg_exp.node_id != node.id
+                            || seg_exp.destination_identity != node.destination_identity
                         {
                             return Err(ApiError::invalid_spec(
-                                "mapping.referencedExportId must reference a 'seg' export for the same retrieval and destination node",
+                                "mapping.referencedExportId must reference a 'seg' export for the same retrieval, node, and destination identity",
                             ));
                         }
                         if seg_exp.status != ExportStatus::Sealed
@@ -3550,6 +3577,7 @@ impl PacsStore {
                             export_id: seg_exp.export_id.clone(),
                             series_instance_uid: seg_exp.series_instance_uid.clone(),
                             sop_instance_uid: seg_slot.sop_instance_uid.clone(),
+                            destination_identity: seg_exp.destination_identity.clone(),
                             manifest_digest: seg_exp.manifest_digest.clone().unwrap_or_default(),
                             segment_numbers: seg_slot.segment_numbers.clone(),
                         });
@@ -4418,6 +4446,16 @@ impl PacsStore {
                                     "sr evidence SeriesInstanceUID does not match referenced SOPInstanceUID",
                                 ));
                             }
+                            if let Some(ref seg_ref) = exp.referenced_seg {
+                                if uid == seg_ref.sop_instance_uid
+                                    && item_ascii(sop_item, (0x0008, 0x1150)).as_deref()
+                                        != Some(SOP_SEG_STORAGE)
+                                {
+                                    return Err(ApiError::invalid_spec(
+                                        "sr evidence entry for companion SEG must declare Segmentation Storage SOPClassUID",
+                                    ));
+                                }
+                            }
                             evidence_sops.insert(uid);
                         }
                     }
@@ -4478,7 +4516,10 @@ impl PacsStore {
                                     )));
                                 }
                                 let ref_cls = item_ascii(r, (0x0008, 0x1150)).unwrap_or_default();
-                                if ref_cls == SOP_SEG_STORAGE || r.contains_key(&(0x0062, 0x000B)) {
+                                let is_seg_ref = ref_cls == SOP_SEG_STORAGE
+                                    || r.contains_key(&(0x0062, 0x000B))
+                                    || referenced_seg.is_some_and(|s| uid == s.sop_instance_uid);
+                                if is_seg_ref {
                                     let Some(seg_ref) = referenced_seg else {
                                         return Err(ApiError::invalid_spec(
                                             "sr ContentSequence references a SEG instance without mapping.referencedExportId",
@@ -4489,9 +4530,20 @@ impl PacsStore {
                                             "sr ContentSequence SEG reference does not match companion SEG SOPInstanceUID",
                                         ));
                                     }
-                                    if let Some(seg_num) = item_u16(r, (0x0062, 0x000B)) {
-                                        if !seg_ref.segment_numbers.is_empty()
-                                            && !seg_ref.segment_numbers.contains(&seg_num)
+                                    if ref_cls != SOP_SEG_STORAGE {
+                                        return Err(ApiError::invalid_spec(
+                                            "sr ContentSequence SEG reference must declare Segmentation Storage SOPClassUID",
+                                        ));
+                                    }
+                                    let Some(seg_nums) = item_u16_vec(r, (0x0062, 0x000B)) else {
+                                        return Err(ApiError::invalid_spec(
+                                            "sr ContentSequence SEG reference requires valid ReferencedSegmentNumber (0062,000B)",
+                                        ));
+                                    };
+                                    for seg_num in seg_nums {
+                                        if seg_num == 0
+                                            || (!seg_ref.segment_numbers.is_empty()
+                                                && !seg_ref.segment_numbers.contains(&seg_num))
                                         {
                                             return Err(ApiError::invalid_spec(format!(
                                                 "sr ContentSequence references non-existent SegmentNumber {seg_num} in companion SEG"
@@ -5087,6 +5139,9 @@ impl PacsStore {
                             && t.node_id == exp.node_id
                             && t.resource_id == seg_ref.export_id
                             && t.state == TransferState::Accepted
+                            && st.exports.get(&seg_ref.export_id).is_some_and(|se| {
+                                se.destination_identity == node.destination_identity
+                            })
                     });
                     if live_accepted {
                         true
@@ -5094,7 +5149,7 @@ impl PacsStore {
                         let prot = self.protected.lock().unwrap();
                         prot.iter().any(|p| {
                             p.owner == owner
-                                && p.destination_identity == exp.destination_identity
+                                && p.destination_identity == node.destination_identity
                                 && p.family == "seg"
                                 && p.series_instance_uid == seg_ref.series_instance_uid
                                 && p.sop_instance_uids.contains(&seg_ref.sop_instance_uid)
@@ -5102,9 +5157,13 @@ impl PacsStore {
                         })
                     }
                 };
-                if !seg_delivered {
+                if !seg_delivered
+                    || exp.destination_identity != node.destination_identity
+                    || (!seg_ref.destination_identity.is_empty()
+                        && seg_ref.destination_identity != node.destination_identity)
+                {
                     return Err(ApiError::conflict(
-                        "companion SEG export must be accepted by the destination before delivering a referencing SR",
+                        "companion SEG export must be accepted by the same destination identity before delivering a referencing SR",
                     ));
                 }
             }

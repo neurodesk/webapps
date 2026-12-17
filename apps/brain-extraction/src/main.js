@@ -140,6 +140,7 @@ function refreshControls() {
   $('cancelButton').hidden = state.phase === 'idle' && !pacsCancelFn;
   $('reportBtn').disabled = busy || runs.snapshot().state !== 'succeeded';
   results.setEditingEnabled(!busy && !editing && (!editor || editor.session.state === 'idle'));
+  if (pacsPanel) pacsPanel.disabled = state.phase !== 'idle' || Boolean(editing);
   refreshPacsSendButtons();
 }
 function start(phase, context) {
@@ -166,6 +167,7 @@ function closeEdit() {
   const previous = editing?.previous;
   editing = null;
   results.setEditingEnabled(!pacsPanel?.busy && (!editor || editor.session.state === 'idle'));
+  if (pacsPanel) pacsPanel.disabled = state.phase !== 'idle';
   if (outputs[previous]) show(outputs[previous].file, previous);
   refreshPacsSendButtons();
 }
@@ -174,6 +176,7 @@ async function editResult(stage, result) {
   const session = { previous: displayedStage ?? 'original' };
   editing = session;
   results.setEditingEnabled(false);
+  if (pacsPanel) pacsPanel.disabled = true;
   refreshPacsSendButtons();
   try {
     await show(source, stage, { overlay: result.file, throwOnError: true });
@@ -196,6 +199,7 @@ function resetOutputs() {
   lastDeliveredSeg = null;
   const cancelled = editor?.cancel();
   results.setEditingEnabled(!pacsPanel?.busy && (!editor || editor.session.state === 'idle'));
+  if (pacsPanel) pacsPanel.disabled = state.phase !== 'idle';
   outputs = source ? { original: { description: 'Original', isInput: true, file: source } } : {};
   results.render(outputs);
   $('outputSection').open = false;
