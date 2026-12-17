@@ -3,7 +3,7 @@
 //! correlation `cov * |cov| / (var_f * var_m)` over a box window, summed over
 //! the fixed voxels, and its exact gradient from a second box pass.
 use crate::par::{for_each_z, map_z};
-use crate::reslice::trilinear_scalar;
+use crate::reslice::mask_corners_all_zero;
 use crate::{Error, Mat4, NiftiImage, Result, VectorField, grids_match};
 
 /// Greedy's regulariser of both variances (`eps` in the weighted NCC metric).
@@ -212,10 +212,11 @@ pub(crate) fn ncc_gradient(
 }
 
 /// `ncc_gradient` with an optional moving-image mask (`-mm`, already on the
-/// fixed grid). Moving samples where the trilinear moving mask is below 0.5
-/// are zeroed along with their gradient while keeping the unweighted window
-/// sums and denominator, matching C++ Greedy's `FastLinearInterpolator` +
-/// `MultiComponentWeightedNCCImageMetric`.
+/// fixed grid). A moving sample is zeroed along with its gradient only when all
+/// 8 trilinear corners of the mask are zero; otherwise it is the plain,
+/// unmasked interpolation. The unweighted window sums and denominator are kept.
+/// This matches C++ Greedy 1.3's `FastLinearInterpolator` +
+/// `MultiComponentWeightedNCCImageMetric` (status OUTSIDE versus BORDER).
 pub(crate) fn ncc_gradient_masked(
     fixed: &NiftiImage,
     moving: &NiftiImage,
@@ -250,7 +251,7 @@ pub(crate) fn ncc_gradient_masked(
         let voxel = fixed.grid.voxel(index);
         let shift = displacement.data[index];
         let position = std::array::from_fn(|axis| voxel[axis] + shift[axis] as f64);
-        if moving_mask.is_some_and(|mm| trilinear_scalar(mm, position) < 0.5) {
+        if moving_mask.is_some_and(|mm| mask_corners_all_zero(mm, position)) {
             warped.push(0.0);
             moving_gradient.push([0.0; 3]);
         } else {
@@ -283,8 +284,8 @@ pub(crate) fn ncc_gradient_masked(
 
 /// Evaluates mean box-window NCC and its voxel-space affine gradient sums
 /// `(mean_ncc, offset_sum, linear_sum)` for an affine transform mapping fixed
-/// voxels to moving voxels. Moving samples where `moving_mask < 0.5` are zeroed
-/// along with their gradient, matching C++ Greedy's affine NCC metric.
+/// voxels to moving voxels. Moving samples whose 8 mask corners are all zero are
+/// zeroed along with their gradient, matching C++ Greedy's affine NCC metric.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn ncc_affine_voxel_sums(
     fixed: &NiftiImage,
@@ -323,7 +324,7 @@ pub(crate) fn ncc_affine_voxel_sums(
                             mask_pos[axis] += offsets[index][axis];
                         }
                     }
-                    trilinear_scalar(mm, mask_pos) < 0.5
+                    mask_corners_all_zero(mm, mask_pos)
                 } else {
                     false
                 };
@@ -471,5 +472,59 @@ mod tests {
                 "voxel {index} axis {axis}: {numeric} vs {analytic}"
             );
         }
+    }
+
+    #[test]
+    fn mask_corners_decide_like_cpp_greedy_status() {
+        let mask = image([6, 4, 4], |[x, _, _]| if x <= 2.0 { 1.0 } else { 0.0 });
+        // Interpolated mask 0.1, but corner x = 2 is non-zero: kept (C++ BORDER).
+        assert!(!mask_corners_all_zero(&mask, [2.9, 1.0, 1.0]));
+        // Exactly on x = 3: corners 3 and 4 are both zero, although the weight of 4 is 0.
+        assert!(mask_corners_all_zero(&mask, [3.0, 1.0, 1.0]));
+        // Corners outside the image count as zero.
+        assert!(!mask_corners_all_zero(&mask, [-0.5, 1.0, 1.0]));
+        assert!(mask_corners_all_zero(&mask, [-1.5, 1.0, 1.0]));
+    }
+
+    #[test]
+    fn a_moving_sample_with_any_mask_corner_is_not_masked() {
+        // Odd x columns are outside the mask. A 0.9 voxel shift samples between an
+        // in-mask and an out-of-mask column everywhere, with interpolated mask 0.1 or
+        // 0.9, so no sample is dropped and the result equals the unmasked one.
+        let dims = [9, 6, 5];
+        let fixed = image(dims, |[x, y, z]| 1.0 + 0.3 * x + 0.1 * y * z);
+        let moving = image(dims, |[x, y, z]| 2.0 + 0.2 * x * x - 0.1 * y + 0.05 * z);
+        let moving_mask = image(
+            dims,
+            |[x, _, _]| if x as usize % 2 == 0 { 1.0 } else { 0.0 },
+        );
+        let shift = VectorField {
+            grid: fixed.grid.clone(),
+            data: vec![[0.9, 0.0, 0.0]; fixed.data.len()],
+        };
+        let run = |mm| ncc_gradient_masked(&fixed, &moving, None, mm, [1, 1, 1], &shift).unwrap();
+        let (masked, _, masked_field) = run(Some(&moving_mask));
+        let (plain, _, plain_field) = run(None);
+        assert_eq!(masked, plain);
+        assert_eq!(masked_field.data, plain_field.data);
+    }
+
+    #[test]
+    fn ncc_moving_mask_pyramid_thresholds_coarse_levels_only() {
+        let mask = image([16, 16, 16], |[x, y, _]| {
+            if x < 7.0 && y < 9.0 {
+                1.0
+            } else if x < 8.0 {
+                0.3
+            } else {
+                0.0
+            }
+        });
+        let levels = crate::pyramid::build_ncc_mask(mask.clone()).unwrap();
+        for level in &levels[..2] {
+            assert!(level.data.iter().all(|&v| v == 0.0 || v == 1.0));
+            assert!(level.data.contains(&1.0));
+        }
+        assert_eq!(levels[2].data, mask.data);
     }
 }

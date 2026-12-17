@@ -69,6 +69,32 @@ fn index(grid: &Grid, x: usize, y: usize, z: usize) -> usize {
     x + grid.dims[0] * (y + grid.dims[1] * z)
 }
 
+/// True when every one of the 8 trilinear corners around `voxel` is zero, with corners
+/// outside the image counting as zero: C++ Greedy's `FastLinearInterpolator` then reports
+/// the sample OUTSIDE a moving mask. Any non-zero corner keeps the sample (status BORDER).
+pub(crate) fn mask_corners_all_zero(mask: &NiftiImage, voxel: [f64; 3]) -> bool {
+    let base = voxel.map(|value| value.floor() as isize);
+    let dims = mask.grid.dims;
+    for dz in 0..2 {
+        for dy in 0..2 {
+            for dx in 0..2 {
+                let (x, y, z) = (base[0] + dx, base[1] + dy, base[2] + dz);
+                if x >= 0
+                    && y >= 0
+                    && z >= 0
+                    && (x as usize) < dims[0]
+                    && (y as usize) < dims[1]
+                    && (z as usize) < dims[2]
+                    && mask.data[index(&mask.grid, x as usize, y as usize, z as usize)] != 0.0
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 pub(crate) fn trilinear_scalar(image: &NiftiImage, voxel: [f64; 3]) -> f32 {
     trilinear_scalar_gradient(image, voxel).0
 }

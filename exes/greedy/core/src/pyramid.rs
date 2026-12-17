@@ -64,3 +64,17 @@ pub fn build(image: NiftiImage) -> Result<[NiftiImage; 3]> {
     };
     Ok([level(FACTORS[0])?, level(FACTORS[1])?, image])
 }
+
+/// The pyramid of a moving mask for the NCC metric. C++ Greedy builds NCC
+/// pyramids without masked downsampling, so each coarse mask level is
+/// thresholded to 1 where it is at least 0.5 and 0 elsewhere; the
+/// full-resolution level is kept as given.
+pub fn build_ncc_mask(mask: NiftiImage) -> Result<[NiftiImage; 3]> {
+    let mut levels = build(mask)?;
+    for level in levels.iter_mut().take(2) {
+        for value in &mut level.data {
+            *value = if *value >= 0.5 { 1.0 } else { 0.0 };
+        }
+    }
+    Ok(levels)
+}
