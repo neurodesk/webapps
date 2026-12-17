@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import test from 'node:test';
 import { build } from 'esbuild';
 import sourceParser from '@neurodesk/code-quality';
-import { createAppPlan } from '../scripts/lib/app-plan.mjs';
+import { changedManifests, createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { moduleClosure } from '../scripts/lib/module-closure.mjs';
 import {
@@ -422,10 +423,65 @@ test('a change to one component module selects the apps that load it', () => {
     assert.equal(isScopedDeclaration(join(repoRoot, SHARED_MODULE_PACKAGE, path)), false, path);
     assert.equal(selected(`${SHARED_MODULE_PACKAGE}/${path}`).length, registry.apps.length, path);
   }
+  // End-to-end through the real workspace graph: removing an ambient declaration between base
+  // and head (or an unreadable manifest) must fail closed and select every app.
+  const tiffDtsPath = `${SHARED_MODULE_PACKAGE}/src/file-io/tiff.d.ts`;
+  const computeDtsPath = `${SHARED_MODULE_PACKAGE}/src/compute/index.d.ts`;
+  assert.equal(
+    selected(tiffDtsPath, new Map([[tiffDtsPath, { before: 'export {};\ndeclare global { interface Window { nd?: boolean } }\n', after: 'export {};\n' }]])).length,
+    registry.apps.length,
+    'removing declare global between base and head must select the whole catalogue through the real graph',
+  );
+  assert.equal(
+    selected(computeDtsPath, new Map([[computeDtsPath, { before: 'declare const GLOBAL_X: number;\n', after: 'export {};\n' }]])).length,
+    registry.apps.length,
+    'removing ambient script declaration between base and head must select the whole catalogue through the real graph',
+  );
+  assert.equal(
+    selected(tiffDtsPath, new Map([[tiffDtsPath, { unreadable: true }]])).length,
+    registry.apps.length,
+    'unreadable declaration manifest must fail closed through the real graph',
+  );
+  assert.equal(
+    selected(tiffDtsPath, new Map([[tiffDtsPath, { before: null, after: 'export const ok: number;\n' }]])).length,
+    tiffDts.length,
+    'newly added module-scoped declaration narrows through the real graph',
+  );
   // What the shell and every sidebar load still selects the catalogue.
   for (const path of ['src/ui/renderStandalone.js', 'src/ui/index.js', 'src/styles/base.css', 'scripts/build-showcase.mjs']) {
     assert.equal(selected(`${SHARED_MODULE_PACKAGE}/${path}`).length, registry.apps.length, path);
   }
+});
+
+test('changedManifests loads before/after/null/unreadable states for shared .d.ts declarations from git', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dts-manifests-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  git('init', '-b', 'main');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  const modPath = 'packages/components/src/compute/index.d.ts';
+  const delPath = 'packages/components/src/compute/old.d.ts';
+  const addPath = 'packages/components/src/compute/new.d.ts';
+  await mkdir(dirname(join(dir, modPath)), { recursive: true });
+  await writeFile(join(dir, modPath), 'declare const GLOBAL_X: number;\n');
+  await writeFile(join(dir, delPath), 'export const oldVal: number;\n');
+  git('add', '.');
+  git('commit', '-m', 'base');
+  const baseSha = git('rev-parse', 'HEAD');
+  await writeFile(join(dir, modPath), 'export {};\n');
+  await rm(join(dir, delPath));
+  await writeFile(join(dir, addPath), 'export const newVal: number;\n');
+  git('add', '-A');
+  git('commit', '-m', 'head');
+  const headSha = git('rev-parse', 'HEAD');
+  const loaded = changedManifests({ base: baseSha, head: headSha, cwd: dir, changedPaths: [modPath, delPath, addPath] });
+  assert.deepEqual(loaded.get(modPath), { before: 'declare const GLOBAL_X: number;\n', after: 'export {};\n' });
+  assert.deepEqual(loaded.get(delPath), { before: 'export const oldVal: number;\n', after: null });
+  assert.deepEqual(loaded.get(addPath), { before: null, after: 'export const newVal: number;\n' });
+  // Missing merge base fails closed with unreadable: true.
+  const unreadable = changedManifests({ base: '0000000000000000000000000000000000000001', head: headSha, cwd: dir, changedPaths: [modPath] });
+  assert.deepEqual(unreadable.get(modPath), { unreadable: true });
 });
 
 // esbuild resolves and bundles each export on its own, so its list of inputs

@@ -208,6 +208,10 @@ export function declarationClosureDetailed(root, seeds, { missing = false } = {}
     const parsed = parseDeclarationSpecifiers(file);
     if (parsed.opaque) opaque = true;
     for (const specifier of parsed.specifiers) {
+      if (specifier.startsWith('#')) {
+        opaque = true;
+        continue;
+      }
       for (const next of resolveDeclarationSpecifier(packages, specifier, file, absent)) {
         if (!seen.has(next)) pending.push(next);
       }

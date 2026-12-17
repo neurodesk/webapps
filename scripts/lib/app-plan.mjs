@@ -5,6 +5,7 @@ import { LockfileAnalysisError, lockfileImpact } from './lockfile-impact.mjs';
 import { OFFLINE_LOCK, OFFLINE_SOURCES, offlineImpact } from './offline-impact.mjs';
 import { onlyAddsExports } from './module-closure.mjs';
 import { EMBEDDED_VERSION_FILES, releaseBookkeeping } from './release-bookkeeping.mjs';
+import { SHARED_MODULE_PACKAGES } from './shared-module-users.mjs';
 import { CATALOG, INDEPENDENT_CONFIG, SITE, reachableFrom } from './workspace-graph.mjs';
 import { handoffCatalogEntry, validateAppInformation } from './app-information.mjs';
 import { appCatalogIds, parseAppsRegistry, resultTarget } from './apps-registry.mjs';
@@ -1297,8 +1298,8 @@ export function changedPathsFromGit({ base, head = 'HEAD', cwd }) {
   return [...paths];
 }
 
-const SHARED_DECLARATION = /^packages\/(?:components|genomics-core|runtime-support)\/src\/.+\.d\.[cm]?ts$/;
-const MANIFEST = /^(?:(?:packages|apps|exes)\/[^/]+\/)?package\.json$|^registry\/(?:offline-assets\.(?:sources|lock)\.json|apps\.yml|app-information\.yml|standalone\.json)$|^pnpm-(?:lock\.yaml|workspace\.yaml)$|^\.gitattributes$|^\.github\/workflows\/ci\.yml$|^scripts\/lib\/e2e-test-data\.mjs$|^packages\/(?:components|genomics-core|runtime-support)\/src\/.+\.d\.[cm]?ts$/;
+const SHARED_DECLARATION = new RegExp(`^(?:${SHARED_MODULE_PACKAGES.map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})/src/.+\\.d\\.[cm]?ts$`);
+const MANIFEST = /^(?:(?:packages|apps|exes)\/[^/]+\/)?package\.json$|^registry\/(?:offline-assets\.(?:sources|lock)\.json|apps\.yml|app-information\.yml|standalone\.json)$|^pnpm-(?:lock\.yaml|workspace\.yaml)$|^\.gitattributes$|^\.github\/workflows\/ci\.yml$|^scripts\/lib\/e2e-test-data\.mjs$/;
 
 // The text of each changed manifest (ci.yml and shared .d.ts declarations
 // included) and the lockfile for root manifest edits, at the merge base
@@ -1308,7 +1309,7 @@ const MANIFEST = /^(?:(?:packages|apps|exes)\/[^/]+\/)?package\.json$|^registry\
 // when base/head cannot be verified so removed ambient declarations fail closed).
 export function changedManifests({ base, head = 'HEAD', cwd, changedPaths }) {
   const manifests = new Map();
-  const paths = new Set(changedPaths.filter((path) => MANIFEST.test(path) || EMBEDDED_VERSION_FILES.has(path)));
+  const paths = new Set(changedPaths.filter((path) => MANIFEST.test(path) || SHARED_DECLARATION.test(path) || EMBEDDED_VERSION_FILES.has(path)));
   if (changedPaths.includes('package.json') || changedPaths.includes(WORKSPACE_CONFIG)) paths.add(LOCKFILE);
   if (!paths.size) return manifests;
   const show = (args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024 });
