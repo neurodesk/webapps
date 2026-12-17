@@ -1151,7 +1151,11 @@ fn register_svf_internal(
         moving_pyramids.push(build_pyramid(channel.moving)?);
         weights.push(channel.weight);
     }
-    let moving_mask_levels = moving_mask.map(build_pyramid).transpose()?;
+    let moving_mask_levels = match metric {
+        SvfMetric::Ncc(_) => moving_mask.map(crate::pyramid::build_ncc_mask),
+        SvfMetric::Nmi => moving_mask.map(build_pyramid),
+    }
+    .transpose()?;
     if let Some(level_masks) = &masks {
         let any_active_level = iterations.iter().any(|&n| n > 0);
         let any_active_foreground = iterations

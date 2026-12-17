@@ -1309,7 +1309,11 @@ fn validate_and_build_pyramids(
             "moving mask (-mm) contains no foreground voxels".into(),
         ));
     }
-    let moving_mask_levels = moving_mask.map(build_pyramid).transpose()?;
+    let moving_mask_levels = match metric {
+        AffineMetric::Ncc(_) => moving_mask.map(crate::pyramid::build_ncc_mask),
+        _ => moving_mask.map(build_pyramid),
+    }
+    .transpose()?;
     Ok((
         fixed_pyramids,
         moving_pyramids,

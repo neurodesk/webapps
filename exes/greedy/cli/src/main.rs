@@ -13,8 +13,8 @@ use greedy_rs_core::{
     encode_series_header, encode_vector_field_with_precision, grids_match, image_centers,
     invert_warp, ncc_score_gradient_affine, nmi_score_gradient_affine, read_matrix,
     register_affine_multichannel, register_rigid_multichannel,
-    register_svf_multichannel_restricted, reslice, reslice_with_background, score_affine,
-    ssd_score_gradient, write_scalars,
+    register_svf_multichannel_restricted, reslice, reslice_with_background,
+    reslice_with_interpolation, score_affine, ssd_score_gradient, write_scalars,
 };
 
 #[derive(Clone, Copy)]
@@ -562,16 +562,24 @@ fn run_deform(args: &[String]) {
         });
     }
     let fixed_grid = &channels[0].fixed.grid;
+    // C++ Greedy resamples the moving mask with nearest neighbour; with NCC its
+    // 8-corner mask rule depends on that, so NCC follows it and NMI stays linear.
+    let mask_interpolation = match metric {
+        SvfMetric::Ncc(_) => Interpolation::Nearest,
+        SvfMetric::Nmi => Interpolation::Linear,
+    };
     let moving_mask = moving_mask.map(|path| {
         let image = decode_image(&read(&path)).unwrap_or_else(|e| fail(e));
         if !initial_chain.is_empty() {
-            reslice(fixed_grid, &image, &initial_chain, None).unwrap_or_else(|e| fail(e))
+            reslice_with_interpolation(fixed_grid, &image, &initial_chain, None, mask_interpolation)
+                .unwrap_or_else(|e| fail(e))
         } else if !grids_match(fixed_grid, &image.grid, 1e-4) {
-            reslice(
+            reslice_with_interpolation(
                 fixed_grid,
                 &image,
                 &[Transform::Affine(Mat4::IDENTITY)],
                 None,
+                mask_interpolation,
             )
             .unwrap_or_else(|e| fail(e))
         } else {

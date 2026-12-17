@@ -5,7 +5,7 @@ use greedy_rs_core::{
     invert_warp, read_matrix, register_affine, register_affine_masked,
     register_affine_multichannel, register_deformable_multichannel, register_nmi_svf,
     register_rigid_masked, register_rigid_multichannel, register_svf, reslice,
-    reslice_with_background,
+    reslice_with_background, reslice_with_interpolation,
 };
 use wasm_bindgen::prelude::*;
 
@@ -662,15 +662,27 @@ impl RegistrationChannels {
             .moving_mask
             .as_ref()
             .map(|mask| {
+                // Nearest neighbour for NCC, as C++ Greedy resamples the moving mask.
+                let interpolation = match metric {
+                    SvfMetric::Ncc(_) => Interpolation::Nearest,
+                    SvfMetric::Nmi => Interpolation::Linear,
+                };
                 if let Some(matrix) = affine {
-                    reslice(&fixed_grid, mask, &[Transform::Affine(matrix)], None)
-                        .map_err(wasm_error)
+                    reslice_with_interpolation(
+                        &fixed_grid,
+                        mask,
+                        &[Transform::Affine(matrix)],
+                        None,
+                        interpolation,
+                    )
+                    .map_err(wasm_error)
                 } else if !grids_match(&fixed_grid, &mask.grid, 1e-4) {
-                    reslice(
+                    reslice_with_interpolation(
                         &fixed_grid,
                         mask,
                         &[Transform::Affine(Mat4::IDENTITY)],
                         None,
+                        interpolation,
                     )
                     .map_err(wasm_error)
                 } else {
