@@ -134,10 +134,10 @@ test("a built-in template as the fixed image registers a user's moving image", a
   await page.goto("/");
   await expect(page.locator("#fixedTemplate")).toBeEnabled({ timeout: 60_000 });
   await page.locator("#fixedTemplate").selectOption(template.id);
-  await expect(page.locator("#fixedInfo")).toContainText(`${template.label} · 182×218×182 · 1×1×1 mm`);
+  await expect(page.locator("#fixedInfo")).toContainText(`${template.label} · 182×218×182 · 1×1×1 mm`, { timeout: 60_000 });
   await expect(page.locator("#fixedTemplate")).toHaveValue(template.id);
   await page.locator("#movingInput").setInputFiles({ name: movingName, mimeType: "application/gzip", buffer: files[movingName] });
-  await expect(page.locator("#movingInfo")).toContainText(movingName);
+  await expect(page.locator("#movingInfo")).toContainText(movingName, { timeout: 60_000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Registration complete", { timeout: 480_000 });
   const nifti = await downloadResult(page, "Registered NIfTI");

@@ -103,17 +103,26 @@ test("cancelling the example download leaves no input and permits a retry", asyn
   let attempts = 0;
   await page.route(exampleFile.url, async (route) => {
     attempts++;
-    if (attempts === 1) await held;
-    return route.fulfill({ response: await route.fetch() }).catch(() => {});
+    if (attempts === 1) {
+      await held;
+      return route.abort().catch(() => {});
+    }
+    return route.continue().catch(() => {});
   });
-  await page.goto("./");
-  const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(example.id);
-  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
-  release();
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
-  await expect(page.locator("#fileInfo")).toBeHidden();
-  await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  try {
+    await page.goto("./");
+    const picker = page.getByRole("combobox", { name: "Input", exact: true });
+    await picker.selectOption(example.id);
+    await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
+    release();
+    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
+    await expect(page.locator("#fileInfo")).toBeHidden();
+    await expect(page.locator("#runButton")).toBeDisabled();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await picker.selectOption(example.id);
+    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
 });

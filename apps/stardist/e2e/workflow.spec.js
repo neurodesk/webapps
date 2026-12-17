@@ -222,22 +222,31 @@ test("cancelling a run stops its worker, leaves no output and permits a retry", 
   let attempts = 0;
   await page.route(MODEL.url, async (route) => {
     attempts++;
-    if (attempts === 1) await held;
-    return route.fulfill({ response: await route.fetch() }).catch(() => {});
+    if (attempts === 1) {
+      await held;
+      return route.abort().catch(() => {});
+    }
+    return route.continue().catch(() => {});
   });
-  await loadExample(page, fluoExample);
-  await page.locator("#runButton").click();
-  await expect(page.locator("#cancelButton")).toBeVisible();
-  await expect(page.locator("#statusText")).toContainText("Downloading StarDist");
-  await page.locator("#cancelButton").click();
-  release();
-  await expect(page.locator("#statusText")).toHaveText("Cancelled");
-  await expect(page.locator("#cancelButton")).toBeHidden();
-  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
-  await expect(page.locator("#runButton")).toBeEnabled();
-  await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toHaveText(/^\d+ nuclei segmented$/, { timeout: 120000 });
-  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(2);
+  try {
+    await loadExample(page, fluoExample);
+    await page.locator("#runButton").click();
+    await expect(page.locator("#cancelButton")).toBeVisible();
+    await expect(page.locator("#statusText")).toContainText("Downloading StarDist");
+    await page.locator("#cancelButton").click();
+    release();
+    await expect(page.locator("#statusText")).toHaveText("Cancelled");
+    await expect(page.locator("#cancelButton")).toBeHidden();
+    await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+    await expect(page.locator("#runButton")).toBeEnabled();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.locator("#runButton").click();
+    await expect(page.locator("#statusText")).toHaveText(/^\d+ nuclei segmented$/, { timeout: 120000 });
+    await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(2);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
 });
 
 test("the automation operation returns the labels and the table", async ({ page }) => {
