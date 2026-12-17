@@ -140,8 +140,8 @@ export class RegistrationChannels {
         }
     }
     /**
-     * ANTs' `--restrict-deformation` for `register_svf`: weights on the fixed grid's
-     * i, j, k axes (finite, non-negative, not all zero). `[1, 1, 1]` is unrestricted.
+     * ANTs' `--restrict-deformation` for `register_svf` and `register_compositive`: weights on
+     * the fixed grid's i, j, k axes (finite, non-negative, not all zero). `[1, 1, 1]` is unrestricted.
      * @param {Float64Array} weights
      */
     set_restrict_deformation(weights) {

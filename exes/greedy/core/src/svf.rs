@@ -1234,6 +1234,8 @@ fn register_svf_internal(
             ),
             SvfMetric::Ncc(_) => None,
         };
+        let mut composed_scratch = (update == DeformableUpdate::Compositive)
+            .then(|| vec![[0.0_f32; 3]; velocity.data.len()]);
         for iteration in 0..iterations[level] {
             // `velocity` holds the stationary velocity (Stationary) or the displacement itself
             // (Compositive), in voxels of this level.
@@ -1329,9 +1331,11 @@ fn register_svf_internal(
                     }
                 }
                 DeformableUpdate::Compositive => {
-                    let mut composed = vec![[0.0_f32; 3]; velocity.data.len()];
-                    compose_update(&velocity, &gradient, &mut composed);
-                    velocity.data = composed;
+                    let scratch = composed_scratch
+                        .as_mut()
+                        .expect("compositive scratch allocated");
+                    compose_update(&velocity, &gradient, scratch);
+                    std::mem::swap(&mut velocity.data, scratch);
                 }
             }
             dump(&format!("uk1_lev{level:02}_iter{iteration:04}"), &velocity);

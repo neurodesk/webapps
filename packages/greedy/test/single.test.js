@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   registerAffineGreedy,
   registerMultichannelAffineGreedy,
+  registerMultichannelCompositiveGreedy,
   registerMultichannelSvfGreedy,
   registerRigidGreedy,
   resliceAffineGreedy,
@@ -194,4 +195,41 @@ test('single-threaded WASM restricts SVF deformation to weighted voxel axes', as
   } finally {
     session.free();
   }
+});
+
+test('single-threaded WASM supports compositive deformable registration and per-voxel inversion', async () => {
+  const api = await loadGreedySingleThread();
+  const fixed = phantom();
+  const moving = resliceAffineGreedy({
+    api,
+    fixed,
+    moving: fixed,
+    matrix: '1 0 0 4\n0 1 0 0\n0 0 1 0\n0 0 0 1\n',
+  });
+  const common = {
+    api,
+    channels: [{ fixed, moving }],
+    metric: 'NCC 2x2x2',
+    iterations: '0x0x3',
+    warpPrecision: 0,
+  };
+  const svf = registerMultichannelSvfGreedy(common);
+  const comp = registerMultichannelCompositiveGreedy(common);
+  const dxAt = (field, x, y, z) => new DataView(field.buffer, field.byteOffset).getFloat32(352 + 4 * (x + N * (y + N * z)), true);
+  // Moving is shifted 4 mm along x; compositive moves further than -sv in 3 steps, and its inverse inverts it.
+  const svfDx = dxAt(svf.warp, 16, 16, 16);
+  const compDx = dxAt(comp.warp, 16, 16, 16);
+  const invDx = dxAt(comp.inverseWarp, 16, 16, 16);
+  assert.ok(Math.abs(compDx) > Math.abs(svfDx) * 1.4, `compositive dx ${compDx} vs svf dx ${svfDx}`);
+  assert.ok(Math.sign(compDx) === -Math.sign(invDx) && Math.abs(invDx) > 0.5, `forward ${compDx} vs inverse ${invDx}`);
+  const roundTrip = resliceChainGreedy({
+    api,
+    fixed,
+    moving: fixed,
+    transforms: [{ warp: comp.warp }, { warp: comp.inverseWarp }],
+    interpolation: 'linear',
+    fill: 0,
+  });
+  const at = (bytes, x, y, z) => new DataView(bytes.buffer, bytes.byteOffset).getFloat32(352 + 4 * (x + N * (y + N * z)), true);
+  assert.ok(Math.abs(at(roundTrip, 16, 16, 16) - at(fixed, 16, 16, 16)) < 0.5);
 });

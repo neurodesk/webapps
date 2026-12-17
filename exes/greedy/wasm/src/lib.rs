@@ -518,8 +518,8 @@ impl RegistrationChannels {
         Ok(())
     }
 
-    /// ANTs' `--restrict-deformation` for `register_svf`: weights on the fixed grid's
-    /// i, j, k axes (finite, non-negative, not all zero). `[1, 1, 1]` is unrestricted.
+    /// ANTs' `--restrict-deformation` for `register_svf` and `register_compositive`: weights on
+    /// the fixed grid's i, j, k axes (finite, non-negative, not all zero). `[1, 1, 1]` is unrestricted.
     pub fn set_restrict_deformation(&mut self, weights: &[f64]) -> Result<(), JsValue> {
         let weights: [f64; 3] = weights
             .try_into()
