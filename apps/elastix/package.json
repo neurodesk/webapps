@@ -22,7 +22,7 @@
     "@neurodesk/elastix": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.13",
+    "@niivue/niivue": "1.0.0-rc.295",
     "@zarrita/storage": "0.2.0",
     "itk-wasm": "1.0.0-b.201"
   },

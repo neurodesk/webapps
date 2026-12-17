@@ -4,6 +4,7 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
+  applyLabelColormap,
   createResultList,
   createInfoDialog,
   createConsole,
@@ -349,7 +350,7 @@ function show() {
     const crosshair = shownSource === source.file ? nv.getCrosshairPos() : null;
     await nv.loadVolumes(layers);
     if (segFile && lastResult) {
-      await nv.setColormapLabel(1, colormapForTask(lastResult.task));
+      await applyLabelColormap(nv, 1, colormapForTask(lastResult.task));
     }
     if (crosshair) nv.setCrosshairPos(crosshair);
     shownSource = source.file;

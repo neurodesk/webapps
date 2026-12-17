@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.186",
+    "@niivue/niivue": "1.0.0-rc.295",
     "zarrita": "^0.7.3"
   },
   "devDependencies": {

@@ -1873,12 +1873,10 @@ test('standard DICOM instance and procedure dates repeating StudyDate allow clin
     payload.copy(out, 8);
     return out;
   };
-  const makeDicom = (extraTags = []) => Array.from({ length: 32 }, (_, i) => new File([
+  const makeDicom = (extraTags = [], sliceCount = 32) => Array.from({ length: sliceCount }, (_, i) => new File([
     Buffer.alloc(128), 'DICM',
     // Explicit VR file meta with Implicit VR Little Endian transfer syntax (1.2.840.10008.1.2)
     Buffer.from([0x02, 0x00, 0x10, 0x00, 0x55, 0x49, 18, 0]), Buffer.from('1.2.840.10008.1.2\0', 'latin1'),
-    implicitTag(0x00080012, '19940904'), // InstanceCreationDate
-    implicitTag(0x00080013, '085349.562000'), // InstanceCreationTime
     implicitTag(0x00080016, '1.2.840.10008.5.1.4.1.1.4'),
     implicitTag(0x00080018, `1.2.840.113619.2.1.2.${i + 1}`),
     implicitTag(0x00080020, '19940904'), // StudyDate
@@ -1890,13 +1888,34 @@ test('standard DICOM instance and procedure dates repeating StudyDate allow clin
     implicitTag(0x00100020, 'VS-SEG-001'),
     implicitTag(0x0020000d, '1.2.840.113619.2.1.1'),
     implicitTag(0x0020000e, '1.2.840.113619.2.1.2'),
-    implicitTag(0x00400244, '19940904'), // PerformedProcedureStepStartDate
-    implicitTag(0x00400245, '084200.468000'), // PerformedProcedureStepStartTime
     ...extraTags,
     Buffer.from([0xe0, 0x7f, 0x10, 0x00, 64, 0, 0, 0]), Buffer.alloc(64),
   ], `im${i}.dcm`));
 
-  const study = await indexStudy(filesToEntries(makeDicom()));
+  const auxiliaryDateSpecs = [
+    [0x00080012, 'InstanceCreationDate'],
+    [0x00080024, 'OverlayDate'],
+    [0x00080025, 'CurveDate'],
+    [0x00400002, 'ScheduledProcedureStepStartDate'],
+    [0x00400004, 'ScheduledProcedureStepEndDate'],
+    [0x00400244, 'PerformedProcedureStepStartDate'],
+    [0x00400250, 'PerformedProcedureStepEndDate'],
+  ];
+  const auxiliaryTimeSpecs = [
+    [0x00080013, 'InstanceCreationTime'],
+    [0x00400003, 'ScheduledProcedureStepStartTime'],
+    [0x00400005, 'ScheduledProcedureStepEndTime'],
+    [0x00400245, 'PerformedProcedureStepStartTime'],
+    [0x00400251, 'PerformedProcedureStepEndTime'],
+  ];
+
+  // End-to-end clinical export with both InstanceCreationDate and PerformedProcedureStepStartDate (vs-seg-t1-dicom shape).
+  const study = await indexStudy(filesToEntries(makeDicom([
+    implicitTag(0x00080012, '19940904'),
+    implicitTag(0x00080013, '085349.562000'),
+    implicitTag(0x00400244, '19940904'),
+    implicitTag(0x00400245, '084200.468000'),
+  ])));
   assert.equal(study.series[0].defaultInclude, true);
   for (const datesMode of ['keep', 'year_only']) {
     const ledger = createLedger(study.ledgerSeeds);
@@ -1911,18 +1930,34 @@ test('standard DICOM instance and procedure dates repeating StudyDate allow clin
     assert.equal(res.report.completed, 1, `clinical export should succeed with standard instance/procedure dates under dates=${datesMode}`);
   }
 
-  // Auxiliary dates never authorize themselves, and a distinct auxiliary date blocks both ISO and compact forms.
-  const distinctLedger = createLedger([
-    ['StudyDate', '19940904'],
-    ['InstanceCreationDate', '19940904'],
-    ['PerformedProcedureStepStartDate', '19940905'],
-  ]);
+  // Every newly registered auxiliary date tag repeats StudyDate without falsely blocking,
+  // blocks both ISO and compact forms when distinct, and never authorizes an output date on its own.
   const kept = { StudyDate: '1994-09-04' };
   const opts = { keptDates: kept, policy: defaultPolicy('clinical_research') };
-  assert.deepEqual(scanResidual(kept, distinctLedger, opts), []);
-  assert.ok(scanResidual({ InstanceCreationDate: '1994-09-04' }, distinctLedger, opts).length > 0);
-  assert.ok(scanResidual({ StudyDate: '1994-09-04', Note: '1994-09-05' }, distinctLedger, opts).length > 0);
-  assert.ok(scanResidual({ StudyDate: '1994-09-04', Note: '19940905' }, distinctLedger, opts).length > 0);
+  for (const [tag, keyword] of auxiliaryDateSpecs) {
+    const tagStudy = await indexStudy(filesToEntries(makeDicom([implicitTag(tag, '19940904')], 1)));
+    const tagLedger = createLedger(tagStudy.ledgerSeeds);
+    assert.deepEqual(scanResidual(kept, tagLedger, opts), [], `${keyword} repeating StudyDate should pass`);
+    assert.ok(scanResidual({ [keyword]: '1994-09-04' }, tagLedger, opts).length > 0, `${keyword} must not be allowed as an output key`);
+
+    const distinctStudy = await indexStudy(filesToEntries(makeDicom([implicitTag(tag, '19940905')], 1)));
+    const distinctLedger = createLedger(distinctStudy.ledgerSeeds);
+    assert.ok(scanResidual({ StudyDate: '1994-09-04', Note: '1994-09-05' }, distinctLedger, opts).length > 0, `distinct ${keyword} ISO date must block`);
+    assert.ok(scanResidual({ StudyDate: '1994-09-04', Note: '19940905' }, distinctLedger, opts).length > 0, `distinct ${keyword} compact date must block`);
+  }
+  for (const keyword of ['ContentDate', ...auxiliaryDateSpecs.map(([, name]) => name)]) {
+    const soloLedger = createLedger([[keyword, '19940904']]);
+    assert.equal(soloLedger.contains('1994-09-04', { date: '1994-09-04' }), true, `${keyword} alone must never authorize an allowedDate`);
+    assert.ok(scanResidual(kept, soloLedger, opts).length > 0, `${keyword} alone must still block StudyDate`);
+  }
+
+  // Every newly registered time tag is harvested as a recognized time key so both HHMMSS and HH:MM:SS block.
+  for (const [tag, keyword] of auxiliaryTimeSpecs) {
+    const timeStudy = await indexStudy(filesToEntries(makeDicom([implicitTag(tag, '085349.562000')], 1)));
+    const timeLedger = createLedger(timeStudy.ledgerSeeds);
+    assert.equal(timeLedger.contains('085349'), true, `${keyword} should block compact HHMMSS`);
+    assert.equal(timeLedger.contains('08:53:49'), true, `${keyword} should block colon-formatted HH:MM:SS`);
+  }
 
   // A private vendor tag holding the same compact date still fails closed.
   const privateStudy = await indexStudy(filesToEntries(makeDicom([implicitTag(0x00191010, '19940904')])));

@@ -1,6 +1,7 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import {
+  applyLabelColormap,
   createConsole,
   createExampleSelector,
   createFileField,
@@ -230,7 +231,7 @@ function show(stage, entry, { throwOnError = false } = {}) {
     await nv.loadVolumes(layers);
     if (revision !== viewRevision) return;
     if (applyLut && activeLut) {
-      await nv.setColormapLabel(1, activeLut);
+      await applyLabelColormap(nv, 1, activeLut);
     }
     if (revision !== viewRevision) return;
     displayedStage = stage;

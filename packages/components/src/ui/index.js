@@ -21,6 +21,7 @@ export * from './memoryCrash.js';
 export * from './templates.js';
 export * from './volume-preview.js';
 export { createNiivueContrastAdapter } from '../viewer/contrast.js';
+export { applyLabelColormap } from '../viewer/labelColormap.js';
 export { showFieldError, clearFieldError } from '../core/fieldError.js';
 export { createResultArchive } from './resultArchive.js';
 export { createVolumeComparison } from './volumeComparison.js';

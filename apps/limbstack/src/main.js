@@ -3,6 +3,7 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
+  applyLabelColormap,
   bindInfoTooltips,
   createConsole,
   createExampleSelector,
@@ -665,7 +666,7 @@ async function showResultInViewer(artifact) {
         },
       ]);
       if (nv.volumes.length > 1) {
-        await nv.setColormapLabel(1, { R, G, B, A, labels });
+        await applyLabelColormap(nv, 1, { R, G, B, A, labels });
       }
     } else if (artifact.kind === "mask") {
       const baseFile = new File([baseArt.bytes], baseArt.filename);
@@ -680,7 +681,7 @@ async function showResultInViewer(artifact) {
         },
       ]);
       if (nv.volumes.length > 1) {
-        await nv.setColormapLabel(1, {
+        await applyLabelColormap(nv, 1, {
           R: [0, 46],
           G: [0, 204],
           B: [0, 113],

@@ -150,6 +150,7 @@ test('contract tests, tooling, docs and other workflows select no apps and no si
   const plan = createAppPlan(registry, [
     'AGENTS.md',
     'apps/elastix/AGENTS.md',
+    'apps/former-app/AGENTS.md',
     'apps/calmar/CLAUDE.md',
     'apps/vesselboost/AGENT.md',
     'packages/node-drivers/AGENTS.md',

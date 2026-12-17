@@ -2,8 +2,7 @@
 
 ## FreeBrowse viewer (topofit, spinalcordtoolbox, dicomview)
 
-- `packages/runtime-support` pins `freebrowse` to the vendored `file:./vendor/freebrowse` build of FreeBrowse's development branch, which is not on npm. Rebuild it only with `node packages/runtime-support/scripts/vendor-freebrowse.mjs` (the vendor README names the commit). Return to a registry pin once upstream publishes that code.
-- The branch builds against an unreleased niivue-mono checkout; the vendored build was made against `@niivue/niivue` `1.0.0-rc.17`, the first release with the drawing undo snapshot its wand calls, and runs on the `1.0.0-rc.26` that `packages/runtime-support` pins (rc.25 fixed `loadDrawing` on permuted images, which SCT's mask editing needs). Every app that mounts the viewer pins that same NiiVue. FreeBrowse's eye button sets a volume's `visible` flag (niivue/mono#224), which NiiVue draws from rc.24. A volume is shown only when `visible` is not false and its opacity is above 0: code that reacts to `volumeUpdated` checks both, and code that shows a volume itself also sets `visible: true` (SCT's `SctViewer`, TopoFit's 3D anatomy clip).
+- `packages/runtime-support` pins the published `freebrowse` npm package (`2.6.2`) on the `@niivue/niivue` `1.0.0-rc.295` release shared across all NiiVue 1.0 apps (`pnpm-workspace.yaml` overrides `freebrowse>@niivue/niivue` so only one NiiVue 1.0 copy is installed). FreeBrowse's eye button sets a volume's `visible` flag (niivue/mono#224), and `loadDrawing` handles permuted images natively (rc.25+). A volume is shown only when `visible` is not false and its opacity is above 0: code that reacts to `volumeUpdated` checks both, and code that shows a volume itself also sets `visible: true` (SCT's `SctViewer`, TopoFit's 3D anatomy clip).
 
 ## dcm2niix
 

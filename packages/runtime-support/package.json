@@ -29,8 +29,8 @@
     "@brainchop/core": "1.0.0",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/dcm2niix": "1.4.20261029",
-    "@niivue/niivue": "1.0.0-rc.26",
-    "freebrowse": "file:./vendor/freebrowse"
+    "@niivue/niivue": "1.0.0-rc.295",
+    "freebrowse": "2.6.2"
   },
   "scripts": {
     "test": "node --test test/*.test.js",

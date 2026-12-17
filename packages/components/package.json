@@ -177,7 +177,7 @@
     "zarrita": "0.7.5"
   },
   "devDependencies": {
-    "@niivue/nv-mcp": "1.0.0-rc.7",
+    "@niivue/nv-mcp": "1.0.0-rc.296",
     "@playwright/test": "1.64.0",
     "jsdom": "24.1.3"
   }
