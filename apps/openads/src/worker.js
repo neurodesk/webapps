@@ -6,6 +6,7 @@ import * as ort from 'onnxruntime-web/wasm';
 import wasmURL from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import wasmModuleURL from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
 import { fetchModel } from '@neurodesk/webapp-components/worker';
+import { reportModels } from './report-models.js';
 import { createRegistration, inflateNifti } from '@neurodesk/registration';
 import { runSynthstrip } from '@neurodesk/synthstrip';
 import { createBrowserSession } from '@neurodesk/synthstrip/browser';
@@ -173,10 +174,9 @@ function openAdsSynArgs(fixed, moving, prefix, out) {
   ];
 }
 
-async function runRfClassifier(modelPath, features) {
+async function runRfClassifier({ modelPath, features }, bytes) {
   let session = rfSessionCache.get(modelPath);
   if (!session) {
-    const bytes = await fetchVerifiedBytes(modelPath);
     session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
     rfSessionCache.set(modelPath, session);
   }
@@ -269,8 +269,9 @@ async function runReportingPipeline({
   let completed = 0;
 
   for (const cat of ['vascular', 'lobe', 'aspects']) {
-    for (const req of rfRequests[cat]) {
-      const res = await runRfClassifier(req.modelPath, req.features);
+    const models = reportModels(rfRequests[cat], req => fetchVerifiedBytes(req.modelPath));
+    for await (const [req, bytes] of models) {
+      const res = await runRfClassifier(req, bytes);
       interpretation[cat].push({
         region: req.region,
         volumeMl: Math.round(req.volumeMl * 1000) / 1000,
@@ -286,7 +287,8 @@ async function runReportingPipeline({
 
   let hydrocephalus = null;
   if (rfRequests.hydrocephalus) {
-    hydrocephalus = await runRfClassifier(rfRequests.hydrocephalus.modelPath, rfRequests.hydrocephalus.features);
+    const req = rfRequests.hydrocephalus;
+    hydrocephalus = await runRfClassifier(req, await fetchVerifiedBytes(req.modelPath));
     completed++;
   }
 
@@ -304,9 +306,9 @@ async function runReportingPipeline({
       try {
         const manifest = await fetchVerifiedJson(`models/aa-shap/${dir}/manifest.json`);
         const forestsByRoi = new Map();
-        for (const entry of manifest.models) {
-          if (entry.kind === 'linear' || !entry.file) continue;
-          const buf = await fetchVerifiedBytes(`models/aa-shap/${dir}/${entry.file}`);
+        const entries = manifest.models.filter(entry => entry.kind !== 'linear' && entry.file);
+        const models = reportModels(entries, entry => fetchVerifiedBytes(`models/aa-shap/${dir}/${entry.file}`));
+        for await (const [entry, buf] of models) {
           const ab = buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
           forestsByRoi.set(entry.roi, decodeForestBinary(ab, entry));
         }
