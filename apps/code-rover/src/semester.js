@@ -153,12 +153,12 @@ export function pennants(data, skip) {
   }
   return out;
 }
-// Later rooms can revisit a chapter. A room records only decisions made there.
+// Keep the strongest rescue per chapter across all rooms.
 export function universeHistory(records,skip){
  const road=Array(14).fill('0');
  for(const id of Object.keys(records).sort()){
    if(id===String(skip))continue;
-   [...(records[id].horizon||'')].forEach((v,i)=>{if(v!=='0')road[i]=v});
+   [...(records[id].horizon||'')].forEach((v,i)=>{if(+v>+road[i])road[i]=v});
  }
  return road.join('');
 }

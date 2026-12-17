@@ -5,6 +5,9 @@ import { action, box, group, note, disclose, node, status, codeBlock } from './s
 import { cue } from './crew-audio.js';
 
 // No written self-marks, assisted completions or classroom points contribute.
+export const experimentFor = (w) => [0, 0, 2, 1, 0, 1, 2, 3, 4, 4, 4, 5, 6, 1][w - 1];
+export const labRecord = (i) => 'orbit-' + [1, 4, 3, 8, 9, 12, 13][i];
+
 export function mastery(data) {
   return readinessRows(data).map((r) => {
     const transfer = data['flight-' + r.w]?.application?.[3] === 2;
@@ -13,7 +16,7 @@ export function mastery(data) {
       days: r.days,
       transfer,
       strong: !!(r.hit && r.days >= 2 && transfer),
-      visual: !!(data['orbit-' + r.w]?.medals & 1),
+      visual: !!(data[labRecord(experimentFor(r.w))]?.medals & 1),
     };
   });
 }
@@ -91,7 +94,7 @@ export function proof(panel, ctx) {
       'rover-title',
     ),
     note(
-      'A star requires correct first predictions on two separate days, a correct latest prediction and a successful first seven-day application. Visual badges are separate. Everything here is private practice.',
+      'A star requires correct first predictions on two separate days, a correct latest prediction and a successful first seven-day application. A visual badge belongs to its model and appears in each week using it. Everything here is private practice.',
     ),
     personalCoach(ctx),
     group(

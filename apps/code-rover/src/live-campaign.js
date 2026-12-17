@@ -1,5 +1,4 @@
 import {theatre,predictDesk,stageDirections} from './theatre.js';
-import {isCrewGame} from './constellation.js';
 import {festival,nextFestival} from './festival.js';
 import {festivalBoard,enterFestival,milestone,catchUp} from './festival-ui.js';
 import {inStudio,studioButton} from './live-rescue.js';
@@ -567,7 +566,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
        workspace.append(note('Your last entry · '+(last.points!=null?last.points+' points':last.passed?'Accepted':'Review the last challenge')));
      }
      const settled=e.closed?e.stage:e.stage-1;
-     const ballot=isCrewGame(e.kind)||e.kind==='mayday'&&[0,3].includes(settled);
+     const ballot=(e.kind==='universe'&&settled===0)||e.kind==='mayday'&&[0,3].includes(settled);
      if(settled>=0&&!ballot&&(last?.stage!==settled||!last.passed))
        workspace.append(catchUp(e.week,'Private catch-up · try one short practice case',e.kind,settled));
      if(e.closed&&state.me?.cadet?.pieces)workspace.append(note('Your team’s final key · '+state.me.cadet.pieces.key));

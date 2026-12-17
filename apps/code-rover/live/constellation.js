@@ -1,3 +1,4 @@
+import { cupRepair } from './cup-repairs.js';
 import { crewGames, supply, completeRoad, isOffer } from '../src/constellation.js';
 import { checkpoint } from '../src/rescue-cases.js';
 import { garages } from '../src/festival.js';
@@ -76,7 +77,7 @@ function prompt(e, roll) {
     e.costs = sorted.map((x) => x[1]);
     return {
       title:
-        'Bid energy on one algorithm. The fewest operations give the biggest payout. Your crew backs the most popular choice with its average bid. The highest positive bid for each algorithm buys it. Winners pay, ties share access at full price. Unspent energy counts at the finish.',
+        'Bid up to 12 energy on one algorithm. The fewest operations give the biggest payout. Your crew backs the most popular choice with its average bid. The highest positive bid for each algorithm buys it. Winners pay, ties share access at full price. Unspent energy counts at the finish.',
       code:
         'n = ' +
         n +
@@ -86,30 +87,9 @@ function prompt(e, roll) {
     };
   }
   if (e.kind === 'worldCup') {
-    const n = 4 + (roll % 9);
-    const cards = [
-      [
-        'Sum all whole numbers from 1 through ' + n + '.',
-        'total = 0\nfor x in range(1, ' + n + '):\n    total += x\nprint(total)',
-        ['Stop at ' + (n + 1), 'Start at 0 instead', 'Change += to ='],
-      ],
-      [
-        'Keep readings unchanged while extending the copy.',
-        'readings = [3, ' + n + ']\nlog = readings\nlog.append(0)\nprint(readings)',
-        ['Use log = readings.copy()', 'Append to readings instead', 'Use log = [readings][0]'],
-      ],
-      [
-        'Count every positive even reading, including the last one.',
-        'def count(data):\n    hits = 0\n    for x in data:\n        if x > 0 and x % 2 == 0:\n            hits += 1\n        return hits\nprint(count([1, 0, ' +
-          2 * n +
-          ']))',
-        ['Move return outside the loop', 'Use or between the tests', 'Replace += 1 with = 1'],
-      ],
-    ];
-    const [title, code, fixes] = cards[i];
-    const shift = Math.floor(roll / 17) % 3;
-    e.solution = (3 - shift) % 3;
-    return { title, code, choices: order(fixes, shift) };
+    const { question, solution } = cupRepair(e.week, i, roll);
+    e.solution = solution;
+    return question;
   }
   if (!i)
     return {
@@ -210,7 +190,7 @@ function settle(room, e, random) {
       e.reveal =
         'District coverage · ' +
         built.map((v, j) => garages[j] + ' ' + v + '%').join(' · ') +
-        '. Whole blocks round down.';
+        '. Whole blocks round down, so crew coverage can fall below every individual result.';
     if (end) e.ending = 'Mars settlement complete · inspect the three service towers in each district.';
   } else if (e.kind === 'energyBid') {
     const bids = e.lanes.map((l) => (l.n ? Math.round(l.total / l.n) : 0));
@@ -270,10 +250,10 @@ function settle(room, e, random) {
         '. ' +
         (e.entries < 3 ? 'Practice step.' : outcome ? 'Shield gained.' : 'A shield was spent.');
       if (end) {
-        const rescue = e.shields >= 1;
+        const rescue = e.shields >= 1 && e.results.some(([, , , entries, hits]) => hits * 2 >= entries);
         if (e.results.length === 2) {
           const flags = [...(room.horizon || '0'.repeat(14))];
-          flags[e.week - 1] = String(e.route + (rescue ? 2 : 0));
+          flags[e.week - 1] = String(Math.max(+flags[e.week - 1], e.route + (rescue ? 2 : 0)));
           room.horizon = flags.join('');
           e.road = completeRoad(e.road, room.horizon);
         }

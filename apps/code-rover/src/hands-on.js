@@ -2,7 +2,7 @@ import { action, node, box, group, note, field, status, disclose, codeBlock } fr
 import { editor } from './rescue-base.js';
 import { cue } from './crew-audio.js';
 import { palette } from './voyage-art.js';
-import { personalCoach } from './flight-coach.js';
+import { personalCoach, experimentFor, labRecord } from './flight-coach.js';
 
 export const experiments = [
   'Memory bay',
@@ -13,7 +13,7 @@ export const experiments = [
   'Robot assembly',
   'Storm simulator',
 ];
-export const experimentFor = (w) => [0, 0, 2, 1, 0, 1, 2, 3, 4, 4, 4, 5, 6, 1][w - 1];
+export {experimentFor};
 export const initial = (i) =>
   [[0, 0], [1, 1, 1], [0, 0], Array(12).fill(0), [0, 0, 0, 0, 0], [5, 5, 1], [3000, 40, 17]][i].slice();
 const machines = ['x + 3', 'x * 2', 'x ** 2'];
@@ -254,7 +254,7 @@ export function hands(panel, ctx) {
       plot = node('img', '', 'rover-plot');
     plot.hidden = true;
     plot.alt = 'Python result · flight height versus time';
-    const record = 'orbit-' + [1, 4, 3, 8, 9, 12, 13][i];
+    const record = labRecord(i);
     const draft = () => (player.data[record] ??= {});
     const source = editor(
       'labSource',

@@ -190,10 +190,11 @@ function overview(panel, ctx) {
     note(live ? live.label : atHome(data, w)),
     group(action('openChapter','Interactive textbook',()=>open('book')),action('compareToday','Compare two programs',()=>open('compare'))),
     disclose('More practice',group(action('myMix','Revision playlist · '+playlist(data,w)[0].why,()=>open('mix'))),
-    group(action('twinToday','3D engineering lab',()=>open('sandbox')),later?action('dueFollow','Seven-day check due · Week '+later,()=>open('follow',later)):
+    group(action('twinToday','3D engineering lab',()=>open('sandbox')),
       action('today-daily','Five-minute check-in · W'+focus.w,()=>open('daily',focus.w)),
       action('startSmall','Beginner mode',()=>open('beginner')))),
   );
+  if(later)next.prepend(action('dueFollow','Seven-day check due · Week '+later,()=>open('follow',later)));
   if(draft)next.prepend(action('resumeMock','Resume unfinished mock',()=>open('mock')));
   if(live)next.prepend(action('returnClass','Return to room '+live.code,()=>view('live')));
   const record=latestRecord(data);

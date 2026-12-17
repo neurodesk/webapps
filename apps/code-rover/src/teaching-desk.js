@@ -1,5 +1,6 @@
+import {stageExercise} from './crew-practice.js';
 import {flightBoard,tutorialTools} from './flight-director.js';
-import {crewGames,intervention} from './constellation.js';
+import {crewGames} from './constellation.js';
 import {instruments,priorities,prescription} from './room-insights.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { node, note, action, group, box, disclose, $, codeBlock } from './study-tools.js';
@@ -31,7 +32,7 @@ export function findings(r) {
     add(week, 'New application', n, after, twin(week).prompt);
   for(const [week,g,i,n,hits] of r.signals||[]){
     const kind=crewGames[g][0];
-    add(week,stages[kind][i],n,hits,intervention[kind][i]);
+    add(week,stages[kind][i],n,hits,stageExercise(kind,i,week).why);
   }
   for (const [week, g, i, n, hits] of r.labReport || []) {
     const kind = festivalGames[g][0];

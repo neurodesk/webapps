@@ -643,3 +643,53 @@ test('Constellation · previous branches exclude current room, strict personalis
   assert.throws(() => exportProgress({ 'orbit-2': { medals: 16 } }));
   assert.throws(() => exportProgress({ 'orbit-1': { suit: [1, 1, 4] } }));
 });
+
+import { mastery, labRecord, experimentFor } from '../src/flight-coach.js';
+import { stageExercise } from '../src/crew-practice.js';
+import { tutorial } from '../src/flight-director.js';
+import { rounds } from '../src/constellation.js';
+
+test('Constellation · a shield alone cannot win and an earlier rescue survives a failed replay', () => {
+  const s = session(3);
+  s.room.horizon = '44' + '0'.repeat(12);
+  for (const w of [3, 2]) {
+    assert(s.start('universe', w));
+    for (let stage = 0; stage < 3; stage++) {
+      for (let i = 1; i <= 3; i++)
+        assert(s.enter(i, stage ? { x: s.room.campaign.solution + 1 } : { pick: 0 }));
+      assert(s.next());
+    }
+    assert.match(s.view().public.ending, /Emergency tow/);
+  }
+  assert.equal(s.room.horizon, '441' + '0'.repeat(11));
+  const records = {
+    1800000000000: { horizon: s.room.horizon },
+    1800000000001: { horizon: '111' + '0'.repeat(11) },
+  };
+  assert.equal(universeHistory(records, 0), s.room.horizon);
+});
+test('Constellation · a crew has funds for every auction and bids above the cap are refused', () => {
+  const s = session(12);
+  assert(s.start('energyBid'));
+  for (const price of [12, 12, 6]) {
+    assert(!s.enter(1, { values: [0, price + 1] }));
+    for (let i = 1; i <= 12; i++) assert(s.enter(i, { values: [0, price] }));
+    assert(s.next());
+  }
+  assert.deepEqual(s.view().public.balances, [0, 0, 0, 0]);
+});
+test('Constellation · visual badges follow their shared models and tutorials match the stage', () => {
+  for (let w = 1; w <= 14; w++) {
+    const data = { [labRecord(experimentFor(w))]: { medals: 1 } };
+    assert(mastery(data)[w - 1].visual);
+    assert(!mastery(data)[w - 1].strong);
+    for (const [kind] of crewGames)
+      for (let i = 0; i < 3; i++) {
+        const row = { week: w, n: 3, hits: 1, label: rounds[kind][i] };
+        const q = stageExercise(kind, i, w);
+        assert(tutorial([row]).includes(q.code));
+        assert(tutorial([row], true).includes('Output · ' + q.answer));
+        assert(!tutorial([{ ...row, n: 2 }]).includes(q.code));
+      }
+  }
+});

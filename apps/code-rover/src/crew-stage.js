@@ -172,7 +172,7 @@ export function gameBoard(e) {
   if (e.kind === 'universe')
     card.append(
       note(
-        'Half correct restores one shield. A miss costs one. Finish with a shield to rescue the system. Both checks need three replies for a semester result.',
+        'Half correct restores one shield. A miss costs one. Pass at least one check and finish with a shield. Your best rescue carries forward. Both checks need three replies for a semester result.',
       ),
     );
   return card;
@@ -246,7 +246,7 @@ export function gameEntry({ e, me, entry, area, output, run, stop, submit, contr
       bid.type = 'number';
       bid.min = 0;
       bid.step = 1;
-      bid.max = e.balances[club];
+      bid.max = Math.min(12, e.balances[club]);
       bid.id = 'energyOffer';
       bid.setAttribute('aria-label', 'Energy bid');
       bid.oninput = () => {

@@ -1,3 +1,4 @@
+import { stageExercise } from './crew-practice.js';
 import { action, box, group, note, disclose, node, codeBlock, printSheet } from './study-tools.js';
 import { traceCard, topic, writing } from './study-bank.js';
 import { priorities } from './room-insights.js';
@@ -38,49 +39,15 @@ export function presentation(w, choices, launch) {
     action('launchDirector', 'Launch presentation with projector', () => launch(steps)),
   );
 }
-const exercises = {
-  human: [
-    'Substitute the value, then combine two registers.',
-    'x = 4\nprint(sum([x * 2, 3]))',
-    '11',
-    'Change x to 5. Which register changes?',
-  ],
-  metropolis: [
-    'Check the least supplied service.',
-    'supply = [8, 6, 7]\nneed = [8, 8, 7]\nprint(min(100*a//b for a,b in zip(supply,need)))',
-    '75',
-    'Where does one more block help?',
-  ],
-  energyBid: [
-    'Compare operations with a fixed setup cost.',
-    'n = 7\nprint(min(n * 3, n + 9))',
-    '16',
-    'Find an input where the other strategy wins.',
-  ],
-  worldCup: [
-    'Trace the loop and check the boundary.',
-    'a = [1, 2, 4]\nb = a.copy()\nfor x in range(1, 3):\n    b[x] += 1\nprint(a[-1], b[-1])',
-    '4 5',
-    'What happens if the copy is replaced by an alias?',
-  ],
-  universe: [
-    'Plan for a second rescue.',
-    'shield = 2\nfor hit in [True, False, True]:\n    shield += 1 if hit else -1\nprint(shield)',
-    '3',
-    'Replace the final hit with a miss. Trace it again.',
-  ],
-};
 export function tutorial(rows, key = false) {
   const cases = priorities(rows).map(({ week, label, advice }) => {
     const kind = Object.keys(rounds).find((k) => rounds[k].includes(label));
     const card = traceCard(week, 9),
       written = writing(week, 9);
-    const [goal, code, answer, follow] = exercises[kind] || [
-      topic(week),
-      card.code,
-      card.answer,
-      'Change one input. Predict which line changes first.',
-    ];
+    const practice = kind ? stageExercise(kind, rounds[kind].indexOf(label), week) : null;
+    const [goal, code, answer, follow] = practice
+      ? [practice.why, practice.code, practice.answer, practice.follow]
+      : [topic(week), card.code, card.answer, 'Change one input. Predict which line changes first.'];
     return [
       'Week ' + week + ' · ' + label,
       '1. Predict together · 2 min',

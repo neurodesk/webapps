@@ -1,3 +1,4 @@
+import {stageExercise} from './crew-practice.js';
 import {gameBoard,gameEntry} from './crew-stage.js';
 import {isCrewGame} from './constellation.js';
 import {cue} from './crew-audio.js';
@@ -140,9 +141,10 @@ function number(id, label) {
   return input;
 }
 export function catchUp(w, title = 'Need another example?', kind, stage) {
-  const q = practiceCase(kind, stage) ?? traceCard(w, 8),
+  const q = isCrewGame(kind) ? stageExercise(kind,stage,w) : practiceCase(kind, stage) ?? traceCard(w, 8),
     answer = number('catchUpPrediction', 'Output of the practice cell'),
     result = status('catchUpResult');
+  if(isCrewGame(kind)) answer.type='text';
   const v = disclose(
     title,
     note('Private practice. Your answer stays here and has no effect on live points.'),

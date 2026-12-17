@@ -132,6 +132,12 @@ try {
     );
     await see(host, '#campaignStage', '3 submitted');
     await seal('human', stage);
+    if (stage === 0) {
+      await a.fill('#catchUpPrediction', '11');
+      await button(a, 'catchUpCheck');
+      await see(a, '#catchUpResult', 'Correct');
+      await expect(projection.locator('#catchUpResult')).toHaveCount(0);
+    }
   }
   await see(host, '#campaignStage', 'accumulator prints');
   await expect(host.locator('#flightBoard')).toBeVisible();

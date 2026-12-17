@@ -1,3 +1,6 @@
+import {stageExercise} from '../src/crew-practice.js';
+import {crewGames} from '../src/constellation.js';
+import {cupRepair, cupInputs} from '../live/cup-repairs.js';
 import {otherSolutions} from '../src/paper-partner.js';
 import {buildExample,initial} from '../src/hands-on.js';
 import {application as delayedProblem} from '../src/field-test.js';
@@ -66,6 +69,19 @@ for(let w=1;w<=14;w++)for(let v=0;v<36;v++){
  assert.equal(run(problem.code)[0],problem.answer,'Application W'+w+' variant '+v);
 }
 console.log('Verified 504 delayed application answers against Python output.');
+for(let week=1;week<=14;week++) for(let stage=0;stage<3;stage++) for(let seed=0;seed<cupInputs.length;seed++){
+  const {solution,target,program,question}=cupRepair(week,stage,seed*7);
+  assert.notEqual(run(question.code)[0],target,'Unfixed W'+week+'/'+stage);
+  for(const [i,option] of question.choices.entries()){
+    assert.equal(run(program(option))[0]===target,i===solution,'Cup W'+week+' stage '+stage+' seed '+seed+' '+option);
+  }
+}
+console.log('252 World Cup cases · 42 repairs across all 14 weeks. Every starter misses and exactly one option passes.');
+for(const [kind] of crewGames)for(let w=1;w<=14;w++)for(let stage=0;stage<3;stage++){
+ const q=stageExercise(kind,stage,w);
+ assert.equal(run(q.code)[0],q.answer,kind+' '+w+' '+stage);
+}
+console.log('210 private catch-up and follow-up options verified in Python.');
 const samples=code=>run(code,'list(map(float,samples))')[1];
 for(let w=1;w<=14;w++){
  for(let i=0;i<12;i++){

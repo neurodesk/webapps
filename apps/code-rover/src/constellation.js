@@ -17,33 +17,23 @@ export const rounds = {
 export const intervention = {
   human: [
     'Write the substituted value under each name before evaluating.',
-    'Trace the condition with one value on either side of the threshold.',
+    'Trace one odd value and one even value.',
     'List the running total after each addition. Include the starting value.',
   ],
   metropolis: [
     'Match the budget to all three loads.',
     'Recalculate the shortfall for each service before allocating.',
-    'Check what happens to the least supplied service overnight.',
+    'Find the lowest supply-to-demand percentage.',
   ],
   energyBid: [
     'Sum the work for each search before comparing.',
     'Work through a short route by hand, including the fixed overhead.',
     'Compare the cost of an extra pass with the saving per item.',
   ],
-  worldCup: [
-    'Check the endpoint excluded by range.',
-    'Ask what an assignment shares. Draw the two names pointing to the same list.',
-    'Move the return outside the loop and test an item after the first miss.',
-  ],
-  universe: [
-    'Ask what the expedition needs on each path.',
-    'Draw the input and trace one transformation at a time.',
-    'Check one more case using the selected route.',
-  ],
 };
 export const systemNames = ['Air', 'Water', 'Power'];
 export const completeRoad = (older, newer) =>
-  [...(older || '0'.repeat(14))].map((v, i) => (newer?.[i] && newer[i] !== '0' ? newer[i] : v)).join('');
+  [...(older || '0'.repeat(14))].map((v, i) => (newer?.[i] && newer[i] !== '0' && +newer[i] > +v ? newer[i] : v)).join('');
 export function supply(v, d) {
   if (
     !Array.isArray(v) ||
@@ -65,7 +55,7 @@ export function isOffer(values, e) {
     item < 3 &&
     Number.isInteger(price) &&
     price >= 0 &&
-    price <= Math.max(...e.balances)
+    price <= Math.min(12, Math.max(...e.balances))
   );
 }
 // This is also called with a previously filtered frame for the projector.

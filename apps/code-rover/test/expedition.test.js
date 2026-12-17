@@ -149,6 +149,7 @@ test('re-release imports rollback changes once and keeps current drafts, rewards
   const { stored } = storageFixture(t, { [v11]:JSON.stringify(older) });
   const first = journal({}, {});
   first.data['week-1'].code = 'new draft';
+  first.data['orbit-8']={medals:1,code:'print(14)'};
   first.data['flight-2'] = {transfer:[100,120,7,3]};
   first.save();
   older['week-2'] = { code:'written in rollback', solved:true };
@@ -156,6 +157,7 @@ test('re-release imports rollback changes once and keeps current drafts, rewards
   stored.set(v11,JSON.stringify(older));
   const again = journal({}, {});
   assert.equal(again.data['week-1'].code,'new draft');
+  assert.deepEqual(again.data['orbit-8'],{medals:1,code:'print(14)'});
   assert.deepEqual(again.data['week-2'],older['week-2']);
   assert.equal(again.data['week-3'].code,'new work in rollback');
   assert.deepEqual(again.data['flight-2'].transfer,[100,120,7,3]);
