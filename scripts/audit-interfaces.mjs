@@ -115,7 +115,7 @@ try {
         await page.waitForTimeout(300);
         const bar = page.locator('.nd-app-bar:visible');
         const disclosure = bar.getByRole('button', { name: 'Menu', exact: true });
-        if (viewport.width <= 1100) {
+        if (viewport.width <= 1240) {
           await disclosure.click();
           await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
         }
@@ -123,7 +123,7 @@ try {
         await expect(bar.getByRole('button', { name: 'Standalone', exact: true })).toHaveCount(1);
         for (const name of ['More Apps', 'GitHub']) await expect(bar.getByRole('link', { name, exact: true })).toHaveCount(1);
         await expect(bar.locator('[data-neurodesk-theme-toggle]')).toHaveCount(1);
-        if (viewport.width <= 1100) {
+        if (viewport.width <= 1240) {
           await page.keyboard.press('Escape');
           await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
           await expect(bar.getByRole('button', { name: 'About', exact: true })).toHaveCount(0);

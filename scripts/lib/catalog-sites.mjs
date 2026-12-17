@@ -96,6 +96,7 @@ export function hostedThemeOptions({ registry, information, app, version, siteAp
     // these URLs resolve relative to it without climbing above a subpath host.
     standaloneHref: './standalone.json',
     componentsHref: './shell-adapters/components/',
+    localMounts: app.local_mounts,
   };
 }
 

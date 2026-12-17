@@ -19,8 +19,18 @@ import {
 } from '@neurodesk/webapp-components/ui'
 import examples from '../examples.json'
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace'
+import { getSharedLocalMounts } from '@neurodesk/webapp-components/local-mounts'
 import { createExampleAssetFetch } from './example_asset_fetch.js'
 import { confinedRequest, refuseRedirect } from './confined_store.js'
+import {
+  type DiscoveredLocalZarrGroup,
+  DirectoryHandleZarrStore,
+  FileListZarrStore,
+  LOCAL_STORE_PREFIX,
+  discoverFileListOmezarrGroups,
+  discoverLocalOmezarrGroups,
+  isLocalStoreUrl,
+} from './local_zarr_store.ts'
 import * as zarr from 'zarrita'
 import './styles.css'
 import {
@@ -463,6 +473,11 @@ const els = {
   nextbrainControl: el<HTMLDivElement>('nextbrainControl'),
   nextbrainCollection: el<HTMLSelectElement>('nextbrainCollection'),
   nextbrainSubject: el<HTMLSelectElement>('nextbrainSubject'),
+  localZarrControl: el<HTMLDivElement>('localZarrControl'),
+  localMountSelect: el<HTMLSelectElement>('localMountSelect'),
+  pickLocalZarr: el<HTMLButtonElement>('pickLocalZarr'),
+  scanLocalZarr: el<HTMLButtonElement>('scanLocalZarr'),
+  localStoreSelect: el<HTMLSelectElement>('localStoreSelect'),
   zarrUrlControl: el<HTMLDivElement>('zarrUrlControl'),
   dandisetId: el<HTMLInputElement>('dandisetId'),
   dandiVersion: el<HTMLInputElement>('dandiVersion'),
@@ -579,6 +594,9 @@ function emptySourceMessage(): string {
   }
   if (els.source.value === 'nextbrain') {
     return 'Choose a NextBrain hemisphere, then press Load volume'
+  }
+  if (els.source.value === 'local') {
+    return 'Mount or scan a local OME-Zarr folder, then press Load volume'
   }
   return 'Add an OME-Zarr store URL, then press Load volume'
 }
@@ -1472,6 +1490,27 @@ function currentSourceKind(): SourceKind {
   return els.source.value === 'synthetic' ? 'synthetic' : 'omezarr'
 }
 
+interface RegisteredLocalZarrStore {
+  id: string
+  label: string
+  store: zarr.AsyncReadable
+  mountAlias: string
+}
+
+const localMounts = getSharedLocalMounts(window)
+const localStoreRegistry = new Map<string, RegisteredLocalZarrStore>()
+let nextLocalStoreSeq = 1
+
+function registerLocalZarrStore(
+  label: string,
+  store: zarr.AsyncReadable,
+  mountAlias: string,
+): string {
+  const id = `${LOCAL_STORE_PREFIX}${nextLocalStoreSeq++}`
+  localStoreRegistry.set(id, { id, label, store, mountAlias })
+  return id
+}
+
 function customStoreUrls(): string[] {
   const values = [...els.zarrUrls.querySelectorAll<HTMLInputElement>('input[type="url"]')]
     .map((input) => input.value.trim())
@@ -1479,7 +1518,24 @@ function customStoreUrls(): string[] {
   return [...new Set(values)]
 }
 
+function selectedLocalStoreUrls(): string[] {
+  const value = els.localStoreSelect.value
+  return value && localStoreRegistry.has(value) ? [value] : []
+}
+
 function customProfile(rawUrl: string): OmezarrProfile {
+  const local = localStoreRegistry.get(rawUrl)
+  if (local) {
+    return {
+      id: local.id,
+      name: local.label,
+      storeUrl: () => local.id,
+      defaultLevel: 0,
+      defaultWindow: { min: 0, max: 65535 },
+      transportLabel: 'local OME-Zarr folder',
+      preferCoarsestLevel: true,
+    }
+  }
   return {
     id: rawUrl || 'custom-omezarr',
     name: customStoreName(rawUrl),
@@ -1494,6 +1550,7 @@ function customProfile(rawUrl: string): OmezarrProfile {
 function currentStoreUrls(): string[] {
   const layer = activeStainLayer()
   if (layer) return layer.storeUrls
+  if (els.source.value === 'local') return selectedLocalStoreUrls()
   return els.source.value === 'custom' ? customStoreUrls() : []
 }
 
@@ -1868,6 +1925,7 @@ const STAIN_SOURCE_LABELS: Record<OmezarrSourceId, string> = {
   dandi: 'DANDI',
   nextbrain: 'NextBrain',
   custom: 'Custom URL',
+  local: 'Local folder',
 }
 
 function renderStainLayers(): void {
@@ -2430,6 +2488,7 @@ function syncSourceControls(): void {
   }
   els.dandiArchiveControl.hidden = !isDandi
   els.nextbrainControl.hidden = !isNextbrain
+  els.localZarrControl.hidden = els.source.value !== 'local'
   els.zarrUrlControl.hidden = els.source.value !== 'custom'
   els.clearDandiSelection.hidden = !isDandi && !isNextbrain
   els.clearDandiSelection.disabled = stainLayers.length === 0
@@ -2677,16 +2736,21 @@ function updateUrlFromControls(): void {
     url.searchParams.delete('zarrLevel')
   }
   url.searchParams.delete('url')
-  if (stainLayers.length > 0) {
-    url.searchParams.set('layers', serializeStainLayers(stainLayers))
-    if (activeStainLayerId) url.searchParams.set('activeLayer', activeStainLayerId)
+  const shareableLayers = stainLayers.filter(
+    (layer) => !layer.storeUrls.some(isLocalStoreUrl),
+  )
+  const shareableStoreUrls = currentStoreUrls().filter((item) => !isLocalStoreUrl(item))
+  if (shareableLayers.length > 0) {
+    url.searchParams.set('layers', serializeStainLayers(shareableLayers))
+    const activeIsShareable = shareableLayers.some(({ id }) => id === activeStainLayerId)
+    if (activeStainLayerId && activeIsShareable) url.searchParams.set('activeLayer', activeStainLayerId)
     else url.searchParams.delete('activeLayer')
-    for (const storeUrl of currentStoreUrls()) url.searchParams.append('url', storeUrl)
+    for (const storeUrl of shareableStoreUrls) url.searchParams.append('url', storeUrl)
   } else {
     url.searchParams.delete('layers')
     url.searchParams.delete('activeLayer')
-    if (kind === 'omezarr') {
-      for (const storeUrl of currentStoreUrls()) url.searchParams.append('url', storeUrl)
+    if (kind === 'omezarr' && els.source.value !== 'local') {
+      for (const storeUrl of shareableStoreUrls) url.searchParams.append('url', storeUrl)
     }
   }
   if (els.source.value === 'dandi') {
@@ -2916,9 +2980,12 @@ async function openOmezarrSource(
 ): Promise<OmezarrSource> {
   const isInitialCustomLoad = initializeWindow
   const storeUrl = profile.storeUrl()
-  const baseStore = new zarr.FetchStore(storeUrl, {
-    fetch: createTrackedZarrFetch(confineTo === storeUrl ? storeUrl : undefined),
-  })
+  const localEntry = localStoreRegistry.get(storeUrl)
+  const baseStore: zarr.AsyncReadable = localEntry
+    ? localEntry.store
+    : new zarr.FetchStore(storeUrl, {
+        fetch: createTrackedZarrFetch(confineTo === storeUrl ? storeUrl : undefined),
+      })
   const cachedStore = zarr.withByteCaching(
     withInflightReadDeduplication(baseStore),
     { cache: new ByteLruCache(ZARR_BYTE_CACHE_BYTES) },
@@ -3068,7 +3135,9 @@ async function loadOmezarrSource(
         ? 'Search DANDI and select at least one OME-Zarr asset before loading'
         : els.source.value === 'nextbrain'
           ? 'Choose a NextBrain hemisphere before loading'
-          : 'Add at least one OME-Zarr store URL before loading',
+          : els.source.value === 'local'
+            ? 'Mount and scan a local OME-Zarr folder before loading'
+            : 'Add at least one OME-Zarr store URL before loading',
     )
   }
   const decodedCache = new DecodedChunkCache(DECODED_CHUNK_CACHE_BYTES)
@@ -4634,6 +4703,14 @@ function currentShareState(): ShareableViewState {
 }
 
 async function createShareLink(): Promise<void> {
+  if (
+    els.source.value === 'local' ||
+    currentStoreUrls().some(isLocalStoreUrl) ||
+    (stainLayers.length > 0 && stainLayers.every((layer) => layer.storeUrls.some(isLocalStoreUrl)))
+  ) {
+    status('Local OME-Zarr folders stay on your device and cannot be shared by link.', { error: true })
+    return
+  }
   try {
     updateUrlFromControls()
     const expandedUrl = writeShareState(
@@ -6075,6 +6152,10 @@ async function main(): Promise<void> {
       els.customStainName.value = ''
       setCustomStoreUrls([])
     }
+    if (els.source.value === 'local') {
+      syncLocalMountOptions()
+      void localMounts.restore().then(syncLocalMountOptions).catch(() => {})
+    }
     renderStainLayers()
     setDefaultWindowForSelectedSource()
     syncSourceControls()
@@ -6084,6 +6165,186 @@ async function main(): Promise<void> {
       return
     }
     reloadVolume({ reloadSource: true }).catch(reportViewerActionError)
+  })
+
+  let localScanEpoch = 0
+  let localScanController: AbortController | null = null
+  let scannedMountAlias = ''
+  let scannedMountId: number | undefined
+
+  function clearLocalStoreSelection(placeholder = 'Scan a mounted folder…'): void {
+    scannedMountAlias = ''
+    scannedMountId = undefined
+    els.localStoreSelect.replaceChildren(new Option(placeholder, ''))
+    els.localStoreSelect.disabled = true
+  }
+
+  function disposeDetachedLocalVolume(): void {
+    if (!activeSource || !isLocalStoreUrl(activeSource.sourceUrl)) return
+    if (localStoreRegistry.has(activeSource.sourceUrl)) return
+    sceneEpoch += 1
+    sceneAbortController.abort()
+    sceneAbortController = new AbortController()
+    activeReadSession?.abort('Local folder unmounted')
+    activeReadSession = null
+    activeSource = null
+    chunkPlan = null
+    void disposeChunkedVolume().catch(reportViewerActionError)
+    syncZarrLevelControl()
+    syncActiveLodIndicator(null)
+    syncDownloadControl()
+    showEmptyState(emptySourceMessage())
+  }
+
+  function pruneDetachedLocalStores(): void {
+    for (const [id, entry] of [...localStoreRegistry.entries()]) {
+      if (!localMounts.getActive(entry.mountAlias)) {
+        localStoreRegistry.delete(id)
+      }
+    }
+    if (scannedMountAlias) {
+      const current = localMounts.getActive(scannedMountAlias)
+      if (!current || current.info.mountId !== scannedMountId) {
+        localScanController?.abort()
+        localScanController = null
+        localScanEpoch += 1
+        clearLocalStoreSelection()
+      }
+    }
+    disposeDetachedLocalVolume()
+  }
+
+  function syncLocalMountOptions(): void {
+    const prev = els.localMountSelect.value
+    const entries = localMounts.entries()
+    els.localMountSelect.replaceChildren()
+    if (!entries.length) {
+      els.localMountSelect.append(new Option('Mount a folder to browse…', ''))
+      els.scanLocalZarr.disabled = true
+      pruneDetachedLocalStores()
+      return
+    }
+    for (const entry of entries) {
+      const value = entry.state === 'mounted' ? `alias:${entry.alias}` : `saved:${entry.savedId ?? ''}`
+      const suffix = entry.state === 'mounted' ? '' : ' (reconnect)'
+      els.localMountSelect.append(new Option(`${entry.label}${suffix}`, value))
+    }
+    if (prev && [...els.localMountSelect.options].some((option) => option.value === prev)) {
+      els.localMountSelect.value = prev
+    } else {
+      els.localMountSelect.selectedIndex = 0
+    }
+    els.scanLocalZarr.disabled = false
+    pruneDetachedLocalStores()
+    if (scannedMountAlias && els.localMountSelect.value !== `alias:${scannedMountAlias}`) {
+      localScanController?.abort()
+      localScanController = null
+      localScanEpoch += 1
+      clearLocalStoreSelection()
+    }
+  }
+
+  async function scanLocalMountAlias(alias: string): Promise<void> {
+    const active = localMounts.getActive(alias)
+    if (!active) {
+      clearLocalStoreSelection()
+      status('Selected local folder is not mounted.', { error: true })
+      return
+    }
+    localScanController?.abort()
+    const controller = new AbortController()
+    localScanController = controller
+    const epoch = ++localScanEpoch
+    const expectedMountId = active.info.mountId
+    const label = active.info.label
+
+    status(`Scanning ${label} for OME-Zarr stores…`)
+    let groups: (DiscoveredLocalZarrGroup[] & { truncated?: boolean })
+    try {
+      groups = active.handle
+        ? await discoverLocalOmezarrGroups(active.handle, { signal: controller.signal })
+        : active.tree
+          ? await discoverFileListOmezarrGroups(active.tree, { signal: controller.signal })
+          : Object.assign([], { truncated: false })
+    } catch (error) {
+      if (controller.signal.aborted || epoch !== localScanEpoch) return
+      throw error
+    }
+    if (controller.signal.aborted || epoch !== localScanEpoch) return
+    const current = localMounts.getActive(alias)
+    if (!current || current.info.mountId !== expectedMountId) return
+    if (els.localMountSelect.value !== `alias:${alias}`) return
+
+    for (const [id, entry] of [...localStoreRegistry.entries()]) {
+      if (entry.mountAlias === alias) localStoreRegistry.delete(id)
+    }
+    els.localStoreSelect.replaceChildren()
+    if (!groups.length) {
+      scannedMountAlias = alias
+      scannedMountId = expectedMountId
+      els.localStoreSelect.append(new Option('No OME-Zarr groups found in this folder', ''))
+      els.localStoreSelect.disabled = true
+      const limitNote = groups.truncated ? ' (scan stopped at depth 3; mount a deeper subfolder)' : ''
+      status(`No OME-Zarr volumes found in ${label}${limitNote}`, { error: true })
+      return
+    }
+    for (const group of groups) {
+      const store: zarr.AsyncReadable = group.handle
+        ? new DirectoryHandleZarrStore(group.handle)
+        : new FileListZarrStore(current.tree!, group.path)
+      const id = registerLocalZarrStore(group.label, store, alias)
+      els.localStoreSelect.append(new Option(group.label, id))
+    }
+    scannedMountAlias = alias
+    scannedMountId = expectedMountId
+    els.localStoreSelect.selectedIndex = 0
+    els.localStoreSelect.disabled = false
+    const limitNote = groups.truncated ? ' (scan limit reached; mount a deeper subfolder for more)' : ''
+    status(
+      `Found ${groups.length} local OME-Zarr ${groups.length === 1 ? 'volume' : 'volumes'} in ${label}${limitNote}. Press Load volume.`,
+    )
+  }
+
+  els.localMountSelect.addEventListener('change', () => {
+    localScanController?.abort()
+    localScanController = null
+    localScanEpoch += 1
+    clearLocalStoreSelection()
+  })
+
+  localMounts.onChange(() => {
+    syncLocalMountOptions()
+  })
+  syncLocalMountOptions()
+  if (els.source.value === 'local') {
+    void localMounts.restore().then(syncLocalMountOptions).catch(() => {})
+  }
+
+  els.pickLocalZarr.addEventListener('click', () => {
+    void (async () => {
+      const mounted = await localMounts.mount({ remember: false })
+      if (!mounted) return
+      syncLocalMountOptions()
+      els.localMountSelect.value = `alias:${mounted.alias}`
+      await scanLocalMountAlias(mounted.alias)
+    })().catch(reportViewerActionError)
+  })
+
+  els.scanLocalZarr.addEventListener('click', () => {
+    void (async () => {
+      const choice = els.localMountSelect.value
+      if (!choice) return
+      let alias = ''
+      if (choice.startsWith('alias:')) {
+        alias = choice.slice('alias:'.length)
+      } else if (choice.startsWith('saved:')) {
+        const mounted = await localMounts.reconnect(choice.slice('saved:'.length))
+        alias = mounted.alias
+        syncLocalMountOptions()
+        els.localMountSelect.value = `alias:${alias}`
+      }
+      if (alias) await scanLocalMountAlias(alias)
+    })().catch(reportViewerActionError)
   })
   els.layout.addEventListener('change', () => {
     updateUrlFromControls()

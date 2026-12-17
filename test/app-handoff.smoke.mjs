@@ -166,7 +166,7 @@ async function resultHandoff(engine) {
     });
     await page.locator('#runButton').click();
     await summary.press('Enter');
-    await expect(page.locator('#outputSection select')).toHaveCount(1);
+    await expect(panel.locator('select')).toHaveCount(1);
     await expect(app.locator('option[value="table-cleaner"]')).toHaveCount(0);
     await expect(open).toBeDisabled();
     // A spreadsheet-safe download escapes the label. A neighbouring app must

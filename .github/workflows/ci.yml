@@ -629,6 +629,8 @@ jobs:
         run: node test/webmcp-examination.smoke.mjs
       - name: Hand an image from DICOM View to White matter lesions in Chromium, Firefox and WebKit
         run: pnpm test:app-handoff
+      - name: Check local folder mounting, persistence, save-back, and Phase 3 integrations
+        run: pnpm test:local-mounts
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -1,6 +1,7 @@
 import { createElement } from '../core/dom.js';
 import { fileFormat } from '../core/resultFile.js';
 import { canOpenResult, renderResultHandoff } from '../ui/resultHandoff.js';
+import { renderResultLocalSave } from '../ui/resultLocalSave.js';
 import { defineElement } from './define.js';
 
 let nextLabel = 0;
@@ -38,6 +39,7 @@ export function defineResultList(view = globalThis.window) {
       this._editingEnabled = enabled;
       for (const button of this.querySelectorAll('.nd-edit-btn')) button.disabled = !enabled;
       this._handoff?.setEnabled(enabled);
+      this._localSave?.setEnabled(enabled);
     }
 
     connectedCallback() {
@@ -46,7 +48,11 @@ export function defineResultList(view = globalThis.window) {
 
     disconnectedCallback() {
       queueMicrotask(() => {
-        if (!this.isConnected) this._handoff?.cancel();
+        if (!this.isConnected) {
+          this._handoff?.cancel();
+          this._localSave?.destroy();
+          this._localSave = null;
+        }
       });
     }
 
@@ -60,6 +66,8 @@ export function defineResultList(view = globalThis.window) {
       if (!stageOrder.length) {
         this._handoff?.cancel();
         this._handoff = null;
+        this._localSave?.destroy();
+        this._localSave = null;
         this.replaceChildren(createElement('p', {
           className: 'nd-empty-state',
           text: 'No results yet',
@@ -93,6 +101,8 @@ export function defineResultList(view = globalThis.window) {
       this.archive?.(this, rows.map(row => row._result));
       this._handoff = renderResultHandoff(this, rows, this._handoff);
       this._handoff?.setEnabled(this._editingEnabled);
+      this._localSave = renderResultLocalSave(this, rows, this._localSave);
+      this._localSave?.setEnabled(this._editingEnabled);
     }
 
     _createRow(stage, result, label, signature) {

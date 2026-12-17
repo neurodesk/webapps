@@ -505,6 +505,7 @@ apps:
     catalog: neuro
     title: Study De-identify
     description: De-identify, deface and rename an MRI study for sharing.
+    local_mounts: disabled
     categories: [privacy]
     keywords: [defacing, de-identification, anonymisation, anonymization, PHI, DICOM, BIDS, batch, renaming, data sharing, MindGrab]
     anatomy: [brain]

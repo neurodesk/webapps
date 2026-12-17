@@ -498,3 +498,16 @@ test('both deployment paths verify public examples and transfers on their own ho
     assert.ok(environment.BASE_URL && environment.SITE_CATALOG, name);
   }
 });
+
+test('local_mounts registry policy validates values and stays disabled for study-deidentify', async () => {
+  const registry = await loadAppsRegistry();
+  const studyDeidentify = registry.apps.find((app) => app.id === 'study-deidentify');
+  assert.equal(studyDeidentify?.local_mounts, 'disabled');
+
+  const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
+  raw.apps[0].local_mounts = 'session-only';
+  const dir = await mkdtemp(join(tmpdir(), 'apps-local-mounts-'));
+  const filePath = join(dir, 'apps.yml');
+  await writeFile(filePath, stringify(raw));
+  await assert.rejects(loadAppsRegistry(filePath), /local_mounts/);
+});

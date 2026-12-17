@@ -365,7 +365,9 @@ try {
       const description = await topBar.locator('.nd-app-bar__description').textContent();
       if (description !== app.description) failures.push(`${app.id}: top bar is missing the short explanation`);
       if (!/v\d+\.\d+/.test(identity)) failures.push(`${app.id}: top bar is missing a version`);
-      const expectedActions = 'About Cite Standalone Privacy Support Light More Apps GitHub';
+      const expectedActions = app.local_mounts === 'disabled'
+        ? 'About Cite Standalone Privacy Support Light More Apps GitHub'
+        : 'About Cite Standalone Folders Privacy Support Light More Apps GitHub';
       if (actions.replace(/\s+/g, ' ').trim() !== expectedActions) {
         failures.push(`${app.id}: top-bar actions are out of contract: ${actions.replace(/\s+/g, ' ').trim()}`);
       }

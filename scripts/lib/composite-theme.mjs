@@ -104,6 +104,7 @@ export function injectCompositeTheme(html, {
   standaloneHref,
   componentsHref,
   originTrial = '',
+  localMounts,
 }) {
   if (typeof html !== 'string') throw new TypeError('html must be a string');
   if (!appIdPattern.test(appId)) throw new Error(`Invalid app id: ${appId}`);
@@ -117,6 +118,9 @@ export function injectCompositeTheme(html, {
     }
   }
   if (catalogId !== undefined && !appIdPattern.test(catalogId)) throw new Error(`Invalid catalog id: ${catalogId}`);
+  if (localMounts !== undefined && !['enabled', 'disabled'].includes(localMounts)) {
+    throw new Error(`localMounts must be enabled or disabled, got ${localMounts}`);
+  }
   if (!ORIGIN_TRIAL_TOKEN.test(originTrial)) throw new Error('originTrial must be an origin trial token or empty');
   for (const [label, value] of Object.entries({ url, canonical })) {
     if (value !== undefined && !/^https?:\/\/\S+$/.test(value)) {
@@ -206,6 +210,14 @@ export function injectCompositeTheme(html, {
       : bare.replace(/>$/, ` data-neurodesk-brand="${escapeAttribute(brandTheme)}">`);
   });
 
+  // Stamp or clear local-mounts policy on <html> so components read it before the shell loads.
+  themed = themed.replace(/<html\b[^>]*>/i, (tag) => {
+    const bare = tag.replace(/\sdata-neurodesk-local-mounts="[^"]*"/i, '');
+    return localMounts === 'disabled'
+      ? bare.replace(/>$/, ' data-neurodesk-local-mounts="disabled">')
+      : bare;
+  });
+
   if (!/data-neurodesk-app-theme(?:\s|=|>)/i.test(themed)) {
     themed = themed.replace(
       /<\/head>/i,
@@ -237,6 +249,7 @@ export function injectCompositeTheme(html, {
     ['app-url', url],
     ['standalone-href', standaloneHref],
     ['components-href', componentsHref],
+    ['local-mounts', localMounts === 'disabled' ? 'disabled' : undefined],
   ]) {
     if (value === undefined) continue;
     themed = themed.replace(/<script\b[^>]*\bdata-neurodesk-app-shell(?:\s|=|>)[^>]*>/i, tag => {
@@ -244,6 +257,11 @@ export function injectCompositeTheme(html, {
       const existing = new RegExp(`\\sdata-${name}="[^"]*"`, 'i');
       return existing.test(tag) ? tag.replace(existing, attribute) : tag.replace(/>$/, `${attribute}>`);
     });
+  }
+  if (localMounts !== 'disabled') {
+    themed = themed.replace(/<script\b[^>]*\bdata-neurodesk-app-shell(?:\s|=|>)[^>]*>/i, tag => (
+      tag.replace(/\sdata-local-mounts="[^"]*"/i, '')
+    ));
   }
 
   // App information (packages under the hood, method citations and the shared

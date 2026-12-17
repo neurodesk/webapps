@@ -35,7 +35,7 @@ async function checkInformationAccessibility(page, app) {
       await expect(container.getByRole('button')).toHaveCount(0);
       for (const dismiss of ['click', 'Escape']) {
         const menu = page.locator('.nd-app-bar:visible .nd-app-bar__disclosure');
-        if (viewport.width <= 1100) await menu.click();
+        if (viewport.width <= 1240) await menu.click();
         await control.click();
         const close = container.getByRole('button', { name: /^(Close|×)$/ });
         await expect(close).toHaveCount(1);
@@ -43,7 +43,7 @@ async function checkInformationAccessibility(page, app) {
         if (dismiss === 'click') await close.click();
         else await page.keyboard.press('Escape');
         await expect(container.getByRole('button')).toHaveCount(0);
-        await expect(viewport.width <= 1100 ? menu : control).toBeFocused();
+        await expect(viewport.width <= 1240 ? menu : control).toBeFocused();
         await page.keyboard.press('Tab');
         expect(await page.evaluate(() => Boolean(document.activeElement.closest('[inert]')))).toBe(false);
       }

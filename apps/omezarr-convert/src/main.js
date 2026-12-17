@@ -17,6 +17,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { formatBytes } from "@neurodesk/webapp-components/file-io/input-limits";
+import { getSharedLocalMounts } from "@neurodesk/webapp-components/local-mounts";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { archiveName, conversionPlan, openSource, withMetadata, writeOmeZarr, zipStore } from "@neurodesk/omezarr-convert";
 import { mapStore, openImage, openLevel, readVolume } from "@neurodesk/omezarr-convert/readback";
@@ -78,7 +79,37 @@ bindInfoTooltips(document);
 const info = createInfoDialog();
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
-if (typeof window.showDirectoryPicker === "function") $("destinationField").hidden = false;
+const localMounts = getSharedLocalMounts(window);
+const hasDirPicker = typeof window.showDirectoryPicker === "function";
+if (hasDirPicker) $("destinationField").hidden = false;
+
+function syncMountedFolderOptions() {
+  const select = $("mountedFolderSelect");
+  const prev = select.value;
+  const fsaEntries = localMounts.entries().filter((entry) => entry.kind === "fsa");
+  select.replaceChildren();
+  for (const entry of fsaEntries) {
+    const key = entry.state === "mounted" ? `alias:${entry.alias}` : `saved:${entry.savedId}`;
+    const suffix = entry.state === "mounted" ? "" : " (reconnect on run)";
+    select.append(new Option(`${entry.label}${suffix}`, key));
+  }
+  select.append(new Option("Choose folder…", "__pick__"));
+  if (prev && [...select.options].some((option) => option.value === prev)) {
+    select.value = prev;
+  } else {
+    select.value = "__pick__";
+  }
+  $("mountedFolderField").hidden = !hasDirPicker || $("destination").value !== "folder";
+}
+
+localMounts.onChange(syncMountedFolderOptions);
+$("destination").addEventListener("change", () => {
+  syncMountedFolderOptions();
+  if ($("destination").value === "folder") {
+    void localMounts.restore().then(syncMountedFolderOptions).catch(() => {});
+  }
+});
+syncMountedFolderOptions();
 
 // What the reader assumed, changed or left out, as one line under the file description with
 // the full text in its tooltip (and each note in the console).
@@ -122,7 +153,7 @@ function clearOutput() {
   $("outputSection").open = false;
 }
 
-const FORM_IDS = ["imageInput", "ngffVersion", "method", "sizeX", "sizeY", "sizeZ", "sizeUnit", "chunkSize", "compression", "destination"];
+const FORM_IDS = ["imageInput", "ngffVersion", "method", "sizeX", "sizeY", "sizeZ", "sizeUnit", "chunkSize", "compression", "destination", "mountedFolderSelect"];
 function setBusy(busy) {
   results.inert = busy;
   for (const id of FORM_IDS) $(id).disabled = busy;
@@ -302,9 +333,10 @@ async function showOutput({ store, version }, signal) {
   log.log(`Viewing level ${level} (${height} × ${width} × ${depth}) of the ${version === "0.5" ? ".ozx" : "Zarr v2"} output, read back from what was written`, "info");
 }
 
-async function convert(signal, settings = settingsFromForm(), overrides = metadataFromForm(), folder = null) {
+async function convert(signal, settings = settingsFromForm(), overrides = metadataFromForm(), folderTarget = null) {
   if (!input) throw new Error("Load an image before converting it.");
   const source = withMetadata(input.source, overrides);
+  const folder = folderTarget?.handle ?? folderTarget;
   // An archive is assembled in memory: refuse it from its worst-case size before any work.
   const refusal = folder ? null : archiveRefusal(source, settings);
   if (refusal) throw new Error(refusal);
@@ -313,10 +345,20 @@ async function convert(signal, settings = settingsFromForm(), overrides = metada
   const current = operation.controller.signal;
   clearOutput();
   let store = null;
+  let lease = null;
   try {
     const stem = outputStem(source);
     const map = new Map();
-    store = folder ? await directoryStore(folder, `${stem}.ome.zarr`) : { set: (key, value) => map.set(key, value), get: async (key) => map.get(key.replace(/^\//, "")) };
+    if (folder) {
+      lease = await localMounts.acquireExportLease(folder, {
+        alias: folderTarget?.alias,
+        expectedMountId: folderTarget?.mountId,
+        savedId: folderTarget?.savedId,
+        signal: current,
+        onWait: () => progress.setProgress(0, "Waiting for another tab to finish writing…"),
+      });
+    }
+    store = lease ? await directoryStore(lease.handle, `${stem}.ome.zarr`) : { set: (key, value) => map.set(key, value), get: async (key) => map.get(key.replace(/^\//, "")) };
     const plan = conversionPlan(source.shape, settings);
     log.log(`OME-Zarr ${settings.version}, ${settings.method} pyramid of ${plan.length} levels (${plan.map(({ shape }) => `${shape[3]} × ${shape[4]}`).join(", ")}), chunks ${settings.chunk} px, compression ${settings.compressionLevel}`, "info");
     const started = performance.now();
@@ -340,6 +382,12 @@ async function convert(signal, settings = settingsFromForm(), overrides = metada
     results.render(rows);
     $("outputSection").open = true;
     log.log(`Wrote ${written.chunksWritten} chunks (${formatBytes(written.bytesWritten)}) in ${seconds.toFixed(1)} s${folder ? ` to ${folder.name}/${stem}.ome.zarr` : ""}`, "info");
+    if (folder) {
+      await localMounts.mountHandle(folder, { remember: false }).catch(() => {});
+    }
+    // Release the write lease before preview readback so other exports aren't blocked during viewing.
+    lease?.release();
+    lease = null;
     // The store is complete from here: a preview that fails or is cancelled keeps the outputs.
     try {
       await showOutput(output, current);
@@ -365,6 +413,7 @@ async function convert(signal, settings = settingsFromForm(), overrides = metada
     progress.reset();
     throw error;
   } finally {
+    lease?.release();
     running = null;
     finish(operation);
   }
@@ -413,17 +462,25 @@ $("runButton").addEventListener("click", async () => {
     report(error);
     return;
   }
-  let folder = null;
+  let folderTarget = null;
   if (settings.destination === "folder") {
     try {
-      // The picker must open within the click, before any other await.
-      folder = await window.showDirectoryPicker({ id: "omezarr-convert", mode: "readwrite" });
+      // The picker or write permission request must open within the click, before any other await.
+      const choice = $("mountedFolderSelect").value;
+      if (choice.startsWith("alias:")) {
+        folderTarget = await localMounts.requestWriteHandle(choice.slice("alias:".length));
+      } else if (choice.startsWith("saved:")) {
+        folderTarget = await localMounts.requestWriteHandle(choice.slice("saved:".length));
+      } else {
+        const handle = await window.showDirectoryPicker({ id: "omezarr-convert", mode: "readwrite" });
+        folderTarget = { handle };
+      }
     } catch (error) {
       report(error.name === "AbortError" ? new Error("No folder chosen") : error);
       return;
     }
   }
-  void convert(undefined, settings, overrides, folder).catch(report);
+  void convert(undefined, settings, overrides, folderTarget).catch(report);
 });
 
 registerAppAutomation({

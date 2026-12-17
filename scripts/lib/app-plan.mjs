@@ -253,7 +253,7 @@ export const CLASSIFIED_ENTRY_FIELDS = Object.freeze([
   'id', 'path', 'catalog', 'also_in', 'title', 'description', 'categories', 'keywords', 'anatomy', 'modalities',
   'inputs', 'hardware', 'legacy_domain', 'runtime', 'model_manifest', 'asset_manifest_schema', 'artifact_budget_bytes',
   'source', 'license', 'maintainers', 'support_status', 'shell', 'app_scoped_runtime_families', 'ci', 'remote_compute',
-  'handoff', 'result_inputs', 'former_paths',
+  'handoff', 'result_inputs', 'former_paths', 'local_mounts',
 ]);
 // The handoff module's functions that read the catalog an app page carries
 // (packages/components/src/handoff/index.js); test/app-plan.test.mjs holds

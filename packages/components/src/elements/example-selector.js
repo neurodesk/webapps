@@ -195,6 +195,9 @@ export function defineExampleSelector(view = globalThis.window) {
       this.#select.append(this.#option('Load files…', '', 'files'));
       // Scans offer a folder; another input opts in with data-neurodesk-folder.
       if (input.dataset.neurodeskInput === 'image' || input.hasAttribute('data-neurodesk-folder')) this.#select.append(this.#option('Load folder…', '', 'folder'));
+      const localMountsDisabled = this.ownerDocument.documentElement?.getAttribute('data-neurodesk-local-mounts') === 'disabled'
+        || this.ownerDocument.querySelector('script[data-neurodesk-app-shell]')?.dataset?.localMounts === 'disabled';
+      if (!localMountsDisabled) this.#select.append(this.#option('Local folders…', '', 'local-folders'));
       field?.classList.add('nd-file-merged');
     };
 
@@ -210,6 +213,14 @@ export function defineExampleSelector(view = globalThis.window) {
         && this.isConnected && !this.disabled
         && this.#actionsFor === target && primaryInput(this.#boundScope) === target;
       if (!current()) return;
+      if (action === 'local-folders') {
+        this.dispatchEvent(new view.CustomEvent('nd-open-local-folders', {
+          bubbles: true,
+          composed: true,
+          detail: { target, trigger: this.#select },
+        }));
+        return;
+      }
       // Chromium's file input dialogs say "Upload"; its File System Access pickers
       // say "Open" or "Select". Other browsers have only the input's picker.
       if (view.showOpenFilePicker && view.showDirectoryPicker) {

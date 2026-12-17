@@ -58,6 +58,7 @@ function injectDevShell({ app, version, measurementId, information }) {
         analyticsHref: 'data:text/javascript,export function initAnalytics(){return Object.freeze({enabled:false,reason:"development"})}',
         moreAppsHref: '/',
         iconHref: fsUrl(join(repoRoot, 'site', 'neurodesk-logo.svg')),
+        localMounts: app.local_mounts,
       });
     },
   };

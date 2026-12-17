@@ -99,6 +99,12 @@
                   <option value="folder">Folder on this computer</option>
                 </select>
               </div>
+              <div class="nd-field" id="mountedFolderField" hidden>
+                <label for="mountedFolderSelect">Target folder</label>
+                <select id="mountedFolderSelect">
+                  <option value="__pick__" selected>Choose folder…</option>
+                </select>
+              </div>
             </div>
           </details>
           <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Convert to OME-Zarr</button>
