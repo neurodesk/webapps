@@ -1,3 +1,4 @@
+import './constellation.js';
 import './living.js';
 import './live3.js';
 import './station.js';
@@ -71,7 +72,7 @@ test('Visual models respond to input, seven-day recall uses local dates and repl
   }
   await expect(p.locator('#launchPanel')).toContainText('follow-up opens');
   await p.evaluate((d) => {
-    const k = 'engg1001:rover:v14',
+    const k = 'engg1001:rover:v15',
       data = JSON.parse(localStorage.getItem(k));
     data['trail-1'].recall[0] = d;
     localStorage.setItem(k, JSON.stringify(data));
@@ -194,7 +195,7 @@ test('Simulated students stay local, recover after a dropout and leave the lates
   const sockets = [];
   p.on('websocket', (s) => sockets.push(s.url()));
   await p.goto('./?today=home');
-  const id = 'engg1001:semester:12';
+  const id = 'engg1001:semester:13';
   await p.evaluate(
     (key) =>
       localStorage.setItem(

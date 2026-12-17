@@ -23,7 +23,9 @@ async function visit(path, privatePage = false) {
       if (!privatePage && (x.term || x.campaignDesk || x.rows || x.support)) problems.push('private data');
       if (
         x.campaign &&
-        /(?:^|\W)"(?:seed|best|roll|results|chosen|answer|teams|pieces|hits)":/.test(JSON.stringify(x.campaign))
+        /(?:^|\W)"(?:seed|best|roll|results|chosen|answer|teams|pieces|hits)":/.test(
+          JSON.stringify(x.campaign),
+        )
       )
         problems.push('leaked stage data');
       if (payload.includes('PRIVATE_LAP')) problems.push('shared Python');
@@ -81,11 +83,11 @@ try {
     }
     const active = i === 0 ? racers : i === 2 ? [a, last] : [a];
     for (const p of active) {
-      if(!i){
-        await button(p,'runHeat');
-        await see(p,'#campaignFeedback','Select all ten',95000);
+      if (!i) {
+        await button(p, 'runHeat');
+        await see(p, '#campaignFeedback', 'Select all ten', 95000);
         await expect(p.locator('#sendCampaign')).toBeDisabled();
-        await p.fill('#liveSensor','column = track[:,1]\nreading = int(column.sum())');
+        await p.fill('#liveSensor', 'column = track[:,1]\nreading = int(column.sum())');
       }
       await p.fill('#campaignPython', 'samples = [0] + [3] * 10\n# PRIVATE_LAP');
       await button(p, 'runHeat');
@@ -95,10 +97,10 @@ try {
     }
     await see(host, '#campaignStage', active.length + ' submitted');
     if (!i) {
-      await button(host,'padDrill');
-      await see(projection,'body','Flash event');
-      await button(host,'padPause');
-      await see(a,'#classPauseStatus','resumed');
+      await button(host, 'padDrill');
+      await see(projection, 'body', 'Flash event');
+      await button(host, 'padPause');
+      await see(a, '#classPauseStatus', 'resumed');
       await button(host, 'padPaper');
       await see(a, '#classPauseStatus', 'Switch to paper');
       await see(projection, 'body', 'Use paper');
@@ -117,6 +119,47 @@ try {
   await see(host, '#touchDesk', '3 / 3');
   assert(!/Misconception map|PRIVATE_LAP/.test(await projection.locator('body').innerText()));
   console.log('Grand Prix, reprojection, private reports, tablet pause, late join and reconnect passed.');
+  await start('human');
+  for (let stage = 0; stage < 3; stage++) {
+    await see(projection, 'body', stages.human[stage]);
+    await expect(projection.locator('#signalResult')).toHaveCount(0);
+    await Promise.all(
+      racers.map(async (p) => {
+        await p.fill('#signalResult', '0');
+        await button(p, 'sendCampaign');
+        await see(p, '#campaignReceipt', 'recorded');
+      }),
+    );
+    await see(host, '#campaignStage', '3 submitted');
+    await seal('human', stage);
+  }
+  await see(host, '#campaignStage', 'accumulator prints');
+  await expect(host.locator('#flightBoard')).toBeVisible();
+  await expect(projection.locator('#flightBoard')).toHaveCount(0);
+  console.log('Human Python · three stages, the private participation board and projector passed.');
+  if (!process.env.COURSE_TEST_URL) {
+    for (const kind of ['metropolis', 'energyBid', 'worldCup', 'universe']) {
+      await start(kind);
+      for (let i = 0; i < 3; i++) {
+        await see(projection, 'body', stages[kind][i]);
+        await see(a, '#campaignStage', stages[kind][i]);
+        if (kind === 'metropolis') {
+          await a.fill('#campaignPython', 'samples = [8, 8, 8]\n# PRIVATE_LAP');
+          await button(a, 'runCampaign');
+          await see(a, '#campaignFeedback', 'coverage', 90000);
+        } else if (kind === 'universe' && i) await a.fill('#signalResult', '0');
+        else {
+          await button(a, 'chooseOption0');
+          if (kind === 'energyBid') await a.fill('#energyOffer', '2');
+        }
+        await button(a, 'sendCampaign');
+        await see(a, '#campaignReceipt', 'recorded');
+        await see(host, '#campaignStage', '1 submitted');
+        await seal(kind, i);
+      }
+      console.log(kind, 'stage changes, late results and projector checked');
+    }
+  }
   await start('cipher');
   await c.close();
   await button(a, 'backupClue');

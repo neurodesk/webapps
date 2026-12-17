@@ -1,3 +1,5 @@
+import {otherSolutions} from '../src/paper-partner.js';
+import {buildExample,initial} from '../src/hands-on.js';
 import {application as delayedProblem} from '../src/field-test.js';
 import {gate,gateProgram,verified,trainingLimits} from '../src/telemetry.js';
 import {enquiries} from '../src/measurements.js';
@@ -221,6 +223,7 @@ for (let week=1;week<=14;week++){
   const u=application(week);
   assert.equal(run(u.code)[0],u.options[u.key]);
   const exam=examTask(week);
+  assert(run(exam.prefix+otherSolutions[week-1],'bool(('+exam.example.check+') and ('+exam.edge+'))')[1],'alternative W'+week);
   assert(run(exam.prefix+exam.code,'bool(('+exam.example.check+') and ('+exam.edge+'))')[1]);
   for(let index=0;index<10;index++)for(let d=0;d<7;d++){
     const r=revisionCase(index,week,d);
@@ -419,3 +422,13 @@ for(const [name,,bad,good,,, ,other,tests] of reviews){
   assert.ok(check(other),name);
 }
 console.log('Python verified',trials,'Mission Control starter/solution pairs and all six AI review cases.');
+
+const designs=[[6,2],[2,2,3],[0,1],Array.from({length:12},(_,i)=>+(i%4===1)),[0,3,4,3,0],[7,7,3],[10000,30,53]];
+for(const [i,design] of designs.entries()){
+ for(const state of [initial(i),design]){
+  const [,program,expected,ready]=buildExample(i,state);
+  assert.equal(run(program)[0],String(expected),'model '+i);
+  assert.equal(ready,state===design);
+ }
+}
+console.log('Seven interactive designs, including plots and 10,000 trials, and 14 alternative exam answers verified in Python.');

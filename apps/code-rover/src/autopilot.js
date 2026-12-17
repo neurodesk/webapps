@@ -43,7 +43,7 @@ export function worldRoute(w) {
  return ['diagnose','demo',w%2?'lecture':'vote',event,'commons','paper','exit'];
 }
 export const minutes = (id) =>
-  ({ mayday:40, grandTour:12,survival:12,cipher:10,faculty:8,lifeline:13,grandprix:12,fork:5,diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
+  ({ intro:2,human:9,metropolis:12,energyBid:9,worldCup:9,universe:10,mayday:40, grandTour:12,survival:12,cipher:10,faculty:8,lifeline:13,grandprix:12,fork:5,diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
 export function advise(s, plan, cursor, left, used) {
   const next = plan.steps[cursor],
     end = plan.steps.indexOf('exit', cursor),

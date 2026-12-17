@@ -1,3 +1,5 @@
+import {flightBoard,tutorialTools} from './flight-director.js';
+import {crewGames,intervention} from './constellation.js';
 import {instruments,priorities,prescription} from './room-insights.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { node, note, action, group, box, disclose, $, codeBlock } from './study-tools.js';
@@ -27,6 +29,10 @@ export function findings(r) {
     add(week, 'Coding prediction', votes, correct, corrections[week - 1]);
   for (const [week, n, , after] of r.applications || [])
     add(week, 'New application', n, after, twin(week).prompt);
+  for(const [week,g,i,n,hits] of r.signals||[]){
+    const kind=crewGames[g][0];
+    add(week,stages[kind][i],n,hits,intervention[kind][i]);
+  }
   for (const [week, g, i, n, hits] of r.labReport || []) {
     const kind = festivalGames[g][0];
     add(
@@ -88,6 +94,7 @@ export function evidencePanel(r, id = 'saveTeachingNotes') {
   if(targets.length)map.prepend(box(
      node('strong','Suggested intervention · '+summary(targets[0])),
      note(targets[0].advice+' Ask for a second prediction after the explanation.'),
+     tutorialTools(rows,id),
      disclose('Preview a group exercise',codeBlock(prescription(rows))),
      group(action(id+'Sheet','Download student worksheet',()=>save('ENGG1001-revision',prescription(rows))),
      action(id+'Key','Download lecturer key',()=>save('ENGG1001-guide',prescription(rows,true))))
@@ -134,7 +141,7 @@ export function emergencyKit(w, suffix = '') {
   );
 }
 export function controlPad(read) {
-  const gauge=instruments();
+  const gauge=instruments(),flight=flightBoard();
   const pad = disclose('Touch controls · lecturer only'),
     hint = note(''),
     heat = box(),
@@ -180,7 +187,7 @@ export function controlPad(read) {
   );
   pad.append(
     hint,
-    buttons,gauge.panel,
+    buttons,flight.panel,gauge.panel,
     note(
       'Paper fallback also requests low bandwidth. Resume when ready and turn off low bandwidth when the room is stable. Check the pause confirmation before leaving the screen.',
     ),
@@ -214,7 +221,9 @@ export function controlPad(read) {
       week = w;
       local.replaceChildren(emergencyKit(w, 'Live'));
     }
-    gauge.refresh(s,findings(s.term||{}));
+    const reports=findings(s.term||{});
+    gauge.refresh(s,reports);
+    flight.refresh(s,reports);
     const key = JSON.stringify(s.term);
     if (previous !== key && s.term) {
       previous = key;

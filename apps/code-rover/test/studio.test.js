@@ -515,7 +515,9 @@ test('Teaching record and separate student paper are bounded and exportable on u
   const data = {
     schema: 1,
     goal: 30,
-    plans: { 8: { steps: ['grandTour', 'survival', 'cipher', 'faculty', 'mayday'], when: '', discipline: 0 } },
+    plans: {
+      8: { steps: ['grandTour', 'survival', 'cipher', 'faculty', 'mayday'], when: '', discipline: 0 },
+    },
     records: { 1800000000000: record },
   };
   assert.deepEqual(readTerm(JSON.stringify(data)), data);
@@ -536,4 +538,108 @@ test('Teaching record and separate student paper are bounded and exportable on u
   calibrate(d['book-8'], 1, true);
   assert.deepEqual(profile(importProgress(exportProgress(d))), [{ week: 8, confidence: 3, correct: false }]);
   assert.equal(difference({ names: [], local: [] }, { names: [], local: [] }), 'Same visible state');
+});
+
+import { compute } from '../live/constellation.js';
+import { crewGames, supply } from '../src/constellation.js';
+import { universeHistory } from '../src/semester.js';
+
+function crewAnswer(e, i) {
+  if (e.kind === 'human') return { x: compute(e, i) };
+  if (e.kind === 'worldCup') return { pick: e.solution };
+  if (e.kind === 'energyBid') return { values: [e.costs.indexOf(Math.min(...e.costs)), 4] };
+  if (e.kind === 'metropolis') {
+    const v = [...e.prompt.demand];
+    if (v.reduce((a, b) => a + b) > 24) v[v.indexOf(10)]--;
+    assert(supply(v, e.prompt.demand) >= 90);
+    return { values: v };
+  }
+  return e.stage ? { x: e.solution } : { pick: 1 };
+}
+test('Constellation · all 14 weeks, full rounds, suppression and semester replay', () => {
+  for (const n of [1, 2, 3, 12])
+    for (let w = 1; w <= 14; w++) {
+      const s = session(n);
+      for (const [kind] of crewGames) {
+        assert(s.start(kind, w));
+        for (let stage = 0; stage < 3; stage++) {
+          const e = s.room.campaign;
+          const msg = crewAnswer(e, 1);
+          assert(!s.enter(1, { ...msg, stage: stage - 1 }));
+          assert(!s.enter(1, { ...msg, step: 0 }));
+          assert(!s.send(1, { type: 'sealCampaign' }));
+          assert(!s.enter(1, { x: 1.5, values: new Array(25).fill(1), pick: 1.5 }));
+          assert(!s.enter(1, { x: NaN, values: [0, 31], pick: 99 }));
+          s.room.hold = {};
+          assert(!s.enter(1, msg));
+          delete s.room.hold;
+          for (let i = 1; i <= n; i++) {
+            const answer = crewAnswer(e, i);
+            if (kind === 'human') assert(s.seat(i).register);
+            assert(s.enter(i, answer), kind + ' ' + stage);
+            assert(!s.enter(i, answer));
+            assert(s.seat(i).sent);
+            assert.deepEqual(Object.keys(s.seats[i - 1].cadet).sort(), ['id', 'passed', 'stage']);
+            assert(!s.seat(i).last);
+          }
+          assert.equal(e.entries, n);
+          assert.equal(e.hits, n);
+          const p = publicOnly(s);
+          for (const item of [p, remoteFrame(s.room, true)])
+            assert.doesNotMatch(
+              JSON.stringify(item),
+              /"(roll|costs|register|solution|lanes|passed|correct|signals|results)":/,
+            );
+          if (n < 12) assert(!p.board);
+          if (n === 3 && kind === 'metropolis' && stage > 0) assert.match(p.reveal, /Class build/);
+          s.restore();
+          assert(s.seat(1).sent);
+          assert(!s.enter(1, msg));
+          assert(s.next());
+          assert(s.seat(1).last.passed);
+        }
+        const p = publicOnly(s);
+        assert(p.closed && p.ending);
+        assert(!s.enter(1, {}));
+        assert(!s.next());
+        assert(!s.room.campaign.lanes);
+        if (n < 12) assert(!p.board);
+        if (n === 12 && kind === 'worldCup') assert.equal(new Set(p.bracket).size, 4);
+      }
+      const t = campaignTerm(s.room);
+      if (n >= 3) {
+        assert.equal(t.signals.length, 14);
+        assert(t.signals.every((r) => r[3] === n && r[4] === n));
+        assert.equal(t.horizon[w - 1], '4');
+      } else {
+        assert(!t.horizon);
+        assert(!t.signals);
+      }
+      const record = { ...t, units: Array(14).fill(0), lessons: [] };
+      const data = {
+        schema: 1,
+        goal: 30,
+        plans: { 8: { steps: crewGames.map(([k]) => k), when: '', discipline: 0 } },
+        records: { 1800000000000: record },
+      };
+      assert.deepEqual(readTerm(JSON.stringify(data)), data);
+      record.signals = [[1, 0, 2, 2, 1]];
+      assert.throws(() => readTerm(JSON.stringify(data)));
+    }
+});
+test('Constellation · previous branches exclude current room, strict personalisation and earned medals', () => {
+  const records = {
+    1800000000000: { horizon: '13000000000000' },
+    1800000000001: { horizon: '40000000000000' },
+  };
+  assert.equal(universeHistory(records, 1800000000001), '13000000000000');
+  assert.equal(universeHistory(records, 0), '43000000000000');
+  const s = session();
+  assert(!s.send(0, { type: 'campaign', kind: 'universe', week: 1, earlier: 0, road: '00000000000005' }));
+  const d = { 'orbit-1': { suit: [1, 2, 3], medals: 1 }, 'orbit-14': { medals: 8 } };
+  assert.deepEqual(importProgress(exportProgress(d)), d);
+  merge(d, { 'orbit-1': { medals: 2 } });
+  assert.equal(d['orbit-1'].medals, 3);
+  assert.throws(() => exportProgress({ 'orbit-2': { medals: 16 } }));
+  assert.throws(() => exportProgress({ 'orbit-1': { suit: [1, 1, 4] } }));
 });

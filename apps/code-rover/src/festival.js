@@ -1,3 +1,4 @@
+import {isCrewGame, rounds, crewView} from './constellation.js';
 // The live games share one envelope. Only the settled heat can supply a replay.
 export const festivalGames = [
   ['grandTour', 'Python Grand Prix'],
@@ -6,7 +7,7 @@ export const festivalGames = [
   ['cipher', 'Escape room · three linked locks'],
   ['mayday', 'Mars Mission Impossible · 40 min'],
 ];
-export const festival = (k) => festivalGames.some(([id]) => k === id);
+export const festival = (k) => isCrewGame(k) || festivalGames.some(([id]) => k === id);
 export const stages = {
   grandTour: ['Qualifying lap', 'Endurance heat', 'Championship final'],
   survival: ['Found a settlement', 'Emergency redesign', 'Final stress test'],
@@ -19,6 +20,7 @@ export const stages = {
     'The rescue vote',
     'Make the final call',
   ],
+  ...rounds,
 };
 export const nextFestival = (e) =>
   stages[e.kind]?.[e.stage + 1] ? 'Open ' + stages[e.kind][e.stage + 1] : 'Finish and reveal';
@@ -172,6 +174,7 @@ export function practiceCase(kind, stage) {
   if (entry) return { code: entry[0], answer: String(entry[1]), why: entry[2] };
 }
 export function festivalView(e) {
+  if(isCrewGame(e.kind))return crewView(e);
   const { id, kind, week, stage, entries, closed, participants, goal } = e;
   const out = { id, kind, week, stage, entries, closed, participants, goal };
   if(kind==='grandTour'&&e.telemetry===1)out.telemetry=1;

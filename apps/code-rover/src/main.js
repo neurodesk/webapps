@@ -1,3 +1,4 @@
+import {personalCoach} from './flight-coach.js';
 import {schedule} from './field-test.js';
 import {soundDeck,cue} from './crew-audio.js';
 import {coachPanel} from './lenses.js';
@@ -433,6 +434,7 @@ async function run(trace = false) {
       $('pipScene').lastChild.onclick = () => home.open('mistakes',current.week);
       const clues=coachPanel(current,result,code,(m,w)=>launch.open(m,w));
       if(clues)$('pipScene').prepend(clues);
+      if(!passed)$('pipScene').append(personalCoach({week:current.week,player,open:launch.open}));
       if(passed&&!current.hunt){
         const paper=button('Try this idea on paper');
         paper.id='writeTransfer';

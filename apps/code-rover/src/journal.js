@@ -1,4 +1,5 @@
 import {faster,replayOf} from './telemetry.js';
+const stationKey='engg1001:rover:v13';
 const odysseyKey='engg1001:rover:v12';
 import {validTrack} from './circuit.js';
 import { validWorld } from './outpost.js';
@@ -18,7 +19,7 @@ import { progressKey as key, previousProgress } from './save-keys.js';
 const sourceStamp = key + ':previous';
 const flags = ['exam', 'explored', 'paired', 'boss', 'evacuated'];
 const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition','previewed','decoded','practised','retried'];
-const format = 'engg1001-progress-14';
+const format = 'engg1001-progress-15';
 
 function check(ok) {
   if (!ok) throw new Error('Invalid or incompatible progress file.');
@@ -42,12 +43,16 @@ export function validated(raw, strict = true) {
       check(typeof value === 'boolean');
       out[name] = value;
     } else if (/^quiz-([1-9]|10)$/.test(name)) out[name] = count(value, 5);
-    else if (/^field-[1-5]$/.test(name) || /^(lap|circuit|sortie|teaching|drill|soccer|fauna|odyssey|crossing|peer|academy|job[0-4]|maker|time|cup|assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|flight|week|bug|log|lab|bridge|cadet|workshop|project)-([1-9]|1[0-4])$/.test(name) ||
+    else if (/^field-[1-5]$/.test(name) || /^(orbit|lap|circuit|sortie|teaching|drill|soccer|fauna|odyssey|crossing|peer|academy|job[0-4]|maker|time|cup|assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|flight|week|bug|log|lab|bridge|cadet|workshop|project)-([1-9]|1[0-4])$/.test(name) ||
       /^mars-((colony|storm|golf|race)-([1-9]|1[0-4])|project-[0-5]|escape-([1-9]|1[0-4])-[0-2]|vault)$/.test(name)) {
       record(value);
       const row = out[name] = {};
       for (const [k, v] of Object.entries(value)) {
-        if(name.startsWith('lap-') && k==='record'){
+        if(name==='orbit-1' && k==='suit'){
+          check(Array.isArray(v) && v.length===3);
+          row[k]=v.map(n=>count(n,3));
+        }else if(name.startsWith('orbit-') && k==='medals')row[k]=count(v,15);
+        else if(name.startsWith('lap-') && k==='record'){
           check(!!replayOf(Number(name.slice(4)),v));
           row.record=[...v];
         }else if(name==='lap-1' && k==='rig'){
@@ -146,7 +151,7 @@ export function exportProgress(data) {
 export function importProgress(text) {
   check(text.length <= 2000000);
   const payload = JSON.parse(text);
-  check([format,'engg1001-progress-13','engg1001-progress-12','engg1001-progress-11', 'engg1001-progress-10', 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
+  check([format,'engg1001-progress-14','engg1001-progress-13','engg1001-progress-12','engg1001-progress-11', 'engg1001-progress-10', 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
   const work = validated(payload.work);
   check(Object.keys(work).length > 0);
   return work;
@@ -189,7 +194,7 @@ export function merge(progress, incoming, baseline = {}, partial = false) {
           if(!prev||v[0]>prev[0]||(v[0]===prev[0]&&v[1]>prev[1]))row.log=[...v];
           else if(v[0]===prev[0]&&v[1]===prev[1])for(let i=2;i<v.length;i++)row.log[i]=Math.max(prev[i],v[i]);
         }
-        else if(k==='cache') row[k]=(row[k]||0)|v;
+        else if(k==='cache'||k==='medals') row[k]=(row[k]||0)|v;
         else if(k==='lecture'){
           const old=row[k];
           if (!old || v[0]>old[0] || (old[0]===v[0] && v[1]>old[1])) row[k]=[...v];
@@ -226,7 +231,7 @@ function localWork(raw) {
   record(old);
   const data = {};
   for (const [name, value] of Object.entries(old)) {
-    if (/^(lap|circuit|sortie|teaching|drill|soccer|fauna|odyssey|crossing|peer|academy|job[0-4]|maker|time|cup|assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|field|flight|week|bug|mars|log|lab|bridge|workshop|project|cadet)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
+    if (/^(orbit|lap|circuit|sortie|teaching|drill|soccer|fauna|odyssey|crossing|peer|academy|job[0-4]|maker|time|cup|assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|field|flight|week|bug|mars|log|lab|bridge|workshop|project|cadet)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
       const row = validated({ [name]: {} }, false)[name];
       if (!row) continue;
       for (const [field, item] of Object.entries(value)) {
@@ -260,19 +265,19 @@ export function journal(remember, label) {
   }
   try {
     last = localStorage.getItem(key);
-    const v13 = localStorage.getItem(previousProgress);
-    const prior = v13 ?? localStorage.getItem(odysseyKey) ?? localStorage.getItem(academy) ?? localStorage.getItem(campus) ?? localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
+    const v14 = localStorage.getItem(previousProgress);
+    const prior = v14 ?? localStorage.getItem(stationKey) ?? localStorage.getItem(odysseyKey) ?? localStorage.getItem(academy) ?? localStorage.getItem(campus) ?? localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
     const raw = prior === 'off' ? prior : last ?? prior ?? localStorage.getItem(autopilot) ?? localStorage.getItem(launchpad) ?? localStorage.getItem(voyage) ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
     Object.assign(data, load(raw));
     if (remember.checked) {
       try {
         const saved = localStorage.getItem(sourceStamp);
-        // A v13 clear saves exactly {}. Only honour a transition from a known
-        // non-empty v13 record. A first visit to an older build also writes {}.
-        if (last !== null && v13 === '{}' && saved) {
+        // A v14 clear saves exactly {}. Only honour a transition from a known
+        // non-empty v14 record. A first visit to an older build also writes {}.
+        if (last !== null && v14 === '{}' && saved) {
           const priorFields = JSON.parse(saved);
-          if (priorFields && Object.hasOwn(priorFields, 'v13Populated') && priorFields.v13Populated === true) {
+          if (priorFields && Object.hasOwn(priorFields, 'v14Populated') && priorFields.v14Populated === true) {
             for (const id of Object.keys(data)) delete data[id];
           }
         }
@@ -280,7 +285,7 @@ export function journal(remember, label) {
         if (last !== null && prior !== null) merge(data, delta.edits, structuredClone(data), true);
         if (prior !== null || last === null || !saved) {
           const tracked = JSON.parse(delta.stamp);
-          if (v13 !== null && Object.keys(tracked).length) tracked.v13Populated = true;
+          if (v14 !== null && Object.keys(tracked).length) tracked.v14Populated = true;
           stamp = JSON.stringify(tracked);
         }
       } catch { /* An unreadable rollback copy cannot invalidate the current journal. */ }
@@ -326,6 +331,9 @@ export function journal(remember, label) {
         localStorage.removeItem(previousProgress+':previous');
         if (!remember.checked) localStorage.setItem(previousProgress,'off');
         else localStorage.removeItem(previousProgress);
+        localStorage.removeItem(stationKey+':previous');
+        if (!remember.checked) localStorage.setItem(stationKey,'off');
+        else localStorage.removeItem(stationKey);
         localStorage.removeItem(odysseyKey+':previous');
         if (!remember.checked) localStorage.setItem(odysseyKey,'off');
         else localStorage.removeItem(odysseyKey);

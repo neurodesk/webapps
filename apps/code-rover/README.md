@@ -2,6 +2,35 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students edit one Python cell, test a prediction, see the rover move and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 5.0 · Constellation
+
+### First flight
+
+- On [Today](https://engg1001.sciget.org/?today=home&week=8), continue the suggested activity or choose any of the 14 planets. Use **Choose a planet** for keyboard navigation. **Outfit the crew** changes the astronaut, rover and Pip. Appearance, sound and motion never affect points.
+- [Build visually](https://engg1001.sciget.org/?today=hands&week=8) lets you drag values, steer loops, connect functions, paint an array, sketch a graph, assemble objects and sample storms. Each model has a visual challenge and real Python. In Week 8 select 7, 3 and 4 down the second column. Predict the sum, then press **Test in Python**. Edit the program to try another idea. Drafts follow each model on this device. Restored code runs only on request. Load the visual design again to try for the badge.
+- **Practise with Pip** draws on local error history. Ask for another explanation, predict a new example and use Visualise on your own program. [My independent record](https://engg1001.sciget.org/?today=proof&week=8) distinguishes visual badges from successful first predictions on different days and a delayed application. These are practice milestones.
+- The [written challenge](https://engg1001.sciget.org/?today=written&week=8) can fade the scaffolding. Handwrite or type an answer, then compare two approaches and test a boundary case. **Mark with a partner** is optional. Agree together before showing paper or screens. The three partner decisions stay on this screen only. Repeated mistakes also inform the personal mock.
+
+### Run a class
+
+Open **Tutor**, choose the week in Lecture authoring and expand **Mission Control**. Launch the presentation from a private laptop. Move the separate display to the projector. Use the desk or remote to advance through an introduction, a coding demonstration, Human Python, a weekly crew game, Class vs the Universe, paper and exit. Launch any game separately in Live. Every stage needs a lecturer action. Students can join late.
+
+- **Human Python** gives each student a private value. Apply the expression, rotate registers, then accumulate. Correct entries are added to each register. With fewer than three inputs to any register, the whole set uses labelled practice data.
+- **Mars City Builder** turns a Python allocation of at most 24 units into air, water and power towers. Supply 90% of each service for a personal success. Each district builds its crew’s average, rounded down. With too few players use a pooled class design from three entries, or practice blocks.
+- **Code Auction** gives each crew 30 energy across three auctions. Bid on operation counts. The most popular choice and average bid represent a crew. Highest bidders pay and win, ties share access. Unspent energy scores too.
+- **Debugging World Cup** seeds four crews, runs two semi-finals and awards gold and bronze from the final repairs. Correct proportions determine each match. Ties use the previous seed, initially a rotating draw.
+- **Class vs the Universe** starts with a route vote. A tie or fewer than three votes selects Orbit. Orbit gives one shield. Surface rescues count twice toward future shields. At least half correct on each subsequent problem earns a shield. A miss costs one. Both checks need three entries before the lecturer carries the result forward. Missed weeks remain open. The last completed room for a week replaces its outcome.
+
+The three crew contests need at least three responses per crew at every stage for competitive results. Otherwise they run as friendlies with practice exchanges or brackets where needed. The server scores numeric entries. These games cannot establish who wrote a solution. Keep them ungraded. Unanimous results and small groups can still reveal individual choices.
+
+**Touch controls** shows aggregate participation privately. Each dot represents one percentage point. Closed checks with at least three responses inform teaching prompts and a printable ten-minute tutorial per priority. Keep the guide on the lecturer screen. Counts describe responses and may include the same people at different stages.
+
+### Upgrade and rehearsal
+
+Export progress and the lecturer semester before changing machines or rolling back. Progress v15 and semester 13 can read the prior versions. Older builds cannot see newer activities or work. Close live rooms between releases and reopen the site. The lecturer’s device carries chapter outcomes between rooms. No course login or grade transfer is involved.
+
+**Venue rehearsal pending.** Try the presentation with 20–30 people before full lecture use. Include a fresh NumPy download, a late arrival, a reconnect, keyboard and touch input, a paper fallback, a view from the back row and a semester export. Simulated seats cannot verify venue Wi-Fi.
+
 ## Code Rover 4.0 · Living World
 
 ### Run the Week 8 lecture

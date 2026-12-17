@@ -1,3 +1,4 @@
+import {comparison} from './paper-partner.js';
 import {writingPad} from './handwriting.js';
 import {field} from './study-tools.js';
 import {animation,pip} from './voyage-art.js';
@@ -224,7 +225,12 @@ export function examPro(panel, { week: w, player, execute, stop, open }) {
     tools(0);
     work.replaceChildren(
       node('strong', 'Write by hand, then transcribe exactly'),
-      choose,support,pen,
+      choose,action('lessHelp','Remove one layer of help',()=>{
+        const select=choose.querySelector('select');
+        select.value=String(Math.max(0,+select.value-1));
+        select.dispatchEvent(new Event('change'));
+        blank.focus();
+      }),support,pen,
       note('Keep the mistakes. Your first copy stays available while you make repairs.'),
       blank,
       action('sealPaper', 'Keep this copy and test it', () => {
@@ -299,7 +305,7 @@ export function examPro(panel, { week: w, player, execute, stop, open }) {
     show();
     guide.replaceChildren(
       node('strong', 'Compare the paper answer to a worked solution'),
-      codeBlock(q.code),
+      comparison(w,q,row),
       note(
         'Credit sound logic separately even when Python reports an error. Practice only. These criteria are unofficial.',
       ),

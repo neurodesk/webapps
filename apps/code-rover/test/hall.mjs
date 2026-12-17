@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const base = 'http://127.0.0.1:49771/';
 const flightCases=Array.from({length:14},(_,i)=>contract(i+1,0).answer);
 const total = Number(process.argv[2] || 800);
-assert.ok([20,23,24,30,800,1000].includes(total));
+assert.ok([20,23,24,30,800,1000,1200].includes(total));
 const source = await build({
   entryPoints: [fileURLToPath(new URL('../src/room-client.js', import.meta.url))],
   format: 'iife', globalName: 'rover', bundle: true, write: false,
@@ -103,6 +103,18 @@ try {
               }
               if(s.me.cadet?.sent)seat['rescue'+e.stage]=true;
               if(e.closed&&e.entries===total&&s.me.cadet?.work===2)seat.returned=true;
+            }
+            if(s.campaign?.kind==='human'){
+              const e=s.campaign;
+              if(e.register||e.seed||e.lanes||e.solution||e.hits)window.traffic.errors.push('register disclosure');
+              if(!e.closed&&seat.register!==e.stage){
+                seat.register=e.stage;
+                const v=s.me.cadet.register.value;
+                const x=e.stage===0?v*2+e.week:e.stage===1?(v%2?v+1:v/2):e.registers.reduce((a,b)=>a+b,0);
+                client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,x});
+              }
+              if(s.me.cadet?.sent)seat['human'+e.stage]=true;
+              if(e.closed&&e.entries===total&&e.ending.includes('online'))seat.pipeline=true;
             }
             if(s.campaign?.kind==='grandTour'){
               const e=s.campaign;
@@ -306,7 +318,7 @@ try {
   }
   await all('safe');
   console.log(total,'Disaster Day students credited through all three shifts, no outstanding damage');
-  for(const [kind,prop,n,done] of [['commons','trip',3,'settled'],['medley','event',4,'medals']]){
+  for(const [kind,prop,n,done] of [['human','human',3,'pipeline'],['commons','trip',3,'settled'],['medley','event',4,'medals']]){
     await host.locator('#campaignGame').selectOption(kind);
     await host.locator('#launchCampaign').click();
     for(let j=0;j<n;j++){

@@ -1,3 +1,5 @@
+import {gameBoard,gameEntry} from './crew-stage.js';
+import {isCrewGame} from './constellation.js';
 import {cue} from './crew-audio.js';
 import {gate,gateProgram,verified} from './telemetry.js';
 import {editor} from './rescue-base.js';
@@ -18,6 +20,7 @@ import { tutorHints } from './paired-lab.js';
 import { stationArt } from './station-art.js';
 
 export function festivalBoard(e) {
+  if(isCrewGame(e.kind))return gameBoard(e);
   const { kind, stage: i, prompt: q } = e;
   const card = box(
     node(
@@ -157,6 +160,7 @@ export function catchUp(w, title = 'Need another example?', kind, stage) {
   return v;
 }
 export function enterFestival({ e, me, entry, area, output, run, stop, submit, contribute, player }) {
+  if(isCrewGame(e.kind))return gameEntry({e,me,entry,area,output,run,stop,submit,contribute});
   const { kind, prompt: q } = e;
   if (q.choices) {
     let choice = -1;

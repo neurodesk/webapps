@@ -1,3 +1,4 @@
+import {mockTopics} from './paper-partner.js';
 import { fullPaper, totalMarks, objectivesPanel } from './full-paper.js';
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
 import { today, topic } from './study-bank.js';
@@ -328,7 +329,7 @@ export function personalMock(panel, ctx) {
     }
   }
   function start(through) {
-    const chosen = weakest(player.data, week, 3, today(), through);
+    const chosen = mockTopics(player.data, week, through);
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     session = {
       end: Date.now() + chosen.length * 300000,
@@ -534,13 +535,13 @@ export function personalMock(panel, ctx) {
     let through = week;
     const list = note('');
     function refresh() {
-      list.textContent = weakest(player.data, week, 3, today(), through)
+      list.textContent = mockTopics(player.data, week, through)
         .map((r) => topic(r.w) + ' · ' + r.state)
         .join(' / ');
     }
     form.append(
       note(
-        'Select up to three topics automatically from your recent attempts, overdue recall and confidence. You can limit the syllabus.',
+        'Select up to three topics automatically from repeated coding mistakes, recent attempts, overdue recall and confidence. You can limit the syllabus.',
       ),
       field(
         'mockScope',
