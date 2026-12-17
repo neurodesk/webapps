@@ -160,3 +160,5 @@ export * from './elements/index.js';
 export * from './ui/templates.js';
 export { createNiivueContrastAdapter } from './viewer/contrast.js';
 export type { ContrastAdapter, ContrastChangeHint, ContrastPanelDescriptor, ContrastSource, ContrastTarget, NiivueContrastOptions } from './viewer/contrast.js';
+export { applyLabelColormap } from './viewer/labelColormap.js';
+export type { LabelColormapTable, LabelColormapTarget } from './viewer/labelColormap.js';

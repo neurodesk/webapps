@@ -12,8 +12,6 @@ export const exclusions = {
   'packages/mri2vid/src/vendor/mp4-muxer.js': 'Third-party muxer distribution.',
   'apps/mri2vid/web/js/vendor/niivue.js': 'Third-party NiiVue distribution.',
   'packages/mri2vid/src/vendor/webm-muxer.js': 'Third-party muxer distribution.',
-  'packages/runtime-support/vendor/freebrowse/dist-lib/index.js': 'Vendored FreeBrowse build, upstream-owned.',
-  'packages/runtime-support/vendor/freebrowse/dist-lib/react.js': 'Vendored FreeBrowse build, upstream-owned.',
   'packages/easy-mp2rage/wasm/mp2rage_wasm.js': 'Generated wasm-bindgen glue, rebuilt by WASM parity CI.',
   'packages/nii2tvx/wasm/nii2tvx.mjs': 'Generated Emscripten glue, rebuilt by make.',
   'packages/ants-denoise/wasm/ants-denoise.mjs': 'Generated Emscripten glue, rebuilt by scripts/build.sh in that package.',

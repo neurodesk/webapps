@@ -207,7 +207,11 @@ export class SctViewer {
     target.tracked.set(volume.id, { file: entry.file, stage: entry.stage, key: entryKey(entry) });
     if (entry.labelColormap) {
       // NiiVue clamps `I` in place, so it gets its own copy.
-      await target.nv.setColormapLabel(index, { ...entry.labelColormap, I: [...entry.labelColormap.I] });
+      const colormap = target.nv.addColormap(
+        entry.colormapKey || `sct-${entry.stage || index}`,
+        { ...entry.labelColormap, I: [...entry.labelColormap.I] },
+      );
+      await target.nv.setVolume(index, { colormap });
     }
   }
 

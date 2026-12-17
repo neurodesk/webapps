@@ -1,7 +1,7 @@
 import examples from '../examples.json';
 import appPackage from '../package.json';
 import { createRunState, summarizeLabels, registerAppAutomation, createNiivueAdapter } from '@neurodesk/webapp-components/automation';
-import { createExampleSelector } from '@neurodesk/webapp-components/ui';
+import { applyLabelColormap, createExampleSelector } from '@neurodesk/webapp-components/ui';
 import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from '@niivue/niivue';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import {
@@ -265,7 +265,7 @@ async function show(stage = labels ? 'labels' : 'original') {
     await nv.loadVolumes(volumes);
     if (revision !== viewRevision) return false;
     // Label names too, so the location bar reads e.g. "Left-Hippocampus".
-    if (labelOverlay) await nv.setColormapLabel(1, freesurferLut);
+    if (labelOverlay) await applyLabelColormap(nv, 1, freesurferLut);
     if (revision !== viewRevision) return false;
     displayedStage = stage;
     $('viewerError').hidden = true;

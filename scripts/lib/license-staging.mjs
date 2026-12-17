@@ -185,9 +185,9 @@ const NPM_INLINE_FALLBACK_LICENSES = Object.freeze({
       ].join('\n'),
     ],
   ],
-  // FreeBrowse (https://github.com/pwighton/freebrowse/blob/eae80a127fdd99974c80952e890bf18aa6e9d5dd/LICENSE):
-  // vendored library tarball omits the root BSD 2-Clause LICENSE file (frontend/package.json says MIT,
-  // while the repository's root LICENSE at the pinned commit is BSD 2-Clause; we stage the root text).
+  // FreeBrowse (https://github.com/freesurfer/freebrowse/blob/main/LICENSE):
+  // published npm tarball omits the root BSD 2-Clause LICENSE file (frontend/package.json says MIT,
+  // while the repository's root LICENSE is BSD 2-Clause; we stage the root text).
   freebrowse: [
     [
       'LICENSE',
