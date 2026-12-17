@@ -151,9 +151,11 @@ export function catchUp(w, title = 'Need another example?', kind, stage) {
     codeBlock(q.code),
     answer,
     action('catchUpCheck', 'Check privately', () => {
+      const input=answer.value.trim();
+      const sameValue=isCrewGame(kind) && /^-?\d+\.0$/.test(q.answer) && /^-?\d+(\.0+)?$/.test(input) && Number(input)===Number(q.answer);
       result.textContent =
-        answer.value.trim() === q.answer
-          ? 'Correct. Return to the live task.'
+        input === q.answer || sameValue
+          ? sameValue && input!==q.answer ? 'Correct value. Python prints '+q.answer+' because / returns a float.' : 'Correct. Return to the live task.'
           : q.why ?? q.steps.map((x) => x[1]).join(' ');
     }),
     result,

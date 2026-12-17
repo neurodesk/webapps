@@ -1,8 +1,8 @@
 import { traceCard } from './study-bank.js';
 import { intervention } from './constellation.js';
 
-// A different input and a short model program for every repair. These
-// exercises contain no ballot options or live keys.
+// Private examples use related operations on other inputs. A student may
+// practise a stage only after it has closed.
 const repairs = [
   [
     ['Count equal groups with multiplication.', 'print(5 * 4)', 20],
@@ -163,7 +163,7 @@ export function stageExercise(kind, stage, w) {
       why,
       code: (code.includes('np.') ? 'import numpy as np\n' : '') + code,
       answer: n === true ? 'True' : String(n),
-      follow: 'Change one value. Explain which line changes the output.',
+      follow: 'Change one value. Predict the new output and explain why.',
     };
   }
   if (kind === 'universe') {
@@ -171,11 +171,11 @@ export function stageExercise(kind, stage, w) {
     return {
       code: q.code,
       answer: q.answer,
-      why: q.steps.at(-1)[1],
+      why: q.steps.at(-2)[1] + (stage === 2 ? ' ' + q.steps.at(-1)[1] : ''),
       follow:
         stage === 1
           ? 'Label the input and trace the first change.'
-          : 'Change a boundary value and predict the result again.',
+          : 'Change one input and predict the result again.',
     };
   }
   const [code, n, follow] = cases[kind][stage];

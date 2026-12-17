@@ -45,7 +45,7 @@ const cards = [
   [
     ['a = [3, n, 4, 5]\nprint(a[@])', '0', '1', '-1', '2', (n) => n],
     ['a = [2, n, 3, 4]\nprint(sum(a[@]))', '1:2', '1:3', ':2', '1:', (n) => n + 3],
-    ['a = [n]\nb = @\nb.append(2)\nprint(len(a))', 'a', 'a[:]', '[a][0]', 'a if n else []', () => 1],
+    ['a = [n]\nalias = a\nb = @\nb.append(2)\nprint(len(a))', 'a', 'a[:]', '[a][0]', 'alias', () => 1],
   ],
   [
     [
@@ -119,7 +119,7 @@ const cards = [
       (n) => n,
     ],
     [
-      'actual = n\nmodel = 2*n\nprint(round(100*abs(actual-model)/@))',
+      '# Percentage error relative to the model\nactual = n\nmodel = 2*n\nprint(round(100*abs(actual-model)/@))',
       'actual',
       'model',
       '100',
@@ -129,22 +129,22 @@ const cards = [
     [
       'readings = [n, n+3, n+6]\nprint(@)',
       'sum(readings)',
-      'sum(readings)//3',
+      'sum(readings) / 3',
       'max(readings)',
       'min(readings)',
-      (n) => n + 3,
+      (n) => (n + 3).toFixed(1),
     ],
   ],
   [
     ['x0, x1 = 2, n\nprint(@)', 'x0 - x1', 'x1 - x0', 'x1 + x0', 'x1', (n) => n - 2],
-    ['dt = 2\ndx = n*2\nprint(dx @ dt)', '*', '//', '+', '-', (n) => n],
+    ['dt = 2\ndx = n*2\nprint(dx @ dt)', '*', '/', '+', '-', (n) => n.toFixed(1)],
     [
-      't = [0, 1, 3]\nx = [1, 2, 2*n+2]\nprint((x[2] - x[1]) // @)',
+      't = [0, 1, 3]\nx = [1, 2, 2*n+2]\nprint((x[2] - x[1]) / @)',
       't[2]',
       '(t[2] - t[1])',
       't[1]',
       '(t[2] + t[1])',
-      (n) => n,
+      (n) => n.toFixed(1),
     ],
   ],
   [
@@ -165,19 +165,19 @@ const cards = [
       (n) => n + 2,
     ],
     [
-      'class Bot:\n    pass\na = Bot()\na.x = n\nb = @\nb.x = 1\nprint(a.x)',
+      'class Bot:\n    pass\na = Bot()\na.x = n\nalias = a\nb = @\nb.x = 1\nprint(a.x)',
       'a',
       'Bot()',
       '[a][0]',
-      'a if n else Bot()',
+      'alias',
       (n) => n,
     ],
   ],
   [
     ['draws = [1, n, n+1]\nprint(sum(x @ n for x in draws))', '<', '<=', '==', '>', () => 2],
-    ['hits = 1\ntrials = 4\nprint(100 * hits @ trials)', '*', '//', '+', '-', () => 25],
+    ['hits = n\ntrials = 4*n\nprint(100 * hits @ trials)', '*', '//', '+', '-', () => 25],
     [
-      'trials = [0, 1, 1, 0, 1]\nprint(100 * sum(trials) // @)',
+      'trials = [0, 1, 1, 0, 1] * n\nprint(100 * sum(trials) // @)',
       '100',
       'len(trials)',
       'sum(trials)',
@@ -186,7 +186,14 @@ const cards = [
     ],
   ],
   [
-    ['a = [n, 2]\nb = @\nb[0] = 0\nprint(sum(a))', 'a', 'a.copy()', '[a][0]', 'a if n else []', (n) => n + 2],
+    [
+      'a = [n, 2]\nalias = a\nb = @\nb[0] = 0\nprint(sum(a))',
+      'a',
+      'a.copy()',
+      '[a][0]',
+      'alias',
+      (n) => n + 2,
+    ],
     ['a = [n, 3, 2]\nprint(sum(a[@]))', ':', ':-1', '1:', '1:-1', (n) => n + 3],
     [
       'def count(a):\n    hits = 0\n    for x in a:\n        if x % 2 == 0:\n            hits @ 1\n    return hits\nprint(count([1, 2, 2*n]))',
@@ -217,7 +224,7 @@ export function cupRepair(week, stage, roll) {
     target,
     question: {
       title:
-        'Repair “' +
+        (week === 10 && stage === 1 ? 'Repair the denominator “' : 'Repair “') +
         broken +
         '” on line ' +
         line +
