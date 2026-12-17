@@ -6,9 +6,12 @@ import NiiVue, {
   chunkVolumeGrid,
   createStreamingNVImage,
   DRAG_MODE,
+  mmToSlice2D,
   type NVChunkedVolume,
   type NVImage,
   SLICE_TYPE,
+  slice2DToMM,
+  type VectorAnnotation,
   type VolumeChunkSource,
 } from '@niivue/niivue'
 import '@neurodesk/webapp-components/styles/imaging-workspace.css'
@@ -364,6 +367,7 @@ interface RangeStats {
   cacheBytes: number
   fullFileFallbacks: number
   failures: number
+  activeReads: number
   lastRequests: string[]
 }
 
@@ -736,6 +740,7 @@ function defaultShareState(): ShareableViewState {
 function applySharedControlSettings(
   settings: ShareableViewState,
   applyWindow = true,
+  applyToggles = true,
 ): void {
   if (
     [...els.layout.options].some(
@@ -757,9 +762,11 @@ function applySharedControlSettings(
   }
   els.scrollZoomSpeed.value = String(settings.scrollZoomSpeed)
   els.detailBudget.value = String(settings.detailBudgetGiB)
-  els.showCrosshair.checked = settings.showCrosshair
-  els.showScaleBar.checked = settings.showScaleBar
-  els.showStats.checked = settings.showStats
+  if (applyToggles) {
+    els.showCrosshair.checked = settings.showCrosshair
+    els.showScaleBar.checked = settings.showScaleBar
+    els.showStats.checked = settings.showStats
+  }
   syncWindowControlValues()
   syncScrollZoomSpeed()
   syncDetailBudget()
@@ -795,6 +802,7 @@ function freshStats(): RangeStats {
     cacheBytes: 0,
     fullFileFallbacks: 0,
     failures: 0,
+    activeReads: 0,
     lastRequests: [],
   }
 }
@@ -1660,7 +1668,8 @@ function waitForStainLayerUploads(signal?: AbortSignal): Promise<void> {
       const stream = nv?.chunkStreamStats()
       const elapsed = performance.now() - startedAt
       const hasUploadWork = Boolean(
-        stream && (stream.pending > 0 || stream.inFlight > 0),
+        stats.activeReads > 0 ||
+          (stream && (stream.pending > 0 || stream.inFlight > 0)),
       )
       if (hasUploadWork) {
         sawUploadWork = true
@@ -1702,6 +1711,7 @@ async function updateStainLayerVisibilityNow(
   activeLayerId?: string | null,
 ): Promise<void> {
   if (!nv) return
+  const windowRevisionAtStart = manualWindowRevision
   const selectedLayerId = activeLayerId ?? activeStainLayerId
   const selectedRuntime = selectedLayerId
     ? (stainLayerRuntimes.get(selectedLayerId) ?? null)
@@ -1747,7 +1757,11 @@ async function updateStainLayerVisibilityNow(
   const selectedWindow = selectedRuntime
     ? windowForStainRuntime(selectedRuntime)
     : null
-  if (selectedRuntime && selectedWindow) {
+  if (
+    selectedRuntime &&
+    selectedWindow &&
+    manualWindowRevision === windowRevisionAtStart
+  ) {
     const activeIndex = volumeIndexForRuntime(selectedRuntime)
     if (activeIndex >= 0) {
       selectedRuntime.source.defaultWindow = selectedWindow
@@ -1756,7 +1770,10 @@ async function updateStainLayerVisibilityNow(
         calMax: selectedWindow.max,
       })
       signal.throwIfAborted()
-      if (selectedLayerId === activeStainLayerId) {
+      if (
+        selectedLayerId === activeStainLayerId &&
+        manualWindowRevision === windowRevisionAtStart
+      ) {
         setWindowControls(selectedWindow, selectedRuntime.source.dtype)
         commitAppliedWindow(selectedRuntime.source, selectedWindow)
       }
@@ -3322,7 +3339,10 @@ function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
     }
 
     const requestKey = rangeRequestKey(request.chunkIndex)
-    stats.requested.add(requestKey)
+    const currentStats = stats
+    currentStats.requested.add(requestKey)
+    currentStats.activeReads++
+    syncTileLoadingIndicator()
     const start = request.chunkIndex * source.chunkBytes
     const next = fetchByteRange(
       source.dataUrl,
@@ -3332,12 +3352,15 @@ function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
     ).then(
       (bytes) => {
         cache.set(request.chunkIndex, bytes)
-        stats.completed.add(requestKey)
-        stats.decodedBytes += bytes.byteLength
+        currentStats.completed.add(requestKey)
+        currentStats.decodedBytes += bytes.byteLength
         renderHud()
         return bytes
       },
-    )
+    ).finally(() => {
+      currentStats.activeReads = Math.max(0, currentStats.activeReads - 1)
+      syncTileLoadingIndicator()
+    })
     renderHud()
     return next
   }
@@ -3497,7 +3520,10 @@ function createMosaicPyramidSource(
         request.texOrigin,
         request.texDims,
       )
-      stats.requested.add(key)
+      const currentStats = stats
+      currentStats.requested.add(key)
+      currentStats.activeReads++
+      syncTileLoadingIndicator()
       renderHud()
       try {
         const bytes = await fetchMosaicRegion(
@@ -3508,16 +3534,19 @@ function createMosaicPyramidSource(
           signal,
         )
         observeChunkForAutoWindow(source, bytes)
-        stats.completed.add(key)
-        stats.decodedBytes += bytes.byteLength
+        currentStats.completed.add(key)
+        currentStats.decodedBytes += bytes.byteLength
         renderHud()
         return bytes
       } catch (error) {
         if (!isAbortError(error)) {
-          stats.failures++
+          currentStats.failures++
           renderHud()
         }
         throw error
+      } finally {
+        currentStats.activeReads = Math.max(0, currentStats.activeReads - 1)
+        syncTileLoadingIndicator()
       }
     },
   })
@@ -3547,21 +3576,27 @@ function createOmezarrPyramidSource(
         request.texOrigin,
         request.texDims,
       )
-      stats.requested.add(key)
+      const currentStats = stats
+      currentStats.requested.add(key)
+      currentStats.activeReads++
+      syncTileLoadingIndicator()
       renderHud()
       try {
         const bytes = await read(level, signal)
         observeChunkForAutoWindow(source, bytes)
-        stats.completed.add(key)
-        stats.decodedBytes += bytes.byteLength
+        currentStats.completed.add(key)
+        currentStats.decodedBytes += bytes.byteLength
         renderHud()
         return bytes
       } catch (err) {
         if (!isAbortError(err)) {
-          stats.failures++
+          currentStats.failures++
           renderHud()
         }
         throw err
+      } finally {
+        currentStats.activeReads = Math.max(0, currentStats.activeReads - 1)
+        syncTileLoadingIndicator()
       }
     })
   }
@@ -3653,7 +3688,10 @@ function createOmezarrRenderCropVolume(
     )
     const texDims = request.desc.texDims
     const key = omezarrRequestKey(level.level, texOrigin, texDims)
-    stats.requested.add(key)
+    const currentStats = stats
+    currentStats.requested.add(key)
+    currentStats.activeReads++
+    syncTileLoadingIndicator()
     renderHud()
     try {
       const fetchRequest: ChunkedVolumeFetch = {
@@ -3669,16 +3707,19 @@ function createOmezarrRenderCropVolume(
             )
           : await fetchOmezarrRegion(level, fetchRequest, signal)
       observeChunkForAutoWindow(source, bytes)
-      stats.completed.add(key)
-      stats.decodedBytes += bytes.byteLength
+      currentStats.completed.add(key)
+      currentStats.decodedBytes += bytes.byteLength
       renderHud()
       return bytes
     } catch (error) {
       if (!isAbortError(error)) {
-        stats.failures++
+        currentStats.failures++
         renderHud()
       }
       throw error
+    } finally {
+      currentStats.activeReads = Math.max(0, currentStats.activeReads - 1)
+      syncTileLoadingIndicator()
     }
   }
   volume.chunkPlan = plan
@@ -4346,10 +4387,11 @@ function syncScaleIndicatorVisibility(): void {
 
 function syncTileLoadingIndicator(): void {
   const stream = nv?.chunkStreamStats()
+  const inFlight = Math.max(stream?.inFlight ?? 0, stats.activeReads)
   els.canvas.dataset.streamResident = String(stream?.resident ?? 0)
   els.canvas.dataset.streamPending = String(stream?.pending ?? 0)
-  els.canvas.dataset.streamInFlight = String(stream?.inFlight ?? 0)
-  const count = loadingTileCount(stream?.pending, stream?.inFlight)
+  els.canvas.dataset.streamInFlight = String(inFlight)
+  const count = loadingTileCount(stream?.pending, inFlight)
   if (count !== displayedLoadingTiles) {
     displayedLoadingTiles = count
     els.status.dataset.tilesLoading = String(count)
@@ -4422,8 +4464,35 @@ function toggleInteractionTool(): void {
   syncInteractionTool()
 }
 
+let nextMeasurementId = 0
+
+function measurementAnnotations(): readonly VectorAnnotation[] {
+  if (!nv) return []
+  return nv.annotations.filter(
+    (annotation) => annotation.shape?.type === 'measureLine',
+  )
+}
+
+function annotationToMeasurement(annotation: VectorAnnotation) {
+  const shape = annotation.shape
+  if (!shape) return null
+  const startMM = slice2DToMM(shape.start, annotation.slicePosition, annotation.sliceType)
+  const endMM = slice2DToMM(shape.end, annotation.slicePosition, annotation.sliceType)
+  const distance =
+    annotation.stats?.length ??
+    Math.hypot(endMM[0] - startMM[0], endMM[1] - startMM[1], endMM[2] - startMM[2])
+  return { startMM, endMM, distance }
+}
+
+function currentMeasurements() {
+  return measurementAnnotations()
+    .map(annotationToMeasurement)
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+}
+
 function clearMeasurements(): void {
-  nv?.clearMeasurements()
+  const ids = measurementAnnotations().map((annotation) => annotation.id)
+  if (ids.length > 0) nv?.removeAnnotations(ids)
   syncNvSlideView()
   els.clearMeasurements.disabled = true
   els.measurementStatus.value =
@@ -4445,23 +4514,51 @@ function sliceTypeForVolumePlane(plane: VolumePlane): number {
   return exhaustive
 }
 
+function slicePositionMMForSliceType(
+  pointMM: readonly [number, number, number],
+  sliceType: number,
+): number {
+  if (sliceType === SLICE_TYPE.CORONAL) return pointMM[1]
+  if (sliceType === SLICE_TYPE.SAGITTAL) return pointMM[0]
+  return pointMM[2]
+}
+
 function addNvSlideMeasurement(
   measurement: NvSlideMeasurementCreation,
 ): void {
-  nv?.addMeasurement(
-    [...measurement.startMM],
-    [...measurement.endMM],
-    {
-      sliceType: sliceTypeForVolumePlane(measurement.plane),
-      slicePosition: measurement.slicePosition,
+  if (!nv) return
+  const sliceType = sliceTypeForVolumePlane(measurement.plane)
+  const annotation = nv.placeAnnotation({
+    id: `zarro-measure-${++nextMeasurementId}`,
+    label: nv.annotationActiveLabel,
+    group: nv.annotationActiveGroup,
+    sliceType,
+    slicePosition: slicePositionMMForSliceType(measurement.startMM, sliceType),
+    polygons: [],
+    style: { ...nv.annotationStyle },
+    stats: {
+      area: 0,
+      min: 0,
+      mean: 0,
+      max: 0,
+      stdDev: 0,
+      length: measurement.distance,
     },
-  )
+    shape: {
+      type: 'measureLine',
+      start: mmToSlice2D([...measurement.startMM], sliceType),
+      end: mmToSlice2D([...measurement.endMM], sliceType),
+    },
+  })
+  nv.addAnnotation(annotation)
 }
 
 function removeMeasurement(index: number): void {
   if (!nv) return
-  nv.removeMeasurement(index)
-  const remaining = nv.getMeasurements().length
+  const target = measurementAnnotations()[index]
+  if (!target) return
+  nv.removeAnnotation(target.id)
+  const remaining = measurementAnnotations().length
   els.clearMeasurements.disabled = remaining === 0
   els.measurementStatus.value =
     remaining === 0
@@ -4474,9 +4571,15 @@ function handleMeasurementContextMenu(event: MouseEvent): void {
   if (!nv || event.shiftKey) return
   const point = nv.clientToCanvas(event.clientX, event.clientY)
   if (!point) return
-  const cssToCanvas = els.canvas.width / Math.max(1, els.canvas.clientWidth)
-  const index = nv.pickMeasurement(point[0], point[1], 12 * cssToCanvas)
-  if (index === null) return
+  const picked = nv.pickAnnotation(point[0], point[1], {
+    tolerancePx: 12,
+    accept: (annotation) => annotation.shape?.type === 'measureLine',
+  })
+  if (!picked) return
+  const index = measurementAnnotations().findIndex(
+    (annotation) => annotation.id === picked.annotation.id,
+  )
+  if (index < 0) return
   event.preventDefault()
   removeMeasurement(index)
 }
@@ -4908,7 +5011,7 @@ function syncNvSlideView(): void {
       els.interactionTool.getAttribute('aria-pressed') === 'true'
         ? 'measurement'
         : 'navigation',
-    measurements: nv?.getMeasurements() ?? [],
+    measurements: currentMeasurements(),
   }
   nvSlideView.update(state)
 }
@@ -5599,7 +5702,7 @@ async function loadOmezarrVolume(
   currentDetailLevel = minLevel
   const volumeId = `${layer?.id ?? source.id}-render-${++streamedVolumeRevision}`
   activeChunkSource = createOmezarrPyramidSource(source, readSession)
-  chunkedVolume = await nv.loadChunkedVolume(
+  const created = await nv.loadChunkedVolume(
     activeChunkSource,
     {
       // NiiVue keys its streamed texture cache by volume URL, which defaults
@@ -5612,7 +5715,6 @@ async function loadOmezarrVolume(
       colormap: els.colormap.value,
       opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
       focus: focusFraction,
-      focusBounds,
       radius: fineLodRadiusForShape(source.shape, ADAPTIVE_FINE_RADIUS),
       minLevel,
       budgetBytes: currentDetailBudgetBytes(),
@@ -5626,8 +5728,13 @@ async function loadOmezarrVolume(
       maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
     },
   )
-  chunkedVolume.volume.chunkExplode = { enabled: false }
-  chunkPlan = chunkedVolume.currentPlan
+  chunkedVolume = created
+  if (focusBounds.length > 0) {
+    await created.setFocus(focusFraction, focusBounds)
+    if (chunkedVolume !== created || readSession.lifetimeSignal.aborted) return
+  }
+  created.volume.chunkExplode = { enabled: false }
+  chunkPlan = created.currentPlan
   lastAdaptiveRequestKey = adaptiveRequestKey(
     minLevel,
     focusFraction,
@@ -5662,7 +5769,7 @@ async function loadMosaicVolume(
   currentDetailLevel = minLevel
   const volumeId = `${layer?.id ?? source.id}-render-${++streamedVolumeRevision}`
   activeChunkSource = createMosaicPyramidSource(source, readSession)
-  chunkedVolume = await nv.loadChunkedVolume(
+  const created = await nv.loadChunkedVolume(
     activeChunkSource,
     {
       id: volumeId,
@@ -5672,7 +5779,6 @@ async function loadMosaicVolume(
       colormap: els.colormap.value,
       opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
       focus: focusFraction,
-      focusBounds,
       radius: fineLodRadiusForShape(source.shape, ADAPTIVE_FINE_RADIUS),
       minLevel,
       budgetBytes: currentDetailBudgetBytes(),
@@ -5684,8 +5790,13 @@ async function loadMosaicVolume(
       maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
     },
   )
-  chunkedVolume.volume.chunkExplode = { enabled: false }
-  chunkPlan = chunkedVolume.currentPlan
+  chunkedVolume = created
+  if (focusBounds.length > 0) {
+    await created.setFocus(focusFraction, focusBounds)
+    if (chunkedVolume !== created || readSession.lifetimeSignal.aborted) return
+  }
+  created.volume.chunkExplode = { enabled: false }
+  chunkPlan = created.currentPlan
   lastAdaptiveRequestKey = adaptiveRequestKey(
     minLevel,
     focusFraction,
@@ -6025,7 +6136,7 @@ async function main(): Promise<void> {
         syncViewControls()
       },
     },
-    regions: { list: () => nv?.getMeasurements() ?? [] },
+    regions: { list: () => currentMeasurements() },
   }))
   nvSlideView = mountNvSlideView(
     els.nvslideView,
@@ -6067,10 +6178,36 @@ async function main(): Promise<void> {
       syncViewControls()
     }
   })
-  nv.addEventListener('measurementCompleted', (event) => {
-    els.measurementStatus.value = `${formatMeasuredDistance(event.detail.distance)} · right-click to remove`
-    els.clearMeasurements.disabled = false
-    syncNvSlideView()
+  nv.addEventListener('annotationChanged', (event) => {
+    const { added, updated, removed } = event.detail
+    const measurements = measurementAnnotations()
+    const changedIds = added.length > 0 ? added : updated
+    if (changedIds.length > 0) {
+      const lastId = changedIds[changedIds.length - 1]
+      const lastAnnotation = measurements.find((annotation) => annotation.id === lastId)
+      const measured = lastAnnotation ? annotationToMeasurement(lastAnnotation) : null
+      if (measured) {
+        els.measurementStatus.value = `${formatMeasuredDistance(measured.distance)} · right-click to remove`
+        els.clearMeasurements.disabled = false
+        syncNvSlideView()
+        return
+      }
+    }
+    if (removed.length > 0 || updated.length > 0 || added.length > 0) {
+      els.clearMeasurements.disabled = measurements.length === 0
+      if (measurements.length === 0) {
+        els.measurementStatus.value =
+          els.interactionTool.getAttribute('aria-pressed') === 'true'
+            ? 'drag across a structure'
+            : 'crosshair movement active'
+      } else {
+        const latest = annotationToMeasurement(measurements[measurements.length - 1])
+        if (latest) {
+          els.measurementStatus.value = `${formatMeasuredDistance(latest.distance)} · right-click to remove`
+        }
+      }
+      syncNvSlideView()
+    }
   })
   nv.addEventListener('locationChange', () => {
     syncAxialSliceControl()
@@ -6478,7 +6615,7 @@ async function main(): Promise<void> {
         stainLayerRuntimeLoads.clear()
         stainLayers = []
         activeStainLayerId = null
-        nv?.clearMeasurements()
+        nv?.clearAnnotations()
         els.measurementStatus.value = ''
         els.clearMeasurements.disabled = true
         for (const layer of resolvedLayers) {
@@ -6558,7 +6695,7 @@ async function main(): Promise<void> {
       !activeSource ||
       activeSource.kind === 'synthetic' ||
       !isGenericDtypeWindow(activeSource.dtype, sharedWindow)
-    applySharedControlSettings(initialSharedSettings, preserveSharedWindow)
+    applySharedControlSettings(initialSharedSettings, preserveSharedWindow, false)
     syncScaleBarVisibility()
     syncCrosshairVisibility()
     if (preserveSharedWindow) {

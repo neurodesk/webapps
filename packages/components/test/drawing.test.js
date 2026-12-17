@@ -253,9 +253,16 @@ test('1.0 adapter sets drawing properties and loads a uint8 File', async () => {
   drawing.setColormap('$slicer3d');
   assert.deepEqual([nv.drawOpacity, nv.drawColormap], [0.5, '$slicer3d']);
   const custom = { R: [0, 255], G: [0, 0], B: [0, 0], A: [0, 255], I: [0, 1] };
-  nv.addColormap = (name, map) => { nv.colormaps = { ...nv.colormaps, [name]: map }; };
+  nv.addColormap = (name, map) => {
+    const canonical = name.replace(/^\w/, (ch) => ch.toUpperCase());
+    nv.colormaps = { ...nv.colormaps, [canonical]: map };
+    return canonical;
+  };
   drawing.setColormap(custom);
-  assert.equal(nv.colormaps[nv.drawColormap], custom);
+  assert.deepEqual(nv.colormaps[nv.drawColormap], { ...custom, labels: ['0', '1'] });
+  const named = { ...custom, labels: ['Background', 'Lesion'] };
+  drawing.setColormap(named);
+  assert.equal(nv.colormaps[nv.drawColormap], named);
   await drawing.setVolumeOpacity(1, 0);
   assert.deepEqual(labelBytes(await drawing.export()), await expectedLabels());
   drawing.close();

@@ -1,5 +1,5 @@
 import examples from '../examples.json'
-import { createExampleSelector } from '@neurodesk/webapp-components/ui'
+import { applyLabelColormap, createExampleSelector } from '@neurodesk/webapp-components/ui'
 import '@neurodesk/webapp-components/styles/imaging-workspace.css'
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace'
 import { bindFileDrop, createInfoDialog, createConsole, createViewerToolbar } from '@neurodesk/webapp-components/ui'
@@ -180,7 +180,7 @@ async function segment({ signal, progress = () => {}, backend = 'auto' } = {}) {
       await nv.addVolume({ url: overlay, name: result.name, opacity: 0.5, colormap: 'warm', calMin: 0.5, calMax: 1 })
     } else {
       await nv.addVolume({ url: overlay, name: result.name, opacity: 0.5 })
-      await nv.setColormapLabel(nv.volumes.length - 1, choice === 'mindsnap' ? MINDSNAP_COLORMAP : SEG_COLORMAP)
+      await applyLabelColormap(nv, nv.volumes.length - 1, choice === 'mindsnap' ? MINDSNAP_COLORMAP : SEG_COLORMAP)
       toolbar.contrast?.sync()
     }
     signal?.throwIfAborted()

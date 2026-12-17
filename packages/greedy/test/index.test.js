@@ -8,6 +8,7 @@ import {
   registerAffineGreedy,
   registerGreedy,
   registerMultichannelAffineGreedy,
+  registerMultichannelCompositiveGreedy,
   registerMultichannelSvfGreedy,
   registerRigidGreedy,
   registerSvfWithInverseGreedy,
@@ -71,6 +72,20 @@ const api = {
       const result = {
         forward: Uint8Array.of(this.channels.length, this.fixedMask ?? 0, this.movingMask ?? 0),
         inverse: Uint8Array.of(matrix ? 1 : 0, Math.round(precision * 10)),
+        freed: false,
+        free() {
+          this.freed = true;
+        },
+        metric,
+        iterations,
+      };
+      created.push(result);
+      return result;
+    }
+    register_compositive(metric, iterations, matrix, precision) {
+      const result = {
+        forward: Uint8Array.of(this.channels.length, this.fixedMask ?? 0, this.movingMask ?? 0, 1),
+        inverse: Uint8Array.of(matrix ? 1 : 0, Math.round(precision * 10), 1),
         freed: false,
         free() {
           this.freed = true;
@@ -155,6 +170,17 @@ test("multichannel registration, inverse warps, and transform chains forward opt
   assert.deepEqual(svf.warp, Uint8Array.of(2, 9, 8));
   assert.deepEqual(svf.inverseWarp, Uint8Array.of(1, 0));
 
+  const comp = registerMultichannelCompositiveGreedy({
+    api,
+    channels,
+    fixedMask: Uint8Array.of(9),
+    movingMask: Uint8Array.of(8),
+    matrix: "aff",
+    warpPrecision: 0,
+  });
+  assert.deepEqual(comp.warp, Uint8Array.of(2, 9, 8, 1));
+  assert.deepEqual(comp.inverseWarp, Uint8Array.of(1, 0, 1));
+
   const single = registerSvfWithInverseGreedy({
     api,
     fixed: Uint8Array.of(1),
@@ -180,7 +206,7 @@ test("multichannel registration, inverse warps, and transform chains forward opt
     }),
     "aff:m:true|warp:7:false|BSPLINE 4|0",
   );
-  assert.equal(created.length, 5);
+  assert.equal(created.length, 7);
   assert.ok(created.every((instance) => instance.freed), "every WASM handle must be freed");
 });
 

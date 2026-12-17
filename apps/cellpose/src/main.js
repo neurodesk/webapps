@@ -5,6 +5,7 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
+  applyLabelColormap,
   createResultList,
   createTrackingFrames,
   createResultArchive,
@@ -299,7 +300,7 @@ function show(labels, snapshot = null) {
     }
     await viewer.loadVolumes(volumes);
     if (labels) {
-      await viewer.setColormapLabel(1, labelColormap(labels.count));
+      await applyLabelColormap(viewer, 1, labelColormap(labels.count));
       await applyDisplay();
     }
     if (!labels) results.setActive(null);

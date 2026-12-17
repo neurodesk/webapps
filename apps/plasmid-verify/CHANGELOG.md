@@ -1,5 +1,11 @@
 # plasmid-verify
 
+## 0.1.20261217
+
+### Patch Changes
+
+- Show a read-only summary of a published study with its citation and license. Viewing it leaves files and results unchanged.
+
 ## 0.1.20261215
 
 ### Patch Changes

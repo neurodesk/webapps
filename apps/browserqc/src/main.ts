@@ -5,7 +5,7 @@ import NiiVueGPU, {
   SLICE_TYPE,
 } from '@niivue/niivue'
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace'
-import { bindFileDrop, createInfoDialog, createConsole, createExampleSelector, createResultList, createViewerToolbar, fetchTemplateFile, ProgressManager, templatesFor, type TemplateCatalogue } from '@neurodesk/webapp-components/ui'
+import { applyLabelColormap, bindFileDrop, createInfoDialog, createConsole, createExampleSelector, createResultList, createViewerToolbar, fetchTemplateFile, ProgressManager, templatesFor, type TemplateCatalogue } from '@neurodesk/webapp-components/ui'
 import '@neurodesk/webapp-components/styles/imaging-workspace.css'
 import { registerAppAutomation, registerViewer, createNiivueAdapter, runAbortable, summarizeLabels, type OperationContext } from '@neurodesk/webapp-components/automation'
 import { downloadBlob, downloadFile, readNifti } from '@neurodesk/webapp-components/file-io'
@@ -118,7 +118,7 @@ let isCleanedUp = false
 let initializationFailure: Error | null = null
 let labelSummary: ReturnType<typeof summarizeLabels> | null = null
 // True while runSegment is mid-flight mutating the NiiVue scene (loadVolumes →
-// addVolume → setColormapLabel). The opacity slider must not re-enter NiiVue during
+// addVolume → applyLabelColormap). The opacity slider must not re-enter NiiVue during
 // that window, so its handler no-ops while busy — see the #ovlSlider listener.
 let busy = false
 let lastReport: QcReport | null = null
@@ -354,7 +354,7 @@ async function runSegment(file: File, options: { backend?: SegmentationBackend; 
       artifacts.push({ role: 'labels', file: new File([bytes], 'labels.nii', { type: 'application/x-nifti' }) })
       await nv.addVolume({ url: artifacts[1].file, name: 'segmentation.nii', opacity })
       current()
-      await nv.setColormapLabel(1, colormap)
+      await applyLabelColormap(nv, 1, colormap)
     } else {
       const names = ['csf', 'gm', 'wm'] satisfies (keyof typeof result.tissues)[]
       for (const name of names) {

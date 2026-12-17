@@ -62,12 +62,17 @@ class FakeNiiVue extends EventTarget {
   async setVolume(index, changes) {
     this.calls.push(['setVolume', index, changes]);
     Object.assign(this.volumes[index], changes);
+    if (changes.colormap && this.colormaps?.has(changes.colormap)) {
+      this.volumes[index].colormapLabel = this.colormaps.get(changes.colormap);
+    }
     this.dispatchEvent(new CustomEvent('volumeUpdated', { detail: { volume: this.volumes[index], changes } }));
   }
 
-  async setColormapLabel(index, colormap) {
-    this.calls.push(['setColormapLabel', index, colormap.labels]);
-    this.volumes[index].colormapLabel = colormap;
+  addColormap(name, colormap) {
+    this.calls.push(['addColormap', name, colormap.labels]);
+    this.colormaps = this.colormaps || new Map();
+    this.colormaps.set(name, colormap);
+    return name;
   }
 
   async saveBitmap(filename) {
@@ -245,7 +250,7 @@ await assert.rejects(
   changed[2] = { ...changed[2], file: lesion2 };
   const mark = nv.calls.length;
   await viewer.showVolumes(changed);
-  assert.deepEqual(nv.calls.slice(mark).map(call => call[0]), ['removeVolume', 'addVolume', 'setColormapLabel']);
+  assert.deepEqual(nv.calls.slice(mark).map(call => call[0]), ['removeVolume', 'addVolume', 'addColormap', 'setVolume']);
   assert.deepEqual(nv.volumes.map(volume => volume.name), ['input.nii', 'seg.nii', 'lesion2.nii']);
   assert.equal(nv.callsNamed('loadVolumes').length, 1, 'the base is not reloaded when only an overlay changes');
 
@@ -424,7 +429,8 @@ await assert.rejects(
     assert.deepEqual(created[0].options, { backend: 'webgl2', isDragDropEnabled: false });
     assert.deepEqual(created[0].callsNamed('loadVolumes'), [['loadVolumes', ['pre_op.nii.gz']]]);
     assert.deepEqual(created[0].callsNamed('addVolume'), [['addVolume', 'pre_seg.nii']], 'a panel shows its own session\'s overlays');
-    assert.deepEqual(created[0].callsNamed('setColormapLabel'), [['setColormapLabel', 1, ['Background', 'Spinal cord']]], 'with the label colours of the single view');
+    assert.deepEqual(created[0].callsNamed('addColormap'), [['addColormap', 'sct-spinalcord', ['Background', 'Spinal cord']]], 'with the label colours of the single view');
+    assert.deepEqual(created[0].callsNamed('setVolume'), [['setVolume', 1, { colormap: 'sct-spinalcord' }]]);
     assert.deepEqual(created[1].callsNamed('addVolume'), [], 'a session without results shows only its image');
     assert.equal(created[1].sliceType, SLICE_TYPE.SAGITTAL, 'panels start in the main viewer layout');
     assert.equal(created[1].secondaryDragMode, DRAG_MODE.pan, 'panels follow the main viewer drag mode, so zoom works alike');

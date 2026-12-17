@@ -1,6 +1,6 @@
 #!/usr/bin/env node --no-warnings
 
-// Asserts the label colormap handed to NiiVue 1.0's `setColormapLabel()`.
+// Asserts the label colormap handed to NiiVue 1.0's `addColormap()` / `setVolume()`.
 // NiiVue builds an index-addressed lookup table from it: entry `I[n]` paints
 // label value `I[n]` with `R/G/B/A[n]` and names it `labels[n]`. The table is
 // sampled nearest-neighbour, so adjacent labels never blend, and it starts at

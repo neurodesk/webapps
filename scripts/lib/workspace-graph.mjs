@@ -295,9 +295,11 @@ export async function loadConservativeWorkspaceGraph(root) {
       }
     }
   }
-  // `moduleUsers(path)`: the nodes that load one module of a shared package
-  // (`packages/components`, `packages/runtime-support`), or null for a file
-  // the planner ties to the whole package.
+  // `moduleUsers(path, manifest)`: the nodes that load one module of a shared
+  // package (`packages/components`, `packages/genomics-core`,
+  // `packages/runtime-support`), or null for a file the planner ties to the
+  // whole package. `manifest` carries `{ before, after }` (or `{ unreadable }`)
+  // for shared `.d.ts` declarations so base-side ambient removals fail closed.
   // `appReaders(path)`: the app ids whose code names `path`, or a directory
   // holding it, in another app's directory. `appsNaming(identifier)`: the app
   // ids whose code names `identifier`, read on first use.
@@ -316,7 +318,7 @@ export async function loadConservativeWorkspaceGraph(root) {
     edges,
     rootScriptsRun,
     jobScripts,
-    moduleUsers: (path) => (moduleUsers ??= sharedModuleUsers(root, graph))(path),
+    moduleUsers: (path, manifest) => (moduleUsers ??= sharedModuleUsers(root, graph))(path, manifest),
     appReaders: (path) => [...appReads]
       .filter(([, targets]) => [...targets].some((target) => path === target || path.startsWith(`${target}/`)))
       .map(([node]) => node.slice('apps/'.length)),

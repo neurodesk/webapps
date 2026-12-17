@@ -716,19 +716,41 @@ test("translated OME-Zarr URLs load as one composite volume", async ({ page }) =
   await expect(page.locator("#axialSlice")).toBeEnabled();
   await page.locator("#layout").selectOption("33");
   await expect.poll(async () => page.locator("#nv-canvas").evaluate((canvas) => {
-    const sizes = (canvas.dataset.streamingScreenLayout ?? "")
+    const tiles = (canvas.dataset.streamingScreenLayout ?? "")
       .split(";")
       .filter(Boolean)
-      .map((tile) => tile.split(":")[1]?.split(",").slice(2).map(Number));
-    const dimensions = sizes.flatMap((size) => size ?? []);
-    return Math.max(...dimensions, 0) - Math.min(...dimensions);
+      .map((tile) => {
+        const [axis, coords] = tile.split(":");
+        const values = coords?.split(",").map(Number) ?? [];
+        return { axis: Number(axis), width: values[2], height: values[3] };
+      })
+      .filter((tile) => Number.isFinite(tile.width) && Number.isFinite(tile.height));
+    if (tiles.length !== 3) return Infinity;
+    const heights = tiles.map((tile) => tile.height);
+    const axial = tiles.find((tile) => tile.axis === 0);
+    const coronal = tiles.find((tile) => tile.axis === 1);
+    const sagittal = tiles.find((tile) => tile.axis === 2);
+    if (!axial || !coronal || !sagittal) return Infinity;
+    // At zoom > 1, NiiVue expands each column tile horizontally into its slot up
+    // to that plane's zoomed physical width (30 mm X for axial/coronal vs 16 mm
+    // Y for sagittal) while keeping all three row heights and scales identical.
+    if (sagittal.width < sagittal.height - 1 || sagittal.width > axial.width + 1) {
+      return Infinity;
+    }
+    return Math.max(
+      Math.max(...heights) - Math.min(...heights),
+      Math.abs(axial.width - coronal.width),
+    );
   })).toBeLessThanOrEqual(1);
   await expect.poll(async () => page.locator("#nv-canvas").evaluate((canvas) => {
-    const inPlaneSpans = (canvas.dataset.streamingSlabSpans ?? "")
+    const slabPairs = (canvas.dataset.streamingSlabSpans ?? "")
       .split(";")
       .filter(Boolean)
-      .flatMap((slab) => slab.split("x").map(Number).filter((span) => span > 0.001));
-    return Math.max(...inPlaneSpans, 0) - Math.min(...inPlaneSpans);
+      .map((slab) => slab.split("x").map(Number).filter((span) => span > 0.001).sort((a, b) => a - b))
+      .filter((spans) => spans.length === 2);
+    if (slabPairs.length !== 3) return Infinity;
+    const minors = slabPairs.map((pair) => pair[0]);
+    return Math.max(...minors) - Math.min(...minors);
   })).toBeLessThanOrEqual(0.001);
   await expect.poll(async () => {
     const path = await page.locator("#crosshairLines").getAttribute("d");

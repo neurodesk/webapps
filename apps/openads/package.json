@@ -1,6 +1,6 @@
 {
   "name": "openads",
-  "version": "0.1.20261125",
+  "version": "0.1.20261217",
   "private": true,
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -18,7 +18,7 @@
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/synthstrip": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.33",
+    "@niivue/niivue": "1.0.0-rc.295",
     "onnxruntime-web": "1.29.0"
   },
   "devDependencies": {

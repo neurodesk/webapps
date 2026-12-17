@@ -730,10 +730,10 @@ jobs:
           browsers: chromium
       - uses: ./.github/actions/composite-site
       # Each target runs the selected tests in six shards on one worker each (12 jobs
-      # total, matching max-parallel: 4 across three balanced waves). With 213 apps and
-      # ~1,134 agent actions per target, three shards reached ~110-120 minutes and timed
-      # out at 120 minutes (ci run 49710035230); six shards keep each job around 55-65
-      # minutes with headroom for model latency jitter and catalog growth.
+      # scheduled across a rolling max-parallel: 4 pool). With 213 apps and ~1,134 agent
+      # actions per target, three shards reached 100-120 minutes and timed out at 120
+      # minutes (ci run 49710035230); with six shards, ci run 49967567390 completed all
+      # 12 jobs in 44-63 minutes each (~160 minutes wall time).
       - name: Run Neurodesk agent interactions across the catalog
         timeout-minutes: 120
         env:

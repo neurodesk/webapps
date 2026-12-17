@@ -35,8 +35,9 @@ pub use reslice::{
     reslice_with_interpolation,
 };
 pub use svf::{
-    SvfMetric, SvfWarps, UNRESTRICTED, invert_warp, register_nmi_svf, register_nmi_svf_masked,
-    register_svf, register_svf_multichannel, register_svf_multichannel_optional_inverse,
+    DeformableUpdate, SvfMetric, SvfWarps, UNRESTRICTED, invert_warp,
+    register_deformable_multichannel, register_nmi_svf, register_nmi_svf_masked, register_svf,
+    register_svf_multichannel, register_svf_multichannel_optional_inverse,
     register_svf_multichannel_restricted, register_svf_with_inverse,
 };
 

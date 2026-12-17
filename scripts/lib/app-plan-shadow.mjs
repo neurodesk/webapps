@@ -25,9 +25,8 @@ const APP_AGENT_DOC = /^apps\/[^/]+\/(?:AGENTS|AGENT|CLAUDE)\.md$/;
 // oracle knows packages, not modules; test/shared-module-users.test.mjs holds
 // that selection to esbuild's module graph instead.
 const SHARED_MODULE = /^packages\/(?:components|genomics-core|runtime-support)\/src\/.+\.(?:[cm]?[jt]s|json)$/;
-const DECLARATION = /\.d\.[cm]?ts$/;
 const CONFIG_JSON = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$/;
-const isNarrowedSharedModule = (path) => SHARED_MODULE.test(path) && !DECLARATION.test(path) && !CONFIG_JSON.test(path);
+const isNarrowedSharedModule = (path) => SHARED_MODULE.test(path) && !CONFIG_JSON.test(path);
 
 function same(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);

@@ -138,7 +138,7 @@ export function registerMultichannelAffineGreedy({
   }
 }
 
-export function registerMultichannelSvfGreedy({
+function registerMultichannelDeformableGreedy(method, {
   api,
   channels,
   fixedMask = null,
@@ -166,7 +166,7 @@ export function registerMultichannelSvfGreedy({
     if (movingMask !== null) session.set_moving_mask(bytes(movingMask));
     // ANTs' --restrict-deformation: weights on the fixed grid's i, j, k axes.
     if (restrictDeformation !== null) session.set_restrict_deformation(Float64Array.from(restrictDeformation));
-    const result = session.register_svf(metric, iterations, matrix, warpPrecision);
+    const result = session[method](metric, iterations, matrix, warpPrecision);
     try {
       return { warp: result.forward, inverseWarp: result.inverse };
     } finally {
@@ -175,6 +175,14 @@ export function registerMultichannelSvfGreedy({
   } finally {
     session.free();
   }
+}
+
+export function registerMultichannelSvfGreedy(options) {
+  return registerMultichannelDeformableGreedy("register_svf", options);
+}
+
+export function registerMultichannelCompositiveGreedy(options) {
+  return registerMultichannelDeformableGreedy("register_compositive", options);
 }
 
 export function registerSvfWithInverseGreedy({

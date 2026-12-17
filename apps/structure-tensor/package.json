@@ -14,7 +14,7 @@
   "dependencies": {
     "@neurodesk/structure-tensor": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.33"
+    "@niivue/niivue": "1.0.0-rc.295"
   },
   "devDependencies": {
     "@playwright/test": "^1.44.0",

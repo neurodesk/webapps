@@ -1,10 +1,11 @@
 use greedy_rs_core::{
-    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, Interpolation, Mat4, NiftiImage,
-    SvfMetric, Transform, UNRESTRICTED, decode_image, decode_vector_field, encode_image,
-    encode_vector_field, encode_vector_field_with_precision, grids_match, invert_warp, read_matrix,
-    register_affine, register_affine_masked, register_affine_multichannel, register_nmi_svf,
-    register_rigid_masked, register_rigid_multichannel, register_svf,
-    register_svf_multichannel_restricted, reslice, reslice_with_background,
+    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, DeformableUpdate, Interpolation,
+    Mat4, NiftiImage, SvfMetric, Transform, UNRESTRICTED, decode_image, decode_vector_field,
+    encode_image, encode_vector_field, encode_vector_field_with_precision, grids_match,
+    invert_warp, read_matrix, register_affine, register_affine_masked,
+    register_affine_multichannel, register_deformable_multichannel, register_nmi_svf,
+    register_rigid_masked, register_rigid_multichannel, register_svf, reslice,
+    reslice_with_background, reslice_with_interpolation,
 };
 use wasm_bindgen::prelude::*;
 
@@ -517,8 +518,8 @@ impl RegistrationChannels {
         Ok(())
     }
 
-    /// ANTs' `--restrict-deformation` for `register_svf`: weights on the fixed grid's
-    /// i, j, k axes (finite, non-negative, not all zero). `[1, 1, 1]` is unrestricted.
+    /// ANTs' `--restrict-deformation` for `register_svf` and `register_compositive`: weights on
+    /// the fixed grid's i, j, k axes (finite, non-negative, not all zero). `[1, 1, 1]` is unrestricted.
     pub fn set_restrict_deformation(&mut self, weights: &[f64]) -> Result<(), JsValue> {
         let weights: [f64; 3] = weights
             .try_into()
@@ -576,7 +577,7 @@ impl RegistrationChannels {
             .collect())
     }
 
-    /// Runs multichannel stationary-velocity deformable registration and
+    /// Runs multichannel stationary-velocity deformable registration (Greedy's `-sv`) and
     /// returns both forward and inverse warps encoded at `warp_precision`
     /// (`0.0` for lossless float32, `0.1` for Greedy's default).
     pub fn register_svf(
@@ -585,6 +586,44 @@ impl RegistrationChannels {
         iterations: &str,
         initial_matrix: Option<String>,
         warp_precision: f64,
+    ) -> Result<SvfResult, JsValue> {
+        self.register_deformable(
+            metric,
+            iterations,
+            initial_matrix,
+            warp_precision,
+            DeformableUpdate::Stationary,
+        )
+    }
+
+    /// Runs multichannel deformable registration with Greedy's default compositive update
+    /// (no `-sv`), as `register_svf` otherwise does. The inverse warp is solved per voxel, as
+    /// Greedy's `-iw` does.
+    pub fn register_compositive(
+        &self,
+        metric: &str,
+        iterations: &str,
+        initial_matrix: Option<String>,
+        warp_precision: f64,
+    ) -> Result<SvfResult, JsValue> {
+        self.register_deformable(
+            metric,
+            iterations,
+            initial_matrix,
+            warp_precision,
+            DeformableUpdate::Compositive,
+        )
+    }
+}
+
+impl RegistrationChannels {
+    fn register_deformable(
+        &self,
+        metric: &str,
+        iterations: &str,
+        initial_matrix: Option<String>,
+        warp_precision: f64,
+        update: DeformableUpdate,
     ) -> Result<SvfResult, JsValue> {
         if self.channels.is_empty() {
             return Err(JsValue::from_str(
@@ -623,15 +662,27 @@ impl RegistrationChannels {
             .moving_mask
             .as_ref()
             .map(|mask| {
+                // Nearest neighbour for NCC, as C++ Greedy resamples the moving mask.
+                let interpolation = match metric {
+                    SvfMetric::Ncc(_) => Interpolation::Nearest,
+                    SvfMetric::Nmi => Interpolation::Linear,
+                };
                 if let Some(matrix) = affine {
-                    reslice(&fixed_grid, mask, &[Transform::Affine(matrix)], None)
-                        .map_err(wasm_error)
+                    reslice_with_interpolation(
+                        &fixed_grid,
+                        mask,
+                        &[Transform::Affine(matrix)],
+                        None,
+                        interpolation,
+                    )
+                    .map_err(wasm_error)
                 } else if !grids_match(&fixed_grid, &mask.grid, 1e-4) {
-                    reslice(
+                    reslice_with_interpolation(
                         &fixed_grid,
                         mask,
                         &[Transform::Affine(Mat4::IDENTITY)],
                         None,
+                        interpolation,
                     )
                     .map_err(wasm_error)
                 } else {
@@ -639,13 +690,14 @@ impl RegistrationChannels {
                 }
             })
             .transpose()?;
-        let (forward, inverse) = register_svf_multichannel_restricted(
+        let (forward, inverse) = register_deformable_multichannel(
             channels,
             self.fixed_mask.clone(),
             moving_mask,
             metric,
             iterations,
             self.restrict,
+            update,
             false,
             true,
             |_, _| {},

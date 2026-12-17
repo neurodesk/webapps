@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { moduleClosure } from './module-closure.mjs';
+import sourceParser from '@neurodesk/code-quality';
+import { declarationClosureDetailed, moduleClosure } from './module-closure.mjs';
 import { SHELL_COMPONENTS } from './standalone.mjs';
 
 // Which modules of a shared package each of its users loads, so that a change
@@ -101,28 +102,95 @@ function* allFiles(dir) {
 }
 
 const exportTarget = (value) => (typeof value === 'string' ? value : value?.import ?? value?.default);
+const exportTypes = (value) => (typeof value === 'object' && value !== null && typeof value.types === 'string' ? value.types : null);
 
-// The file an export subpath (`./ui`, `.`) names, or null.
-function exportedFile(exports, subpath) {
-  let target = exportTarget(exports[subpath]);
+// The files an export subpath (`./ui`, `.`) names: its runtime target and, if
+// declared, its TypeScript declaration target.
+function exportedTargets(exports, subpath, manifestTypes) {
+  let runtime = exportTarget(exports[subpath]);
+  let types = exportTypes(exports[subpath]);
   for (const [key, value] of Object.entries(exports)) {
-    if (!target && key.endsWith('*') && subpath.startsWith(key.slice(0, -1))) {
-      target = exportTarget(value)?.replace('*', subpath.slice(key.length - 1));
+    if (!runtime && !types && key.endsWith('*') && subpath.startsWith(key.slice(0, -1))) {
+      const rest = subpath.slice(key.length - 1);
+      runtime = exportTarget(value)?.replace('*', rest) ?? null;
+      types = exportTypes(value)?.replace('*', rest) ?? null;
     }
   }
-  return target ? posix(join('.', target)) : null;
+  if (!types && subpath === '.' && typeof manifestTypes === 'string') {
+    types = manifestTypes;
+  }
+  return {
+    runtime: runtime ? posix(join('.', runtime)) : null,
+    types: types ? posix(join('.', types)) : null,
+  };
 }
 
-// What one text names in the package: repository paths of files, or WHOLE.
-// `file` is the text's absolute path.
-function referencesIn(text, file, { root, dir, name, exports }) {
-  const found = new Set();
+const MODULE_DECLARATION_NODES = new Set([
+  'ImportDeclaration',
+  'ExportNamedDeclaration',
+  'ExportDefaultDeclaration',
+  'ExportAllDeclaration',
+]);
+
+function hasAmbientDeclaration(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (Array.isArray(node)) return node.some(hasAmbientDeclaration);
+  if (node.type === 'TSModuleDeclaration' && (node.global === true || node.id?.type === 'Literal')) return true;
+  if (node.type === 'TSImportEqualsDeclaration' || node.type === 'TSNamespaceExportDeclaration' || node.type === 'TSExportAssignment') return true;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'parent' || key === 'loc' || key === 'range' || key === 'tokens' || key === 'comments') continue;
+    if (hasAmbientDeclaration(value)) return true;
+  }
+  return false;
+}
+
+// Whether declaration source text is strictly module-scoped: parses cleanly as
+// an ES module (at least one top-level import/export), has no triple-slash
+// directives (checked via parsed comments, covering leading whitespace, BOM and
+// inline block comments), and contains no ambient `declare global`,
+// `declare module '...'`, `import = require(...)`, `export = ...` or
+// `export as namespace`. Any other declaration fails closed.
+export function isScopedDeclarationText(text, filePath = 'declaration.d.ts') {
+  if (typeof text !== 'string') return false;
+  let ast;
+  try {
+    ast = sourceParser.parse(text, { filePath, sourceType: 'module' });
+  } catch {
+    return false;
+  }
+  if ((ast.comments ?? []).some((comment) => comment.type === 'Line' && /^\s*\/\s*</.test(comment.value))) return false;
+  if (!ast.body.some((statement) => MODULE_DECLARATION_NODES.has(statement.type))) return false;
+  return !hasAmbientDeclaration(ast.body);
+}
+
+export function isScopedDeclaration(absolutePath) {
+  if (!isFile(absolutePath)) return false;
+  try {
+    return isScopedDeclarationText(readFileSync(absolutePath, 'utf8'), absolutePath);
+  } catch {
+    return false;
+  }
+}
+
+// What one text names in the package: repository paths of runtime and
+// declaration files, or WHOLE. `file` is the text's absolute path.
+function referencesIn(text, file, { root, dir, name, exports, types }) {
+  const runtime = new Set();
+  const decls = new Set();
   const packageRoot = join(root, dir);
   // A directory below the package root stands for every file in it.
-  const add = (absolute) => {
-    if (isFile(absolute)) found.add(posix(relative(root, absolute)));
-    else if (isDir(absolute) && absolute !== packageRoot) for (const inner of allFiles(absolute)) found.add(posix(relative(root, inner)));
-    else found.add(WHOLE);
+  const add = (absolute, target = runtime) => {
+    if (isFile(absolute)) {
+      const rel = posix(relative(root, absolute));
+      (DECLARATION.test(rel) ? decls : target).add(rel);
+    } else if (isDir(absolute) && absolute !== packageRoot) {
+      for (const inner of allFiles(absolute)) {
+        const rel = posix(relative(root, inner));
+        (DECLARATION.test(rel) ? decls : target).add(rel);
+      }
+    } else {
+      target.add(WHOLE);
+    }
   };
   // A sentence can end on a path: `see packages/components/src/ui/x.js.`
   const trimmed = (inner) => inner.replace(/\.+$/, '');
@@ -134,12 +202,13 @@ function referencesIn(text, file, { root, dir, name, exports }) {
     const sub = trimmed(inner);
     if (!sub && next.endsWith(':') && file.endsWith('package.json')) continue;
     if (!/^(?:["'`?\s),;]|["'`]\s*:)?$/.test(next) && sub === inner) {
-      found.add(WHOLE);
+      runtime.add(WHOLE);
       continue;
     }
-    const exported = exportedFile(exports, `.${sub}`);
+    const resolved = exportedTargets(exports, `.${sub}`, types);
     // Not an export: a path below the installed package (node_modules/<name>/src/x.js).
-    add(join(packageRoot, exported ?? `.${sub}`));
+    add(join(packageRoot, resolved.runtime ?? `.${sub}`), runtime);
+    if (resolved.types) add(join(packageRoot, resolved.types), decls);
   }
 
   // `packages/name/inner`, and `../name/inner` from a sibling directory.
@@ -148,75 +217,114 @@ function referencesIn(text, file, { root, dir, name, exports }) {
     const rest = trimmed(inner);
     const absolute = named === dir ? join(root, dir, `.${rest}`) : ups ? resolve(dirname(file), `${ups}${named}${rest}`) : null;
     if (!absolute || (absolute !== packageRoot && !absolute.startsWith(`${packageRoot}${sep}`))) continue;
-    add(absolute);
+    add(absolute, runtime);
   }
 
   // join(root, 'packages', 'name', ...)
   const [top, leaf] = dir.split('/');
-  if (new RegExp(`['"]${escape(top)}['"],\\s*['"]${escape(leaf)}['"]`).test(text)) found.add(WHOLE);
-  return found;
+  if (new RegExp(`['"]${escape(top)}['"],\\s*['"]${escape(leaf)}['"]`).test(text)) runtime.add(WHOLE);
+  return { runtime, decls };
 }
 
 function referencesOf(user, context, listed) {
   const absolute = join(context.root, user);
   const files = isDir(absolute) ? [...textFiles(absolute)] : isFile(absolute) && TEXT_FILE.test(absolute) ? [absolute] : [];
-  const found = new Set();
+  const runtime = new Set();
+  const decls = new Set();
   for (const file of files) {
     if (statSync(file).size > MAX_TEXT_BYTES) continue;
     let text = readFileSync(file, 'utf8');
     for (const { expression, modules } of listed.filter((entry) => join(context.root, entry.file) === file)) {
       if (!text.includes(expression)) continue;
       text = text.replace(expression, '');
-      for (const module of modules) found.add(`${context.dir}/src/${module}`);
+      for (const module of modules) runtime.add(`${context.dir}/src/${module}`);
     }
-    for (const reference of referencesIn(text, file, context)) found.add(reference);
+    const found = referencesIn(text, file, context);
+    for (const reference of found.runtime) runtime.add(reference);
+    for (const reference of found.decls) decls.add(reference);
   }
-  return found;
+  return { runtime, decls };
 }
 
 function singlePackageModuleUsers(root, graph, dir, listed = DEFAULT_LISTED_READS.get(dir) ?? []) {
   if (!isFile(join(root, dir, 'package.json'))) return () => null;
   const manifest = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'));
   const exports = typeof manifest.exports === 'string' ? { '.': manifest.exports } : manifest.exports ?? { '.': manifest.main ?? './index.js' };
-  const context = { root, dir, name: manifest.name, exports };
+  const types = typeof manifest.types === 'string' ? manifest.types : typeof manifest.typings === 'string' ? manifest.typings : null;
+  const context = { root, dir, name: manifest.name, exports, types };
   const within = (node) => node === dir || node.startsWith(`${dir}/`);
   const users = [...graph.edges].filter(([node, uses]) => !within(node) && [...uses].some(within)).map(([node]) => node);
   const loads = new Map();
   for (const user of users) {
-    const references = referencesOf(user, context, listed);
+    const { runtime, decls } = referencesOf(user, context, listed);
     // A file of the package that the graph found in a root script is an entry point too.
     for (const used of graph.edges.get(user)) {
-      if (within(used) && used !== dir) references.add(isFile(join(root, used)) ? used : WHOLE);
+      if (within(used) && used !== dir) {
+        if (isFile(join(root, used))) (DECLARATION.test(used) ? decls : runtime).add(used);
+        else runtime.add(WHOLE);
+      }
     }
-    // A module that was deleted is still loaded by the module that imports it.
-    loads.set(user, references.has(WHOLE) ? WHOLE : new Set(moduleClosure(root, [...references], { missing: true }).filter(within)));
+    if (runtime.has(WHOLE) || decls.has(WHOLE)) {
+      loads.set(user, WHOLE);
+    } else {
+      // A module that was deleted is still loaded by the module that imports it.
+      const runtimeFiles = moduleClosure(root, [...runtime], { missing: true }).filter(within);
+      const declResult = declarationClosureDetailed(root, [...decls, ...runtimeFiles], { missing: true });
+      if (declResult.opaque) {
+        loads.set(user, WHOLE);
+      } else {
+        loads.set(user, new Set([...runtimeFiles, ...declResult.files.filter(within)]));
+      }
+    }
   }
-  // Declaration files and implicit package/tsconfig JSON files stay with the whole
-  // package: TypeScript, Vite and Node load them implicitly across sibling modules.
-  const followed = (path) => (
-    path.startsWith(`${dir}/src/`)
-    && ((MODULE.test(path) && !DECLARATION.test(path)) || (path.endsWith('.json') && !CONFIG_JSON.test(path)))
-      ? path
-      : null
-  );
-  return (path) => {
-    const module = followed(path);
+  // Ambient/global or deleted declarations and implicit package/tsconfig JSON
+  // files stay with the whole package: TypeScript, Vite and Node load them
+  // implicitly across sibling modules. Module-scoped declarations (.d.ts with
+  // ES module syntax and no ambient global/module blocks, export = or
+  // triple-slash directives, at both base and head when both texts are given)
+  // follow their AST declaration closure.
+  const scopedCache = new Map();
+  const isScopedOnDisk = (path) => {
+    if (!scopedCache.has(path)) scopedCache.set(path, isScopedDeclaration(join(root, path)));
+    return scopedCache.get(path);
+  };
+  const isScoped = (path, manifest) => {
+    if (manifest) {
+      if (manifest.unreadable) return false;
+      if (typeof manifest.after !== 'string' || !isScopedDeclarationText(manifest.after, path)) return false;
+      if (manifest.before !== null && manifest.before !== undefined) {
+        if (typeof manifest.before !== 'string' || !isScopedDeclarationText(manifest.before, path)) return false;
+      }
+      return true;
+    }
+    return isScopedOnDisk(path);
+  };
+  const followed = (path, manifest) => {
+    if (!path.startsWith(`${dir}/src/`)) return null;
+    if (MODULE.test(path)) {
+      if (!DECLARATION.test(path)) return path;
+      return isScoped(path, manifest) ? path : null;
+    }
+    return path.endsWith('.json') && !CONFIG_JSON.test(path) ? path : null;
+  };
+  return (path, manifest) => {
+    const module = followed(path, manifest);
     return module && users.filter((user) => loads.get(user) === WHOLE || loads.get(user).has(module));
   };
 }
 
-// Returns `usersOf(path)`: the graph nodes that load the file at `path` in one
-// of the shared module packages (`dir`, either a single package directory or a
-// list of directories), or null when the analysis does not follow that file
-// (the caller then treats it as the whole package). It follows JavaScript,
-// TypeScript and JSON modules under `src/`.
+// Returns `usersOf(path, manifest)`: the graph nodes that load the file at
+// `path` in one of the shared module packages (`dir`, either a single package
+// directory or a list of directories), or null when the analysis does not
+// follow that file (the caller then treats it as the whole package). It follows
+// JavaScript, TypeScript, module-scoped declarations and JSON modules under `src/`.
 export function sharedModuleUsers(root, graph, dir = SHARED_MODULE_PACKAGES, listed) {
   if (!Array.isArray(dir)) return singlePackageModuleUsers(root, graph, dir, listed);
   const resolvers = dir.map((entry) => ({ prefix: `${entry}/`, entry, resolve: null }));
-  return (path) => {
+  return (path, manifest) => {
     const match = resolvers.find(({ prefix }) => path.startsWith(prefix));
     if (!match) return null;
     match.resolve ??= singlePackageModuleUsers(root, graph, match.entry, match.entry === SHARED_MODULE_PACKAGE ? listed : undefined);
-    return match.resolve(path);
+    return match.resolve(path, manifest);
   };
 }

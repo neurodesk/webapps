@@ -21,6 +21,18 @@ pub enum SvfMetric {
 /// Per-axis update weights that leave the registration unrestricted.
 pub const UNRESTRICTED: [f64; 3] = [1.0, 1.0, 1.0];
 
+/// How each iteration's smoothed, normalized update enters the deformation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeformableUpdate {
+    /// Greedy's `-sv`: the update, scaled by 1/128, is added to a stationary velocity field `v`,
+    /// and the warp is `exp(v)` by six squarings. The inverse is `exp(-v)`.
+    Stationary,
+    /// Greedy's default (no `-sv`): the update `g` is composed into the displacement field,
+    /// `u ← g + u∘(id + g)`, as compositive demons and ANTs do. The inverse is solved per voxel,
+    /// as Greedy's `-iw` does.
+    Compositive,
+}
+
 /// The forward and inverse physical-LPS displacement fields of a stationary-velocity registration.
 #[derive(Clone, Debug)]
 pub struct SvfWarps {
@@ -102,6 +114,30 @@ fn compose_voxel(field: &VectorField, output: &mut [[f32; 3]]) {
                     ],
                 );
                 *out = std::array::from_fn(|axis| current[axis] + sampled[axis]);
+            }
+        }
+    });
+}
+
+/// `output = update + field(id + update)`, Greedy's compositive update
+/// (`interp_vimg(uk, viTemp)` then `vimg_add_in_place`): samples outside the
+/// field count as zero, as in `compose_voxel`.
+fn compose_update(field: &VectorField, update: &VectorField, output: &mut [[f32; 3]]) {
+    let dims = field.grid.dims;
+    for_each_z(output, dims[2], |z, slab| {
+        for (row, y) in slab.chunks_exact_mut(dims[0]).zip(0..dims[1]) {
+            let line = dims[0] * (y + dims[1] * z);
+            for (x, out) in row.iter_mut().enumerate() {
+                let step = update.data[line + x];
+                let sampled = sample_voxel(
+                    field,
+                    [
+                        x as f64 + step[0] as f64,
+                        y as f64 + step[1] as f64,
+                        z as f64 + step[2] as f64,
+                    ],
+                );
+                *out = std::array::from_fn(|axis| step[axis] + sampled[axis]);
             }
         }
     });
@@ -689,15 +725,11 @@ fn solve_voxel_inverse(
     (v, err)
 }
 
-/// Computes the inverse of a saved physical-LPS displacement field by solving
-/// `v(x) + u(x + v(x)) = 0` in voxel space against the edge-clamped field
-/// extension using per-voxel damped 3D Newton iteration. Rejects non-invertible
-/// (folded or collapsing) fields where `det(I + Du) <= 0` at any cell corner,
-/// face centre, or cell centre, and fails if the final composition residual
-/// exceeds 0.01 voxels.
-pub fn invert_warp(field: &VectorField, iterations: usize) -> Result<VectorField> {
-    let forward = lps_to_voxel(field)?;
-    check_invertible(&forward)?;
+/// The per-voxel inverse of a voxel-unit displacement field: solves `v(x) + u(x + v(x)) = 0`
+/// by damped Newton iteration against the edge-clamped field, restarting from the clamped
+/// target where the first solve leaves a residual above 1e-5 voxels. Returns the best estimate
+/// at every voxel without checking it; `invert_warp` adds the invertibility and residual checks.
+fn invert_voxel_field(forward: &VectorField, iterations: usize) -> VectorField {
     let dims = forward.grid.dims;
     let steps = iterations.max(1);
     let mut inverse = VectorField {
@@ -709,7 +741,7 @@ pub fn invert_warp(field: &VectorField, iterations: usize) -> Result<VectorField
             let line = dims[0] * (y + dims[1] * z);
             for (x, out) in row.iter_mut().enumerate() {
                 let pos = [x as f64, y as f64, z as f64];
-                let (mut best_v, best_err) = solve_voxel_inverse(&forward, pos, [0.0; 3], steps);
+                let (mut best_v, best_err) = solve_voxel_inverse(forward, pos, [0.0; 3], steps);
                 if best_err > 1e-5 {
                     let u0 = forward.data[line + x];
                     let clamped = std::array::from_fn(|axis| {
@@ -717,7 +749,7 @@ pub fn invert_warp(field: &VectorField, iterations: usize) -> Result<VectorField
                             .clamp(0.0, (dims[axis].saturating_sub(1)) as f64);
                         target - pos[axis]
                     });
-                    let (alt_v, alt_err) = solve_voxel_inverse(&forward, pos, clamped, steps);
+                    let (alt_v, alt_err) = solve_voxel_inverse(forward, pos, clamped, steps);
                     if alt_err < best_err {
                         best_v = alt_v;
                     }
@@ -726,6 +758,20 @@ pub fn invert_warp(field: &VectorField, iterations: usize) -> Result<VectorField
             }
         }
     });
+    inverse
+}
+
+/// Computes the inverse of a saved physical-LPS displacement field by solving
+/// `v(x) + u(x + v(x)) = 0` in voxel space against the edge-clamped field
+/// extension using per-voxel damped 3D Newton iteration. Rejects non-invertible
+/// (folded or collapsing) fields where `det(I + Du) <= 0` at any cell corner,
+/// face centre, or cell centre, and fails if the final composition residual
+/// exceeds 0.01 voxels.
+pub fn invert_warp(field: &VectorField, iterations: usize) -> Result<VectorField> {
+    let forward = lps_to_voxel(field)?;
+    check_invertible(&forward)?;
+    let inverse = invert_voxel_field(&forward, iterations);
+    let dims = forward.grid.dims;
     let mut max_residual = 0.0_f64;
     for z in 0..dims[2] {
         for y in 0..dims[1] {
@@ -843,6 +889,7 @@ pub fn register_svf(
         metric,
         iterations,
         UNRESTRICTED,
+        DeformableUpdate::Stationary,
         verbose,
         false,
         dump,
@@ -899,6 +946,7 @@ pub fn register_svf_multichannel_optional_inverse(
         metric,
         iterations,
         UNRESTRICTED,
+        DeformableUpdate::Stationary,
         verbose,
         compute_inverse,
         dump,
@@ -930,6 +978,7 @@ pub fn register_svf_multichannel_restricted(
         metric,
         iterations,
         restrict,
+        DeformableUpdate::Stationary,
         verbose,
         compute_inverse,
         dump,
@@ -965,6 +1014,39 @@ pub fn register_svf_multichannel(
     })
 }
 
+/// Multichannel deformable registration with either update: Greedy's `-sv`
+/// (`DeformableUpdate::Stationary`, what the `register_svf*` functions run) or its default
+/// (`DeformableUpdate::Compositive`). Masks, restriction weights and the inverse are as in
+/// `register_svf_multichannel_restricted`. With the compositive update the inverse is solved per
+/// voxel like Greedy's `-iw`; it returns the best estimate where a voxel does not converge, as
+/// Greedy does, rather than failing as `invert_warp` does.
+#[allow(clippy::too_many_arguments)]
+pub fn register_deformable_multichannel(
+    channels: Vec<Channel>,
+    fixed_mask: Option<NiftiImage>,
+    moving_mask: Option<NiftiImage>,
+    metric: SvfMetric,
+    iterations: [usize; 3],
+    restrict: [f64; 3],
+    update: DeformableUpdate,
+    verbose: bool,
+    compute_inverse: bool,
+    dump: impl FnMut(&str, &VectorField),
+) -> Result<(VectorField, Option<VectorField>)> {
+    register_svf_internal(
+        channels,
+        fixed_mask,
+        moving_mask,
+        metric,
+        iterations,
+        restrict,
+        update,
+        verbose,
+        compute_inverse,
+        dump,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn register_svf_internal(
     channels: Vec<Channel>,
@@ -973,6 +1055,7 @@ fn register_svf_internal(
     metric: SvfMetric,
     iterations: [usize; 3],
     restrict: [f64; 3],
+    update: DeformableUpdate,
     verbose: bool,
     compute_inverse: bool,
     mut dump: impl FnMut(&str, &VectorField),
@@ -1068,7 +1151,11 @@ fn register_svf_internal(
         moving_pyramids.push(build_pyramid(channel.moving)?);
         weights.push(channel.weight);
     }
-    let moving_mask_levels = moving_mask.map(build_pyramid).transpose()?;
+    let moving_mask_levels = match metric {
+        SvfMetric::Ncc(_) => moving_mask.map(crate::pyramid::build_ncc_mask),
+        SvfMetric::Nmi => moving_mask.map(build_pyramid),
+    }
+    .transpose()?;
     if let Some(level_masks) = &masks {
         let any_active_level = iterations.iter().any(|&n| n > 0);
         let any_active_foreground = iterations
@@ -1147,8 +1234,19 @@ fn register_svf_internal(
             ),
             SvfMetric::Ncc(_) => None,
         };
+        let mut composed_scratch = (update == DeformableUpdate::Compositive)
+            .then(|| vec![[0.0_f32; 3]; velocity.data.len()]);
         for iteration in 0..iterations[level] {
-            let displacement = exp(&velocity, 6)?;
+            // `velocity` holds the stationary velocity (Stationary) or the displacement itself
+            // (Compositive), in voxels of this level.
+            let exponentiated;
+            let displacement = match update {
+                DeformableUpdate::Stationary => {
+                    exponentiated = exp(&velocity, 6)?;
+                    &exponentiated
+                }
+                DeformableUpdate::Compositive => &velocity,
+            };
             let mut total_score = 0.0;
             let mut gradient = VectorField {
                 grid: fixed_pyramids[0][level].grid.clone(),
@@ -1162,7 +1260,7 @@ fn register_svf_internal(
                         &moving_pyramids[ch][level],
                         &bins[ch].1,
                         moving_mask_level,
-                        &displacement,
+                        displacement,
                     )?,
                     (SvfMetric::Ncc(radius), _) => {
                         let (sum_ncc, valid, field) = ncc_gradient_masked(
@@ -1171,7 +1269,7 @@ fn register_svf_internal(
                             mask,
                             moving_mask_level,
                             radius,
-                            &displacement,
+                            displacement,
                         )?;
                         let mean = if valid > 0 {
                             sum_ncc / valid as f64
@@ -1224,9 +1322,20 @@ fn register_svf_internal(
                 &format!("optflow_lev{level:02}_iter{iteration:04}"),
                 &gradient,
             );
-            for (velocity, gradient) in velocity.data.iter_mut().zip(gradient.data) {
-                for component in 0..3 {
-                    velocity[component] += gradient[component] / 128.0;
+            match update {
+                DeformableUpdate::Stationary => {
+                    for (velocity, gradient) in velocity.data.iter_mut().zip(gradient.data) {
+                        for component in 0..3 {
+                            velocity[component] += gradient[component] / 128.0;
+                        }
+                    }
+                }
+                DeformableUpdate::Compositive => {
+                    let scratch = composed_scratch
+                        .as_mut()
+                        .expect("compositive scratch allocated");
+                    compose_update(&velocity, &gradient, scratch);
+                    std::mem::swap(&mut velocity.data, scratch);
                 }
             }
             dump(&format!("uk1_lev{level:02}_iter{iteration:04}"), &velocity);
@@ -1240,6 +1349,10 @@ fn register_svf_internal(
                 .fold(0.0_f32, f32::max);
             println!("END OF LEVEL {level:3}    max |v| = {max:.4} vox");
         }
+    }
+    if update == DeformableUpdate::Compositive {
+        let inverse = compute_inverse.then(|| voxel_to_lps(invert_voxel_field(&velocity, 40)));
+        return Ok((voxel_to_lps(velocity), inverse));
     }
     let forward = voxel_to_lps(exp(&velocity, 6)?);
     let inverse = if compute_inverse {

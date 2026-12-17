@@ -114,8 +114,8 @@ test('holds the budget on a slide-sized pyramid and keeps the focus at the fines
 
   assert.ok(plan.chunks.length <= 512)
   assert.ok(estimatedBytes <= 2 * 1024 * 1024 * 1024)
-  assert.equal(finestLevel(plan), 1)
-  assert.equal(levelOfBrickAt(plan, center), 1)
+  assert.equal(finestLevel(plan), 2)
+  assert.equal(levelOfBrickAt(plan, center), 2)
 })
 
 test('refines the un-biased focus to the finest level in force when context uses a boundary bias', () => {
