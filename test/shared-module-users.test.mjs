@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { build } from 'esbuild';
+import sourceParser from '@neurodesk/code-quality';
 import { createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { moduleClosure } from '../scripts/lib/module-closure.mjs';
+import { declarationClosure, moduleClosure } from '../scripts/lib/module-closure.mjs';
 import {
+  isScopedDeclaration,
   LISTED_READS,
   RUNTIME_SUPPORT_LISTED_READS,
   RUNTIME_SUPPORT_PACKAGE,
@@ -85,13 +87,46 @@ test('TypeScript imports follow emitted extensions and directory indexes, includ
   }
 });
 
-test('declarations, implicit config json, styles and files outside the sources stay with the whole package', async (t) => {
-  const repo = await fixture(t, { 'apps/stack/src/main.ts': "import { read } from '@scope/shared/tiff';\n" }, ['apps/stack']);
-  // TypeScript reaches a declaration through other declarations, and Node/Vite/TS
-  // load nested package.json and tsconfig*.json implicitly across sibling modules.
+test('module-scoped declarations follow their declaration closure without widening runtime selection', async (t) => {
+  const repo = await fixture(t, {
+    'apps/stack/src/main.ts': "import { read } from '@scope/shared/tiff';\n",
+    'apps/spectrum/src/main.ts': "import '@scope/shared/fft';\n",
+    [`${SHARED}/src/tiff-api.d.ts`]: "import type { Helper } from './types';\nexport { Helper };\nexport const read: number;\n",
+    [`${SHARED}/src/types.d.ts`]: "export type Helper = import('./fft.js').FftKind;\n",
+    [`${SHARED}/src/fft.d.ts`]: 'export type FftKind = string;\n',
+    [`${SHARED}/src/strips.d.ts`]: 'export declare const strips: number;\n',
+  }, ['apps/stack', 'apps/spectrum']);
+  // tiff-api.d.ts (via exports.types), types.d.ts (transitively), and strips.d.ts (sibling of strips.js) reach stack.
+  assert.deepEqual(repo.usersOf('src/tiff-api.d.ts'), ['apps/stack']);
+  assert.deepEqual(repo.usersOf('src/types.d.ts'), ['apps/stack']);
+  assert.deepEqual(repo.usersOf('src/strips.d.ts'), ['apps/stack']);
+  // types.d.ts references import('./fft.js') for its type: fft.d.ts reaches both apps, while runtime fft.js stays spectrum-only.
+  assert.deepEqual(repo.usersOf('src/fft.d.ts'), ['apps/stack', 'apps/spectrum']);
+  assert.deepEqual(repo.usersOf('src/fft.js'), ['apps/spectrum']);
+});
+
+test('ambient or deleted declarations, implicit config json, styles and files outside the sources stay with the whole package', async (t) => {
+  const repo = await fixture(t, {
+    'apps/stack/src/main.ts': "import { read } from '@scope/shared/tiff';\n",
+    [`${SHARED}/src/ambient.d.ts`]: 'declare const GLOBAL_X: number;\n',
+    [`${SHARED}/src/global-aug.d.ts`]: 'export {};\ndeclare global { interface Window { nd?: boolean } }\n',
+    [`${SHARED}/src/module-aug.d.ts`]: "export {};\ndeclare module 'other' { export const x: number; }\n",
+    [`${SHARED}/src/triple-slash.d.ts`]: '/// <reference types="node" />\nexport const a: number;\n',
+    [`${SHARED}/src/import-equals.d.ts`]: "import x = require('node:fs');\nexport type X = typeof x;\n",
+    [`${SHARED}/src/umd-ns.d.ts`]: 'export const a: number;\nexport as namespace SharedLib;\n',
+    [`${SHARED}/src/broken.d.ts`]: 'export interface {{{ broken\n',
+  }, ['apps/stack']);
+  // Ambient/global/deleted declarations and nested package.json/tsconfig*.json
+  // stay whole-package: TypeScript, Vite and Node load them implicitly.
   for (const path of [
-    'src/tiff-api.d.ts',
-    'src/strips.d.ts',
+    'src/ambient.d.ts',
+    'src/global-aug.d.ts',
+    'src/module-aug.d.ts',
+    'src/triple-slash.d.ts',
+    'src/import-equals.d.ts',
+    'src/umd-ns.d.ts',
+    'src/broken.d.ts',
+    'src/deleted.d.ts',
     'src/package.json',
     'src/extra/package.json',
     'src/extra/tsconfig.json',
@@ -235,12 +270,25 @@ test('a change to one runtime-support module selects the apps that load it', () 
   }
   const niimathWorker = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/niimath/worker.js`);
   for (const app of ['deface', 'syncro']) assert.ok(niimathWorker.includes(app), app);
-  // Declarations, implicit config JSON, WASM, COI service worker and scripts outside src/ still select the catalogue.
+  // Module-scoped declarations narrow to the apps that load their entry points.
+  const mindgrabDts = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/mindgrab/backend.d.ts`);
+  for (const app of ['brain2print', 'noddi', 'sdc', 'hmc', 'n4']) assert.ok(mindgrabDts.includes(app), app);
+  for (const app of ['dermoscope', 'cbct-ceph', 'dcm2niix']) assert.ok(!mindgrabDts.includes(app), app);
+  const niimathDts = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/niimath/index.d.ts`);
+  const niimathTypes = selected(`${RUNTIME_SUPPORT_PACKAGE}/src/niimath/types.d.ts`);
+  for (const app of ['deface', 'syncro']) {
+    assert.ok(niimathDts.includes(app), app);
+    assert.ok(niimathTypes.includes(app), app);
+  }
+  for (const app of ['dermoscope', 'cbct-ceph', 'dcm2niix']) {
+    assert.ok(!niimathDts.includes(app), app);
+    assert.ok(!niimathTypes.includes(app), app);
+  }
+  // Deleted declarations, implicit config JSON, WASM, COI service worker and scripts outside src/ still select the catalogue.
   for (const path of [
-    'src/mindgrab/backend.d.ts',
+    'src/mindgrab/deleted.d.ts',
     'src/mindgrab/package.json',
     'src/dcm2niix-client/tsconfig.json',
-    'src/niimath/index.d.ts',
     'src/niimath/niimath.wasm',
     'src/coi-serviceworker.js',
     'scripts/build-freebrowse-viewer.mjs',
@@ -268,9 +316,29 @@ test('a change to one component module selects the apps that load it', () => {
   const computeClient = selected(`${SHARED_MODULE_PACKAGE}/src/compute/client.js`);
   for (const app of ['cryo-em', 'nesvor', 'spinalcordtoolbox']) assert.ok(computeClient.includes(app), app);
   for (const app of ['zarro', 'dicompare', 'dermoscope', 'niimath', 'dcm2niix']) assert.ok(!computeClient.includes(app), app);
-  // Zarro does not load compute/index.js; declaration files stay with the whole package.
+  // Zarro does not load compute/index.js; module-scoped declarations narrow to their users, while ambient declare-global declarations stay whole-catalogue.
   assert.ok(!selected(`${SHARED_MODULE_PACKAGE}/src/compute/index.js`).includes('zarro'));
-  for (const path of ['src/compute/index.d.ts', 'src/file-io/tiff.d.ts']) assert.equal(selected(`${SHARED_MODULE_PACKAGE}/${path}`).length, registry.apps.length, path);
+  const computeDts = selected(`${SHARED_MODULE_PACKAGE}/src/compute/index.d.ts`);
+  for (const app of ['cryo-em', 'nesvor', 'spinalcordtoolbox', 'easy-mp2rage']) assert.ok(computeDts.includes(app), app);
+  for (const app of ['zarro', 'dermoscope', 'niimath', 'dcm2niix']) assert.ok(!computeDts.includes(app), app);
+  const pacsDts = selected(`${SHARED_MODULE_PACKAGE}/src/pacs/index.d.ts`);
+  const pacsPanelDts = selected(`${SHARED_MODULE_PACKAGE}/src/elements/pacs-panel.d.ts`);
+  for (const app of ['easy-mp2rage', 'brain-extraction']) {
+    assert.ok(pacsDts.includes(app), app);
+    assert.ok(pacsPanelDts.includes(app), app);
+  }
+  for (const app of ['zarro', 'dermoscope', 'niimath', 'dcm2niix']) {
+    assert.ok(!pacsDts.includes(app), app);
+    assert.ok(!pacsPanelDts.includes(app), app);
+  }
+  const tiffDts = selected(`${SHARED_MODULE_PACKAGE}/src/file-io/tiff.d.ts`);
+  for (const app of ['stitching', 'deconvolution', 'omezarr-convert', 'calmar']) assert.ok(tiffDts.includes(app), app);
+  for (const app of ['dcm2niix', 'niimath', 'lcmodel', 'synthsr']) assert.ok(!tiffDts.includes(app), app);
+  // Ambient `declare global` custom-element declarations still select the whole catalogue.
+  for (const path of ['src/elements/console.d.ts', 'src/elements/example-selector.d.ts']) {
+    assert.equal(isScopedDeclaration(join(repoRoot, SHARED_MODULE_PACKAGE, path)), false, path);
+    assert.equal(selected(`${SHARED_MODULE_PACKAGE}/${path}`).length, registry.apps.length, path);
+  }
   // What the shell and every sidebar load still selects the catalogue.
   for (const path of ['src/ui/renderStandalone.js', 'src/ui/index.js', 'src/styles/base.css', 'scripts/build-showcase.mjs']) {
     assert.equal(selected(`${SHARED_MODULE_PACKAGE}/${path}`).length, registry.apps.length, path);
@@ -339,6 +407,46 @@ test('every module behind a shared package import an app writes selects that app
           for (const path of loaded.get(target)) {
             if (!selections.has(path)) selections.set(path, selected(path));
             assert.ok(selections.get(path).includes(app.id), `${file} imports ${target}, which loads ${path}`);
+            checked += 1;
+          }
+          // Independent TypeScript AST check on every declaration reached from the export's types or loaded runtime siblings.
+          const typesTarget = typeof entry === 'object' && entry !== null && typeof entry.types === 'string'
+            ? `${pkgDir}/${entry.types.replace(/^\.\//, '')}`
+            : null;
+          const declKey = `${target}::${typesTarget ?? ''}`;
+          if (!loaded.has(declKey)) {
+            const seeds = [...loaded.get(target), ...(typesTarget ? [typesTarget] : [])];
+            const decls = declarationClosure(repoRoot, seeds).filter((path) => path.startsWith(`${pkgDir}/src/`));
+            // Verify every AST-level import/export specifier in each reached declaration is in the closure too.
+            for (const dtsPath of decls) {
+              const ast = sourceParser.parse(await readFile(join(repoRoot, dtsPath), 'utf8'), { filePath: dtsPath, sourceType: 'module' });
+              const astSpecs = [];
+              const walkAst = (node) => {
+                if (!node || typeof node !== 'object') return;
+                if (Array.isArray(node)) { for (const child of node) walkAst(child); return; }
+                if ((node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') && node.source?.value) {
+                  astSpecs.push(node.source.value);
+                }
+                if (node.type === 'TSImportType') {
+                  const spec = node.argument?.literal?.value ?? node.parameter?.literal?.value;
+                  if (spec) astSpecs.push(spec);
+                }
+                for (const [k, v] of Object.entries(node)) {
+                  if (k !== 'parent' && k !== 'loc' && k !== 'range') walkAst(v);
+                }
+              };
+              walkAst(ast.body);
+              for (const spec of astSpecs) {
+                if (!spec.startsWith('.')) continue;
+                const nested = declarationClosure(repoRoot, [dtsPath]).filter((p) => p.startsWith(`${pkgDir}/src/`));
+                for (const p of nested) assert.ok(decls.includes(p), `${dtsPath} imports ${spec} -> ${p}`);
+              }
+            }
+            loaded.set(declKey, decls);
+          }
+          for (const dtsPath of loaded.get(declKey)) {
+            if (!selections.has(dtsPath)) selections.set(dtsPath, selected(dtsPath));
+            assert.ok(selections.get(dtsPath).includes(app.id), `${file} imports ${subpath ?? '.'}, whose types reach ${dtsPath}`);
             checked += 1;
           }
         }

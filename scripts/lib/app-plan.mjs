@@ -860,14 +860,14 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
       bookkeeping.push(path);
       continue;
     }
+    if (APP_AGENT_DOC.test(path)) {
+      for (const reader of graph?.appReaders?.(path) ?? []) {
+        if (appIds.has(reader)) select(reader, `${path}: ${reader}'s code reads it`);
+      }
+      continue;
+    }
     const appId = path.match(/^apps\/([^/]+)\//)?.[1] ?? path.match(MODEL_MANIFEST)?.[1];
     if (appIds.has(appId)) {
-      if (APP_AGENT_DOC.test(path)) {
-        for (const reader of graph?.appReaders?.(path) ?? []) {
-          if (appIds.has(reader)) select(reader, `${path}: ${reader}'s code reads it`);
-        }
-        continue;
-      }
       select(appId, path);
       for (const reader of graph?.appReaders?.(path) ?? []) {
         if (appIds.has(reader)) select(reader, `${path}: ${reader}'s code reads it`);

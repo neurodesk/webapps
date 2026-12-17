@@ -26,6 +26,123 @@ function workspacePackages(root) {
 }
 
 const exportTarget = (value) => (typeof value === 'string' ? value : value?.import ?? value?.node ?? value?.default);
+const exportTypesTarget = (value) => (typeof value === 'object' && value !== null && typeof value.types === 'string' ? value.types : null);
+
+const DECLARATION_FILE = /\.d\.[cm]?ts$/;
+const RUNTIME_FILE = /\.[cm]?[jt]sx?$/;
+
+function siblingDeclarationCandidates(file) {
+  if (DECLARATION_FILE.test(file) || !RUNTIME_FILE.test(file)) return [];
+  const stem = file.slice(0, file.lastIndexOf('.'));
+  if (file.endsWith('.mjs') || file.endsWith('.mts')) return [`${stem}.d.mts`, `${stem}.d.ts`];
+  if (file.endsWith('.cjs') || file.endsWith('.cts')) return [`${stem}.d.cts`, `${stem}.d.ts`];
+  return [`${stem}.d.ts`];
+}
+
+function resolveDeclarationSpecifier(packages, specifier, from, missing) {
+  if (specifier.startsWith('.')) {
+    const base = resolve(dirname(from), specifier);
+    if (isFile(base) && DECLARATION_FILE.test(base)) return [base];
+    const candidates = [];
+    if (base.endsWith('.js') || base.endsWith('.jsx')) {
+      const stem = base.slice(0, base.lastIndexOf('.'));
+      candidates.push(`${stem}.d.ts`, `${stem}.ts`, `${stem}.tsx`);
+    } else if (base.endsWith('.mjs')) {
+      const stem = base.slice(0, base.lastIndexOf('.'));
+      candidates.push(`${stem}.d.mts`, `${stem}.d.ts`, `${stem}.mts`);
+    } else if (base.endsWith('.cjs')) {
+      const stem = base.slice(0, base.lastIndexOf('.'));
+      candidates.push(`${stem}.d.cts`, `${stem}.d.ts`, `${stem}.cts`);
+    }
+    for (const stem of [base, join(base, 'index')]) {
+      for (const ext of ['.d.ts', '.d.mts', '.d.cts', '.ts', '.tsx']) candidates.push(stem + ext);
+    }
+    const file = candidates.find(isFile);
+    if (!file) {
+      if (DECLARATION_FILE.test(base)) missing?.add(base);
+      for (const candidate of candidates) {
+        if (DECLARATION_FILE.test(candidate)) missing?.add(candidate);
+      }
+    }
+    return file ? [file] : [];
+  }
+  const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0];
+  const dir = packages.get(name);
+  if (!dir) return [];
+  const manifestPath = join(dir, 'package.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const exports = exportsOf(manifest);
+  const subpath = `.${specifier.slice(name.length)}`;
+  let types = exportTypesTarget(exports[subpath]);
+  let runtime = exportTarget(exports[subpath]);
+  for (const [key, value] of Object.entries(exports)) {
+    if (!types && !runtime && key.endsWith('*') && subpath.startsWith(key.slice(0, -1))) {
+      const rest = subpath.slice(key.length - 1);
+      types = exportTypesTarget(value)?.replace('*', rest) ?? null;
+      runtime = exportTarget(value)?.replace('*', rest) ?? null;
+    }
+  }
+  if (!types && subpath === '.') {
+    types = typeof manifest.types === 'string' ? manifest.types : typeof manifest.typings === 'string' ? manifest.typings : null;
+  }
+  const resolved = [];
+  if (types) {
+    const abs = join(dir, types);
+    if (isFile(abs)) resolved.push(abs);
+    else missing?.add(abs);
+  }
+  if (runtime) {
+    const abs = join(dir, runtime);
+    if (isFile(abs) && (DECLARATION_FILE.test(abs) || /\.[cm]?tsx?$/.test(abs))) resolved.push(abs);
+    for (const sib of siblingDeclarationCandidates(abs)) {
+      if (isFile(sib)) resolved.push(sib);
+    }
+  }
+  return resolved;
+}
+
+// Every declaration file (.d.ts/.d.mts/.d.cts) reached from `seeds` (declaration
+// entry points and/or runtime files whose sibling declarations TypeScript loads),
+// without traversing into runtime .js module bodies.
+export function declarationClosure(root, seeds, { missing = false } = {}) {
+  const absent = missing ? new Set() : null;
+  const packages = workspacePackages(root);
+  const pending = [];
+  const seen = new Set();
+  for (const seed of seeds) {
+    const abs = resolve(root, seed);
+    if (DECLARATION_FILE.test(abs)) {
+      if (isFile(abs)) pending.push(abs);
+      else absent?.add(abs);
+    } else if (/\.[cm]?tsx?$/.test(abs) && isFile(abs)) {
+      pending.push(abs);
+      for (const sib of siblingDeclarationCandidates(abs)) {
+        if (isFile(sib)) pending.push(sib);
+      }
+    } else {
+      for (const sib of siblingDeclarationCandidates(abs)) {
+        if (isFile(sib)) pending.push(sib);
+      }
+    }
+  }
+  while (pending.length) {
+    const file = pending.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (!DECLARATION_FILE.test(file) && !/\.[cm]?tsx?$/.test(file)) continue;
+    for (const match of readFileSync(file, 'utf8').matchAll(IMPORT)) {
+      if (match[4]) continue;
+      const specifier = match[1] ?? match[2] ?? match[3];
+      for (const next of resolveDeclarationSpecifier(packages, specifier, file, absent)) {
+        if (!seen.has(next)) pending.push(next);
+      }
+    }
+  }
+  return [...seen, ...(absent ?? [])]
+    .filter((file) => DECLARATION_FILE.test(file))
+    .map((file) => relative(root, file).split('\\').join('/'))
+    .sort();
+}
 
 function exportsOf(manifest) {
   if (typeof manifest.exports === 'string') return { '.': manifest.exports };
