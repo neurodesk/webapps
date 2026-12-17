@@ -201,6 +201,11 @@ const cases = {
   ],
 };
 export function stageExercise(kind, stage, w) {
+  if (kind==='human' && stage===1 && (w===4 || w===5)) {
+    return {code:'x = 7\nif x % 2:\n    result = x + 1\nelse:\n    result = x // 2\nprint(result)',
+      answer:'8',why:'An odd input leaves remainder one. Increment it. Halve an even input instead.',
+      follow:'Repeat with x = 8. Which branch will run this time?'};
+  }
   const pack=extra[kind]??(w<6?firstWeeks[kind]:null);
   if(pack){
     const [code,n,why]=pack[stage];

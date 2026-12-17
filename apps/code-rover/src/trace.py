@@ -216,7 +216,7 @@ def _rover_trace(source, initial, control=None):
                     events[-1]["sequence"] = cells
             except Exception:
                 pass
-        encoded += len(json.dumps(events[-1], ensure_ascii=False).encode("utf-8"))
+        encoded += len(json.dumps(events[-1], ensure_ascii=False).encode("utf-8", errors="backslashreplace"))
         if encoded > 2100000:
             events.pop()
             raise ReplayLimit
@@ -247,4 +247,4 @@ def _rover_trace(source, initial, control=None):
         sys.settrace(previous)
     return json.dumps(dict(events=events, clipped=clipped, error=error, line=failed_line,
                            paused=paused, changed=changed, requested=bool(control.get("name") or control.get("cell"))),
-                      ensure_ascii=False)
+                      ensure_ascii=False).encode("utf-8", errors="backslashreplace").decode("utf-8")

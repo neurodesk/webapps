@@ -141,6 +141,12 @@ export function crossingTask(w, serial = 0) {
     mark,
   };
 }
+// Include exactly the setup promised on the sheet. A fresh kernel has no student imports.
+export function transcription(w, task, text) {
+  const setup = w < 3 ? 'x = ' + task.input + '\n' : w === 8 || w === 9 ? 'import numpy as np\n' : '';
+  const value = w < 3 ? 'result' : 'adapt(' + task.input + ')';
+  return { code: setup + text, check: 'abs(float(' + value + ') - (' + task.answer + ')) < 1e-7' };
+}
 export function crossing(panel, ctx) {
   const { week: w, player, open } = ctx,
     data = player.data,
@@ -167,10 +173,9 @@ export function crossing(panel, ctx) {
   const compare=action('handTest','Run my transcription',async()=>{
     const text=attempt.value;
     if(!text.trim()){testResult.textContent='Transcribe the Python you wrote first.';return;}
-    const setup=w<3?'x = '+task.input+'\n':'';
-    const check='abs(float('+(w<3?'result':'adapt('+task.input+')')+') - ('+task.answer+')) < 1e-7';
+    const {code,check}=transcription(w,task,text);
     compare.disabled=true;
-    const out=await ctx.execute(setup+text,runLog,[check]);
+    const out=await ctx.execute(code,runLog,[check]);
     compare.disabled=false;
     if(out&&text===attempt.value){
       testResult.textContent=out.checks[0]?'Matches the example. Change the input on paper and predict again.':'Check the input and output. '+task.mark;

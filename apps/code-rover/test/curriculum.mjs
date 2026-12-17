@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import {specimen,checkpoint} from '../src/rescue-cases.js';
 import {programs,routeExample,stock,fleetRunner,decode,race} from '../src/circuit.js';
 import {comparisonQuestion} from '../live/explanations.js';
-import {crossingTask} from '../src/crossing.js';
+import {crossingTask,transcription} from '../src/crossing.js';
 import {emergency} from '../src/odyssey.js';
 import {forage,petBook,playbook,football,rivals} from '../src/football.js';
 import {duel as editedDuel} from '../src/class-challenges.js';
@@ -144,6 +144,9 @@ const patterns=programs(samples(routeExample+fleetRunner([1,2,3,4].map(stock))))
 assert(race(stock(1),decode(patterns[0])).win);
 console.log('504 rescue solutions, 504 starters, 336 unseen prediction cases and four robot policies checked in Python.');
 py.runPython("import json");py.runPython(readFileSync(new URL('../src/trace.py',import.meta.url),'utf8'));
+const encodedTrace=JSON.parse(py.runPython('_rover_trace("print(chr(55296))", {}, dict(motion=True))'));
+assert.equal(encodedTrace.error ?? '', '');
+assert.equal(encodedTrace.events.at(-1).output.trim().charCodeAt(0),55296);
 for(const source of [
  'a = [1, 3]\nb = a\nprint(b[0])',
  'class Tank: pass\na = Tank()\na.volume = 1\nprint(a.volume)',
@@ -170,6 +173,9 @@ for(let w=1;w<=14;w++){
  }
  for(let v=0;v<4;v++){
   const t=crossingTask(w,v);assert.equal(run(t.solution,'adapt('+t.input+')')[1],t.answer,'paper W'+w);
+  const written=w<3?'result = '+t.solution.split('return ').at(-1):t.solution.replace(/^import numpy as np\n/,'');
+  const copy=transcription(w,t,written);
+  assert.equal(run(copy.code,copy.check)[1],true,'Transcription without setup W'+w+' version '+v);
   assert(forage(fox,w,v).won,'creature W'+w);
  }
  for(let p=0;p<=2;p++)for(const route of [1,2])checkAcademy(emergency(w,route,p));

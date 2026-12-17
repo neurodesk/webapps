@@ -1,3 +1,4 @@
+import { crossingTask } from '../src/crossing.js';
 import { test, expect } from '@playwright/test';
 import { previousProgress, progressKey, semesterKey } from '../src/save-keys.js';
 
@@ -48,6 +49,19 @@ test('a returning student schedules a mistake, checks paper code and locates a w
   await expect(p.locator('#predictResult')).toContainText('x changes from 4 to 6');
   await p.click('#locateTrace');
   await expect(p.locator('#trace canvas[role="img"]').first()).toHaveAttribute('aria-label', /boost/);
+});
+
+test('array transcriptions can rely on the NumPy import printed on the paper', async ({ page: p }) => {
+  test.setTimeout(200000);
+  for (const week of [8, 9]) {
+    await p.goto('./?today=crossing&week=' + week);
+    await p.locator('summary').filter({ hasText: 'test your transcription' }).click();
+    const code = crossingTask(week).solution.replace(/^import numpy as np\n/, '');
+    expect(code).not.toContain('import ');
+    await p.fill('#handCopy', code);
+    await p.click('#handTest');
+    await expect(p.locator('#checkHandwriting')).toContainText('Matches the example', { timeout: 90000 });
+  }
 });
 
 test('present an edited deck, collect a private ballot and send a Python example only on launch', async ({

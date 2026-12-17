@@ -132,6 +132,14 @@ test('all first-week crew practice, engineering cells and paper prompts avoid ad
   assert(stageExercise('unknown', 0, 1).code);
 });
 
+test('Human Python practices the odd/even rule as soon as it is introduced', () => {
+  for (const w of [4, 5]) {
+    const q = stageExercise('human', 1, w);
+    assert.match(q.code, /x % 2/);
+    assert.match(q.code, /x \/\/ 2/);
+  }
+});
+
 test('step predictions keep local variables separate from globals with the same name', () => {
   const frame = (x) => ({
     stack: ['<module>', 'f'],
