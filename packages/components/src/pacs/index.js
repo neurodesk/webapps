@@ -1,24 +1,37 @@
 export {
   ALLOWED_DERIVED_MR_TAGS,
+  ALLOWED_SEG_NESTED_TAGS,
+  ALLOWED_SEG_TAGS,
   ALLOWED_SOURCE_IMAGE_SEQ_TAGS,
+  ALLOWED_SR_NESTED_TAGS,
+  ALLOWED_SR_TAGS,
   IMPLEMENTATION_CLASS_UID,
   IMPLEMENTATION_VERSION_NAME,
+  SOP_COMPREHENSIVE_SR_STORAGE,
+  SOP_ENHANCED_SR_STORAGE,
   SOP_MR_IMAGE_STORAGE,
+  SOP_SEG_STORAGE,
   TS_EXPLICIT_VR_LE,
   TS_IMPLICIT_VR_LE,
+  atBytes,
   canonicalJson,
   decodeDicomText,
   encodeDicomElement,
   encodeDicomPart10,
   encodeDicomSequence,
   extractMp2rageAscconvParams,
+  f64Bytes,
+  isAllowedSegNestedTag,
+  isAllowedSrNestedTag,
   isValidUid,
   parseDicomInstance,
   sha256Hex,
   sha256JsonHex,
   tagKey,
   toUint8Array,
+  u16ArrayBytes,
   u16Bytes,
+  u32ArrayBytes,
   u32Bytes,
 } from './dicom-io.js';
 
@@ -42,3 +55,25 @@ export {
   verifyReadBackSeries,
   verifySerializedSlice,
 } from './derived-mr-exporter.js';
+
+export {
+  DEFAULT_BRAIN_SEGMENT,
+  computeSegResultDigest,
+  computeSegmentVolumes,
+  serializeDicomSeg,
+  verifyReadBackSeg,
+  verifySerializedSeg,
+  voxelVolumeMm3,
+} from './seg-exporter.js';
+
+export {
+  SR_CODE_IMAGING_MEASUREMENT_REPORT,
+  SR_CODE_VOLUME,
+  SR_METHOD_SUM_OF_SEGMENTED_VOXEL_VOLUMES,
+  SR_UNIT_CM3,
+  SR_UNIT_MM3,
+  computeSrResultDigest,
+  serializeMeasurementSr,
+  verifyReadBackSr,
+  verifySerializedSr,
+} from './sr-exporter.js';

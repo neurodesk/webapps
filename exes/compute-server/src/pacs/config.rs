@@ -9,7 +9,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::dicom::{SOP_MR_IMAGE_STORAGE, TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE};
+use super::dicom::{
+    SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE, SOP_MR_IMAGE_STORAGE, SOP_SEG_STORAGE,
+    TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE,
+};
 
 /// Allowed PACS operations for a destination or grant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -150,6 +153,22 @@ pub const IMMUTABLE_READBACK_ATTRIBUTES: &[&str] = &[
     "ImageType",
     "SourceImageSequence",
     "PixelData",
+    "NumberOfFrames",
+    "SegmentationType",
+    "SegmentSequence",
+    "SharedFunctionalGroupsSequence",
+    "PerFrameFunctionalGroupsSequence",
+    "DimensionOrganizationSequence",
+    "DimensionIndexSequence",
+    "ReferencedSeriesSequence",
+    "CompletionFlag",
+    "VerificationFlag",
+    "ConceptNameCodeSequence",
+    "CurrentRequestedProcedureEvidenceSequence",
+    "ContentSequence",
+    "ValueType",
+    "ContinuityOfContent",
+    "ContentTemplateSequence",
 ];
 
 /// Complete set of non-immutable DICOM attributes that a destination profile
@@ -343,10 +362,43 @@ impl PacsConfig {
                 );
             }
             for family in &node.output_families {
-                if family.as_str() != "derivedMR" {
-                    return refuse(
-                        "unsupported PACS outputFamily in Stage 1 (only 'derivedMR' is implemented)",
-                    );
+                match family.as_str() {
+                    "derivedMR" => {
+                        if !node
+                            .accepted_sop_classes
+                            .iter()
+                            .any(|s| s == SOP_MR_IMAGE_STORAGE)
+                        {
+                            return refuse(
+                                "PACS node outputFamily 'derivedMR' requires MR Image Storage in acceptedSopClasses",
+                            );
+                        }
+                    }
+                    "seg" => {
+                        if !node
+                            .accepted_sop_classes
+                            .iter()
+                            .any(|s| s == SOP_SEG_STORAGE)
+                        {
+                            return refuse(
+                                "PACS node outputFamily 'seg' requires Segmentation Storage (1.2.840.10008.5.1.4.1.1.66.4) in acceptedSopClasses",
+                            );
+                        }
+                    }
+                    "sr" => {
+                        if !node.accepted_sop_classes.iter().any(|s| {
+                            s == SOP_COMPREHENSIVE_SR_STORAGE || s == SOP_ENHANCED_SR_STORAGE
+                        }) {
+                            return refuse(
+                                "PACS node outputFamily 'sr' requires Comprehensive SR or Enhanced SR in acceptedSopClasses",
+                            );
+                        }
+                    }
+                    _ => {
+                        return refuse(
+                            "unsupported PACS outputFamily (expected 'derivedMR', 'seg', or 'sr')",
+                        );
+                    }
                 }
             }
             if let Some(prod) = &node.destination_product {

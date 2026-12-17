@@ -102,6 +102,8 @@ for (const app of ['brain-extraction', 'white-matter-lesions']) {
       overlayToggle: {},
       renderOutputs: noop,
       exampleControl: { cancel: noop },
+      pacsPanel: { busy: false },
+      refreshPacsSendButtons: noop,
       start: () => current, begin: () => current,
       finish: noop, end: noop, status: noop,
       picker: { setHasFiles: noop },
@@ -122,6 +124,7 @@ for (const app of ['brain-extraction', 'white-matter-lesions']) {
       : section(source, 'function closeEdit()', '\nasync function editResult(') +
         section(source, 'async function loadFiles(', '\nfunction importFiles(');
     vm.runInContext(`let source, editing, outputs = {}, viewRevision = 0;
+      let activePacsContext = null, lastExtraction = null, pendingSegCandidate = null, lastDeliveredSeg = null;
       let state = { phase: 'idle' }, job;
       ${functions}`, context);
     const loading = vm.runInContext(app === 'brain-extraction' ? 'importImages(files)' : 'loadFiles(() => files)', context);

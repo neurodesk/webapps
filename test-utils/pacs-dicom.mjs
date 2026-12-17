@@ -5,13 +5,22 @@ import { randomBytes } from 'node:crypto';
 export const TS_IMPLICIT_VR_LE = '1.2.840.10008.1.2';
 export const TS_EXPLICIT_VR_LE = '1.2.840.10008.1.2.1';
 export const SOP_MR_IMAGE_STORAGE = '1.2.840.10008.5.1.4.1.1.4';
+export const SOP_SEG_STORAGE = '1.2.840.10008.5.1.4.1.1.66.4';
+export const SOP_ENHANCED_SR_STORAGE = '1.2.840.10008.5.1.4.1.1.88.22';
+export const SOP_COMPREHENSIVE_SR_STORAGE = '1.2.840.10008.5.1.4.1.1.88.33';
 
 const VR_LONG = new Set(['OB', 'OD', 'OF', 'OL', 'OV', 'OW', 'SQ', 'SV', 'UC', 'UN', 'UR', 'UT']);
 
 const STANDARD_SQ_TAGS = new Set([
   '0008,1110', '0008,1111', '0008,1115', '0008,1120', '0008,1140', '0008,114a',
-  '0008,2112', '0008,2218', '0008,9215', '0010,0024', '0010,1002',
-  '0040,0275', '0040,a170', '0040,a730', '5200,9229', '5200,9230',
+  '0008,1199', '0008,2112', '0008,2218', '0008,9124', '0008,9215',
+  '0010,0024', '0010,1002',
+  '0020,9111', '0020,9113', '0020,9116', '0020,9221', '0020,9222',
+  '0028,9110',
+  '0040,0275', '0040,08ea', '0040,a043', '0040,a168', '0040,a170',
+  '0040,a300', '0040,a372', '0040,a375', '0040,a504', '0040,a730',
+  '0062,0002', '0062,0003', '0062,000a', '0062,000f',
+  '5200,9229', '5200,9230',
 ]);
 
 export const ALLOWED_DERIVED_MR_TAGS = new Set([
@@ -33,6 +42,87 @@ export const ALLOWED_SOURCE_IMAGE_SEQ_TAGS = new Set(['0008,1150', '0008,1155', 
 
 export function isAllowedDerivedMrNestedTag(parentTag, childTag) {
   return parentTag === '0008,2112' && ALLOWED_SOURCE_IMAGE_SEQ_TAGS.has(childTag);
+}
+
+const CODE_SEQ_TAGS = new Set(['0008,0100', '0008,0102', '0008,0104']);
+
+export const ALLOWED_SEG_TAGS = new Set([
+  '0002,0000', '0002,0001', '0002,0002', '0002,0003', '0002,0010', '0002,0012', '0002,0013', '0002,0016',
+  '0008,0005', '0008,0008', '0008,0016', '0008,0018', '0008,0020', '0008,0021', '0008,0023',
+  '0008,0030', '0008,0031', '0008,0033', '0008,0050', '0008,0060', '0008,0070', '0008,0090',
+  '0008,1030', '0008,103e', '0008,1090', '0008,1115',
+  '0010,0010', '0010,0020', '0010,0021', '0010,0030', '0010,0040',
+  '0018,1000', '0018,1020',
+  '0020,000d', '0020,000e', '0020,0010', '0020,0011', '0020,0013', '0020,0052', '0020,1040',
+  '0020,9221', '0020,9222',
+  '0028,0002', '0028,0004', '0028,0008', '0028,0010', '0028,0011',
+  '0028,0100', '0028,0101', '0028,0102', '0028,0103', '0028,2110',
+  '0062,0001', '0062,0002',
+  '0070,0080', '0070,0081', '0070,0084',
+  '5200,9229', '5200,9230',
+  '7fe0,0010',
+]);
+
+const ALLOWED_SEG_NESTED_MAP = new Map([
+  ['0008,1115', new Set(['0008,114a', '0020,000e'])],
+  ['0008,114a', new Set(['0008,1150', '0008,1155'])],
+  ['0020,9221', new Set(['0020,9164'])],
+  ['0020,9222', new Set(['0020,9164', '0020,9165', '0020,9167'])],
+  ['0062,0002', new Set([
+    '0008,2218', '0062,0003', '0062,0004', '0062,0005', '0062,0006',
+    '0062,0008', '0062,0009', '0062,000d', '0062,000f', '0062,0020', '0062,0021',
+  ])],
+  ['0062,0003', CODE_SEQ_TAGS],
+  ['0062,000f', CODE_SEQ_TAGS],
+  ['0008,2218', CODE_SEQ_TAGS],
+  ['5200,9229', new Set(['0020,9116', '0028,9110'])],
+  ['5200,9230', new Set(['0008,9124', '0020,9111', '0020,9113', '0062,000a'])],
+  ['0020,9116', new Set(['0020,0037'])],
+  ['0028,9110', new Set(['0018,0050', '0018,0088', '0028,0030'])],
+  ['0020,9111', new Set(['0020,9056', '0020,9057', '0020,9157'])],
+  ['0020,9113', new Set(['0020,0032'])],
+  ['0062,000a', new Set(['0062,000b'])],
+  ['0008,9124', new Set(['0008,2111', '0008,2112', '0008,9215'])],
+  ['0008,9215', CODE_SEQ_TAGS],
+  ['0008,2112', new Set(['0008,1150', '0008,1155', '0008,1160', '0028,135a', '0040,a170'])],
+  ['0040,a170', CODE_SEQ_TAGS],
+]);
+
+export function isAllowedSegNestedTag(parentTag, childTag) {
+  return Boolean(ALLOWED_SEG_NESTED_MAP.get(parentTag)?.has(childTag));
+}
+
+export const ALLOWED_SR_TAGS = new Set([
+  '0002,0000', '0002,0001', '0002,0002', '0002,0003', '0002,0010', '0002,0012', '0002,0013', '0002,0016',
+  '0008,0005', '0008,0016', '0008,0018', '0008,0020', '0008,0021', '0008,0023',
+  '0008,0030', '0008,0031', '0008,0033', '0008,0050', '0008,0060', '0008,0070', '0008,0090',
+  '0008,1030', '0008,103e', '0008,1090', '0008,1111',
+  '0010,0010', '0010,0020', '0010,0021', '0010,0030', '0010,0040',
+  '0018,1000', '0018,1020',
+  '0020,000d', '0020,000e', '0020,0010', '0020,0011', '0020,0013',
+  '0040,a040', '0040,a043', '0040,a050', '0040,a372', '0040,a375',
+  '0040,a491', '0040,a493', '0040,a504', '0040,a730',
+]);
+
+const ALLOWED_SR_NESTED_MAP = new Map([
+  ['0008,1111', new Set(['0008,1150', '0008,1155'])],
+  ['0040,a043', CODE_SEQ_TAGS],
+  ['0040,a168', CODE_SEQ_TAGS],
+  ['0040,08ea', CODE_SEQ_TAGS],
+  ['0040,a372', CODE_SEQ_TAGS],
+  ['0040,a504', new Set(['0008,0105', '0040,db00'])],
+  ['0040,a375', new Set(['0008,1115', '0020,000d'])],
+  ['0008,1115', new Set(['0008,1199', '0020,000e'])],
+  ['0008,1199', new Set(['0008,1150', '0008,1155', '0008,1160', '0062,000b'])],
+  ['0040,a300', new Set(['0040,08ea', '0040,a161', '0040,a30a'])],
+  ['0040,a730', new Set([
+    '0008,1199', '0040,a010', '0040,a040', '0040,a043', '0040,a050',
+    '0040,a123', '0040,a124', '0040,a160', '0040,a168', '0040,a300', '0040,a730',
+  ])],
+]);
+
+export function isAllowedSrNestedTag(parentTag, childTag) {
+  return Boolean(ALLOWED_SR_NESTED_MAP.get(parentTag)?.has(childTag));
 }
 
 export function newDicomUid() {
@@ -361,6 +451,13 @@ export function parseDicom(input) {
     rescaleType: '',
     invalidNumericTags: [],
     datasetElements: new Map(),
+    sequences: new Map(),
+    segmentationType: '',
+    contentLabel: '',
+    completionFlag: '',
+    verificationFlag: '',
+    valueType: '',
+    continuityOfContent: '',
     sourceImageSopUids: [],
     sourceImageItems: [],
     hasPrivateTags: false,
@@ -405,16 +502,18 @@ export function parseDicom(input) {
     if (depth > 16) throw new Error('DICOM sequence nesting exceeds limit');
     const end = seqLen === 0xFFFFFFFF ? buf.length : pos + seqLen;
     if (end > buf.length) throw new Error('truncated DICOM sequence');
+    const parsedItems = [];
     while (pos < end) {
       const hdr = readHeader(true);
       if (!hdr) break;
-      if (hdr.g === 0xFFFE && hdr.e === 0xE0DD) return;
+      if (hdr.g === 0xFFFE && hdr.e === 0xE0DD) return parsedItems;
       if (hdr.g !== 0xFFFE || hdr.e !== 0xE000) throw new Error('expected sequence item tag');
       const undefinedItem = hdr.len === 0xFFFFFFFF;
       const itemEnd = undefinedItem ? end : pos + hdr.len;
       if (itemEnd > end) throw new Error('truncated sequence item');
       const seenItemTags = new Set();
       const itemFields = captureSource ? new Map() : null;
+      const itemTree = new Map();
       let sawItemDelim = false;
       while (pos < itemEnd) {
         const inner = readHeader(seqImplicit);
@@ -437,19 +536,22 @@ export function parseDicom(input) {
         if (isNestedSq) {
           const nestedStart = pos;
           const childImplicit = seqImplicit || (inner.vr === 'UN' && inner.len === 0xFFFFFFFF);
-          parseSeq(innerKey, inner.len, false, childImplicit, depth + 1);
+          const subItems = parseSeq(innerKey, inner.len, false, childImplicit, depth + 1);
           if (itemFields) itemFields.set(innerKey, buf.subarray(nestedStart, pos).toString('hex'));
+          itemTree.set(innerKey, { kind: 'seq', items: subItems });
           continue;
         }
         if (pos + inner.len > itemEnd) throw new Error('truncated sequence element');
         const val = buf.subarray(pos, pos + inner.len);
+        const trimmed = Buffer.from(trimDicomPadding(val));
         if (captureSource) {
           if (inner.g === 0x0008 && inner.e === 0x1155) {
             const uid = asciiTrim(val);
             if (uid) out.sourceImageSopUids.push(uid);
           }
-          itemFields.set(innerKey, trimDicomPadding(val).toString('hex'));
+          itemFields.set(innerKey, trimmed.toString('hex'));
         }
+        itemTree.set(innerKey, { kind: 'leaf', bytes: Buffer.from(val) });
         pos += inner.len;
       }
       if (undefinedItem && !sawItemDelim) {
@@ -458,10 +560,12 @@ export function parseDicom(input) {
       if (itemFields) {
         out.sourceImageItems.push([...itemFields.entries()].sort(([a], [b]) => a.localeCompare(b)));
       }
+      parsedItems.push(itemTree);
     }
     if (seqLen === 0xFFFFFFFF) {
       throw new Error('unterminated undefined-length DICOM sequence');
     }
+    return parsedItems;
   };
 
   // File Meta group 0002.
@@ -525,9 +629,10 @@ export function parseDicom(input) {
     if (isSeq) {
       const seqStart = pos;
       const seqImplicit = implicit || (hdr.vr === 'UN' && hdr.len === 0xFFFFFFFF);
-      parseSeq(key, hdr.len, key === '0008,2112', seqImplicit);
+      const seqItems = parseSeq(key, hdr.len, key === '0008,2112', seqImplicit);
       if (hdr.g >= 0x0008) {
         out.datasetElements.set(key, buf.subarray(seqStart, pos));
+        out.sequences.set(key, seqItems);
       }
       continue;
     }
@@ -543,6 +648,8 @@ export function parseDicom(input) {
     else if (key === '0008,0016') out.sopClassUid = asciiTrim(v);
     else if (key === '0008,0018') out.sopInstanceUid = asciiTrim(v);
     else if (key === '0008,0020') out.studyDate = asciiTrim(v);
+    else if (key === '0008,0023') out.contentDate = asciiTrim(v);
+    else if (key === '0008,0033') out.contentTime = asciiTrim(v);
     else if (key === '0008,0050') out.originalAttributes.accessionNumber = decodeTextByCharset(v, charset);
     else if (key === '0008,0060') out.modality = asciiTrim(v);
     else if (key === '0008,0070') out.manufacturer = decodeTextByCharset(v, charset);
@@ -586,10 +693,10 @@ export function parseDicom(input) {
     else if (key === '0028,0004') out.photometricInterpretation = asciiTrim(v);
     else if (key === '0028,0008') {
       const n = Number(asciiTrim(v));
-      if (!Number.isInteger(n) || n !== 1) {
-        throw new Error(`unsupported multiframe DICOM (NumberOfFrames=${asciiTrim(v)}; only classic single-frame is supported)`);
+      if (!Number.isInteger(n) || n < 1) {
+        throw new Error(`invalid NumberOfFrames=${asciiTrim(v)}`);
       }
-      out.numberOfFrames = 1;
+      out.numberOfFrames = n;
     } else if (key === '0028,0010' && v.length >= 2) out.rows = v.readUInt16LE(0);
     else if (key === '0028,0011' && v.length >= 2) out.columns = v.readUInt16LE(0);
     else if (key === '0028,0030') {
@@ -609,6 +716,12 @@ export function parseDicom(input) {
       if (n !== null) out.rescaleSlope = n;
       else out.invalidNumericTags.push('RescaleSlope');
     } else if (key === '0028,1054') out.rescaleType = asciiTrim(v);
+    else if (key === '0040,a040') out.valueType = asciiTrim(v);
+    else if (key === '0040,a050') out.continuityOfContent = asciiTrim(v);
+    else if (key === '0040,a491') out.completionFlag = asciiTrim(v);
+    else if (key === '0040,a493') out.verificationFlag = asciiTrim(v);
+    else if (key === '0062,0001') out.segmentationType = asciiTrim(v);
+    else if (key === '0070,0080') out.contentLabel = asciiTrim(v);
     pos += hdr.len;
   }
 
@@ -621,6 +734,53 @@ export function parseDicom(input) {
   }
   if (metaSopClass !== null && metaSopClass !== out.sopClassUid) {
     throw new Error('MediaStorageSOPClassUID does not match SOPClassUID');
+  }
+
+  const isSr = out.sopClassUid === SOP_COMPREHENSIVE_SR_STORAGE || out.sopClassUid === SOP_ENHANCED_SR_STORAGE;
+  const isSeg = out.sopClassUid === SOP_SEG_STORAGE;
+
+  if (isSr) {
+    if (out.hasPixelData) throw new Error('structured report DICOM must not contain PixelData');
+    return out;
+  }
+
+  if (isSeg) {
+    if (!out.hasPixelData) throw new Error('DICOM SEG is missing PixelData');
+    if (!out.rows || !out.columns || out.samplesPerPixel !== 1) {
+      throw new Error('invalid DICOM SEG dimensions or SamplesPerPixel');
+    }
+    if (out.segmentationType !== 'BINARY') {
+      throw new Error(`unsupported SegmentationType '${out.segmentationType}' (only BINARY is supported)`);
+    }
+    if (out.bitsAllocated !== 1 || out.bitsStored !== 1 || out.highBit !== 0 || out.pixelRepresentation !== 0) {
+      throw new Error('BINARY DICOM SEG requires BitsAllocated=1, BitsStored=1, HighBit=0, PixelRepresentation=0');
+    }
+    if (out.transferSyntaxUid === TS_EXPLICIT_VR_LE || out.transferSyntaxUid === TS_IMPLICIT_VR_LE) {
+      const totalBits = out.rows * out.columns * out.numberOfFrames;
+      const minBytes = Math.ceil(totalBits / 8);
+      const maxBytes = minBytes + (minBytes % 2);
+      if (out.pixelDataBytes < minBytes || out.pixelDataBytes > maxBytes) {
+        throw new Error(`DICOM SEG pixel data byte count (${out.pixelDataBytes}) does not match ${out.numberOfFrames}x${out.rows}x${out.columns} 1-bit frames`);
+      }
+      if (out.pixelDataOffset !== null) {
+        const raw = buf.subarray(out.pixelDataOffset, out.pixelDataOffset + out.pixelDataBytes);
+        const trailingBits = minBytes * 8 - totalBits;
+        if (trailingBits > 0) {
+          const mask = (0xFF << (8 - trailingBits)) & 0xFF;
+          if ((raw[minBytes - 1] & mask) !== 0) {
+            throw new Error('DICOM SEG pixel data has non-zero unused padding bits');
+          }
+        }
+        if (out.pixelDataBytes === minBytes + 1 && raw[minBytes] !== 0) {
+          throw new Error('DICOM SEG pixel data has non-zero even-length trailing pad byte');
+        }
+      }
+    }
+    return out;
+  }
+
+  if (out.numberOfFrames !== 1) {
+    throw new Error(`unsupported multiframe DICOM (NumberOfFrames=${out.numberOfFrames}; only classic single-frame is supported)`);
   }
   if (out.hasPixelData && (out.transferSyntaxUid === TS_EXPLICIT_VR_LE || out.transferSyntaxUid === TS_IMPLICIT_VR_LE)) {
     if (!out.rows || !out.columns || !out.samplesPerPixel || !out.bitsAllocated) {
@@ -666,6 +826,22 @@ export const IMMUTABLE_READBACK_ATTRIBUTES = [
   'ImageType',
   'SourceImageSequence',
   'PixelData',
+  'NumberOfFrames',
+  'SegmentationType',
+  'SegmentSequence',
+  'SharedFunctionalGroupsSequence',
+  'PerFrameFunctionalGroupsSequence',
+  'DimensionOrganizationSequence',
+  'DimensionIndexSequence',
+  'ReferencedSeriesSequence',
+  'CompletionFlag',
+  'VerificationFlag',
+  'ConceptNameCodeSequence',
+  'CurrentRequestedProcedureEvidenceSequence',
+  'ContentSequence',
+  'ValueType',
+  'ContinuityOfContent',
+  'ContentTemplateSequence',
 ];
 
 export const COERCIBLE_READBACK_ATTRIBUTES = [
@@ -702,6 +878,7 @@ const EXPLICIT_IMMUTABLE_TAG_NAMES = new Map([
   ['0008,0016', 'SOPClassUID'],
   ['0008,0018', 'SOPInstanceUID'],
   ['0008,0060', 'Modality'],
+  ['0008,1115', 'ReferencedSeriesSequence'],
   ['0008,2112', 'SourceImageSequence'],
   ['0010,0020', 'PatientID'],
   ['0010,0021', 'IssuerOfPatientID'],
@@ -712,8 +889,11 @@ const EXPLICIT_IMMUTABLE_TAG_NAMES = new Map([
   ['0020,0032', 'ImagePositionPatient'],
   ['0020,0037', 'ImageOrientationPatient'],
   ['0020,0052', 'FrameOfReferenceUID'],
+  ['0020,9221', 'DimensionOrganizationSequence'],
+  ['0020,9222', 'DimensionIndexSequence'],
   ['0028,0002', 'SamplesPerPixel'],
   ['0028,0004', 'PhotometricInterpretation'],
+  ['0028,0008', 'NumberOfFrames'],
   ['0028,0010', 'Rows'],
   ['0028,0011', 'Columns'],
   ['0028,0030', 'PixelSpacing'],
@@ -724,6 +904,18 @@ const EXPLICIT_IMMUTABLE_TAG_NAMES = new Map([
   ['0028,1052', 'RescaleIntercept'],
   ['0028,1053', 'RescaleSlope'],
   ['0028,1054', 'RescaleType'],
+  ['0040,a040', 'ValueType'],
+  ['0040,a043', 'ConceptNameCodeSequence'],
+  ['0040,a050', 'ContinuityOfContent'],
+  ['0040,a375', 'CurrentRequestedProcedureEvidenceSequence'],
+  ['0040,a491', 'CompletionFlag'],
+  ['0040,a493', 'VerificationFlag'],
+  ['0040,a504', 'ContentTemplateSequence'],
+  ['0040,a730', 'ContentSequence'],
+  ['0062,0001', 'SegmentationType'],
+  ['0062,0002', 'SegmentSequence'],
+  ['5200,9229', 'SharedFunctionalGroupsSequence'],
+  ['5200,9230', 'PerFrameFunctionalGroupsSequence'],
 ]);
 const EXPLICIT_IMMUTABLE_TAGS = new Set(EXPLICIT_IMMUTABLE_TAG_NAMES.keys());
 
@@ -751,6 +943,158 @@ const COERCIBLE_TAG_MAP = new Map([
   ['0028,1050', 'WindowCenter'],
   ['0028,1051', 'WindowWidth'],
 ]);
+
+export function itemAscii(item, tag) {
+  const v = item?.get(tag);
+  return v?.kind === 'leaf' ? asciiTrim(v.bytes) : null;
+}
+
+export function itemU16(item, tag) {
+  const v = item?.get(tag);
+  return v?.kind === 'leaf' && v.bytes.length >= 2 ? v.bytes.readUInt16LE(0) : null;
+}
+
+export function itemU16Vec(item, tag) {
+  const v = item?.get(tag);
+  if (v?.kind !== 'leaf' || v.bytes.length === 0 || (v.bytes.length % 2) !== 0) return null;
+  const out = [];
+  for (let i = 0; i < v.bytes.length; i += 2) {
+    out.push(v.bytes.readUInt16LE(i));
+  }
+  return out;
+}
+
+export function itemU32Vec(item, tag) {
+  const v = item?.get(tag);
+  if (v?.kind !== 'leaf' || v.bytes.length === 0 || (v.bytes.length % 4) !== 0) return null;
+  const out = [];
+  for (let i = 0; i < v.bytes.length; i += 4) {
+    out.push(v.bytes.readUInt32LE(i));
+  }
+  return out;
+}
+
+export function itemF64(item, tag) {
+  const v = item?.get(tag);
+  if (v?.kind !== 'leaf' || v.bytes.length < 8) return null;
+  const n = v.bytes.readDoubleLE(0);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function itemDsVec(item, tag, expectedLen) {
+  const v = item?.get(tag);
+  return v?.kind === 'leaf' ? parseStrictDsVec(v.bytes, expectedLen) : null;
+}
+
+export function itemSeq(item, tag) {
+  const v = item?.get(tag);
+  return v?.kind === 'seq' ? v.items : null;
+}
+
+export function seqTreesEqual(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const ia = a[i];
+    const ib = b[i];
+    if (ia.size !== ib.size) return false;
+    for (const [tag, va] of ia.entries()) {
+      const vb = ib.get(tag);
+      if (!vb || va.kind !== vb.kind) return false;
+      if (va.kind === 'seq') {
+        if (!seqTreesEqual(va.items, vb.items)) return false;
+      } else if (!va.bytes.equals(vb.bytes)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function srItemsEqual(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const ia = a[i];
+    const ib = b[i];
+    if (ia.size !== ib.size) return false;
+    for (const [tag, va] of ia.entries()) {
+      const vb = ib.get(tag);
+      if (!vb || va.kind !== vb.kind) return false;
+      if (va.kind === 'seq') {
+        if (!srItemsEqual(va.items, vb.items)) return false;
+      } else if (tag === '0040,a30a') {
+        const na = parseStrictFloat(va.bytes);
+        const nb = parseStrictFloat(vb.bytes);
+        if (na === null || nb === null || Math.abs(na - nb) > 1e-9) return false;
+      } else if (tag === '0040,a161') {
+        if (va.bytes.length < 8 || vb.bytes.length < 8) return false;
+        const na = va.bytes.readDoubleLE(0);
+        const nb = vb.bytes.readDoubleLE(0);
+        if (!Number.isFinite(na) || !Number.isFinite(nb) || Math.abs(na - nb) > 1e-9) return false;
+      } else if (!va.bytes.equals(vb.bytes)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function segItemsEqual(a, b, geomTolMm, tracker) {
+  if (!a && !b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const ia = a[i];
+    const ib = b[i];
+    if (ia.size !== ib.size) return false;
+    for (const [tag, va] of ia.entries()) {
+      const vb = ib.get(tag);
+      if (!vb || va.kind !== vb.kind) return false;
+      if (va.kind === 'seq') {
+        if (!segItemsEqual(va.items, vb.items, geomTolMm, tracker)) return false;
+      } else if (tag === '0020,0032' || tag === '0028,0030' || tag === '0018,0050' || tag === '0018,0088' || tag === '0020,0037') {
+        const expectedLen = tag === '0020,0032' ? 3 : tag === '0028,0030' ? 2 : tag === '0020,0037' ? 6 : 1;
+        const tol = tag === '0020,0037' ? ORIENTATION_COSINE_TOLERANCE : geomTolMm;
+        const trackMm = tag !== '0020,0037';
+        const vecA = parseStrictDsVec(va.bytes, expectedLen);
+        const vecB = parseStrictDsVec(vb.bytes, expectedLen);
+        if (!vecA || !vecB) return false;
+        for (let k = 0; k < expectedLen; k += 1) {
+          const d = Math.abs(vecA[k] - vecB[k]);
+          if (!Number.isFinite(d) || d > tol) return false;
+          if (trackMm && d > tracker.maxGeom) tracker.maxGeom = d;
+        }
+      } else if (!va.bytes.equals(vb.bytes)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function decodeBinarySegBits(input, parsed) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  if (parsed.sopClassUid !== SOP_SEG_STORAGE || parsed.segmentationType !== 'BINARY') {
+    throw new Error('DICOM object is not a BINARY Segmentation Storage instance');
+  }
+  if (parsed.transferSyntaxUid !== TS_EXPLICIT_VR_LE && parsed.transferSyntaxUid !== TS_IMPLICIT_VR_LE) {
+    throw new Error('unsupported transfer syntax for SEG binary pixel decode');
+  }
+  if (parsed.pixelDataOffset === null) {
+    throw new Error('compressed or undefined-length SEG PixelData unsupported');
+  }
+  const totalBits = parsed.rows * parsed.columns * parsed.numberOfFrames;
+  const minBytes = Math.ceil(totalBits / 8);
+  if (parsed.pixelDataOffset + minBytes > buf.length || minBytes > parsed.pixelDataBytes) {
+    throw new Error('SEG pixel data truncated during decode');
+  }
+  const raw = buf.subarray(parsed.pixelDataOffset, parsed.pixelDataOffset + minBytes);
+  const out = new Uint8Array(totalBits);
+  for (let bitIdx = 0; bitIdx < totalBits; bitIdx += 1) {
+    out[bitIdx] = (raw[bitIdx >>> 3] >>> (bitIdx & 7)) & 1;
+  }
+  return out;
+}
 
 export function decodeScaledPixels(input, parsed) {
   const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
@@ -848,6 +1192,95 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
   if (sealed.patientId !== remote.patientId) escalate('PatientID', 'identity-mismatch', 'PatientID differs on read-back');
   if (sealed.issuerOfPatientId !== remote.issuerOfPatientId) escalate('IssuerOfPatientID', 'identity-mismatch', 'IssuerOfPatientID differs on read-back');
   if (sealed.modality.toLowerCase() !== remote.modality.toLowerCase()) escalate('Modality', 'identity-mismatch', 'Modality differs on read-back');
+
+  const isSr = sealed.sopClassUid === SOP_COMPREHENSIVE_SR_STORAGE || sealed.sopClassUid === SOP_ENHANCED_SR_STORAGE;
+  const isSeg = sealed.sopClassUid === SOP_SEG_STORAGE;
+
+  if (isSr) {
+    if (sealed.hasPixelData || remote.hasPixelData) {
+      escalate('PixelData', 'pixel-mismatch', 'structured report must not contain PixelData');
+    }
+    if (sealed.completionFlag !== remote.completionFlag) escalate('CompletionFlag', 'sr-mismatch', 'CompletionFlag differs on read-back');
+    if (sealed.verificationFlag !== remote.verificationFlag) escalate('VerificationFlag', 'sr-mismatch', 'VerificationFlag differs on read-back');
+    if (sealed.valueType !== remote.valueType) escalate('ValueType', 'sr-mismatch', 'ValueType differs on read-back');
+    if (sealed.continuityOfContent !== remote.continuityOfContent) escalate('ContinuityOfContent', 'sr-mismatch', 'ContinuityOfContent differs on read-back');
+    for (const [tag, attr] of [
+      ['0040,a043', 'ConceptNameCodeSequence'],
+      ['0040,a504', 'ContentTemplateSequence'],
+      ['0040,a375', 'CurrentRequestedProcedureEvidenceSequence'],
+    ]) {
+      if (!seqTreesEqual(sealed.sequences.get(tag) || [], remote.sequences.get(tag) || [])) {
+        escalate(attr, 'sr-mismatch', `${attr} differs on read-back`);
+      }
+    }
+    if (!srItemsEqual(sealed.sequences.get('0040,a730') || [], remote.sequences.get('0040,a730') || [])) {
+      escalate('ContentSequence', 'sr-mismatch', 'ContentSequence coded measurements or tree structure differs on read-back');
+    }
+  } else if (isSeg) {
+    if (sealed.frameOfReferenceUid !== remote.frameOfReferenceUid) escalate('FrameOfReferenceUID', 'geometry-mismatch', 'FrameOfReferenceUID differs on read-back');
+    if (sealed.rows !== remote.rows || sealed.columns !== remote.columns || sealed.samplesPerPixel !== remote.samplesPerPixel) {
+      escalate('ImageMatrix', 'geometry-mismatch', `matrix ${sealed.rows}x${sealed.columns}x${sealed.samplesPerPixel} vs ${remote.rows}x${remote.columns}x${remote.samplesPerPixel}`);
+    }
+    if (sealed.numberOfFrames !== remote.numberOfFrames) {
+      escalate('NumberOfFrames', 'geometry-mismatch', `NumberOfFrames ${sealed.numberOfFrames} vs ${remote.numberOfFrames}`);
+    }
+    if (sealed.photometricInterpretation.toLowerCase() !== remote.photometricInterpretation.toLowerCase()) {
+      escalate('PhotometricInterpretation', 'pixel-mismatch', 'PhotometricInterpretation differs on read-back');
+    }
+    if (
+      sealed.bitsAllocated !== remote.bitsAllocated
+      || sealed.bitsStored !== remote.bitsStored
+      || sealed.highBit !== remote.highBit
+      || sealed.pixelRepresentation !== remote.pixelRepresentation
+    ) {
+      escalate('BitsAllocated', 'pixel-mismatch', 'SEG pixel encoding attributes differ on read-back');
+    }
+    if (JSON.stringify(sealed.imageType) !== JSON.stringify(remote.imageType)) {
+      escalate('ImageType', 'derivation-mismatch', 'ImageType differs on read-back');
+    }
+    if (sealed.segmentationType !== remote.segmentationType) {
+      escalate('SegmentationType', 'seg-mismatch', 'SegmentationType differs on read-back');
+    }
+    for (const [tag, attr] of [
+      ['0062,0002', 'SegmentSequence'],
+      ['0020,9221', 'DimensionOrganizationSequence'],
+      ['0020,9222', 'DimensionIndexSequence'],
+      ['0008,1115', 'ReferencedSeriesSequence'],
+    ]) {
+      if (!seqTreesEqual(sealed.sequences.get(tag) || [], remote.sequences.get(tag) || [])) {
+        escalate(attr, 'seg-mismatch', `${attr} differs on read-back`);
+      }
+    }
+    const tracker = { maxGeom: maxGeometryDeltaMm };
+    for (const [tag, attr] of [
+      ['5200,9229', 'SharedFunctionalGroupsSequence'],
+      ['5200,9230', 'PerFrameFunctionalGroupsSequence'],
+    ]) {
+      if (!segItemsEqual(sealed.sequences.get(tag) || [], remote.sequences.get(tag) || [], geomTolMm, tracker)) {
+        escalate(attr, 'geometry-mismatch', `${attr} differs on read-back`);
+      }
+    }
+    maxGeometryDeltaMm = tracker.maxGeom;
+    try {
+      const sb = decodeBinarySegBits(sealedBytes, sealed);
+      const rb = decodeBinarySegBits(remoteBytes, remote);
+      if (sb.length !== rb.length) {
+        maxPixelDelta = 1;
+        escalate('PixelData', 'pixel-mismatch', `SEG mask bit count ${sb.length} vs ${rb.length}`);
+      } else {
+        let diffBits = 0;
+        for (let i = 0; i < sb.length; i += 1) {
+          if (sb[i] !== rb[i]) diffBits += 1;
+        }
+        if (diffBits > 0) {
+          maxPixelDelta = 1;
+          escalate('PixelData', 'pixel-mismatch', `SEG binary mask differs in ${diffBits} voxel(s)`);
+        }
+      }
+    } catch {
+      escalate('PixelData', 'pixel-decode-error', 'read-back SEG binary pixel data could not be decoded');
+    }
+  } else {
   if (sealed.frameOfReferenceUid !== remote.frameOfReferenceUid) escalate('FrameOfReferenceUID', 'geometry-mismatch', 'FrameOfReferenceUID differs on read-back');
   if (sealed.rows !== remote.rows || sealed.columns !== remote.columns || sealed.samplesPerPixel !== remote.samplesPerPixel) {
     escalate('ImageMatrix', 'geometry-mismatch', `matrix ${sealed.rows}x${sealed.columns}x${sealed.samplesPerPixel} vs ${remote.rows}x${remote.columns}x${remote.samplesPerPixel}`);
@@ -974,6 +1407,7 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
   } catch {
     escalate('PixelData', 'pixel-decode-error', 'read-back pixel data could not be decoded');
   }
+  }
 
   const allowedSet = new Set(allowedCoercions.map(a => String(a).trim().toLowerCase()));
   const recordCoercible = attribute => {
@@ -997,6 +1431,9 @@ export function compareReadBack(sealedBytes, remoteBytes, allowedCoercions = [],
     const sTrim = sRaw ? trimDicomPadding(sRaw) : null;
     const rTrim = rRaw ? trimDicomPadding(rRaw) : null;
     if (sTrim && rTrim && sTrim.equals(rTrim)) continue;
+    if (sealed.sequences.has(tag) && remote.sequences.has(tag) && seqTreesEqual(sealed.sequences.get(tag), remote.sequences.get(tag))) {
+      continue;
+    }
     const group = Number.parseInt(tag.slice(0, 4), 16);
     if (group % 2 === 1) {
       privateTagsChanged = true;

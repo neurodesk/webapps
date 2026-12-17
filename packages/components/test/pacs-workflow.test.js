@@ -2,12 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import {
+  DEFAULT_BRAIN_SEGMENT,
+  SOP_COMPREHENSIVE_SR_STORAGE,
+  SOP_ENHANCED_SR_STORAGE,
   SOP_MR_IMAGE_STORAGE,
+  SOP_SEG_STORAGE,
+  SR_CODE_VOLUME,
+  SR_UNIT_CM3,
+  SR_UNIT_MM3,
   TS_EXPLICIT_VR_LE,
   TS_IMPLICIT_VR_LE,
   assembleValidatedSeries,
   buildSourceContext,
   computeResultDigest,
+  computeSegResultDigest,
+  computeSegmentVolumes,
+  computeSrResultDigest,
   encodeDicomPart10,
   extractMappedPlane,
   extractMp2rageAscconvParams,
@@ -15,10 +25,16 @@ import {
   mapVolumeToSourcePlanes,
   parseDicomInstance,
   serializeDerivedMrSeries,
+  serializeDicomSeg,
+  serializeMeasurementSr,
   sha256Hex,
   u16Bytes,
+  verifyReadBackSeg,
   verifyReadBackSeries,
+  verifyReadBackSr,
+  verifySerializedSeg,
   verifySerializedSlice,
+  verifySerializedSr,
 } from '../src/pacs/index.js';
 import { createPacsPanel } from '../src/elements/pacs-panel.js';
 
@@ -2218,4 +2234,864 @@ test('nd-pacs-panel renders read-back verification, coercion counts, escalation 
   await new Promise(r => setTimeout(r, 30));
   assert.match(msg3.textContent, /viewer confirmed \(Orthanc Stone Web Viewer 25\.6\.3\)/);
   assert.equal(checkBtn.hidden, true, 'Check delivery status hides once viewer confirmation is complete');
+});
+
+test('Stage 4: DICOM SEG serializer preserves oblique/permuted masks bit-for-bit and detects 1-bit tampering', async () => {
+  const c = Math.cos(Math.PI / 6);
+  const s = Math.sin(Math.PI / 6);
+  const iop = [c, s, 0, -s, c, 0];
+  const ps = [1.5, 1.25]; // [rowSp, colSp]
+  const dz = 2.0;
+  const rows = 5;
+  const cols = 7; // 5*7 = 35 bits per frame (not byte-aligned, tests cross-frame bit packing!)
+  const sops = [
+    '1.2.826.0.1.3680043.10.980.3.1',
+    '1.2.826.0.1.3680043.10.980.3.2',
+    '1.2.826.0.1.3680043.10.980.3.3',
+  ];
+  const rawSlices = sops.map((sopUid, k) => makeMrSlice({
+    studyUid: '1.2.826.0.1.3680043.10.980.1',
+    seriesUid: '1.2.826.0.1.3680043.10.980.2',
+    sopUid,
+    frameOfRef: '1.2.826.0.1.3680043.10.980.99',
+    rows,
+    cols,
+    ipp: [10, -20, k * dz],
+    iop,
+    pixelSpacing: ps,
+    sliceThickness: dz,
+    instanceNumber: k + 1,
+  }));
+  const hashes = await Promise.all(rawSlices.map(b => sha256Hex(b)));
+  const ctx = await buildSourceContext({
+    retrieval: {
+      retrievalId: 'ret-seg-1',
+      status: 'ready',
+      expiresAt: '2099-01-01T00:00:00Z',
+      manifest: {
+        retrievalId: 'ret-seg-1',
+        manifestDigest: 'md-seg-1',
+        nodeId: 'lab',
+        profileRevision: 'r4',
+        destinationIdentity: 'lab',
+        patientId: 'PAT001',
+        issuerOfPatientId: 'HOSP',
+        studyInstanceUid: '1.2.826.0.1.3680043.10.980.1',
+        originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+        inputs: [{
+          role: 'image',
+          seriesInstanceUid: '1.2.826.0.1.3680043.10.980.2',
+          expectedSopInstanceUids: sops,
+          objects: sops.map((u, idx) => ({ objectId: `o${idx}`, sopInstanceUid: u, sha256: hashes[idx] })),
+        }],
+      },
+    },
+    roleSeriesBytes: { image: rawSlices },
+  });
+
+  // Build a multi-segment label volume with reversed Z-axis to exercise affine plane remapping!
+  const ref = ctx.roles.image;
+  const origAff = ref.affine;
+  const reversedZ = Float32Array.from([
+    origAff[0], origAff[1], -origAff[2], origAff[3] + origAff[2] * 2,
+    origAff[4], origAff[5], -origAff[6], origAff[7] + origAff[6] * 2,
+    origAff[8], origAff[9], -origAff[10], origAff[11] + origAff[10] * 2,
+    0, 0, 0, 1,
+  ]);
+  const labels = new Uint8Array(cols * rows * 3);
+  // Slice k=0 in source = z=2 in reversedZ: label 1 at (col=1,row=1) and (col=6,row=4)
+  labels[1 + cols * (1 + rows * 2)] = 1;
+  labels[6 + cols * (4 + rows * 2)] = 1;
+  // Slice k=2 in source = z=0 in reversedZ: label 1 at (col=0,row=0), label 2 at (col=3,row=2)
+  labels[0 + cols * (0 + rows * 0)] = 1;
+  labels[3 + cols * (2 + rows * 0)] = 2;
+
+  const segments = [
+    DEFAULT_BRAIN_SEGMENT,
+    {
+      segmentNumber: 2,
+      labelValue: 2,
+      label: 'Lesion',
+      category: { codeValue: '49755003', codingSchemeDesignator: 'SCT', codeMeaning: 'Morphologically Altered Structure' },
+      type: { codeValue: '52988006', codingSchemeDesignator: 'SCT', codeMeaning: 'Lesion' },
+      algorithmType: 'AUTOMATIC',
+      algorithmName: 'Neurodesk Test',
+    },
+  ];
+
+  // Empty mask must throw.
+  await assert.rejects(
+    serializeDicomSeg({
+      data: new Uint8Array(cols * rows * 3),
+      dims: [cols, rows, 3],
+      affine: reversedZ,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      reservation: { seriesInstanceUid: '2.25.98000001', createdAt: '2026-12-16T00:00:00Z', slots: [{ slot: 0, sopInstanceUid: '2.25.98000002' }] },
+      segments,
+    }),
+    /completely empty/i,
+  );
+
+  const digest1 = await computeSegResultDigest({ data: labels, dims: [cols, rows, 3], affine: reversedZ, segments });
+  assert.equal(digest1.length, 64);
+
+  const seg = await serializeDicomSeg({
+    data: labels,
+    dims: [cols, rows, 3],
+    affine: reversedZ,
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.98000010', createdAt: '2026-12-16T10:00:00Z', slots: [{ slot: 0, sopInstanceUid: '2.25.98000011' }] },
+    segments,
+    method: { app: 'brain-extraction', version: '0.6.20261216' },
+  });
+  assert.equal(seg.sopClassUid, SOP_SEG_STORAGE);
+  assert.equal(seg.frameCount, 3); // 2 active slices for seg 1 + 1 active slice for seg 2
+  assert.equal(seg.totalForegroundVoxels, 4);
+  const voxVol = ps[0] * ps[1] * dz; // 1.5 * 1.25 * 2 = 3.75 mm^3
+  assert.ok(Math.abs(seg.segments[0].volumeMm3 - 3 * voxVol) < 1e-6);
+  assert.ok(Math.abs(seg.segments[1].volumeMm3 - 1 * voxVol) < 1e-6);
+
+  // Read-back verification passes cleanly.
+  const rb = verifyReadBackSeg({
+    retrievedBytes: seg.slots[0].bytes,
+    expectedData: labels,
+    dims: [cols, rows, 3],
+    affine: reversedZ,
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    segments,
+    expectedSeriesUid: seg.seriesInstanceUid,
+    expectedSopUid: seg.sopInstanceUid,
+  });
+  assert.equal(rb.frameCount, 3);
+  assert.equal(rb.totalForegroundVoxels, 4);
+
+  // Flipping 1 bit in the serialized PixelData is caught immediately!
+  const tampered = new Uint8Array(seg.slots[0].bytes);
+  tampered[tampered.length - 2] ^= 0x01;
+  assert.throws(
+    () => verifyReadBackSeg({
+      retrievedBytes: tampered,
+      expectedData: labels,
+      dims: [cols, rows, 3],
+      affine: reversedZ,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      segments,
+      expectedSeriesUid: seg.seriesInstanceUid,
+      expectedSopUid: seg.sopInstanceUid,
+    }),
+    /pixel bit mismatch|padding/i,
+  );
+
+  // TID 1500 SR referencing companion SEG (both Comprehensive SR and Enhanced SR).
+  const vols = computeSegmentVolumes({ data: labels, dims: [cols, rows, 3], affine: reversedZ, segments });
+  const measurementGroups = vols.segments.map(sv => ({
+    trackingId: sv.label,
+    finding: sv.type,
+    findingSite: sv.anatomicRegion || undefined,
+    referencedSegmentNumber: sv.segmentNumber,
+    measurements: [
+      { quantity: SR_CODE_VOLUME, value: sv.volumeMm3, unit: SR_UNIT_MM3 },
+      { quantity: SR_CODE_VOLUME, value: sv.volumeCm3, unit: SR_UNIT_CM3 },
+    ],
+  }));
+  const srDigest = await computeSrResultDigest({
+    measurementGroups,
+    method: { app: 'brain-extraction', version: '0.6.20261216', algorithmName: 'BET' },
+    referencedSeg: { seriesInstanceUid: seg.seriesInstanceUid, sopInstanceUid: seg.sopInstanceUid },
+  });
+  assert.equal(srDigest.length, 64);
+
+  for (const sopClassUid of [SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE]) {
+    const sr = await serializeMeasurementSr({
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      reservation: { seriesInstanceUid: '2.25.98000020', createdAt: '2026-12-16T10:05:00Z', slots: [{ slot: 0, sopInstanceUid: '2.25.98000021' }] },
+      measurementGroups,
+      referencedSeg: { seriesInstanceUid: seg.seriesInstanceUid, sopInstanceUid: seg.sopInstanceUid },
+      method: { app: 'brain-extraction', version: '0.6.20261216', algorithmName: 'BET', parameters: 'threshold=0.5' },
+      sopClassUid,
+    });
+    assert.equal(sr.sopClassUid, sopClassUid);
+    assert.equal(sr.measurementCount, 4);
+    assert.equal(sr.evidenceCount, 4); // 3 MR slices + 1 companion SEG
+    const parsedSr = parseDicomInstance(sr.slots[0].bytes);
+    assert.equal(parsedSr.modality, 'SR');
+    assert.equal(parsedSr.completionFlag, 'COMPLETE');
+
+    const flatExpected = measurementGroups.flatMap(g => g.measurements);
+    const srRb = verifyReadBackSr({
+      retrievedBytes: sr.slots[0].bytes,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      expectedMeasurements: flatExpected,
+      referencedSeg: { seriesInstanceUid: seg.seriesInstanceUid, sopInstanceUid: seg.sopInstanceUid },
+      expectedSopClassUid: sopClassUid,
+      expectedSeriesUid: sr.seriesInstanceUid,
+      expectedSopUid: sr.sopInstanceUid,
+    });
+    assert.equal(srRb.measurementCount, 4);
+
+    // Expecting a wrong measurement value fails verifySerializedSr!
+    const wrongExpected = flatExpected.map((m, i) => (i === 0 ? { ...m, value: m.value + 5 } : m));
+    assert.throws(
+      () => verifySerializedSr({
+        bytes: sr.slots[0].bytes,
+        expectedMeta: {
+          sopClassUid,
+          seriesInstanceUid: sr.seriesInstanceUid,
+          sopInstanceUid: sr.sopInstanceUid,
+          studyInstanceUid: ctx.studyInstanceUid,
+          patientId: ctx.patientId,
+          issuerOfPatientId: ctx.issuerOfPatientId,
+          originalAttributes: ctx.originalAttributes,
+          referencedSegSopUid: seg.sopInstanceUid,
+        },
+        expectedMeasurements: wrongExpected,
+        expectedEvidenceUids: [...sops, seg.sopInstanceUid],
+      }),
+      /NumericValue/i,
+    );
+  }
+});
+
+test('Stage 4: nd-pacs-panel gates SEG and SR strictly by declared node outputFamilies', async () => {
+  const { window } = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/' });
+  const { document } = window;
+  window.HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+  window.HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+
+  const sliceBytes = [
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.990.3.1', ipp: [0, 0, 0], instanceNumber: 1, rows: 4, cols: 4 }),
+    makeMrSlice({ sopUid: '1.2.826.0.1.3680043.10.990.3.2', ipp: [0, 0, 1], instanceNumber: 2, rows: 4, cols: 4 }),
+  ];
+  const hashes = await Promise.all(sliceBytes.map(b => sha256Hex(b)));
+
+  let allowedFamilies = ['derivedMR'];
+  const uploadedFamilies = [];
+  const createSpecs = [];
+  let exportSeq = 0;
+
+  const fakeClient = {
+    baseUrl: 'http://127.0.0.1:9999',
+    token: 'tok-stage4',
+    async pair() { return { token: 'tok-stage4', clientId: 'owner-s4' }; },
+    async disconnect() {},
+    async info() {
+      return {
+        service: 'neurodesk-compute',
+        ownership: 'pairing',
+        tools: [],
+        dicom: {
+          version: 1,
+          nodes: [{
+            id: 'hospital',
+            profileRevision: 'r4',
+            operations: ['search', 'retrieve', 'store'],
+            outputFamilies: [...allowedFamilies],
+            verification: ['query', 'readBack'],
+          }],
+          limits: { ownerBytes: 1e8, maxInstances: 512, retentionSeconds: 3600, searchSeconds: 300 },
+        },
+      };
+    },
+    async dicomCreateExport(spec) {
+      createSpecs.push(spec);
+      exportSeq += 1;
+      return {
+        exportId: `exp-s4-${exportSeq}`,
+        retrievalId: spec.retrievalId,
+        nodeId: spec.nodeId,
+        profileRevision: spec.profileRevision,
+        family: spec.family,
+        status: 'staging',
+        seriesInstanceUid: `2.25.9900000${exportSeq}1`,
+        slots: [{ slot: 0, sopInstanceUid: `2.25.9900000${exportSeq}2` }],
+        createdAt: '2026-12-16T11:00:00Z',
+      };
+    },
+    async dicomUploadExportObject(exportId, slot, bytes) {
+      const parsed = parseDicomInstance(bytes);
+      uploadedFamilies.push({ exportId, slot, modality: parsed.modality, sopClassUid: parsed.sopClassUid });
+      return { exportId, slot, bytes: bytes.length, sha256: await sha256Hex(bytes), sopInstanceUid: parsed.sopInstanceUid };
+    },
+    async dicomSealExport(exportId) {
+      const idx = createSpecs.length - 1;
+      const spec = createSpecs[idx];
+      return {
+        exportId,
+        retrievalId: spec.retrievalId,
+        status: 'sealed',
+        manifestDigest: `md-${exportId}`,
+        nodeId: spec.nodeId,
+        profileRevision: spec.profileRevision,
+        family: spec.family,
+        seriesInstanceUid: `2.25.9900000${exportSeq}1`,
+        objectCount: 1,
+        reviewMetadata: { patientId: 'PAT001', patientName: 'DOE^JANE', studyInstanceUid: '1.2.826.0.1.3680043.10.200.1' },
+        priorDeliveries: [],
+      };
+    },
+    async dicomCreateTransfer(spec) {
+      return { transferId: `tx-${spec.exportId}`, state: 'queued', counts: { total: 1, accepted: 0 } };
+    },
+    async dicomWatchTransfer(transferId, { onState }) {
+      const done = {
+        transferId,
+        nodeId: 'hospital',
+        state: 'accepted',
+        counts: { total: 1, accepted: 1, rejected: 0, unknown: 0 },
+        verification: {
+          query: { expected: 1, found: 1 },
+          readBack: { expected: 1, verified: 1, complete: true, coercions: [], escalations: [] },
+        },
+      };
+      onState?.(done);
+      return done;
+    },
+  };
+
+  const panel = createPacsPanel({
+    id: 'stage4Panel',
+    roles: [{ id: 'image', label: 'MR image' }],
+    createClient: () => fakeClient,
+  }, document);
+  document.body.append(panel);
+  panel.connection.dispatchEvent(new window.CustomEvent('nd-compute-change', {
+    detail: { client: fakeClient, info: await fakeClient.info() },
+  }));
+
+  const ctx = await buildSourceContext({
+    retrieval: {
+      retrievalId: 'ret-s4',
+      status: 'ready',
+      expiresAt: '2099-01-01T00:00:00Z',
+      manifest: {
+        retrievalId: 'ret-s4',
+        manifestDigest: 'md-s4',
+        nodeId: 'hospital',
+        profileRevision: 'r4',
+        destinationIdentity: 'hospital',
+        patientId: 'PAT001',
+        issuerOfPatientId: 'HOSP',
+        studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+        originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+        inputs: [{
+          role: 'image',
+          seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+          expectedSopInstanceUids: ['1.2.826.0.1.3680043.10.990.3.1', '1.2.826.0.1.3680043.10.990.3.2'],
+          objects: [
+            { objectId: 'o0', sopInstanceUid: '1.2.826.0.1.3680043.10.990.3.1', sha256: hashes[0] },
+            { objectId: 'o1', sopInstanceUid: '1.2.826.0.1.3680043.10.990.3.2', sha256: hashes[1] },
+          ],
+        }],
+      },
+    },
+    roleSeriesBytes: { image: sliceBytes },
+  });
+
+  const mask = new Uint8Array(4 * 4 * 2);
+  mask[5] = 1;
+  mask[21] = 1;
+
+  // On a derivedMR-only node, SEG and SR MUST both be refused!
+  assert.equal(panel.canSendToNode('hospital', 'derivedMR'), true);
+  assert.equal(panel.canSendToNode('hospital', 'seg'), false);
+  assert.equal(panel.canSendToNode('hospital', 'sr'), false);
+  await assert.rejects(
+    panel.openSendSegReview({ data: mask, dims: [4, 4, 2], affine: ctx.roles.image.affine, sourceContext: ctx, spatialReferenceRole: 'image' }),
+    /not authorized for seg store/i,
+  );
+  await assert.rejects(
+    panel.openSendSrReview({
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      measurementGroups: [{ trackingId: 'Brain', measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }] }],
+    }),
+    /not authorized for sr store/i,
+  );
+
+  // Refresh permissions with seg + sr enabled -> both work and link cleanly!
+  allowedFamilies = ['derivedMR', 'seg', 'sr'];
+  await panel.refreshCapabilities();
+  assert.equal(panel.canSendToNode('hospital', 'seg'), true);
+  assert.equal(panel.canSendToNode('hospital', 'sr'), true);
+
+  const segPrep = await panel.openSendSegReview({
+    data: mask,
+    dims: [4, 4, 2],
+    affine: ctx.roles.image.affine,
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+  });
+  assert.equal(uploadedFamilies[0].modality, 'SEG');
+  assert.equal(uploadedFamilies[0].sopClassUid, SOP_SEG_STORAGE);
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 30));
+
+  await panel.openSendSrReview({
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    referencedSeg: { seriesInstanceUid: segPrep.serialized.seriesInstanceUid, sopInstanceUid: segPrep.serialized.sopInstanceUid },
+    referencedExportId: segPrep.sealed.exportId,
+    measurementGroups: [{
+      trackingId: 'Brain',
+      finding: DEFAULT_BRAIN_SEGMENT.type,
+      referencedSegmentNumber: 1,
+      measurements: [{ quantity: SR_CODE_VOLUME, value: segPrep.serialized.segments[0].volumeMm3, unit: SR_UNIT_MM3 }],
+    }],
+  });
+  assert.equal(uploadedFamilies[1].modality, 'SR');
+  assert.equal(uploadedFamilies[1].sopClassUid, SOP_COMPREHENSIVE_SR_STORAGE);
+  assert.equal(createSpecs[1].mapping.referencedExportId, segPrep.sealed.exportId);
+  document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+  await new Promise(r => setTimeout(r, 30));
+  const msg = [...panel.querySelectorAll('.nd-message')].find(el => el.textContent.includes('PACS delivery accepted'));
+  assert.ok(msg && /\bsuccess\b/.test(msg.className));
+});
+
+test('Stage 4 Round 1 regressions: Type 1 dates, custom match volumes, >16-char codes, UTF-8 charset, SEG interop, SR TID 1500 relationships, digest precision, read-back strictness, and Enhanced-SR negotiation', async () => {
+  const slice0 = makeMrSlice({
+    sopUid: '1.2.826.0.1.3680043.10.995.3.1',
+    instanceNumber: 1,
+    rows: 4,
+    cols: 4,
+    ipp: [0, 0, 0],
+    pixelFill: 500,
+  });
+  const slice1 = makeMrSlice({
+    sopUid: '1.2.826.0.1.3680043.10.995.3.2',
+    instanceNumber: 2,
+    rows: 4,
+    cols: 4,
+    ipp: [0, 0, 1],
+    pixelFill: 600,
+  });
+  const slice2 = makeMrSlice({
+    sopUid: '1.2.826.0.1.3680043.10.995.3.3',
+    instanceNumber: 3,
+    rows: 4,
+    cols: 4,
+    ipp: [0, 0, 2],
+    pixelFill: 700,
+  });
+  const slices = [slice0, slice1, slice2];
+  const hashes = await Promise.all(slices.map(b => sha256Hex(b)));
+  const ctx = await buildSourceContext({
+    retrieval: {
+      retrievalId: 'ret-r1-reg',
+      status: 'ready',
+      expiresAt: '2099-01-01T00:00:00Z',
+      manifest: {
+        retrievalId: 'ret-r1-reg',
+        manifestDigest: 'md-r1-reg',
+        nodeId: 'enh-only',
+        profileRevision: 'r4',
+        destinationIdentity: 'enh-only',
+        patientId: 'PAT001',
+        issuerOfPatientId: 'HOSP',
+        studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+        originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+        inputs: [{
+          role: 'image',
+          seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+          expectedSopInstanceUids: [
+            '1.2.826.0.1.3680043.10.995.3.1',
+            '1.2.826.0.1.3680043.10.995.3.2',
+            '1.2.826.0.1.3680043.10.995.3.3',
+          ],
+          objects: slices.map((_, idx) => ({
+            objectId: `o${idx}`,
+            sopInstanceUid: `1.2.826.0.1.3680043.10.995.3.${idx + 1}`,
+            sha256: hashes[idx],
+          })),
+        }],
+      },
+    },
+    roleSeriesBytes: { image: slices },
+  });
+
+  // Mask has empty slice 0 and foreground on slices 1 & 2 (2 voxels with value 1).
+  const mask = new Uint8Array(4 * 4 * 3);
+  mask[16 + 5] = 1;
+  mask[32 + 6] = 1;
+  const affine = ctx.roles.image.affine;
+
+  // 1. Missing reservation.createdAt / contentDate MUST throw on both SEG and SR!
+  await assert.rejects(
+    serializeDicomSeg({
+      data: mask,
+      dims: [4, 4, 3],
+      affine,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      reservation: { seriesInstanceUid: '2.25.88001', slots: [{ slot: 0, sopInstanceUid: '2.25.88002' }] },
+      segments: [DEFAULT_BRAIN_SEGMENT],
+    }),
+    /ContentDate/i,
+  );
+  await assert.rejects(
+    serializeMeasurementSr({
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      reservation: { seriesInstanceUid: '2.25.88003', slots: [{ slot: 0, sopInstanceUid: '2.25.88004' }] },
+      measurementGroups: [{ trackingId: 'Brain', measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }] }],
+    }),
+    /ContentDate/i,
+  );
+
+  // 2. Codes > 16 chars MUST throw instead of silently truncating!
+  await assert.rejects(
+    serializeDicomSeg({
+      data: mask,
+      dims: [4, 4, 3],
+      affine,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      reservation: { seriesInstanceUid: '2.25.88011', slots: [{ slot: 0, sopInstanceUid: '2.25.88012' }], createdAt: '2026-12-16T12:00:00Z' },
+      segments: [{
+        ...DEFAULT_BRAIN_SEGMENT,
+        anatomicRegion: { codeValue: '123456789012345678', codingSchemeDesignator: 'SCT', codeMeaning: 'TooLong' },
+      }],
+    }),
+    /1–16 characters/,
+  );
+  await assert.rejects(
+    serializeMeasurementSr({
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      reservation: { seriesInstanceUid: '2.25.88013', slots: [{ slot: 0, sopInstanceUid: '2.25.88014' }], createdAt: '2026-12-16T12:00:00Z' },
+      measurementGroups: [{
+        trackingId: 'Brain',
+        finding: { codeValue: '123456789012345678', codingSchemeDesignator: 'SCT', codeMeaning: 'TooLong' },
+        measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }],
+      }],
+    }),
+    /1–16 characters/,
+  );
+
+  // 3. Custom match predicate, empty leading plane renumbering, unique DimensionOrganizationUID,
+  //    SpatialLocationsPreserved=YES, and non-ASCII anatomicRegion + trackingId -> ISO_IR 192!
+  const predSeg = {
+    ...DEFAULT_BRAIN_SEGMENT,
+    labelValue: 9,
+    match: v => v === 1,
+    trackingId: 'Bräin-Trk',
+    anatomicRegion: { codeValue: '12738006', codingSchemeDesignator: 'SCT', codeMeaning: 'Bräin' },
+  };
+  const segA = await serializeDicomSeg({
+    data: mask,
+    dims: [4, 4, 3],
+    affine,
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.88021', slots: [{ slot: 0, sopInstanceUid: '2.25.88022' }], createdAt: '2026-12-16T12:00:00Z' },
+    segments: [predSeg],
+  });
+  const segB = await serializeDicomSeg({
+    data: mask,
+    dims: [4, 4, 3],
+    affine,
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.88023', slots: [{ slot: 0, sopInstanceUid: '2.25.88024' }], createdAt: '2026-12-16T12:00:00Z' },
+    segments: [predSeg],
+  });
+  assert.equal(segA.totalForegroundVoxels, 2);
+  assert.equal(segA.segments[0].voxelCount, 2, 'custom match predicate must report exact encoded voxel count');
+  assert.equal(segA.frameCount, 2);
+  const decSegA = parseDicomInstance(segA.slots[0].bytes);
+  const decSegB = parseDicomInstance(segB.slots[0].bytes);
+  assert.equal(decSegA.specificCharacterSet, 'ISO_IR 192', 'non-ASCII anatomicRegion/trackingId must set ISO_IR 192');
+  const dimUidA = new TextDecoder().decode(decSegA.sequences.get('0020,9221')[0].get('0020,9164').raw).replace(/\0+$/, '');
+  const dimUidB = new TextDecoder().decode(decSegB.sequences.get('0020,9221')[0].get('0020,9164').raw).replace(/\0+$/, '');
+  assert.notEqual(dimUidA, dimUidB, 'DimensionOrganizationUID must be unique per SEG object');
+
+  // verifyReadBackSeg must reject altered algorithmType!
+  assert.throws(
+    () => verifyReadBackSeg({
+      retrievedBytes: segA.slots[0].bytes,
+      expectedData: mask,
+      dims: [4, 4, 3],
+      affine,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      segments: [{ ...predSeg, algorithmType: 'MANUAL' }],
+    }),
+    /SegmentAlgorithmType/,
+  );
+
+  // 4. SR digest distinguishes 0.1234561 vs 0.1234562 and distinct trackingUids!
+  const d1 = await computeSrResultDigest({
+    measurementGroups: [{ trackingId: 'B', trackingUid: '2.25.1', measurements: [{ quantity: SR_CODE_VOLUME, value: 0.1234561, unit: SR_UNIT_MM3 }] }],
+  });
+  const d2 = await computeSrResultDigest({
+    measurementGroups: [{ trackingId: 'B', trackingUid: '2.25.1', measurements: [{ quantity: SR_CODE_VOLUME, value: 0.1234562, unit: SR_UNIT_MM3 }] }],
+  });
+  const d3 = await computeSrResultDigest({
+    measurementGroups: [{ trackingId: 'B', trackingUid: '2.25.2', measurements: [{ quantity: SR_CODE_VOLUME, value: 0.1234561, unit: SR_UNIT_MM3 }] }],
+  });
+  assert.notEqual(d1, d2, 'SR digest must not collapse measurements differing at 7th decimal');
+  assert.notEqual(d1, d3, 'SR digest must distinguish explicit trackingUid');
+
+  // 5. Standalone SR (no SEG) omits 121232, sets ISO_IR 192 for non-ASCII measurementMethod,
+  //    and verifyReadBackSr rejects altered Tracking Identifier / Algorithm Name / Finding!
+  const srGroups = [{
+    trackingId: 'Brain',
+    finding: DEFAULT_BRAIN_SEGMENT.type,
+    findingSite: DEFAULT_BRAIN_SEGMENT.anatomicRegion,
+    measurements: [{
+      quantity: SR_CODE_VOLUME,
+      value: 2.0,
+      unit: SR_UNIT_MM3,
+      measurementMethod: { codeValue: '126030', codingSchemeDesignator: 'DCM', codeMeaning: 'Vöxel sum' },
+    }],
+  }];
+  const standaloneSr = await serializeMeasurementSr({
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.88031', slots: [{ slot: 0, sopInstanceUid: '2.25.88032' }], createdAt: '2026-12-16T12:00:00Z' },
+    measurementGroups: srGroups,
+    method: { app: 'brain-extraction', version: '0.6', algorithmName: 'BET' },
+  });
+  const decSr = parseDicomInstance(standaloneSr.slots[0].bytes);
+  assert.equal(decSr.specificCharacterSet, 'ISO_IR 192', 'non-ASCII measurementMethod must set ISO_IR 192');
+  assert.throws(
+    () => verifyReadBackSr({
+      retrievedBytes: standaloneSr.slots[0].bytes,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      expectedGroups: [{ ...srGroups[0], trackingId: 'Tampered' }],
+      expectedMethod: { app: 'brain-extraction', version: '0.6', algorithmName: 'BET' },
+    }),
+    /Tracking Identifier/,
+  );
+  assert.throws(
+    () => verifyReadBackSr({
+      retrievedBytes: standaloneSr.slots[0].bytes,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      expectedGroups: srGroups,
+      expectedMethod: { app: 'brain-extraction', version: '0.6', algorithmName: 'OTHER' },
+    }),
+    /Algorithm Name/,
+  );
+
+  // 6. Enhanced-SR-only node auto-negotiates SOP_ENHANCED_SR_STORAGE (.88.22) via nd-pacs-panel!
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' });
+  const { window } = dom;
+  const { document } = window;
+  const uploadedClasses = [];
+  const enhClient = {
+    async info() {
+      return {
+        version: 1,
+        ownership: 'pairing',
+        dicom: {
+          version: 1,
+          nodes: [{
+            id: 'enh-only',
+            profileRevision: 'r4',
+            operations: ['search', 'retrieve', 'store'],
+            outputFamilies: ['sr'],
+            acceptedSopClasses: [SOP_ENHANCED_SR_STORAGE],
+            verification: ['query', 'readBack'],
+          }],
+        },
+      };
+    },
+    async dicomCreateExport(spec) {
+      return {
+        exportId: 'exp-enh-1',
+        retrievalId: spec.retrievalId,
+        nodeId: spec.nodeId,
+        profileRevision: spec.profileRevision,
+        family: spec.family,
+        status: 'staging',
+        seriesInstanceUid: '2.25.88091',
+        slots: [{ slot: 0, sopInstanceUid: '2.25.88092' }],
+        createdAt: '2026-12-16T12:00:00Z',
+      };
+    },
+    async dicomUploadExportObject(_id, _slot, bytes) {
+      const p = parseDicomInstance(bytes);
+      uploadedClasses.push(p.sopClassUid);
+      return { bytes: bytes.length, sha256: await sha256Hex(bytes), sopInstanceUid: p.sopInstanceUid };
+    },
+    async dicomSealExport() {
+      return {
+        exportId: 'exp-enh-1',
+        status: 'sealed',
+        manifestDigest: 'md-enh-1',
+        nodeId: 'enh-only',
+        profileRevision: 'r4',
+        family: 'sr',
+        seriesInstanceUid: '2.25.88091',
+        objectCount: 1,
+        reviewMetadata: { patientId: 'PAT-R1', patientName: 'DOE^JANE', studyInstanceUid: '1.2.826.0.1.3680043.10.200.1' },
+        priorDeliveries: [],
+      };
+    },
+  };
+  const panel = createPacsPanel({ id: 'enhSrPanel', roles: [{ id: 'image', label: 'MR' }], createClient: () => enhClient }, document);
+  document.body.append(panel);
+  panel.connection.dispatchEvent(new window.CustomEvent('nd-compute-change', {
+    detail: { client: enhClient, info: await enhClient.info() },
+  }));
+  await panel.openSendSrReview({
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    measurementGroups: [{ trackingId: 'Brain', measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }] }],
+  });
+  assert.deepEqual(uploadedClasses, [SOP_ENHANCED_SR_STORAGE], 'Enhanced-SR-only node must auto-select SOP_ENHANCED_SR_STORAGE');
+
+  // 7. Impossible calendar dates & clock times MUST be rejected by both SEG and SR exporters!
+  for (const [badDate, badTime] of [['20261340', '120000'], ['20260230', '120000'], ['20261216', '250000'], ['20261216', '236100']]) {
+    await assert.rejects(
+      serializeDicomSeg({
+        data: mask,
+        dims: [4, 4, 3],
+        affine,
+        sourceContext: ctx,
+        spatialReferenceRole: 'image',
+        reservation: { seriesInstanceUid: '2.25.88101', slots: [{ slot: 0, sopInstanceUid: '2.25.88102' }] },
+        segments: [DEFAULT_BRAIN_SEGMENT],
+        contentDate: badDate,
+        contentTime: badTime,
+      }),
+      /ContentDate|ContentTime/i,
+    );
+    await assert.rejects(
+      serializeMeasurementSr({
+        sourceContext: ctx,
+        spatialReferenceRole: 'image',
+        reservation: { seriesInstanceUid: '2.25.88103', slots: [{ slot: 0, sopInstanceUid: '2.25.88104' }] },
+        measurementGroups: [{ trackingId: 'Brain', measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }] }],
+        contentDate: badDate,
+        contentTime: badTime,
+      }),
+      /ContentDate|ContentTime/i,
+    );
+  }
+
+  // 8. Trailing space in algorithmParams and 64th-char space in algorithmName trim cleanly without self-check failure!
+  const spacedAlg = `${'A'.repeat(63)} B`;
+  const trimmedSeg = await serializeDicomSeg({
+    data: mask,
+    dims: [4, 4, 3],
+    affine,
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.88111', slots: [{ slot: 0, sopInstanceUid: '2.25.88112' }], createdAt: '2026-12-16T12:00:00Z' },
+    segments: [{ ...DEFAULT_BRAIN_SEGMENT, algorithmName: spacedAlg }],
+  });
+  assert.equal(trimmedSeg.frameCount, 2);
+  const trimmedSr = await serializeMeasurementSr({
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.88113', slots: [{ slot: 0, sopInstanceUid: '2.25.88114' }], createdAt: '2026-12-16T12:00:00Z' },
+    measurementGroups: [{ trackingId: 'Brain', measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }] }],
+    method: { app: 'brain-extraction', version: '0.6', algorithmName: spacedAlg, parameters: 't=0.5 ' },
+  });
+  assert.equal(trimmedSr.measurementCount, 1);
+
+  // 9. Refused onRetrieved (throwing before changing study) preserves activeRetrieval and MUST NOT call onDiscarded!
+  let discardCount = 0;
+  let refuseNext = false;
+  const refuseClient = {
+    async info() {
+      return {
+        version: 1,
+        ownership: 'pairing',
+        dicom: {
+          version: 1,
+          nodes: [{ id: 'n1', profileRevision: 'r1', operations: ['search', 'retrieve'], outputFamilies: [] }],
+        },
+      };
+    },
+    async dicomSearch() {
+      return {
+        searchId: 'srch-refuse',
+        studies: [{
+          studyHandle: 'st1',
+          patientId: 'PAT001',
+          patientName: 'DOE^JANE',
+          studyDate: '20261216',
+          series: [{ seriesId: 'ser1', modality: 'MR', seriesDescription: 'T1', instanceCount: 3 }],
+        }],
+      };
+    },
+    async dicomRetrieve() {
+      return { retrievalId: refuseNext ? 'ret-refused-2' : 'ret-kept-1', transferId: 'tr-1' };
+    },
+    async dicomWatchTransfer() {
+      return { state: 'ready', counts: { total: 3, accepted: 3 } };
+    },
+    async dicomRetrieval(rid) {
+      return {
+        retrievalId: rid,
+        status: 'ready',
+        expiresAt: '2099-01-01T00:00:00Z',
+        manifest: {
+          retrievalId: rid,
+          manifestDigest: `md-${rid}`,
+          nodeId: 'n1',
+          profileRevision: 'r1',
+          destinationIdentity: 'n1',
+          patientId: 'PAT001',
+          issuerOfPatientId: 'HOSP',
+          studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+          originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+          inputs: [{
+            role: 'image',
+            seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+            expectedSopInstanceUids: [
+              '1.2.826.0.1.3680043.10.995.3.1',
+              '1.2.826.0.1.3680043.10.995.3.2',
+              '1.2.826.0.1.3680043.10.995.3.3',
+            ],
+            objects: slices.map((_, idx) => ({
+              objectId: `o${idx}`,
+              sopInstanceUid: `1.2.826.0.1.3680043.10.995.3.${idx + 1}`,
+              sha256: hashes[idx],
+            })),
+          }],
+        },
+      };
+    },
+    async dicomInstance(_rid, oid) {
+      const idx = Number(oid.slice(1));
+      return { async arrayBuffer() { return slices[idx].buffer.slice(slices[idx].byteOffset, slices[idx].byteOffset + slices[idx].byteLength); } };
+    },
+    async dicomDeleteRetrieval() { return { deleted: true }; },
+  };
+  const refusePanel = createPacsPanel({
+    id: 'refusePanel',
+    roles: [{ id: 'image', label: 'MR' }],
+    createClient: () => refuseClient,
+    onRetrieved: async () => {
+      if (refuseNext) throw new Error('Finish or cancel the active operation');
+    },
+    onDiscarded: () => { discardCount += 1; },
+  }, document);
+  document.body.append(refusePanel);
+  refusePanel.connection.dispatchEvent(new window.CustomEvent('nd-compute-change', {
+    detail: { client: refuseClient, info: await refuseClient.info() },
+  }));
+  refusePanel.querySelector('input[placeholder="e.g. PAT001"]').value = 'PAT001';
+  const rSearchBtn = [...refusePanel.querySelectorAll('button')].find(b => b.textContent === 'Search PACS');
+  const rLoadBtn = [...refusePanel.querySelectorAll('button')].find(b => b.textContent === 'Load from PACS');
+  rSearchBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  rLoadBtn.click();
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(refusePanel.activeRetrieval?.retrievalId, 'ret-kept-1');
+  refuseNext = true;
+  rLoadBtn.click();
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(refusePanel.activeRetrieval?.retrievalId, 'ret-kept-1', 'refused load must preserve activeRetrieval');
+  assert.equal(discardCount, 0, 'refused onRetrieved must NOT invoke onDiscarded');
 });
