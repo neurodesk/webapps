@@ -1711,6 +1711,7 @@ async function updateStainLayerVisibilityNow(
   activeLayerId?: string | null,
 ): Promise<void> {
   if (!nv) return
+  const windowRevisionAtStart = manualWindowRevision
   const selectedLayerId = activeLayerId ?? activeStainLayerId
   const selectedRuntime = selectedLayerId
     ? (stainLayerRuntimes.get(selectedLayerId) ?? null)
@@ -1756,7 +1757,11 @@ async function updateStainLayerVisibilityNow(
   const selectedWindow = selectedRuntime
     ? windowForStainRuntime(selectedRuntime)
     : null
-  if (selectedRuntime && selectedWindow) {
+  if (
+    selectedRuntime &&
+    selectedWindow &&
+    manualWindowRevision === windowRevisionAtStart
+  ) {
     const activeIndex = volumeIndexForRuntime(selectedRuntime)
     if (activeIndex >= 0) {
       selectedRuntime.source.defaultWindow = selectedWindow
@@ -1765,7 +1770,10 @@ async function updateStainLayerVisibilityNow(
         calMax: selectedWindow.max,
       })
       signal.throwIfAborted()
-      if (selectedLayerId === activeStainLayerId) {
+      if (
+        selectedLayerId === activeStainLayerId &&
+        manualWindowRevision === windowRevisionAtStart
+      ) {
         setWindowControls(selectedWindow, selectedRuntime.source.dtype)
         commitAppliedWindow(selectedRuntime.source, selectedWindow)
       }

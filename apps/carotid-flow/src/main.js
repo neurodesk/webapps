@@ -76,6 +76,7 @@ const LABEL_COLORMAP = viewer.addColormap('carotidLabels', {
   B: [0, SIDES.left.rgb[2], SIDES.right.rgb[2]],
   A: [0, 255, 255],
   I: [0, 1, 2],
+  labels: ['Background', 'Left carotid', 'Right carotid'],
 });
 const editor = createMaskEditor({
   nv: viewer,
