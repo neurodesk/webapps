@@ -62,7 +62,7 @@ test("no optional-inputs disclosure, RGB or BIDS sidecar input remains", () => {
     assert.doesNotMatch(main, new RegExp(`"${id}"`), `main.js still binds #${id}`);
   }
   assert.doesNotMatch(main, /loadSidecar|loadRgb|state\.sidecar|state\.rgb/);
-  assert.match(html, /<span>Tissue mask \(optional, TIFF or PNG\)<\/span>/);
+  assert.match(html, /<label>Tissue mask <small>optional, TIFF or PNG<\/small>/);
   assert.match(html, />Export CLI<\/button>/);
   assert.doesNotMatch(html, /Export CLI &amp; sidecar/);
 });
@@ -94,4 +94,27 @@ test("Clear all closes the Input section, starts disabled and resets the whole c
   assert.match(handler, /exampleControl\.reset\(\);/);
   assert.match(handler, /await resetCase\(\);/);
   assert.match(handler, /status\("Cleared"\)/);
+});
+
+test("both masks are labelled optional, with an info icon outside the file drop zone", () => {
+  for (const [group, drop, label, generator] of [
+    ["brainMaskGroup", "brainMaskDrop", /<label>Brain mask <small>optional, NIfTI<\/small>/, "Leave empty when Preprocess raw MRI is on;"],
+    ["tissueMaskGroup", "tissueMaskDrop", /<label>Tissue mask <small>optional, TIFF or PNG<\/small>/, "Leave empty when Clean the raw slide is on;"],
+  ]) {
+    const start = html.indexOf(`id="${group}"`);
+    const field = html.slice(start, html.indexOf(`id="${drop}"`, start));
+    assert.match(field, label);
+    assert.match(field, /class="nd-info-icon"/);
+    assert.ok(field.includes(generator), `#${group}'s tooltip names ${generator}`);
+    // The icon sits in the header label, closed before the drop zone opens, so it never opens the file picker.
+    const zone = html.slice(html.indexOf(`id="${drop}"`), html.indexOf("</label>", html.indexOf(`id="${drop}"`)));
+    assert.doesNotMatch(zone, /nd-info-icon/);
+  }
+  assert.match(html, /aria-label="Choose the brain mask \(optional, NIfTI\)"/);
+  assert.match(html, /aria-label="Choose the tissue mask \(optional, TIFF or PNG\)"/);
+});
+
+test("the MRI preprocessing tooltip stays short", () => {
+  const tip = html.match(/aria-label="About MRI preprocessing">i<span class="nd-info-tooltip">([^<]*)</)[1];
+  assert.ok(tip.length <= 200, `${tip.length} characters`);
 });

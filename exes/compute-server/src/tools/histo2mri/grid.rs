@@ -313,8 +313,9 @@ fn zip(members: &[(String, Vec<u8>)]) -> Vec<u8> {
 pub struct GridRequest<'a> {
     /// Decompressed NIfTI-1 header of the uploaded MRI.
     pub mri_header: &'a [u8],
-    /// Stored file name of the MRI (`mri.nii[.gz]`).
-    pub mri_file: &'a str,
+    /// The registration MRI as the container sees it (`/job/in/mri.nii.gz`, or
+    /// `/job/out/section_T1w.nii.gz` after `--preprocess-mri`), recorded as `mri_source`.
+    pub mri_source: &'a str,
     /// `(width, height)` of the histology TIFF, when readable.
     pub histo_size: Option<(u64, u64)>,
     /// The cutting plane.
@@ -391,10 +392,7 @@ pub fn synthetic_npz(request: &GridRequest<'_>) -> Result<Vec<u8>, String> {
         ("mri_view_flip", Array::Bool(geometry.view_flip.to_vec())),
         ("mri_orientation", Array::Text(request.orientation.into())),
         ("mri_canonical", Array::Text("LPS".into())),
-        (
-            "mri_source",
-            Array::Text(format!("/job/in/{}", request.mri_file)),
-        ),
+        ("mri_source", Array::Text(request.mri_source.into())),
         ("histo_on_surface", Array::F32(histo, vec![hc, wc])),
         ("mri_on_surface", Array::F32(mri, vec![hc, wc])),
         ("A_hr_to_tif", Array::F64(identity, vec![4, 4])),
@@ -419,9 +417,27 @@ pub fn write_synthetic(job_dir: &Path, job: &crate::tools::ValidatedJob) -> io::
         return Err(io::Error::other("not a histo2mri job"));
     };
     let in_dir = job_dir.join("in");
-    let mri_path = in_dir.join(&inputs.mri);
-    let mri_header = nifti::read_header(&mri_path, inputs.mri.ends_with(".gz"))?;
-    let histo_size = crate::tools::tiff::dimensions(&in_dir.join(&inputs.histo));
+    // With --preprocess-mri histo2mri registers to the prepared T1w it wrote in out/.
+    let (mri_path, mri_source, gzipped) = if super::preprocess_mri(job) {
+        let name = format!("{}_T1w.nii.gz", super::PREFIX);
+        (
+            job_dir.join("out").join(&name),
+            format!("/job/out/{name}"),
+            true,
+        )
+    } else {
+        (
+            in_dir.join(&inputs.mri),
+            format!("/job/in/{}", inputs.mri),
+            inputs.mri.ends_with(".gz"),
+        )
+    };
+    let mri_header = nifti::read_header(&mri_path, gzipped)?;
+    let histo = inputs
+        .histo
+        .as_deref()
+        .ok_or_else(|| io::Error::other("not a register job"))?;
+    let histo_size = crate::tools::tiff::dimensions(&in_dir.join(histo));
     let text = |key: &str, fallback: &'static str| {
         job.options
             .get(key)
@@ -433,7 +449,7 @@ pub fn write_synthetic(job_dir: &Path, job: &crate::tools::ValidatedJob) -> io::
     let profile = text("profile", "default");
     let bytes = synthetic_npz(&GridRequest {
         mri_header: &mri_header,
-        mri_file: &inputs.mri,
+        mri_source: &mri_source,
         histo_size,
         orientation: &orientation,
         profile: &profile,
@@ -520,7 +536,7 @@ mod tests {
         );
         let bytes = synthetic_npz(&GridRequest {
             mri_header: &mri,
-            mri_file: "mri.nii.gz",
+            mri_source: "/job/in/mri.nii.gz",
             histo_size: Some((640, 480)),
             orientation: "coronal",
             profile: "default",

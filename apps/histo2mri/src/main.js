@@ -5,6 +5,11 @@
 // WebAssembly, in src/registration-worker.js) or exports the `histo2mri register` command
 // (src/spec.js) for the container, or sends it to a neurodesk-compute server the user connects
 // to (Run on compute server, src/remote-run.js). Nothing is uploaded unless the user runs it there.
+// With "Preprocess raw MRI" (histo2mri --preprocess-mri) the loaded MRI is the raw T1w: a
+// compute server prepares it (N4, SynthSeg 2.0 brain mask, crop), or this browser does
+// (src/mri-preprocess-worker.js: N4 in WebAssembly, SynthSeg 2.0 on WebGPU, loaded only then), and
+// the prepared MRI and mask, kept per raw MRI, are what later runs reuse; the result is viewed on
+// the prepared MRI alone (the mask is never drawn).
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import "./mri-on-histo.css";
 import NiiVue, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
@@ -19,7 +24,6 @@ import {
   createInfoDialog,
   createResultList,
   createViewerToolbar,
-  renderCommand,
 } from "@neurodesk/webapp-components/ui";
 import { decodeNiftiBuffer, downloadFile, readNiftiHeader, sameVoxelGrid } from "@neurodesk/webapp-components/file-io";
 import { parseNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti";
@@ -43,11 +47,11 @@ import {
   pixelSizeText,
   validate,
 } from "./spec.js";
-import { CHECKER_TILE, greyColours, isColourImage, matchMri, mriGrey, renderSheet, sheetCentre, sheetSliceSpan, stainColours, voxelToWorld, worldToVoxel } from "./result.js";
+import { CHECKER_TILE, greyColours, isColourImage, matchMri, preparedMriSource, mriGrey, renderSheet, sheetCentre, sheetSliceSpan, stainColours, voxelToWorld, worldToVoxel } from "./result.js";
 import { histoOnSheetTiff, mriOnSheetTiff, sheetExportNames, sheetExportStem, sheetPixelSizeMm } from "./sheet-export.js";
 import { cleanPreview } from "./clean-preview.js";
-import { browserRunReadiness, browserWorkerCount, cleanslideLine, cleanslideWorkingUm, engineSettings, exportMetaFor, outputNames, progressOf, resolveSectionId, runLog, stageLine } from "./browser-run.js";
-import { createRemoteEngine, remoteRunReadiness, remoteTool } from "./remote-run.js";
+import { PREPROCESS_FIRST, browserRunReadiness, browserWorkerCount, cleanslideLine, cleanslideWorkingUm, engineSettings, exportMetaFor, outputNames, progressOf, resolveSectionId, runLog, stageLine } from "./browser-run.js";
+import { PREPARED_OUTPUT_NAMES, createRemoteEngine, preprocessReadiness, remoteRunReadiness, remoteTool } from "./remote-run.js";
 import { createMriOnHisto, mriVolumeFromNifti, sheetBox, sheetCoverage, sheetWindow, slideFrame, volumeRange } from "./mri-on-histo.js";
 import { createMriOnHistoView } from "./mri-on-histo-view.js";
 import { createStripPool, exportDescription, exportMriOnHistoTiff, mriOnHistoName } from "./mri-on-histo-export.js";
@@ -82,10 +86,15 @@ let layout = SLICE_TYPE.MULTIPLANAR;
 let histologyOpacity = 1;
 let mriOpacity = 1;
 let attached = null;
-// The NiiVue volumes by role, matched by identity: never by position. The brain mask is checked
-// and exported but never drawn, so the 3D panel holds the MRI and the histology overlay only.
+// The NiiVue volumes by role, matched by identity: never by position. Only the MRI and, after a
+// run, the histology overlay on top are drawn. A brain mask, loaded or made by MRI preprocessing,
+// is checked, used for registration and exported, but never drawn.
 const roles = { mri: null, overlay: null };
 const volumeIndex = (volume) => (volume && attached ? viewer.volumes.indexOf(volume) : -1);
+// The names of the volumes drawn, on the canvas, so what the panel shows can be checked.
+const markVolumes = () => {
+  $("gl1").dataset.volumes = viewer.volumes.map((volume) => volume.name).join("\n");
+};
 function viewerReady() {
   attached ??= viewer.attachTo("gl1").then(() => {
     viewer.sliceType = layout;
@@ -149,11 +158,14 @@ function serverMode(info) {
 connection.addEventListener("nd-compute-change", ({ detail }) => {
   if (detail.state === "connected" || detail.state === "simulated") {
     const tool = remoteTool(detail.info);
-    const offered = tool ? `histo2mri ${tool.version} in ${tool.image}` : "no histo2mri register tool";
+    const commands = tool?.commands?.join(", ");
+    const offered = tool ? `histo2mri ${tool.version} (${commands}) in ${tool.image}` : "no histo2mri register tool";
     const simulated = detail.info.simulated ? "; simulated mode, results are placeholders" : "";
     log.log(`Compute server ${new URL(detail.client.baseUrl).host}: neurodesk-compute ${detail.info.version}, runner ${detail.info.runner || "unknown"}, ${serverMode(detail.info)}, ${offered}${simulated}`, detail.info.simulated || !tool ? "warning" : "info");
   }
   updateRemoteRun();
+  updatePreprocess();
+  updateBrowserRun();
 });
 
 const info = createInfoDialog();
@@ -173,6 +185,63 @@ const state = {
   brainMask: null, // { file, header }
   tissueMask: null, // { file, size: [w, h] }
 };
+// MRI preprocessing: `state.mri` is always the MRI as loaded (the raw T1w when preprocessing).
+// BIDS sections that share an MRI reference the same File. Key preparation by that object so a
+// different upload with matching file metadata cannot reuse an earlier MRI's preparation.
+const prepared = new Map();
+let shownMri = null; // the MRI the 3D panel and the slices were last laid out with
+const preprocessOn = () => $("preprocessMri").checked;
+function preparedFor(file = state.mri?.file) {
+  return prepared.get(file) ?? null;
+}
+// Whether this browser can prepare the loaded raw MRI (@neurodesk/histo2mri/mri-preprocess): WebGPU,
+// its buffer limit for SynthSeg at 1 mm, N4's wasm32 voxel ceiling and the header's qform/sform.
+// Checked once per raw MRI, and only while preprocessing is on, so the default path loads none of it.
+let browserPrep = { file: null, assessment: null };
+let gpuLimits = null;
+function gpuInfo() {
+  gpuLimits ??= (async () => {
+    try {
+      const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
+      if (!adapter) return { hasWebGpu: false, maxBufferBytes: 0 };
+      return { hasWebGpu: true, maxBufferBytes: Math.min(adapter.limits.maxBufferSize, adapter.limits.maxStorageBufferBindingSize) };
+    } catch {
+      return { hasWebGpu: false, maxBufferBytes: 0 };
+    }
+  })();
+  return gpuLimits;
+}
+function browserPrepFor(file = state.mri?.file) {
+  return file === browserPrep.file ? browserPrep.assessment : null;
+}
+function checkBrowserPrep() {
+  const mri = state.mri;
+  if (!preprocessOn() || !mri) return;
+  if (browserPrep.file === mri.file) return;
+  const check = { file: mri.file, assessment: null };
+  browserPrep = check;
+  void (async () => {
+    const [{ assessBrowserMriPreprocess, niftiXformProblem }, gpu] = await Promise.all([import("@neurodesk/histo2mri/mri-preprocess"), gpuInfo()]);
+    const assessment = assessBrowserMriPreprocess({ header: mri.header, ...gpu, xformProblem: niftiXformProblem(mri.headerBytes) });
+    if (browserPrep !== check) return;
+    check.assessment = assessment;
+    const gpuText = gpu.hasWebGpu ? `WebGPU buffer limit ${Math.round(gpu.maxBufferBytes / 2 ** 20)} MiB` : "no WebGPU";
+    const plan = assessment.plan ? `, SynthSeg 1 mm grid ${assessment.plan.paddedShape.join("×")}` : "";
+    log.log(`In-browser MRI preprocessing for ${mri.file.name}: ${assessment.ok ? "available" : "not available"} (${gpuText}${plan}, ${(assessment.voxels / 1e6).toFixed(1)} M voxels for N4)${assessment.ok ? "" : `: ${assessment.reason}`}`, "info");
+    updateBrowserRun();
+    updatePreprocess();
+  })().catch((error) => {
+    if (browserPrep !== check) return;
+    check.assessment = { ok: false, reason: `The in-browser MRI preprocessing check failed: ${error?.message || error}` };
+    updateBrowserRun();
+    updatePreprocess();
+  });
+}
+// The MRI everything is viewed, matched and resampled on: the prepared one while preprocessing
+// is on and it exists, otherwise the loaded one.
+function activeMri() {
+  return (preprocessOn() && preparedFor()?.mri) || state.mri;
+}
 let geometry = null;
 let pixelOrigin = null; // "metadata" | "hint" | "manual" | "example"
 let busy = false;
@@ -491,6 +560,10 @@ const bids = createBidsInput({
   async load(section, variant, mode, signal, manualMask) {
     const raw = mode === "raw";
     $("cleanslide").checked = raw;
+    // No brain mask in the dataset: histo2mri prepares the raw T1w and makes one. Unchecking it
+    // shows the brain-mask field again for a mask of one's own.
+    $("preprocessMri").checked = !section.hasBrainMask && !manualMask;
+    if ($("preprocessMri").checked) log.log(`${section.id}: no brain mask in the BIDS dataset; MRI preprocessing (--preprocess-mri) is on`, "info");
     const { orientation, rotation, flip } = section.mounting;
     $("orientation").value = orientation ?? "";
     $("rotation").value = rotation ?? "";
@@ -505,6 +578,7 @@ const bids = createBidsInput({
     const mask = section.brainMask ?? manualMask;
     if (mask) await readBrainMask(mask);
     signal.throwIfAborted();
+    if (preparedFor()) log.log(`${section.mri.name}: reusing the MRI prepared earlier (${preparedFor().t1w.name})`, "info");
     if (raw ? section.hasRaw : section.hasCleaned) {
       await openHistology(variant.image, signal);
       if (!raw) {
@@ -621,8 +695,11 @@ for (const [id, { drop }] of Object.entries(LOADERS)) {
 // Forget the whole case, as before anything was loaded: every input, the registration result,
 // the export, and the mounting, pixel size and run settings. The example menu is left alone,
 // since an example that is loading calls this.
-async function resetCase() {
+async function resetCase({ keepPrepared = false } = {}) {
   cleanRgb = null;
+  // Another section of the same BIDS subject keeps the prepared MRIs; anything else forgets them.
+  if (!keepPrepared) prepared.clear();
+  $("preprocessMri").checked = false;
   result.overlay = null;
   $("mountingSource").hidden = true;
   for (const key of Object.keys(state)) state[key] = null;
@@ -678,7 +755,7 @@ async function resetCase() {
 function caseStarted() {
   return Boolean(bids.dataset) || Object.values(state).some(Boolean) || Boolean(result.file || exported || browserRun || remoteRun || mohExport)
     || Boolean($("orientation").value || $("rotation").value.trim() || $("pixelSize").value.trim())
-    || $("flip").value !== "unset" || $("cleanslide").checked
+    || $("flip").value !== "unset" || $("cleanslide").checked || preprocessOn() || prepared.size > 0
     || $("threshold").value !== String(DEFAULT_BACKGROUND_THRESHOLD) || $("profile").value !== "default"
     || $("ransacSampleSize").value !== String(DEFAULT_RANSAC_SAMPLE_SIZE);
 }
@@ -721,6 +798,7 @@ function applyExampleParameters(parameters) {
     applyPixelMetadata();
   }
   if (typeof parameters.cleanslide === "boolean") $("cleanslide").checked = parameters.cleanslide;
+  if (typeof parameters.preprocessMri === "boolean") $("preprocessMri").checked = parameters.preprocessMri;
   if (parameters.backgroundThreshold !== undefined) $("threshold").value = String(parameters.backgroundThreshold);
   if (parameters.profile) $("profile").value = parameters.profile;
   if (Number.isInteger(parameters.ransacSampleSize)) $("ransacSampleSize").value = String(parameters.ransacSampleSize);
@@ -813,14 +891,33 @@ $("cleanslide").addEventListener("change", () => {
 });
 $("threshold").addEventListener("input", changed);
 $("ransacSampleSize").addEventListener("input", changed);
+// The brain-mask field steps aside while histo2mri makes the mask; a loaded mask is kept and
+// comes back when preprocessing is turned off. The views follow the MRI that is now active.
+$("preprocessMri").addEventListener("change", () => {
+  if (preprocessOn() && state.brainMask) log.log(`--preprocess-mri makes its own brain mask; ${state.brainMask.file.name} is kept for when it is off`, "info");
+  changed();
+  void enqueue(() => syncActiveMri());
+});
+$("preprocessMriButton").addEventListener("click", () => {
+  if (busy || pendingLoads) return;
+  void enqueue(runPreprocess);
+});
+
+// Lay the views out again when the active MRI changed (preprocessing toggled, or prepared).
+async function syncActiveMri(signal) {
+  if (activeMri() === shownMri) return;
+  updateGeometry({ recentre: true });
+  await showVolumes(signal);
+  changed();
+}
 
 function updateGeometry({ recentre = false } = {}) {
   geometry = null;
   const orientation = $("orientation").value;
   const slider = $("sliceIndex");
-  if (state.mri && orientation) {
+  if (activeMri() && orientation) {
     try {
-      geometry = mriViewGeometry(state.mri.affine, state.mri.dims, orientation);
+      geometry = mriViewGeometry(activeMri().affine, activeMri().dims, orientation);
     } catch (error) {
       status(error.message, true);
     }
@@ -846,7 +943,7 @@ function activeSliceGeometry() {
 function updateSliceSlider({ recentre = false } = {}) {
   const active = activeSliceGeometry();
   const slider = $("sliceIndex");
-  slider.disabled = !state.mri || !active;
+  slider.disabled = !activeMri() || !active;
   if (active) {
     const depth = active.size[2];
     slider.max = String(depth - 1);
@@ -858,8 +955,8 @@ function updateSliceSlider({ recentre = false } = {}) {
 
 function updateSliceLabel() {
   const active = activeSliceGeometry();
-  if (!state.mri || !active) {
-    $("sliceLabel").textContent = state.mri ? "Set the cutting plane to browse MRI slices" : "";
+  if (!activeMri() || !active) {
+    $("sliceLabel").textContent = activeMri() ? "Set the cutting plane to browse MRI slices" : "";
     return;
   }
   const z = Number($("sliceIndex").value);
@@ -890,6 +987,9 @@ function formState() {
     brainMask: named(state.brainMask),
     tissueMask: named(state.tissueMask),
     cleanslide: $("cleanslide").checked,
+    preprocessMri: preprocessOn(),
+    preparedMri: Boolean(preprocessOn() && preparedFor()),
+    browserPreprocess: preprocessOn() ? browserPrepFor() : null,
     threshold: $("threshold").value,
     profile: $("profile").value,
     ransacSampleSize: $("ransacSampleSize").value,
@@ -903,7 +1003,7 @@ function formState() {
 // Checks that need the files themselves: masks must lie on their image's grid.
 function gridErrors() {
   const errors = {};
-  if (state.mri && state.brainMask && !sameVoxelGrid(state.mri.header, state.brainMask.header)) {
+  if (!preprocessOn() && state.mri && state.brainMask && !sameVoxelGrid(state.mri.header, state.brainMask.header)) {
     errors.brainMask = "The brain mask is not on the MRI grid.";
   }
   const histology = state.histology?.info;
@@ -931,6 +1031,7 @@ function errorList() {
 function changed() {
   syncMohView();
   if (bids.enabled()) bids.showIssue(Boolean(state.brainMask));
+  syncBrainMaskGroup();
   const cleanslide = $("cleanslide").checked;
   $("thresholdField").hidden = !cleanslide;
   $("cleanViewField").hidden = !cleanslide;
@@ -948,8 +1049,10 @@ function changed() {
   $("exportMessage").hidden = !anything || !errors.length;
   $("exportMessage").textContent = errors.length > 1 ? `${errors[0]} (${errors.length - 1} more)` : errors[0] ?? "";
   $("runButton").disabled = busy || pendingLoads > 0 || errors.length > 0;
+  checkBrowserPrep();
   updateBrowserRun();
   updateRemoteRun();
+  updatePreprocess();
 
   $("emptyState").hidden = Boolean(state.mri || state.histology || result.grid);
   if (exported) {
@@ -970,7 +1073,7 @@ function setBusy(value) {
   // A loading example keeps its own Cancel; the menu disables itself while it loads.
   if (!exampleLoading) exampleControl.disabled = value;
   resultField.disabled = value;
-  for (const id of [...Object.keys(LOADERS), ...RESULT_CONTROLS, "clearResult", "orientation", "rotation", "rotateCcw", "rotateCw", "flip", "pixelSize", "applyPixelHint", "cleanslide", "threshold", "cleanView", "profile", "ransacSampleSize"]) $(id).disabled = value;
+  for (const id of [...Object.keys(LOADERS), ...RESULT_CONTROLS, "clearResult", "orientation", "rotation", "rotateCcw", "rotateCw", "flip", "pixelSize", "applyPixelHint", "cleanslide", "preprocessMri", "threshold", "cleanView", "profile", "ransacSampleSize"]) $(id).disabled = value;
   // Stain colour stays unavailable without a matching colour slide, busy or not.
   if (!value) updateColourOptions();
   // The tile size belongs to the 2D checkerboard sheet view only.
@@ -980,6 +1083,7 @@ function setBusy(value) {
   $("runButton").disabled = value || pendingLoads > 0 || Object.keys(currentErrors()).length > 0;
   updateBrowserRun();
   updateRemoteRun();
+  updatePreprocess();
   updateClearAll();
 }
 
@@ -995,21 +1099,36 @@ function browserReadiness() {
 function updateBrowserRun() {
   const readiness = browserReadiness();
   const anything = Object.values(state).some(Boolean);
+  // Do not repeat a preprocessing blocker already shown right above it under the checkbox.
+  const repeated = readiness.blocker && readiness.reason === preprocessHint();
+  const show = anything && readiness.blocker && !repeated;
   $("browserRunButton").disabled = busy || pendingLoads > 0 || !readiness.ready;
-  $("browserRunMessage").hidden = !anything || !readiness.blocker;
-  $("browserRunMessage").textContent = readiness.blocker ? readiness.reason : "";
+  $("browserRunMessage").hidden = !show;
+  $("browserRunMessage").textContent = show ? readiness.reason : "";
 }
 
 // Run on compute server: the same case and settings, checked against what the connected server
 // offers (src/remote-run.js). Only the compute route's own problems are said under its button.
-function remoteFiles() {
-  const files = { mri: state.mri?.file, mri_mask: state.brainMask?.file, histo: state.histology?.file };
-  if (!$("cleanslide").checked) files.histo_mask = state.tissueMask?.file;
-  return files;
+// With preprocessing on, an MRI already prepared from the raw one is sent with its mask (plain
+// register); otherwise the raw MRI goes alone and the server prepares it (--preprocess-mri).
+function remoteCase() {
+  const form = formState();
+  const ready = form.preprocessMri ? preparedFor() : null;
+  const files = { histo: state.histology?.file };
+  if (ready) {
+    Object.assign(form, { preprocessMri: false, brainMask: { name: ready.mask.name } });
+    Object.assign(files, { mri: ready.t1w, mri_mask: ready.mask });
+  } else {
+    files.mri = state.mri?.file;
+    if (!form.preprocessMri) files.mri_mask = state.brainMask?.file;
+  }
+  if (!form.cleanslide) files.histo_mask = state.tissueMask?.file;
+  return { form, files, prepared: ready };
 }
 
 function remoteReadiness() {
-  const readiness = remoteRunReadiness(formState(), connection.client ? connection.info : null, remoteFiles());
+  const { form, files } = remoteCase();
+  const readiness = remoteRunReadiness(form, connection.client ? connection.info : null, files);
   const gridError = Object.values(gridErrors())[0];
   return readiness.ready && gridError ? { ready: false, blocker: false, reason: gridError } : readiness;
 }
@@ -1029,19 +1148,6 @@ function updateRemoteRun() {
 
 const results = createResultList({
   element: $("resultList"),
-  onView: (_stage, item) => {
-    if (item.kind === "overlay") {
-      centreOnSheet();
-      return;
-    }
-    if (item.kind === "grid") {
-      if (result.file !== item.file) void enqueue(() => openRunGrid(item.file));
-      else showSheet();
-      return;
-    }
-    const command = renderCommand({ id: `${item.kind}Text`, command: item.text, label: item.description });
-    info.open(item.description, [command.root], { wide: true });
-  },
   onDownload: (_stage, item) => {
     if (item.kind === "mri-on-histo") downloadMohTiff();
     else if (item.build) void downloadBuilt(item);
@@ -1075,7 +1181,9 @@ async function overlayDownload(overlay, name, signal) {
 // The Output rows: the exported command, then the histology overlay and the MRI on histology.
 function renderResults() {
   listedSectionId = currentSectionId();
-  const rows = { ...(browserRun?.results ?? {}), ...(remoteRun?.results ?? {}), ...(exported?.results ?? {}) };
+  // The prepared MRI in use comes first: the result is viewed on it and the ZIP carries it.
+  const ready = preprocessOn() ? preparedFor() : null;
+  const rows = { ...(ready ? preparedRows(ready) : {}), ...(browserRun?.results ?? {}), ...(remoteRun?.results ?? {}), ...(exported?.results ?? {}) };
   if (result.overlay) {
     const { overlay } = result;
     const name = `${overlayName(overlay.suffix)}.gz`;
@@ -1083,7 +1191,7 @@ function renderResults() {
       description: `Histology in MRI space · ${name}`,
       build: (signal) => overlayDownload(overlay, name, signal),
       kind: "overlay",
-      viewable: true,
+      viewable: false,
     };
   }
   // The sheet at MRI resolution: built when Download is pressed (sheet-export.js), never kept.
@@ -1202,7 +1310,7 @@ function exportRun() {
   let run;
   if (bids.enabled()) {
     const selection = buildBidsRun(form, { dataset: bids.dataset.name, output: bids.section.session ? `out/${bids.section.session}` : "out", ...bids.section });
-    run = stageBidsCommand(selection, form, bids.dataset, bids.section, state.brainMask.file);
+    run = stageBidsCommand(selection, form, bids.dataset, bids.section, state.brainMask?.file ?? null);
   } else {
     run = buildRun(form);
   }
@@ -1211,7 +1319,7 @@ function exportRun() {
   exported = {
     run,
     results: {
-      command: { description: `histo2mri ${run.argv[1]} command`, file: commandFile, text: run.command, kind: "command", viewable: true },
+      command: { description: `histo2mri ${run.argv[1]} command`, file: commandFile, kind: "command", viewable: false },
     },
   };
   renderResults();
@@ -1287,7 +1395,8 @@ function inputSummary() {
     histology: sized(state.histology, { width: state.histology?.info.width, height: state.histology?.info.height }),
     tissueMask: sized(state.tissueMask, { width: state.tissueMask?.size[0], height: state.tissueMask?.size[1] }),
     mri: sized(state.mri, { dims: state.mri ? Array.from(state.mri.dims) : null }),
-    brainMask: sized(state.brainMask),
+    brainMask: preprocessOn() ? null : sized(state.brainMask),
+    ...(preprocessOn() && preparedFor() ? { preparedMri: preparedSummaryRecord(preparedFor()) } : {}),
   };
 }
 
@@ -1299,23 +1408,37 @@ async function runInBrowser() {
   }
   const form = formState();
   const settings = engineSettings(form);
-  const files = { histology: state.histology.file, mri: state.mri.file, brainMask: state.brainMask.file };
-  if (!settings.cleanslide) files.tissueMask = state.tissueMask.file;
-  // With --cleanslide the engine records the raw slide's crop itself.
-  const exportMeta = exportMetaFor(files.histology.name, files.mri.name, settings.cleanslide ? null : bids.section?.cleaned?.json, bids.section);
-  const { labels, ...meta } = exportMeta;
+  // With preprocessing on, the browser registers to the prepared MRI: one prepared already (here or
+  // on a compute server), or one it prepares first (readiness.prepares).
+  const raw = state.mri.file;
+  let ready = form.preprocessMri ? preparedFor() : null;
   const workers = browserWorkerCount(navigator.hardwareConcurrency);
-  const names = outputNames(meta.sectionId);
   const workingUm = settings.cleanslide ? cleanslideWorkingUm(settings.pixelSizeUm[0], settings.cleanslide.maxWorkingUm) : null;
-  log.log(`Run in browser: ${files.histology.name} on ${files.mri.name}${workingUm ? `, cleanslide at ${Number(workingUm.toFixed(2))} µm (threshold ${settings.cleanslide.backgroundThreshold})` : ""}, rotation ${settings.mounting.rotationDeg}°, flip "${settings.mounting.flip}", ${workers} shortlist worker(s), labels as ${labels}`, "info");
+  // Preparing first takes the first half of the status bar.
+  const share = readiness.prepares ? (fraction) => 0.5 + 0.5 * fraction : (fraction) => fraction;
   let seconds = 0;
+  let names = null;
   try {
-    await perform(`Registering ${files.histology.name} in the browser…`, async (signal) => {
+    await perform(`${readiness.prepares ? `Preparing ${raw.name}, then registering` : "Registering"} ${state.histology.file.name} in the browser…`, async (signal) => {
+      if (readiness.prepares) {
+        log.log(`Run in browser: preparing the raw MRI ${raw.name} first; histo2mri 0.2.0 preprocess-mri (ANTs N4 in WebAssembly, SynthSeg 2.0 on WebGPU)`, "info");
+        ready = await prepareInBrowser(raw, signal, { from: 0, to: 0.5 });
+        // Kept and listed even if the registration then fails: the next run reuses it.
+        await syncActiveMri(signal);
+        renderResults();
+      }
+      const files = { histology: state.histology.file, mri: ready ? ready.t1w : state.mri.file, brainMask: ready ? ready.mask : state.brainMask.file };
+      if (!settings.cleanslide) files.tissueMask = state.tissueMask.file;
+      // With --cleanslide the engine records the raw slide's crop itself.
+      const exportMeta = exportMetaFor(files.histology.name, files.mri.name, settings.cleanslide ? null : bids.section?.cleaned?.json, bids.section);
+      const { labels, ...meta } = exportMeta;
+      names = outputNames(meta.sectionId);
+      log.log(`Run in browser: ${files.histology.name} on ${files.mri.name}${workingUm ? `, cleanslide at ${Number(workingUm.toFixed(2))} µm (threshold ${settings.cleanslide.backgroundThreshold})` : ""}, rotation ${settings.mounting.rotationDeg}°, flip "${settings.mounting.flip}", ${workers} shortlist worker(s), labels as ${labels}`, "info");
       const done = await registerOffThread({ type: "run", ...files, settings, exportMeta: meta, workers }, {
         signal,
         onProgress: (event) => {
           const shown = progressOf(event, { workingUm });
-          if (shown) progress.setProgress(shown.fraction, shown.text);
+          if (shown) progress.setProgress(share(shown.fraction), shown.text);
           if (event.type === "stage" && event.state === "done") {
             log.log(stageLine(event.stage, event.seconds), "info");
             if (event.stage === "cleanslide" && event.info) log.log(cleanslideLine(event.info), "info");
@@ -1346,8 +1469,9 @@ async function runInBrowser() {
       log.log(`Times: ${t.cleanslide !== undefined ? `cleanslide ${t.cleanslide.toFixed(1)} s, ` : ""}1A ${t["1A"].toFixed(1)} s, 1B ${t["1B"].toFixed(1)} s, 1C ${t["1C"].toFixed(2)} s, 1D ${t["1D"].toFixed(1)} s, export ${t.export.toFixed(2)} s, total ${t.total.toFixed(1)} s; ${workers} worker(s); WebAssembly memory ${mib(summary.memory.mainWasmBytes)} + ${mib(summary.memory.workerWasmBytesMax)} per worker`, "info");
       browserRun = {
         results: {
-          grid: { description: `Transform grid · ${names.grid}`, file: gridFile, kind: "grid", viewable: true },
-          log: { description: `Run log · ${names.log}`, file: logFile, text: logText.trim(), kind: "log", viewable: true },
+          grid: { description: `Transform grid · ${names.grid}`, file: gridFile, kind: "grid", viewable: false },
+          log: { description: `Run log · ${names.log}`, file: logFile, kind: "log", viewable: false },
+          ...(ready ? preparedRows(ready) : {}),
         },
       };
       remoteRun = null;
@@ -1386,7 +1510,256 @@ const OUTPUT_LABELS = {
   "clean_BF.tif": "cleanslide: cleaned slide",
   "tissue_mask.tif": "cleanslide: tissue mask",
   "clean_BF.json": "cleanslide: sidecar",
+  "qc_00_mri_preproc.png": "QC 00: MRI preparation",
+  "preproc_T1w.nii.gz": "Prepared MRI",
+  "brain_mask.nii.gz": "Brain mask (SynthSeg 2.0)",
+  "preproc_T1w.json": "Prepared MRI sidecar",
 };
+
+// --- MRI preprocessing (histo2mri --preprocess-mri / preprocess-mri on a compute server). The
+// prepared files are kept per raw MRI, named after it, and listed under Output while in use.
+const mriStem = (name) => String(name).replace(/\.nii(\.gz)?$/i, "").replace(/_T1w$/i, "").replace(/[^\w.-]+/g, "_") || "mri";
+const formatList = (values, digits = 4) => values.map((value) => Number(Number(value).toPrecision(digits))).join("×");
+
+/** Measurements of the prepared MRI, from its sidecar: geometry and mask volume only. */
+function preparedSummary(entry) {
+  const m = entry.sidecar?.Measurements ?? {};
+  const size = m.final_size ?? entry.mri.dims;
+  const spacing = m.final_spacing_mm ?? entry.mri.header.voxelSize.map(Math.abs);
+  const mask = Number.isFinite(m.brain_mask_cm3) ? ` · mask ${m.brain_mask_cm3.toFixed(1)} cm³` : "";
+  return `Prepared MRI: ${formatList(size)} voxels at ${formatList(spacing, 3)} mm${mask}`;
+}
+
+function preparedSummaryRecord(entry) {
+  return { t1w: entry.t1w.name, mask: entry.mask.name, measurements: entry.sidecar?.Measurements ?? null, simulated: entry.sidecar?.Simulated === true };
+}
+
+/** The Output rows of a prepared MRI: the T1w and mask the registration uses, its sidecar and QC. */
+function preparedRows(entry) {
+  const rows = {
+    "prepared-mri": { description: `${OUTPUT_LABELS["preproc_T1w.nii.gz"]} · ${entry.t1w.name}`, file: entry.t1w, kind: "prepared", viewable: false },
+    "prepared-mask": { description: `${OUTPUT_LABELS["brain_mask.nii.gz"]} · ${entry.mask.name}`, file: entry.mask, kind: "prepared", viewable: false },
+    "prepared-sidecar": { description: `${OUTPUT_LABELS["preproc_T1w.json"]} · ${entry.sidecarFile.name}`, file: entry.sidecarFile, kind: "sidecar", viewable: false },
+  };
+  if (entry.qc) rows["prepared-qc"] = { description: `${OUTPUT_LABELS["qc_00_mri_preproc.png"]} · ${entry.qc.name}`, file: entry.qc, kind: "prepared", viewable: false };
+  else if (entry.buildQc) rows["prepared-qc"] = {
+    description: `${OUTPUT_LABELS["qc_00_mri_preproc.png"]} · ${entry.qcName}`,
+    build: entry.buildQc,
+    kind: "prepared",
+    viewable: false,
+  };
+  return rows;
+}
+
+/**
+ * Keep what a compute server prepared from `raw`: read the prepared T1w (it becomes the active
+ * MRI) and the mask's header, check both share one grid, and parse the sidecar.
+ * @param {File} raw the loaded raw MRI
+ * @param {Record<string, File>} files by output name: preproc_T1w.nii.gz, brain_mask.nii.gz,
+ *   preproc_T1w.json and optionally qc_00_mri_preproc.png
+ */
+async function storePrepared(raw, files, signal, { browser = false } = {}) {
+  const stem = mriStem(raw.name);
+  const named = (file, name) => (file.name === name ? file : new File([file], name, { type: file.type }));
+  const t1w = named(files["preproc_T1w.nii.gz"], `${stem}_preproc_T1w.nii.gz`);
+  const mask = named(files["brain_mask.nii.gz"], `${stem}_brain_mask.nii.gz`);
+  const sidecarFile = named(files["preproc_T1w.json"], `${stem}_preproc_T1w.json`);
+  const qc = files["qc_00_mri_preproc.png"] ? named(files["qc_00_mri_preproc.png"], `${stem}_qc_00_mri_preproc.png`) : null;
+  const sidecarText = (await sidecarFile.text()).trim();
+  let sidecar = null;
+  try {
+    sidecar = JSON.parse(sidecarText);
+  } catch {
+    log.log(`${sidecarFile.name} is not valid JSON; its measurements are not shown`, "warning");
+  }
+  const mri = await readMri(t1w, signal);
+  const maskHeader = await readNiftiHeader(mask);
+  if (!sameVoxelGrid(mri.header, maskHeader)) throw new Error(`${mask.name} is not on the grid of ${t1w.name}.`);
+  const entry = { t1w, mask, sidecarFile, qc, sidecar, mri, maskHeader };
+  if (browser) {
+    entry.qcName = `${stem}_qc_00_mri_preproc.png`;
+    entry.buildQc = async (downloadSignal) => {
+      const { buildMriPreprocessQc } = await import("./mri-preprocess-qc.js");
+      entry.qc ??= await buildMriPreprocessQc(mri, mask, entry.qcName, downloadSignal);
+      return entry.qc;
+    };
+  }
+  prepared.set(raw, entry);
+  log.log(`${raw.name}: ${preparedSummary(entry)}${sidecar?.Simulated ? " (simulated placeholder: the raw MRI and its nonzero voxels)" : ""}`, sidecar?.Simulated ? "warning" : "info");
+  return entry;
+}
+
+// The brain-mask field: hidden while histo2mri makes the mask, and in BIDS mode while the
+// dataset's own mask is used.
+function syncBrainMaskGroup() {
+  const bidsMask = bids.enabled() && (!bids.section || bids.section.hasBrainMask);
+  $("brainMaskGroup").hidden = preprocessOn() || bidsMask;
+  $("brainMaskGroup").inert = $("brainMaskGroup").hidden;
+}
+
+/**
+ * Where Preprocess MRI runs: on a connected compute server that advertises preprocess-mri, else in
+ * this browser when its check passed. Otherwise the reason, which names the other routes.
+ */
+function preprocessRoute() {
+  const raw = state.mri?.file ?? null;
+  const server = preprocessReadiness(raw, connection.client ? connection.info : null);
+  if (server.ready) return { route: "server", ready: true, reason: null };
+  if (!raw || !NIFTI.test(raw.name)) return { route: null, ready: false, reason: server.reason };
+  const browser = browserPrepFor(raw);
+  if (browser?.ok) return { route: "browser", ready: true, reason: null };
+  return { route: null, ready: false, reason: browser ? browser.reason : PREPROCESS_FIRST };
+}
+
+function preprocessHint() {
+  if (!preprocessOn()) return "";
+  const entry = preparedFor();
+  if (entry) return preparedSummary(entry);
+  const readiness = preprocessRoute();
+  return readiness.ready ? "" : readiness.reason;
+}
+
+function updatePreprocess() {
+  const on = preprocessOn();
+  const readiness = preprocessRoute();
+  $("preprocessMriButton").hidden = !on;
+  $("preprocessMriButton").disabled = busy || pendingLoads > 0 || !on || !readiness.ready;
+  $("preprocessMriButton").title = readiness.route === "browser" ? "Runs in this browser: N4 (WebAssembly) and SynthSeg 2.0 (WebGPU; its 53 MB model is downloaded on first use)" : "";
+  const hint = preprocessHint();
+  $("preprocessMriHint").hidden = !hint;
+  $("preprocessMriHint").textContent = hint;
+  const section = bids.enabled() ? bids.section : null;
+  let note = "";
+  if (on && section && !section.hasBrainMask) note = "No brain mask in BIDS; MRI preprocessing enabled (uncheck to load a mask manually).";
+  else if (on && section?.hasBrainMask) note = "A new brain mask will be made; the dataset's brain mask is not used.";
+  $("preprocessMriNote").hidden = !note;
+  $("preprocessMriNote").textContent = note;
+}
+
+// Preprocess MRI: histo2mri preprocess-mri on the connected server, or in this browser, for the
+// loaded raw MRI.
+async function runPreprocess() {
+  const readiness = preprocessRoute();
+  if (!preprocessOn() || !readiness.ready) {
+    status(readiness.reason || "Turn on MRI preprocessing first.", true);
+    return;
+  }
+  if (readiness.route === "browser") return preprocessHere();
+  const raw = state.mri.file;
+  const client = connection.client;
+  const tool = remoteTool(connection.info);
+  const engine = createRemoteEngine({ client, toolInfo: tool });
+  const host = new URL(client.baseUrl).host;
+  const stem = mriStem(raw.name);
+  log.log(`Preprocess MRI: ${raw.name} at ${host}; histo2mri ${tool.version} preprocess-mri, ${tool.image}${connection.info.simulated ? "; simulated server" : ""}`, "info");
+  const started = performance.now();
+  let entry = null;
+  let simulated = false;
+  try {
+    await perform(`Uploading ${raw.name} to ${host}…`, async (signal) => {
+      signal.addEventListener("abort", () => status("Cancelling the compute server job…"), { once: true });
+      const job = engine.preparePreprocess(raw);
+      log.log(`Job spec: ${JSON.stringify(job.spec)}`, "info");
+      const outcome = await engine.start(job, {
+        sectionId: stem,
+        signal,
+        onProgress: ({ fraction, message }) => progress.setProgress(fraction, message),
+        onLog: (line, level) => log.log(line, level),
+      });
+      simulated = outcome.simulated;
+      const files = Object.fromEntries(outcome.outputs.filter((output) => output.file).map((output) => [output.name, output.file]));
+      entry = await storePrepared(raw, files, signal);
+      log.log(`Job ${outcome.job.id} ${simulated ? "finished in simulated mode" : "succeeded"}: ${outcome.outputs.map((output) => output.fileName).join(", ")}`, simulated ? "warning" : "info");
+      await syncActiveMri(signal);
+      renderResults();
+      $("outputSection").open = true;
+    });
+    const seconds = (performance.now() - started) / 1000;
+    progress.end(`MRI prepared on ${host} in ${seconds.toFixed(1)} s`);
+    status(simulated ? `Simulated MRI preparation from ${host} loaded · the server did not run N4 or SynthSeg` : `MRI prepared on ${host} in ${seconds.toFixed(1)} s · ${preparedSummary(entry)}`);
+  } catch (error) {
+    progress.end(null, { success: false });
+    if (error?.name === "AbortError") status("MRI preprocessing cancelled");
+    else {
+      status(`MRI preprocessing failed: ${error?.message || error}`, true);
+      if (error?.job?.error) log.log(JSON.stringify(error.job.error), "error");
+    }
+  }
+}
+
+// --- MRI preprocessing in this browser (src/mri-preprocess-worker.js): one worker per run, with N4
+// in a nested worker of its own. The footer × terminates it, which frees N4's, SynthSeg's and the
+// module's memory and the GPU session; it is terminated when done too, before any registration.
+function preprocessOffThread(file, { signal, onProgress, onLog }) {
+  return new Promise((resolve, reject) => {
+    const thread = new Worker(new URL("./mri-preprocess-worker.js", import.meta.url), { type: "module" });
+    function settle(then) {
+      signal.removeEventListener("abort", abort);
+      thread.terminate();
+      then();
+    }
+    function abort() {
+      settle(() => reject(signal.reason instanceof Error ? signal.reason : new DOMException("MRI preprocessing cancelled", "AbortError")));
+    }
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    thread.onmessage = ({ data }) => {
+      if (data.type === "progress") onProgress(data.fraction, data.message);
+      else if (data.type === "log") onLog(data.line);
+      else if (data.type === "done") settle(() => resolve(data));
+      else if (data.type === "error") settle(() => reject(new Error(data.message)));
+    };
+    thread.onerror = (event) => {
+      event.preventDefault();
+      settle(() => reject(new Error(event.message || "MRI preprocessing stopped (out of memory?).")));
+    };
+    thread.postMessage({ type: "run", file, app: `${APP.title} ${APP.version}` });
+  });
+}
+
+/**
+ * Prepare `raw` in this browser and keep it as a compute server's preparation is kept: the files
+ * are listed under Output, zipped with Download all and reused by every section of this MRI.
+ * Progress runs from `from` to `to` of the status bar.
+ */
+async function prepareInBrowser(raw, signal, { from = 0, to = 1 } = {}) {
+  const started = performance.now();
+  const done = await preprocessOffThread(raw, {
+    signal,
+    onProgress: (fraction, message) => progress.setProgress(from + (to - from) * fraction, `Preparing the MRI · ${message}`),
+    onLog: (line) => log.log(line, "info"),
+  });
+  const files = {
+    "preproc_T1w.nii.gz": new File([done.t1w], "preproc_T1w.nii.gz", { type: "application/gzip" }),
+    "brain_mask.nii.gz": new File([done.mask], "brain_mask.nii.gz", { type: "application/gzip" }),
+    "preproc_T1w.json": new File([`${JSON.stringify(done.sidecar, null, 2)}\n`], "preproc_T1w.json", { type: "application/json" }),
+  };
+  const m = done.measurements;
+  log.log(`MRI prepared in the browser in ${((performance.now() - started) / 1000).toFixed(1)} s (N4 ${m.n4_sec} s, SynthSeg 2.0 ${m.synthseg_sec} s): crop ${m.crop_size_xyz.join("×")} from voxel ${m.crop_index_xyz.join(",")}${m.resampled_isotropic ? ", resampled isotropic" : ""}; histo2mri module memory ${Math.round(done.memory.histo2mriWasmBytes / 2 ** 20)} MiB`, "info");
+  return storePrepared(raw, files, signal, { browser: true });
+}
+
+async function preprocessHere() {
+  const raw = state.mri.file;
+  log.log(`Preprocess MRI: ${raw.name} in this browser; histo2mri 0.2.0 preprocess-mri (ANTs N4 in WebAssembly, SynthSeg 2.0 on WebGPU)`, "info");
+  const started = performance.now();
+  let entry = null;
+  try {
+    await perform(`Preparing ${raw.name} in the browser…`, async (signal) => {
+      entry = await prepareInBrowser(raw, signal);
+      await syncActiveMri(signal);
+      renderResults();
+      $("outputSection").open = true;
+    });
+    const seconds = (performance.now() - started) / 1000;
+    progress.end(`MRI prepared in the browser in ${seconds.toFixed(1)} s`);
+    status(`MRI prepared in the browser in ${seconds.toFixed(1)} s · ${preparedSummary(entry)}`);
+  } catch (error) {
+    progress.end(null, { success: false });
+    if (error?.name === "AbortError") status("MRI preprocessing cancelled");
+    else status(`MRI preprocessing failed: ${error?.message || error}`, true);
+  }
+}
 
 async function runOnServer() {
   const readiness = remoteReadiness();
@@ -1398,11 +1771,12 @@ async function runOnServer() {
   const info = connection.info;
   const tool = remoteTool(info);
   const engine = createRemoteEngine({ client, toolInfo: tool });
-  const form = formState();
-  const files = remoteFiles();
+  const { form, files, prepared: ready } = remoteCase();
+  const raw = state.mri.file;
   const { sectionId } = exportMetaFor(files.histo.name, files.mri.name, null, bids.section);
   const host = new URL(client.baseUrl).host;
-  log.log(`Run on compute server: ${files.histo.name} on ${files.mri.name} at ${host}; histo2mri ${tool.version}, ${tool.image}; ${serverMode(info)}${info.simulated ? "; simulated server" : ""}`, "info");
+  const how = ready ? `, reusing the prepared MRI ${ready.t1w.name}` : form.preprocessMri ? ", preparing the raw MRI first (--preprocess-mri)" : "";
+  log.log(`Run on compute server: ${files.histo.name} on ${files.mri.name} at ${host}${how}; histo2mri ${tool.version}, ${tool.image}; ${serverMode(info)}${info.simulated ? "; simulated server" : ""}`, "info");
   const started = performance.now();
   let outcome = null;
   try {
@@ -1417,11 +1791,21 @@ async function runOnServer() {
         onLog: (line, level) => log.log(line, level),
       });
       const jobId = outcome.job.id;
+      // The server prepared the raw MRI: keep it (it is what the grid is on) and view on it.
+      let entry = ready;
+      if (form.preprocessMri) {
+        const made = Object.fromEntries(outcome.outputs.filter((output) => output.file).map((output) => [output.name, output.file]));
+        entry = await storePrepared(raw, made, signal);
+        await syncActiveMri(signal);
+      }
       const rows = {
-        grid: { description: `Transform grid${outcome.simulated ? " (simulated placeholder)" : ""} · ${outcome.grid.name}`, file: outcome.grid, kind: "grid", viewable: true },
-        log: { description: `Compute server log · ${outcome.log.name}`, file: outcome.log, text: (await outcome.log.text()).trim(), kind: "log", viewable: true },
+        grid: { description: `Transform grid${outcome.simulated ? " (simulated placeholder)" : ""} · ${outcome.grid.name}`, file: outcome.grid, kind: "grid", viewable: false },
+        log: { description: `Compute server log · ${outcome.log.name}`, file: outcome.log, kind: "log", viewable: false },
+        ...(entry ? preparedRows(entry) : {}),
       };
       for (const output of outcome.outputs) {
+        // Listed once, as the kept prepared files.
+        if (entry && (PREPARED_OUTPUT_NAMES.includes(output.name) || (output.name === "qc_00_mri_preproc.png" && entry.qc))) continue;
         const label = OUTPUT_LABELS[output.name] ?? output.name;
         const later = output.file ? "" : `, ${Math.round(output.bytes / 2 ** 20)} MiB on the server`;
         rows[`remote-${output.name.replace(/[^\w]+/g, "-")}`] = {
@@ -1474,16 +1858,22 @@ function buildHistoOnSheet() {
 }
 
 async function downloadBuilt(item) {
-  if (busy || !result.grid) return;
+  if (busy || pendingLoads) return;
   try {
-    status(`Writing ${item.description.split(" · ").pop()}…`);
-    // Let the status paint before the file is written.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const file = await item.build();
+    let file;
+    await perform(`Writing ${item.description.split(" · ").pop()}…`, async (signal) => {
+      await yieldToPaint();
+      signal.throwIfAborted();
+      file = await item.build(signal);
+      signal.throwIfAborted();
+    });
     downloadFile(file);
+    progress.end();
     status(`${file.name} downloaded · ${(file.size / 2 ** 20).toFixed(1)} MiB`);
   } catch (error) {
-    status(`The export failed: ${error?.message || error}`, true);
+    progress.end(null, { success: false });
+    if (error?.name === "AbortError") status("Download cancelled");
+    else status(`The export failed: ${error?.message || error}`, true);
   }
 }
 
@@ -1500,24 +1890,6 @@ async function downloadFromServer(item) {
   } catch (error) {
     loadFailed(error);
   }
-}
-
-// A run's grid chosen again from Output after another result replaced it.
-async function openRunGrid(file) {
-  try {
-    await perform(`Loading ${file.name}…`, (signal) => openResult(file, signal));
-    progress.end(`${file.name} loaded`);
-    status(`${file.name} loaded`);
-  } catch (error) {
-    loadFailed(error);
-  }
-}
-
-function showSheet() {
-  $("panelView").value = "sheet";
-  updateSheetControls();
-  if (matchedSheet()) centreOnSheet();
-  changed();
 }
 
 // --- Drawing: the MRI slice and the mounted section, letterboxed with edge labels.
@@ -1595,12 +1967,12 @@ function drawMri() {
   $("mriSlice").setAttribute("aria-label", "MRI slice in the cutting plane");
   $("mriPanelTitle").textContent = geometry ? `MRI ${$("orientation").value} slice` : "MRI slice";
   const { context, width, height, ratio } = prepareCanvas($("mriSlice"));
-  if (!state.mri || !geometry) return;
+  if (!activeMri() || !geometry) return;
   const z = Number($("sliceIndex").value);
-  const slice = extractSlice(state.mri.data, state.mri.dims, geometry, z);
+  const slice = extractSlice(activeMri().data, activeMri().dims, geometry, z);
   const box = fit(width, height, slice.width * geometry.spacing[0], slice.height * geometry.spacing[1], 22 * ratio);
   context.imageSmoothingEnabled = false;
-  context.drawImage(sliceImage(slice, state.mri.range), box.x, box.y, box.w, box.h);
+  context.drawImage(sliceImage(slice, activeMri().range), box.x, box.y, box.w, box.h);
   drawLabels(context, box, edgeLabels(geometry), ratio);
 }
 
@@ -1729,13 +2101,16 @@ function inViewer(task) {
 function showVolumes(signal) {
   return inViewer(async () => {
     roles.mri = roles.overlay = null;
-    if (!state.mri) {
+    const mri = activeMri();
+    shownMri = mri;
+    if (!mri) {
       if (attached) await viewer.removeAllVolumes?.();
       await buildOverlay();
       return;
     }
     await viewerReady();
-    await viewer.loadVolumes([{ url: state.mri.file, name: state.mri.file.name, colormap: "gray" }]);
+    // Only the MRI (the prepared one after MRI preprocessing): no brain mask is drawn.
+    await viewer.loadVolumes([{ url: mri.file, name: mri.file.name, colormap: "gray" }]);
     roles.mri = viewer.volumes[0] ?? null;
     if (mriOpacity < 1) await viewer.setVolume(volumeIndex(roles.mri), { opacity: mriOpacity });
     signal?.throwIfAborted();
@@ -1763,13 +2138,13 @@ function moveCrosshair(voxel, affine = baseAffine()) {
 // crosshair back.
 function followCrosshair(location) {
   const mm = location?.mm;
-  if (movingCrosshair || !state.mri || !location?.vox || !mm || mm.length < 3) return;
+  if (movingCrosshair || !activeMri() || !location?.vox || !mm || mm.length < 3) return;
   const active = activeSliceGeometry();
   if (!active) return;
   const ijk = worldToVoxel(baseAffine(), Array.from(mm).slice(0, 3).map(Number));
   if (!ijk?.every(Number.isFinite)) return;
   const depth = active.size[2];
-  const z = Math.min(depth - 1, Math.max(0, Math.round(sliceFromVoxel(active, state.mri.dims, ijk))));
+  const z = Math.min(depth - 1, Math.max(0, Math.round(sliceFromVoxel(active, activeMri().dims, ijk))));
   const slider = $("sliceIndex");
   if (z === Number(slider.value)) return;
   slider.value = String(z);
@@ -1781,17 +2156,17 @@ function followCrosshair(location) {
 function baseAffine() {
   const affine = roles.mri?.hdr?.affine;
   const rows = affine?.length === 4 ? Array.from(affine, (row) => Array.from(row, Number)) : null;
-  return rows?.every((row) => row.length === 4 && row.every(Number.isFinite)) ? rows : Array.from(state.mri.affine, (row) => Array.from(row));
+  return rows?.every((row) => row.length === 4 && row.every(Number.isFinite)) ? rows : Array.from(activeMri().affine, (row) => Array.from(row));
 }
 
 // The crosshair goes to the slider's slice, at the sheet's in-plane centre when the run's sheet is
 // shown on its MRI and at the slice centre otherwise.
 function syncCrosshair() {
   const active = activeSliceGeometry();
-  if (!active || !state.mri || !attached || !viewer.volumes.length) return;
+  if (!active || !activeMri() || !attached || !viewer.volumes.length) return;
   const [width, height] = active.size;
   const [x, y] = matchedSheet() && result.centre ? result.centre : [(width - 1) / 2, (height - 1) / 2];
-  moveCrosshair(voxelIndex(active, state.mri.dims, x, y, Number($("sliceIndex").value)));
+  moveCrosshair(voxelIndex(active, activeMri().dims, x, y, Number($("sliceIndex").value)));
 }
 
 // --- Registration result: the transform grid, its 2D sheet, and the histology in the 3D panel.
@@ -1879,10 +2254,11 @@ async function openResult(file, signal) {
   await refreshOverlay();
 }
 
-function clearResult() {
+async function clearResult() {
   if (busy) return;
   Object.assign(result, { file: null, grid: null, match: null, mriGrey: null, stain: null, grey: null, centre: null, span: null });
-  // Every Output row goes with the result: the run's files, the overlay and the exported command.
+  // Every Output row goes with the result, including the preparation for this MRI.
+  prepared.delete(state.mri?.file);
   result.overlay = null;
   exported = null;
   browserRun = null;
@@ -1906,10 +2282,13 @@ function clearResult() {
   updateSheetControls();
   renderResults();
   changed();
+  await syncActiveMri();
   void refreshOverlay();
   status("Result removed");
 }
-$("clearResult").addEventListener("click", clearResult);
+$("clearResult").addEventListener("click", () => {
+  void enqueue(clearResult).catch((error) => status(error.message, true));
+});
 
 // Histology colours per canvas pixel: the stain when a matching colour slide is loaded, else grey
 // (inverted when the Colour menu asks for it).
@@ -1975,9 +2354,11 @@ function updateResultMessage() {
   const message = $("resultMessage");
   let text = "";
   let kind = "warning";
-  if (result.grid && !state.mri) text = `Load the run's MRI (${shortName(result.grid.mriSource || "T1w", 40)}) to see it in 3D.`;
+  if (result.grid && !activeMri()) text = `Load the run's MRI (${shortName(result.grid.mriSource || "T1w", 40)}) to see it in 3D.`;
   else if (result.grid && result.match && !result.match.ok) {
-    text = "This is not the run's MRI, so the 3D overlay is off. See the log.";
+    text = preparedMriSource(result.grid)
+      ? "The run used a prepared MRI: load its preproc_T1w.nii.gz, or turn on MRI preprocessing."
+      : "This is not the run's MRI, so the 3D overlay is off. See the log.";
     kind = "error";
   }
   message.className = `nd-message ${kind}`;
@@ -2077,12 +2458,12 @@ function syncMohView() {
   }
   const histology = state.histology?.info;
   let problem = "";
-  if (!state.mri) problem = "load the run's MRI";
+  if (!activeMri()) problem = "load the run's MRI";
   else if (!result.match) problem = "checking the MRI…";
   else if (!result.match.ok) problem = "the loaded MRI is not the run's";
   else if (!histology?.preview) problem = "load the run's slide (raw or cleaned)";
   const layout = problem ? "" : JSON.stringify([result.match.geometry.axes, result.match.geometry.reversed, result.match.geometry.size]);
-  const key = problem ? null : [result.grid, state.mri, histology, layout];
+  const key = problem ? null : [result.grid, activeMri(), histology, layout];
   if (problem) {
     if (moh.key) closeMoh();
     setMohProblem(problem);
@@ -2202,10 +2583,10 @@ $("mohReset").addEventListener("click", () => moh.view?.resetView());
 // openMoh checks it, once per grid, MRI, slide and run layout.
 function mohSource() {
   const histology = state.histology?.info;
-  if (!result.grid || !result.match?.ok || !state.mri || !histology) return null;
+  if (!result.grid || !result.match?.ok || !activeMri() || !histology) return null;
   const { geometry } = result.match;
   const layout = JSON.stringify([geometry.axes, geometry.reversed, geometry.size]);
-  const parts = [result.grid, state.mri, histology, layout];
+  const parts = [result.grid, activeMri(), histology, layout];
   if (mohSourceCache && sameParts(mohSourceCache.parts, parts)) return mohSourceCache.source;
   let source = null;
   try {
@@ -2405,9 +2786,10 @@ async function buildOverlay() {
     const index = volumeIndex(roles.overlay);
     if (index >= 0) await viewer.removeVolume(index);
     roles.overlay = null;
+    markVolumes();
     result.overlay = null;
     const previous = result.match;
-    result.match = result.grid && state.mri ? matchMri(result.grid, state.mri.affine, state.mri.dims) : null;
+    result.match = result.grid && activeMri() ? matchMri(result.grid, activeMri().affine, activeMri().dims) : null;
     newlyMatched = Boolean(result.match?.ok) && !previous?.ok;
     updateResultMessage();
     // A grid just matched to its MRI: the slider takes the run's cutting plane, on the sheet's centre.
@@ -2422,9 +2804,9 @@ async function buildOverlay() {
       type: "overlay",
       grid: result.grid,
       geometry: result.match.geometry,
-      dims: Array.from(state.mri.dims),
+      dims: Array.from(activeMri().dims),
       affine: baseAffine(),
-      sourceHeader: state.mri.headerBytes,
+      sourceHeader: activeMri().headerBytes,
       colours: resultColours(),
       extent: OVERLAY_EXTENT,
       name: "histo2mri histology overlay",
@@ -2432,6 +2814,7 @@ async function buildOverlay() {
     const file = new File([reply.nifti], name, { type: "application/octet-stream" });
     await viewer.addVolume({ url: file, name, opacity: histologyOpacity });
     roles.overlay = viewer.volumes.at(-1) ?? null;
+    markVolumes();
     result.overlay = { file, suffix, centreVoxel: reply.centreVoxel, grid: result.grid };
     log.log(`Histology overlay ${name}: curved sheet, ${reply.voxels} voxels in a ${reply.size.join("×")} box from voxel ${reply.origin.join(",")}, slices ${reply.zRange.join("–")}, ${Math.round(performance.now() - started)} ms`, "info");
     if (!hadOverlay || newlyMatched) centreOnSheet();
@@ -2448,12 +2831,12 @@ async function buildOverlay() {
 // The slider jumps to the sheet's centre slice (along whichever cutting plane it steps through)
 // and the crosshair to the sheet's centre.
 function centreOnSheet() {
-  if (!result.grid || !result.match?.ok || !state.mri) return;
-  const centreVoxel = result.overlay?.centreVoxel ?? voxelIndex(result.match.geometry, state.mri.dims, ...result.centre);
+  if (!result.grid || !result.match?.ok || !activeMri()) return;
+  const centreVoxel = result.overlay?.centreVoxel ?? voxelIndex(result.match.geometry, activeMri().dims, ...result.centre);
   const active = activeSliceGeometry();
   if (active) {
     const slider = $("sliceIndex");
-    slider.value = String(Math.min(active.size[2] - 1, Math.max(0, Math.round(sliceFromVoxel(active, state.mri.dims, centreVoxel)))));
+    slider.value = String(Math.min(active.size[2] - 1, Math.max(0, Math.round(sliceFromVoxel(active, activeMri().dims, centreVoxel)))));
     showSlice();
   }
   if (attached && viewer.volumes.length) moveCrosshair(centreVoxel);

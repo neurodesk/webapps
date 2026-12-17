@@ -197,14 +197,14 @@ impl Pcg64 {
             }
             if hash_set[loc] == u64::MAX {
                 hash_set[loc] = val;
-                idx[j - pop + size] = val as i64;
+                idx[j + size - pop] = val as i64;
             } else {
                 loc = (j as u64 & mask) as usize;
                 while hash_set[loc] != u64::MAX {
                     loc = (loc + 1) & mask as usize;
                 }
                 hash_set[loc] = j as u64;
-                idx[j - pop + size] = j as i64;
+                idx[j + size - pop] = j as i64;
             }
         }
         self.shuffle_int(size, 1, &mut idx);

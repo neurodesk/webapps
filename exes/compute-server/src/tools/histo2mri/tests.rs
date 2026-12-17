@@ -60,6 +60,22 @@ fn with(changes: Value) -> Value {
     spec(options)
 }
 
+const REGISTER: Flow = Flow::Register {
+    cleanslide: false,
+    preprocess_mri: false,
+};
+
+fn preprocess_spec(options: Value) -> Value {
+    json!({ "tool": "histo2mri", "command": "preprocess-mri", "options": options })
+}
+
+fn raw_parts(with_mask: bool) -> Vec<ReceivedPart> {
+    parts(with_mask)
+        .into_iter()
+        .filter(|part| part.name != "mri_mask")
+        .collect()
+}
+
 fn argv(job: &ValidatedJob) -> String {
     Histo2mri.argv(job, &ToolPaths::container()).join(" ")
 }
@@ -113,8 +129,9 @@ fn cleanslide_takes_the_raw_slide_and_refuses_a_mask() {
 
 #[test]
 fn pngs_are_optional_and_have_a_stage_or_panel_source() {
-    for output in CLEANSLIDE_OUTPUTS
+    for output in CLEANSLIDE_PREPROCESS_OUTPUTS
         .iter()
+        .chain(PREPROCESS_MRI_OUTPUTS)
         .filter(|o| o.content_type == "image/png")
     {
         assert!(!output.required);
@@ -212,7 +229,15 @@ fn tiff_parts_are_stored_as_tif_and_the_rest_as_nifti() {
 
 #[test]
 fn progress_follows_histo2mri_console_lines() {
-    let update = |cleanslide, line: &str| parse_log_line(cleanslide, line);
+    let update = |cleanslide, line: &str| {
+        parse_log_line(
+            Flow::Register {
+                cleanslide,
+                preprocess_mri: false,
+            },
+            line,
+        )
+    };
     assert_eq!(
         update(false, "section ... RUNNING").progress,
         Some((0.01, "Starting".into()))
@@ -255,7 +280,7 @@ fn progress_follows_histo2mri_console_lines() {
 
 #[test]
 fn levels_follow_histo2mri_console_format() {
-    let level = |line: &str| parse_log_line(false, line).level;
+    let level = |line: &str| parse_log_line(REGISTER, line).level;
     assert_eq!(
         level("    WARNING histo2mri.pipeline: plane tilts 50 degrees"),
         LogLevel::Warning
@@ -347,4 +372,254 @@ fn advertised_only_where_the_pinned_image_runs() {
             "{runner:?}"
         );
     }
+}
+
+#[test]
+fn preprocess_mri_registers_to_the_prepared_mri_and_refuses_a_mask() {
+    let job = Histo2mri
+        .validate(&with(json!({ "preprocessMri": true })), &raw_parts(true))
+        .unwrap();
+    assert_eq!(job.options["preprocessMri"], Value::Bool(true));
+    let JobInputs::Histo2mri { histo2mri: inputs } = &job.inputs else {
+        panic!("histo2mri inputs")
+    };
+    assert_eq!(inputs.mri_mask, None);
+    assert_eq!(
+        argv(&job),
+        "histo2mri register --histo /job/in/histo.tif --histo-mask /job/in/histo_mask.tif \
+         --mri /job/in/mri.nii.gz -o /job/out/section --orientation coronal \
+         --histo-pixel-size 4 --rotation 90 --preprocess-mri --save-roi-qc --verbose"
+    );
+    assert_eq!(Histo2mri.outputs(&job), PREPROCESS_OUTPUTS);
+    let error = Histo2mri
+        .validate(&with(json!({ "preprocessMri": true })), &parts(true))
+        .unwrap_err();
+    assert_eq!(
+        error.message,
+        "MRI preprocessing makes the brain mask; do not send 'mri_mask'"
+    );
+    // false keeps the mask required, and is passed through.
+    let explicit = Histo2mri
+        .validate(&with(json!({ "preprocessMri": false })), &parts(true))
+        .unwrap();
+    assert_eq!(explicit.options["preprocessMri"], Value::Bool(false));
+    assert!(argv(&explicit).contains("--mri-mask /job/in/mri_mask.nii.gz"));
+    assert!(!argv(&explicit).contains("--preprocess-mri"));
+    assert_eq!(Histo2mri.outputs(&explicit), OUTPUTS);
+    assert!(Histo2mri
+        .validate(&with(json!({ "preprocessMri": false })), &raw_parts(true))
+        .unwrap_err()
+        .message
+        .contains("required unless options.preprocessMri"));
+    assert!(Histo2mri
+        .validate(&with(json!({ "preprocessMri": "yes" })), &raw_parts(true))
+        .is_err());
+}
+
+#[test]
+fn preprocess_mri_and_cleanslide_combine() {
+    let job = Histo2mri
+        .validate(
+            &with(json!({ "preprocessMri": true, "cleanslide": true })),
+            &raw_parts(false),
+        )
+        .unwrap();
+    let line = argv(&job);
+    assert!(!line.contains("--mri-mask"));
+    assert!(!line.contains("--histo-mask"));
+    assert!(line.contains("--cleanslide --preprocess-mri --save-roi-qc --verbose"));
+    assert_eq!(Histo2mri.outputs(&job), CLEANSLIDE_PREPROCESS_OUTPUTS);
+    assert_eq!(
+        Flow::of(&job),
+        Flow::Register {
+            cleanslide: true,
+            preprocess_mri: true
+        }
+    );
+}
+
+#[test]
+fn preprocess_mri_command_takes_only_the_raw_mri() {
+    let job = Histo2mri
+        .validate(&preprocess_spec(json!({})), &[nifti_part("mri")])
+        .unwrap();
+    assert_eq!(job.command, "preprocess-mri");
+    assert_eq!(Flow::of(&job), Flow::PreprocessMri);
+    assert_eq!(
+        argv(&job),
+        "histo2mri preprocess-mri --mri /job/in/mri.nii.gz -o /job/out/section --verbose"
+    );
+    assert_eq!(Histo2mri.outputs(&job), PREPROCESS_MRI_OUTPUTS);
+    let required: Vec<&str> = Histo2mri
+        .outputs(&job)
+        .iter()
+        .filter(|output| output.required)
+        .map(|output| output.name)
+        .collect();
+    assert_eq!(
+        required,
+        [
+            "preproc_T1w.nii.gz",
+            "brain_mask.nii.gz",
+            "preproc_T1w.json",
+            "log.txt"
+        ]
+    );
+    let text = serde_json::to_string(&job).unwrap();
+    let back: ValidatedJob = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, job);
+
+    for (spec, parts) in [
+        (preprocess_spec(base()), vec![nifti_part("mri")]),
+        (
+            preprocess_spec(json!({ "preprocessMri": true })),
+            vec![nifti_part("mri")],
+        ),
+        (
+            json!({ "tool": "histo2mri", "command": "preprocess-mri" }),
+            vec![nifti_part("mri")],
+        ),
+        (preprocess_spec(json!([])), vec![nifti_part("mri")]),
+        (preprocess_spec(json!({})), vec![]),
+        (
+            preprocess_spec(json!({})),
+            vec![nifti_part("mri"), nifti_part("mri_mask")],
+        ),
+        (
+            preprocess_spec(json!({})),
+            vec![nifti_part("mri"), tiff_part("histo", b"II*\0")],
+        ),
+        (preprocess_spec(json!({})), vec![tiff_part("mri", b"II*\0")]),
+    ] {
+        assert!(
+            Histo2mri.validate(&spec, &parts).is_err(),
+            "accepted {spec} with {} parts",
+            parts.len()
+        );
+    }
+}
+
+#[test]
+fn prepared_files_are_renamed_to_their_outputs() {
+    for (written, name) in [
+        ("section_T1w.nii.gz", "preproc_T1w.nii.gz"),
+        ("section_desc-brain_mask.nii.gz", "brain_mask.nii.gz"),
+        ("section_T1w.json", "preproc_T1w.json"),
+        ("section_qc_00_mri_preproc.png", "qc_00_mri_preproc.png"),
+    ] {
+        assert!(RENAMED.contains(&(written, name)), "{written}");
+        let output = PREPROCESS_OUTPUTS
+            .iter()
+            .find(|output| output.name == name)
+            .unwrap();
+        assert_eq!(output.required, !name.ends_with(".png"), "{name}");
+    }
+    for table in [OUTPUTS, CLEANSLIDE_OUTPUTS] {
+        assert!(!table
+            .iter()
+            .any(|output| output.name.starts_with("preproc_")));
+    }
+}
+
+#[test]
+fn progress_follows_preprocess_mri_console_lines() {
+    let update = |line: &str| parse_log_line(Flow::PreprocessMri, line).progress;
+    assert_eq!(
+        update("section ... RUNNING"),
+        Some((0.01, "Preparing the MRI".into()))
+    );
+    assert_eq!(
+        update("    section: N4 bias-field correction"),
+        Some((0.15, "N4 bias-field correction".into()))
+    );
+    assert_eq!(
+        update("2026-12-16 10:00:00 [INFO]     section: SynthSeg 2.0"),
+        Some((0.45, "SynthSeg 2.0".into()))
+    );
+    assert_eq!(
+        update("    section: crop and resample"),
+        Some((0.85, "Crop and resample".into()))
+    );
+    assert_eq!(
+        update("section ... DONE (160x200x170 voxels at 1x1x1 mm, mask 1201.3 cm³, elapsed=60.0s)"),
+        Some((1.0, "Finished".into()))
+    );
+    for line in [
+        "[1/19] Load the section and its MRI",
+        "SynthSeg 2.0",
+        "mri      -> /job/out/section_T1w.nii.gz",
+    ] {
+        assert_eq!(update(line), None, "{line}");
+    }
+    assert_eq!(
+        parse_log_line(
+            Flow::PreprocessMri,
+            "section ... FAILED (RuntimeError: empty mask, elapsed=3.0s)"
+        )
+        .level,
+        LogLevel::Error
+    );
+}
+
+#[test]
+fn progress_of_register_with_preprocess_mri() {
+    let prepared = Flow::Register {
+        cleanslide: false,
+        preprocess_mri: true,
+    };
+    let both = Flow::Register {
+        cleanslide: true,
+        preprocess_mri: true,
+    };
+    let update = |flow, line: &str| parse_log_line(flow, line).progress;
+    assert_eq!(
+        update(prepared, "section ... RUNNING"),
+        Some((0.01, "Preparing the MRI".into()))
+    );
+    assert_eq!(
+        update(
+            prepared,
+            "section ... prepared the MRI (QC: /job/out/section_qc_00_mri_preproc.png)"
+        ),
+        Some((PREPARED_PROGRESS, "Prepared the MRI".into()))
+    );
+    let n4 = update(prepared, "    section: N4 bias-field correction").unwrap();
+    assert!((n4.0 - (0.01 + (PREPARED_PROGRESS - 0.01) * 0.15)).abs() < 1e-12);
+    let first = update(prepared, "[1/19] Load the section and its MRI").unwrap();
+    assert_eq!(first.0, PREPARED_PROGRESS);
+    assert_eq!(
+        update(both, "section ... RUNNING"),
+        Some((0.01, "Cleaning with cleanslide".into()))
+    );
+    assert_eq!(
+        update(both, "section ... cleaned with cleanslide (QC: x.png)"),
+        Some((CLEANED_PROGRESS, "Preparing the MRI".into()))
+    );
+    assert_eq!(
+        update(both, "section ... prepared the MRI (QC: y.png)"),
+        Some((CLEANED_PREPARED_PROGRESS, "Prepared the MRI".into()))
+    );
+    let last = update(both, "[19/19] Save the transform").unwrap();
+    assert!(
+        (last.0 - (CLEANED_PREPARED_PROGRESS + (0.97 - CLEANED_PREPARED_PROGRESS) * 18.0 / 19.0))
+            .abs()
+            < 1e-12
+    );
+    assert_eq!(
+        update(both, "section ... DONE (profile=default, elapsed=1.0s)"),
+        Some((1.0, "Finished".into()))
+    );
+    // Without preprocessing, stage lines of the MRI preparation are not progress.
+    assert_eq!(update(REGISTER, "    section: SynthSeg 2.0"), None);
+}
+
+#[test]
+fn persisted_jobs_without_optional_inputs_still_load() {
+    let text = r#"{"tool":"histo2mri","command":"register","histo2mri":{"mri":"mri.nii.gz","mri_mask":"mri_mask.nii.gz","histo":"histo.tif","histo_mask":null},"options":{"orientation":"coronal"},"warnings":[]}"#;
+    let job: ValidatedJob = serde_json::from_str(text).unwrap();
+    let JobInputs::Histo2mri { histo2mri: inputs } = &job.inputs else {
+        panic!("histo2mri inputs")
+    };
+    assert_eq!(inputs.mri_mask.as_deref(), Some("mri_mask.nii.gz"));
+    assert_eq!(inputs.histo.as_deref(), Some("histo.tif"));
 }

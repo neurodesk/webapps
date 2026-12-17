@@ -20,6 +20,11 @@ function withDatasetHint(run, dataset) {
   return { ...run, command: `${run.command}\n# Whole dataset: ${whole}` };
 }
 
+/**
+ * The `histo2mri bids` command for one section: direct when the dataset already holds what the
+ * browser used, else staged. With `form.preprocessMri` histo2mri prepares the raw T1w and makes
+ * the brain mask itself, so none is staged or compared and `brainMask` may be null.
+ */
 export function stageBidsCommand(run, form, dataset, section, brainMask) {
   const subject = section.subject;
   if (!section.stain) throw new Error("BIDS CLI needs a stain label. Add stain- or SampleStaining to the dataset.");
@@ -31,9 +36,10 @@ export function stageBidsCommand(run, form, dataset, section, brainMask) {
   const rawSidecar = micr + "_BF.json";
   const cleanSidecar = clean + "_desc-clean_BF.json";
   const slideSuffix = source.image.name.slice(source.image.name.lastIndexOf("."));
+  const prepares = Boolean(form.preprocessMri);
   const images = [
     [section.mri, `${subject}/anat/${subject}_T1w.nii.gz`],
-    [brainMask, `derivatives/brainmask/${subject}/anat/${subject}_desc-brain_mask.nii.gz`],
+    ...(prepares ? [] : [[brainMask, `derivatives/brainmask/${subject}/anat/${subject}_desc-brain_mask.nii.gz`]]),
     [source.image, raw ? micr + "_BF" + slideSuffix : clean + "_desc-clean_BF.tif"],
   ];
   if (!raw) {
@@ -44,7 +50,7 @@ export function stageBidsCommand(run, form, dataset, section, brainMask) {
   const calibration = { PixelSize: [x, y], PixelSizeUnits: "um" };
   const mounting = { SectionOrientation: form.orientation, SectionRotation: Number(form.rotation), SectionFlip: form.flip };
   const expected = path => dataset.name === "." ? path : dataset.name + "/" + path;
-  const nativeLayout = brainMask === section.brainMask
+  const nativeLayout = (prepares || brainMask === section.brainMask)
     && images.every(([file, path]) => relativePath(file) === expected(path))
     && relativePath(section.raw?.sidecar) === expected(rawSidecar)
     && (raw || relativePath(source.sidecar) === expected(cleanSidecar));
@@ -61,7 +67,7 @@ export function stageBidsCommand(run, form, dataset, section, brainMask) {
       && source.pixelSizeUm?.[0] === x && source.pixelSizeUm?.[1] === y) return withDatasetHint(run, dataset);
 
   const lines = [
-    "# Run beside the dataset and any separately selected brain-mask file.",
+    prepares ? "# Run beside the dataset." : "# Run beside the dataset and any separately selected brain-mask file.",
     "# Stage this section with the mounting and pixel size used in the browser.",
     "(",
     "set -e",

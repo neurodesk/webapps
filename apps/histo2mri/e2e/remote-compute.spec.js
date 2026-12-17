@@ -103,7 +103,7 @@ test("the compute server section is closed, secondary, and says what blocks it",
   await expect(page.locator("#remoteRunButton")).toBeDisabled();
   await connect(page);
   await expect(panel).toHaveAttribute("data-state", "simulated");
-  await expect(panel.locator(".nd-message")).toContainText("histo2mri 0.1.0");
+  await expect(panel.locator(".nd-message")).toContainText("histo2mri 0.2.0");
   await expect(page.locator("#remoteRunButton")).toBeEnabled();
   await expect(page.locator("#remoteRunMessage")).toBeHidden();
   // Connected to a server offering histo2mri, the compute route is primary beside Run in browser.
@@ -112,7 +112,7 @@ test("the compute server section is closed, secondary, and says what blocks it",
   await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
   await expect(page.locator("#browserRunButton")).not.toHaveClass(/nd-btn-secondary/);
   await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(2);
-  await expect(page.locator("#technicalLog")).toContainText(`histo2mri 0.1.0 in ${HISTO2MRI_IMAGE}`);
+  await expect(page.locator("#technicalLog")).toContainText(`histo2mri 0.2.0 (register, preprocess-mri) in ${HISTO2MRI_IMAGE}`);
   await expect(page.locator("#technicalLog")).toContainText("CPU, no GPU visible");
   // The form's own errors are listed above the run buttons, not repeated under this one.
   await page.locator("#flip").selectOption("unset");
@@ -158,6 +158,8 @@ test("a run on the compute server loads its grid in the 3D panel and the MRI on 
   await expect(page.locator('#resultList .nd-volume-toggle[data-stage="grid"]')).toContainText("simulated placeholder");
   await expect(page.locator('#resultList .nd-volume-toggle[data-stage="log"]')).toHaveCount(1);
   await expect(page.locator('#resultList .nd-volume-toggle[data-stage="overlay"]')).toHaveCount(1, { timeout: 60000 });
+  // Output rows offer Download only: no View button is shown.
+  await expect(page.locator("#resultList .nd-view-btn:visible")).toHaveCount(0);
 
   // The MRI on histology view draws from the returned grid without errors.
   await page.locator("#panelView").selectOption("mri-on-histo");
@@ -362,4 +364,169 @@ test("BIDS compute run submits the selected section and current mounting through
   expect(log.bytes.toString()).toContain("--histo-pixel-size 4 --rotation 0 --flip x");
   await page.locator("#bidsSubject").selectOption("sub-01");
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+});
+
+// --- MRI preprocessing on the compute server (histo2mri preprocess-mri / --preprocess-mri). The
+// reference server's prepared MRI is a placeholder: the raw MRI and a mask of its nonzero voxels.
+const rawStem = "sub-01";
+const preparedNames = [`${rawStem}_preproc_T1w.nii.gz`, `${rawStem}_brain_mask.nii.gz`, `${rawStem}_preproc_T1w.json`, `${rawStem}_qc_00_mri_preproc.png`];
+const nonzeroVoxels = Array.from({ length: DIMS[0] * DIMS[1] * DIMS[2] }, (_, i) => (i * 7) % 97).filter(Boolean).length;
+const preparedHint = `Prepared MRI: ${DIMS.join("×")} voxels at 1×1×1 mm · mask ${(nonzeroVoxels / 1000).toFixed(1)} cm³`;
+
+test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result serves both run routes", async ({ page }) => {
+  test.setTimeout(180000);
+  await loadCase(page);
+  await page.locator("#preprocessMri").check();
+  await expect(page.locator("#brainMaskGroup")).toBeHidden();
+  await expect(page.locator("#preprocessMriButton")).toBeDisabled();
+  await expect(page.locator("#browserRunButton")).toBeDisabled();
+  await connect(page);
+  await expect(page.locator("#preprocessMriButton")).toBeEnabled();
+  await expect(page.locator("#preprocessMriButton")).toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator("#preprocessMriHint")).toBeHidden();
+  await expect(page.locator("#technicalLog")).toContainText("register, preprocess-mri");
+
+  // Cancelled from the footer ×: nothing is kept.
+  await page.locator("#preprocessMriButton").click();
+  await expect(page.locator("#cancelButton")).toBeVisible();
+  await expect(page.locator("#remoteRunButton")).toBeDisabled();
+  await expect(page.locator("#preprocessMriButton")).toBeDisabled();
+  await page.locator("#cancelButton").click();
+  await expect(page.locator("#statusText")).toHaveText("MRI preprocessing cancelled", { timeout: 30000 });
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="prepared-mri"]')).toHaveCount(0);
+  await expect(page.locator("#browserRunButton")).toBeDisabled();
+
+  await page.locator("#preprocessMriButton").click();
+  await expect(page.locator("#statusText")).toHaveText(`Simulated MRI preparation from ${host()} loaded · the server did not run N4 or SynthSeg`, { timeout: 60000 });
+  await expect(page.locator("#technicalLog")).toContainText('"command":"preprocess-mri"');
+  await expect(page.locator("#technicalLog")).toContainText("SynthSeg 2.0");
+  // Measurements only: the prepared geometry and the mask volume.
+  await expect(page.locator("#preprocessMriHint")).toHaveText(preparedHint);
+  // The raw MRI stays the loaded input; the prepared files are listed under Output.
+  await expect(page.locator("#mriInfo")).toContainText(mri.name);
+  const rows = page.locator('#resultList [data-stage^="prepared-"]');
+  await expect(rows).toHaveCount(4);
+  await expect(rows).toContainText(preparedNames);
+  const t1w = await download(page, "prepared-mri");
+  expect(t1w.name).toBe(preparedNames[0]);
+  expect(gunzipSync(t1w.bytes).readInt32LE(0)).toBe(348);
+  const mask = await download(page, "prepared-mask");
+  expect(mask.name).toBe(preparedNames[1]);
+  const sidecar = JSON.parse((await download(page, "prepared-sidecar")).bytes.toString());
+  expect(sidecar).toMatchObject({ SkullStripped: true, Simulated: true });
+  expect(sidecar.Measurements.brain_mask_cm3).toBeCloseTo(nonzeroVoxels / 1000, 6);
+
+  // The prepared MRI lets the browser run, and Run on local computer reuses it.
+  await expect(page.locator("#browserRunButton")).toBeEnabled();
+  await expect(page.locator("#browserRunMessage")).toBeHidden();
+  await page.locator("#remoteRunButton").click();
+  await expect(page.locator("#statusText")).toHaveText(`Simulated result from ${host()} loaded · the server did not run histo2mri`, { timeout: 60000 });
+  await expect(page.locator("#technicalLog")).toContainText(`reusing the prepared MRI ${preparedNames[0]}`);
+  await expect(page.locator("#technicalLog")).toContainText('"preprocessMri":false');
+  const log = await download(page, "log");
+  expect(log.bytes.toString()).not.toContain("--preprocess-mri");
+  expect(log.bytes.toString()).toContain(`--mri-mask`);
+  const grid = readTransformGrid(await readNpz(new Uint8Array((await download(page, "grid")).bytes)));
+  expect(grid.mriSize.reduce((a, b) => a * b)).toBe(DIMS[0] * DIMS[1] * DIMS[2]);
+  await expect(page.locator('#resultList [data-stage^="prepared-"]')).toHaveCount(4);
+  await expect(page.locator("#statusText")).not.toHaveClass(/error/);
+
+  // Unchecked, the loaded brain mask is back and the cache waits for the next time.
+  await page.locator("#preprocessMri").uncheck();
+  await expect(page.locator("#brainMaskGroup")).toBeVisible();
+  await expect(page.locator("#brainMaskInfo")).toContainText(brainMask.name);
+  await page.locator("#preprocessMri").check();
+  await expect(page.locator("#preprocessMriHint")).toHaveText(preparedHint);
+});
+
+test("a run with --preprocess-mri prepares the MRI on the server, keeps the prepared files, and zips them", async ({ page }) => {
+  test.setTimeout(180000);
+  await loadCase(page);
+  await page.locator("#preprocessMri").check();
+  await connect(page);
+  await expect(page.locator("#remoteRunButton")).toBeEnabled();
+  await page.locator("#remoteRunButton").click();
+  await expect(page.locator("#statusText")).toHaveText(`Simulated result from ${host()} loaded · the server did not run histo2mri`, { timeout: 60000 });
+  await expect(page.locator("#technicalLog")).toContainText("preparing the raw MRI first (--preprocess-mri)");
+  await expect(page.locator("#technicalLog")).toContainText('"preprocessMri":true');
+  await expect(page.locator("#technicalLog")).toContainText("prepared the MRI");
+  const log = await download(page, "log");
+  expect(log.bytes.toString()).toContain("--flip x --preprocess-mri --profile default");
+  expect(log.bytes.toString()).not.toContain("--mri-mask");
+  // The grid is on the prepared MRI, which the viewer now shows.
+  const gridFile = await download(page, "grid");
+  const grid = readTransformGrid(await readNpz(new Uint8Array(gridFile.bytes)));
+  expect(grid.mriSource).toBe("section_T1w.nii.gz");
+  await expect(page.locator("#resultMessage")).toBeHidden();
+  await expect(page.locator("#preprocessMriHint")).toHaveText(preparedHint);
+  // NiiVue shows the prepared MRI and the histology overlay: the prepared brain mask is never overlaid.
+  const volumes = (await page.locator("#gl1").getAttribute("data-volumes")).split("\n");
+  expect(volumes).toHaveLength(2);
+  expect(volumes[0]).toMatch(/preproc_T1w/);
+  expect(volumes.join("\n")).not.toMatch(/mask/);
+  const rows = page.locator('#resultList [data-stage^="prepared-"]');
+  await expect(rows).toHaveCount(4);
+  await expect(rows).toContainText(preparedNames);
+  // Kept once, under the raw MRI's name: no second copy among the run's own outputs.
+  await expect(page.locator('#resultList [data-stage^="remote-"]', { hasText: "Prepared MRI" })).toHaveCount(0);
+  await expect(page.locator("#browserRunButton")).toBeEnabled();
+
+  const pending = page.waitForEvent("download");
+  await page.locator("#downloadAllButton").click();
+  const names = zipEntries(readFileSync(await (await pending).path())).map((entry) => entry.name);
+  expect(names).toEqual(expect.arrayContaining([...preparedNames, gridFile.name]));
+
+  await page.locator("#clearResult").click();
+  await expect(page.locator("#statusText")).toHaveText("Result removed");
+  await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
+  await expect(page.locator("#downloadAllButton")).toBeHidden();
+  await expect(page.locator("#preprocessMriHint")).toBeHidden();
+  await expect(page.locator("#mriInfo")).toContainText(mri.name);
+});
+
+test("a BIDS subject without a brain mask turns preprocessing on, exports it, and prepares its MRI once", async ({ page }, testInfo) => {
+  test.setTimeout(180000);
+  const root = testInfo.outputPath("Study");
+  const anat = join(root, "sub-01", "anat");
+  const micr = join(root, "sub-01", "micr");
+  for (const dir of [anat, micr]) await mkdir(dir, { recursive: true });
+  await writeFile(join(anat, "sub-01_T1w.nii.gz"), mri.buffer);
+  for (const sample of ["A", "B"]) {
+    await writeFile(join(micr, `sub-01_sample-${sample}_stain-HE_BF.tif`), section.buffer);
+    await writeFile(join(micr, `sub-01_sample-${sample}_stain-HE_BF.json`), JSON.stringify({
+      PixelSize: [4, 4], PixelSizeUnits: "um", SectionOrientation: "coronal", SectionRotation: 0, SectionFlip: "x",
+    }));
+  }
+  await page.goto("/");
+  await expect(page.locator("#bidsFolderInput")).toBeAttached();
+  await page.locator("#inputMode").selectOption("bids");
+  await page.locator("#bidsFolderInput").setInputFiles(root);
+  await page.locator("#bidsSection").selectOption("sub-01_sample-A_stain-HE");
+  await expect(page.locator("#preprocessMri")).toBeChecked({ timeout: 60000 });
+  await expect(page.locator("#preprocessMriNote")).toHaveText("No brain mask in BIDS; MRI preprocessing enabled (uncheck to load a mask manually).");
+  await expect(page.locator("#brainMaskGroup")).toBeHidden();
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  await page.locator("#runButton").click();
+  const command = await download(page, "command");
+  const text = command.bytes.toString();
+  expect(text).toContain("--preprocess-mri");
+  expect(text).not.toContain("--mri-mask");
+  expect(text).toMatch(/# Whole dataset: histo2mri bids \S+ out participant .*--preprocess-mri/);
+
+  await connect(page);
+  await page.locator("#remoteRunButton").click();
+  await expect(page.locator("#resultInfo")).toContainText("sub-01_sample-A_stain-HE_transform_grid.npz", { timeout: 60000 });
+  await expect(page.locator("#technicalLog")).toContainText("preparing the raw MRI first (--preprocess-mri)");
+  await expect(page.locator("#preprocessMriHint")).toHaveText(preparedHint);
+  // Another section of the same subject reuses the prepared MRI.
+  await page.locator("#bidsSection").selectOption("sub-01_sample-B_stain-HE");
+  await expect(page.locator("#preprocessMri")).toBeChecked();
+  await expect(page.locator("#preprocessMriHint")).toHaveText(preparedHint);
+  await page.locator("#remoteRunButton").click();
+  await expect(page.locator("#resultInfo")).toContainText("sub-01_sample-B_stain-HE_transform_grid.npz", { timeout: 60000 });
+  await expect(page.locator("#technicalLog")).toContainText(`reusing the prepared MRI ${preparedNames[0]}`);
+  const log = await download(page, "log");
+  expect(log.bytes.toString()).not.toContain("--preprocess-mri");
+  expect(log.bytes.toString()).toContain("--mri-mask");
 });

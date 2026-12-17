@@ -24,6 +24,7 @@ pub mod geometry;
 pub mod linalg;
 pub mod losses;
 pub mod matching;
+pub mod mriprep;
 pub mod nifti;
 pub mod npz;
 pub mod outliers;

@@ -36,26 +36,40 @@ export function browserWorkerCount(hardwareConcurrency) {
   return Math.max(1, Math.min(8, cores - 1));
 }
 
+/** Why Run in browser waits when the raw MRI is to be prepared and this browser has not been checked yet. */
+export const PREPROCESS_FIRST = "Checking whether this browser can preprocess the raw MRI…";
+
 /**
- * Whether the form's case can be registered in this browser.
- * @param {object} form spec.js validate() input
- * @returns {{ ready: boolean, reason: string | null, blocker: boolean }} `blocker` marks a reason
- *   that only the in-browser run has (the exported command still works), worth showing on its own.
+ * Whether the form's case can be registered in this browser. With `preprocessMri` it needs the
+ * prepared MRI and brain mask (`preparedMri`), or a browser that can prepare them first
+ * (`browserPreprocess`, @neurodesk/histo2mri/mri-preprocess assessBrowserMriPreprocess): then the
+ * run prepares the MRI in the browser before it registers.
+ * @param {object} form spec.js validate() input, plus `preparedMri` (boolean) and
+ *   `browserPreprocess` ({ ok, reason } or null while it is checked)
+ * @returns {{ ready: boolean, reason: string | null, blocker: boolean, prepares: boolean }} `blocker`
+ *   marks a reason that only the in-browser run has (the exported command still works), worth
+ *   showing on its own; `prepares` that the run prepares the raw MRI first.
  */
 export function browserRunReadiness(form) {
   const { errors } = validate(form);
   const first = Object.values(errors)[0];
-  if (first) return { ready: false, blocker: false, reason: first };
+  if (first) return { ready: false, blocker: false, reason: first, prepares: false };
+  // The raw MRI is prepared first: already (here or on a compute server), or in this browser when
+  // it has WebGPU and the memory for N4 and SynthSeg 2.0 at 1 mm. Never anything coarser.
+  const prepares = Boolean(form.preprocessMri && !form.preparedMri);
+  if (prepares && !form.browserPreprocess?.ok) {
+    return { ready: false, blocker: true, reason: form.browserPreprocess?.reason || PREPROCESS_FIRST, prepares: false };
+  }
   if (form.cleanslide) {
     if (!RAW_SLIDE.test(form.histology.name)) {
-      return { ready: false, blocker: true, reason: "Run in browser cleans TIFF or PNG raw slides; export the CLI for others." };
+      return { ready: false, blocker: true, reason: "Run in browser cleans TIFF or PNG raw slides; export the CLI for others.", prepares: false };
     }
-    return { ready: true, blocker: false, reason: null };
+    return { ready: true, blocker: false, reason: null, prepares };
   }
   if (!TIFF.test(form.histology.name) || !TIFF.test(form.tissueMask.name)) {
-    return { ready: false, blocker: true, reason: "Run in browser reads TIFF slides and masks; export the CLI for PNG or JPEG." };
+    return { ready: false, blocker: true, reason: "Run in browser reads TIFF slides and masks; export the CLI for PNG or JPEG.", prepares: false };
   }
-  return { ready: true, blocker: false, reason: null };
+  return { ready: true, blocker: false, reason: null, prepares };
 }
 
 const stem = (name) => name.replace(/\.ome\.tiff?$/i, "").replace(/\.[^.]+$/, "");

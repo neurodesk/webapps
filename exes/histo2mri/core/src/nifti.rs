@@ -155,7 +155,8 @@ pub fn read_nifti(bytes: &[u8]) -> Result<Volume> {
     if data_bytes.len() < n * width {
         bail!("Truncated NIfTI data");
     }
-    let scale = slope != 0.0 && !(slope == 1.0 && inter == 0.0);
+    // A zero or non-finite scl_slope means no scaling (NIfTI-1; nibabel and ITK read it so).
+    let scale = slope != 0.0 && slope.is_finite() && !(slope == 1.0 && inter == 0.0);
     let mut data = Vec::with_capacity(n);
     let mut tmp = [0u8; 8];
     for k in 0..n {

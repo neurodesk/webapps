@@ -1,5 +1,6 @@
 //! The `histo2mri` tool: one histology section registered to its MRI by
-//! `histo2mri register`, as specified in
+//! `histo2mri register`, or one raw T1w prepared by `histo2mri preprocess-mri`,
+//! as specified in
 //! `docs/architecture/remote-compute-protocol.md`. Mirrors
 //! `apps/histo2mri/src/remote-spec.js`.
 
@@ -12,14 +13,15 @@ use super::{
     ReceivedPart, SpecError, Tool, ToolPaths, ValidatedJob,
 };
 
-/// Published Neurodesk image. Keep the digest in sync with `registry/neurocontainers.json`,
-/// `docs/architecture/remote-compute-protocol.md` and `apps/histo2mri/src/remote-spec.js`.
+/// The published Neurodesk container (tag `20261216`), pinned by digest. Keep it in sync with
+/// `registry/neurocontainers.json`, `docs/architecture/remote-compute-protocol.md` and
+/// `apps/histo2mri/src/remote-spec.js`.
 pub const IMAGE: &str =
-    "vnmd/histo2mri_0.1.0@sha256:3d76d239ee0d25f07ccaf8b4928d0abc82220ee1b53b2f696099055912918664";
+    "vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a";
 /// histo2mri release inside [`IMAGE`].
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 /// Accepted commands.
-pub const COMMANDS: &[&str] = &["register"];
+pub const COMMANDS: &[&str] = &["register", "preprocess-mri"];
 /// Accepted cutting planes (`histo2mri.io.ORIENTATION_PERMUTE`).
 pub const ORIENTATIONS: &[&str] = &["axial", "coronal", "sagittal"];
 /// Accepted flips; `none` maps to histo2mri's empty `--flip`.
@@ -63,6 +65,7 @@ const OPTION_KEYS: &[&str] = &[
     "flip",
     "cleanslide",
     "backgroundThreshold",
+    "preprocessMri",
     "profile",
     "ransacSampleSize",
 ];
@@ -98,6 +101,37 @@ const LOG: OutputSpec = OutputSpec {
     content_type: "text/plain",
     required: true,
 };
+const PREPROC_T1W: OutputSpec = OutputSpec {
+    name: "preproc_T1w.nii.gz",
+    content_type: "application/gzip",
+    required: true,
+};
+const BRAIN_MASK: OutputSpec = OutputSpec {
+    name: "brain_mask.nii.gz",
+    content_type: "application/gzip",
+    required: true,
+};
+const PREPROC_JSON: OutputSpec = OutputSpec {
+    name: "preproc_T1w.json",
+    content_type: "application/json",
+    required: true,
+};
+const QC_00_MRI: OutputSpec = png("qc_00_mri_preproc.png");
+const CLEAN_BF: OutputSpec = OutputSpec {
+    name: "clean_BF.tif",
+    content_type: "image/tiff",
+    required: false,
+};
+const TISSUE_MASK: OutputSpec = OutputSpec {
+    name: "tissue_mask.tif",
+    content_type: "image/tiff",
+    required: false,
+};
+const CLEAN_JSON: OutputSpec = OutputSpec {
+    name: "clean_BF.json",
+    content_type: "application/json",
+    required: false,
+};
 /// Outputs without cleanslide.
 pub const OUTPUTS: &[OutputSpec] = &[
     TRANSFORM,
@@ -130,23 +164,59 @@ pub const CLEANSLIDE_OUTPUTS: &[OutputSpec] = &[
     QC_09,
     HISTO_IN_MRI_SPACE,
     MRI_ON_HISTO,
-    OutputSpec {
-        name: "clean_BF.tif",
-        content_type: "image/tiff",
-        required: false,
-    },
-    OutputSpec {
-        name: "tissue_mask.tif",
-        content_type: "image/tiff",
-        required: false,
-    },
-    OutputSpec {
-        name: "clean_BF.json",
-        content_type: "application/json",
-        required: false,
-    },
+    CLEAN_BF,
+    TISSUE_MASK,
+    CLEAN_JSON,
     LOG,
 ];
+/// Outputs of `register` with `preprocessMri`.
+pub const PREPROCESS_OUTPUTS: &[OutputSpec] = &[
+    TRANSFORM,
+    QC_00_MRI,
+    QC_01,
+    QC_02,
+    QC_03,
+    QC_04,
+    QC_05,
+    QC_06,
+    QC_07,
+    QC_08,
+    QC_09,
+    HISTO_IN_MRI_SPACE,
+    MRI_ON_HISTO,
+    PREPROC_T1W,
+    BRAIN_MASK,
+    PREPROC_JSON,
+    LOG,
+];
+/// Outputs of `register` with both cleanslide and `preprocessMri`.
+pub const CLEANSLIDE_PREPROCESS_OUTPUTS: &[OutputSpec] = &[
+    TRANSFORM,
+    QC_00,
+    CLEANSLIDE_PNG,
+    QC_00_MRI,
+    QC_01,
+    QC_02,
+    QC_03,
+    QC_04,
+    QC_05,
+    QC_06,
+    QC_07,
+    QC_08,
+    QC_09,
+    HISTO_IN_MRI_SPACE,
+    MRI_ON_HISTO,
+    CLEAN_BF,
+    TISSUE_MASK,
+    CLEAN_JSON,
+    PREPROC_T1W,
+    BRAIN_MASK,
+    PREPROC_JSON,
+    LOG,
+];
+/// Outputs of `preprocess-mri`.
+pub const PREPROCESS_MRI_OUTPUTS: &[OutputSpec] =
+    &[PREPROC_T1W, BRAIN_MASK, PREPROC_JSON, QC_00_MRI, LOG];
 /// Stage names take priority over their 0.1.0 aliases when both exist.
 pub const RENAMED: &[(&str, &str)] = &[
     ("section_transform_grid.npz", TRANSFORM.name),
@@ -174,19 +244,55 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("section_desc-clean_BF.tif", "clean_BF.tif"),
     ("section_desc-tissue_mask.tif", "tissue_mask.tif"),
     ("section_desc-clean_BF.json", "clean_BF.json"),
+    ("section_T1w.nii.gz", PREPROC_T1W.name),
+    ("section_desc-brain_mask.nii.gz", BRAIN_MASK.name),
+    ("section_T1w.json", PREPROC_JSON.name),
+    ("section_qc_00_mri_preproc.png", QC_00_MRI.name),
 ];
 
 /// The stored input files of a validated job.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Inputs {
-    /// `mri.nii[.gz]`.
+    /// `mri.nii[.gz]`: the registration MRI, or the raw T1w with `preprocessMri`
+    /// and `preprocess-mri`.
     pub mri: String,
-    /// `mri_mask.nii[.gz]`.
-    pub mri_mask: String,
-    /// `histo.tif`.
-    pub histo: String,
-    /// `histo_mask.tif`, absent with cleanslide.
+    /// `mri_mask.nii[.gz]`, absent with `preprocessMri` and `preprocess-mri`.
+    #[serde(default)]
+    pub mri_mask: Option<String>,
+    /// `histo.tif`, absent with `preprocess-mri`.
+    #[serde(default)]
+    pub histo: Option<String>,
+    /// `histo_mask.tif`, absent with cleanslide and `preprocess-mri`.
+    #[serde(default)]
     pub histo_mask: Option<String>,
+}
+
+/// What a validated job runs, for progress parsing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flow {
+    /// `histo2mri register`, optionally cleaning the slide and preparing the MRI first.
+    Register {
+        /// `--cleanslide`.
+        cleanslide: bool,
+        /// `--preprocess-mri`.
+        preprocess_mri: bool,
+    },
+    /// `histo2mri preprocess-mri`.
+    PreprocessMri,
+}
+
+impl Flow {
+    /// The flow of a validated job.
+    pub fn of(job: &ValidatedJob) -> Flow {
+        if job.command == "preprocess-mri" {
+            Flow::PreprocessMri
+        } else {
+            Flow::Register {
+                cleanslide: cleanslide(job),
+                preprocess_mri: preprocess_mri(job),
+            }
+        }
+    }
 }
 
 /// The histo2mri tool definition.
@@ -228,16 +334,31 @@ impl Tool for Histo2mri {
         let command = spec["command"]
             .as_str()
             .filter(|command| COMMANDS.contains(command))
-            .ok_or_else(|| SpecError::new("command must be register"))?;
+            .ok_or_else(|| SpecError::new("command must be register or preprocess-mri"))?;
+        let preprocess_only = command == "preprocess-mri";
         let options = match object.get("options") {
+            Some(Value::Object(options)) if preprocess_only => {
+                if let Some(key) = options.keys().next() {
+                    return Err(SpecError::new(format!(
+                        "preprocess-mri takes no options; unknown option '{key}'"
+                    )));
+                }
+                Map::new()
+            }
             Some(Value::Object(options)) => validate_options(options)?,
             _ => return Err(SpecError::new("options must be an object")),
         };
         let cleanslide = options.get("cleanslide") == Some(&Value::Bool(true));
+        let preprocess_mri = options.get("preprocessMri") == Some(&Value::Bool(true));
 
         let find = |name: &str| parts.iter().find(|part| part.name == name);
+        let accepted: &[&str] = if preprocess_only {
+            &["mri"]
+        } else {
+            &["mri", "mri_mask", "histo", "histo_mask"]
+        };
         for part in parts {
-            if !["mri", "mri_mask", "histo", "histo_mask"].contains(&part.name.as_str()) {
+            if !accepted.contains(&part.name.as_str()) {
                 return Err(SpecError::new(format!("unexpected part '{}'", part.name)));
             }
         }
@@ -261,6 +382,33 @@ impl Tool for Histo2mri {
             }
             Ok(part.file_name.clone())
         };
+        if preprocess_only {
+            let inputs = Inputs {
+                mri: nifti_part("mri")?,
+                mri_mask: None,
+                histo: None,
+                histo_mask: None,
+            };
+            return Ok(ValidatedJob {
+                tool: "histo2mri".into(),
+                command: command.into(),
+                inputs: JobInputs::Histo2mri { histo2mri: inputs },
+                options,
+                warnings: vec![],
+            });
+        }
+        let mri_mask = if preprocess_mri {
+            if find("mri_mask").is_some() {
+                return Err(SpecError::new(
+                    "MRI preprocessing makes the brain mask; do not send 'mri_mask'",
+                ));
+            }
+            None
+        } else {
+            Some(nifti_part("mri_mask").map_err(|error| {
+                SpecError::new(format!("{error} (required unless options.preprocessMri)"))
+            })?)
+        };
         let histo_mask = if cleanslide {
             if find("histo_mask").is_some() {
                 return Err(SpecError::new(
@@ -275,8 +423,8 @@ impl Tool for Histo2mri {
         };
         let inputs = Inputs {
             mri: nifti_part("mri")?,
-            mri_mask: nifti_part("mri_mask")?,
-            histo: tiff_part("histo")?,
+            mri_mask,
+            histo: Some(tiff_part("histo")?),
             histo_mask,
         };
         Ok(ValidatedJob {
@@ -289,7 +437,7 @@ impl Tool for Histo2mri {
     }
 
     fn parse_log_line(&self, job: &ValidatedJob, line: &str) -> LogUpdate {
-        parse_log_line(cleanslide(job), line)
+        parse_log_line(Flow::of(job), line)
     }
 
     fn layout(&self) -> super::Layout<'_> {
@@ -311,23 +459,35 @@ impl super::FileTool for Histo2mri {
             unreachable!("validated histo2mri inputs")
         };
         let input = |name: &str| ToolPaths::join(&paths.input_dir, name);
+        let output = ToolPaths::join(&paths.output_dir, PREFIX);
+        if job.command == "preprocess-mri" {
+            return vec![
+                "histo2mri".into(),
+                "preprocess-mri".into(),
+                "--mri".into(),
+                input(&inputs.mri),
+                "-o".into(),
+                output,
+                "--verbose".into(),
+            ];
+        }
         let options = &job.options;
         let mut argv: Vec<String> = vec![
             "histo2mri".into(),
             "register".into(),
             "--histo".into(),
-            input(&inputs.histo),
+            input(inputs.histo.as_deref().unwrap_or_default()),
         ];
         if let Some(mask) = &inputs.histo_mask {
             argv.extend(["--histo-mask".into(), input(mask)]);
         }
+        argv.extend(["--mri".into(), input(&inputs.mri)]);
+        if let Some(mask) = &inputs.mri_mask {
+            argv.extend(["--mri-mask".into(), input(mask)]);
+        }
         argv.extend([
-            "--mri".into(),
-            input(&inputs.mri),
-            "--mri-mask".into(),
-            input(&inputs.mri_mask),
             "-o".into(),
-            ToolPaths::join(&paths.output_dir, PREFIX),
+            output,
             "--orientation".into(),
             options["orientation"].as_str().unwrap_or_default().into(),
             "--histo-pixel-size".into(),
@@ -351,6 +511,9 @@ impl super::FileTool for Histo2mri {
                 argv.extend(["--cleanslide-background-threshold".into(), text]);
             }
         }
+        if preprocess_mri(job) {
+            argv.push("--preprocess-mri".into());
+        }
         if let Some(profile) = options.get("profile").and_then(Value::as_str) {
             argv.extend(["--profile".into(), profile.into()]);
         }
@@ -362,10 +525,24 @@ impl super::FileTool for Histo2mri {
     }
 
     fn outputs(&self, job: &ValidatedJob) -> &'static [OutputSpec] {
-        if cleanslide(job) {
-            CLEANSLIDE_OUTPUTS
-        } else {
-            OUTPUTS
+        match Flow::of(job) {
+            Flow::PreprocessMri => PREPROCESS_MRI_OUTPUTS,
+            Flow::Register {
+                cleanslide: false,
+                preprocess_mri: false,
+            } => OUTPUTS,
+            Flow::Register {
+                cleanslide: true,
+                preprocess_mri: false,
+            } => CLEANSLIDE_OUTPUTS,
+            Flow::Register {
+                cleanslide: false,
+                preprocess_mri: true,
+            } => PREPROCESS_OUTPUTS,
+            Flow::Register {
+                cleanslide: true,
+                preprocess_mri: true,
+            } => CLEANSLIDE_PREPROCESS_OUTPUTS,
         }
     }
 
@@ -377,6 +554,11 @@ impl super::FileTool for Histo2mri {
 /// Whether the validated job cleans the slide first.
 pub fn cleanslide(job: &ValidatedJob) -> bool {
     job.options.get("cleanslide") == Some(&Value::Bool(true))
+}
+
+/// Whether the validated `register` job prepares the raw MRI first.
+pub fn preprocess_mri(job: &ValidatedJob) -> bool {
+    job.command == "register" && job.options.get("preprocessMri") == Some(&Value::Bool(true))
 }
 
 /// A validated number in its shortest round-trip form (`4`, `0.5`, `-90`).
@@ -496,6 +678,11 @@ fn validate_options(options: &Map<String, Value>) -> Result<Map<String, Value>, 
                 })?,
         ),
     };
+    let preprocess_mri = match options.get("preprocessMri") {
+        None => None,
+        Some(Value::Bool(flag)) => Some(*flag),
+        Some(_) => return Err(SpecError::new("options.preprocessMri must be a boolean")),
+    };
     let profile = choice(options, "profile", PROFILES)?;
     let ransac = match options.get("ransacSampleSize") {
         None => None,
@@ -529,6 +716,9 @@ fn validate_options(options: &Map<String, Value>) -> Result<Map<String, Value>, 
     if let Some(threshold) = threshold {
         normalized.insert("backgroundThreshold".into(), threshold);
     }
+    if let Some(preprocess_mri) = preprocess_mri {
+        normalized.insert("preprocessMri".into(), Value::from(preprocess_mri));
+    }
     if let Some(profile) = profile {
         normalized.insert("profile".into(), profile);
     }
@@ -546,9 +736,22 @@ fn rank(level: LogLevel) -> u8 {
     }
 }
 
+/// Progress of a register job once cleanslide has cleaned the slide.
+pub const CLEANED_PROGRESS: f64 = 0.10;
+/// Progress of a register job once the MRI is prepared, without cleanslide.
+pub const PREPARED_PROGRESS: f64 = 0.25;
+/// Progress of a register job once the MRI is prepared, after cleanslide.
+pub const CLEANED_PREPARED_PROGRESS: f64 = 0.30;
+/// `preprocess-mri` stages (`    PREFIX: stage` under `--verbose`) and their progress.
+pub const PREPROCESS_STAGES: &[(&str, f64)] = &[
+    ("N4 bias-field correction", 0.15),
+    ("SynthSeg 2.0", 0.45),
+    ("crop and resample", 0.85),
+];
+
 /// The level and progress of one line; see "Progress mapping for
 /// `histo2mri`" in the protocol document.
-pub fn parse_log_line(cleanslide: bool, line: &str) -> LogUpdate {
+pub fn parse_log_line(flow: Flow, line: &str) -> LogUpdate {
     let (python_level, message) = split_python_log(line);
     let timestamped = message.len() != line.trim_end().len();
     let text = message.trim_start();
@@ -568,25 +771,76 @@ pub fn parse_log_line(cleanslide: bool, line: &str) -> LogUpdate {
     } else {
         own
     };
-    let base = if cleanslide { 0.10 } else { 0.02 };
-    let progress = if text.trim_end().ends_with(" ... RUNNING") {
-        let stage = if cleanslide {
-            "Cleaning with cleanslide"
-        } else {
-            "Starting"
-        };
-        Some((0.01, stage.to_string()))
-    } else if text.contains(" ... cleaned with cleanslide") {
-        Some((base, "Cleaned with cleanslide".to_string()))
-    } else if text.contains(" ... DONE (") {
-        Some((1.0, "Finished".to_string()))
-    } else {
-        step(text).map(|(k, n, name)| {
-            let fraction = base + (0.97 - base) * (k - 1) as f64 / n as f64;
-            (fraction, name.to_string())
-        })
+    let trimmed = text.trim_end();
+    let stage = PREPROCESS_STAGES.iter().find(|(name, _)| {
+        trimmed
+            .strip_suffix(name)
+            .is_some_and(|head| head.len() > 2 && head.ends_with(": "))
+    });
+    let progress = match flow {
+        Flow::PreprocessMri => {
+            if trimmed.ends_with(" ... RUNNING") {
+                Some((0.01, "Preparing the MRI".to_string()))
+            } else if text.contains(" ... DONE (") {
+                Some((1.0, "Finished".to_string()))
+            } else {
+                stage.map(|(name, fraction)| (*fraction, capitalized(name)))
+            }
+        }
+        Flow::Register {
+            cleanslide,
+            preprocess_mri,
+        } => {
+            let cleaned = if cleanslide { CLEANED_PROGRESS } else { 0.01 };
+            let prepared = match (cleanslide, preprocess_mri) {
+                (true, true) => CLEANED_PREPARED_PROGRESS,
+                (false, true) => PREPARED_PROGRESS,
+                _ => cleaned,
+            };
+            let base = if cleanslide || preprocess_mri {
+                prepared
+            } else {
+                0.02
+            };
+            if trimmed.ends_with(" ... RUNNING") {
+                let stage = if cleanslide {
+                    "Cleaning with cleanslide"
+                } else if preprocess_mri {
+                    "Preparing the MRI"
+                } else {
+                    "Starting"
+                };
+                Some((0.01, stage.to_string()))
+            } else if text.contains(" ... cleaned with cleanslide") {
+                let next = if preprocess_mri {
+                    "Preparing the MRI"
+                } else {
+                    "Cleaned with cleanslide"
+                };
+                Some((CLEANED_PROGRESS, next.to_string()))
+            } else if text.contains(" ... prepared the MRI") {
+                Some((prepared, "Prepared the MRI".to_string()))
+            } else if text.contains(" ... DONE (") {
+                Some((1.0, "Finished".to_string()))
+            } else if let Some((name, fraction)) = stage.filter(|_| preprocess_mri) {
+                Some((cleaned + (prepared - cleaned) * fraction, capitalized(name)))
+            } else {
+                step(text).map(|(k, n, name)| {
+                    let fraction = base + (0.97 - base) * (k - 1) as f64 / n as f64;
+                    (fraction, name.to_string())
+                })
+            }
+        }
     };
     LogUpdate { level, progress }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
 }
 
 /// `[k/N] name` with `1 <= k <= N`.

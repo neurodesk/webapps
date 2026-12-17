@@ -296,3 +296,49 @@ test("edited BIDS export stages the selected section and manual mask without cha
   assert.deepEqual(clean.Measurements.crop_origin_xy, [13, 17]);
   assert.equal(readFileSync(join(cwd, sidecar), "utf8"), original);
 });
+
+test("--preprocess-mri makes the brain mask: none is required or passed", () => {
+  const state = complete({ preprocessMri: true, brainMask: null });
+  assert.deepEqual(validate(state), { errors: {}, ready: true });
+  assert.match(validate(complete({ brainMask: null })).errors.brainMask, /brain mask/);
+  const { argv } = buildRun(state);
+  assert.ok(!argv.includes("--mri-mask"));
+  assert.deepEqual(argv.slice(argv.indexOf("--mri"), argv.indexOf("--mri") + 3), ["--mri", "sub-01_T1w.nii.gz", "-o"]);
+  assert.ok(argv.includes("--preprocess-mri"));
+  // A loaded mask is left out too: histo2mri refuses --mri-mask with --preprocess-mri.
+  assert.ok(!buildRun(complete({ preprocessMri: true })).argv.includes("--mri-mask"));
+  // Independent of --cleanslide.
+  const both = buildRun(complete({ preprocessMri: true, brainMask: null, cleanslide: true, tissueMask: null, flip: "" }));
+  assert.ok(both.argv.includes("--cleanslide") && both.argv.includes("--preprocess-mri"));
+  const bids = buildBidsRun(state, { dataset: "Study", subject: "sub-X", sample: "S1", stain: "HE" });
+  assert.ok(bids.argv.includes("--preprocess-mri"));
+});
+
+test("BIDS export without a brain-mask derivative prepares the MRI, directly and for the whole dataset", async () => {
+  const mounting = { SectionOrientation: "coronal", SectionRotation: 10, SectionFlip: "", PixelSize: [4, 4], PixelSizeUnits: "um" };
+  const input = (path, json) => ({ name: path.split("/").at(-1), webkitRelativePath: path, text: () => JSON.stringify(json) });
+  const files = [];
+  for (const sample of ["S1", "S2"]) {
+    const raw = `Study/sub-X/micr/sub-X_sample-${sample}_stain-HE`;
+    const clean = `Study/derivatives/cleanslide/sub-X/micr/sub-X_sample-${sample}_stain-HE`;
+    files.push(input(raw + "_BF.tif"), input(raw + "_BF.json", mounting), input(clean + "_desc-clean_BF.tif"),
+      input(clean + "_desc-tissue_mask.tif"), input(clean + "_desc-clean_BF.json", { PixelSize: [4, 4], PixelSizeUnits: "um" }));
+  }
+  files.push(input("Study/sub-X/anat/sub-X_T1w.nii.gz"));
+  const dataset = await discoverBids(files);
+  const section = dataset.subjects[0].sections[0];
+  assert.equal(section.hasBrainMask, false);
+  const form = complete({ rotation: "10", flip: "", pixelSize: { text: "4" }, brainMask: null, preprocessMri: true });
+  const command = stageBidsCommand(buildBidsRun(form, { ...section, dataset: dataset.name }), form, dataset, section, null).command;
+  assert.match(command, /^histo2mri bids Study out participant/);
+  assert.ok(command.includes("--preprocess-mri"));
+  assert.ok(command.endsWith("\n# Whole dataset: histo2mri bids Study out participant --preprocess-mri --profile default"));
+  assert.ok(!command.includes("brainmask"));
+  // An edited section is staged without a brain-mask derivative.
+  const edited = { ...form, rotation: "20" };
+  const staged = stageBidsCommand(buildBidsRun(edited, { ...section, dataset: dataset.name }), edited, dataset, section, null).command;
+  assert.match(staged, /histo2mri bids "\$stage"/);
+  assert.ok(!staged.includes("brainmask"));
+  assert.ok(staged.includes("--preprocess-mri"));
+  assert.ok(staged.startsWith("# Run beside the dataset.\n"));
+});

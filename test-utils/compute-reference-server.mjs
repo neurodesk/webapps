@@ -16,8 +16,8 @@ import { checkReferences, isMrc, launchLines, missingOutputs, syntheticLog, writ
 import { isNifti1, readVolume, writeFloat32Volume } from './nifti-fixture.mjs';
 import { validateSctSpec, sctArgv, SCT_IMAGE, SCT_VERSION, SCT_COMMANDS } from '../apps/spinalcordtoolbox/web/js/app/analysis-spec.js';
 import { validateNesvorSpec, nesvorArgv } from '../apps/nesvor/src/spec.js';
-import { HISTO2MRI_COMMANDS, HISTO2MRI_IMAGE, HISTO2MRI_STEPS, HISTO2MRI_VERSION, OUTPUT_PREFIX, histo2mriArgv, histo2mriOutputs, parseHisto2mriLogLine, validateHisto2mriSpec } from '../apps/histo2mri/src/remote-spec.js';
-import { QC_PNG, syntheticTransformGrid } from './histo2mri-simulator.mjs';
+import { HISTO2MRI_COMMANDS, HISTO2MRI_IMAGE, HISTO2MRI_STEPS, HISTO2MRI_VERSION, OUTPUT_PREFIX, PREPROCESS_STAGES, histo2mriArgv, histo2mriOutputs, parseHisto2mriLogLine, validateHisto2mriSpec } from '../apps/histo2mri/src/remote-spec.js';
+import { QC_PNG, simulatedPreparedMri, syntheticTransformGrid } from './histo2mri-simulator.mjs';
 
 export const REFERENCE_VERSION = '0.1.20260921';
 export const NESVOR_IMAGE = 'vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64';
@@ -349,26 +349,37 @@ export function startReferenceServer({
 
   // The simulated histo2mri tool: histo2mri's console lines through the shared
   // progress mapping, then a synthetic version-5 transform grid that matches
-  // the uploaded MRI (test-utils/histo2mri-simulator.mjs).
+  // the registration MRI and, when the MRI is prepared, placeholder prepared
+  // files (test-utils/histo2mri-simulator.mjs).
   const runHisto2mri = async job => {
+    const gz = name => (job.files[name]?.[0] === 31 && job.files[name]?.[1] === 139 ? '.gz' : '');
     const fileNames = {
-      mri: `mri.nii${job.files.mri[0] === 31 && job.files.mri[1] === 139 ? '.gz' : ''}`,
-      mri_mask: `mri_mask.nii${job.files.mri_mask[0] === 31 && job.files.mri_mask[1] === 139 ? '.gz' : ''}`,
+      mri: `mri.nii${gz('mri')}`,
+      mri_mask: `mri_mask.nii${gz('mri_mask')}`,
       histo: 'histo.tif',
       histo_mask: 'histo_mask.tif',
     };
+    const preprocessOnly = job.validated.command === 'preprocess-mri';
+    const prepares = preprocessOnly || job.validated.options.preprocessMri === true;
     const say = (level, line) => {
       log(job, level, line);
       const parsed = parseHisto2mriLogLine(job.validated, job.log.at(-1));
       if (parsed.progress) progress(job, parsed.progress[0], parsed.progress[1]);
     };
     say('info', `Simulated run of: ${histo2mriArgv(job.validated, fileNames).join(' ')}`);
-    say('warning', 'SIMULATED histo2mri: no registration was performed; the transform grid is a synthetic placeholder');
+    say('warning', preprocessOnly
+      ? 'SIMULATED histo2mri: no MRI preprocessing was performed; the prepared T1w is the raw MRI and the brain mask its nonzero voxels'
+      : 'SIMULATED histo2mri: no registration was performed; the transform grid is a synthetic placeholder');
     const wantsFailure = failNext;
     failNext = null;
     const lines = [`${OUTPUT_PREFIX} ... RUNNING`];
-    if (job.validated.options.cleanslide) lines.push(`${OUTPUT_PREFIX} ... cleaned with cleanslide (simulated)`);
-    HISTO2MRI_STEPS.forEach((step, index) => lines.push(`[${index + 1}/${HISTO2MRI_STEPS.length}] ${step}`));
+    if (preprocessOnly) {
+      PREPROCESS_STAGES.forEach(([stage]) => lines.push(`    ${OUTPUT_PREFIX}: ${stage}`));
+    } else {
+      if (job.validated.options.cleanslide) lines.push(`${OUTPUT_PREFIX} ... cleaned with cleanslide (simulated)`);
+      if (prepares) lines.push(`${OUTPUT_PREFIX} ... prepared the MRI (QC: /job/out/${OUTPUT_PREFIX}_qc_00_mri_preproc.png)`);
+      HISTO2MRI_STEPS.forEach((step, index) => lines.push(`[${index + 1}/${HISTO2MRI_STEPS.length}] ${step}`));
+    }
     for (const line of lines) {
       if (job.cancelled) return finish(job, 'cancelled');
       say('info', line);
@@ -379,16 +390,20 @@ export function startReferenceServer({
       say('error', `${OUTPUT_PREFIX} ... FAILED (${wantsFailure})`);
       return finish(job, 'failed', { code: 'tool-failed', message: 'histo2mri exited with status 1' });
     }
-    let grid;
+    let grid = null;
+    let prepared = null;
     try {
-      grid = syntheticTransformGrid({
-        mri: job.files.mri,
-        mriFile: fileNames.mri,
-        histo: job.files.histo,
-        orientation: job.validated.options.orientation,
-        profile: job.validated.options.profile ?? 'default',
-        cleanslide: job.validated.options.cleanslide === true,
-      });
+      if (prepares) prepared = simulatedPreparedMri(job.files.mri, fileNames.mri);
+      if (!preprocessOnly) {
+        grid = syntheticTransformGrid({
+          mri: prepared ? prepared.t1w : job.files.mri,
+          mriSource: prepared ? `/job/out/${OUTPUT_PREFIX}_T1w.nii.gz` : `/job/in/${fileNames.mri}`,
+          histo: job.files.histo,
+          orientation: job.validated.options.orientation,
+          profile: job.validated.options.profile ?? 'default',
+          cleanslide: job.validated.options.cleanslide === true,
+        });
+      }
     } catch (error) {
       say('error', `${OUTPUT_PREFIX} ... FAILED (simulated: ${error.message})`);
       return finish(job, 'failed', { code: 'tool-failed', message: 'histo2mri exited with status 1' });
@@ -398,6 +413,9 @@ export function startReferenceServer({
       .filter(output => output.required || output.contentType === 'image/png')
       .map(({ name, contentType }) => {
         if (name === 'transform_grid.npz') return { name, contentType, bytes: grid };
+        if (name === 'preproc_T1w.nii.gz') return { name, contentType, bytes: prepared.t1w };
+        if (name === 'brain_mask.nii.gz') return { name, contentType, bytes: prepared.mask };
+        if (name === 'preproc_T1w.json') return { name, contentType, bytes: prepared.sidecar };
         if (name === 'log.txt') return { name, contentType, bytes: Buffer.from(`${job.log.join('\n')}\n`) };
         return { name, contentType, bytes: QC_PNG };
       });
@@ -611,7 +629,7 @@ export function startReferenceServer({
       let validated;
       try {
         validated = validateHisto2mriSpec(spec, Object.keys(files), files);
-        for (const name of ['mri', 'mri_mask']) {
+        for (const name of ['mri', 'mri_mask'].filter(part => files[part])) {
           if (!isNifti1(files[name])) throw new Error(`part '${name}' is not a NIfTI-1 file`);
         }
       } catch (error) {

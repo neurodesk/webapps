@@ -2880,11 +2880,11 @@
       "containers": [
         {
           "id": "histo2mri",
-          "label": "histo2mri 0.1.0 (20261201)",
-          "url": "https://hub.docker.com/r/vnmd/histo2mri_0.1.0",
-          "dockerImage": "vnmd/histo2mri_0.1.0:20261201",
-          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/histo2mri_0.1.0_20261201.simg",
-          "apptainerName": "histo2mri_0.1.0_20261201"
+          "label": "histo2mri 0.2.0 (20261216)",
+          "url": "https://hub.docker.com/r/vnmd/histo2mri_0.2.0",
+          "dockerImage": "vnmd/histo2mri_0.2.0:20261216",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/histo2mri_0.2.0_20261216.simg",
+          "apptainerName": "histo2mri_0.2.0_20261216"
         }
       ],
       "computeServer": {

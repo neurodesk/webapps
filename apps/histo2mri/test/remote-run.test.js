@@ -10,7 +10,7 @@ import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
 import { readNpz } from "../src/npz.js";
 import { readTransformGrid } from "../src/result.js";
 import { HISTO2MRI_IMAGE, HISTO2MRI_VERSION, validateHisto2mriSpec } from "../src/remote-spec.js";
-import { createRemoteEngine, remoteFileName, remoteParts, remoteRunReadiness, remoteSpec, remoteTool } from "../src/remote-run.js";
+import { PREPROCESS_UNAVAILABLE, createRemoteEngine, preprocessReadiness, preprocessSpec, preprocessTool, remoteFileName, remoteParts, remoteRunReadiness, remoteSpec, remoteTool } from "../src/remote-run.js";
 
 const INFO = {
   service: "neurodesk-compute",
@@ -42,7 +42,7 @@ test("the form maps to the protocol spec: no flip travels as none, the threshold
   assert.deepEqual(remoteSpec(form()), {
     tool: "histo2mri",
     command: "register",
-    options: { orientation: "coronal", pixelSizeUm: 4, rotation: 90, flip: "none", cleanslide: false, profile: "default", ransacSampleSize: 5 },
+    options: { orientation: "coronal", pixelSizeUm: 4, rotation: 90, flip: "none", cleanslide: false, preprocessMri: false, profile: "default", ransacSampleSize: 5 },
   });
   const spec = remoteSpec(form({ flip: "xy", pixelSize: { text: "0.5 0.6" }, rotation: "-450", ransacSampleSize: "3", profile: "he-cblock" }));
   assert.deepEqual(spec.options.pixelSizeUm, [0.5, 0.6]);
@@ -187,6 +187,22 @@ test("a failed job rejects with the server's reason and leaves the engine idle",
   assert.equal(engine.active, false);
 });
 
+test("a failed registration reports an empty in-plane filter", async () => {
+  const engine = createRemoteEngine({
+    client: {
+      baseUrl: server.origin,
+      submit: async () => ({ id: "in-plane", position: 0 }),
+      async watch(_id, { onLog }) {
+        onLog({ line: "INFO histo2mri.pipeline: Init DDF - in-plane filter: kept 0/6 (max in-plane 425.4 vox)" });
+        const job = { status: "failed", error: { code: "tool-failed", message: "histo2mri exited with status 1" } };
+        throw new ComputeError(job.error.code, job.error.message, { job });
+      },
+    },
+  });
+  await assert.rejects(engine.start(await engine.prepare(form(), parts())), /no matches passed the in-plane filter/);
+  assert.equal(engine.active, false);
+});
+
 test("cancelling a running job stops it on the server", async () => {
   const slow = await startReferenceServer({ token: "slow", stageDelayMs: 200 });
   try {
@@ -283,4 +299,71 @@ test("a job without its transform grid is an error, and a cancelled job is an Ab
   const stopped = createRemoteEngine({ client: mockClient({ fail: new ComputeError("cancelled", "The job was cancelled", { job: { status: "cancelled" } }) }) });
   await assert.rejects(stopped.start({ spec: remoteSpec(form()), parts: {} }), { name: "AbortError" });
   assert.throws(() => createRemoteEngine({ client: null }), /Connect to a compute server/);
+});
+
+// --preprocess-mri: the raw T1w goes without a brain mask; preprocess-mri prepares it alone.
+const PREP_INFO = { ...INFO, tools: [{ ...INFO.tools[0], commands: ["register", "preprocess-mri"] }] };
+
+test("preprocessMri sends the raw MRI without a brain mask and needs a server that prepares MRIs", () => {
+  const prep = form({ preprocessMri: true, brainMask: null });
+  const spec = remoteSpec(prep);
+  assert.equal(spec.options.preprocessMri, true);
+  assert.deepEqual(remoteParts(prep), ["mri", "histo", "histo_mask"]);
+  assert.deepEqual(remoteParts({ ...prep, cleanslide: true }), ["mri", "histo"]);
+  validateHisto2mriSpec(spec, remoteParts(prep));
+  assert.equal(remoteRunReadiness(prep, PREP_INFO, {}).ready, true);
+  const old = remoteRunReadiness(prep, INFO, {});
+  assert.deepEqual([old.ready, old.blocker], [false, true]);
+  assert.match(old.reason, /cannot preprocess the MRI/);
+  assert.ok(old.reason.length <= 90, old.reason);
+  // A loaded brain mask is not sent with --preprocess-mri.
+  assert.deepEqual(remoteParts(form({ preprocessMri: true })), ["mri", "histo", "histo_mask"]);
+});
+
+test("standalone preprocess-mri readiness names what is missing", () => {
+  const mri = { name: "sub-01_T1w.nii.gz", size: 100 };
+  assert.equal(preprocessReadiness(mri, PREP_INFO).ready, true);
+  assert.equal(preprocessReadiness(mri, INFO).reason, PREPROCESS_UNAVAILABLE);
+  assert.equal(preprocessReadiness(mri, null).reason, PREPROCESS_UNAVAILABLE);
+  assert.ok(PREPROCESS_UNAVAILABLE.length <= 90);
+  assert.match(preprocessReadiness(null, PREP_INFO).reason, /Load the raw MRI/);
+  assert.match(preprocessReadiness({ name: "t1.mgz" }, PREP_INFO).reason, /NIfTI/);
+  assert.match(preprocessReadiness({ name: "t1.nii", size: 5000 }, PREP_INFO).reason, /upload limit/);
+  assert.equal(preprocessTool(INFO), null);
+  assert.equal(preprocessTool(PREP_INFO).id, "histo2mri");
+  assert.deepEqual(preprocessSpec(), { tool: "histo2mri", command: "preprocess-mri", options: {} });
+});
+
+test("preprocess-mri returns the prepared MRI, mask and sidecar, whatever their size", async () => {
+  const engine = createRemoteEngine({ client, eagerDownloadBytes: 1 });
+  const { mri } = parts();
+  const events = [];
+  const outcome = await engine.start(engine.preparePreprocess(mri), { sectionId: "sub-01", onProgress: (event) => events.push(event) });
+  assert.equal(outcome.grid, null);
+  assert.equal(outcome.job.command, "preprocess-mri");
+  const byName = Object.fromEntries(outcome.outputs.map((output) => [output.name, output]));
+  for (const name of ["preproc_T1w.nii.gz", "brain_mask.nii.gz", "preproc_T1w.json"]) {
+    assert.ok(byName[name].file, `${name} downloaded despite the 1-byte eager limit`);
+    assert.equal(byName[name].file.name, `sub-01_${name}`);
+  }
+  assert.equal(byName["qc_00_mri_preproc.png"].file, null, "the QC figure follows the eager limit");
+  const sidecar = JSON.parse(await byName["preproc_T1w.json"].file.text());
+  assert.deepEqual(sidecar.Measurements.final_size, [12, 10, 8]);
+  assert.ok(events.some((event) => /SynthSeg 2\.0/.test(event.message)));
+  assert.match(await outcome.log.text(), /histo2mri preprocess-mri --mri/);
+});
+
+test("register with preprocessMri returns the grid on the prepared MRI and the prepared files", async () => {
+  const engine = createRemoteEngine({ client, eagerDownloadBytes: 1 });
+  const { mri_mask: _mask, ...files } = parts();
+  const job = await engine.prepare(form({ preprocessMri: true, brainMask: null }), files);
+  assert.deepEqual(Object.keys(job.parts), ["mri", "histo", "histo_mask"]);
+  const outcome = await engine.start(job, { sectionId: "s" });
+  const grid = readTransformGrid(await readNpz(new Uint8Array(await outcome.grid.arrayBuffer())));
+  assert.equal(grid.mriSource, "section_T1w.nii.gz");
+  const downloaded = outcome.outputs.filter((output) => output.file).map((output) => output.name);
+  assert.deepEqual(downloaded, ["preproc_T1w.nii.gz", "brain_mask.nii.gz", "preproc_T1w.json"]);
+  assert.match(await outcome.log.text(), /--preprocess-mri/);
+  const missing = createRemoteEngine({ client: mockClient({ outputs: [{ name: "transform_grid.npz", bytes: 1 }, { name: "log.txt", bytes: 1 }] }) });
+  await assert.rejects(missing.start({ spec: remoteSpec(form({ preprocessMri: true })), parts: {} }), /without preproc_T1w\.nii\.gz/);
 });

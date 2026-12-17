@@ -3,7 +3,10 @@ import { createFileField } from "@neurodesk/webapp-components/ui";
 
 const $ = id => document.getElementById(id);
 
-/** Folder discovery only reads sidecars. Selecting a section opens its images. */
+/**
+ * Folder discovery only reads sidecars. Selecting a section opens its images. Another subject or
+ * section of the same dataset keeps the MRIs prepared so far (`reset({ keepPrepared: true })`).
+ */
 export function createBidsInput({ run, reset, load, maskFor }) {
   const folder = createFileField({
     id: "bidsFolderInput", directory: true, kind: "metadata", text: "Choose a BIDS folder",
@@ -36,7 +39,7 @@ export function createBidsInput({ run, reset, load, maskFor }) {
       $(id).hidden = enabled();
       $(id).inert = enabled();
     }
-    $("brainMaskGroup").hidden = enabled() && (!section || section.hasBrainMask);
+    $("brainMaskGroup").hidden = $("preprocessMri").checked || (enabled() && (!section || section.hasBrainMask));
     $("brainMaskGroup").inert = $("brainMaskGroup").hidden;
   }
 
@@ -45,7 +48,7 @@ export function createBidsInput({ run, reset, load, maskFor }) {
       $("bidsIssue").hidden = true;
       return;
     }
-    const hint = !hasMask && !section.hasBrainMask ? "Load a brain mask for this subject." : "";
+    const hint = !hasMask && !section.hasBrainMask && !$("preprocessMri").checked ? "Load a brain mask for this subject." : "";
     const problem = section.issues.find(issue => !issue.startsWith("Missing brain mask")
       && !section[selectedMode === "raw" ? "cleaned" : "raw"]?.issues.includes(issue));
     $("bidsIssue").textContent = hint || (problem?.length > 90 ? "See the technical log for section input details." : problem) || "";
@@ -85,13 +88,13 @@ export function createBidsInput({ run, reset, load, maskFor }) {
   $("bidsSubject").addEventListener("change", () => run("Changing subject", async () => {
     listSections();
     showMode();
-    await reset();
+    await reset({ keepPrepared: true });
   }));
   $("bidsSection").addEventListener("change", () => run("Loading BIDS section", async signal => {
     section = subject()?.sections.find(item => item.id === $("bidsSection").value);
     showMode();
     const mask = section?.mri ? maskFor(section.mri) : null;
-    await reset();
+    await reset({ keepPrepared: true });
     await select(section?.defaultMode, signal, mask);
   }));
 
@@ -102,9 +105,14 @@ export function createBidsInput({ run, reset, load, maskFor }) {
     changeSource(manualMask, mounting, settings) {
       const mode = $("cleanslide").checked ? "raw" : "cleaned";
       run("Changing section source", async signal => {
-        await reset();
+        const preprocess = $("preprocessMri").checked;
+        await reset({ keepPrepared: true });
         await select(mode, signal, manualMask);
         for (const [id, value] of Object.entries({ ...mounting, ...settings })) $(id).value = value;
+        if ($("preprocessMri").checked !== preprocess) {
+          $("preprocessMri").checked = preprocess;
+          $("preprocessMri").dispatchEvent(new Event("change"));
+        }
         $("orientation").dispatchEvent(new Event("change"));
       });
     },

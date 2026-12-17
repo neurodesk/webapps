@@ -318,9 +318,9 @@ test('histo2mri advertises a pinned tool whose GPU use is optional', async () =>
   const info = await createComputeClient({ baseUrl, token }).info();
   const tool = info.tools.find(entry => entry.id === 'histo2mri');
   assert.ok(tool, 'histo2mri is advertised');
-  assert.equal(tool.version, '0.1.0');
-  assert.match(tool.image, /^vnmd\/histo2mri_0\.1\.0@sha256:3d76d239ee0d25f07ccaf8b4928d0abc82220ee1b53b2f696099055912918664$/);
-  assert.deepEqual(tool.commands, ['register']);
+  assert.equal(tool.version, '0.2.0');
+  assert.match(tool.image, /^vnmd\/histo2mri_0\.2\.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a$/);
+  assert.deepEqual(tool.commands, ['register', 'preprocess-mri']);
   assert.equal(tool.gpuRequired, false);
   assert.equal(tool.gpuOptional, true);
   assert.equal(info.tools.find(entry => entry.id === 'sct').gpuOptional ?? false, false);
@@ -417,6 +417,75 @@ test('histo2mri with cleanslide takes the raw slide alone and records the crop',
   await client.remove(done.id);
 });
 
+const PREPARED_NAMES = ['preproc_T1w.nii.gz', 'brain_mask.nii.gz', 'preproc_T1w.json'];
+
+async function checkPreparedMri(client, done) {
+  const byName = new Map(done.outputs.map(output => [output.name, output]));
+  for (const name of PREPARED_NAMES) assert.ok(byName.get(name)?.bytes > 0, `${name} is served`);
+  assert.equal(byName.get('preproc_T1w.nii.gz').contentType, 'application/gzip');
+  assert.equal(byName.get('brain_mask.nii.gz').contentType, 'application/gzip');
+  assert.equal(byName.get('preproc_T1w.json').contentType, 'application/json');
+  const t1w = Buffer.from(await (await client.output(done.id, 'preproc_T1w.nii.gz')).arrayBuffer());
+  const mask = Buffer.from(await (await client.output(done.id, 'brain_mask.nii.gz')).arrayBuffer());
+  assert.equal(t1w[0], 0x1f, 'prepared T1w is gzipped');
+  const volume = readVolume(t1w);
+  const brain = readVolume(mask);
+  assert.deepEqual(brain.dims, volume.dims);
+  assert.ok(brain.data.every(value => value === 0 || value === 1));
+  const sidecar = JSON.parse(await (await client.output(done.id, 'preproc_T1w.json')).text());
+  assert.equal(sidecar.SkullStripped, true);
+  assert.deepEqual(sidecar.Measurements.final_size, volume.dims);
+  assert.ok(sidecar.Measurements.brain_mask_cm3 > 0);
+  return { t1w, mask, sidecar };
+}
+
+test('histo2mri preprocess-mri prepares the raw MRI alone and reports its stages', async () => {
+  const client = createComputeClient({ baseUrl, token });
+  const receipt = await client.submit({ tool: 'histo2mri', command: 'preprocess-mri', options: {} }, { mri: new Blob([histoMri()]) });
+  const seen = { progress: [], stages: [] };
+  const done = await client.watch(receipt.id, {
+    onProgress: event => {
+      seen.progress.push(event.fraction);
+      seen.stages.push(event.stage);
+    },
+  });
+  assert.equal(done.status, 'succeeded');
+  assert.equal(done.command, 'preprocess-mri');
+  assert.deepEqual(done.outputs.map(output => output.name), [...PREPARED_NAMES, 'qc_00_mri_preproc.png', 'log.txt']);
+  for (const stage of ['Preparing the MRI', 'N4 bias-field correction', 'SynthSeg 2.0', 'Crop and resample', 'Finished']) {
+    assert.ok(seen.stages.includes(stage), stage);
+  }
+  for (const fraction of [0.15, 0.45, 0.85, 1]) assert.ok(seen.progress.includes(fraction), String(fraction));
+  assert.ok(seen.progress.every((value, index) => index === 0 || value >= seen.progress[index - 1]), 'progress never decreases');
+  const { sidecar } = await checkPreparedMri(client, done);
+  assert.deepEqual(sidecar.Measurements.final_size, [12, 10, 8]);
+  const log = await (await client.output(done.id, 'log.txt')).text();
+  assert.match(log, /histo2mri preprocess-mri --mri \/job\/in\/mri\.nii\.gz -o \/job\/out\/section --verbose/);
+  await client.remove(done.id);
+});
+
+test('histo2mri register with preprocessMri omits the mask and returns the prepared MRI its grid is on', async () => {
+  const client = createComputeClient({ baseUrl, token });
+  const { mri_mask: _mask, ...parts } = histoParts({ mask: false });
+  const receipt = await client.submit(histoSpec({ preprocessMri: true, cleanslide: true }), parts);
+  const stages = [];
+  const done = await client.watch(receipt.id, { onProgress: event => stages.push(event.stage) });
+  assert.equal(done.status, 'succeeded');
+  assert.ok(stages.includes('Prepared the MRI'));
+  const names = done.outputs.map(output => output.name);
+  assert.deepEqual(names.slice(0, 4), ['transform_grid.npz', 'qc_00_cleanslide_stages.png', 'cleanslide_outputs.png', 'qc_00_mri_preproc.png']);
+  assert.deepEqual(names.slice(-4), [...PREPARED_NAMES, 'log.txt']);
+  await checkPreparedMri(client, done);
+  const log = await (await client.output(done.id, 'log.txt')).text();
+  assert.match(log, /--mri \/job\/in\/mri\.nii\.gz -o \/job\/out\/section .*--cleanslide --preprocess-mri --save-roi-qc --verbose/);
+  assert.doesNotMatch(log, /--mri-mask|--histo-mask/);
+  const { grid } = await readGrid(client, done.id);
+  assert.equal(grid.mriSource, 'section_T1w.nii.gz');
+  const { affine, dims } = niftiLinearAffine(histoMri());
+  assert.ok(matchMri(grid, affine, dims).ok);
+  await client.remove(done.id);
+});
+
 test('cancelling a histo2mri job ends it cancelled without outputs', async () => {
   const client = createComputeClient({ baseUrl, token });
   const receipt = await client.submit(histoSpec(), histoParts());
@@ -454,6 +523,11 @@ test('histo2mri refuses invalid specs and wrong files as invalid-spec', async ()
     [{ ...histoSpec(), argv: ['--pclip', '0', '100'] }, histoParts(), /argv/],
     [histoSpec(), { ...histoParts(), mri: new Blob(['not a nifti']) }, /NIfTI/],
     [histoSpec(), { ...histoParts(), 'stack-0': new Blob([histoMri()]) }, /stack-0/],
+    [histoSpec({ preprocessMri: true }), histoParts(), /mri_mask/],
+    [histoSpec({ preprocessMri: 'yes' }), histoParts(), /preprocessMri/],
+    [{ tool: 'histo2mri', command: 'preprocess-mri', options: { orientation: 'coronal' } }, { mri: new Blob([histoMri()]) }, /orientation/],
+    [{ tool: 'histo2mri', command: 'preprocess-mri', options: {} }, { mri: new Blob([histoMri()]), mri_mask: new Blob([histoMri()]) }, /mri_mask/],
+    [{ tool: 'histo2mri', command: 'preprocess-mri', options: {} }, { histo: new Blob([tinyTiff()]) }, /histo|mri/],
   ];
   for (const [specification, files, reason] of cases) {
     await assert.rejects(

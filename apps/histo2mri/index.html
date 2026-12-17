@@ -40,28 +40,38 @@
             <button id="clearMri" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove MRI</button>
           </div>
           <div class="nd-field" id="brainMaskGroup">
-            <label class="nd-file" id="brainMaskDrop">
-              <input id="brainMaskInput" type="file" data-neurodesk-input="mask" aria-label="Choose the brain mask (NIfTI)" />
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-              <span>Brain mask (NIfTI)</span>
+            <label>Brain mask <small>optional, NIfTI</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the brain mask">i<span class="nd-info-tooltip">Binary brain mask matching the MRI grid. Leave empty when Preprocess raw MRI is on; histo2mri generates it.</span></span>
             </label>
+            <div id="brainMaskField">
+              <label class="nd-file" id="brainMaskDrop">
+                <input id="brainMaskInput" type="file" data-neurodesk-input="mask" aria-label="Choose the brain mask (optional, NIfTI)" />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>Drop the brain mask (NIfTI)</span>
+              </label>
+            </div>
             <p id="brainMaskInfo" class="nd-file-info" aria-live="polite" hidden></p>
             <button id="clearBrainMask" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove brain mask</button>
           </div>
           <div class="nd-field" id="histologyGroup">
             <label>Histology section <small>TIFF, PNG or JPEG</small>
-              <span class="nd-info-icon" tabindex="0" aria-label="About the histology section">i<span class="nd-info-tooltip">The section histo2mri registers: the cleaned greyscale TIFF, or the raw slide when cleanslide is on. It is shown Gaussian-smoothed and downsampled; histo2mri and cleanslide get the original file.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the histology section">i<span class="nd-info-tooltip">The section histo2mri registers: the cleaned greyscale TIFF, or the raw slide when cleanslide is on. histo2mri and cleanslide get the original file.</span></span>
             </label>
             <div id="histologyField"></div>
             <p id="histologyInfo" class="nd-file-info" aria-live="polite" hidden></p>
             <button id="clearHistology" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove histology</button>
           </div>
           <div class="nd-field" id="tissueMaskGroup">
-            <label class="nd-file" id="tissueMaskDrop">
-              <input id="tissueMaskInput" type="file" data-neurodesk-input="mask" aria-label="Choose the tissue mask (optional, TIFF or PNG)" />
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-              <span>Tissue mask (optional, TIFF or PNG)</span>
+            <label>Tissue mask <small>optional, TIFF or PNG</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the tissue mask">i<span class="nd-info-tooltip">Binary tissue mask matching the histology section. Leave empty when Clean the raw slide is on; cleanslide generates it.</span></span>
             </label>
+            <div id="tissueMaskField">
+              <label class="nd-file" id="tissueMaskDrop">
+                <input id="tissueMaskInput" type="file" data-neurodesk-input="mask" aria-label="Choose the tissue mask (optional, TIFF or PNG)" />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>Drop the tissue mask (TIFF or PNG)</span>
+              </label>
+            </div>
             <p id="tissueMaskInfo" class="nd-file-info" aria-live="polite" hidden></p>
             <button id="clearTissueMask" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove tissue mask</button>
             <p id="cleanslideHint" class="nd-hint" aria-live="polite" hidden>cleanslide will make the tissue mask if none is loaded.</p>
@@ -138,6 +148,12 @@
               <option value="grey">Cleaned inverted grey (T1-like)</option>
             </select>
           </div>
+          <label class="nd-check"><input id="preprocessMri" type="checkbox" /> Preprocess raw MRI (--preprocess-mri)
+            <span class="nd-info-icon" tabindex="0" aria-label="About MRI preprocessing">i<span class="nd-info-tooltip">For a raw T1w without a brain mask: generates a brain tissue mask (e.g. excluding CSF) and prepares the MRI for registration with histology.</span></span>
+          </label>
+          <p id="preprocessMriNote" class="nd-hint" aria-live="polite" hidden></p>
+          <p id="preprocessMriHint" class="nd-hint" aria-live="polite" hidden></p>
+          <button id="preprocessMriButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden disabled>Preprocess MRI</button>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
@@ -387,7 +403,9 @@
       </ul>
 
       <p>
-        <strong>Run on local computer</strong> also provides QC images and,
+        <strong>Preprocess MRI</strong> provides a downloadable QC image with
+        the prepared T1w and brain mask. <strong>Run on local computer</strong>
+        also provides registration QC images and,
         when enabled, cleanslide outputs. <strong>Export CLI</strong> saves
         a runnable shell script.
       </p>
@@ -421,7 +439,7 @@
       </p>
     </template>
     <template id="privacyContent">
-      <p>Images are read locally in this browser. Run in browser, the default, registers them on this computer and uploads nothing.</p>
+      <p>Images are read locally in this browser. Run in browser, the default, registers them on this computer and uploads nothing. Preprocessing a raw MRI in the browser also runs on this computer; it downloads the SynthSeg 2.0 model (53 MB, checked against its SHA-256) from Hugging Face the first time, and sends nothing.</p>
       <p>Run on local computer uploads the MRI, the brain mask, the slide and, without <code>--cleanslide</code>, the tissue mask, with the settings you entered, only to the neurodesk-compute server whose address you enter under Compute server. They go straight from this browser to that server and never pass through Neurodesk or other third parties. histo2mri runs there in the pinned container, and the server deletes the job's files after its retention period or when the job is deleted; cancelling stops processing. The compute server records no analytics. The shared hosted page may collect page-view analytics.</p>
       <p>Only connect to a server that you or your IT department set up. The server address is remembered in this browser. A paired credential stays in this tab's session storage so you can reconnect after a reload; Disconnect clears it and asks the server to revoke it.</p>
       <p>The exported command, the transform grid and the run logs contain your file names and the values you entered.</p>

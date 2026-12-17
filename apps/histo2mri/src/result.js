@@ -29,6 +29,11 @@ function vector(arrays, name, length) {
   return values;
 }
 
+/** An optional vector: null when the grid does not store it (simulated grids). */
+function optionalVector(arrays, name, length) {
+  return arrays[name] ? vector(arrays, name, length) : null;
+}
+
 function matrix(arrays, name) {
   const values = vector(arrays, name, 16);
   return [0, 1, 2, 3].map((row) => values.slice(row * 4, row * 4 + 4));
@@ -79,6 +84,10 @@ export function readTransformGrid(arrays) {
     mriSpacing: vector(arrays, "mri_spacing", 3),
     mriPermute: vector(arrays, "mri_permute", 3),
     mriViewFlip: vector(arrays, "mri_view_flip", 3).map(Boolean),
+    // World (LPS mm) origin and direction cosines of the permuted volume: they tell a translated
+    // crop of the same voxel shape (a different MRI preparation) from the run's own MRI.
+    mriOrigin: optionalVector(arrays, "mri_origin", 3),
+    mriDirection: optionalVector(arrays, "mri_direction", 9),
     orientation,
     commonToHr: matrix(arrays, "A_common_to_hr"),
     hrToTif: matrix(arrays, "A_hr_to_tif"),
@@ -104,7 +113,50 @@ export function readTransformGrid(arrays) {
 }
 
 const formatSize = (values) => values.join("×");
+const formatMm = (values) => values.map((v) => Number(v.toFixed(2))).join(", ");
+// The prepared T1w of --preprocess-mri / preprocess-mri: `section_T1w.nii.gz` from a compute
+// server job, `<section>_T1w.nii.gz` from `histo2mri register --preprocess-mri`, and
+// `<stem>_preproc_T1w.nii.gz` as this app names a downloaded one.
+const PREPARED_SOURCE = /(^section_T1w|_preproc_T1w|_sample-[^/\\]*_T1w)\.nii(\.gz)?$/i;
 
+/** True when the grid was registered to an MRI prepared by histo2mri --preprocess-mri. */
+export function preparedMriSource(grid) {
+  return PREPARED_SOURCE.test(grid?.mriSource ?? "");
+}
+
+/** What to load instead, naming the grid's MRI; the prepared T1w lives in the run's outputs. */
+export function runMriHint(grid) {
+  if (!grid?.mriSource) return "";
+  if (preparedMriSource(grid)) {
+    return ` The run registered to the prepared MRI ${grid.mriSource}: load preproc_T1w.nii.gz from the run's outputs or ZIP, or check "Preprocess raw MRI" with the raw MRI it was prepared from.`;
+  }
+  return ` The run registered to ${grid.mriSource}.`;
+}
+
+/**
+ * The world origin (LPS mm) and direction cosines (row-major, columns are the axes) of the volume
+ * histo2mri.io.load_mri makes from this MRI, as the grid's mri_origin and mri_direction store them.
+ * @param {ReturnType<typeof mriViewGeometry>} geometry
+ * @param {ArrayLike<ArrayLike<number>>} affine Rows of the voxel-to-RAS matrix (4 columns).
+ * @param {ArrayLike<number>} dims
+ */
+export function permutedWorldFrame(geometry, affine, dims) {
+  const lps = (voxel) => {
+    const [r, a, s] = voxelToWorld(affine, voxel);
+    return [-r, -a, s];
+  };
+  const origin = lps(voxelIndex(geometry, dims, 0, 0, 0));
+  const columns = [0, 1, 2].map((axis) => {
+    const step = [0, 0, 0];
+    step[axis] = 1;
+    const end = lps(voxelIndex(geometry, dims, ...step));
+    const d = end.map((value, i) => value - origin[i]);
+    const length = Math.hypot(...d) || 1;
+    return d.map((value) => value / length);
+  });
+  const direction = [0, 1, 2].flatMap((row) => columns.map((column) => column[row]));
+  return { origin, direction };
+}
 /**
  * Whether an MRI is the one the run used: load_mri's layout of it (size, spacing, permutation
  * and view flips for the run's cutting plane) must equal what the grid recorded.
@@ -113,11 +165,12 @@ const formatSize = (values) => values.join("×");
  * @param {ArrayLike<number>} dims
  */
 export function matchMri(grid, affine, dims) {
+  const hint = runMriHint(grid);
   let geometry;
   try {
     geometry = mriViewGeometry(affine, dims, grid.orientation);
   } catch (error) {
-    return { ok: false, geometry: null, reason: `This MRI cannot be laid out as the run's ${grid.orientation} volume: ${error.message}` };
+    return { ok: false, geometry: null, reason: `This MRI cannot be laid out as the run's ${grid.orientation} volume: ${error.message}${hint}` };
   }
   const problems = [];
   if (geometry.size.some((value, i) => value !== grid.mriSize[i])) problems.push(`grid ${formatSize(geometry.size)}, run ${formatSize(grid.mriSize)}`);
@@ -126,7 +179,20 @@ export function matchMri(grid, affine, dims) {
   }
   if (geometry.permute.some((value, i) => value !== grid.mriPermute[i])) problems.push(`axis order ${geometry.permute.join(",")}, run ${grid.mriPermute.join(",")}`);
   if (geometry.viewFlip.some((value, i) => value !== grid.mriViewFlip[i])) problems.push("its axes point differently");
-  if (problems.length) return { ok: false, geometry, reason: `This MRI is not the run's MRI: ${problems.join("; ")}.` };
+  // Same voxel grid: the world placement must agree too, to within half a voxel, so a crop of
+  // the same shape taken elsewhere (another MRI preparation) is not taken for the run's MRI.
+  const placed = affine?.length >= 3 && Array.from(affine).slice(0, 3).every((row) => row?.length >= 4 && Array.from(row).every(Number.isFinite));
+  if (!problems.length && placed && (grid.mriOrigin || grid.mriDirection)) {
+    const frame = permutedWorldFrame(geometry, affine, dims);
+    const tolerance = Math.max(1e-3, 0.5 * Math.min(...grid.mriSpacing));
+    if (grid.mriOrigin && frame.origin.some((value, i) => Math.abs(value - grid.mriOrigin[i]) > tolerance)) {
+      problems.push(`origin ${formatMm(frame.origin)} mm, run ${formatMm(grid.mriOrigin)} mm (LPS)`);
+    }
+    if (grid.mriDirection && frame.direction.some((value, i) => Math.abs(value - grid.mriDirection[i]) > 1e-3)) {
+      problems.push("its direction cosines differ");
+    }
+  }
+  if (problems.length) return { ok: false, geometry, reason: `This MRI is not the run's MRI: ${problems.join("; ")}.${hint}` };
   return { ok: true, geometry, reason: "" };
 }
 

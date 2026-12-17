@@ -328,12 +328,12 @@ test('histo2mri Standalone shows Docker compute server (optional GPU) and histo2
   assert.doesNotMatch(compute.textContent, /NeSVoR/i);
   assert.doesNotMatch(dialog.root.textContent, DIALOG_FORBIDDEN);
   assert.equal(compute.querySelector('#compute-doctor').textContent, './neurodesk-compute doctor');
-  assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.1.0:20261201');
+  assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.2.0:20261216');
   assert.equal(compute.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://preview.example'");
   assert.match(compute.textContent, /Run on local computer/);
   const containers = dialog.root.querySelector('#standalone-neurodesk').parentElement;
-  assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.1\.0:20261201/);
-  assert.match(containers.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/histo2mri_0\.1\.0_20261201\.simg/);
+  assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.2\.0:20261216/);
+  assert.match(containers.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/histo2mri_0\.2\.0_20261216\.simg/);
   dom.window.close();
 });
 

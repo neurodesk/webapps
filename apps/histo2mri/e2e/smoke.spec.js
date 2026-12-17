@@ -221,9 +221,9 @@ test("the exported command holds exactly what was set, and no sidecar is written
     "  --profile default",
   ].join("\n"));
   await expect(page.locator('#resultList .nd-volume-toggle[data-stage="sidecar"]')).toHaveCount(0);
-  await page.locator('#resultList .nd-volume-toggle[data-stage="command"] .nd-view-btn').click();
-  await expect(page.locator("#infoDialog .nd-command code")).toContainText("--flip x");
-  await page.locator("#infoDialog").getByRole("button", { name: "Close" }).click();
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="command"] .nd-download-btn')).toBeVisible();
+  // Output rows offer Download only: no View button is shown.
+  await expect(page.locator("#resultList .nd-view-btn:visible")).toHaveCount(0);
   // Changing an input withdraws the stale export.
   await page.locator("#flip").selectOption("y");
   await expect(page.locator('#resultList .nd-volume-toggle[data-stage="command"]')).toHaveCount(0);
@@ -342,7 +342,23 @@ test("the MRI and the histology have separate shared pickers after the example m
 test("each image is followed by its mask: example, MRI, brain mask, histology, tissue mask", async ({ page }) => {
   await open(page);
   await expect(page.locator("#optionalInputs, #rgbInput, #sidecarInput")).toHaveCount(0);
-  await expect(page.locator("#tissueMaskDrop")).toContainText("Tissue mask (optional, TIFF or PNG)");
+  await expect(page.locator("#tissueMaskGroup > label").first()).toContainText("Tissue mask optional, TIFF or PNG");
+  await expect(page.locator("#brainMaskGroup > label").first()).toContainText("Brain mask optional, NIfTI");
+  // Each mask's info icon shows its tooltip and, sitting outside the drop zone, never opens the file picker.
+  for (const [group, text] of [["brainMaskGroup", "Leave empty when Preprocess raw MRI is on;"], ["tissueMaskGroup", "Leave empty when Clean the raw slide is on;"]]) {
+    const icon = page.locator(`#${group} .nd-info-icon`);
+    expect(await icon.evaluate((node) => Boolean(node.closest(".nd-file")))).toBe(false);
+    let chooser = false;
+    const onChooser = () => { chooser = true; };
+    page.on("filechooser", onChooser);
+    await icon.click();
+    await expect(icon.locator(".nd-info-tooltip")).toBeVisible();
+    await expect(icon.locator(".nd-info-tooltip")).toContainText(text);
+    await page.waitForTimeout(200);
+    page.off("filechooser", onChooser);
+    expect(chooser).toBe(false);
+    await page.keyboard.press("Escape");
+  }
   await expect(page.locator("#runButton")).toHaveText("Export CLI");
   const ids = ["mriDrop", "brainMaskDrop", "histologyDrop", "tissueMaskDrop"];
   // Document order, starting from the example menu.
@@ -363,6 +379,14 @@ test("each image is followed by its mask: example, MRI, brain mask, histology, t
   // The section ends with Clear all, under the last field.
   expect(await next("tissueMaskDrop")).toBe("clearAll");
   expect(await page.evaluate(() => document.getElementById("clearAll").nextElementSibling)).toBe(null);
+  // All four drop zones share one typography: the masks match the MRI and histology fields.
+  // #mriDrop and #histologyDrop are <nd-file-field> hosts; their visible zone is the inner label.nd-file.
+  const typography = await page.evaluate((ids) => ids.map((id) => {
+    const root = document.getElementById(id);
+    const style = getComputedStyle(root.matches(".nd-file") ? root : root.querySelector(".nd-file"));
+    return { fontSize: style.fontSize, fontWeight: style.fontWeight, color: style.color, gap: style.gap, display: style.display };
+  }), ids);
+  for (const style of typography) expect(style).toEqual(typography[0]);
   // A loaded brain mask can be removed on its own.
   await page.locator("#brainMaskInput").setInputFiles(brainMask);
   await expect(page.locator("#brainMaskInfo")).toContainText(brainMask.name);
@@ -420,6 +444,54 @@ test("each field clears on its own and the export waits for it again", async ({ 
   await expect(page.locator("#mriInfo")).toBeHidden();
   await expect(page.locator("#sliceIndex")).toBeDisabled();
   await expect(page.locator("#runButton")).toBeDisabled();
+});
+
+test("a long file name without spaces wraps in its field and never widens the sidebar", async ({ page }) => {
+  test.setTimeout(120000);
+  const long = (file, name) => ({ ...file, name });
+  const stem = "sub-01_sample-A_stain-HE_desc-clean_BF_with_a_very_long_unbroken_name";
+  // Every visible drop zone and Remove button must have the width of the Input mode select, and
+  // the sidebar must not scroll sideways.
+  const widths = (ids) => page.evaluate((ids) => {
+    const width = (node) => node.getBoundingClientRect().width;
+    const controls = document.getElementById("controls");
+    const scroller = controls.closest(".nd-imaging-controls") || controls;
+    return {
+      reference: width(document.getElementById("inputMode")),
+      controls: { scroll: controls.scrollWidth, client: controls.clientWidth },
+      scroller: { scroll: scroller.scrollWidth, client: scroller.clientWidth },
+      items: Object.fromEntries(ids.map((id) => [id, width(document.querySelector(id))])),
+    };
+  }, ids);
+  const expectAligned = async (ids) => {
+    const measured = await widths(ids);
+    expect(measured.controls.scroll).toBeLessThanOrEqual(measured.controls.client);
+    expect(measured.scroller.scroll).toBeLessThanOrEqual(measured.scroller.client);
+    for (const id of ids) expect(Math.abs(measured.items[id] - measured.reference), `${id} width`).toBeLessThanOrEqual(1);
+  };
+  await open(page);
+  const longGrid = long(grid, `${stem}_transform_grid.npz`);
+  await page.locator("#resultInput").setInputFiles(longGrid);
+  await expect(page.locator("#resultInfo")).toContainText(longGrid.name, { timeout: 60000 });
+  await expect(page.locator("#resultDrop .nd-file")).toContainText(longGrid.name);
+  await expect(page.locator("#clearResult")).toBeVisible();
+  await expectAligned(["#resultDrop .nd-file", "#clearResult"]);
+  await page.locator("#clearResult").click();
+  await expect(page.locator("#clearResult")).toBeHidden();
+  await page.locator("#mriInput").setInputFiles(long(mri, `${stem}_T1w.nii.gz`));
+  await expect(page.locator("#mriInfo")).toContainText(`${stem}_T1w.nii.gz`, { timeout: 60000 });
+  await page.locator("#brainMaskInput").setInputFiles(long(brainMask, `${stem}_desc-brain_mask.nii.gz`));
+  await expect(page.locator("#brainMaskInfo")).toContainText(`${stem}_desc-brain_mask.nii.gz`);
+  await page.locator("#histologyInput").setInputFiles(long(section, `${stem}.tif`));
+  await expect(page.locator("#histologyInfo")).toContainText(`${stem}.tif`, { timeout: 60000 });
+  await page.locator("#tissueMaskInput").setInputFiles(long(tissueMask, `${stem}_desc-tissue_mask.tif`));
+  await expect(page.locator("#tissueMaskInfo")).toContainText(`${stem}_desc-tissue_mask.tif`);
+  await expect(page.locator("#mriDrop .nd-file")).toContainText(`${stem}_T1w.nii.gz`);
+  await expect(page.locator("#histologyDrop .nd-file")).toContainText(`${stem}.tif`);
+  await expectAligned([
+    "#mriDrop .nd-file", "#clearMri", "#brainMaskDrop", "#clearBrainMask",
+    "#histologyDrop .nd-file", "#clearHistology", "#tissueMaskDrop", "#clearTissueMask",
+  ]);
 });
 
 test("the Slice slider and the 3D crosshair follow each other on an MRI stored L, A, I", async ({ page }) => {
@@ -853,13 +925,13 @@ test.describe("registration result", () => {
     expect(sheetNii.length).toBe(352 + 4 * 24 * 28 * 20);
     // No MRI-space copy of the MRI on the sheet, with the MRI loaded either.
     await expect(page.locator('#resultList .nd-volume-toggle[data-stage="mri-on-sheet-nifti"]')).toHaveCount(0);
-    // The overlay is always shown: its row has no show/hide checkbox, only View and Download, and
-    // NiiVue keeps it at the toolbar's opacity; View re-centres on the sheet and leaves it drawn.
+    // The overlay is always shown: its row has no show/hide checkbox and no View button, only
+    // Download, and NiiVue keeps it at the toolbar's opacity.
     await expect(row.locator(".nd-result-visibility")).toHaveCount(0);
     await expect(row.locator('input[type="checkbox"]')).toHaveCount(0);
-    await expect(row.locator(".nd-view-btn")).toHaveCount(1);
+    await expect(row.locator(".nd-view-btn")).toBeHidden();
+    await expect(page.locator("#resultList .nd-view-btn:visible")).toHaveCount(0);
     await expect(row.locator(".nd-download-btn")).toHaveCount(1);
-    await row.locator(".nd-view-btn").click();
     await page.waitForTimeout(500);
     const shown = await page.locator("#gl1").screenshot();
     // The opacity slider is the only way to fade it: at 0% the 3D panel changes, back at 100% the
@@ -898,8 +970,8 @@ test.describe("registration result", () => {
     // The 2D registered sheet does not move with the slider.
     expect(await canvasPixels(page, "mriSlice")).toEqual(sheetBeforeSlice);
     expect(await canvasPixels(page, "histologyPreview")).toEqual(histologyBeforeSlice);
-    // View on the overlay row brings the slider and the crosshair back to the sheet's centre.
-    await row.locator(".nd-view-btn").click();
+    // Back to the sheet's centre slice with the slider.
+    await slider.fill(String(Math.round(span.centre)));
     await expect(slider).toHaveValue(String(Math.round(span.centre)));
     // A crosshair moved in the 3D panel moves the slider: on the axial tile the cutting (A-P)
     // axis runs up the screen, so clicks above and below the centre land on different slices.
@@ -1199,7 +1271,7 @@ test.describe("registration result", () => {
     await page.locator("#pixelSize").fill("4");
     await expect(row).toHaveCount(1, { timeout: 60000 });
     await expect(row).toContainText("MRI on histology, full resolution · sub-01_sample-A_stain-HE_mri_on_raw_histo.tif");
-    await expect(row.locator(".nd-view-btn")).toBeDisabled();
+    await expect(row.locator(".nd-view-btn")).toBeHidden();
     await expect(page.locator("#panelView")).toHaveValue("sheet");
     await expect(page.locator("#mohPanel")).toBeHidden();
     const slideWorkers = () => page.workers().filter((worker) => /mri-on-histo-worker/.test(worker.url())).length;
@@ -1637,6 +1709,14 @@ test("BIDS folder selects one section, switches sources and runs with editable m
   await expect(page.locator("#browserRunButton")).toBeDisabled();
   await page.locator("#bidsSection").selectOption("sub-02_sample-C_stain-HE");
   await expect(page.locator("#histologyInfo")).toContainText("sample-C");
+  // No brain mask for sub-02: MRI preprocessing is turned on; unchecked, a mask is asked for.
+  await expect(page.locator("#preprocessMri")).toBeChecked();
+  await expect(page.locator("#preprocessMriNote")).toHaveText("No brain mask in BIDS; MRI preprocessing enabled (uncheck to load a mask manually).");
+  await expect(page.locator("#brainMaskGroup")).toBeHidden();
+  await expect(page.locator("#bidsIssue")).toHaveText("Missing or invalid section flip.");
+  await page.locator("#preprocessMri").uncheck();
+  await expect(page.locator("#preprocessMriNote")).toBeHidden();
+  await expect(page.locator("#brainMaskGroup")).toBeVisible();
   await expect(page.locator("#bidsIssue")).toContainText("Load a brain mask");
   await expect(page.locator("#flip")).toHaveValue("unset");
   await page.locator("#flip").selectOption("y");
@@ -1654,4 +1734,47 @@ test("BIDS folder selects one section, switches sources and runs with editable m
   await expect(page.locator("#mriGroup")).toBeVisible();
   await expect(page.locator("#emptyState")).toBeVisible();
   await expect(page.locator("#browserRunButton")).toBeDisabled();
+});
+
+test("MRI preprocessing hides the brain mask, exports --preprocess-mri, and waits for a prepared MRI in the browser", async ({ page }) => {
+  await open(page);
+  await loadInputs(page);
+  await mount(page, { rotation: "0" });
+  await expect(page.locator("#brainMaskGroup")).toBeVisible();
+  await expect(page.locator("#preprocessMriButton")).toBeHidden();
+  await expect(page.locator("#browserRunButton")).toBeEnabled();
+  await page.locator("#preprocessMri").check();
+  // histo2mri makes the brain mask: the field goes, the loaded mask stays for when it is unchecked.
+  await expect(page.locator("#brainMaskGroup")).toBeHidden();
+  expect(await page.locator("#brainMaskGroup").evaluate((node) => node.inert)).toBe(true);
+  // Preprocess MRI is a secondary action; without a compute server, and in a test browser without
+  // WebGPU (e2e/mri-preprocess.spec.js covers the browser route), it says what it needs.
+  const noWebGpu = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on local computer (a compute server) or Export CLI to preprocess this MRI.";
+  await expect(page.locator("#preprocessMriButton")).toBeVisible();
+  await expect(page.locator("#preprocessMriButton")).toBeDisabled();
+  await expect(page.locator("#preprocessMriButton")).toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator("#preprocessMriHint")).toHaveText(noWebGpu);
+  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
+  await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
+  // Run in browser needs the prepared MRI (the reason is already shown in #preprocessMriHint).
+  await expect(page.locator("#browserRunButton")).toBeDisabled();
+  await expect(page.locator("#browserRunMessage")).toBeHidden();
+  // The CLI prepares the raw MRI itself: no --mri-mask, --preprocess-mri after the mounting.
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await page.locator("#runButton").click();
+  const command = await downloadText(page, "command");
+  expect(command.text).toContain(`  --mri ${mri.name} \\\n  -o out/`);
+  expect(command.text).not.toContain("--mri-mask");
+  expect(command.text).toContain("  --preprocess-mri \\\n  --profile default");
+  // Unchecked, the loaded brain mask is back in use.
+  await page.locator("#preprocessMri").uncheck();
+  await expect(page.locator("#brainMaskGroup")).toBeVisible();
+  await expect(page.locator("#brainMaskInfo")).toContainText(brainMask.name);
+  await expect(page.locator("#preprocessMriButton")).toBeHidden();
+  await expect(page.locator("#browserRunButton")).toBeEnabled();
+  await expect(page.locator("#browserRunMessage")).toBeHidden();
+  await page.locator("#runButton").click();
+  const plain = await downloadText(page, "command");
+  expect(plain.text).toContain(`  --mri-mask ${brainMask.name} \\`);
+  expect(plain.text).not.toContain("--preprocess-mri");
 });

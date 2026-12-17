@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  PREPROCESS_FIRST,
   REFERENCE_VERSION,
   browserRunReadiness,
   browserWorkerCount,
@@ -37,7 +38,7 @@ function complete(overrides = {}) {
 }
 
 test("a cleaned TIFF section with its mask, mounting and pixel size can run in the browser", () => {
-  assert.deepEqual(browserRunReadiness(complete()), { ready: true, blocker: false, reason: null });
+  assert.deepEqual(browserRunReadiness(complete()), { ready: true, blocker: false, reason: null, prepares: false });
 });
 
 test("pixel size and mounting are never defaulted for the in-browser run either", () => {
@@ -51,7 +52,7 @@ test("pixel size and mounting are never defaulted for the in-browser run either"
 
 test("a raw TIFF or PNG slide (--cleanslide) runs in the browser without a tissue mask", () => {
   for (const name of ["sub-01_sample-A_stain-HE_BF.tif", "slide.png"]) {
-    assert.deepEqual(browserRunReadiness(complete({ cleanslide: true, tissueMask: null, histology: file(name) })), { ready: true, blocker: false, reason: null });
+    assert.deepEqual(browserRunReadiness(complete({ cleanslide: true, tissueMask: null, histology: file(name) })), { ready: true, blocker: false, reason: null, prepares: false });
   }
   // A JPEG cannot go to cleanslide at all: the export's own message names it.
   const jpeg = browserRunReadiness(complete({ cleanslide: true, tissueMask: null, histology: file("slide.jpg") }));
@@ -268,4 +269,23 @@ test("selected BIDS entities and cleaned crop reach the browser's export metadat
   assert.equal(meta.sectionId, section.id);
   assert.equal(meta.stain, section.stain);
   assert.equal(exportMetaFor("raw.tif", "t1.nii", null, section).cropOriginXy, null);
+});
+
+test("with --preprocess-mri the browser registers a prepared MRI, or prepares it first when it can", () => {
+  const raw = complete({ preprocessMri: true, brainMask: null });
+  // Not yet checked: waits, and says so.
+  assert.deepEqual(browserRunReadiness(raw), { ready: false, blocker: true, reason: PREPROCESS_FIRST, prepares: false });
+  assert.ok(PREPROCESS_FIRST.length <= 90);
+  // Prepared already (in this browser or on a compute server): registers it.
+  assert.deepEqual(browserRunReadiness({ ...raw, preparedMri: true }), { ready: true, blocker: false, reason: null, prepares: false });
+  assert.deepEqual(browserRunReadiness({ ...raw, preparedMri: true, browserPreprocess: { ok: false, reason: "No WebGPU." } }), { ready: true, blocker: false, reason: null, prepares: false });
+  // This browser can prepare it: the run prepares it first.
+  assert.deepEqual(browserRunReadiness({ ...raw, browserPreprocess: { ok: true, reason: null } }), { ready: true, blocker: false, reason: null, prepares: true });
+  assert.equal(browserRunReadiness({ ...raw, cleanslide: true, tissueMask: null, browserPreprocess: { ok: true } }).prepares, true);
+  // It cannot: the preflight's own reason, which names the other routes.
+  const reason = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on local computer (a compute server) or Export CLI to preprocess this MRI.";
+  assert.deepEqual(browserRunReadiness({ ...raw, browserPreprocess: { ok: false, reason } }), { ready: false, blocker: true, reason, prepares: false });
+  // The form's own errors come first.
+  assert.equal(browserRunReadiness({ ...raw, pixelSize: { text: "" } }).blocker, false);
+  assert.equal(browserRunReadiness({ ...raw, pixelSize: { text: "" }, browserPreprocess: { ok: true } }).ready, false);
 });

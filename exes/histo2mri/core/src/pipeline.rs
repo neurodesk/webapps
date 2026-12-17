@@ -693,6 +693,9 @@ pub fn stage3(s1: &Stage1, s2: &Stage2, st: &Stage3Settings) -> Result<Stage3> {
         })
         .collect();
     let keep: Vec<bool> = inp.iter().map(|&v| v <= INPLANE_MAX).collect();
+    if !keep.iter().any(|&kept| kept) {
+        bail!("Registration could not continue because no matches passed the in-plane filter.");
+    }
     let inp_max = inp.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
     let pick = |i: usize| keep[i];
     let uv_in2: Vec<[f32; 2]> = (0..keep.len())

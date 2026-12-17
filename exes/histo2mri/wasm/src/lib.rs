@@ -35,7 +35,7 @@ use histo2mri_core::pipeline::{
     Stage3Settings, Stage4, Stage4Run,
 };
 use histo2mri_core::shortlist::{self, ShortlistJob, ShortlistResult, SlabShard};
-use histo2mri_core::{Error, Result, npz, tiff};
+use histo2mri_core::{Error, Result, mriprep, npz, tiff};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -1207,6 +1207,111 @@ pub extern "C" fn hmm_tiff_rows_rgb(
             )?;
             tiff::keep_rgb(&b, samples, &mut out);
         }
+        Ok(out)
+    })())
+}
+
+// ---------------------------------------------------------------- MRI preparation (mriprep)
+//
+// histo2mri v0.2.0 `preprocess-mri` without N4 and SynthSeg, which the host runs between these
+// calls (histo2mri_core::mriprep). Calls that make volumes leave them as numbered blobs, read with
+// `hmm_blob_ptr` / `hmm_blob_len` and released with `hmm_blobs_clear`; the JSON goes to the
+// output buffer.
+
+thread_local! {
+    static BLOBS: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn set_blobs(blobs: Vec<Vec<u8>>) {
+    BLOBS.with(|b| *b.borrow_mut() = blobs);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hmm_blob_ptr(index: usize) -> *const u8 {
+    BLOBS.with(|b| {
+        b.borrow()
+            .get(index)
+            .map_or(std::ptr::null(), |v| v.as_ptr())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hmm_blob_len(index: usize) -> usize {
+    BLOBS.with(|b| b.borrow().get(index).map_or(0, |v| v.len()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hmm_blobs_clear() {
+    set_blobs(Vec::new());
+}
+
+/// The raw T1w's header (one 3D volume; qform and sform agree when both are set), as JSON.
+#[unsafe(no_mangle)]
+pub extern "C" fn hmm_mri_inspect(ptr: *const u8, len: usize) -> i32 {
+    let bytes = unsafe { slice(ptr, len) };
+    finish((|| {
+        let info = mriprep::inspect_header(bytes)?;
+        json_out(json!({ "header": info, "reference": mriprep::MRIPREP_REFERENCE_VERSION }))
+    })())
+}
+
+/// N4's inputs from the raw T1w: blob 0 the (shifted) float32 T1w, blob 1 its Otsu mask, both
+/// uncompressed NIfTI; JSON with the shift, the Otsu threshold and the raw geometry.
+#[unsafe(no_mangle)]
+pub extern "C" fn hmm_mri_n4_inputs(ptr: *const u8, len: usize) -> i32 {
+    let bytes = unsafe { slice(ptr, len) };
+    set_blobs(Vec::new());
+    finish((|| {
+        let mut inputs = mriprep::prepare_n4_inputs(bytes)?;
+        let image = std::mem::take(&mut inputs.image);
+        let mask = std::mem::take(&mut inputs.mask);
+        let out = json_out(json!(inputs))?;
+        set_blobs(vec![image, mask]);
+        Ok(out)
+    })())
+}
+
+/// The N4-corrected T1w (`image / bias`, float32) as blob 0; JSON `{}`.
+#[unsafe(no_mangle)]
+pub extern "C" fn hmm_mri_apply_bias(
+    image: *const u8,
+    image_len: usize,
+    bias: *const u8,
+    bias_len: usize,
+) -> i32 {
+    let image = unsafe { slice(image, image_len) };
+    let bias = unsafe { slice(bias, bias_len) };
+    set_blobs(Vec::new());
+    finish((|| {
+        let corrected = mriprep::apply_bias(image, bias)?;
+        set_blobs(vec![corrected]);
+        json_out(json!({}))
+    })())
+}
+
+/// The prepared T1w (blob 0, float32) and brain mask (blob 1, uint8), uncompressed NIfTI, from
+/// the N4 T1w and SynthSeg's labels; JSON with the measurements.
+#[unsafe(no_mangle)]
+pub extern "C" fn hmm_mri_finish(
+    n4: *const u8,
+    n4_len: usize,
+    labels: *const u8,
+    labels_len: usize,
+    crop_margin_mm: f64,
+) -> i32 {
+    let n4 = unsafe { slice(n4, n4_len) };
+    let labels = unsafe { slice(labels, labels_len) };
+    set_blobs(Vec::new());
+    finish((|| {
+        let done = mriprep::finish_mri_preprocess_bytes(n4, labels, crop_margin_mm)?;
+        let out = json_out(json!({
+            "measurements": done.measurements,
+            "mask_voxels": done.mask_voxels,
+            "geometry": done.final_geometry,
+            "reference": mriprep::MRIPREP_REFERENCE_VERSION,
+            "excluded_labels": mriprep::EXCLUDE_LABELS,
+        }))?;
+        set_blobs(vec![done.t1w, done.mask]);
         Ok(out)
     })())
 }

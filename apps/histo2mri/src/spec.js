@@ -4,6 +4,8 @@
 // makes the tissue mask itself and needs square pixels, --flip takes letters from
 // x/y applied after --rotation (degrees, counter-clockwise), and --ransac-sample-size (default 5)
 // is the number of matches per RANSAC TPS hypothesis; small or sparse sections need 3.
+// --preprocess-mri (histo2mri 0.2.0) prepares the raw T1w first (N4, SynthSeg 2.0 brain mask,
+// crop, isotropic resampling) and makes the brain mask, so --mri-mask is then left out.
 //
 // Pixel size and mounting are never defaulted: a wrong pixel size silently rescales every
 // cleanslide filter and a wrong flip registers plausibly onto the wrong side.
@@ -109,7 +111,7 @@ function stem(name) {
 
 /**
  * Every problem that keeps the section from being exported, keyed by field.
- * @param {object} state What the form holds: files ({ name } or null), cleanslide, threshold,
+ * @param {object} state What the form holds: files ({ name } or null), cleanslide, preprocessMri, threshold,
  *   profile, ransacSampleSize (text; empty = 5), pixelSize ({ text }: filled from calibrated metadata or typed, never defaulted), orientation,
  *   rotation (text) and flip (null = unset).
  */
@@ -122,7 +124,7 @@ export function validate(state) {
   need("mri", state.mri, NIFTI, "Load the MRI (NIfTI).");
   need("histology", state.histology, state.cleanslide ? CLEANSLIDE_SLIDE : SLIDE,
     state.cleanslide ? "Load the raw slide (TIFF or PNG)." : "Load the histology (TIFF, PNG or JPEG).");
-  need("brainMask", state.brainMask, NIFTI, "Load the brain mask (NIfTI).");
+  if (!state.preprocessMri) need("brainMask", state.brainMask, NIFTI, "Load the brain mask (NIfTI).");
   if (!state.cleanslide) need("tissueMask", state.tissueMask, MASK, "Load the tissue mask (TIFF or PNG).");
 
   const pixel = parsePixelSize(state.pixelSize?.text);
@@ -161,9 +163,9 @@ export function buildRun(state) {
   const prefix = `out/${stem(state.histology.name)}`;
   const argv = ["histo2mri", "register", "--histo", state.histology.name];
   if (!state.cleanslide) argv.push("--histo-mask", state.tissueMask.name);
+  argv.push("--mri", state.mri.name);
+  if (!state.preprocessMri) argv.push("--mri-mask", state.brainMask.name);
   argv.push(
-    "--mri", state.mri.name,
-    "--mri-mask", state.brainMask.name,
     "-o", prefix,
     "--orientation", state.orientation,
     "--histo-pixel-size", ...pixelSizeText(x, y).split(" "),
@@ -171,6 +173,7 @@ export function buildRun(state) {
     "--flip", state.flip,
   );
   if (state.cleanslide) argv.push("--cleanslide", "--cleanslide-background-threshold", parseBackgroundThreshold(state.threshold).value);
+  if (state.preprocessMri) argv.push("--preprocess-mri");
   argv.push("--profile", state.profile);
   const ransac = parseRansacSampleSize(state.ransacSampleSize).value;
   if (ransac !== DEFAULT_RANSAC_SAMPLE_SIZE) argv.push("--ransac-sample-size", String(ransac));
@@ -192,6 +195,7 @@ export function buildBidsRun(state, { dataset, output = "out", subject, sample, 
     "--participant-label", subject.replace(/^sub-/, ""), "--sample-label", sample];
   if (stain) argv.push("--stain-label", stain);
   if (state.cleanslide) argv.push("--cleanslide", "--cleanslide-background-threshold", parseBackgroundThreshold(state.threshold).value);
+  if (state.preprocessMri) argv.push("--preprocess-mri");
   argv.push("--profile", state.profile);
   const ransac = parseRansacSampleSize(state.ransacSampleSize).value;
   if (ransac !== DEFAULT_RANSAC_SAMPLE_SIZE) argv.push("--ransac-sample-size", String(ransac));

@@ -53,32 +53,54 @@ impl Runner for SimulateRunner {
     }
 }
 
-/// The simulated `histo2mri register`: histo2mri's console lines, one per
-/// stage delay, then a synthetic transform grid that matches the uploaded MRI
-/// (protocol: "The simulated `histo2mri` tool").
+/// The simulated `histo2mri register` and `histo2mri preprocess-mri`:
+/// histo2mri's console lines, one per stage delay, then a synthetic transform
+/// grid that matches the registration MRI and, when the MRI is prepared, a
+/// placeholder prepared T1w (the raw MRI), brain mask (its nonzero voxels),
+/// sidecar and QC figure (protocol: "The simulated `histo2mri` tool").
 async fn simulate_histo2mri(
     request: RunRequest,
     sink: &super::LineSink,
     cancel: CancellationToken,
 ) -> io::Result<RunOutcome> {
-    use crate::tools::histo2mri::{self, grid, PREFIX, STEPS};
+    use crate::tools::histo2mri::{self, grid, Flow, PREFIX, PREPROCESS_STAGES, STEPS};
     let log = |level: &str, message: String| {
         let _ = sink.send(log_line(level, &message));
     };
-    log(
-        "WARNING",
-        "SIMULATED histo2mri: no registration was performed; the transform grid is a synthetic placeholder".into(),
-    );
+    let flow = Flow::of(&request.job);
+    let warning = if flow == Flow::PreprocessMri {
+        "SIMULATED histo2mri: no MRI preprocessing was performed; the prepared T1w is the raw MRI and the brain mask its nonzero voxels"
+    } else {
+        "SIMULATED histo2mri: no registration was performed; the transform grid is a synthetic placeholder"
+    };
+    log("WARNING", warning.into());
     let mut lines = vec![format!("{PREFIX} ... RUNNING")];
-    if histo2mri::cleanslide(&request.job) {
-        lines.push(format!("{PREFIX} ... cleaned with cleanslide (simulated)"));
+    match flow {
+        Flow::PreprocessMri => lines.extend(
+            PREPROCESS_STAGES
+                .iter()
+                .map(|(stage, _)| format!("    {PREFIX}: {stage}")),
+        ),
+        Flow::Register {
+            cleanslide,
+            preprocess_mri,
+        } => {
+            if cleanslide {
+                lines.push(format!("{PREFIX} ... cleaned with cleanslide (simulated)"));
+            }
+            if preprocess_mri {
+                lines.push(format!(
+                    "{PREFIX} ... prepared the MRI (QC: /job/out/{PREFIX}_qc_00_mri_preproc.png)"
+                ));
+            }
+            lines.extend(
+                STEPS
+                    .iter()
+                    .enumerate()
+                    .map(|(index, step)| format!("[{}/{}] {step}", index + 1, STEPS.len())),
+            );
+        }
     }
-    lines.extend(
-        STEPS
-            .iter()
-            .enumerate()
-            .map(|(index, step)| format!("[{}/{}] {step}", index + 1, STEPS.len())),
-    );
     for line in lines {
         if cancel.is_cancelled() {
             return Ok(RunOutcome::Cancelled);
@@ -96,8 +118,17 @@ async fn simulate_histo2mri(
         // One grey pixel, matching the reference server's placeholder.
         const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0:~\x9bU\
             \0\0\0\nIDATx\x9cc\xa8\x07\0\0\x81\0\x80\xd3\x94SJ\0\0\0\0IEND\xaeB\x60\x82";
-        grid::write_synthetic(&job_dir, &job)?;
         let out = job_dir.join("out");
+        if flow == Flow::PreprocessMri || histo2mri::preprocess_mri(&job) {
+            let crate::tools::JobInputs::Histo2mri { histo2mri: inputs } = &job.inputs else {
+                return Err(io::Error::other("not a histo2mri job"));
+            };
+            write_prepared_mri(&job_dir.join("in").join(&inputs.mri), &out, PREFIX)
+                .map_err(io::Error::other)?;
+        }
+        if flow != Flow::PreprocessMri {
+            grid::write_synthetic(&job_dir, &job)?;
+        }
         for output in histo2mri::Histo2mri.outputs(&job) {
             if output.content_type == "image/png" {
                 std::fs::write(out.join(format!("{PREFIX}_{}", output.name)), PNG)?;
@@ -113,6 +144,122 @@ async fn simulate_histo2mri(
     }
     log("INFO", format!("{PREFIX} ... DONE (simulated)"));
     Ok(RunOutcome::Exited(0))
+}
+
+/// Writes the placeholder `PREFIX_T1w.nii.gz` (the raw MRI, gzipped),
+/// `PREFIX_desc-brain_mask.nii.gz` (uint8, 1 where the raw MRI is nonzero, same
+/// geometry) and `PREFIX_T1w.json` (the sidecar fields of `histo2mri preprocess-mri`).
+pub fn write_prepared_mri(raw: &Path, out: &Path, prefix: &str) -> Result<(), String> {
+    let volume = load_volume(raw)?;
+    let mut bytes = Vec::new();
+    File::open(raw)
+        .and_then(|mut file| file.read_to_end(&mut bytes))
+        .map_err(|error| error.to_string())?;
+    let t1w = out.join(format!("{prefix}_T1w.nii.gz"));
+    if nifti::is_gzip(&bytes) {
+        std::fs::write(&t1w, &bytes).map_err(|error| error.to_string())?;
+    } else {
+        let mut encoder = GzEncoder::new(
+            File::create(&t1w).map_err(|error| error.to_string())?,
+            Compression::fast(),
+        );
+        encoder
+            .write_all(&bytes)
+            .and_then(|_| encoder.finish().map(|_| ()))
+            .map_err(|error| error.to_string())?;
+    }
+
+    let little_endian = volume.header.little_endian;
+    let mut header = volume.header_bytes.clone();
+    header.resize(HEADER_LEN, 0);
+    let i16_bytes = |value: i16| {
+        if little_endian {
+            value.to_le_bytes()
+        } else {
+            value.to_be_bytes()
+        }
+    };
+    let f32_bytes = |value: f32| {
+        if little_endian {
+            value.to_le_bytes()
+        } else {
+            value.to_be_bytes()
+        }
+    };
+    header[70..72].copy_from_slice(&i16_bytes(2));
+    header[72..74].copy_from_slice(&i16_bytes(8));
+    header[108..112].copy_from_slice(&f32_bytes(HEADER_LEN as f32));
+    header[112..116].copy_from_slice(&f32_bytes(1.0));
+    header[116..120].copy_from_slice(&f32_bytes(0.0));
+    for byte in &mut header[348..HEADER_LEN] {
+        *byte = 0;
+    }
+    let mask: Vec<u8> = volume
+        .voxels
+        .iter()
+        .map(|voxel| u8::from(*voxel != 0.0 && voxel.is_finite()))
+        .collect();
+    let mut encoder = GzEncoder::new(
+        File::create(out.join(format!("{prefix}_desc-brain_mask.nii.gz")))
+            .map_err(|error| error.to_string())?,
+        Compression::fast(),
+    );
+    encoder
+        .write_all(&header)
+        .and_then(|_| encoder.write_all(&mask))
+        .and_then(|_| encoder.finish().map(|_| ()))
+        .map_err(|error| error.to_string())?;
+
+    let pixdim = |index: usize| {
+        let offset = 76 + index * 4;
+        let raw = [
+            header[offset],
+            header[offset + 1],
+            header[offset + 2],
+            header[offset + 3],
+        ];
+        let value = if little_endian {
+            f32::from_le_bytes(raw)
+        } else {
+            f32::from_be_bytes(raw)
+        };
+        f64::from(value.abs())
+    };
+    let size: Vec<i64> = (1..=3)
+        .map(|axis| i64::from(volume.header.dim[axis].max(1)))
+        .collect();
+    let spacing: Vec<f64> = (1..=3).map(pixdim).collect();
+    let voxel_mm3: f64 = spacing.iter().product();
+    let count = mask.iter().filter(|value| **value != 0).count() as f64;
+    let cm3 = (count * voxel_mm3 / 1000.0 * 1000.0).round() / 1000.0;
+    let sidecar = json!({
+        "SkullStripped": true,
+        "Sources": [format!("/job/in/{}", raw.file_name().and_then(|name| name.to_str()).unwrap_or("mri.nii.gz"))],
+        "GeneratedBy": [{
+            "Name": "histo2mri",
+            "Version": crate::tools::histo2mri::VERSION,
+            "Description": "histo2mri preprocess-mri (SIMULATED placeholder)"
+        }],
+        "Simulated": true,
+        "Measurements": {
+            "raw_size": size,
+            "raw_spacing_mm": spacing,
+            "crop_index_xyz": [0, 0, 0],
+            "crop_size_xyz": size,
+            "resampled_isotropic": false,
+            "final_size": size,
+            "final_spacing_mm": spacing,
+            "brain_mask_cm3": cm3,
+            "n4_sec": 0.0,
+            "synthseg_sec": 0.0,
+            "total_sec": 0.0
+        }
+    });
+    std::fs::write(
+        out.join(format!("{prefix}_T1w.json")),
+        serde_json::to_vec_pretty(&sidecar).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// Formats a Python-logging style line.
@@ -594,6 +741,43 @@ mod tests {
         assert_eq!(header.scl_inter, 0.0);
         let voxels = decode_voxels(&decoded[352..], 16, true).unwrap();
         assert_eq!(voxels, vec![2.0, 3.0, 4.0]);
+    }
+
+    #[test]
+    fn writes_a_placeholder_prepared_mri_with_the_raw_geometry() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join("mri.nii");
+        let mut bytes = volume_bytes(&[0.0, 5.0, 7.0, 0.0], 16);
+        for (axis, spacing) in [2f32, 1.0, 1.0].iter().enumerate() {
+            let offset = 80 + axis * 4;
+            bytes[offset..offset + 4].copy_from_slice(&spacing.to_le_bytes());
+        }
+        std::fs::write(&raw, &bytes).unwrap();
+        write_prepared_mri(&raw, dir.path(), "section").unwrap();
+
+        let read_gz = |name: &str| {
+            let mut decoded = Vec::new();
+            GzDecoder::new(File::open(dir.path().join(name)).unwrap())
+                .read_to_end(&mut decoded)
+                .unwrap();
+            decoded
+        };
+        assert_eq!(read_gz("section_T1w.nii.gz"), bytes);
+        let mask = read_gz("section_desc-brain_mask.nii.gz");
+        let header = Header::parse(&mask).unwrap();
+        assert_eq!((header.datatype, header.bitpix), (2, 8));
+        assert_eq!(header.dim, Header::parse(&bytes).unwrap().dim);
+        assert_eq!(&mask[352..], &[0, 1, 1, 0]);
+        let sidecar: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("section_T1w.json")).unwrap())
+                .unwrap();
+        assert_eq!(sidecar["Measurements"]["final_size"], json!([4, 1, 1]));
+        assert_eq!(
+            sidecar["Measurements"]["final_spacing_mm"],
+            json!([2.0, 1.0, 1.0])
+        );
+        assert_eq!(sidecar["Measurements"]["brain_mask_cm3"], json!(0.004));
+        assert_eq!(sidecar["Simulated"], json!(true));
     }
 
     #[test]

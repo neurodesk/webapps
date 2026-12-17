@@ -1,26 +1,52 @@
 // Run on compute server: the same section sent to a neurodesk-compute server the user connects
 // to (docs/architecture/remote-compute-protocol.md, "Job specification: histo2mri"), which runs
-// `histo2mri register` in the pinned Neurodesk container (src/remote-spec.js). All server traffic
+// `histo2mri register` (optionally preparing the raw MRI first with --preprocess-mri) or
+// `histo2mri preprocess-mri` in the pinned Neurodesk container (src/remote-spec.js). All server traffic
 // goes through @neurodesk/webapp-components/compute; this module writes no protocol requests of
 // its own. DOM-free (test/remote-run.test.js).
 //
 // Pixel size and mounting come from the validated form only (spec.js); nothing is defaulted.
 import { ComputeError } from "@neurodesk/webapp-components/compute";
 import { parseBackgroundThreshold, parsePixelSize, parseRansacSampleSize, parseRotation, validate } from "./spec.js";
-import { HISTO2MRI_VERSION, isTiff, validateHisto2mriSpec } from "./remote-spec.js";
+import { HISTO2MRI_VERSION, PREPARED_MRI_OUTPUTS, isTiff, validateHisto2mriSpec } from "./remote-spec.js";
 
 export const REMOTE_TOOL = "histo2mri";
 export const REMOTE_COMMAND = "register";
+export const PREPROCESS_COMMAND = "preprocess-mri";
+/** The prepared MRI's outputs, downloaded with the result whatever their size. */
+export const PREPARED_OUTPUT_NAMES = Object.freeze(PREPARED_MRI_OUTPUTS.map((output) => output.name));
+/** Said when no connected server can prepare the raw MRI. */
+export const PREPROCESS_UNAVAILABLE = "Connect a compute server with histo2mri preprocess-mri, or use Export CLI.";
 /** Optional outputs at most this size are downloaded with the result; larger ones on request. */
 export const EAGER_DOWNLOAD_BYTES = 32 * 2 ** 20;
 /** How long a cancelled job may take to stop before the page lets go of it. */
 export const CANCEL_GRACE_MS = 15000;
 const TIFF = /\.tiff?$/i;
 
-/** The histo2mri tool a connected server advertises with `register`, or null. */
-export function remoteTool(serverInfo) {
+/** The histo2mri tool a connected server advertises with `command` (default `register`), or null. */
+export function remoteTool(serverInfo, command = REMOTE_COMMAND) {
   const tool = serverInfo?.tools?.find((item) => item.id === REMOTE_TOOL);
-  return tool && Array.isArray(tool.commands) && tool.commands.includes(REMOTE_COMMAND) ? tool : null;
+  return tool && Array.isArray(tool.commands) && tool.commands.includes(command) ? tool : null;
+}
+
+/** The histo2mri tool when it can also prepare a raw MRI (`preprocess-mri`), or null. */
+export function preprocessTool(serverInfo) {
+  return remoteTool(serverInfo, REMOTE_COMMAND) && remoteTool(serverInfo, PREPROCESS_COMMAND);
+}
+
+/**
+ * Whether the standalone Preprocess MRI can run: a raw MRI is loaded and a connected server
+ * advertises histo2mri `preprocess-mri`.
+ * @param {{ name: string, size?: number } | null} mri the raw MRI
+ * @param {object | null} serverInfo
+ */
+export function preprocessReadiness(mri, serverInfo) {
+  if (!mri) return { ready: false, reason: "Load the raw MRI (NIfTI) first." };
+  if (!/\.nii(\.gz)?$/i.test(mri.name)) return { ready: false, reason: `${mri.name}: use a NIfTI MRI.` };
+  if (!serverInfo || !preprocessTool(serverInfo)) return { ready: false, reason: PREPROCESS_UNAVAILABLE };
+  const limit = serverInfo.limits?.maxUploadBytes;
+  if (limit && (mri.size ?? 0) > limit) return { ready: false, reason: `The MRI (${mib(mri.size)}) exceeds the server's ${mib(limit)} upload limit.` };
+  return { ready: true, reason: null };
 }
 
 /**
@@ -40,6 +66,7 @@ export function remoteSpec(form) {
     rotation: parseRotation(form.rotation).value,
     flip: form.flip === "" ? "none" : form.flip,
     cleanslide: Boolean(form.cleanslide),
+    preprocessMri: Boolean(form.preprocessMri),
     profile: form.profile,
     ransacSampleSize: parseRansacSampleSize(form.ransacSampleSize).value,
   };
@@ -50,12 +77,21 @@ export function remoteSpec(form) {
   return { tool: REMOTE_TOOL, command: REMOTE_COMMAND, options };
 }
 
-/** The multipart part names the form's case sends. */
+/** The multipart part names the form's case sends: no brain mask when the MRI is prepared. */
 export function remoteParts(form) {
-  return form.cleanslide ? ["mri", "mri_mask", "histo"] : ["mri", "mri_mask", "histo", "histo_mask"];
+  const parts = form.preprocessMri ? ["mri", "histo"] : ["mri", "mri_mask", "histo"];
+  if (!form.cleanslide) parts.push("histo_mask");
+  return parts;
 }
 
-const mib = (bytes) => `${Math.round(bytes / 2 ** 20)} MiB`;
+/** The `preprocess-mri` job spec: no options, the raw MRI is the only part. */
+export function preprocessSpec() {
+  return { tool: REMOTE_TOOL, command: PREPROCESS_COMMAND, options: {} };
+}
+
+function mib(bytes) {
+  return `${Math.round(bytes / 2 ** 20)} MiB`;
+}
 
 /**
  * Whether the form's case can run on the connected server.
@@ -76,6 +112,9 @@ export function remoteRunReadiness(form, serverInfo, files = {}) {
   }
   if (!serverInfo) return { ready: false, blocker: true, reason: "Connect to a compute server first.", spec: null };
   if (!remoteTool(serverInfo)) return { ready: false, blocker: true, reason: "This server offers no histo2mri register tool.", spec: null };
+  if (form.preprocessMri && !preprocessTool(serverInfo)) {
+    return { ready: false, blocker: true, reason: "This server's histo2mri cannot preprocess the MRI; load a brain mask or use Export CLI.", spec: null };
+  }
   const limit = serverInfo.limits?.maxUploadBytes;
   const total = parts.reduce((sum, part) => sum + (files[part]?.size ?? 0), 0);
   if (limit && total > limit) {
@@ -94,6 +133,7 @@ export function remoteRunReadiness(form, serverInfo, files = {}) {
 }
 
 const cancelled = () => new DOMException("Remote run cancelled", "AbortError");
+const PARTS_ALWAYS = new Set(PREPARED_OUTPUT_NAMES);
 
 /** The output names histo2mri's job lists, as files named after the section. */
 export function remoteFileName(sectionId, output) {
@@ -115,9 +155,10 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
 
   /**
    * The job to submit: the validated spec and the parts as Blobs, checked as the server checks
-   * them (TIFF magic of the slide and mask).
+   * them (TIFF magic of the slide and mask). With `form.preprocessMri` the MRI is the raw T1w
+   * and no brain mask is sent.
    * @param {object} form
-   * @param {{ mri: Blob, mri_mask: Blob, histo: Blob, histo_mask?: Blob }} files
+   * @param {{ mri: Blob, mri_mask?: Blob, histo: Blob, histo_mask?: Blob }} files
    */
   async function prepare(form, files) {
     const spec = remoteSpec(form);
@@ -137,6 +178,17 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
     return { spec, parts };
   }
 
+  /**
+   * The `preprocess-mri` job: the raw MRI alone.
+   * @param {Blob} mri
+   */
+  function preparePreprocess(mri) {
+    if (!mri) throw new Error("part 'mri' is required");
+    const spec = preprocessSpec();
+    validateHisto2mriSpec(spec, ["mri"]);
+    return { spec, parts: { mri } };
+  }
+
   const fetchOutput = (id, output, signal) => client.output(id, output.name, { signal });
 
   /**
@@ -144,9 +196,12 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
    * @param {{ spec: object, parts: Record<string, Blob> }} job from prepare()
    * @param {{ sectionId?: string, signal?: AbortSignal, onProgress?: Function, onLog?: Function,
    *   onSubmitted?: Function }} [options]
-   * @returns {Promise<{ job: object, grid: File, log: File, outputs: object[], simulated: boolean }>}
+   * @returns {Promise<{ job: object, grid: File | null, log: File, outputs: object[], simulated: boolean }>}
+   *   `grid` is null for `preprocess-mri`. The prepared MRI's outputs are always downloaded.
    */
   async function start({ spec, parts }, { sectionId = "section", signal, onProgress = () => {}, onLog = () => {}, onSubmitted = () => {} } = {}) {
+    const preprocessOnly = spec.command === PREPROCESS_COMMAND;
+    const prepares = preprocessOnly || spec.options?.preprocessMri === true;
     if (active) throw new Error("A remote run is already active.");
     const run = { transport: new AbortController(), id: null, phase: "upload", cancelling: false };
     active = run;
@@ -154,6 +209,7 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
     signal?.addEventListener("abort", abort, { once: true });
     const report = (stage, fraction, message) => onProgress({ stage, fraction, message });
     const host = new URL(client.baseUrl).host;
+    let noInPlaneMatches = false;
     try {
       if (signal?.aborted) throw cancelled();
       const count = Object.keys(parts).length;
@@ -171,7 +227,7 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
             report("queued", 0.02, event.position > 0 ? `Queued behind ${event.position} job${event.position === 1 ? "" : "s"}` : "Queued on the compute server");
           } else if (event.status === "running") {
             run.phase = "running";
-            report("running", 0.03, "Running histo2mri on the compute server");
+            report("running", 0.03, `Running histo2mri${preprocessOnly ? " preprocess-mri" : ""} on the compute server`);
           }
         },
         onProgress: (event) => {
@@ -179,22 +235,32 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
           const fraction = Math.max(0, Math.min(1, Number(event.fraction) || 0));
           report("running", 0.03 + 0.92 * fraction, `${event.stage || "Running"} (compute server)`);
         },
-        onLog: (event) => onLog(event.line, event.level === "error" ? "error" : event.level === "warning" ? "warning" : "info"),
+        onLog: (event) => {
+          // histo2mri 0.2.0 logs the empty filter before its residual fit fails.
+          if (/Init DDF - in-plane filter: kept 0\/\d+\b/.test(event.line)) noInPlaneMatches = true;
+          onLog(event.line, event.level === "error" ? "error" : event.level === "warning" ? "warning" : "info");
+        },
       }, { signal: run.transport.signal });
       run.phase = "download";
       const listed = new Map((done.outputs ?? []).map((output) => [output.name, output]));
-      for (const name of ["transform_grid.npz", "log.txt"]) {
+      const required = [...(preprocessOnly ? [] : ["transform_grid.npz"]), ...(prepares ? PREPARED_OUTPUT_NAMES : []), "log.txt"];
+      for (const name of required) {
         if (!listed.has(name)) throw new Error(`The job finished without ${name}.`);
       }
-      report("download", 0.96, "Downloading the transform grid…");
-      const grid = new File([await fetchOutput(done.id, listed.get("transform_grid.npz"), run.transport.signal)], remoteFileName(sectionId, "transform_grid.npz"), { type: "application/octet-stream" });
+      let grid = null;
+      if (!preprocessOnly) {
+        report("download", 0.96, "Downloading the transform grid…");
+        grid = new File([await fetchOutput(done.id, listed.get("transform_grid.npz"), run.transport.signal)], remoteFileName(sectionId, "transform_grid.npz"), { type: "application/octet-stream" });
+      }
       const log = new File([await fetchOutput(done.id, listed.get("log.txt"), run.transport.signal)], remoteFileName(sectionId, "log.txt"), { type: "text/plain" });
       const outputs = [];
       for (const output of listed.values()) {
         if (output.name === "transform_grid.npz" || output.name === "log.txt") continue;
         const name = remoteFileName(sectionId, output.name);
         const entry = { name: output.name, fileName: name, bytes: output.bytes, contentType: output.contentType, file: null };
-        if (output.download !== false && output.bytes <= eagerDownloadBytes) {
+        // The prepared MRI is what the grid is on: it is needed to view the result.
+        const always = prepares && PARTS_ALWAYS.has(output.name);
+        if (always || (output.download !== false && output.bytes <= eagerDownloadBytes)) {
           report("download", 0.98, `Downloading ${output.name}…`);
           entry.file = new File([await fetchOutput(done.id, output, run.transport.signal)], name, { type: output.contentType || "application/octet-stream" });
         }
@@ -206,7 +272,10 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
       if (run.cancelling || signal?.aborted) throw cancelled();
       if (error instanceof ComputeError && error.code === "cancelled") throw cancelled();
       if (error instanceof ComputeError && error.job?.error) {
-        const failure = new Error(error.job.error.message || error.message);
+        const message = noInPlaneMatches
+          ? "Registration could not continue because no matches passed the in-plane filter."
+          : error.job.error.message || error.message;
+        const failure = new Error(message);
         failure.code = error.job.error.code;
         failure.job = error.job;
         throw failure;
@@ -250,6 +319,7 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
 
   return {
     prepare,
+    preparePreprocess,
     start,
     cancel,
     download,

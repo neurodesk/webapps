@@ -443,8 +443,8 @@ Simulation returns explicit placeholders and proves transport only.
 
 With `--runner docker`, the server also advertises the `histo2mri` tool: one
 histology section registered to its MRI by `histo2mri register` in
-`vnmd/histo2mri_0.1.0@sha256:3d76d239ee0d25f07ccaf8b4928d0abc82220ee1b53b2f696099055912918664`
-(histo2mri 0.1.0 with cleanslide 0.2.0, amd64; tag `20261201`). Pull that
+`vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
+(histo2mri 0.2.0 with cleanslide 0.2.0, amd64; tag `20261216`). Pull that
 exact image on the compute host first (`docker pull` with the reference above);
 the server starts it with `--pull=never`. An `--image` override never replaces
 it.
@@ -458,7 +458,11 @@ The client uploads the MRI and brain mask (NIfTI), the histology (TIFF or
 BigTIFF) and, unless it asks for `cleanslide`, the tissue mask (TIFF). Pixel
 size, cutting plane, rotation and flip are required options; the server never
 defaults them. It returns the version-5 `transform_grid.npz`, QC figures when
-histo2mri writes them, and `log.txt`. See the
+histo2mri writes them, and `log.txt`. With the `preprocessMri` option (histo2mri
+0.2.0 or later in the image) the client sends the raw T1w without a brain mask;
+histo2mri prepares it first (N4, SynthSeg 2.0 brain mask, crop) and the server
+also returns the prepared T1w, its brain mask and sidecar, to which the grid
+refers. The `preprocess-mri` command does only that preparation. See the
 [protocol](../../docs/architecture/remote-compute-protocol.md#job-specification-histo2mri)
 for options, output names and progress. Native and Apptainer runners do not
 advertise histo2mri. Simulation returns a synthetic grid that matches the

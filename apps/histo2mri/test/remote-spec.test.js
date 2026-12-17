@@ -129,3 +129,66 @@ test("the container pin agrees with the Rust server, the registry and the protoc
   assert.equal(entry.image.split("@")[1], entry.digest);
   assert.match(readText("docs/architecture/remote-compute-protocol.md"), new RegExp(HISTO2MRI_IMAGE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 });
+
+test("preprocessMri sends the raw MRI without a mask and adds the prepared files to the outputs", () => {
+  const parts = ["mri", "histo", "histo_mask"];
+  const validated = validateHisto2mriSpec(spec({ preprocessMri: true }), parts);
+  assert.equal(validated.options.preprocessMri, true);
+  const argv = histo2mriArgv(validated, FILES).join(" ");
+  assert.ok(!argv.includes("--mri-mask"));
+  assert.match(argv, /--mri \/job\/in\/mri\.nii\.gz -o \/job\/out\/section .* --rotation 90 --preprocess-mri --save-roi-qc --verbose$/);
+  const outputs = histo2mriOutputs(validated);
+  const names = outputs.map(({ name }) => name);
+  assert.deepEqual(names.slice(0, 3), ["transform_grid.npz", "qc_00_mri_preproc.png", "qc_01_preprocessed_inputs.png"]);
+  assert.deepEqual(names.slice(-4), ["preproc_T1w.nii.gz", "brain_mask.nii.gz", "preproc_T1w.json", "log.txt"]);
+  const byName = Object.fromEntries(outputs.map((output) => [output.name, output]));
+  assert.deepEqual(
+    ["preproc_T1w.nii.gz", "brain_mask.nii.gz", "preproc_T1w.json", "qc_00_mri_preproc.png"].map((name) => [byName[name].writtenAs, byName[name].required]),
+    [["section_T1w.nii.gz", true], ["section_desc-brain_mask.nii.gz", true], ["section_T1w.json", true], ["section_qc_00_mri_preproc.png", false]],
+  );
+  assert.equal(byName["preproc_T1w.nii.gz"].contentType, "application/gzip");
+  assert.throws(() => validateHisto2mriSpec(spec({ preprocessMri: true }), PARTS), /MRI preprocessing makes the brain mask; do not send 'mri_mask'/);
+  assert.throws(() => validateHisto2mriSpec(spec({ preprocessMri: false }), parts), /mri_mask/);
+  assert.throws(() => validateHisto2mriSpec(spec({ preprocessMri: 1 }), parts), /preprocessMri must be a boolean/);
+  // With cleanslide too: both flags, neither mask.
+  const both = validateHisto2mriSpec(spec({ preprocessMri: true, cleanslide: true }), ["mri", "histo"]);
+  assert.match(histo2mriArgv(both, FILES).join(" "), /--cleanslide --preprocess-mri --save-roi-qc/);
+  assert.deepEqual(histo2mriOutputs(both).map(({ name }) => name).slice(0, 4), ["transform_grid.npz", "qc_00_cleanslide_stages.png", "cleanslide_outputs.png", "qc_00_mri_preproc.png"]);
+});
+
+test("preprocess-mri takes the raw MRI alone, no options, and writes the prepared files", () => {
+  const job = { tool: "histo2mri", command: "preprocess-mri", options: {} };
+  const validated = validateHisto2mriSpec(job, ["mri"]);
+  assert.deepEqual(validated, { tool: "histo2mri", command: "preprocess-mri", options: {} });
+  assert.equal(histo2mriArgv(validated, FILES).join(" "), "histo2mri preprocess-mri --mri /job/in/mri.nii.gz -o /job/out/section --verbose");
+  assert.deepEqual(histo2mriOutputs(validated).map(({ name, required }) => [name, required]), [
+    ["preproc_T1w.nii.gz", true], ["brain_mask.nii.gz", true], ["preproc_T1w.json", true], ["qc_00_mri_preproc.png", false], ["log.txt", true],
+  ]);
+  assert.throws(() => validateHisto2mriSpec({ ...job, options: { orientation: "coronal" } }, ["mri"]), /takes no options/);
+  assert.throws(() => validateHisto2mriSpec({ ...job, options: [] }, ["mri"]), /options must be an object/);
+  assert.throws(() => validateHisto2mriSpec(job, ["mri", "mri_mask"]), /unexpected part 'mri_mask'/);
+  assert.throws(() => validateHisto2mriSpec(job, []), /part 'mri' is required/);
+  assert.throws(() => validateHisto2mriSpec({ ...job, command: "bids" }, ["mri"]), /command must be register or preprocess-mri/);
+});
+
+test("progress of the MRI preparation, alone and before the registration", () => {
+  const alone = { command: "preprocess-mri", options: {} };
+  const at = (validated, line) => parseHisto2mriLogLine(validated, line).progress;
+  assert.deepEqual(at(alone, "section ... RUNNING"), [0.01, "Preparing the MRI"]);
+  assert.deepEqual(at(alone, "    section: N4 bias-field correction"), [0.15, "N4 bias-field correction"]);
+  assert.deepEqual(at(alone, "2026-12-16 10:00:00 [INFO]     section: SynthSeg 2.0"), [0.45, "SynthSeg 2.0"]);
+  assert.deepEqual(at(alone, "    section: crop and resample"), [0.85, "Crop and resample"]);
+  assert.deepEqual(at(alone, "section ... DONE (160x200x170 voxels at 1x1x1 mm, mask 1201.3 cm³, elapsed=60.0s)"), [1, "Finished"]);
+  assert.equal(at(alone, "[1/19] Load the section and its MRI"), null);
+  assert.equal(at(alone, "SynthSeg 2.0"), null);
+  const prepared = { command: "register", options: { preprocessMri: true } };
+  const both = { command: "register", options: { preprocessMri: true, cleanslide: true } };
+  assert.deepEqual(at(prepared, "section ... RUNNING"), [0.01, "Preparing the MRI"]);
+  assert.deepEqual(at(prepared, "section ... prepared the MRI (QC: x.png)"), [0.25, "Prepared the MRI"]);
+  assert.equal(at(prepared, "[1/19] Load the section and its MRI")[0], 0.25);
+  assert.deepEqual(at(both, "section ... cleaned with cleanslide (QC: x.png)"), [0.1, "Preparing the MRI"]);
+  assert.deepEqual(at(both, "section ... prepared the MRI (QC: y.png)"), [0.3, "Prepared the MRI"]);
+  const last = at(both, "[19/19] Save the transform");
+  assert.ok(Math.abs(last[0] - (0.3 + (0.67 * 18) / 19)) < 1e-12);
+  assert.equal(at({ command: "register", options: {} }, "    section: SynthSeg 2.0"), null);
+});

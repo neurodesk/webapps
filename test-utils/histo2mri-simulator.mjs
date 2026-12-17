@@ -1,10 +1,11 @@
 // The simulated histo2mri result of the reference compute server: a synthetic version-5
-// transform grid that matches the uploaded MRI, written as a real .npz (a stored ZIP of .npy
-// members with CRC-32). Specified in docs/architecture/remote-compute-protocol.md, "The simulated
+// transform grid that matches the registration MRI, written as a real .npz (a stored ZIP of .npy
+// members with CRC-32), and the placeholder prepared MRI of `--preprocess-mri` / `preprocess-mri`. Specified in docs/architecture/remote-compute-protocol.md, "The simulated
 // histo2mri tool"; exes/compute-server/src/tools/histo2mri/grid.rs writes the same grid.
-import { crc32 } from 'node:zlib';
+import { crc32, gzipSync } from 'node:zlib';
+import { HISTO2MRI_VERSION } from '../apps/histo2mri/src/remote-spec.js';
 import { mriViewGeometry } from '../apps/histo2mri/src/section-geometry.js';
-import { decompressIfNeeded } from './nifti-fixture.mjs';
+import { NIFTI_HEADER_BYTES, decompressIfNeeded, isGzip, readVolume } from './nifti-fixture.mjs';
 
 export const CANVAS_WIDTH = 48;
 
@@ -151,11 +152,57 @@ function zip(members) {
 }
 
 /**
- * The synthetic transform grid (.npz bytes).
- * @param {{ mri: Uint8Array, mriFile: string, histo: Uint8Array, orientation: string,
- *   profile?: string, cleanslide?: boolean }} request
+ * The placeholder outputs of a simulated MRI preparation, as the Rust simulator writes them:
+ * the prepared T1w is the raw MRI (gzipped), the brain mask is a uint8 volume on the same grid
+ * (1 where the raw MRI is nonzero) and the sidecar carries histo2mri's `Measurements` fields.
+ * @param {Uint8Array} mri Raw MRI bytes, gzipped or not.
+ * @param {string} mriFile Stored file name of the raw MRI.
+ * @returns {{ t1w: Buffer, mask: Buffer, sidecar: Buffer }}
  */
-export function syntheticTransformGrid({ mri, mriFile, histo, orientation, profile = 'default', cleanslide = false }) {
+export function simulatedPreparedMri(mri, mriFile = 'mri.nii.gz') {
+  const t1w = isGzip(mri) ? Buffer.from(mri) : gzipSync(Buffer.from(mri));
+  const { header: rawHeader, dims, data } = readVolume(mri);
+  const header = Buffer.from(rawHeader);
+  header.writeInt16LE(2, 70);
+  header.writeInt16LE(8, 72);
+  header.writeFloatLE(NIFTI_HEADER_BYTES, 108);
+  header.writeFloatLE(1, 112);
+  header.writeFloatLE(0, 116);
+  header.fill(0, 348, NIFTI_HEADER_BYTES);
+  const body = Buffer.from(Uint8Array.from(data, (value) => (Number.isFinite(value) && value !== 0 ? 1 : 0)));
+  const mask = gzipSync(Buffer.concat([header, body]));
+  const spacing = [80, 84, 88].map((offset) => Math.abs(header.readFloatLE(offset)));
+  const voxels = body.reduce((sum, value) => sum + value, 0);
+  const cm3 = Math.round((voxels * spacing[0] * spacing[1] * spacing[2]) / 1000 * 1000) / 1000;
+  const size = dims.map((value) => Math.max(1, value));
+  const sidecar = Buffer.from(`${JSON.stringify({
+    SkullStripped: true,
+    Sources: [`/job/in/${mriFile}`],
+    GeneratedBy: [{ Name: 'histo2mri', Version: HISTO2MRI_VERSION, Description: 'histo2mri preprocess-mri (SIMULATED placeholder)' }],
+    Simulated: true,
+    Measurements: {
+      raw_size: size,
+      raw_spacing_mm: spacing,
+      crop_index_xyz: [0, 0, 0],
+      crop_size_xyz: size,
+      resampled_isotropic: false,
+      final_size: size,
+      final_spacing_mm: spacing,
+      brain_mask_cm3: cm3,
+      n4_sec: 0,
+      synthseg_sec: 0,
+      total_sec: 0,
+    },
+  }, null, 2)}\n`);
+  return { t1w, mask, sidecar };
+}
+
+/**
+ * The synthetic transform grid (.npz bytes).
+ * @param {{ mri: Uint8Array, mriFile?: string, mriSource?: string, histo: Uint8Array,
+ *   orientation: string, profile?: string, cleanslide?: boolean }} request
+ */
+export function syntheticTransformGrid({ mri, mriFile, mriSource = `/job/in/${mriFile}`, histo, orientation, profile = 'default', cleanslide = false }) {
   const { affine, dims } = niftiLinearAffine(mri);
   const geometry = mriViewGeometry(affine, dims, orientation);
   const [width, height] = tiffDimensions(histo) ?? [48, 48];
@@ -197,7 +244,7 @@ export function syntheticTransformGrid({ mri, mriFile, histo, orientation, profi
     ['mri_view_flip', npy('|b1', geometry.viewFlip)],
     ['mri_orientation', npy('text', orientation)],
     ['mri_canonical', npy('text', 'LPS')],
-    ['mri_source', npy('text', `/job/in/${mriFile}`)],
+    ['mri_source', npy('text', mriSource)],
     ['histo_on_surface', npy('<f4', histoValues, [hc, wc])],
     ['mri_on_surface', npy('<f4', mriValues, [hc, wc])],
     ['A_hr_to_tif', npy('<f8', identity, [4, 4])],

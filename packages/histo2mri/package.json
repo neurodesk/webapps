@@ -12,7 +12,8 @@
     ".": "./src/index.js",
     "./bids": "./src/bids.js",
     "./node": "./src/node.js",
-    "./worker": "./src/shortlist-worker.js"
+    "./worker": "./src/shortlist-worker.js",
+    "./mri-preprocess": "./src/mri-preprocess.js"
   },
   "files": [
     "src",
@@ -25,6 +26,12 @@
     "test": "node --test test/*.test.js",
     "test:parity": "node --test test/parity.test.js",
     "lint": "node --check src/*.js scripts/*.mjs test/*.js"
+  },
+  "dependencies": {
+    "@neurodesk/synthseg": "workspace:*"
+  },
+  "devDependencies": {
+    "@neurodesk/n4": "workspace:*"
   },
   "repository": {
     "type": "git",

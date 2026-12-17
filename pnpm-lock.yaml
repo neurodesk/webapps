@@ -2197,6 +2197,12 @@ importers:
       '@neurodesk/histo2mri':
         specifier: workspace:*
         version: link:../../packages/histo2mri
+      '@neurodesk/n4':
+        specifier: workspace:*
+        version: link:../../packages/n4
+      '@neurodesk/synthseg':
+        specifier: workspace:*
+        version: link:../../packages/synthseg
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -5117,7 +5123,15 @@ importers:
         specifier: 1.29.0
         version: 1.29.0
 
-  packages/histo2mri: {}
+  packages/histo2mri:
+    dependencies:
+      '@neurodesk/synthseg':
+        specifier: workspace:*
+        version: link:../synthseg
+    devDependencies:
+      '@neurodesk/n4':
+        specifier: workspace:*
+        version: link:../n4
 
   packages/hmc:
     dependencies:

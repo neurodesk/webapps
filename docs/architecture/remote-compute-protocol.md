@@ -320,12 +320,15 @@ but contain no scientific results. Never use simulated output for analysis.
 
 ## Job specification: `histo2mri`
 
-One histology section registered to its MRI by `histo2mri register`, in the
+One histology section registered to its MRI by `histo2mri register`, or one
+raw T1w prepared for registration by `histo2mri preprocess-mri`, in the
 registry-pinned image
-`vnmd/histo2mri_0.1.0@sha256:3d76d239ee0d25f07ccaf8b4928d0abc82220ee1b53b2f696099055912918664`
-(tag `20261201`; the image installs `histo2mri[cleanslide]`, so `--cleanslide`
-runs cleanslide 0.2.0 inside it). The tool entry reports version `0.1.0`, that
-image, the command `register`, `gpuRequired: false` and `gpuOptional: true`.
+`vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
+(tag `20261216`; the image installs `histo2mri[cleanslide]`, so `--cleanslide`
+runs cleanslide 0.2.0 inside it). The tool entry reports version `0.2.0`, that
+image, the commands `register` and `preprocess-mri`, `gpuRequired: false` and
+`gpuOptional: true`. MRI preparation (`preprocessMri` and `preprocess-mri`)
+needs histo2mri 0.2.0 or later in the image, which the pinned image provides.
 Like SCT, the tool is advertised and accepted only with Docker (`--pull=never`;
 the operator pulls the image first) or the explicit simulator.
 
@@ -347,6 +350,7 @@ only.
     "rotation": 90,
     "flip": "none",
     "cleanslide": false,
+    "preprocessMri": false,
     "profile": "default",
     "ransacSampleSize": 5
   }
@@ -357,9 +361,12 @@ Validation rules, applied identically by both servers (the Node rules are
 `apps/histo2mri/src/remote-spec.js`):
 
 - Only `tool`, `command` and `options`. `tool` is `histo2mri`; `command` is
-  `register`. The file parts have fixed names; the spec does not reference them.
+  `register` or `preprocess-mri` (below). The file parts have fixed names; the
+  spec does not reference them.
 - Parts: `mri` and `mri_mask` are NIfTI-1, gzipped or not (stored as
-  `<part>.nii[.gz]`). `histo` is a TIFF or BigTIFF (`II*\0`, `MM\0*`, `II+\0` or
+  `<part>.nii[.gz]`). `mri_mask` is required without `preprocessMri` and
+  refused with it (MRI preprocessing makes the brain mask); with
+  `preprocessMri`, `mri` is the raw T1w. `histo` is a TIFF or BigTIFF (`II*\0`, `MM\0*`, `II+\0` or
   `MM\0+` in its first four bytes), stored as `histo.tif`: the cleaned grey
   section, or the raw slide with `cleanslide`. `histo_mask` is the tissue mask
   on the histology grid, TIFF or BigTIFF, stored as `histo_mask.tif`. It is
@@ -375,7 +382,10 @@ Validation rules, applied identically by both servers (the Node rules are
   - `flip`: `none`, `x` (left-right), `y` (top-bottom) or `xy`.
 - Optional: `cleanslide` (boolean, default `false`); `backgroundThreshold`
   (`"auto"` or an integer in `[0, 255]`, only with `cleanslide: true`);
-  `profile` (`default` or `he-cblock`); `ransacSampleSize` (integer in
+  `preprocessMri` (boolean, default `false`: prepare the raw T1w first with
+  N4 bias-field correction, a SynthSeg 2.0 brain mask, masking, a 5 mm crop
+  around the mask and isotropic resampling of anisotropic voxels; independent
+  of `cleanslide`); `profile` (`default` or `he-cblock`); `ransacSampleSize` (integer in
   `[3, 100]`).
 
 Command line produced from the spec:
@@ -385,7 +395,7 @@ histo2mri register
   --histo /job/in/histo.tif
   --histo-mask /job/in/histo_mask.tif           # without cleanslide
   --mri /job/in/mri.nii.gz
-  --mri-mask /job/in/mri_mask.nii.gz
+  --mri-mask /job/in/mri_mask.nii.gz            # without preprocessMri
   -o /job/out/section
   --orientation coronal
   --histo-pixel-size 4                          # or two values: X Y
@@ -393,6 +403,7 @@ histo2mri register
   --flip xy                                     # omitted for "none"
   --cleanslide                                  # only with cleanslide
   --cleanslide-background-threshold auto        # only when given
+  --preprocess-mri                              # only with preprocessMri
   --profile default                             # only when given
   --ransac-sample-size 5                        # only when given
   --save-roi-qc
@@ -428,22 +439,69 @@ pinned 0.1.0 image. It lists each available output once, in the order below.
 | `clean_BF.tif` | `section_desc-clean_BF.tif` | `image/tiff` | optional, with `cleanslide` |
 | `tissue_mask.tif` | `section_desc-tissue_mask.tif` | `image/tiff` | optional, with `cleanslide` |
 | `clean_BF.json` | `section_desc-clean_BF.json` | `application/json` | optional, with `cleanslide` |
+| `preproc_T1w.nii.gz` | `section_T1w.nii.gz` | `application/gzip` | required, with `preprocessMri` |
+| `brain_mask.nii.gz` | `section_desc-brain_mask.nii.gz` | `application/gzip` | required, with `preprocessMri` |
+| `preproc_T1w.json` | `section_T1w.json` | `application/json` | required, with `preprocessMri` |
 | `log.txt` | | `text/plain` | required |
 
-`transform_grid.npz` is histo2mri's version-5 transform grid (see the histo2mri
-README for its fields). Other files histo2mri writes stay in the job folder and
-are not served.
+With `preprocessMri`, `qc_00_mri_preproc.png` (written as
+`section_qc_00_mri_preproc.png`, `image/png`, optional) follows the cleanslide
+figures. `transform_grid.npz` is histo2mri's version-5 transform grid (see the
+histo2mri README for its fields). With `preprocessMri` it is on the grid of the
+prepared T1w (`preproc_T1w.nii.gz`; `mri_source` is
+`/job/out/section_T1w.nii.gz`), not of the uploaded raw MRI, so clients view
+and resample it with that volume. `preproc_T1w.json` is histo2mri's sidecar:
+provenance, parameters and `Measurements` (`raw_size`, `raw_spacing_mm`,
+`crop_index_xyz`, `crop_size_xyz`, `resampled_isotropic`, `final_size`,
+`final_spacing_mm`, `brain_mask_cm3`, `n4_sec`, `synthseg_sec`, `total_sec`).
+Other files histo2mri writes stay in the job folder and are not served.
+
+### Command `preprocess-mri`
+
+Prepares one raw T1w without registering anything, so a client can inspect the
+prepared MRI and reuse it (with its brain mask, as `mri` and `mri_mask`) for
+several `register` jobs. `options` must be the empty object `{}`; the only
+part is `mri` (NIfTI-1, the raw T1w). Any other option or part is refused.
+
+```
+histo2mri preprocess-mri --mri /job/in/mri.nii.gz -o /job/out/section --verbose
+```
+
+| Output | Written as | Content type | |
+| --- | --- | --- | --- |
+| `preproc_T1w.nii.gz` | `section_T1w.nii.gz` | `application/gzip` | required |
+| `brain_mask.nii.gz` | `section_desc-brain_mask.nii.gz` | `application/gzip` | required |
+| `preproc_T1w.json` | `section_T1w.json` | `application/json` | required |
+| `qc_00_mri_preproc.png` | `section_qc_00_mri_preproc.png` | `image/png` | optional |
+| `log.txt` | | `text/plain` | required |
 
 ## Progress mapping for `histo2mri`
 
-`base` is 0.10 with `cleanslide` and 0.02 without. Lines are matched after
-removing a leading `YYYY-MM-DD HH:MM:SS [LEVEL] ` prefix, when present.
+Lines are matched after removing a leading `YYYY-MM-DD HH:MM:SS [LEVEL] `
+prefix, when present, and leading spaces.
+
+For `register`, `cleaned` is 0.10 with `cleanslide` (0.01 without),
+`prepared` is 0.30 with both `cleanslide` and `preprocessMri`, 0.25 with
+`preprocessMri` alone and `cleaned` without it, and `base` is `prepared` with
+either option and 0.02 with neither.
 
 | Line | Stage | Fraction |
 | --- | --- | --- |
-| ends with ` ... RUNNING` | `Cleaning with cleanslide` with `cleanslide`, else `Starting` | 0.01 |
-| contains ` ... cleaned with cleanslide` | Cleaned with cleanslide | `base` |
+| ends with ` ... RUNNING` | `Cleaning with cleanslide` with `cleanslide`, else `Preparing the MRI` with `preprocessMri`, else `Starting` | 0.01 |
+| contains ` ... cleaned with cleanslide` | `Preparing the MRI` with `preprocessMri`, else `Cleaned with cleanslide` | 0.10 |
+| `<prefix>: <stage>` of the table below, with `preprocessMri` | `<Stage>` | `cleaned + (prepared − cleaned) × fraction` |
+| contains ` ... prepared the MRI` | Prepared the MRI | `prepared` |
 | `[k/N] <step>` (1 ≤ k ≤ N) | `<step>` | `base + (0.97 − base) × (k − 1) / N` |
+| contains ` ... DONE (` | Finished | 1.00 |
+
+For `preprocess-mri`:
+
+| Line | Stage | Fraction |
+| --- | --- | --- |
+| ends with ` ... RUNNING` | Preparing the MRI | 0.01 |
+| `<prefix>: N4 bias-field correction` | N4 bias-field correction | 0.15 |
+| `<prefix>: SynthSeg 2.0` | SynthSeg 2.0 | 0.45 |
+| `<prefix>: crop and resample` | Crop and resample | 0.85 |
 | contains ` ... DONE (` | Finished | 1.00 |
 
 Levels: a line whose message starts with `ERROR ` or `CRITICAL `, starts with
@@ -458,12 +516,25 @@ registration runs. The simulator logs the command line, then at level
 `warning`
 `SIMULATED histo2mri: no registration was performed; the transform grid is a synthetic placeholder`,
 then `section ... RUNNING`, `section ... cleaned with cleanslide (simulated)`
-with `cleanslide`, and the 19 step lines `[k/19] <step>` of histo2mri 0.1.0,
+with `cleanslide`,
+`section ... prepared the MRI (QC: /job/out/section_qc_00_mri_preproc.png)`
+with `preprocessMri`, and the 19 step lines `[k/19] <step>` of histo2mri 0.1.0,
 one per stage delay, checking cancellation before each. It then writes
 `section_transform_grid.npz` and a 1×1 grey placeholder for each applicable
 PNG in the table, logs `section ... DONE (simulated)` and succeeds. The
 placeholders exercise downloads only. The simulator omits the cleanslide
 TIFFs and JSON sidecar.
+
+When the MRI is prepared (`preprocessMri`, or `preprocess-mri`, whose
+warning reads
+`SIMULATED histo2mri: no MRI preprocessing was performed; the prepared T1w is the raw MRI and the brain mask its nonzero voxels`
+and whose lines are `section ... RUNNING`, the three
+`    section: <stage>` lines and `section ... DONE (simulated)`), no N4 or
+SynthSeg runs: `section_T1w.nii.gz` is the uploaded `mri` (gzipped),
+`section_desc-brain_mask.nii.gz` a uint8 volume with the same header geometry
+that is 1 where `mri` is nonzero, and `section_T1w.json` a sidecar with
+`"Simulated": true` and the `Measurements` fields of the uncropped volume
+(`brain_mask_cm3` from the mask's voxel count and `pixdim`).
 
 The grid is a real version-5 `.npz` (a ZIP of `.npy` members, stored, with
 CRC-32) that `apps/histo2mri/src/result.js` reads and that matches the
@@ -488,7 +559,8 @@ uploaded MRI:
 - `crop_origin_xy` is `(0, 0)` and `source_shape_hw` `(H, W)` with
   `cleanslide`, `(-1, -1)` both without. `section_id` is `section`, `profile`
   the option or `default`, `mri_orientation` the option, `mri_canonical`
-  `LPS`, `mri_source` `/job/in/mri.nii[.gz]`, `histo_source`
+  `LPS`, `mri_source` `/job/in/mri.nii[.gz]` (`/job/out/section_T1w.nii.gz`
+with `preprocessMri`), `histo_source`
   `/job/in/histo.tif`, `version` `[5]` (int32), and `simulated` `[true]`.
 
 `info.simulated` and every job's `simulated` are `true`. The grid places a

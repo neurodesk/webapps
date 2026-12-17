@@ -14,6 +14,8 @@ import {
   isColourImage,
   matchMri,
   mriGrey,
+  permutedWorldFrame,
+  preparedMriSource,
   rasterizeSheet,
   readTransformGrid,
   renderSheet,
@@ -569,4 +571,51 @@ test("worldToVoxel inverts voxelToWorld for stored (LAI, oblique) affines and re
     }
   }
   assert.equal(worldToVoxel([[1, 0, 0, 0], [2, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], [1, 2, 3]), null);
+});
+
+// mri_origin and mri_direction (LPS) as histo2mri.io.load_mri gives them: checked against
+// real histo2mri 0.2.0 grids of a raw and a prepared NextBrain T1w while writing this.
+async function placedGrid(mri, { source = "/somewhere/sub-01_T1w.nii.gz", shift = [0, 0, 0] } = {}) {
+  const layout = mriViewGeometry(mri.affine, mri.dims, "coronal");
+  const frame = permutedWorldFrame(layout, mri.affine, mri.dims);
+  const arrays = syntheticGridArrays(layout);
+  arrays.mri_origin = npy(Float64Array.from(frame.origin.map((value, i) => value + shift[i])));
+  arrays.mri_direction = npy(Float64Array.from(frame.direction));
+  arrays.mri_source = npy(source);
+  return readTransformGrid(await readNpz(zip(Object.fromEntries(Object.entries(arrays).map(([key, value]) => [`${key}.npy`, value])))));
+}
+
+test("the permuted world frame: LPS origin of the first view voxel and unit axis directions", () => {
+  const layout = mriViewGeometry(NEXTBRAIN.affine, NEXTBRAIN.dims, "coronal");
+  const { origin, direction } = permutedWorldFrame(layout, NEXTBRAIN.affine, NEXTBRAIN.dims);
+  // View voxel (0, 0, 0) is stored voxel (0, 449, 0): RAS (63.35, 95.40, 29.12) → LPS.
+  const ras = voxelToWorld(NEXTBRAIN.affine, voxelIndex(layout, NEXTBRAIN.dims, 0, 0, 0));
+  assert.deepEqual(origin.map((v) => Number(v.toFixed(4))), [-ras[0], -ras[1], ras[2]].map((v) => Number(v.toFixed(4))));
+  const rounded = direction.map((v) => Math.round(v) + 0);
+  assert.deepEqual(rounded, [1, 0, 0, 0, 0, 1, 0, -1, 0]);
+});
+
+test("a translated crop of the same voxel shape is not the run's MRI", async () => {
+  const grid = await placedGrid(SMALL);
+  assert.equal(matchMri(grid, SMALL.affine, SMALL.dims).ok, true);
+  // Within half a voxel (1 mm voxels): still the run's MRI.
+  assert.equal(matchMri(await placedGrid(SMALL, { shift: [0.3, 0, 0] }), SMALL.affine, SMALL.dims).ok, true);
+  const moved = SMALL.affine.map((row, r) => (r === 0 ? [row[0], row[1], row[2], row[3] + 5] : row));
+  const match = matchMri(grid, moved, SMALL.dims);
+  assert.equal(match.ok, false);
+  assert.match(match.reason, /origin .* mm, run .* mm \(LPS\)/);
+  assert.match(match.reason, /The run registered to sub-01_T1w\.nii\.gz\./);
+  // A linear-only affine (no translation) skips the placement check, as before.
+  assert.equal(matchMri(grid, SMALL.affine.slice(0, 3).map((row) => row.slice(0, 3)), SMALL.dims).ok, true);
+});
+
+test("a grid on a prepared MRI names it and says where to find it", async () => {
+  for (const source of ["/job/out/section_T1w.nii.gz", "out/sub-X_sample-S1_stain-HE_T1w.nii.gz", "sub-X_preproc_T1w.nii.gz"]) {
+    const grid = await placedGrid(SMALL, { source });
+    assert.equal(preparedMriSource(grid), true, source);
+    const match = matchMri(grid, SMALL.affine, [23, 30, 18]);
+    assert.equal(match.ok, false);
+    assert.match(match.reason, /prepared MRI .*T1w\.nii\.gz: load preproc_T1w\.nii\.gz from the run's outputs or ZIP/);
+  }
+  assert.equal(preparedMriSource(await placedGrid(SMALL, { source: "/data/sub-X/anat/sub-X_T1w.nii.gz" })), false);
 });
