@@ -4584,12 +4584,51 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
     let seg_exp_id = seg_res["exportId"].as_str().unwrap();
     let seg_series_uid = seg_res["seriesInstanceUid"].as_str().unwrap();
     let seg_sop_uid = seg_res["slots"][0]["sopInstanceUid"].as_str().unwrap();
+    assert!(
+        seg_res["createdAt"].as_str().is_some_and(|s| !s.is_empty()),
+        "export reservation must return persisted createdAt timestamp"
+    );
 
-    let build_seg = |for_uid: &str, src_sop1: &str, px_bytes: &[u8]| -> Vec<u8> {
+    // Reserving an SR pointing to an UNSEALED SEG must fail with 409 Conflict!
+    let unsealed_sr_res = http
+        .post(format!("{base}/api/v1/dicom/exports"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "exp-sr-unsealed-seg")
+        .json(&json!({
+            "retrievalId": ret_id,
+            "nodeId": "seg-sr",
+            "profileRevision": "r4-full",
+            "family": "sr",
+            "method": { "app": "brain-extraction", "version": "0.6" },
+            "resultDigest": "sr-unsealed-1",
+            "mapping": { "spatialReferenceRole": "image", "referencedExportId": seg_exp_id },
+            "objectCount": 1
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        unsealed_sr_res.status(),
+        StatusCode::CONFLICT,
+        "SR cannot bind to an unsealed SEG reservation"
+    );
+
+    let build_seg = |for_uid: &str,
+                     src_sop1: &str,
+                     px_bytes: &[u8],
+                     include_date: bool,
+                     seg_num: u16,
+                     slice_thickness: &str,
+                     second_dim_idx: u32|
+     -> Vec<u8> {
         let mut ds = Vec::new();
         push_el(&mut ds, 0x0008, 0x0008, b"CS", b"DERIVED\\PRIMARY");
         push_el(&mut ds, 0x0008, 0x0016, b"UI", SOP_SEG_STORAGE.as_bytes());
         push_el(&mut ds, 0x0008, 0x0018, b"UI", seg_sop_uid.as_bytes());
+        if include_date {
+            push_el(&mut ds, 0x0008, 0x0023, b"DA", b"20261216");
+            push_el(&mut ds, 0x0008, 0x0033, b"TM", b"120000");
+        }
         push_el(&mut ds, 0x0008, 0x0050, b"SH", b"ACC001");
         push_el(&mut ds, 0x0008, 0x0060, b"CS", b"SEG");
         push_el(&mut ds, 0x0008, 0x0070, b"LO", b"Neurodesk");
@@ -4650,7 +4689,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
             b"SQ",
             &make_code_sq("123037004", "SCT", "Anatomical Structure"),
         );
-        push_el(&mut seg_item, 0x0062, 0x0004, b"US", &1u16.to_le_bytes());
+        push_el(&mut seg_item, 0x0062, 0x0004, b"US", &seg_num.to_le_bytes());
         push_el(&mut seg_item, 0x0062, 0x0005, b"LO", b"Brain");
         push_el(&mut seg_item, 0x0062, 0x0008, b"CS", b"AUTOMATIC");
         push_el(&mut seg_item, 0x0062, 0x0009, b"LO", b"BET");
@@ -4667,7 +4706,13 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         let mut po_item = Vec::new();
         push_el(&mut po_item, 0x0020, 0x0037, b"DS", b"1\\0\\0\\0\\1\\0");
         let mut pm_item = Vec::new();
-        push_el(&mut pm_item, 0x0018, 0x0050, b"DS", b"1");
+        push_el(
+            &mut pm_item,
+            0x0018,
+            0x0050,
+            b"DS",
+            slice_thickness.as_bytes(),
+        );
         push_el(&mut pm_item, 0x0028, 0x0030, b"DS", b"1\\1");
         let mut shared_item = Vec::new();
         push_el(
@@ -4687,7 +4732,10 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         push_el(&mut ds, 0x5200, 0x9229, b"SQ", &wrap_item(&shared_item));
         // PerFrameFunctionalGroupsSequence (5200,9230)
         let mut pf_all = Vec::new();
-        for (src_u, z_str) in [(src_sop1, "0\\0\\0.000"), (sop2, "0\\0\\1.000")] {
+        for (idx, (src_u, z_str)) in [(src_sop1, "0\\0\\0.000"), (sop2, "0\\0\\1.000")]
+            .iter()
+            .enumerate()
+        {
             let mut src_it = Vec::new();
             push_el(
                 &mut src_it,
@@ -4697,14 +4745,23 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
                 SOP_MR_IMAGE_STORAGE.as_bytes(),
             );
             push_el(&mut src_it, 0x0008, 0x1155, b"UI", src_u.as_bytes());
+            push_el(&mut src_it, 0x0028, 0x135A, b"CS", b"YES");
             let mut deriv_it = Vec::new();
             push_el(&mut deriv_it, 0x0008, 0x2112, b"SQ", &wrap_item(&src_it));
+            let rank = if idx == 0 { 1u32 } else { second_dim_idx };
+            let mut fc_it = Vec::new();
+            let mut dim_vals = Vec::with_capacity(8);
+            dim_vals.extend_from_slice(&(seg_num as u32).to_le_bytes());
+            dim_vals.extend_from_slice(&rank.to_le_bytes());
+            push_el(&mut fc_it, 0x0020, 0x9057, b"UL", &rank.to_le_bytes());
+            push_el(&mut fc_it, 0x0020, 0x9157, b"UL", &dim_vals);
             let mut pp_it = Vec::new();
             push_el(&mut pp_it, 0x0020, 0x0032, b"DS", z_str.as_bytes());
             let mut sid_it = Vec::new();
-            push_el(&mut sid_it, 0x0062, 0x000B, b"US", &1u16.to_le_bytes());
+            push_el(&mut sid_it, 0x0062, 0x000B, b"US", &seg_num.to_le_bytes());
             let mut pf_it = Vec::new();
             push_el(&mut pf_it, 0x0008, 0x9124, b"SQ", &wrap_item(&deriv_it));
+            push_el(&mut pf_it, 0x0020, 0x9111, b"SQ", &wrap_item(&fc_it));
             push_el(&mut pf_it, 0x0020, 0x9113, b"SQ", &wrap_item(&pp_it));
             push_el(&mut pf_it, 0x0062, 0x000A, b"SQ", &wrap_item(&sid_it));
             pf_all.extend_from_slice(&wrap_item(&pf_it));
@@ -4714,45 +4771,107 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         make_part10(SOP_SEG_STORAGE, seg_sop_uid, &ds)
     };
 
-    // Reject SEG with wrong FrameOfReferenceUID or fabricated source SOPInstanceUID!
-    let bad_for_seg = build_seg("1.2.999.wrong.for", sop1, &[0x0F, 0x00, 0xF0, 0x00]);
-    assert_eq!(
-        http.post(format!(
-            "{base}/api/v1/dicom/exports/{seg_exp_id}/objects/0"
-        ))
-        .bearer_auth(&token)
-        .header("Content-Type", "application/dicom")
-        .body(bad_for_seg)
-        .send()
-        .await
-        .unwrap()
-        .status(),
-        StatusCode::BAD_REQUEST
-    );
-    let bad_src_seg = build_seg(
-        "1.2.826.0.1.3680043.10.1.99",
-        "1.2.999.fake.sop",
-        &[0x0F, 0x00, 0xF0, 0x00],
-    );
-    assert_eq!(
-        http.post(format!(
-            "{base}/api/v1/dicom/exports/{seg_exp_id}/objects/0"
-        ))
-        .bearer_auth(&token)
-        .header("Content-Type", "application/dicom")
-        .body(bad_src_seg)
-        .send()
-        .await
-        .unwrap()
-        .status(),
-        StatusCode::BAD_REQUEST
-    );
+    // Reject SEG with wrong FrameOfReferenceUID, fabricated source SOP, missing ContentDate,
+    // non-contiguous SegmentNumber=5, wrong SliceThickness, or invalid DimensionIndexValues=99!
+    for (label, bad_bytes) in [
+        (
+            "wrong FrameOfReferenceUID",
+            build_seg(
+                "1.2.999.wrong.for",
+                sop1,
+                &[0x0F, 0x00, 0xF0, 0x00],
+                true,
+                1,
+                "1",
+                2,
+            ),
+        ),
+        (
+            "fabricated source SOP",
+            build_seg(
+                "1.2.826.0.1.3680043.10.1.99",
+                "1.2.999.fake.sop",
+                &[0x0F, 0x00, 0xF0, 0x00],
+                true,
+                1,
+                "1",
+                2,
+            ),
+        ),
+        (
+            "missing ContentDate/Time",
+            build_seg(
+                "1.2.826.0.1.3680043.10.1.99",
+                sop1,
+                &[0x0F, 0x00, 0xF0, 0x00],
+                false,
+                1,
+                "1",
+                2,
+            ),
+        ),
+        (
+            "non-contiguous SegmentNumber 5",
+            build_seg(
+                "1.2.826.0.1.3680043.10.1.99",
+                sop1,
+                &[0x0F, 0x00, 0xF0, 0x00],
+                true,
+                5,
+                "1",
+                2,
+            ),
+        ),
+        (
+            "wrong SliceThickness",
+            build_seg(
+                "1.2.826.0.1.3680043.10.1.99",
+                sop1,
+                &[0x0F, 0x00, 0xF0, 0x00],
+                true,
+                1,
+                "9.5",
+                2,
+            ),
+        ),
+        (
+            "invalid DimensionIndexValues=99",
+            build_seg(
+                "1.2.826.0.1.3680043.10.1.99",
+                sop1,
+                &[0x0F, 0x00, 0xF0, 0x00],
+                true,
+                1,
+                "1",
+                99,
+            ),
+        ),
+    ] {
+        assert_eq!(
+            http.post(format!(
+                "{base}/api/v1/dicom/exports/{seg_exp_id}/objects/0"
+            ))
+            .bearer_auth(&token)
+            .header("Content-Type", "application/dicom")
+            .body(bad_bytes)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::BAD_REQUEST,
+            "SEG case '{label}' must be rejected with 400"
+        );
+    }
 
-    // Valid SEG uploads, seals, delivers, and passes query + readBack!
+    // Valid SEG uploads and seals!
     let good_seg = build_seg(
         "1.2.826.0.1.3680043.10.1.99",
         sop1,
         &[0x0F, 0x00, 0xF0, 0x00],
+        true,
+        1,
+        "1",
+        2,
     );
     assert_eq!(
         http.post(format!(
@@ -4844,7 +4963,15 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
     let sr_series_uid = sr_res["seriesInstanceUid"].as_str().unwrap();
     let sr_sop_uid = sr_res["slots"][0]["sopInstanceUid"].as_str().unwrap();
 
-    let build_sr = |include_seg_ref: bool, unit_scheme: &str, vol_val: f64| -> Vec<u8> {
+    let build_sr = |include_seg_ref: bool,
+                    unit_scheme: &str,
+                    vol_val: f64,
+                    fd_val: f64,
+                    ref_seg_num: u16,
+                    include_date: bool,
+                    include_obs_ctx: bool,
+                    omit_sop2_from_evidence: bool|
+     -> Vec<u8> {
         let mut ds = Vec::new();
         push_el(
             &mut ds,
@@ -4854,6 +4981,10 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
             SOP_COMPREHENSIVE_SR_STORAGE.as_bytes(),
         );
         push_el(&mut ds, 0x0008, 0x0018, b"UI", sr_sop_uid.as_bytes());
+        if include_date {
+            push_el(&mut ds, 0x0008, 0x0023, b"DA", b"20261216");
+            push_el(&mut ds, 0x0008, 0x0033, b"TM", b"120500");
+        }
         push_el(&mut ds, 0x0008, 0x0050, b"SH", b"ACC001");
         push_el(&mut ds, 0x0008, 0x0060, b"CS", b"SR");
         push_el(&mut ds, 0x0008, 0x0070, b"LO", b"Neurodesk");
@@ -4878,7 +5009,12 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         push_el(&mut ds, 0x0040, 0xA050, b"CS", b"SEPARATE");
         // CurrentRequestedProcedureEvidenceSequence (0040,A375)
         let mut mr_sops = Vec::new();
-        for u in [sop1, sop2] {
+        let ev_mr_list: Vec<&str> = if omit_sop2_from_evidence {
+            vec![sop1]
+        } else {
+            vec![sop1, sop2]
+        };
+        for u in ev_mr_list {
             let mut it = Vec::new();
             push_el(
                 &mut it,
@@ -4932,8 +5068,105 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         push_el(&mut tpl, 0x0008, 0x0105, b"CS", b"DCMR");
         push_el(&mut tpl, 0x0040, 0xDB00, b"CS", b"1500");
         push_el(&mut ds, 0x0040, 0xA504, b"SQ", &wrap_item(&tpl));
-        // ContentSequence: NUM item + optional Referenced Segment item.
-        let mut content_items = Vec::new();
+        // ContentSequence: TID 1500 observation context + Image Library + Imaging Measurements -> Measurement Group.
+        let mut root_items = Vec::new();
+        if include_obs_ctx {
+            let mut lang = Vec::new();
+            push_el(&mut lang, 0x0040, 0xA010, b"CS", b"HAS CONCEPT MOD");
+            push_el(&mut lang, 0x0040, 0xA040, b"CS", b"CODE");
+            push_el(
+                &mut lang,
+                0x0040,
+                0xA043,
+                b"SQ",
+                &make_code_sq("121049", "DCM", "Language of Content Item and Descendants"),
+            );
+            push_el(
+                &mut lang,
+                0x0040,
+                0xA168,
+                b"SQ",
+                &make_code_sq("en", "RFC5646", "English"),
+            );
+            root_items.extend_from_slice(&wrap_item(&lang));
+            let mut obs_type = Vec::new();
+            push_el(&mut obs_type, 0x0040, 0xA010, b"CS", b"HAS OBS CONTEXT");
+            push_el(&mut obs_type, 0x0040, 0xA040, b"CS", b"CODE");
+            push_el(
+                &mut obs_type,
+                0x0040,
+                0xA043,
+                b"SQ",
+                &make_code_sq("121005", "DCM", "Observer Type"),
+            );
+            push_el(
+                &mut obs_type,
+                0x0040,
+                0xA168,
+                b"SQ",
+                &make_code_sq("121007", "DCM", "Device"),
+            );
+            root_items.extend_from_slice(&wrap_item(&obs_type));
+            let mut obs_name = Vec::new();
+            push_el(&mut obs_name, 0x0040, 0xA010, b"CS", b"HAS OBS CONTEXT");
+            push_el(&mut obs_name, 0x0040, 0xA040, b"CS", b"TEXT");
+            push_el(
+                &mut obs_name,
+                0x0040,
+                0xA043,
+                b"SQ",
+                &make_code_sq("121013", "DCM", "Device Observer Name"),
+            );
+            push_el(&mut obs_name, 0x0040, 0xA160, b"UT", b"brain-extraction");
+            root_items.extend_from_slice(&wrap_item(&obs_name));
+        }
+        // Image Library referencing sop2 (catches out-of-evidence content citations when omit_sop2_from_evidence=true).
+        let mut lib_ref = Vec::new();
+        push_el(
+            &mut lib_ref,
+            0x0008,
+            0x1150,
+            b"UI",
+            SOP_MR_IMAGE_STORAGE.as_bytes(),
+        );
+        push_el(&mut lib_ref, 0x0008, 0x1155, b"UI", sop2.as_bytes());
+        let mut lib_img = Vec::new();
+        push_el(&mut lib_img, 0x0008, 0x1199, b"SQ", &wrap_item(&lib_ref));
+        push_el(&mut lib_img, 0x0040, 0xA010, b"CS", b"CONTAINS");
+        push_el(&mut lib_img, 0x0040, 0xA040, b"CS", b"IMAGE");
+        root_items.extend_from_slice(&wrap_item(&lib_img));
+
+        let mut grp_items = Vec::new();
+        let mut trk_id = Vec::new();
+        push_el(&mut trk_id, 0x0040, 0xA010, b"CS", b"HAS OBS CONTEXT");
+        push_el(&mut trk_id, 0x0040, 0xA040, b"CS", b"TEXT");
+        push_el(
+            &mut trk_id,
+            0x0040,
+            0xA043,
+            b"SQ",
+            &make_code_sq("112039", "DCM", "Tracking Identifier"),
+        );
+        push_el(&mut trk_id, 0x0040, 0xA160, b"UT", b"Brain");
+        grp_items.extend_from_slice(&wrap_item(&trk_id));
+        let mut trk_uid = Vec::new();
+        push_el(&mut trk_uid, 0x0040, 0xA010, b"CS", b"HAS OBS CONTEXT");
+        push_el(&mut trk_uid, 0x0040, 0xA040, b"CS", b"UIDREF");
+        push_el(
+            &mut trk_uid,
+            0x0040,
+            0xA043,
+            b"SQ",
+            &make_code_sq("112040", "DCM", "Tracking Unique Identifier"),
+        );
+        push_el(
+            &mut trk_uid,
+            0x0040,
+            0xA124,
+            b"UI",
+            b"1.2.826.0.1.3680043.10.400.9.1",
+        );
+        grp_items.extend_from_slice(&wrap_item(&trk_uid));
         if include_seg_ref {
             let mut ref_sop = Vec::new();
             push_el(
@@ -4944,7 +5177,13 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
                 SOP_SEG_STORAGE.as_bytes(),
             );
             push_el(&mut ref_sop, 0x0008, 0x1155, b"UI", seg_sop_uid.as_bytes());
-            push_el(&mut ref_sop, 0x0062, 0x000B, b"US", &1u16.to_le_bytes());
+            push_el(
+                &mut ref_sop,
+                0x0062,
+                0x000B,
+                b"US",
+                &ref_seg_num.to_le_bytes(),
+            );
             let mut img_it = Vec::new();
             push_el(&mut img_it, 0x0008, 0x1199, b"SQ", &wrap_item(&ref_sop));
             push_el(&mut img_it, 0x0040, 0xA010, b"CS", b"CONTAINS");
@@ -4956,7 +5195,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
                 b"SQ",
                 &make_code_sq("121191", "DCM", "Referenced Segment"),
             );
-            content_items.extend_from_slice(&wrap_item(&img_it));
+            grp_items.extend_from_slice(&wrap_item(&img_it));
         }
         let mut mv = Vec::new();
         push_el(
@@ -4966,7 +5205,7 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
             b"SQ",
             &make_code_sq("mm3", unit_scheme, "cubic millimeter"),
         );
-        push_el(&mut mv, 0x0040, 0xA161, b"FD", &vol_val.to_le_bytes());
+        push_el(&mut mv, 0x0040, 0xA161, b"FD", &fd_val.to_le_bytes());
         push_el(
             &mut mv,
             0x0040,
@@ -4985,38 +5224,94 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
             &make_code_sq("118565006", "SCT", "Volume"),
         );
         push_el(&mut num_it, 0x0040, 0xA300, b"SQ", &wrap_item(&mv));
-        content_items.extend_from_slice(&wrap_item(&num_it));
-        push_el(&mut ds, 0x0040, 0xA730, b"SQ", &content_items);
+        grp_items.extend_from_slice(&wrap_item(&num_it));
+
+        let mut grp_container = Vec::new();
+        push_el(&mut grp_container, 0x0040, 0xA010, b"CS", b"CONTAINS");
+        push_el(&mut grp_container, 0x0040, 0xA040, b"CS", b"CONTAINER");
+        push_el(
+            &mut grp_container,
+            0x0040,
+            0xA043,
+            b"SQ",
+            &make_code_sq("125007", "DCM", "Measurement Group"),
+        );
+        push_el(&mut grp_container, 0x0040, 0xA050, b"CS", b"SEPARATE");
+        push_el(&mut grp_container, 0x0040, 0xA730, b"SQ", &grp_items);
+
+        let mut img_meas = Vec::new();
+        push_el(&mut img_meas, 0x0040, 0xA010, b"CS", b"CONTAINS");
+        push_el(&mut img_meas, 0x0040, 0xA040, b"CS", b"CONTAINER");
+        push_el(
+            &mut img_meas,
+            0x0040,
+            0xA043,
+            b"SQ",
+            &make_code_sq("126010", "DCM", "Imaging Measurements"),
+        );
+        push_el(&mut img_meas, 0x0040, 0xA050, b"CS", b"SEPARATE");
+        push_el(
+            &mut img_meas,
+            0x0040,
+            0xA730,
+            b"SQ",
+            &wrap_item(&grp_container),
+        );
+        root_items.extend_from_slice(&wrap_item(&img_meas));
+
+        push_el(&mut ds, 0x0040, 0xA730, b"SQ", &root_items);
         make_part10(SOP_COMPREHENSIVE_SR_STORAGE, sr_sop_uid, &ds)
     };
 
-    // Missing companion SEG ref -> 400; non-UCUM unit -> 400!
-    assert_eq!(
-        http.post(format!("{base}/api/v1/dicom/exports/{sr_exp_id}/objects/0"))
-            .bearer_auth(&token)
-            .header("Content-Type", "application/dicom")
-            .body(build_sr(false, "UCUM", 8.0))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::BAD_REQUEST
-    );
-    assert_eq!(
-        http.post(format!("{base}/api/v1/dicom/exports/{sr_exp_id}/objects/0"))
-            .bearer_auth(&token)
-            .header("Content-Type", "application/dicom")
-            .body(build_sr(true, "FAKEUNIT", 8.0))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::BAD_REQUEST
-    );
+    // Reject missing SEG ref, non-UCUM unit, contradictory DS/FD, invalid SegmentNumber=7,
+    // missing ContentDate/Time, missing observation context, and out-of-evidence IMAGE ref!
+    for (label, bad_sr) in [
+        (
+            "missing SEG ref",
+            build_sr(false, "UCUM", 8.0, 8.0, 1, true, true, false),
+        ),
+        (
+            "non-UCUM unit",
+            build_sr(true, "FAKEUNIT", 8.0, 8.0, 1, true, true, false),
+        ),
+        (
+            "contradictory DS vs FD",
+            build_sr(true, "UCUM", 2.0, 99.0, 1, true, true, false),
+        ),
+        (
+            "non-existent SegmentNumber 7",
+            build_sr(true, "UCUM", 8.0, 8.0, 7, true, true, false),
+        ),
+        (
+            "missing ContentDate/Time",
+            build_sr(true, "UCUM", 8.0, 8.0, 1, false, true, false),
+        ),
+        (
+            "missing observation context",
+            build_sr(true, "UCUM", 8.0, 8.0, 1, true, false, false),
+        ),
+        (
+            "content image absent from evidence",
+            build_sr(true, "UCUM", 8.0, 8.0, 1, true, true, true),
+        ),
+    ] {
+        assert_eq!(
+            http.post(format!("{base}/api/v1/dicom/exports/{sr_exp_id}/objects/0"))
+                .bearer_auth(&token)
+                .header("Content-Type", "application/dicom")
+                .body(bad_sr)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST,
+            "SR case '{label}' must be rejected with 400"
+        );
+    }
 
     // Upload valid SR, then simulate remote read-back tampering (mutated measurement value)!
-    let good_sr = build_sr(true, "UCUM", 8.0);
-    let tampered_sr = build_sr(true, "UCUM", 9.5);
+    let good_sr = build_sr(true, "UCUM", 8.0, 8.0, 1, true, true, false);
+    let tampered_sr = build_sr(true, "UCUM", 9.5, 9.5, 1, true, true, false);
     mem.set_store_transform(Some(move |_slot: usize, _bytes: &[u8]| tampered_sr.clone()));
     assert_eq!(
         http.post(format!("{base}/api/v1/dicom/exports/{sr_exp_id}/objects/0"))

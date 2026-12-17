@@ -2652,3 +2652,299 @@ test('Stage 4: nd-pacs-panel gates SEG and SR strictly by declared node outputFa
   const msg = [...panel.querySelectorAll('.nd-message')].find(el => el.textContent.includes('PACS delivery accepted'));
   assert.ok(msg && /\bsuccess\b/.test(msg.className));
 });
+
+test('Stage 4 Round 1 regressions: Type 1 dates, custom match volumes, >16-char codes, UTF-8 charset, SEG interop, SR TID 1500 relationships, digest precision, read-back strictness, and Enhanced-SR negotiation', async () => {
+  const slice0 = makeMrSlice({
+    sopUid: '1.2.826.0.1.3680043.10.995.3.1',
+    instanceNumber: 1,
+    rows: 4,
+    cols: 4,
+    ipp: [0, 0, 0],
+    pixelFill: 500,
+  });
+  const slice1 = makeMrSlice({
+    sopUid: '1.2.826.0.1.3680043.10.995.3.2',
+    instanceNumber: 2,
+    rows: 4,
+    cols: 4,
+    ipp: [0, 0, 1],
+    pixelFill: 600,
+  });
+  const slice2 = makeMrSlice({
+    sopUid: '1.2.826.0.1.3680043.10.995.3.3',
+    instanceNumber: 3,
+    rows: 4,
+    cols: 4,
+    ipp: [0, 0, 2],
+    pixelFill: 700,
+  });
+  const slices = [slice0, slice1, slice2];
+  const hashes = await Promise.all(slices.map(b => sha256Hex(b)));
+  const ctx = await buildSourceContext({
+    retrieval: {
+      retrievalId: 'ret-r1-reg',
+      status: 'ready',
+      expiresAt: '2099-01-01T00:00:00Z',
+      manifest: {
+        retrievalId: 'ret-r1-reg',
+        manifestDigest: 'md-r1-reg',
+        nodeId: 'enh-only',
+        profileRevision: 'r4',
+        destinationIdentity: 'enh-only',
+        patientId: 'PAT001',
+        issuerOfPatientId: 'HOSP',
+        studyInstanceUid: '1.2.826.0.1.3680043.10.200.1',
+        originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+        inputs: [{
+          role: 'image',
+          seriesInstanceUid: '1.2.826.0.1.3680043.10.200.2',
+          expectedSopInstanceUids: [
+            '1.2.826.0.1.3680043.10.995.3.1',
+            '1.2.826.0.1.3680043.10.995.3.2',
+            '1.2.826.0.1.3680043.10.995.3.3',
+          ],
+          objects: slices.map((_, idx) => ({
+            objectId: `o${idx}`,
+            sopInstanceUid: `1.2.826.0.1.3680043.10.995.3.${idx + 1}`,
+            sha256: hashes[idx],
+          })),
+        }],
+      },
+    },
+    roleSeriesBytes: { image: slices },
+  });
+
+  // Mask has empty slice 0 and foreground on slices 1 & 2 (2 voxels with value 1).
+  const mask = new Uint8Array(4 * 4 * 3);
+  mask[16 + 5] = 1;
+  mask[32 + 6] = 1;
+  const affine = ctx.roles.image.affine;
+
+  // 1. Missing reservation.createdAt / contentDate MUST throw on both SEG and SR!
+  await assert.rejects(
+    serializeDicomSeg({
+      data: mask,
+      dims: [4, 4, 3],
+      affine,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      reservation: { seriesInstanceUid: '2.25.88001', slots: [{ slot: 0, sopInstanceUid: '2.25.88002' }] },
+      segments: [DEFAULT_BRAIN_SEGMENT],
+    }),
+    /ContentDate/i,
+  );
+  await assert.rejects(
+    serializeMeasurementSr({
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      reservation: { seriesInstanceUid: '2.25.88003', slots: [{ slot: 0, sopInstanceUid: '2.25.88004' }] },
+      measurementGroups: [{ trackingId: 'Brain', measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }] }],
+    }),
+    /ContentDate/i,
+  );
+
+  // 2. Codes > 16 chars MUST throw instead of silently truncating!
+  await assert.rejects(
+    serializeDicomSeg({
+      data: mask,
+      dims: [4, 4, 3],
+      affine,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      reservation: { seriesInstanceUid: '2.25.88011', slots: [{ slot: 0, sopInstanceUid: '2.25.88012' }], createdAt: '2026-12-16T12:00:00Z' },
+      segments: [{
+        ...DEFAULT_BRAIN_SEGMENT,
+        anatomicRegion: { codeValue: '123456789012345678', codingSchemeDesignator: 'SCT', codeMeaning: 'TooLong' },
+      }],
+    }),
+    /1–16 characters/,
+  );
+  await assert.rejects(
+    serializeMeasurementSr({
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      reservation: { seriesInstanceUid: '2.25.88013', slots: [{ slot: 0, sopInstanceUid: '2.25.88014' }], createdAt: '2026-12-16T12:00:00Z' },
+      measurementGroups: [{
+        trackingId: 'Brain',
+        finding: { codeValue: '123456789012345678', codingSchemeDesignator: 'SCT', codeMeaning: 'TooLong' },
+        measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }],
+      }],
+    }),
+    /1–16 characters/,
+  );
+
+  // 3. Custom match predicate, empty leading plane renumbering, unique DimensionOrganizationUID,
+  //    SpatialLocationsPreserved=YES, and non-ASCII anatomicRegion + trackingId -> ISO_IR 192!
+  const predSeg = {
+    ...DEFAULT_BRAIN_SEGMENT,
+    labelValue: 9,
+    match: v => v === 1,
+    trackingId: 'Bräin-Trk',
+    anatomicRegion: { codeValue: '12738006', codingSchemeDesignator: 'SCT', codeMeaning: 'Bräin' },
+  };
+  const segA = await serializeDicomSeg({
+    data: mask,
+    dims: [4, 4, 3],
+    affine,
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.88021', slots: [{ slot: 0, sopInstanceUid: '2.25.88022' }], createdAt: '2026-12-16T12:00:00Z' },
+    segments: [predSeg],
+  });
+  const segB = await serializeDicomSeg({
+    data: mask,
+    dims: [4, 4, 3],
+    affine,
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.88023', slots: [{ slot: 0, sopInstanceUid: '2.25.88024' }], createdAt: '2026-12-16T12:00:00Z' },
+    segments: [predSeg],
+  });
+  assert.equal(segA.totalForegroundVoxels, 2);
+  assert.equal(segA.segments[0].voxelCount, 2, 'custom match predicate must report exact encoded voxel count');
+  assert.equal(segA.frameCount, 2);
+  const decSegA = parseDicomInstance(segA.slots[0].bytes);
+  const decSegB = parseDicomInstance(segB.slots[0].bytes);
+  assert.equal(decSegA.specificCharacterSet, 'ISO_IR 192', 'non-ASCII anatomicRegion/trackingId must set ISO_IR 192');
+  const dimUidA = new TextDecoder().decode(decSegA.sequences.get('0020,9221')[0].get('0020,9164').raw).replace(/\0+$/, '');
+  const dimUidB = new TextDecoder().decode(decSegB.sequences.get('0020,9221')[0].get('0020,9164').raw).replace(/\0+$/, '');
+  assert.notEqual(dimUidA, dimUidB, 'DimensionOrganizationUID must be unique per SEG object');
+
+  // verifyReadBackSeg must reject altered algorithmType!
+  assert.throws(
+    () => verifyReadBackSeg({
+      retrievedBytes: segA.slots[0].bytes,
+      expectedData: mask,
+      dims: [4, 4, 3],
+      affine,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      segments: [{ ...predSeg, algorithmType: 'MANUAL' }],
+    }),
+    /SegmentAlgorithmType/,
+  );
+
+  // 4. SR digest distinguishes 0.1234561 vs 0.1234562 and distinct trackingUids!
+  const d1 = await computeSrResultDigest({
+    measurementGroups: [{ trackingId: 'B', trackingUid: '2.25.1', measurements: [{ quantity: SR_CODE_VOLUME, value: 0.1234561, unit: SR_UNIT_MM3 }] }],
+  });
+  const d2 = await computeSrResultDigest({
+    measurementGroups: [{ trackingId: 'B', trackingUid: '2.25.1', measurements: [{ quantity: SR_CODE_VOLUME, value: 0.1234562, unit: SR_UNIT_MM3 }] }],
+  });
+  const d3 = await computeSrResultDigest({
+    measurementGroups: [{ trackingId: 'B', trackingUid: '2.25.2', measurements: [{ quantity: SR_CODE_VOLUME, value: 0.1234561, unit: SR_UNIT_MM3 }] }],
+  });
+  assert.notEqual(d1, d2, 'SR digest must not collapse measurements differing at 7th decimal');
+  assert.notEqual(d1, d3, 'SR digest must distinguish explicit trackingUid');
+
+  // 5. Standalone SR (no SEG) omits 121232, sets ISO_IR 192 for non-ASCII measurementMethod,
+  //    and verifyReadBackSr rejects altered Tracking Identifier / Algorithm Name / Finding!
+  const srGroups = [{
+    trackingId: 'Brain',
+    finding: DEFAULT_BRAIN_SEGMENT.type,
+    findingSite: DEFAULT_BRAIN_SEGMENT.anatomicRegion,
+    measurements: [{
+      quantity: SR_CODE_VOLUME,
+      value: 2.0,
+      unit: SR_UNIT_MM3,
+      measurementMethod: { codeValue: '126030', codingSchemeDesignator: 'DCM', codeMeaning: 'Vöxel sum' },
+    }],
+  }];
+  const standaloneSr = await serializeMeasurementSr({
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    reservation: { seriesInstanceUid: '2.25.88031', slots: [{ slot: 0, sopInstanceUid: '2.25.88032' }], createdAt: '2026-12-16T12:00:00Z' },
+    measurementGroups: srGroups,
+    method: { app: 'brain-extraction', version: '0.6', algorithmName: 'BET' },
+  });
+  const decSr = parseDicomInstance(standaloneSr.slots[0].bytes);
+  assert.equal(decSr.specificCharacterSet, 'ISO_IR 192', 'non-ASCII measurementMethod must set ISO_IR 192');
+  assert.throws(
+    () => verifyReadBackSr({
+      retrievedBytes: standaloneSr.slots[0].bytes,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      expectedGroups: [{ ...srGroups[0], trackingId: 'Tampered' }],
+      expectedMethod: { app: 'brain-extraction', version: '0.6', algorithmName: 'BET' },
+    }),
+    /Tracking Identifier/,
+  );
+  assert.throws(
+    () => verifyReadBackSr({
+      retrievedBytes: standaloneSr.slots[0].bytes,
+      sourceContext: ctx,
+      spatialReferenceRole: 'image',
+      expectedGroups: srGroups,
+      expectedMethod: { app: 'brain-extraction', version: '0.6', algorithmName: 'OTHER' },
+    }),
+    /Algorithm Name/,
+  );
+
+  // 6. Enhanced-SR-only node auto-negotiates SOP_ENHANCED_SR_STORAGE (.88.22) via nd-pacs-panel!
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' });
+  const { window } = dom;
+  const { document } = window;
+  const uploadedClasses = [];
+  const enhClient = {
+    async info() {
+      return {
+        version: 1,
+        ownership: 'pairing',
+        dicom: {
+          version: 1,
+          nodes: [{
+            id: 'enh-only',
+            profileRevision: 'r4',
+            operations: ['search', 'retrieve', 'store'],
+            outputFamilies: ['sr'],
+            acceptedSopClasses: [SOP_ENHANCED_SR_STORAGE],
+            verification: ['query', 'readBack'],
+          }],
+        },
+      };
+    },
+    async dicomCreateExport(spec) {
+      return {
+        exportId: 'exp-enh-1',
+        retrievalId: spec.retrievalId,
+        nodeId: spec.nodeId,
+        profileRevision: spec.profileRevision,
+        family: spec.family,
+        status: 'staging',
+        seriesInstanceUid: '2.25.88091',
+        slots: [{ slot: 0, sopInstanceUid: '2.25.88092' }],
+        createdAt: '2026-12-16T12:00:00Z',
+      };
+    },
+    async dicomUploadExportObject(_id, _slot, bytes) {
+      const p = parseDicomInstance(bytes);
+      uploadedClasses.push(p.sopClassUid);
+      return { bytes: bytes.length, sha256: await sha256Hex(bytes), sopInstanceUid: p.sopInstanceUid };
+    },
+    async dicomSealExport() {
+      return {
+        exportId: 'exp-enh-1',
+        status: 'sealed',
+        manifestDigest: 'md-enh-1',
+        nodeId: 'enh-only',
+        profileRevision: 'r4',
+        family: 'sr',
+        seriesInstanceUid: '2.25.88091',
+        objectCount: 1,
+        reviewMetadata: { patientId: 'PAT-R1', patientName: 'DOE^JANE', studyInstanceUid: '1.2.826.0.1.3680043.10.200.1' },
+        priorDeliveries: [],
+      };
+    },
+  };
+  const panel = createPacsPanel({ id: 'enhSrPanel', roles: [{ id: 'image', label: 'MR' }], createClient: () => enhClient }, document);
+  document.body.append(panel);
+  panel.connection.dispatchEvent(new window.CustomEvent('nd-compute-change', {
+    detail: { client: enhClient, info: await enhClient.info() },
+  }));
+  await panel.openSendSrReview({
+    sourceContext: ctx,
+    spatialReferenceRole: 'image',
+    measurementGroups: [{ trackingId: 'Brain', measurements: [{ quantity: SR_CODE_VOLUME, value: 2, unit: SR_UNIT_MM3 }] }],
+  });
+  assert.deepEqual(uploadedClasses, [SOP_ENHANCED_SR_STORAGE], 'Enhanced-SR-only node must auto-select SOP_ENHANCED_SR_STORAGE');
+});

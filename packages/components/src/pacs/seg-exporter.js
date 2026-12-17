@@ -86,11 +86,56 @@ function encodeCodeSeqItem(code) {
   if (!code || !code.codeValue || !code.codingSchemeDesignator || !code.codeMeaning) {
     throw new Error('DICOM coded entry requires codeValue, codingSchemeDesignator, and codeMeaning');
   }
+  const codeValue = String(code.codeValue).trim();
+  const scheme = String(code.codingSchemeDesignator).trim();
+  const meaning = String(code.codeMeaning).trim();
+  if (!codeValue || codeValue.length > 16) {
+    throw new Error(`DICOM CodeValue '${codeValue}' must be 1–16 characters (SH VR)`);
+  }
+  if (!scheme || scheme.length > 16) {
+    throw new Error(`DICOM CodingSchemeDesignator '${scheme}' must be 1–16 characters (SH VR)`);
+  }
+  if (!meaning) {
+    throw new Error('DICOM CodeMeaning must be non-empty');
+  }
   return [
-    { group: 0x0008, elem: 0x0100, vr: 'SH', value: clampString(code.codeValue, 16) },
-    { group: 0x0008, elem: 0x0102, vr: 'SH', value: clampString(code.codingSchemeDesignator, 16) },
-    { group: 0x0008, elem: 0x0104, vr: 'LO', value: clampString(code.codeMeaning, 64) },
+    { group: 0x0008, elem: 0x0100, vr: 'SH', value: codeValue },
+    { group: 0x0008, elem: 0x0102, vr: 'SH', value: scheme },
+    { group: 0x0008, elem: 0x0104, vr: 'LO', value: clampString(meaning, 64) },
   ];
+}
+
+function deriveDimensionOrgUid(sopInstanceUid, hashHex) {
+  const numeric = BigInt(`0x${hashHex.slice(0, 24)}`).toString(10);
+  const uid = `${IMPLEMENTATION_CLASS_UID}.8.${numeric}`;
+  if (!isValidUid(uid) || uid === sopInstanceUid) {
+    throw new Error('Failed to derive valid DimensionOrganizationUID');
+  }
+  return uid;
+}
+
+function resolveDicomDateTime({ contentDate, contentTime, createdAt, contextLabel }) {
+  let effDate = contentDate ? String(contentDate).trim() : null;
+  let effTime = contentTime ? String(contentTime).trim() : null;
+  if ((!effDate || !effTime) && createdAt) {
+    const parsedTs = new Date(createdAt);
+    if (!Number.isNaN(parsedTs.getTime())) {
+      const pad2 = n => String(n).padStart(2, '0');
+      if (!effDate) {
+        effDate = `${parsedTs.getUTCFullYear()}${pad2(parsedTs.getUTCMonth() + 1)}${pad2(parsedTs.getUTCDate())}`;
+      }
+      if (!effTime) {
+        effTime = `${pad2(parsedTs.getUTCHours())}${pad2(parsedTs.getUTCMinutes())}${pad2(parsedTs.getUTCSeconds())}`;
+      }
+    }
+  }
+  if (!effDate || !/^\d{8}$/.test(effDate)) {
+    throw new Error(`${contextLabel} requires a valid Type 1 ContentDate (YYYYMMDD) via contentDate or reservation.createdAt`);
+  }
+  if (!effTime || !/^\d{6}(\.\d{1,6})?$/.test(effTime)) {
+    throw new Error(`${contextLabel} requires a valid Type 1 ContentTime (HHMMSS) via contentTime or reservation.createdAt`);
+  }
+  return { effDate, effTime };
 }
 
 function normalizeAffine16(affine) {
@@ -154,7 +199,9 @@ function normalizeSegments(segments) {
     return {
       segmentNumber,
       labelValue,
-      matchPredicate: typeof seg.match === 'function' ? seg.match : null,
+      matchPredicate: typeof seg.match === 'function'
+        ? seg.match
+        : (typeof seg.matchPredicate === 'function' ? seg.matchPredicate : null),
       label,
       description: clampString(seg.description || '', 1024),
       category: seg.category || DEFAULT_BRAIN_SEGMENT.category,
@@ -371,6 +418,19 @@ export function verifySerializedSeg({
     throw new Error(`Decoded SEG NumberOfFrames (${decoded.numberOfFrames}) !== expected (${expectedFrames.length})`);
   }
 
+  if (!decoded.contentDate || !/^\d{8}$/.test(decoded.contentDate)) {
+    throw new Error('Decoded SEG is missing valid Type 1 ContentDate (0008,0023)');
+  }
+  if (!decoded.contentTime || !/^\d{6}(\.\d{1,6})?$/.test(decoded.contentTime)) {
+    throw new Error('Decoded SEG is missing valid Type 1 ContentTime (0008,0033)');
+  }
+  if (expectedMeta.contentDate && decoded.contentDate !== expectedMeta.contentDate) {
+    throw new Error(`Decoded SEG ContentDate '${decoded.contentDate}' !== expected '${expectedMeta.contentDate}'`);
+  }
+  if (expectedMeta.contentTime && decoded.contentTime !== expectedMeta.contentTime) {
+    throw new Error(`Decoded SEG ContentTime '${decoded.contentTime}' !== expected '${expectedMeta.contentTime}'`);
+  }
+
   // Verify SegmentSequence.
   const segSeq = decoded.sequences.get('0062,0002') || [];
   if (segSeq.length !== expectedSegments.length) {
@@ -386,6 +446,19 @@ export function verifySerializedSeg({
     if (readSeqText(item, '0062,0005', charsetMode) !== exp.label) {
       throw new Error(`Decoded SegmentLabel mismatch for segment ${exp.segmentNumber}`);
     }
+    if (exp.description && readSeqText(item, '0062,0006', charsetMode) !== exp.description) {
+      throw new Error(`Decoded SegmentDescription mismatch for segment ${exp.segmentNumber}`);
+    }
+    const algType = readSeqText(item, '0062,0008', 'ascii');
+    if (algType !== exp.algorithmType) {
+      throw new Error(`Decoded SegmentAlgorithmType '${algType}' !== expected '${exp.algorithmType}' for segment ${exp.segmentNumber}`);
+    }
+    if (exp.algorithmType !== 'MANUAL') {
+      const algName = readSeqText(item, '0062,0009', charsetMode);
+      if (algName !== exp.algorithmName) {
+        throw new Error(`Decoded SegmentAlgorithmName '${algName}' !== expected '${exp.algorithmName}' for segment ${exp.segmentNumber}`);
+      }
+    }
     const cat = readCodeTriplet(item.get('0062,0003')?.items);
     if (!cat || cat.codeValue !== exp.category.codeValue || cat.codingSchemeDesignator !== exp.category.codingSchemeDesignator) {
       throw new Error(`Decoded SegmentedPropertyCategoryCodeSequence mismatch for segment ${exp.segmentNumber}`);
@@ -394,18 +467,47 @@ export function verifySerializedSeg({
     if (!typ || typ.codeValue !== exp.type.codeValue || typ.codingSchemeDesignator !== exp.type.codingSchemeDesignator) {
       throw new Error(`Decoded SegmentedPropertyTypeCodeSequence mismatch for segment ${exp.segmentNumber}`);
     }
+    if (exp.anatomicRegion) {
+      const anat = readCodeTriplet(item.get('0008,2218')?.items);
+      if (!anat || anat.codeValue !== exp.anatomicRegion.codeValue || anat.codingSchemeDesignator !== exp.anatomicRegion.codingSchemeDesignator) {
+        throw new Error(`Decoded AnatomicRegionSequence mismatch for segment ${exp.segmentNumber}`);
+      }
+    }
+    if (exp.trackingId && readSeqText(item, '0062,0020', charsetMode) !== exp.trackingId) {
+      throw new Error(`Decoded TrackingID mismatch for segment ${exp.segmentNumber}`);
+    }
+    if (exp.trackingUid && readSeqText(item, '0062,0021', 'ascii') !== exp.trackingUid) {
+      throw new Error(`Decoded TrackingUID mismatch for segment ${exp.segmentNumber}`);
+    }
+  }
+
+  // Verify DimensionOrganizationSequence.
+  const dimOrgItems = decoded.sequences.get('0020,9221') || [];
+  const dimOrgUid = readSeqText(dimOrgItems[0], '0020,9164', 'ascii');
+  if (!isValidUid(dimOrgUid)) {
+    throw new Error('Decoded SEG is missing valid DimensionOrganizationUID');
+  }
+  if (expectedMeta.dimensionOrgUid && dimOrgUid !== expectedMeta.dimensionOrgUid) {
+    throw new Error('Decoded SEG DimensionOrganizationUID mismatch');
   }
 
   // Verify SharedFunctionalGroupsSequence geometry.
   const shared = decoded.sequences.get('5200,9229') || [];
   if (shared.length !== 1) throw new Error('Decoded SEG must contain exactly 1 SharedFunctionalGroupsSequence item');
   const iop = readSeqDsArray(shared[0].get('0020,9116')?.items?.[0], '0020,0037');
-  const ps = readSeqDsArray(shared[0].get('0028,9110')?.items?.[0], '0028,0030');
+  const pmItem = shared[0].get('0028,9110')?.items?.[0];
+  const ps = readSeqDsArray(pmItem, '0028,0030');
   if (!approxEqArray(iop, expectedMeta.imageOrientationPatient, orientationTolerance)) {
     throw new Error('Decoded SEG SharedFunctionalGroups ImageOrientationPatient mismatch');
   }
   if (!approxEqArray(ps, expectedMeta.pixelSpacing, 1e-4)) {
     throw new Error('Decoded SEG SharedFunctionalGroups PixelSpacing mismatch');
+  }
+  if (Number.isFinite(expectedMeta.sliceThickness)) {
+    const st = readSeqDsArray(pmItem, '0018,0050');
+    if (!st || st.length !== 1 || !approxEq(st[0], expectedMeta.sliceThickness, Math.max(1e-3, geometryToleranceMm))) {
+      throw new Error('Decoded SEG SharedFunctionalGroups SliceThickness mismatch');
+    }
   }
 
   // Verify PerFrameFunctionalGroupsSequence and every bit of every binary frame.
@@ -425,11 +527,27 @@ export function verifySerializedSeg({
     if (refSegNum !== expFrame.segmentNumber) {
       throw new Error(`Decoded SEG frame ${f} ReferencedSegmentNumber (${refSegNum}) !== expected (${expFrame.segmentNumber})`);
     }
+    if (Number.isInteger(expFrame.inStackPositionNumber)) {
+      const fc = pf.get('0020,9111')?.items?.[0];
+      const divEl = fc?.get('0020,9157')?.raw;
+      if (!divEl || divEl.length < 8) {
+        throw new Error(`Decoded SEG frame ${f} missing DimensionIndexValues`);
+      }
+      const dv = new DataView(divEl.buffer, divEl.byteOffset, divEl.byteLength);
+      const d0 = dv.getUint32(0, true);
+      const d1 = dv.getUint32(4, true);
+      if (d0 !== expFrame.segmentNumber || d1 !== expFrame.inStackPositionNumber) {
+        throw new Error(`Decoded SEG frame ${f} DimensionIndexValues [${d0}, ${d1}] !== [${expFrame.segmentNumber}, ${expFrame.inStackPositionNumber}]`);
+      }
+    }
     const derivItems = pf.get('0008,9124')?.items || [];
     const srcItems = derivItems[0]?.get('0008,2112')?.items || [];
     const srcUid = readSeqText(srcItems[0], '0008,1155', 'ascii');
     if (srcUid !== expFrame.sourceSopInstanceUid) {
       throw new Error(`Decoded SEG frame ${f} SourceImageSequence does not reference expected source SOPInstanceUID`);
+    }
+    if (readSeqText(srcItems[0], '0028,135a', 'ascii') !== 'YES') {
+      throw new Error(`Decoded SEG frame ${f} SourceImageSequence must declare SpatialLocationsPreserved=YES`);
     }
 
     const gotBits = decoded.binaryFrames[f];
@@ -523,6 +641,7 @@ export async function serializeDicomSeg({
   const frames = [];
   const referencedSourceMap = new Map(); // sopInstanceUid -> sopClassUid
   const segmentVoxelCounts = new Map();
+  const activePlaneIndices = new Set();
 
   for (const seg of normSegs) {
     let segVoxels = 0;
@@ -539,10 +658,12 @@ export async function serializeDicomSeg({
       }
       segVoxels += nonZero;
       if (omitEmptyFrames && nonZero === 0) continue;
+      activePlaneIndices.add(k);
       referencedSourceMap.set(src.sopInstanceUid, src.sopClassUid || SOP_MR_IMAGE_STORAGE);
       frames.push({
         segmentNumber: seg.segmentNumber,
-        inStackPositionNumber: k + 1,
+        sourcePlaneIndex: k,
+        inStackPositionNumber: 0,
         imagePositionPatient: [...src.imagePositionPatient],
         sourceSopClassUid: src.sopClassUid || SOP_MR_IMAGE_STORAGE,
         sourceSopInstanceUid: src.sopInstanceUid,
@@ -550,6 +671,13 @@ export async function serializeDicomSeg({
       });
     }
     segmentVoxelCounts.set(seg.segmentNumber, segVoxels);
+  }
+
+  // Assign contiguous 1-based InStackPositionNumber across active planes per PS3.3 C.7.6.17.
+  const sortedActivePlanes = [...activePlaneIndices].sort((a, b) => a - b);
+  const planeRank = new Map(sortedActivePlanes.map((k, idx) => [k, idx + 1]));
+  for (const frame of frames) {
+    frame.inStackPositionNumber = planeRank.get(frame.sourcePlaneIndex);
   }
 
   if (frames.length === 0) {
@@ -586,23 +714,18 @@ export async function serializeDicomSeg({
   const studyDescVal = refSlice0.studyDescription ? clampString(refSlice0.studyDescription, 64) : '';
   const studyIdVal = refSlice0.studyId || '';
   const posRefVal = refSlice0.positionReferenceIndicator || '';
-  const dimensionOrgUid = `${IMPLEMENTATION_CLASS_UID}.1`;
+  const dimensionOrgUid = deriveDimensionOrgUid(
+    slotRec.sopInstanceUid,
+    await sha256Hex(new TextEncoder().encode(`dim-org:${slotRec.sopInstanceUid}`)),
+  );
 
-  // Derive deterministic UTC date/time from caller input or reservation.createdAt.
-  let effDate = contentDate || null;
-  let effTime = contentTime || null;
-  if ((!effDate || !effTime) && reservation.createdAt) {
-    const parsedTs = new Date(reservation.createdAt);
-    if (!Number.isNaN(parsedTs.getTime())) {
-      const pad2 = n => String(n).padStart(2, '0');
-      if (!effDate) {
-        effDate = `${parsedTs.getUTCFullYear()}${pad2(parsedTs.getUTCMonth() + 1)}${pad2(parsedTs.getUTCDate())}`;
-      }
-      if (!effTime) {
-        effTime = `${pad2(parsedTs.getUTCHours())}${pad2(parsedTs.getUTCMinutes())}${pad2(parsedTs.getUTCSeconds())}`;
-      }
-    }
-  }
+  // Derive deterministic mandatory Type 1 ContentDate/ContentTime from caller or reservation.createdAt.
+  const { effDate, effTime } = resolveDicomDateTime({
+    contentDate,
+    contentTime,
+    createdAt: reservation.createdAt,
+    contextLabel: 'DICOM SEG export',
+  });
 
   const textValues = [
     sourceContext.originalAttributes.patientName,
@@ -613,11 +736,23 @@ export async function serializeDicomSeg({
     studyIdVal,
     refSlice0.referringPhysicianName,
     posRefVal,
+    manufacturerVal,
+    modelNameVal,
+    deviceSerialVal,
     cleanSeriesDescription,
+    cleanContentLabel,
     cleanContentDescription,
     cleanContentCreator,
     softwareVersions,
-    ...normSegs.flatMap(s => [s.label, s.description, s.algorithmName, s.category.codeMeaning, s.type.codeMeaning]),
+    ...normSegs.flatMap(s => [
+      s.label,
+      s.description,
+      s.algorithmName,
+      s.trackingId || '',
+      s.category.codeMeaning,
+      s.type.codeMeaning,
+      s.anatomicRegion?.codeMeaning || '',
+    ]),
   ];
   const needUtf8Charset = refSlice0.specificCharacterSet === 'ISO_IR 192' || textValues.some(v => v && hasNonAscii(v));
 
@@ -674,6 +809,7 @@ export async function serializeDicomSeg({
           value: [[
             { group: 0x0008, elem: 0x1150, vr: 'UI', value: frame.sourceSopClassUid },
             { group: 0x0008, elem: 0x1155, vr: 'UI', value: frame.sourceSopInstanceUid },
+            { group: 0x0028, elem: 0x135A, vr: 'CS', value: 'YES' },
             {
               group: 0x0040,
               elem: 0xA170,
@@ -839,14 +975,29 @@ export async function serializeDicomSeg({
       rows: refSlice0.rows,
       columns: refSlice0.columns,
       pixelSpacing: refSlice0.pixelSpacing,
+      sliceThickness: refSlice0.sliceThickness ?? refSeries.sliceSpacing,
       imageOrientationPatient: refSlice0.imageOrientationPatient,
+      contentDate: effDate,
+      contentTime: effTime,
+      dimensionOrgUid,
     },
     geometryToleranceMm: Math.min(1e-3, geometryToleranceMm),
     orientationTolerance,
   });
 
   const sha256 = await sha256Hex(bytes);
-  const volumes = computeSegmentVolumes({ data, dims, affine: aff16, segments: normSegs });
+  const voxVolMm3 = voxelVolumeMm3(aff16);
+  const segmentSummaries = normSegs.map(seg => {
+    const voxelCount = segmentVoxelCounts.get(seg.segmentNumber) || 0;
+    const volumeMm3 = voxelCount * voxVolMm3;
+    return {
+      segmentNumber: seg.segmentNumber,
+      label: seg.label,
+      voxelCount,
+      volumeMm3,
+      volumeCm3: volumeMm3 / 1000,
+    };
+  });
 
   return {
     seriesInstanceUid: reservation.seriesInstanceUid,
@@ -855,8 +1006,8 @@ export async function serializeDicomSeg({
     seriesDescription: cleanSeriesDescription,
     frameCount: frames.length,
     totalForegroundVoxels: check.totalForegroundVoxels,
-    segments: volumes.segments,
-    voxelVolumeMm3: volumes.voxelVolumeMm3,
+    segments: segmentSummaries,
+    voxelVolumeMm3: voxVolMm3,
     slots: [{
       slot: 0,
       sopInstanceUid: slotRec.sopInstanceUid,
@@ -902,6 +1053,7 @@ export function verifyReadBackSeg({
   if (singleBinary) normSegs[0]._binarySingle = true;
 
   const expectedFrames = [];
+  const activePlaneIndices = new Set();
   for (const seg of normSegs) {
     for (let k = 0; k < mapped.planes.length; k += 1) {
       const plane = mapped.planes[k];
@@ -916,13 +1068,21 @@ export function verifyReadBackSeg({
         }
       }
       if (omitEmptyFrames && nonZero === 0) continue;
+      activePlaneIndices.add(k);
       expectedFrames.push({
         segmentNumber: seg.segmentNumber,
+        sourcePlaneIndex: k,
+        inStackPositionNumber: 0,
         imagePositionPatient: [...src.imagePositionPatient],
         sourceSopInstanceUid: src.sopInstanceUid,
         bits,
       });
     }
+  }
+  const sortedActivePlanes = [...activePlaneIndices].sort((a, b) => a - b);
+  const planeRank = new Map(sortedActivePlanes.map((k, idx) => [k, idx + 1]));
+  for (const frame of expectedFrames) {
+    frame.inStackPositionNumber = planeRank.get(frame.sourcePlaneIndex);
   }
 
   const parsed = parseDicomInstance(raw);
@@ -941,6 +1101,7 @@ export function verifyReadBackSeg({
       rows: refSlice0.rows,
       columns: refSlice0.columns,
       pixelSpacing: refSlice0.pixelSpacing,
+      sliceThickness: refSlice0.sliceThickness ?? refSeries.sliceSpacing,
       imageOrientationPatient: refSlice0.imageOrientationPatient,
     },
     geometryToleranceMm,

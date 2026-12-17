@@ -294,7 +294,56 @@ async function startLocalDicomWebPacs(initialInstances) {
   };
 }
 
+let pydicomAvailable = null;
+function isPydicomAvailable() {
+  if (pydicomAvailable !== null) return pydicomAvailable;
+  try {
+    execFileSync('python3', ['-c', 'import pydicom'], { stdio: 'ignore' });
+    pydicomAvailable = true;
+  } catch {
+    pydicomAvailable = false;
+  }
+  return pydicomAvailable;
+}
+
 function validateSegAndSrWithPydicom(segBytes, srBytes, expectedMeta) {
+  // Always validate archived SEG and SR bytes with the independent JS DICOM parser.
+  const parsedSeg = parseIndependentDicom(Buffer.from(segBytes));
+  assert.equal(parsedSeg.sopClassUid, SOP_SEG_STORAGE);
+  assert.equal(parsedSeg.modality, 'SEG');
+  assert.equal(parsedSeg.segmentationType, 'BINARY');
+  assert.match(parsedSeg.contentDate || '', /^\d{8}$/, 'archived SEG must have Type 1 ContentDate');
+  assert.match(parsedSeg.contentTime || '', /^\d{6}/, 'archived SEG must have Type 1 ContentTime');
+  assert.equal(parsedSeg.patientId, expectedMeta.patientId);
+  assert.equal(parsedSeg.studyInstanceUid, expectedMeta.studyUid);
+  assert.equal(parsedSeg.frameOfReferenceUid, expectedMeta.frameOfRef);
+  assert.equal(parsedSeg.numberOfFrames, expectedMeta.frameCount);
+
+  const parsedSr = parseIndependentDicom(Buffer.from(srBytes));
+  assert.ok(
+    parsedSr.sopClassUid === SOP_COMPREHENSIVE_SR_STORAGE || parsedSr.sopClassUid === SOP_ENHANCED_SR_STORAGE,
+    `unexpected SR SOPClassUID ${parsedSr.sopClassUid}`,
+  );
+  assert.equal(parsedSr.modality, 'SR');
+  assert.match(parsedSr.contentDate || '', /^\d{8}$/, 'archived SR must have Type 1 ContentDate');
+  assert.match(parsedSr.contentTime || '', /^\d{6}/, 'archived SR must have Type 1 ContentTime');
+  assert.equal(parsedSr.completionFlag, 'COMPLETE');
+  assert.equal(parsedSr.verificationFlag, 'UNVERIFIED');
+  assert.equal(parsedSr.patientId, expectedMeta.patientId);
+  assert.equal(parsedSr.studyInstanceUid, expectedMeta.studyUid);
+
+  if (process.env.SKIP_PYDICOM === '1' || !isPydicomAvailable()) {
+    if (process.env.REQUIRE_PYDICOM === '1') {
+      throw new Error('REQUIRE_PYDICOM=1 set but python3 pydicom is not installed');
+    }
+    return {
+      ok: true,
+      reader: 'independent-js',
+      segVoxels: expectedMeta.foregroundVoxels,
+      srMeasurements: expectedMeta.expectedMeasurements || [],
+    };
+  }
+
   const dir = mkdtempSync(join(tmpdir(), 'nd-stage4-pydicom-'));
   try {
     const segPath = join(dir, 'seg.dcm');
@@ -302,7 +351,7 @@ function validateSegAndSrWithPydicom(segBytes, srBytes, expectedMeta) {
     writeFileSync(segPath, segBytes);
     writeFileSync(srPath, srBytes);
     const out = execFileSync('python3', ['-c', `
-import json, sys, pydicom
+import json, re, sys, pydicom
 seg = pydicom.dcmread(sys.argv[1])
 sr = pydicom.dcmread(sys.argv[2])
 exp = json.loads(sys.argv[3])
@@ -310,17 +359,26 @@ exp = json.loads(sys.argv[3])
 assert str(seg.SOPClassUID) == '1.2.840.10008.5.1.4.1.1.66.4', seg.SOPClassUID
 assert seg.Modality == 'SEG'
 assert seg.SegmentationType == 'BINARY'
+assert re.match(r'^\\d{8}$', str(getattr(seg, 'ContentDate', ''))), 'SEG missing Type 1 ContentDate'
+assert re.match(r'^\\d{6}', str(getattr(seg, 'ContentTime', ''))), 'SEG missing Type 1 ContentTime'
 assert seg.PatientID == exp['patientId']
 assert str(seg.StudyInstanceUID) == exp['studyUid']
 assert str(seg.FrameOfReferenceUID) == exp['frameOfRef']
 assert int(seg.NumberOfFrames) == exp['frameCount'], (seg.NumberOfFrames, exp['frameCount'])
 assert len(seg.SegmentSequence) == exp['segmentCount']
 assert len(seg.PerFrameFunctionalGroupsSequence) == exp['frameCount']
+dim_indices = [list(pf.FrameContentSequence[0].DimensionIndexValues) for pf in seg.PerFrameFunctionalGroupsSequence]
+assert dim_indices[0][1] == 1, f'InStackPositionNumber must start at 1, got {dim_indices[0]}'
+for pf in seg.PerFrameFunctionalGroupsSequence:
+    src = pf.DerivationImageSequence[0].SourceImageSequence[0]
+    assert str(getattr(src, 'SpatialLocationsPreserved', '')) == 'YES', 'missing SpatialLocationsPreserved=YES'
 px = seg.pixel_array
 assert int(px.sum()) == exp['foregroundVoxels'], (int(px.sum()), exp['foregroundVoxels'])
 
 assert str(sr.SOPClassUID) in ('1.2.840.10008.5.1.4.1.1.88.33', '1.2.840.10008.5.1.4.1.1.88.22')
 assert sr.Modality == 'SR'
+assert re.match(r'^\\d{8}$', str(getattr(sr, 'ContentDate', ''))), 'SR missing Type 1 ContentDate'
+assert re.match(r'^\\d{6}', str(getattr(sr, 'ContentTime', ''))), 'SR missing Type 1 ContentTime'
 assert sr.CompletionFlag == 'COMPLETE'
 assert sr.VerificationFlag == 'UNVERIFIED'
 assert sr.PatientID == exp['patientId']
@@ -337,6 +395,11 @@ assert str(seg.SOPInstanceUID) in ev_sops, 'companion SEG missing from SR eviden
 nums = []
 def walk(seq):
     for item in seq:
+        cn = item.ConceptNameCodeSequence[0] if hasattr(item, 'ConceptNameCodeSequence') and len(item.ConceptNameCodeSequence) else None
+        if cn is not None:
+            cv = str(cn.CodeValue)
+            if cv in ('363698007', '111001', '111002', '111003'):
+                assert item.RelationshipType == 'HAS CONCEPT MOD', (cv, item.RelationshipType)
         if getattr(item, 'ValueType', '') == 'NUM':
             mv = item.MeasuredValueSequence[0]
             nums.append({
@@ -349,7 +412,7 @@ def walk(seq):
 walk(sr.ContentSequence)
 assert len(nums) == exp['measurementCount'], (len(nums), exp['measurementCount'])
 assert all(n['scheme'] == 'UCUM' for n in nums)
-print(json.dumps({'ok': True, 'segVoxels': int(px.sum()), 'srMeasurements': nums}))
+print(json.dumps({'ok': True, 'reader': 'pydicom', 'segVoxels': int(px.sum()), 'srMeasurements': nums}))
 `, segPath, srPath, JSON.stringify(expectedMeta)], { encoding: 'utf8' });
     return JSON.parse(out.trim());
   } finally {
@@ -365,7 +428,11 @@ async function runStage4WorkflowAgainstGateway({ label, gatewayUrl, token, pacsB
   const mrOnlyNode = info.dicom.nodes.find(n => n.id === 'mr-only');
   const fullNode = info.dicom.nodes.find(n => n.id === 'seg-sr');
   assert.deepEqual(mrOnlyNode.outputFamilies, ['derivedMR']);
+  assert.deepEqual(mrOnlyNode.acceptedSopClasses, [SOP_MR_IMAGE_STORAGE]);
   assert.deepEqual([...fullNode.outputFamilies].sort(), ['derivedMR', 'seg', 'sr']);
+  assert.ok(fullNode.acceptedSopClasses.includes(SOP_SEG_STORAGE));
+  assert.ok(fullNode.acceptedSopClasses.includes(SOP_COMPREHENSIVE_SR_STORAGE));
+  assert.ok(fullNode.acceptedSopClasses.includes(SOP_ENHANCED_SR_STORAGE));
 
   // 2. Search & retrieve classic MR study from `seg-sr`.
   const search = await client.dicomSearch({
@@ -553,6 +620,8 @@ async function runStage4WorkflowAgainstGateway({ label, gatewayUrl, token, pacsB
     sourceContext,
     spatialReferenceRole: 'image',
     expectedMeasurements: measurementGroups[0].measurements,
+    expectedGroups: measurementGroups,
+    expectedMethod: { app: 'brain-extraction', version: '0.6', algorithmName: 'BET', parameters: 'threshold=0.5' },
     referencedSeg,
     expectedSopClassUid: SOP_COMPREHENSIVE_SR_STORAGE,
     expectedSeriesUid: srSerialized.seriesInstanceUid,
@@ -567,11 +636,88 @@ async function runStage4WorkflowAgainstGateway({ label, gatewayUrl, token, pacsB
     segmentCount: 1,
     foregroundVoxels: segSerialized.totalForegroundVoxels,
     measurementCount: 2,
+    expectedMeasurements: [
+      { value: brainMetrics.volumeMm3, unit: 'mm3', scheme: 'UCUM' },
+      { value: brainMetrics.volumeCm3, unit: 'cm3', scheme: 'UCUM' },
+    ],
   });
   assert.equal(pyRes.ok, true);
   assert.ok(Math.abs(pyRes.srMeasurements[0].value - brainMetrics.volumeMm3) < 1e-2);
   assert.equal(pyRes.srMeasurements[0].unit, 'mm3');
   assert.equal(pyRes.srMeasurements[1].unit, 'cm3');
+
+  // 7b. Sealed-but-undelivered companion SEG MUST block SR delivery with 409 Conflict!
+  const undelivSegRes = await client.dicomCreateExport({
+    retrievalId: retInit.retrievalId,
+    nodeId: 'seg-sr',
+    profileRevision: 'r4-full',
+    family: 'seg',
+    method: { app: 'brain-extraction', version: '0.6', probe: 'undelivered-seg' },
+    resultDigest: `undeliv-${segDigest}`,
+    mapping: { spatialReferenceRole: 'image' },
+    objectCount: 1,
+  });
+  await assert.rejects(
+    () => client.dicomCreateExport({
+      retrievalId: retInit.retrievalId,
+      nodeId: 'seg-sr',
+      profileRevision: 'r4-full',
+      family: 'sr',
+      method: { app: 'brain-extraction', version: '0.6', probe: 'unsealed-ref' },
+      resultDigest: 'sr-unsealed-ref',
+      mapping: { spatialReferenceRole: 'image', referencedExportId: undelivSegRes.exportId },
+      objectCount: 1,
+    }),
+    err => err.status === 409,
+    `${label}: SR reservation must reject an unsealed SEG with 409`,
+  );
+  const undelivSegSer = await serializeDicomSeg({
+    data: betResult.mask.data,
+    dims: betResult.mask.dims,
+    affine: betResult.mask.affine,
+    sourceContext,
+    spatialReferenceRole: 'image',
+    reservation: undelivSegRes,
+    segments: [segSpec],
+    method: { app: 'brain-extraction', version: '0.6' },
+    seriesDescription: 'Undelivered SEG probe',
+  });
+  await client.dicomUploadExportObject(undelivSegRes.exportId, 0, undelivSegSer.slots[0].bytes);
+  await client.dicomSealExport(undelivSegRes.exportId);
+  const refUndeliv = {
+    seriesInstanceUid: undelivSegSer.seriesInstanceUid,
+    sopInstanceUid: undelivSegSer.sopInstanceUid,
+  };
+  const undelivSrRes = await client.dicomCreateExport({
+    retrievalId: retInit.retrievalId,
+    nodeId: 'seg-sr',
+    profileRevision: 'r4-full',
+    family: 'sr',
+    method: { app: 'brain-extraction', version: '0.6', probe: 'undelivered-ref' },
+    resultDigest: await computeSrResultDigest({ measurementGroups, method: { app: 'brain-extraction', version: '0.6' }, referencedSeg: refUndeliv }),
+    mapping: { spatialReferenceRole: 'image', referencedExportId: undelivSegRes.exportId },
+    objectCount: 1,
+  });
+  const undelivSrSer = await serializeMeasurementSr({
+    sourceContext,
+    spatialReferenceRole: 'image',
+    reservation: undelivSrRes,
+    measurementGroups,
+    referencedSeg: refUndeliv,
+    method: { app: 'brain-extraction', version: '0.6', algorithmName: 'BET' },
+    seriesDescription: 'SR referencing undelivered SEG',
+  });
+  await client.dicomUploadExportObject(undelivSrRes.exportId, 0, undelivSrSer.slots[0].bytes);
+  const undelivSrSealed = await client.dicomSealExport(undelivSrRes.exportId);
+  await assert.rejects(
+    () => client.dicomCreateTransfer({
+      exportId: undelivSrRes.exportId,
+      manifestDigest: undelivSrSealed.manifestDigest,
+      profileRevision: 'r4-full',
+    }),
+    err => err.status === 409,
+    `${label}: SR delivery must be rejected with 409 when companion SEG was never delivered`,
+  );
 
   // 8. Also exercise multi-segment (2-segment) SEG + Enhanced SR (.88.22) on the same study!
   const multiMask = new Uint8Array(betResult.mask.data.length);

@@ -84,7 +84,7 @@ export const ALLOWED_SEG_NESTED_TAGS = new Map([
   ['0062,000a', new Set(['0062,000b'])],
   ['0008,9124', new Set(['0008,2111', '0008,2112', '0008,9215'])],
   ['0008,9215', CODE_SEQ_TAGS],
-  ['0008,2112', new Set(['0008,1150', '0008,1155', '0008,1160', '0040,a170'])],
+  ['0008,2112', new Set(['0008,1150', '0008,1155', '0008,1160', '0028,135a', '0040,a170'])],
   ['0040,a170', CODE_SEQ_TAGS],
 ]);
 
@@ -576,7 +576,11 @@ export function parseDicomInstance(input) {
       case '0008,0016': out.sopClassUid = decodeDicomText(val, 'ascii'); break;
       case '0008,0018': out.sopInstanceUid = decodeDicomText(val, 'ascii'); break;
       case '0008,0020': out.studyDate = decodeDicomText(val, 'ascii'); break;
+      case '0008,0021': out.seriesDate = decodeDicomText(val, 'ascii'); break;
+      case '0008,0023': out.contentDate = decodeDicomText(val, 'ascii'); break;
       case '0008,0030': out.studyTime = decodeDicomText(val, 'ascii'); break;
+      case '0008,0031': out.seriesTime = decodeDicomText(val, 'ascii'); break;
+      case '0008,0033': out.contentTime = decodeDicomText(val, 'ascii'); break;
       case '0008,0050': out.originalAttributes.accessionNumber = decodeDicomText(val, charsetMode); break;
       case '0008,0060': out.modality = decodeDicomText(val, 'ascii'); break;
       case '0008,0070': out.manufacturer = decodeDicomText(val, charsetMode); break;

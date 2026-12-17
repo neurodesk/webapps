@@ -84,7 +84,7 @@ const ALLOWED_SEG_NESTED_MAP = new Map([
   ['0062,000a', new Set(['0062,000b'])],
   ['0008,9124', new Set(['0008,2111', '0008,2112', '0008,9215'])],
   ['0008,9215', CODE_SEQ_TAGS],
-  ['0008,2112', new Set(['0008,1150', '0008,1155', '0008,1160', '0040,a170'])],
+  ['0008,2112', new Set(['0008,1150', '0008,1155', '0008,1160', '0028,135a', '0040,a170'])],
   ['0040,a170', CODE_SEQ_TAGS],
 ]);
 
@@ -648,6 +648,8 @@ export function parseDicom(input) {
     else if (key === '0008,0016') out.sopClassUid = asciiTrim(v);
     else if (key === '0008,0018') out.sopInstanceUid = asciiTrim(v);
     else if (key === '0008,0020') out.studyDate = asciiTrim(v);
+    else if (key === '0008,0023') out.contentDate = asciiTrim(v);
+    else if (key === '0008,0033') out.contentTime = asciiTrim(v);
     else if (key === '0008,0050') out.originalAttributes.accessionNumber = decodeTextByCharset(v, charset);
     else if (key === '0008,0060') out.modality = asciiTrim(v);
     else if (key === '0008,0070') out.manufacturer = decodeTextByCharset(v, charset);
@@ -950,6 +952,16 @@ export function itemAscii(item, tag) {
 export function itemU16(item, tag) {
   const v = item?.get(tag);
   return v?.kind === 'leaf' && v.bytes.length >= 2 ? v.bytes.readUInt16LE(0) : null;
+}
+
+export function itemU32Vec(item, tag) {
+  const v = item?.get(tag);
+  if (v?.kind !== 'leaf' || v.bytes.length === 0 || (v.bytes.length % 4) !== 0) return null;
+  const out = [];
+  for (let i = 0; i < v.bytes.length; i += 4) {
+    out.push(v.bytes.readUInt32LE(i));
+  }
+  return out;
 }
 
 export function itemF64(item, tag) {

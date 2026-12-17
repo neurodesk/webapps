@@ -79,11 +79,47 @@ function encodeCodeSeqItem(code) {
   if (!code || !code.codeValue || !code.codingSchemeDesignator || !code.codeMeaning) {
     throw new Error('DICOM SR coded entry requires codeValue, codingSchemeDesignator, and codeMeaning');
   }
+  const codeValue = String(code.codeValue).trim();
+  const scheme = String(code.codingSchemeDesignator).trim();
+  const meaning = String(code.codeMeaning).trim();
+  if (!codeValue || codeValue.length > 16) {
+    throw new Error(`DICOM CodeValue '${codeValue}' must be 1–16 characters (SH VR)`);
+  }
+  if (!scheme || scheme.length > 16) {
+    throw new Error(`DICOM CodingSchemeDesignator '${scheme}' must be 1–16 characters (SH VR)`);
+  }
+  if (!meaning) {
+    throw new Error('DICOM CodeMeaning must be non-empty');
+  }
   return [
-    { group: 0x0008, elem: 0x0100, vr: 'SH', value: clampString(code.codeValue, 16) },
-    { group: 0x0008, elem: 0x0102, vr: 'SH', value: clampString(code.codingSchemeDesignator, 16) },
-    { group: 0x0008, elem: 0x0104, vr: 'LO', value: clampString(code.codeMeaning, 64) },
+    { group: 0x0008, elem: 0x0100, vr: 'SH', value: codeValue },
+    { group: 0x0008, elem: 0x0102, vr: 'SH', value: scheme },
+    { group: 0x0008, elem: 0x0104, vr: 'LO', value: clampString(meaning, 64) },
   ];
+}
+
+function resolveDicomDateTime({ contentDate, contentTime, createdAt, contextLabel }) {
+  let effDate = contentDate ? String(contentDate).trim() : null;
+  let effTime = contentTime ? String(contentTime).trim() : null;
+  if ((!effDate || !effTime) && createdAt) {
+    const parsedTs = new Date(createdAt);
+    if (!Number.isNaN(parsedTs.getTime())) {
+      const pad2 = n => String(n).padStart(2, '0');
+      if (!effDate) {
+        effDate = `${parsedTs.getUTCFullYear()}${pad2(parsedTs.getUTCMonth() + 1)}${pad2(parsedTs.getUTCDate())}`;
+      }
+      if (!effTime) {
+        effTime = `${pad2(parsedTs.getUTCHours())}${pad2(parsedTs.getUTCMinutes())}${pad2(parsedTs.getUTCSeconds())}`;
+      }
+    }
+  }
+  if (!effDate || !/^\d{8}$/.test(effDate)) {
+    throw new Error(`${contextLabel} requires a valid Type 1 ContentDate (YYYYMMDD) via contentDate or reservation.createdAt`);
+  }
+  if (!effTime || !/^\d{6}(\.\d{1,6})?$/.test(effTime)) {
+    throw new Error(`${contextLabel} requires a valid Type 1 ContentTime (HHMMSS) via contentTime or reservation.createdAt`);
+  }
+  return { effDate, effTime };
 }
 
 function makeCodeItem(relationshipType, conceptName, conceptCode, children = []) {
@@ -230,24 +266,33 @@ export async function computeSrResultDigest({
   measurementGroups,
   method = { app: 'neurodesk', version: '1' },
   referencedSeg = null,
+  sopClassUid = SOP_COMPREHENSIVE_SR_STORAGE,
 }) {
   if (!Array.isArray(measurementGroups) || measurementGroups.length === 0) {
     throw new Error('computeSrResultDigest requires non-empty measurementGroups');
   }
   const canonicalGroups = measurementGroups.map(g => ({
     trackingId: String(g.trackingId || ''),
+    trackingUid: g.trackingUid ? String(g.trackingUid) : null,
     finding: g.finding || null,
     findingSite: g.findingSite || null,
     referencedSegmentNumber: g.referencedSegmentNumber ?? null,
-    measurements: (g.measurements || []).map(m => ({
-      quantity: m.quantity,
-      value: Math.round(Number(m.value) * 1e6) / 1e6,
-      unit: m.unit,
-      measurementMethod: m.measurementMethod || SR_METHOD_SUM_OF_SEGMENTED_VOXEL_VOLUMES,
-    })),
+    measurements: (g.measurements || []).map(m => {
+      const num = Number(m.value);
+      if (!Number.isFinite(num)) {
+        throw new Error(`computeSrResultDigest received non-finite measurement value '${m.value}'`);
+      }
+      return {
+        quantity: m.quantity,
+        value: Object.is(num, -0) ? 0 : num,
+        unit: m.unit,
+        measurementMethod: m.measurementMethod || SR_METHOD_SUM_OF_SEGMENTED_VOXEL_VOLUMES,
+      };
+    }),
   }));
   return sha256JsonHex({
     template: 'TID1500',
+    sopClassUid,
     method,
     referencedSeg: referencedSeg
       ? {
@@ -388,6 +433,19 @@ export function verifySerializedSr({
     throw new Error('Decoded SR ContentTemplateSequence must declare MappingResource=DCMR, TemplateIdentifier=1500');
   }
 
+  if (!decoded.contentDate || !/^\d{8}$/.test(decoded.contentDate)) {
+    throw new Error('Decoded SR is missing valid Type 1 ContentDate (0008,0023)');
+  }
+  if (!decoded.contentTime || !/^\d{6}(\.\d{1,6})?$/.test(decoded.contentTime)) {
+    throw new Error('Decoded SR is missing valid Type 1 ContentTime (0008,0033)');
+  }
+  if (expectedMeta.contentDate && decoded.contentDate !== expectedMeta.contentDate) {
+    throw new Error(`Decoded SR ContentDate '${decoded.contentDate}' !== expected '${expectedMeta.contentDate}'`);
+  }
+  if (expectedMeta.contentTime && decoded.contentTime !== expectedMeta.contentTime) {
+    throw new Error(`Decoded SR ContentTime '${decoded.contentTime}' !== expected '${expectedMeta.contentTime}'`);
+  }
+
   // Verify CurrentRequestedProcedureEvidenceSequence contains all expected SOPInstanceUIDs.
   const evidenceSops = new Set();
   for (const studyItem of decoded.sequences.get('0040,a375') || []) {
@@ -407,7 +465,149 @@ export function verifySerializedSr({
     }
   }
 
+  const charsetMode = decoded.specificCharacterSet === 'ISO_IR 192' ? 'utf8' : 'ascii';
   const contentItems = decoded.sequences.get('0040,a730') || [];
+  const findChild = (items, rel, vt, codeValue, scheme) => (items || []).find(item => {
+    if (rel && readSeqText(item, '0040,a010', 'ascii') !== rel) return false;
+    if (vt && readSeqText(item, '0040,a040', 'ascii') !== vt) return false;
+    const cn = readCode(item.get('0040,a043')?.items);
+    return cn && cn.codeValue === codeValue && cn.codingSchemeDesignator === scheme;
+  });
+
+  // Verify TID 1500 Imaging Measurements -> Measurement Group hierarchy and relationships.
+  const imgMeasContainer = findChild(contentItems, 'CONTAINS', 'CONTAINER', '126010', 'DCM');
+  if (!imgMeasContainer) {
+    throw new Error('Decoded SR is missing CONTAINS Imaging Measurements (126010, DCM) container');
+  }
+  const groupContainers = (imgMeasContainer.get('0040,a730')?.items || []).filter(item => {
+    const cn = readCode(item.get('0040,a043')?.items);
+    return readSeqText(item, '0040,a010', 'ascii') === 'CONTAINS'
+      && readSeqText(item, '0040,a040', 'ascii') === 'CONTAINER'
+      && cn?.codeValue === '125007'
+      && cn?.codingSchemeDesignator === 'DCM';
+  });
+  if (groupContainers.length === 0) {
+    throw new Error('Decoded SR Imaging Measurements contains no Measurement Group (125007, DCM)');
+  }
+
+  const expectedGroups = expectedMeta.expectedGroups || null;
+  if (expectedGroups && groupContainers.length !== expectedGroups.length) {
+    throw new Error(`Decoded SR Measurement Group count (${groupContainers.length}) !== expected (${expectedGroups.length})`);
+  }
+
+  const expAlgName = expectedMeta.algorithmName ?? null;
+  const expAlgVersion = expectedMeta.algorithmVersion ?? null;
+  const expAlgParams = expectedMeta.algorithmParameters ?? null;
+
+  for (let gi = 0; gi < groupContainers.length; gi += 1) {
+    const gChildren = groupContainers[gi].get('0040,a730')?.items || [];
+    const trkIdItem = findChild(gChildren, 'HAS OBS CONTEXT', 'TEXT', '112039', 'DCM');
+    const trkUidItem = findChild(gChildren, 'HAS OBS CONTEXT', 'UIDREF', '112040', 'DCM');
+    if (!trkIdItem || !readSeqText(trkIdItem, '0040,a160', charsetMode)) {
+      throw new Error(`Decoded SR Measurement Group ${gi} missing Tracking Identifier (112039, DCM)`);
+    }
+    if (!trkUidItem || !isValidUid(readSeqText(trkUidItem, '0040,a124', 'ascii'))) {
+      throw new Error(`Decoded SR Measurement Group ${gi} missing valid Tracking Unique Identifier (112040, DCM)`);
+    }
+    const srcSerItem = findChild(gChildren, 'CONTAINS', 'UIDREF', '121232', 'DCM');
+    if (expectedMeta.referencedSegSopUid) {
+      if (!srcSerItem || !isValidUid(readSeqText(srcSerItem, '0040,a124', 'ascii'))) {
+        throw new Error(`Decoded SR Measurement Group ${gi} missing Source series for segmentation (121232, DCM)`);
+      }
+      const segRefItem = findChild(gChildren, 'CONTAINS', 'IMAGE', '121191', 'DCM');
+      const segRefSop = segRefItem?.get('0008,1199')?.items?.[0];
+      if (
+        !segRefSop
+        || readSeqText(segRefSop, '0008,1150', 'ascii') !== SOP_SEG_STORAGE
+        || readSeqText(segRefSop, '0008,1155', 'ascii') !== expectedMeta.referencedSegSopUid
+      ) {
+        throw new Error(`Decoded SR Measurement Group ${gi} missing Referenced Segment (121191, DCM) for companion SEG`);
+      }
+      if (expectedGroups?.[gi]) {
+        const expSegNum = expectedGroups[gi].referencedSegmentNumber ?? 1;
+        if (readSeqU16(segRefSop, '0062,000b') !== expSegNum) {
+          throw new Error(`Decoded SR Measurement Group ${gi} ReferencedSegmentNumber mismatch`);
+        }
+      }
+    } else if (srcSerItem) {
+      throw new Error(`Decoded SR Measurement Group ${gi} emitted Source series for segmentation (121232, DCM) without a Referenced Segment`);
+    }
+
+    // Verify Finding Site relationship is HAS CONCEPT MOD (never CONTAINS).
+    for (const child of gChildren) {
+      const cn = readCode(child.get('0040,a043')?.items);
+      if (cn?.codeValue === '363698007' && cn?.codingSchemeDesignator === 'SCT') {
+        if (readSeqText(child, '0040,a010', 'ascii') !== 'HAS CONCEPT MOD') {
+          throw new Error(`Decoded SR Measurement Group ${gi} Finding Site must use relationship HAS CONCEPT MOD`);
+        }
+      }
+    }
+
+    if (expectedGroups?.[gi]) {
+      const expGrp = expectedGroups[gi];
+      if (readSeqText(trkIdItem, '0040,a160', charsetMode) !== expGrp.trackingId) {
+        throw new Error(`Decoded SR Measurement Group ${gi} Tracking Identifier mismatch`);
+      }
+      if (expGrp.trackingUid && readSeqText(trkUidItem, '0040,a124', 'ascii') !== expGrp.trackingUid) {
+        throw new Error(`Decoded SR Measurement Group ${gi} Tracking Unique Identifier mismatch`);
+      }
+      if (expGrp.finding) {
+        const fItem = findChild(gChildren, 'CONTAINS', 'CODE', '121071', 'DCM');
+        const fCode = readCode(fItem?.get('0040,a168')?.items);
+        if (!fCode || fCode.codeValue !== expGrp.finding.codeValue || fCode.codingSchemeDesignator !== expGrp.finding.codingSchemeDesignator) {
+          throw new Error(`Decoded SR Measurement Group ${gi} Finding (121071, DCM) mismatch`);
+        }
+      }
+      if (expGrp.findingSite) {
+        const fsItem = findChild(gChildren, 'HAS CONCEPT MOD', 'CODE', '363698007', 'SCT');
+        const fsCode = readCode(fsItem?.get('0040,a168')?.items);
+        if (!fsCode || fsCode.codeValue !== expGrp.findingSite.codeValue || fsCode.codingSchemeDesignator !== expGrp.findingSite.codingSchemeDesignator) {
+          throw new Error(`Decoded SR Measurement Group ${gi} Finding Site (363698007, SCT) mismatch`);
+        }
+      }
+    }
+
+    // Verify every NUM item's algorithm modifiers use HAS CONCEPT MOD and match expected method/algorithm.
+    const numItems = gChildren.filter(item => readSeqText(item, '0040,a040', 'ascii') === 'NUM');
+    if (expectedGroups?.[gi] && numItems.length !== expectedGroups[gi].measurements.length) {
+      throw new Error(`Decoded SR Measurement Group ${gi} NUM count mismatch`);
+    }
+    for (let mi = 0; mi < numItems.length; mi += 1) {
+      const nChildren = numItems[mi].get('0040,a730')?.items || [];
+      const mmItem = findChild(nChildren, 'HAS CONCEPT MOD', 'CODE', '370129005', 'SCT');
+      const algNameItem = findChild(nChildren, 'HAS CONCEPT MOD', 'TEXT', '111001', 'DCM');
+      const algVerItem = findChild(nChildren, 'HAS CONCEPT MOD', 'TEXT', '111003', 'DCM');
+      if (!mmItem) {
+        throw new Error(`Decoded SR Measurement Group ${gi} NUM ${mi} missing HAS CONCEPT MOD Measurement Method`);
+      }
+      if (!algNameItem || !readSeqText(algNameItem, '0040,a160', charsetMode)) {
+        throw new Error(`Decoded SR Measurement Group ${gi} NUM ${mi} missing HAS CONCEPT MOD Algorithm Name (111001, DCM)`);
+      }
+      if (!algVerItem || !readSeqText(algVerItem, '0040,a160', charsetMode)) {
+        throw new Error(`Decoded SR Measurement Group ${gi} NUM ${mi} missing HAS CONCEPT MOD Algorithm Version (111003, DCM)`);
+      }
+      if (expAlgName !== null && readSeqText(algNameItem, '0040,a160', charsetMode) !== expAlgName) {
+        throw new Error(`Decoded SR Measurement Group ${gi} NUM ${mi} Algorithm Name mismatch`);
+      }
+      if (expAlgVersion !== null && readSeqText(algVerItem, '0040,a160', charsetMode) !== expAlgVersion) {
+        throw new Error(`Decoded SR Measurement Group ${gi} NUM ${mi} Algorithm Version mismatch`);
+      }
+      if (expAlgParams) {
+        const algParamItem = findChild(nChildren, 'HAS CONCEPT MOD', 'TEXT', '111002', 'DCM');
+        if (!algParamItem || readSeqText(algParamItem, '0040,a160', charsetMode) !== expAlgParams) {
+          throw new Error(`Decoded SR Measurement Group ${gi} NUM ${mi} Algorithm Parameters mismatch`);
+        }
+      }
+      if (expectedGroups?.[gi]) {
+        const expMethod = expectedGroups[gi].measurements[mi].measurementMethod || SR_METHOD_SUM_OF_SEGMENTED_VOXEL_VOLUMES;
+        const mmCode = readCode(mmItem.get('0040,a168')?.items);
+        if (!mmCode || mmCode.codeValue !== expMethod.codeValue || mmCode.codingSchemeDesignator !== expMethod.codingSchemeDesignator) {
+          throw new Error(`Decoded SR Measurement Group ${gi} NUM ${mi} Measurement Method code mismatch`);
+        }
+      }
+    }
+  }
+
   const foundNums = collectNumericItems(contentItems);
   if (foundNums.length !== expectedMeasurements.length) {
     throw new Error(`Decoded SR numeric measurement count (${foundNums.length}) !== expected (${expectedMeasurements.length})`);
@@ -431,6 +631,11 @@ export function verifySerializedSr({
   }
 
   const contentRefs = collectReferencedSopsInContent(contentItems);
+  for (const ref of contentRefs) {
+    if (!evidenceSops.has(ref.sopInstanceUid)) {
+      throw new Error(`Decoded SR ContentSequence references SOPInstanceUID '${ref.sopInstanceUid}' absent from CurrentRequestedProcedureEvidenceSequence`);
+    }
+  }
   if (expectedMeta.referencedSegSopUid) {
     const hasSegRef = contentRefs.some(
       r => r.sopInstanceUid === expectedMeta.referencedSegSopUid && r.sopClassUid === SOP_SEG_STORAGE,
@@ -505,20 +710,12 @@ export async function serializeMeasurementSr({
   const studyDescVal = refSlice0.studyDescription ? clampString(refSlice0.studyDescription, 64) : '';
   const studyIdVal = refSlice0.studyId || '';
 
-  let effDate = contentDate || null;
-  let effTime = contentTime || null;
-  if ((!effDate || !effTime) && reservation.createdAt) {
-    const parsedTs = new Date(reservation.createdAt);
-    if (!Number.isNaN(parsedTs.getTime())) {
-      const pad2 = n => String(n).padStart(2, '0');
-      if (!effDate) {
-        effDate = `${parsedTs.getUTCFullYear()}${pad2(parsedTs.getUTCMonth() + 1)}${pad2(parsedTs.getUTCDate())}`;
-      }
-      if (!effTime) {
-        effTime = `${pad2(parsedTs.getUTCHours())}${pad2(parsedTs.getUTCMinutes())}${pad2(parsedTs.getUTCSeconds())}`;
-      }
-    }
-  }
+  const { effDate, effTime } = resolveDicomDateTime({
+    contentDate,
+    contentTime,
+    createdAt: reservation.createdAt,
+    contextLabel: 'DICOM SR export',
+  });
 
   // Evidence sequence: source MR series + optional companion SEG series.
   const sourceSopRefs = refSeries.slices.map(s => ({
@@ -579,14 +776,15 @@ export async function serializeMeasurementSr({
         { codeValue: '112040', codingSchemeDesignator: 'DCM', codeMeaning: 'Tracking Unique Identifier' },
         grp.trackingUid,
       ),
-      makeUidRefItem(
-        'CONTAINS',
-        { codeValue: '121232', codingSchemeDesignator: 'DCM', codeMeaning: 'Source series for segmentation' },
-        refSeries.seriesInstanceUid,
-      ),
     ];
     if (referencedSeg) {
+      // TID 1411 row 12: Source series for segmentation (121232) applies only when a Referenced Segment is present.
       groupChildren.push(
+        makeUidRefItem(
+          'CONTAINS',
+          { codeValue: '121232', codingSchemeDesignator: 'DCM', codeMeaning: 'Source series for segmentation' },
+          refSeries.seriesInstanceUid,
+        ),
         makeImageRefItem(
           'CONTAINS',
           { codeValue: '121191', codingSchemeDesignator: 'DCM', codeMeaning: 'Referenced Segment' },
@@ -610,7 +808,7 @@ export async function serializeMeasurementSr({
     if (grp.findingSite) {
       groupChildren.push(
         makeCodeItem(
-          'CONTAINS',
+          'HAS CONCEPT MOD',
           { codeValue: '363698007', codingSchemeDesignator: 'SCT', codeMeaning: 'Finding Site' },
           grp.findingSite,
         ),
@@ -625,18 +823,18 @@ export async function serializeMeasurementSr({
           m.measurementMethod,
         ),
         makeTextItem(
-          'HAS PROPERTIES',
+          'HAS CONCEPT MOD',
           { codeValue: '111001', codingSchemeDesignator: 'DCM', codeMeaning: 'Algorithm Name' },
           algorithmName,
         ),
         makeTextItem(
-          'HAS PROPERTIES',
+          'HAS CONCEPT MOD',
           { codeValue: '111003', codingSchemeDesignator: 'DCM', codeMeaning: 'Algorithm Version' },
           appVersion,
         ),
         ...(algorithmParams
           ? [makeTextItem(
-              'HAS PROPERTIES',
+              'HAS CONCEPT MOD',
               { codeValue: '111002', codingSchemeDesignator: 'DCM', codeMeaning: 'Algorithm Parameters' },
               algorithmParams,
             )]
@@ -714,6 +912,9 @@ export async function serializeMeasurementSr({
     studyIdVal,
     refSlice0.referringPhysicianName,
     cleanSeriesDescription,
+    appName,
+    appVersion,
+    clampString(method?.deviceSerialNumber || 'NEURODESK-WEBAPP', 64),
     softwareVersions,
     algorithmName,
     algorithmParams,
@@ -721,7 +922,11 @@ export async function serializeMeasurementSr({
       g.trackingId,
       g.finding?.codeMeaning || '',
       g.findingSite?.codeMeaning || '',
-      ...g.measurements.flatMap(m => [m.quantity.codeMeaning, m.unit.codeMeaning]),
+      ...g.measurements.flatMap(m => [
+        m.quantity.codeMeaning,
+        m.unit.codeMeaning,
+        m.measurementMethod?.codeMeaning || '',
+      ]),
     ]),
   ];
   const needUtf8Charset = refSlice0.specificCharacterSet === 'ISO_IR 192' || textValues.some(v => v && hasNonAscii(v));
@@ -806,6 +1011,12 @@ export async function serializeMeasurementSr({
       issuerOfPatientId: sourceContext.issuerOfPatientId,
       originalAttributes: sourceContext.originalAttributes,
       referencedSegSopUid: referencedSeg?.sopInstanceUid || null,
+      contentDate: effDate,
+      contentTime: effTime,
+      expectedGroups: normGroups,
+      algorithmName,
+      algorithmVersion: appVersion,
+      algorithmParameters: algorithmParams || null,
     },
     expectedMeasurements,
     expectedEvidenceUids,
@@ -839,6 +1050,8 @@ export function verifyReadBackSr({
   sourceContext,
   spatialReferenceRole,
   expectedMeasurements,
+  expectedGroups = null,
+  expectedMethod = null,
   referencedSeg = null,
   expectedSopClassUid = SOP_COMPREHENSIVE_SR_STORAGE,
   expectedSeriesUid = null,
@@ -851,6 +1064,9 @@ export function verifyReadBackSr({
   const expectedEvidenceUids = refSeries.slices.map(s => s.sopInstanceUid);
   if (referencedSeg?.sopInstanceUid) expectedEvidenceUids.push(referencedSeg.sopInstanceUid);
 
+  const flatMeasurements = expectedMeasurements
+    || (expectedGroups ? expectedGroups.flatMap(g => g.measurements || []) : []);
+
   return verifySerializedSr({
     bytes: raw,
     expectedMeta: {
@@ -862,8 +1078,12 @@ export function verifyReadBackSr({
       issuerOfPatientId: sourceContext.issuerOfPatientId,
       originalAttributes: sourceContext.originalAttributes,
       referencedSegSopUid: referencedSeg?.sopInstanceUid || null,
+      expectedGroups,
+      algorithmName: expectedMethod?.algorithmName ?? (expectedMethod?.app ? clampString(expectedMethod.app, 64) : null),
+      algorithmVersion: expectedMethod?.version ? clampString(expectedMethod.version, 64) : null,
+      algorithmParameters: expectedMethod?.parameters ? String(expectedMethod.parameters) : null,
     },
-    expectedMeasurements,
+    expectedMeasurements: flatMeasurements,
     expectedEvidenceUids,
     numericTolerance,
   });

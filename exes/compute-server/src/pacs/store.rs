@@ -26,10 +26,10 @@ use super::adapter::{
 use super::config::{PacsConfig, PacsNodeConfig, PacsOperation};
 use super::dicom::{
     is_allowed_derived_mr_nested_tag, is_allowed_derived_mr_tag, is_allowed_seg_nested_tag,
-    is_allowed_seg_tag, is_allowed_sr_nested_tag, is_allowed_sr_tag, item_ascii, item_ds_vec,
-    item_f64, item_seq, item_u16, new_dicom_uid, parse_dicom, DicomItem, FrameGeometry,
-    OriginalAttributes, ParsedDicom, SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE,
-    SOP_MR_IMAGE_STORAGE, SOP_SEG_STORAGE,
+    is_allowed_seg_tag, is_allowed_sr_nested_tag, is_allowed_sr_tag, is_valid_uid, item_ascii,
+    item_ds_vec, item_f64, item_seq, item_u16, item_u32_vec, new_dicom_uid, parse_dicom, DicomItem,
+    FrameGeometry, OriginalAttributes, ParsedDicom, SOP_COMPREHENSIVE_SR_STORAGE,
+    SOP_ENHANCED_SR_STORAGE, SOP_MR_IMAGE_STORAGE, SOP_SEG_STORAGE,
 };
 
 /// Study-level access restriction attached to an operator grant.
@@ -199,6 +199,10 @@ pub struct RetrievedObjectRecord {
     pub frame_of_reference_uid: String,
     pub transfer_syntax_uid: String,
     pub frames: Vec<FrameGeometry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slice_thickness: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing_between_slices: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub adapter_local_id: Option<String>,
 }
@@ -274,6 +278,8 @@ struct ExportSlotRecord {
     sop_class_uid: Option<String>,
     transfer_syntax_uid: Option<String>,
     source_image_sop_uids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    segment_numbers: Vec<u16>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -282,6 +288,10 @@ struct ReferencedSegRecord {
     export_id: String,
     series_instance_uid: String,
     sop_instance_uid: String,
+    #[serde(default)]
+    manifest_digest: String,
+    #[serde(default)]
+    segment_numbers: Vec<u16>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -618,6 +628,21 @@ fn has_meaningful_filter(filters: &SearchFilters) -> bool {
 
 fn approx_eq_slice(a: &[f64], b: &[f64], tol: f64) -> bool {
     a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| (x - y).abs() <= tol)
+}
+
+fn is_valid_dicom_date(s: &str) -> bool {
+    s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_valid_dicom_time(s: &str) -> bool {
+    let (whole, frac) = s.split_once('.').map_or((s, None), |(w, f)| (w, Some(f)));
+    if whole.len() != 6 || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    match frac {
+        None => true,
+        Some(f) => !f.is_empty() && f.len() <= 6 && f.bytes().all(|b| b.is_ascii_digit()),
+    }
 }
 
 impl PacsStore {
@@ -1154,11 +1179,25 @@ impl PacsStore {
                 .filter(|f| grant.output_families.contains(f))
                 .cloned()
                 .collect();
+            let accepted_sop_classes: Vec<String> = node
+                .accepted_sop_classes
+                .iter()
+                .filter(|cls| match cls.as_str() {
+                    SOP_MR_IMAGE_STORAGE => families.iter().any(|f| f == "derivedMR"),
+                    SOP_SEG_STORAGE => families.iter().any(|f| f == "seg"),
+                    SOP_COMPREHENSIVE_SR_STORAGE | SOP_ENHANCED_SR_STORAGE => {
+                        families.iter().any(|f| f == "sr")
+                    }
+                    _ => false,
+                })
+                .cloned()
+                .collect();
             nodes.push(json!({
                 "id": node.id,
                 "profileRevision": node.profile_revision,
                 "operations": ops,
                 "outputFamilies": families,
+                "acceptedSopClasses": accepted_sop_classes,
                 "verification": node.verification,
             }));
         }
@@ -2731,6 +2770,8 @@ impl PacsStore {
                                 frame_of_reference_uid: parsed.frame_of_reference_uid,
                                 transfer_syntax_uid: parsed.transfer_syntax_uid,
                                 frames,
+                                slice_thickness: parsed.slice_thickness,
+                                spacing_between_slices: parsed.spacing_between_slices,
                                 adapter_local_id,
                             });
                         }
@@ -3488,15 +3529,29 @@ impl PacsStore {
                                 "mapping.referencedExportId must reference a 'seg' export for the same retrieval and destination node",
                             ));
                         }
+                        if seg_exp.status != ExportStatus::Sealed
+                            || seg_exp.manifest_digest.is_none()
+                        {
+                            return Err(ApiError::conflict(
+                                "mapping.referencedExportId must reference a sealed 'seg' export",
+                            ));
+                        }
                         let Some(seg_slot) = seg_exp.slots.first() else {
                             return Err(ApiError::invalid_spec(
                                 "referenced SEG export has no reserved slot",
                             ));
                         };
+                        if seg_slot.sha256.is_none() {
+                            return Err(ApiError::conflict(
+                                "referenced SEG export has no uploaded object",
+                            ));
+                        }
                         referenced_seg = Some(ReferencedSegRecord {
                             export_id: seg_exp.export_id.clone(),
                             series_instance_uid: seg_exp.series_instance_uid.clone(),
                             sop_instance_uid: seg_slot.sop_instance_uid.clone(),
+                            manifest_digest: seg_exp.manifest_digest.clone().unwrap_or_default(),
+                            segment_numbers: seg_slot.segment_numbers.clone(),
                         });
                     }
                 }
@@ -3627,6 +3682,7 @@ impl PacsStore {
                 sop_class_uid: None,
                 transfer_syntax_uid: None,
                 source_image_sop_uids: Vec::new(),
+                segment_numbers: Vec::new(),
             })
             .collect();
 
@@ -3680,7 +3736,7 @@ impl PacsStore {
         slot: &ExportSlotRecord,
         ret: &RetrievalRecord,
         node: &PacsNodeConfig,
-    ) -> Result<Vec<String>, ApiError> {
+    ) -> Result<(Vec<String>, Vec<u16>), ApiError> {
         if parsed.series_instance_uid != exp.series_instance_uid {
             return Err(ApiError::invalid_spec(
                 "SeriesInstanceUID does not match reserved export series UID",
@@ -3881,9 +3937,16 @@ impl PacsStore {
                         ));
                     }
                 }
-                Ok(parsed.source_image_sop_uids.clone())
+                Ok((parsed.source_image_sop_uids.clone(), Vec::new()))
             }
             "seg" => {
+                if !is_valid_dicom_date(&parsed.content_date)
+                    || !is_valid_dicom_time(&parsed.content_time)
+                {
+                    return Err(ApiError::invalid_spec(
+                        "seg export requires valid Type 1 ContentDate (0008,0023) and ContentTime (0008,0033)",
+                    ));
+                }
                 if parsed.sop_class_uid != SOP_SEG_STORAGE {
                     return Err(ApiError::invalid_spec(
                         "seg export requires Segmentation Storage SOPClassUID",
@@ -4001,6 +4064,13 @@ impl PacsStore {
                         ));
                     }
                 }
+                for expected_num in 1..=(seg_seq.len() as u16) {
+                    if !valid_segment_numbers.contains(&expected_num) {
+                        return Err(ApiError::invalid_spec(format!(
+                            "SegmentSequence SegmentNumber values must be contiguous starting at 1 (missing {expected_num})"
+                        )));
+                    }
+                }
 
                 // Validate SharedFunctionalGroupsSequence (5200,9229).
                 let shared = parsed
@@ -4015,23 +4085,60 @@ impl PacsStore {
                 let seg_iop = item_seq(shared, (0x0020, 0x9116))
                     .and_then(|s| s.first())
                     .and_then(|i| item_ds_vec(i, (0x0020, 0x0037), 6));
-                let seg_ps = item_seq(shared, (0x0028, 0x9110))
-                    .and_then(|s| s.first())
-                    .and_then(|i| item_ds_vec(i, (0x0028, 0x0030), 2));
-                match (seg_iop, ref_frame0.image_orientation_patient) {
-                    (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => {}
+                let pm_item = item_seq(shared, (0x0028, 0x9110)).and_then(|s| s.first());
+                let seg_ps = pm_item.and_then(|i| item_ds_vec(i, (0x0028, 0x0030), 2));
+                let seg_st = pm_item
+                    .and_then(|i| item_ds_vec(i, (0x0018, 0x0050), 1))
+                    .and_then(|v| v.first().copied());
+                let ref_iop = match (seg_iop, ref_frame0.image_orientation_patient) {
+                    (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => b,
                     _ => {
                         return Err(ApiError::invalid_spec(
                             "seg SharedFunctionalGroups ImageOrientationPatient does not match spatial reference series",
                         ));
                     }
-                }
+                };
                 match (seg_ps, ref_frame0.pixel_spacing) {
                     (Some(a), Some(b)) if approx_eq_slice(&a, &b, 1e-4) => {}
                     _ => {
                         return Err(ApiError::invalid_spec(
                             "seg SharedFunctionalGroups PixelSpacing does not match spatial reference series",
                         ));
+                    }
+                }
+                let slice_normal = [
+                    ref_iop[1] * ref_iop[5] - ref_iop[2] * ref_iop[4],
+                    ref_iop[2] * ref_iop[3] - ref_iop[0] * ref_iop[5],
+                    ref_iop[0] * ref_iop[4] - ref_iop[1] * ref_iop[3],
+                ];
+                let expected_slice_thickness = ref_obj0.slice_thickness.or_else(|| {
+                    let mut projs: Vec<f64> = spatial_input
+                        .objects
+                        .iter()
+                        .filter_map(|o| o.frames.first().and_then(|f| f.image_position_patient))
+                        .map(|p| {
+                            p[0] * slice_normal[0] + p[1] * slice_normal[1] + p[2] * slice_normal[2]
+                        })
+                        .collect();
+                    projs.sort_by(|a, b| a.total_cmp(b));
+                    projs.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+                    if projs.len() >= 2 {
+                        Some((projs[1] - projs[0]).abs())
+                    } else {
+                        ref_obj0.spacing_between_slices
+                    }
+                });
+                let Some(got_st) = seg_st.filter(|v| v.is_finite() && *v > 0.0) else {
+                    return Err(ApiError::invalid_spec(
+                        "seg SharedFunctionalGroups PixelMeasuresSequence requires positive finite SliceThickness (0018,0050)",
+                    ));
+                };
+                if let Some(exp_st) = expected_slice_thickness {
+                    let st_tol = 0.05_f64.max(node.geometry_tolerance_mm);
+                    if (got_st - exp_st).abs() > st_tol {
+                        return Err(ApiError::invalid_spec(format!(
+                            "seg SharedFunctionalGroups SliceThickness ({got_st}) does not match spatial reference series ({exp_st})"
+                        )));
                     }
                 }
 
@@ -4053,6 +4160,9 @@ impl PacsStore {
                     .collect();
                 let mut ref_sops_set = BTreeSet::new();
                 let mut seen_seg_planes: BTreeSet<(u16, i64, i64, i64)> = BTreeSet::new();
+                let mut frame_plane_entries: Vec<(u16, i64, Option<Vec<u32>>)> =
+                    Vec::with_capacity(per_frame.len());
+                let mut active_plane_projs: BTreeSet<i64> = BTreeSet::new();
                 for pf in per_frame {
                     let seg_num = item_seq(pf, (0x0062, 0x000A))
                         .and_then(|s| s.first())
@@ -4115,7 +4225,37 @@ impl PacsStore {
                             "seg export contains duplicate (SegmentNumber, ImagePositionPatient) frame",
                         ));
                     }
+                    let proj_key = ((ipp[0] * slice_normal[0]
+                        + ipp[1] * slice_normal[1]
+                        + ipp[2] * slice_normal[2])
+                        * 1000.0)
+                        .round() as i64;
+                    active_plane_projs.insert(proj_key);
+                    let dim_idx_vals = item_seq(pf, (0x0020, 0x9111))
+                        .and_then(|s| s.first())
+                        .and_then(|fc| item_u32_vec(fc, (0x0020, 0x9157)));
+                    frame_plane_entries.push((seg_num, proj_key, dim_idx_vals));
                     ref_sops_set.insert(src_uid);
+                }
+
+                let plane_ranks: BTreeMap<i64, u32> = active_plane_projs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &k)| (k, (i + 1) as u32))
+                    .collect();
+                for (seg_num, proj_key, dim_idx_vals) in frame_plane_entries {
+                    let expected_rank = plane_ranks[&proj_key];
+                    let Some(vals) = dim_idx_vals else {
+                        return Err(ApiError::invalid_spec(
+                            "seg per-frame FrameContentSequence requires DimensionIndexValues (0020,9157)",
+                        ));
+                    };
+                    if vals.len() != 2 || vals[0] != seg_num as u32 || vals[1] != expected_rank {
+                        return Err(ApiError::invalid_spec(format!(
+                            "seg per-frame DimensionIndexValues {:?} must equal [{seg_num}, {expected_rank}]",
+                            vals
+                        )));
+                    }
                 }
 
                 // Validate ReferencedSeriesSequence (0008,1115) references only retrieved series/instances.
@@ -4145,9 +4285,19 @@ impl PacsStore {
                         }
                     }
                 }
-                Ok(ref_sops_set.into_iter().collect())
+                Ok((
+                    ref_sops_set.into_iter().collect(),
+                    valid_segment_numbers.into_iter().collect(),
+                ))
             }
             "sr" => {
+                if !is_valid_dicom_date(&parsed.content_date)
+                    || !is_valid_dicom_time(&parsed.content_time)
+                {
+                    return Err(ApiError::invalid_spec(
+                        "sr export requires valid Type 1 ContentDate (0008,0023) and ContentTime (0008,0033)",
+                    ));
+                }
                 if parsed.sop_class_uid != SOP_COMPREHENSIVE_SR_STORAGE
                     && parsed.sop_class_uid != SOP_ENHANCED_SR_STORAGE
                 {
@@ -4232,8 +4382,6 @@ impl PacsStore {
                         seg_ref.series_instance_uid.as_str(),
                     );
                 }
-                let allowed_evidence: BTreeSet<&str> =
-                    allowed_evidence_series.keys().copied().collect();
 
                 // Validate CurrentRequestedProcedureEvidenceSequence (0040,A375).
                 let evidence_seq = parsed.sequences.get(&(0x0040, 0xA375)).ok_or_else(|| {
@@ -4280,26 +4428,86 @@ impl PacsStore {
                     ));
                 }
 
-                // Walk ContentSequence to verify numeric measurements (with UCUM units) and SOP refs.
+                // Walk ContentSequence to verify TID 1500 structure, coded NUMs, relationships, and evidence-backed SOP refs.
+                fn has_valid_code(item: &DicomItem, seq_tag: (u16, u16)) -> bool {
+                    item_seq(item, seq_tag)
+                        .and_then(|s| s.first())
+                        .is_some_and(|c| {
+                            item_ascii(c, (0x0008, 0x0100)).is_some_and(|v| !v.is_empty())
+                                && item_ascii(c, (0x0008, 0x0102)).is_some_and(|v| !v.is_empty())
+                                && item_ascii(c, (0x0008, 0x0104)).is_some_and(|v| !v.is_empty())
+                        })
+                }
+                fn item_concept_is(item: &DicomItem, code_val: &str, scheme: &str) -> bool {
+                    item_seq(item, (0x0040, 0xA043))
+                        .and_then(|s| s.first())
+                        .is_some_and(|c| {
+                            item_ascii(c, (0x0008, 0x0100)).as_deref() == Some(code_val)
+                                && item_ascii(c, (0x0008, 0x0102)).as_deref() == Some(scheme)
+                        })
+                }
                 fn walk_sr_content(
                     items: &[DicomItem],
-                    allowed_sops: &BTreeSet<&str>,
+                    evidence_sops: &BTreeSet<String>,
+                    referenced_seg: Option<&ReferencedSegRecord>,
                     num_count: &mut usize,
                     content_sops: &mut BTreeSet<String>,
                 ) -> Result<(), ApiError> {
                     for item in items {
+                        let rel = item_ascii(item, (0x0040, 0xA010)).unwrap_or_default();
+                        if item_concept_is(item, "363698007", "SCT") && rel != "HAS CONCEPT MOD" {
+                            return Err(ApiError::invalid_spec(
+                                "sr Finding Site (363698007, SCT) must use relationship HAS CONCEPT MOD",
+                            ));
+                        }
+                        if (item_concept_is(item, "111001", "DCM")
+                            || item_concept_is(item, "111002", "DCM")
+                            || item_concept_is(item, "111003", "DCM"))
+                            && rel != "HAS CONCEPT MOD"
+                        {
+                            return Err(ApiError::invalid_spec(
+                                "sr Algorithm Name/Version/Parameters (TID 4019) must use relationship HAS CONCEPT MOD",
+                            ));
+                        }
                         if let Some(refs) = item_seq(item, (0x0008, 0x1199)) {
                             for r in refs {
                                 let uid = item_ascii(r, (0x0008, 0x1155)).unwrap_or_default();
-                                if !allowed_sops.contains(uid.as_str()) {
+                                if !evidence_sops.contains(uid.as_str()) {
                                     return Err(ApiError::invalid_spec(format!(
-                                        "sr ContentSequence references unauthorized SOPInstanceUID '{uid}'"
+                                        "sr ContentSequence references SOPInstanceUID '{uid}' absent from CurrentRequestedProcedureEvidenceSequence"
                                     )));
+                                }
+                                let ref_cls = item_ascii(r, (0x0008, 0x1150)).unwrap_or_default();
+                                if ref_cls == SOP_SEG_STORAGE || r.contains_key(&(0x0062, 0x000B)) {
+                                    let Some(seg_ref) = referenced_seg else {
+                                        return Err(ApiError::invalid_spec(
+                                            "sr ContentSequence references a SEG instance without mapping.referencedExportId",
+                                        ));
+                                    };
+                                    if uid != seg_ref.sop_instance_uid {
+                                        return Err(ApiError::invalid_spec(
+                                            "sr ContentSequence SEG reference does not match companion SEG SOPInstanceUID",
+                                        ));
+                                    }
+                                    if let Some(seg_num) = item_u16(r, (0x0062, 0x000B)) {
+                                        if !seg_ref.segment_numbers.is_empty()
+                                            && !seg_ref.segment_numbers.contains(&seg_num)
+                                        {
+                                            return Err(ApiError::invalid_spec(format!(
+                                                "sr ContentSequence references non-existent SegmentNumber {seg_num} in companion SEG"
+                                            )));
+                                        }
+                                    }
                                 }
                                 content_sops.insert(uid);
                             }
                         }
                         if item_ascii(item, (0x0040, 0xA040)).as_deref() == Some("NUM") {
+                            if !has_valid_code(item, (0x0040, 0xA043)) {
+                                return Err(ApiError::invalid_spec(
+                                    "sr NUM item requires coded ConceptNameCodeSequence (0040,A043)",
+                                ));
+                            }
                             let mv = item_seq(item, (0x0040, 0xA300))
                                 .and_then(|s| s.first())
                                 .ok_or_else(|| {
@@ -4307,20 +4515,26 @@ impl PacsStore {
                                         "sr NUM item missing MeasuredValueSequence (0040,A300)",
                                     )
                                 })?;
-                            let ds_ok = item_ascii(mv, (0x0040, 0xA30A))
+                            let Some(ds_val) = item_ascii(mv, (0x0040, 0xA30A))
                                 .and_then(|s| s.parse::<f64>().ok())
-                                .is_some_and(f64::is_finite);
-                            if !ds_ok {
+                                .filter(|v| v.is_finite())
+                            else {
                                 return Err(ApiError::invalid_spec(
                                     "sr NUM item has missing or non-finite NumericValue (0040,A30A)",
                                 ));
-                            }
-                            if mv.contains_key(&(0x0040, 0xA161))
-                                && item_f64(mv, (0x0040, 0xA161)).is_none()
-                            {
-                                return Err(ApiError::invalid_spec(
-                                    "sr NUM item has non-finite FloatingPointValue (0040,A161)",
-                                ));
+                            };
+                            if mv.contains_key(&(0x0040, 0xA161)) {
+                                let Some(fd_val) = item_f64(mv, (0x0040, 0xA161)) else {
+                                    return Err(ApiError::invalid_spec(
+                                        "sr NUM item has non-finite FloatingPointValue (0040,A161)",
+                                    ));
+                                };
+                                let tol = (1e-6 * fd_val.abs().max(1.0)).max(1e-6);
+                                if (ds_val - fd_val).abs() > tol {
+                                    return Err(ApiError::invalid_spec(
+                                        "sr NUM item NumericValue (0040,A30A) disagrees with FloatingPointValue (0040,A161)",
+                                    ));
+                                }
                             }
                             let unit_ok = item_seq(mv, (0x0040, 0x08EA))
                                 .and_then(|s| s.first())
@@ -4337,7 +4551,13 @@ impl PacsStore {
                             *num_count += 1;
                         }
                         if let Some(children) = item_seq(item, (0x0040, 0xA730)) {
-                            walk_sr_content(children, allowed_sops, num_count, content_sops)?;
+                            walk_sr_content(
+                                children,
+                                evidence_sops,
+                                referenced_seg,
+                                num_count,
+                                content_sops,
+                            )?;
                         }
                     }
                     Ok(())
@@ -4346,11 +4566,98 @@ impl PacsStore {
                 let content_seq = parsed.sequences.get(&(0x0040, 0xA730)).ok_or_else(|| {
                     ApiError::invalid_spec("sr requires ContentSequence (0040,A730)")
                 })?;
+                // Validate required TID 1500 root observation context and Imaging Measurements -> Measurement Group hierarchy.
+                let has_lang = content_seq.iter().any(|i| {
+                    item_ascii(i, (0x0040, 0xA010)).as_deref() == Some("HAS CONCEPT MOD")
+                        && item_concept_is(i, "121049", "DCM")
+                        && has_valid_code(i, (0x0040, 0xA168))
+                });
+                let has_obs_type = content_seq.iter().any(|i| {
+                    item_ascii(i, (0x0040, 0xA010)).as_deref() == Some("HAS OBS CONTEXT")
+                        && item_concept_is(i, "121005", "DCM")
+                        && has_valid_code(i, (0x0040, 0xA168))
+                });
+                let has_obs_name = content_seq.iter().any(|i| {
+                    item_ascii(i, (0x0040, 0xA010)).as_deref() == Some("HAS OBS CONTEXT")
+                        && item_concept_is(i, "121013", "DCM")
+                        && item_ascii(i, (0x0040, 0xA160)).is_some_and(|s| !s.is_empty())
+                });
+                if !has_lang || !has_obs_type || !has_obs_name {
+                    return Err(ApiError::invalid_spec(
+                        "sr TID 1500 root requires Language (121049), Observer Type (121005), and Device Observer Name (121013) observation context",
+                    ));
+                }
+                let img_meas = content_seq
+                    .iter()
+                    .find(|i| {
+                        item_ascii(i, (0x0040, 0xA010)).as_deref() == Some("CONTAINS")
+                            && item_ascii(i, (0x0040, 0xA040)).as_deref() == Some("CONTAINER")
+                            && item_concept_is(i, "126010", "DCM")
+                    })
+                    .ok_or_else(|| {
+                        ApiError::invalid_spec(
+                            "sr TID 1500 requires CONTAINS Imaging Measurements (126010, DCM) container",
+                        )
+                    })?;
+                let groups: Vec<&DicomItem> = item_seq(img_meas, (0x0040, 0xA730))
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter(|i| {
+                        item_ascii(i, (0x0040, 0xA010)).as_deref() == Some("CONTAINS")
+                            && item_ascii(i, (0x0040, 0xA040)).as_deref() == Some("CONTAINER")
+                            && item_concept_is(i, "125007", "DCM")
+                    })
+                    .collect();
+                if groups.is_empty() {
+                    return Err(ApiError::invalid_spec(
+                        "sr TID 1500 Imaging Measurements requires at least one Measurement Group (125007, DCM)",
+                    ));
+                }
+                for grp in &groups {
+                    let g_children = item_seq(grp, (0x0040, 0xA730)).unwrap_or(&[]);
+                    let has_trk_id = g_children.iter().any(|i| {
+                        item_ascii(i, (0x0040, 0xA010)).as_deref() == Some("HAS OBS CONTEXT")
+                            && item_ascii(i, (0x0040, 0xA040)).as_deref() == Some("TEXT")
+                            && item_concept_is(i, "112039", "DCM")
+                            && item_ascii(i, (0x0040, 0xA160)).is_some_and(|s| !s.is_empty())
+                    });
+                    let has_trk_uid = g_children.iter().any(|i| {
+                        item_ascii(i, (0x0040, 0xA010)).as_deref() == Some("HAS OBS CONTEXT")
+                            && item_ascii(i, (0x0040, 0xA040)).as_deref() == Some("UIDREF")
+                            && item_concept_is(i, "112040", "DCM")
+                            && item_ascii(i, (0x0040, 0xA124)).is_some_and(|s| is_valid_uid(&s))
+                    });
+                    if !has_trk_id || !has_trk_uid {
+                        return Err(ApiError::invalid_spec(
+                            "sr Measurement Group requires Tracking Identifier (112039) and Tracking Unique Identifier (112040)",
+                        ));
+                    }
+                    let has_src_series = g_children
+                        .iter()
+                        .any(|i| item_concept_is(i, "121232", "DCM"));
+                    let has_ref_seg = g_children
+                        .iter()
+                        .any(|i| item_concept_is(i, "121191", "DCM"));
+                    if has_src_series && !has_ref_seg {
+                        return Err(ApiError::invalid_spec(
+                            "sr Source series for segmentation (121232, DCM) is only permitted with a Referenced Segment (121191, DCM)",
+                        ));
+                    }
+                    let group_has_num = g_children
+                        .iter()
+                        .any(|i| item_ascii(i, (0x0040, 0xA040)).as_deref() == Some("NUM"));
+                    if !group_has_num {
+                        return Err(ApiError::invalid_spec(
+                            "sr Measurement Group must contain at least one NUM measurement",
+                        ));
+                    }
+                }
                 let mut num_count = 0usize;
                 let mut content_sops = BTreeSet::new();
                 walk_sr_content(
                     content_seq,
-                    &allowed_evidence,
+                    &evidence_sops,
+                    exp.referenced_seg.as_ref(),
                     &mut num_count,
                     &mut content_sops,
                 )?;
@@ -4368,7 +4675,7 @@ impl PacsStore {
                         ));
                     }
                 }
-                Ok(evidence_sops.into_iter().collect())
+                Ok((evidence_sops.into_iter().collect(), Vec::new()))
             }
             _ => Err(ApiError::invalid_spec(format!(
                 "unsupported export family '{}'",
@@ -4441,7 +4748,8 @@ impl PacsStore {
             .slots
             .get(slot_index)
             .ok_or_else(|| ApiError::invalid_spec("slot out of range"))?;
-        let referenced_sops = Self::validate_export_object(&parsed, &exp, slot, &ret, &node)?;
+        let (referenced_sops, segment_numbers) =
+            Self::validate_export_object(&parsed, &exp, slot, &ret, &node)?;
 
         let digest = sha256_bytes(bytes);
         let mut st = self.state.lock().unwrap();
@@ -4474,6 +4782,7 @@ impl PacsStore {
         slot_mut.sop_class_uid = Some(parsed.sop_class_uid);
         slot_mut.transfer_syntax_uid = Some(parsed.transfer_syntax_uid);
         slot_mut.source_image_sop_uids = referenced_sops;
+        slot_mut.segment_numbers = segment_numbers;
         let resp = json!({
             "exportId": exp_mut.export_id,
             "slot": slot_index,
@@ -4766,6 +5075,39 @@ impl PacsStore {
             return Err(ApiError::forbidden(
                 "destination grant no longer authorizes this study",
             ));
+        }
+
+        if exp.family == "sr" {
+            if let Some(ref seg_ref) = exp.referenced_seg {
+                let seg_delivered = {
+                    let st = self.state.lock().unwrap();
+                    let live_accepted = st.transfers.values().any(|t| {
+                        t.direction == TransferDirection::Delivery
+                            && t.owner == owner
+                            && t.node_id == exp.node_id
+                            && t.resource_id == seg_ref.export_id
+                            && t.state == TransferState::Accepted
+                    });
+                    if live_accepted {
+                        true
+                    } else {
+                        let prot = self.protected.lock().unwrap();
+                        prot.iter().any(|p| {
+                            p.owner == owner
+                                && p.destination_identity == exp.destination_identity
+                                && p.family == "seg"
+                                && p.series_instance_uid == seg_ref.series_instance_uid
+                                && p.sop_instance_uids.contains(&seg_ref.sop_instance_uid)
+                                && p.outcome == TransferState::Accepted
+                        })
+                    }
+                };
+                if !seg_delivered {
+                    return Err(ApiError::conflict(
+                        "companion SEG export must be accepted by the destination before delivering a referencing SR",
+                    ));
+                }
+            }
         }
 
         if let Some(existing_tid) = &exp.transfer_id {
@@ -6541,6 +6883,7 @@ fn export_reservation_response(exp: &ExportRecord) -> Value {
             "slot": s.slot,
             "sopInstanceUid": s.sop_instance_uid,
         })).collect::<Vec<_>>(),
+        "createdAt": exp.created_at,
         "expiresAt": exp.expires_at,
     })
 }
@@ -6565,6 +6908,7 @@ fn sealed_export_response(exp: &ExportRecord, ret: &RetrievalRecord, priors: Vec
             "studyInstanceUid": ret.study_instance_uid,
         },
         "priorDeliveries": priors,
+        "createdAt": exp.created_at,
         "expiresAt": exp.expires_at,
     })
 }

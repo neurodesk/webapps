@@ -115,6 +115,8 @@ pub struct ParsedDicom {
     pub issuer_of_patient_id: String,
     pub original_attributes: OriginalAttributes,
     pub study_date: String,
+    pub content_date: String,
+    pub content_time: String,
     pub study_description: String,
     pub series_description: String,
     pub series_number: Option<i32>,
@@ -649,6 +651,8 @@ pub fn parse_dicom(bytes: &[u8]) -> Result<ParsedDicom, String> {
             (0x0008, 0x0016) => out.sop_class_uid = ascii_trim(v),
             (0x0008, 0x0018) => out.sop_instance_uid = ascii_trim(v),
             (0x0008, 0x0020) => out.study_date = ascii_trim(v),
+            (0x0008, 0x0023) => out.content_date = ascii_trim(v),
+            (0x0008, 0x0033) => out.content_time = ascii_trim(v),
             (0x0008, 0x0050) => out.original_attributes.accession_number = decode_text(v, charset)?,
             (0x0008, 0x0060) => out.modality = ascii_trim(v),
             (0x0008, 0x0070) => out.manufacturer = decode_text(v, charset)?,
@@ -1138,7 +1142,11 @@ pub fn is_allowed_seg_nested_tag(parent: (u16, u16), child: (u16, u16)) -> bool 
         }
         (0x0008, 0x2112) => matches!(
             child,
-            (0x0008, 0x1150) | (0x0008, 0x1155) | (0x0008, 0x1160) | (0x0040, 0xA170)
+            (0x0008, 0x1150)
+                | (0x0008, 0x1155)
+                | (0x0008, 0x1160)
+                | (0x0028, 0x135A)
+                | (0x0040, 0xA170)
         ),
         _ => false,
     }
@@ -1275,6 +1283,20 @@ pub fn item_ascii(item: &DicomItem, tag: (u16, u16)) -> Option<String> {
 pub fn item_u16(item: &DicomItem, tag: (u16, u16)) -> Option<u16> {
     match item.get(&tag) {
         Some(DicomVal::Leaf(b)) if b.len() >= 2 => Some(u16le(b, 0)),
+        _ => None,
+    }
+}
+
+/// Helper: extract `Vec<u32>` LE leaf (VR = UL) from a parsed `DicomItem`.
+pub fn item_u32_vec(item: &DicomItem, tag: (u16, u16)) -> Option<Vec<u32>> {
+    match item.get(&tag) {
+        Some(DicomVal::Leaf(b)) if !b.is_empty() && b.len().is_multiple_of(4) => {
+            let mut out = Vec::with_capacity(b.len() / 4);
+            for &chunk in b.as_chunks::<4>().0 {
+                out.push(u32::from_le_bytes(chunk));
+            }
+            Some(out)
+        }
         _ => None,
     }
 }

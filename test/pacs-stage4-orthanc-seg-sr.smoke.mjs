@@ -502,14 +502,28 @@ test('Stage 4 two-Orthanc + Brain Extraction browser workflow + Stone Web Viewer
     writeFileSync(segTmp, segFileBytes);
     writeFileSync(srTmp, srFileBytes);
     const pyOut = execFileSync('python3', ['-c', `
-import json, sys, pydicom
+import json, re, sys, pydicom
 seg = pydicom.dcmread(sys.argv[1])
 sr = pydicom.dcmread(sys.argv[2])
 assert seg.Modality == 'SEG' and seg.SegmentationType == 'BINARY'
+assert re.match(r'^\\d{8}$', str(getattr(seg, 'ContentDate', ''))), 'Orthanc SEG missing ContentDate'
+assert re.match(r'^\\d{6}', str(getattr(seg, 'ContentTime', ''))), 'Orthanc SEG missing ContentTime'
 assert seg.PatientID == 'ORTH-STG4'
+assert list(seg.PerFrameFunctionalGroupsSequence[0].FrameContentSequence[0].DimensionIndexValues) == [1, 1]
+assert str(seg.PerFrameFunctionalGroupsSequence[0].DerivationImageSequence[0].SourceImageSequence[0].SpatialLocationsPreserved) == 'YES'
 assert int(seg.pixel_array.sum()) > 100
 assert sr.Modality == 'SR' and sr.CompletionFlag == 'COMPLETE'
+assert re.match(r'^\\d{8}$', str(getattr(sr, 'ContentDate', ''))), 'Orthanc SR missing ContentDate'
+assert re.match(r'^\\d{6}', str(getattr(sr, 'ContentTime', ''))), 'Orthanc SR missing ContentTime'
 assert sr.ContentTemplateSequence[0].TemplateIdentifier == '1500'
+def check_rels(seq):
+    for item in seq:
+        cn = item.ConceptNameCodeSequence[0] if hasattr(item, 'ConceptNameCodeSequence') and len(item.ConceptNameCodeSequence) else None
+        if cn is not None and str(cn.CodeValue) in ('363698007', '111001', '111002', '111003'):
+            assert item.RelationshipType == 'HAS CONCEPT MOD', (str(cn.CodeValue), item.RelationshipType)
+        if hasattr(item, 'ContentSequence'):
+            check_rels(item.ContentSequence)
+check_rels(sr.ContentSequence)
 ev = {str(s.ReferencedSOPInstanceUID) for st in sr.CurrentRequestedProcedureEvidenceSequence for ser in st.ReferencedSeriesSequence for s in ser.ReferencedSOPSequence}
 assert str(seg.SOPInstanceUID) in ev
 print(json.dumps({'segFrames': int(seg.NumberOfFrames), 'segVoxels': int(seg.pixel_array.sum()), 'srEvidenceCount': len(ev)}))

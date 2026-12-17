@@ -4,6 +4,7 @@ import { hasDicomCapability } from '../compute/client.js';
 import { createInfoDialog } from '../ui/renderInfoDialog.js';
 import { buildSourceContext } from '../pacs/source-context.js';
 import { computeResultDigest, serializeDerivedMrSeries } from '../pacs/derived-mr-exporter.js';
+import { SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE } from '../pacs/dicom-io.js';
 import { computeSegResultDigest, serializeDicomSeg } from '../pacs/seg-exporter.js';
 import { computeSrResultDigest, serializeMeasurementSr } from '../pacs/sr-exporter.js';
 
@@ -567,7 +568,23 @@ export function definePacsPanel(view = globalThis.window) {
       this.#onProgress?.(0.05);
 
       try {
-        const resultDigest = await computeSrResultDigest({ measurementGroups, method, referencedSeg });
+        let effectiveSopClassUid = sopClassUid;
+        if (!effectiveSopClassUid) {
+          const accepted = Array.isArray(node.acceptedSopClasses) ? node.acceptedSopClasses : [];
+          if (!accepted.length || accepted.includes(SOP_COMPREHENSIVE_SR_STORAGE)) {
+            effectiveSopClassUid = SOP_COMPREHENSIVE_SR_STORAGE;
+          } else if (accepted.includes(SOP_ENHANCED_SR_STORAGE)) {
+            effectiveSopClassUid = SOP_ENHANCED_SR_STORAGE;
+          } else {
+            throw new Error(`Destination node '${node.id}' does not accept Comprehensive SR or Enhanced SR SOP classes.`);
+          }
+        }
+        const resultDigest = await computeSrResultDigest({
+          measurementGroups,
+          method,
+          referencedSeg,
+          sopClassUid: effectiveSopClassUid,
+        });
         const mapping = {
           spatialReferenceRole,
           ...(referencedExportId ? { referencedExportId } : {}),
@@ -603,7 +620,7 @@ export function definePacsPanel(view = globalThis.window) {
           measurementGroups,
           referencedSeg,
           method,
-          ...(sopClassUid ? { sopClassUid } : {}),
+          sopClassUid: effectiveSopClassUid,
           seriesDescription,
           seriesNumber,
         });
@@ -1491,12 +1508,19 @@ export function definePacsPanel(view = globalThis.window) {
         };
         const node = this.#info?.dicom?.nodes?.find(n => n.id === sourceContext.nodeId);
         try {
-          await this.#onRetrieved?.({ sourceContext, node, client });
+          await this.#onRetrieved?.({ sourceContext, node, client, signal: controller.signal });
         } catch (hookErr) {
-          if (gen === this.#sessionGen) this.#activeRetrieval = prevActive;
+          if (gen === this.#sessionGen) {
+            this.#activeRetrieval = prevActive;
+            this.#onDiscarded?.();
+          }
           throw hookErr;
         }
         if (gen !== this.#sessionGen || controller.signal.aborted) {
+          if (gen === this.#sessionGen) {
+            this.#activeRetrieval = prevActive;
+            this.#onDiscarded?.();
+          }
           throw new DOMException('PACS retrieval cancelled', 'AbortError');
         }
         committed = true;
