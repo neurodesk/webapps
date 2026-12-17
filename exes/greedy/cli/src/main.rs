@@ -167,6 +167,7 @@ fn print_help() {
            -mm MASK        Moving-image mask: moving samples outside it are excluded\n\
            -oinv, -iw FILE Write inverse warp in deformable mode (or -iw IN OUT standalone)\n\
            -wp VALUE       Saved warp precision in voxels (default: 0.1; 0 for no quantization)\n\
+           -sv             Deformable mode: stationary velocity field (default: Greedy's compositive update)\n\
            -restrict-deformation WxWxW  Deformable mode: scale each update along the fixed grid's\n\
                            i, j, k axes, as ANTs' --restrict-deformation (default: 1x1x1)\n\
            -threads N      Limit the Rayon worker pool\n\

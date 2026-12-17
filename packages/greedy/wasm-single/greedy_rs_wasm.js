@@ -72,7 +72,30 @@ export class RegistrationChannels {
         }
     }
     /**
-     * Runs multichannel stationary-velocity deformable registration and
+     * Runs multichannel deformable registration with Greedy's default compositive update
+     * (no `-sv`), as `register_svf` otherwise does. The inverse warp is solved per voxel, as
+     * Greedy's `-iw` does.
+     * @param {string} metric
+     * @param {string} iterations
+     * @param {string | null | undefined} initial_matrix
+     * @param {number} warp_precision
+     * @returns {SvfResult}
+     */
+    register_compositive(metric, iterations, initial_matrix, warp_precision) {
+        const ptr0 = passStringToWasm0(metric, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(iterations, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(initial_matrix) ? 0 : passStringToWasm0(initial_matrix, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len2 = WASM_VECTOR_LEN;
+        const ret = wasm.registrationchannels_register_compositive(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, warp_precision);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return SvfResult.__wrap(ret[0]);
+    }
+    /**
+     * Runs multichannel stationary-velocity deformable registration (Greedy's `-sv`) and
      * returns both forward and inverse warps encoded at `warp_precision`
      * (`0.0` for lossless float32, `0.1` for Greedy's default).
      * @param {string} metric

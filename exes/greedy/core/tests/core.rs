@@ -1,15 +1,15 @@
 use greedy_rs_core::{
-    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, Grid, Interpolation, Mat4,
-    NiftiImage, NiftiSeries, ScalarType, SvfMetric, Transform, VectorField, affine_matrix,
-    affine_parameters, decode_image, decode_series, decode_vector_field, downsample_grid,
-    encode_image, encode_series, encode_vector_field, encode_vector_field_with_precision,
-    gaussian_smooth, grids_match, image_centers, invert_warp, ncc_score_gradient_affine,
-    nmi_score_gradient_affine, register_affine, register_affine_masked,
-    register_affine_multichannel, register_nmi_svf, register_nmi_svf_masked, register_rigid,
-    register_rigid_masked, register_rigid_multichannel, register_svf, register_svf_multichannel,
-    register_svf_multichannel_optional_inverse, register_svf_multichannel_restricted,
-    register_svf_with_inverse, reslice, reslice_with_background, reslice_with_interpolation,
-    score_affine, ssd_score_gradient,
+    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, DeformableUpdate, Grid,
+    Interpolation, Mat4, NiftiImage, NiftiSeries, ScalarType, SvfMetric, Transform, UNRESTRICTED,
+    VectorField, affine_matrix, affine_parameters, decode_image, decode_series,
+    decode_vector_field, downsample_grid, encode_image, encode_series, encode_vector_field,
+    encode_vector_field_with_precision, gaussian_smooth, grids_match, image_centers, invert_warp,
+    ncc_score_gradient_affine, nmi_score_gradient_affine, register_affine, register_affine_masked,
+    register_affine_multichannel, register_deformable_multichannel, register_nmi_svf,
+    register_nmi_svf_masked, register_rigid, register_rigid_masked, register_rigid_multichannel,
+    register_svf, register_svf_multichannel, register_svf_multichannel_optional_inverse,
+    register_svf_multichannel_restricted, register_svf_with_inverse, reslice,
+    reslice_with_background, reslice_with_interpolation, score_affine, ssd_score_gradient,
 };
 
 fn grid(dims: [usize; 3]) -> Grid {
@@ -2214,4 +2214,94 @@ fn restriction_weights_must_be_non_negative_and_not_all_zero() {
         .unwrap_err();
         assert!(error.to_string().contains("restriction weights"), "{error}");
     }
+}
+
+fn deformable_warp(
+    channels: Vec<Channel>,
+    update: DeformableUpdate,
+    iterations: [usize; 3],
+) -> (VectorField, VectorField) {
+    let (forward, inverse) = register_deformable_multichannel(
+        channels,
+        None,
+        None,
+        SvfMetric::Ncc([2; 3]),
+        iterations,
+        UNRESTRICTED,
+        update,
+        false,
+        true,
+        |_, _| {},
+    )
+    .unwrap();
+    (forward, inverse.unwrap())
+}
+
+/// Trilinear sample of a voxel-grid field (identity geometry) at a voxel position.
+fn sample_field(field: &VectorField, p: [f64; 3]) -> [f64; 3] {
+    let n = field.grid.dims;
+    let b = p.map(|x| x.floor() as usize);
+    let f = [0, 1, 2].map(|a| p[a] - b[a] as f64);
+    let mut out = [0.0; 3];
+    for dz in 0..2 {
+        for dy in 0..2 {
+            for dx in 0..2 {
+                let w = (if dx == 1 { f[0] } else { 1.0 - f[0] })
+                    * (if dy == 1 { f[1] } else { 1.0 - f[1] })
+                    * (if dz == 1 { f[2] } else { 1.0 - f[2] });
+                let v = field.data[(b[0] + dx) + n[0] * ((b[1] + dy) + n[1] * (b[2] + dz))];
+                for a in 0..3 {
+                    out[a] += w * v[a] as f64;
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn compositive_update_follows_the_shift_faster_and_inverts() {
+    // Greedy's default update moves up to 1 voxel per iteration, `-sv` up to half a voxel (the
+    // update is scaled by 1/128 into exp(64 v)), so after a few iterations the compositive warp
+    // has carried the fixed centre further along the 2-voxel shift. Its inverse is solved per
+    // voxel: composing the two returns each point to where it started.
+    let n = 24;
+    let channels = shifted_blob_channel(grid([n; 3]), [11.0, 12.0, 12.0], [2.0, 0.0, 0.0]);
+    let centre = 11 + n * (12 + n * 12);
+    let (stationary, _) =
+        deformable_warp(channels.clone(), DeformableUpdate::Stationary, [0, 0, 3]);
+    let (compositive, inverse) =
+        deformable_warp(channels.clone(), DeformableUpdate::Compositive, [0, 0, 3]);
+    let (sv, comp) = (stationary.data[centre][0], compositive.data[centre][0]);
+    assert!(sv > 0.5 && sv < 1.5, "-sv after 3 iterations: {sv}");
+    assert!(
+        comp > 1.5 && comp > 1.5 * sv,
+        "compositive {comp} vs -sv {sv}"
+    );
+    let mut worst = 0.0_f64;
+    for z in 6..18 {
+        for y in 6..18 {
+            for x in 6..18 {
+                let v = inverse.data[x + n * (y + n * z)];
+                let p = [
+                    x as f64 + v[0] as f64,
+                    y as f64 + v[1] as f64,
+                    z as f64 + v[2] as f64,
+                ];
+                let u = sample_field(&compositive, p);
+                let r = (0..3)
+                    .map(|a| (v[a] as f64 + u[a]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                worst = worst.max(r);
+            }
+        }
+    }
+    assert!(worst < 1e-3, "inverse ∘ forward residual {worst} voxels");
+    let (long, _) = deformable_warp(channels, DeformableUpdate::Compositive, [0, 0, 30]);
+    let settled = long.data[centre][0];
+    assert!(
+        settled > 1.8 && settled < 2.1,
+        "compositive after 30 iterations: {settled}"
+    );
 }

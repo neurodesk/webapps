@@ -1,7 +1,7 @@
 # Greedy Rust
 
 Rust implementation of the three production Greedy workflows (`-d 3`):
-SSD/NMI affine or rigid registration, nonlinear NMI or NCC stationary-velocity, and reslice. Native CLI
+SSD/NMI affine or rigid registration, nonlinear NMI or NCC deformable (Greedy's default or `-sv`), and reslice. Native CLI
 plus a `wasm-bindgen` API. The core has two dependencies (`flate2`, and
 `rayon` behind the default `parallel` feature) and no unsafe code.
 
@@ -118,10 +118,17 @@ greedy-rs -d 3 -rf fixed.nii.gz -rm ct.nii.gz warped-ct.nii.gz -rb auto -r warp.
   NCC zeroes the moving sample and gradient within unweighted box sums (matching C++ Greedy 1.3).
   In deformable runs with `-it`, the moving mask is resliced onto the fixed grid alongside the
   moving images.
-- `-oinv FILE` / `-iw FILE` in deformable mode writes the inverse warp from the negated stationary
-  velocity field (`exp(-v, 6)`), and `-wp VALUE` sets saved warp precision in voxels (default `0.1`;
-  `0` disables quantization). Deformable mode always uses stationary velocity (`-sv` is accepted and
-  optional; unlike C++ Greedy's non-stationary default). Standalone `-iw INWARP OUTWARP` inverts a
+- Deformable mode follows Greedy's update rule. Without `-sv`, as in Greedy, each smoothed and
+  normalized update `g` is composed into the displacement field, `u ← g + u∘(id + g)`. With `-sv` it
+  is added, scaled by 1/128, to a stationary velocity field `v`, and the warp is `exp(v)` by six
+  squarings. The two give different registrations: on whole-brain T1 + FA NCC registrations to
+  the UK Biobank template, the default had the higher label Dice and `-sv` the smoother warps.
+  The browser API runs `-sv` with `RegistrationChannels.register_svf` and the default with
+  `register_compositive`.
+- `-oinv FILE` / `-iw FILE` in deformable mode writes the inverse warp: from the negated stationary
+  velocity field (`exp(-v, 6)`) with `-sv`, otherwise solved per voxel as standalone `-iw` does,
+  keeping the best estimate where a voxel does not converge, as Greedy does. `-wp VALUE` sets saved
+  warp precision in voxels (default `0.1`; `0` disables quantization). Standalone `-iw INWARP OUTWARP` inverts a
   previously saved warp via per-voxel damped 3D Newton iteration and fails if the final composition
   residual exceeds `0.01` voxels (for example on non-invertible or folded fields). Reslicing applies `-r` transforms
   left-to-right and accepts `,1` / `,-1` suffixes (`affine.mat,-1`, `warp.nii.gz,-1`): to map a
