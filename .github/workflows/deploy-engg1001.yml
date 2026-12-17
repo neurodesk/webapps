@@ -49,7 +49,12 @@ jobs:
           curl -fsS 'http://127.0.0.1:49771/__scheduled?cron=*/15+*+*+*+*'
           curl -fsS http://127.0.0.1:49771/api/health | jq -e '.ok and .last.rooms'
           node apps/code-rover/scripts/verify-course.mjs dist-sites/engg1001 http://127.0.0.1:49771
-          CODE_ROVER_STAGED=1 pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/voyage.spec.js e2e/launchpad.spec.js e2e/autopilot.spec.js e2e/pathways.spec.js e2e/frontier.spec.js --workers=1
+          # Start the textbook kernel in a fresh browser. Keep each group
+          # sequential and require every original scenario to pass.
+          export CODE_ROVER_STAGED=1
+          pnpm --filter code-rover exec playwright test e2e/pathways.spec.js e2e/voyage.spec.js --workers=1
+          pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/launchpad.spec.js e2e/autopilot.spec.js --workers=1
+          pnpm --filter code-rover exec playwright test e2e/frontier.spec.js --workers=1
           node apps/code-rover/test/offline-practice.mjs
           node apps/code-rover/test/station.mjs
           node apps/code-rover/test/festival.mjs

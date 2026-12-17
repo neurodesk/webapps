@@ -28,8 +28,36 @@ test('All fourteen chapters, experiments, portfolio and paired paper evidence tr
     if (w < 14) await click(p, 'nextChapter');
   }
   await p.locator('#todayWeek').selectOption('8');
+  // Log only local asset paths on failure. Distinguish a stalled download
+  // from an interpreter that failed to start after all assets arrived.
+  const requests = new Map();
+  const workers = [];
+  p.on('worker', worker => {
+    const item = { path: new URL(worker.url()).pathname, closed: false };
+    workers.push(item);
+    worker.on('close', () => { item.closed = true; });
+  });
+  p.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (path.includes('/kernel/') || path.includes('kernel.worker')) requests.set(req, { path, state: 'pending' });
+  });
+  p.on('response', response => {
+    const item = requests.get(response.request());
+    if (item) item.status = response.status();
+  });
+  p.on('requestfinished', req => {
+    if (requests.has(req)) requests.get(req).state = 'finished';
+  });
+  p.on('requestfailed', req => {
+    if (requests.has(req)) requests.get(req).state = req.failure()?.errorText || 'failed';
+  });
   await click(p, 'chapterRun');
-  await expect(p.locator('#chapterOutput')).toContainText(traceCard(8, 5).answer, { timeout: 100000 });
+  try {
+    await expect(p.locator('#chapterOutput')).toContainText(traceCard(8, 5).answer, { timeout: 100000 });
+  } catch (error) {
+    console.error('Week 8 Python startup', JSON.stringify({ workers, requests: [...requests.values()], errors }));
+    throw error;
+  }
   await click(p, 'chapterApply');
   await write(p, 'fadeEditor', writing(8, 3).code);
   await click(p, 'fadeRun');
