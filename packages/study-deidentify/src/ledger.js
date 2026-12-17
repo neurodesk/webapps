@@ -50,7 +50,7 @@ function isSidecarKey(key) {
   return sidecarKeys.has(key);
 }
 const nonIdVariantKeys = new Set([
-  ...freeTextKeys, ...dateKeys, ...auxiliaryDateKeys, 'InstitutionName', 'StationName', 'InstitutionalDepartmentName',
+  ...freeTextKeys, 'InstitutionName', 'StationName', 'InstitutionalDepartmentName',
   'Path', 'Private', 'data_type', 'db_name', 'descrip', 'aux_file', 'intent_name', 'extension',
 ]);
 const softwareVersionPattern = /^v?\d+(?:\.\d+){1,3}(?:-(?:rc|alpha|beta|dev)\.?\d{1,4})?$/i;
