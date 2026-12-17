@@ -639,7 +639,7 @@ fn multichannel_inverse_warp_and_higher_order_reslice_match_cpp_greedy() {
         aff.0
     );
 
-    // 2. Two-channel stationary-velocity (-sv) deformable NCC writing both forward (-o) and inverse (-iw) with -wp 0
+    // 2. Two-channel deformable NCC writing both forward (-o) and inverse (-iw) with -wp 0
     // using the C++ Greedy reference affine (so the full-res SVF warp matches C++ Greedy directly).
     let cpp_aff_p = directory.join("cpp_aff.mat");
     fs::write(
@@ -653,7 +653,6 @@ fn multichannel_inverse_warp_and_higher_order_reslice_match_cpp_greedy() {
     let warp_p = directory.join("warp.nii");
     let inv_p = directory.join("inv.nii");
     run(&[
-        "-sv",
         "-V",
         "0",
         "-threads",
@@ -706,7 +705,6 @@ fn multichannel_inverse_warp_and_higher_order_reslice_match_cpp_greedy() {
     // 3. Deformable run writing only -iw (no -o) and standalone -iw IN OUT.
     let inv_only_p = directory.join("inv_only.nii");
     run(&[
-        "-sv",
         "-V",
         "0",
         "-threads",
