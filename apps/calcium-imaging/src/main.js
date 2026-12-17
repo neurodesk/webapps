@@ -5,6 +5,7 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
+  applyLabelColormap,
   createResultList,
   bindFileDrop,
   createInfoDialog,
@@ -424,7 +425,7 @@ async function show(stage) {
     volumes.push({ url: labels, name: labels.name, opacity: overlayOpacity });
   }
   await viewer.loadVolumes(volumes);
-  if (overlay) await viewer.setColormapLabel(1, roiColormap(run.analysis.cells.length));
+  if (overlay) await applyLabelColormap(viewer, 1, roiColormap(run.analysis.cells.length));
   $("emptyState").hidden = true;
   frameControl.hidden = !movie;
   frameSlider.max = String(input.dims.frames);

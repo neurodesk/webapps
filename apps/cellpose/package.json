@@ -14,7 +14,7 @@
   "dependencies": {
     "@neurodesk/cellpose": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.33",
+    "@niivue/niivue": "1.0.0-rc.295",
     "fast-png": "8.0.0",
     "onnxruntime-web": "1.29.0"
   },

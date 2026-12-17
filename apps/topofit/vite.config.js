@@ -33,5 +33,5 @@ export default neurodeskViteConfig({
   plugins: [localModels(), isolationFallback()],
   build: { target: 'es2022', outDir: 'dist', assetsInlineLimit: 0 },
   optimizeDeps: { exclude: ['@niivue/niimath', 'onnxruntime-web'] },
-  resolve: { conditions: ['onnxruntime-web-use-extern-wasm'] },
+  resolve: { conditions: ['onnxruntime-web-use-extern-wasm', 'module', 'browser', 'development|production'] },
 });

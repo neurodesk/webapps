@@ -4,6 +4,7 @@ import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import NiiVue, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from '@niivue/niivue';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import {
+  applyLabelColormap,
   ProgressManager,
   bindInfoTooltips,
   createConsole,
@@ -215,7 +216,7 @@ function showVolumeInViewer({
 
     if (overlayFile && !continuousColormap && nv.volumes.length > 1) {
       const cmap = overlayKind === 'ariaE' ? ariaEColormap() : cmbColormap();
-      await nv.setColormapLabel(1, cmap);
+      await applyLabelColormap(nv, 1, cmap);
     }
 
     const targetCrosshair = crosshairMm || previousCrosshair;

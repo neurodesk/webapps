@@ -16,7 +16,7 @@
     "@neurodesk/synthsr": "workspace:*",
     "@neurodesk/totalsegmentator": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.33",
+    "@niivue/niivue": "1.0.0-rc.295",
     "onnxruntime-web": "1.29.0"
   },
   "devDependencies": {
