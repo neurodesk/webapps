@@ -1,4 +1,4 @@
-import {crewGames} from './constellation.js';
+import {allGames} from './constellation.js';
 import {festival,festivalGames,festivalView} from './festival.js';
 import {inStudio,studioGames,studioScreen} from './live-rescue.js';
 import {odysseyGame,screenOdyssey} from './odyssey-live.js';
@@ -22,7 +22,7 @@ export const campaigns = [
   ...classrooms, ...controlGames,
   ['football','Robot football · tutorial cup'],
   ['compare','Two explanations · opt-in comparison'],
-  ...studioGames, ...festivalGames, ...crewGames,
+  ...studioGames, ...festivalGames, ...allGames,
 ];
 export const titleOf = (kind) => campaigns.find(([k]) => k === kind)?.[1];
 export const squads = ['Sensors', 'Modelling', 'Flight control'];

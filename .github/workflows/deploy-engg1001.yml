@@ -52,12 +52,13 @@ jobs:
           # Start the textbook kernel in a fresh browser. Keep each group
           # sequential and require every original scenario to pass.
           export CODE_ROVER_STAGED=1
-          pnpm --filter code-rover exec playwright test e2e/pathways.spec.js e2e/voyage.spec.js --workers=1
+          pnpm --filter code-rover exec playwright test e2e/pathways.spec.js e2e/voyage.spec.js e2e/engineering.spec.js --workers=1
           pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/launchpad.spec.js e2e/autopilot.spec.js --workers=1
           pnpm --filter code-rover exec playwright test e2e/frontier.spec.js --workers=1
           node apps/code-rover/test/offline-practice.mjs
           node apps/code-rover/test/station.mjs
           node apps/code-rover/test/festival.mjs
+          node apps/code-rover/test/engineering.mjs
           node apps/code-rover/test/homeward.mjs
           node apps/code-rover/test/campaign.mjs
           node apps/code-rover/test/autopilot.mjs
@@ -152,7 +153,7 @@ jobs:
               fi
             done
           }
-          verify_rooms fleet frontier colony live crew station &
+          verify_rooms fleet frontier colony live crew station engineering &
           first=$!
           verify_rooms homeward campaign autopilot seminar rescue festival &
           second=$!

@@ -20,7 +20,12 @@ export function notebookQueue(data) {
   return list.sort((a, b) => Number(a.retried) - Number(b.retried) || b.count - a.count || b.week - a.week);
 }
 export function drill(index, w, v) {
-  const n = (v % 7) + 3;
+  const n = (v % 17) + 3;
+  // Keep early retries inside the concepts introduced so far.
+  if(w<[4,3,2,5,4,1,12,8][index]){
+    const code=['x = '+n+'\nx = x + 2\nprint(x)','power = '+n+'\nboost = power + 1\nprint(power)','print('+n+' + 3)','a = '+n+'\nb = 4\nprint(b)','x = '+n+'\nx = x - 1\nprint(x)','','left = '+n+'\nright = left + 2\nprint(left)','x = '+n+'\nprint(x + 2)'][index];
+    return {code,answer:String([n+2,n,n+3,4,n-1,0,n,n+2][index]),why:['Line up the two assignments.','Which name does print read?','Use two numbers for addition.','Read the second value.','Trace one decrease.','','A new name does not change the old value.','Add two to the reading.'][index]};
+  }
   const rows = [
     [
       'if True:\n    power = ' + n + '\n    power += 1\nprint(power)',

@@ -1,6 +1,7 @@
+import {lecturePaper} from './deck.js';
 import { stageExercise } from './crew-practice.js';
 import { action, box, group, note, disclose, node, codeBlock, printSheet } from './study-tools.js';
-import { traceCard, topic, writing } from './study-bank.js';
+import { traceCard, topic } from './study-bank.js';
 import { priorities } from './room-insights.js';
 import { palette } from './voyage-art.js';
 import { rounds } from './constellation.js';
@@ -43,7 +44,7 @@ export function tutorial(rows, key = false) {
   const cases = priorities(rows).map(({ week, label, advice }) => {
     const kind = Object.keys(rounds).find((k) => rounds[k].includes(label));
     const card = traceCard(week, 9),
-      written = writing(week, 9);
+      written = lecturePaper(week, 9);
     const practice = kind ? stageExercise(kind, rounds[kind].indexOf(label), week) : null;
     const [goal, code, answer, follow] = practice
       ? [practice.why, practice.code, practice.answer, practice.follow]

@@ -4,7 +4,7 @@ import { cue } from './crew-audio.js';
 import { animation } from './voyage-art.js';
 import { action, box, group, node, note, status, codeBlock, disclose } from './study-tools.js';
 import { editor } from './rescue-base.js';
-import { driveLap, garages, raceStarter, raceGuide, vehicle } from './festival.js';
+import { driveLap, garages, startingLap,lapCode, raceGuide, vehicle } from './festival.js';
 
 export function placeAt(splits, tick) {
   let sector = 0;
@@ -146,7 +146,7 @@ export function trainingGrid(panel, { player, execute, stop, view, week }) {
   const source = editor(
     'lapEditor',
     'My racing strategy',
-    row.code ?? player.data['circuit-' + week]?.labCode ?? raceStarter,
+    row.code ?? player.data['circuit-' + week]?.labCode ?? startingLap(week),
     (code) => {
       row.code = code;
       player.save();
@@ -161,7 +161,7 @@ export function trainingGrid(panel, { player, execute, stop, view, week }) {
   const run = action('practiceLap', 'Race three pace cars', async () => {
     const code = source.value;
     run.disabled = true;
-    const out = await execute('limits = ' + JSON.stringify(limits) + '\n' + code, msg);
+    const out = await execute('limits = ' + JSON.stringify(limits) + '\n' + lapCode(week,code), msg);
     run.disabled = false;
     if (!out || source.value !== code || !source.isConnected) return;
     const result = driveLap(limits, out.samples);

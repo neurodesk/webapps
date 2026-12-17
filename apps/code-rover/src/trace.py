@@ -32,6 +32,7 @@ def _rover_trace(source, initial, control=None):
     file = "<rover>"
     limit = 200
     clipped = False
+    encoded = 0
     previous = sys.gettrace()
     error = ""
     failed_line = None
@@ -139,8 +140,21 @@ def _rover_trace(source, initial, control=None):
             yield from editable(frame.f_locals, True)
         yield from editable(scope, False)
 
+    def sequence(frame):
+        # One bounded row of real values. Never parse the printable variable labels.
+        scopes = (frame.f_locals, scope) if frame.f_locals is not scope else (scope,)
+        for mapping in scopes:
+            for key, value in islice(mapping.items(), 32):
+                if type(key) is not str or key.startswith("__"):
+                    continue
+                kind = type(value)
+                if kind is list or kind is tuple:
+                    return [key[:30], str(len(value)), [describe(v, 1)[:14] for v in islice(value, 6)]]
+                if kind.__module__ == "numpy" and kind.__name__ == "ndarray":
+                    return [key[:30], str(value.shape)[:40], [describe(v.item() if hasattr(v, 'item') else v, 1)[:14] for v in islice(value.flat, 6)]]
+
     def visit(frame, event, arg):
-        nonlocal changed
+        nonlocal changed, encoded
         if frame.f_code.co_filename != file:
             return None
         if len(events) >= limit:
@@ -195,6 +209,17 @@ def _rover_trace(source, initial, control=None):
                            names=snapshot(scope), output=out.text))
         if event == "line" and control.get("memory"):
             events[-1]["cells"] = [spec for spec, _, _ in islice(targets(frame), 16)]
+        if control.get("motion"):
+            try:
+                cells = sequence(frame)
+                if cells:
+                    events[-1]["sequence"] = cells
+            except Exception:
+                pass
+        encoded += len(json.dumps(events[-1], ensure_ascii=False).encode("utf-8"))
+        if encoded > 2100000:
+            events.pop()
+            raise ReplayLimit
         if event == "line" and line == control.get("pause"):
             raise PauseHere
         return visit
@@ -221,5 +246,5 @@ def _rover_trace(source, initial, control=None):
     finally:
         sys.settrace(previous)
     return json.dumps(dict(events=events, clipped=clipped, error=error, line=failed_line,
-                           paused=paused, changed=changed, requested=bool(control)),
+                           paused=paused, changed=changed, requested=bool(control.get("name") or control.get("cell"))),
                       ensure_ascii=False)

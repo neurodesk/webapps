@@ -1,4 +1,6 @@
 import { node, action, box, note, codeBlock, group } from './study-tools.js';
+import {incident,collectCode} from './incident.js';
+import {incidentBoard,incidentEntry,difficulty} from './incident-view.js';
 import { supply, rounds } from './constellation.js';
 import { garages } from './festival.js';
 import { palette } from './voyage-art.js';
@@ -69,7 +71,7 @@ function screen(e) {
         const cursor = 90 + t * 705;
         chip(cursor, y, 11, colour[j]);
         rect(330, y - 20, 240, 40, 1);
-        label(['x × 2 + ' + e.week, 'odd ? +1 : halve', 'add to total'][i], 450, y + 7);
+        label(['x × 2 + ' + e.week, e.prompt.code.includes('x + 2') ? 'x + 2' : 'odd ? +1 : halve', 'add to total'][i], 450, y + 7);
         label(e.registers?.[j] ?? '?', 840, y + 8, colour[j]);
       }
     } else if (e.city) {
@@ -136,6 +138,7 @@ function screen(e) {
   );
 }
 export function gameBoard(e) {
+  if(incident(e.kind))return incidentBoard(e);
   const q = e.prompt;
   const banner = node('div');
   banner.dataset.celebrate = '';
@@ -180,6 +183,8 @@ export function gameBoard(e) {
 export function gameEntry({ e, me, entry, area, output, run, stop, submit, contribute }) {
   const q = e.prompt;
   const club = (me.id - 1) % 4;
+  entry.append(difficulty(e));
+  if(incident(e.kind))return incidentEntry({e,me,entry,area,output,run,stop,submit,contribute});
   if (!['human', 'universe'].includes(e.kind))
     entry.append(
       note('Your crew · ' + garages[club] + '. Small groups play a friendly round. Only numbers are sent.'),
@@ -196,12 +201,12 @@ export function gameEntry({ e, me, entry, area, output, run, stop, submit, contr
     const test = action('runCampaign', 'Simulate district', async () => {
       const code = cell.value;
       test.disabled = submit.disabled = true;
-      const out = await run(code, output);
+      const out = await run(collectCode(e,code), output);
       test.disabled = false;
       if (!out || cell.value !== code) return;
       const score = supply(out.samples, q.demand);
       if (score === null) {
-        output.textContent = 'Set samples to three whole numbers of at least zero. Spend at most 24.';
+        output.textContent = 'Use three whole numbers of at least zero. Spend at most 24.';
         return;
       }
       output.textContent = 'Your plan · ' + out.samples.join(', ') + ' · coverage ' + score + '%';
@@ -226,7 +231,7 @@ export function gameEntry({ e, me, entry, area, output, run, stop, submit, contr
         'strong',
         ['Variable', 'Processor', 'Accumulator'][e.stage] + ' · register ' + 'ABCD'[slot.column],
       ),
-      codeBlock(e.stage === 2 ? 'registers = [' + e.registers.join(', ') + ']' : 'x = ' + slot.value),
+      codeBlock(e.stage === 2 ? (!q.code.includes('for ')?e.registers.map((n,i)=>'abcd'[i]+' = '+n).join('\n'):'registers = [' + e.registers.join(', ') + ']') : 'x = ' + slot.value),
     );
   }
   if (q.choices) {

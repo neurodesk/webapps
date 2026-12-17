@@ -9,7 +9,7 @@ import {
   garages,
   locks,
   raceGuide,
-  raceStarter,
+  startingLap,
   stages,
   validVector,
   festival,
@@ -63,7 +63,7 @@ function challenge(e, random) {
       { length: 10 },
       (_, j) => 2 + ((Math.floor(roll / (j + 1)) + j * 7 + j * j + i) % 5),
     );
-    return { title: raceGuide, limits, starter: raceStarter };
+    return { title: raceGuide, limits, starter: startingLap(week) };
   }
   if (kind === 'survival' || (kind === 'mayday' && i === 2)) {
     const j = roll % 3;

@@ -44,6 +44,10 @@ function session(n = 9) {
     },
   };
 }
+import {incidents, meanPlan,matchRobots,watchRace,previewPlan,restoreSystems,soloTrade} from '../src/incident.js';
+import {scenario,sensor} from '../live/incident.js';
+import {championship} from '../src/trophy.js';
+
 function publicOnly(s) {
   const p = s.view().public;
   assert.deepEqual(screenCampaign(p), p);
@@ -55,6 +59,92 @@ function publicOnly(s) {
   }
   return p;
 }
+function missionEntry(e,i){
+ const q=e.prompt;
+ if(e.kind==='cascade')return {values:q.demand};
+ if(e.kind==='exchange')return {values:[2,0,-1,2,0,-2]};
+ if(e.kind==='bots')return {values:[[2,4,4],[1,8,0],[3,1,8]].map(v=>[...v,...v]).find(v=>previewPlan('bots',q,v).ok)};
+ if(e.kind==='sabotage'){
+   if(!e.stage)return {x:i%9,pick:i%3};
+   const x=e.targets[(i-1)%4]%9;
+   return {x,expected:x*q.factor+q.bias};
+ }
+ return q.choices?{pick:e.solution}:{x:e.solution};
+}
+test('Engineering games · privacy, permissions, late players, restoration, small classes and reports',()=>{
+ for(const n of [0,1,2,3,11,12])for(let w=1;w<=14;w++){
+  const s=session(n);
+  for(const [kind] of incidents){
+    if(kind==='decathlon')assert(!s.start(kind,w));
+    assert(s.send(0,{type:'campaign',kind,week:w,earlier:0,group:3}));
+    for(let stage=0;stage<3;stage++){
+     const e=s.room.campaign;
+     const p=publicOnly(s);
+     assert.doesNotMatch(JSON.stringify(p),/"(group|targets|faults|lanes|readings|preferences|policies|solution|results|roll|hits)":/);
+     if(n){
+      const bad={x:1.5,pick:5,values:Array(640).fill(1)};
+      assert(!s.enter(1,bad));
+      assert(!s.send(1,{type:'sealCampaign'}));
+      const answer=missionEntry(e,1);
+      assert(!s.enter(1,{...answer,step:-1}));
+      assert(!s.enter(1,{...answer,stage:stage+1}));
+      s.room.hold={};assert(!s.enter(1,answer));delete s.room.hold;
+      for(let i=1;i<=n;i++){
+       if(i===11&&!stage)continue;
+       const msg=missionEntry(e,i);
+       assert(s.enter(i,msg),kind+stage+' '+i);
+       assert(!s.enter(i,msg));assert(s.seat(i).sent);
+      }
+     }
+     s.restore();
+     if(kind==='decathlon'&&stage===2)assert(!s.next());
+     assert(s.send(0,{type:'sealCampaign',confirmGroup:3}));
+     if(n&&kind!=='exchange')assert(s.seat(1).last.passed);
+    }
+    assert(publicOnly(s).closed);
+    if(n<=12)assert(!publicOnly(s).board);
+  }
+  const record={...campaignTerm(s.room),units:Array(14).fill(0),lessons:[]};
+  const data=readTerm(JSON.stringify({schema:14,goal:42,records:{1800000000000:record},plans:{1:{when:'',steps:incidents.map(x=>x[0]),discipline:0}}}));
+  assert.equal(findings(record).length,n>=3?17:0);
+  assert.deepEqual(data.records[1800000000000],record);
+  if(n>=3)assert.equal(record.championship[0][1],3);
+  else assert(!record.championship);
+ }
+});
+test('Unsigned seeds, budget, cascade propagation, stock and hidden fault families',()=>{
+ assert.deepEqual(meanPlan([-1,1,0],3),[0,0,0]);
+ assert.deepEqual(restoreSystems([8,7,7],[5,7,7]).gaps,[3,3,3]);
+ for(let k=0;k<512;k++){
+   const seed=(0xffffffff-k*8029189)>>>0;
+   const e={stage:k%3,week:k%14+1,impact:[5,5,5]};
+   const q=scenario({...e,kind:'cascade'},seed);
+   assert(previewPlan('cascade',q,q.demand).ok);
+   const m=scenario({...e,kind:'exchange'},seed);
+   assert(m.prices.every(x=>x>=2&&x<=11));
+   assert([[3,0,-3,3,0,-3],[3,-1,-2,3,-1,-2],[2,1,-3,2,1,-3],[3,-2,-2,3,-2,-2],[-1,-1,-1,-1,-1,-1],[1,1,1,1,1,1]].some(v=>soloTrade(m.prices,v).gain>0),m.prices.join());
+   const f=scenario({...e,kind:'inspector'},seed);
+   assert(!f.code.startsWith('x = -'));
+ }
+ for(let trap=0;trap<27;trap++){
+  const s={targets:[trap],prompt:{factor:4,bias:2}};
+  assert.notEqual(sensor(s,0,trap%9),4*(trap%9)+2);
+ }
+});
+test('Every team drives all four corners. Replays expose movements only. Weekly best survives retries.',()=>{
+ const s=session(12);
+ s.start('bots');
+ for(let stage=0;stage<3;stage++){
+   const e=s.room.campaign;
+   for(let i=1;i<=12;i++)assert(s.enter(i,{values:[2,3,4,5,4,0]}));
+   s.next();
+   const v=publicOnly(s);
+   assert(new Set(v.board.map(x=>x.points)).size===1);
+   assert.deepEqual(watchRace(v.replay).frames.map(x=>x.positions),matchRobots(e.prompt.map===v.replay.map?e.prompt.map:v.replay.map,Array(4).fill([2,3,4,5,4,0])).frames.map(x=>x.positions));
+ }
+ const team=championship({a:[[1,4,3,300],[1,4,3,0],[14,4,3,150]]})[0];
+ assert.equal(team.points,150);
+});
 test('Aster · all courses, decisions, private pathways, holds and retries converge at a fresh paper check', () => {
   for (let w = 1; w <= 14; w++)
     for (const route of [1, 2]) {

@@ -1,4 +1,5 @@
 import {controlPad} from './teaching-desk.js';
+import {starterPage,readyPage} from './deck.js';
 import {decisionPanel} from './lesson-flow.js';
 import {tutorMap} from './studio-ui.js';
 import {director} from './director.js';
@@ -189,7 +190,7 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
     startRoom();
   }
   $('startScheduled').onclick = () => begin(book.nearest());
-  function play(mode, week, project = discipline) {
+  function play(mode, week, project = discipline,page) {
     if (!state?.host) return false;
     const step = state.segment?.id || 0;
     if (mode === 'vote') {
@@ -202,6 +203,12 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
         minutes: Number($('liveMinutes').value),
         teams: state.phase === 'lobby' ? Number($('teamCount').value) : state.teams?.length || 0,
       });
+    }
+    if(mode==='demo'&&page)return campaign.launch(mode,week,undefined,{page});
+    if(mode==='opinion'||mode==='brief'){
+      page??=starterPage(mode);
+      if(!readyPage(mode,page)){alert('Complete this presentation step in Tutor before presenting.');return false;}
+      return send({type:'slide',week,step,part:mode,page});
     }
     if (titleOf(mode)) return campaign.launch(mode,week);
     if (operations.some(([kind])=>kind===mode)) return voyage.launch(mode,week);
@@ -217,9 +224,13 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
       cups: book.cups(state.expires),
     });
   }
-  function advance({extra,jump,evidence,chosen}={}) {
+  function advance({extra,jump,evidence,chosen,code}={}) {
     if (!plan || !state.host || waiting || campaign.sealing() || !['results', 'lobby'].includes(state.phase)) return;
     if(state.campaign&&!state.campaign.closed && !confirm('Leave this activity without revealing the results? Cancel to close it first.'))return;
+    if(state.segment?.part==='opinion'){
+      $('revealPoll')?.click();
+      return;
+    }
     const index=jump??cursor;
     const mode = extra||chosen||plan.steps[index];
     if(mode==='fork'){
@@ -237,7 +248,7 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
     }
     if (!mode) return;
     $('liveWeek').value = plan.week;
-    if (play(mode, plan.week, plan.discipline)) {
+    if (play(mode, plan.week, plan.discipline,extra?code:chosen?undefined:plan.pages?.[index])) {
       waiting = { evidence,next:extra?cursor:index+1, step: state.segment?.id || 0, round: state.round };
       refreshPlan();
       clearTimeout(unlock);
@@ -317,7 +328,7 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
     next.hidden = !plan || cursor >= plan.steps.length || !playable;
     next.disabled = busy;
     if (!next.hidden)
-      next.textContent =
+      next.textContent = state.segment?.part==='opinion'?'Close poll and reveal':
         'Step ' + (cursor + 1) + ' / ' + plan.steps.length + ' · ' + label(plan.steps[cursor]) + ' →';
   }
   function dashboard(s) {
@@ -419,7 +430,11 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
       first = false;
       if (s.host) {
         setup();
-        touch=controlPad(()=>state);
+        touch=controlPad(()=>state,(s,code)=>{
+          const e=state.campaign;
+          if(!e?.closed||e.id!==s.campaign.id||!state.host||state.hold||waiting)return;
+          campaign.launch('demo',e.week,undefined,{page:code});
+        });
         $('touchSurface').replaceChildren(touch.pad);
         const prior = book.prior(s.expires);
         if (!s.season && prior.some(Boolean))

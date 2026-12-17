@@ -131,6 +131,50 @@ const repairs = [
     ],
   ],
 ];
+const extra={
+  cascade:[
+    ['power = 7\nprint(9 - power)',2,'Subtract the supply from the demand before tracing the pumps.'],
+    ['gap = 2\npumps = 8\nprint(pumps - gap)',6,'A missing power unit takes one pump offline.'],
+    ['power_gap = 2\npumps = 6 - power_gap\nprint(7 - (6 - pumps))',5,'Follow the shortage through both links.']
+  ],
+  exchange:[
+    ['cash = 16\nprint(cash - 3 * 4)',4,'A purchase reduces cash by quantity times price.'],
+    ['ore = 3\nprint(ore + 2 - 1)',4,'Track stock separately from credit.'],
+    ['cash = 9\nore = 2\nprint(cash + ore * 5)',19,'Value the remaining ore at the last price.']
+  ],
+  sabotage:[
+    ['x = 0\nprint(2 * x + 3)',3,'Zero is a useful test of the offset.'],
+    ['x = 5\nprint(3 * x + 1 - 15)',1,'Subtract the observation from the expected value.'],
+    ['x = 6\nprint(4 * (x + 1) - 4 * x)',4,'Compare neighbouring inputs to expose a jump.']
+  ],
+  inspector:[
+    ['x = 4\nprint(x + 2)',6,'Check the first change before blaming a later step.'],
+    ['sent = 7\nprint(sent * 3)',21,'The input is the value actually sent.'],
+    ['x = 5\ny = x + 4\nprint(2 * y - 3)',15,'Rebuild the chain one assignment at a time.']
+  ],
+  bots:[
+    ['value = 4\nprint(2 * value - 3)',5,'Reward value and subtract the cost of travel.'],
+    ['dx = 2\ndy = 3\nprint(dx + dy)',5,'Count horizontal and vertical moves separately.'],
+    ['energy = 4\nprint(energy * 12 // 2)',24,'Two robots arriving together share one crystal.']
+  ]
+};
+const firstWeeks={
+ human:[
+   ['x = 4\nprint(x*2 + 3)',11,'Multiply before adding.'],
+   ['x = 9\nprint(x + 2)',11,'Read the new input before adding two.'],
+   ['a = 4\nb = 7\nc = 1\nd = 5\nprint(a + b + c + d)',17,'Write each partial total.']
+ ],
+ metropolis:[
+   ['print(24 - 8 - 6 - 7)',3,'Subtract each allocation once.'],
+   ['need = 8\nwater = 6\nprint(need - water)',2,'Compare supply with the demand for one service.'],
+   ['air = 6\nprint(100 * air // 8)',75,'Multiply by 100 before dividing by demand.']
+ ],
+ energyBid:[
+   ['n = 7\nprint(n * 3)',21,'Evaluate one offer at a time.'],
+   ['n = 5\nprint(n * 2 + 1)',11,'Add the fixed cost after multiplying.'],
+   ['n = 8\nprint(n * n - 5 * n)',24,'Subtract the second cost from the first.']
+ ]
+};
 const cases = {
   human: [
     ['x = 4\nprint(x*2 + 3)', 11, 'Change x to 5. Which operation runs first?'],
@@ -157,6 +201,11 @@ const cases = {
   ],
 };
 export function stageExercise(kind, stage, w) {
+  const pack=extra[kind]??(w<6?firstWeeks[kind]:null);
+  if(pack){
+    const [code,n,why]=pack[stage];
+    return {code,answer:String(n),why,follow:'Change the first number by one. Recalculate before running.'};
+  }
   if (kind === 'worldCup') {
     const [why, code, n] = repairs[w - 1][stage];
     return {
@@ -166,8 +215,8 @@ export function stageExercise(kind, stage, w) {
       follow: 'Change one value. Predict the new output and explain why.',
     };
   }
-  if (kind === 'universe') {
-    const q = traceCard(w, 6 + stage);
+  if (kind === 'universe' || !Object.hasOwn(cases,kind)) {
+    const q = traceCard(kind==="decathlon"&&w===14?[5,8,14][stage]:w, 6 + stage);
     return {
       code: q.code,
       answer: q.answer,

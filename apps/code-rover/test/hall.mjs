@@ -104,13 +104,24 @@ try {
               if(s.me.cadet?.sent)seat['rescue'+e.stage]=true;
               if(e.closed&&e.entries===total&&s.me.cadet?.work===2)seat.returned=true;
             }
+            if(['cascade','exchange','sabotage','inspector','bots','decathlon'].includes(s.campaign?.kind)){
+              const e=s.campaign;
+              if(e.seed||e.group!=null||e.results||e.solution!=null||e.policies||e.targets||e.lanes||e.hits)window.traffic.errors.push('engineering disclosure');
+              if(!e.closed&&seat.inFlight!==e.id+'-'+e.stage){
+                seat.inFlight=e.id+'-'+e.stage;
+                const payload=e.kind==='exchange'?{values:[2,0,-1,2,0,-1]}:e.kind==='cascade'?{values:e.prompt.demand}:e.kind==='bots'?{values:[2,3,4,1,3,4]}:e.kind==='sabotage'?{x:3,expected:9,pick:1}:e.prompt.choices?{pick:0}:{x:3};
+                client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,...payload});
+              }
+              if(s.me.cadet?.sent)seat[e.kind+e.stage]=true;
+              if(e.closed&&e.entries===total&&e.ending)seat[e.kind+'Done']=true;
+            }
             if(s.campaign?.kind==='human'){
               const e=s.campaign;
               if(e.register||e.seed||e.lanes||e.solution||e.hits)window.traffic.errors.push('register disclosure');
               if(!e.closed&&seat.register!==e.stage){
                 seat.register=e.stage;
                 const v=s.me.cadet.register.value;
-                const x=e.stage===0?v*2+e.week:e.stage===1?(v%2?v+1:v/2):e.registers.reduce((a,b)=>a+b,0);
+                const x=e.stage===0?v*2+e.week:e.stage===1?(e.week<4?v+2:v%2?v+1:v/2):e.registers.reduce((a,b)=>a+b,0);
                 client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,x});
               }
               if(s.me.cadet?.sent)seat['human'+e.stage]=true;
@@ -318,6 +329,19 @@ try {
   }
   await all('safe');
   console.log(total,'Disaster Day students credited through all three shifts, no outstanding damage');
+  for(const kind of ['cascade','exchange','sabotage','inspector','bots','decathlon']){
+    await host.selectOption('#campaignGame',kind);
+    if(kind==='decathlon')await host.selectOption('#tutorialGroup','2');
+    await host.click('#launchCampaign');
+    for(let j=0;j<3;j++){
+      await all(kind+j);
+      await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+      if(kind==='decathlon'&&j===2)host.once('dialog',d=>d.accept());
+      await host.click('#sealCampaign');
+    }
+    await all(kind+'Done');
+    console.log(total,kind,'entries received for each stage');
+  }
   for(const [kind,prop,n,done] of [['human','human',3,'pipeline'],['commons','trip',3,'settled'],['medley','event',4,'medals']]){
     await host.locator('#campaignGame').selectOption(kind);
     await host.locator('#launchCampaign').click();

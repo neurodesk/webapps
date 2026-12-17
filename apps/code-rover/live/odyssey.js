@@ -4,7 +4,7 @@ import { comparisonQuestion } from './explanations.js';
 
 export function validGame(m) {
   if (m.kind === 'compare') return m.optIn === true;
-  if (m.kind === 'football') return Number.isInteger(m.group) && m.group >= 0 && m.group < tutorials.length;
+  if (m.kind === 'football'||m.kind==='decathlon') return Number.isInteger(m.group) && m.group >= 0 && m.group < tutorials.length;
   return true;
 }
 export function beginGame(e, m) {

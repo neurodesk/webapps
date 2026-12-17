@@ -106,7 +106,7 @@ test('Academy shows earned districts alongside new systems and syncs a fresh pap
   await a.goto('./?today=home&week=1');
   await a.evaluate(() => {
     localStorage.setItem(
-      'engg1001:rover:v15',
+      'engg1001:rover:v16',
       JSON.stringify({ 'district-1': { solved: true }, 'week-3': { solved: true }, 'bug-2': { solved: true } }),
     );
   });

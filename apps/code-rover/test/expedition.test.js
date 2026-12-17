@@ -173,6 +173,21 @@ test('re-release imports rollback changes once and keeps current drafts, rewards
   assert.equal(stored.get(v12),'off');
   assert(!stored.has(v12+':previous'));
 });
+test('5.0 data and 6.0 card schedules survive a return to the old tab until explicit opt-out',t=>{
+  const base=JSON.stringify({'log-2':{issue1:3},'week-2':{code:'print(4)'}});
+  const {stored}=storageFixture(t,{[previousProgress]:base});
+  const player=journal({},{});
+  player.data['log-2'].card1=[3,9000,1,1];player.save();
+  assert.equal(stored.get(previousProgress),base);
+  stored.set(previousProgress,JSON.stringify({...JSON.parse(base),'week-4':{solved:true}}));
+  const after=journal({},{});
+  assert.deepEqual(after.data['log-2'].card1,[3,9000,1,1]);
+  assert.equal(after.data['week-4'].solved,true);
+  stored.set(previousProgress,'off');
+  const opt={};
+  assert.deepEqual(journal(opt,{}).data,{});
+  assert.equal(opt.checked,false);
+});
 test('first use during a rollback adds completed weeks without damaging newer work', t => {
   const { stored }=storageFixture(t,{});
   const first=journal({},{});

@@ -23,6 +23,7 @@ export const stages = {
   ...rounds,
 };
 export const nextFestival = (e) =>
+  e.kind==='decathlon' && e.stage===2 ? 'Confirm tutorial on lecturer screen' :
   stages[e.kind]?.[e.stage + 1] ? 'Open ' + stages[e.kind][e.stage + 1] : 'Finish and reveal';
 export const garages = ['Cobalt', 'Amber', 'Jade', 'Coral'];
 export const stageMinutes = {
@@ -61,6 +62,10 @@ export function driveLap(limits, v) {
 }
 export const raceStarter =
   'gear = 0\ndef throttle(limit):\n    return 3\nsamples = [gear] + [throttle(limit) for limit in limits]';
+export const startingLap = w => w<5?'gear = 0\nspeed = 3':w===5?'gear = 0\nsamples = [gear] + [3] * 10':raceStarter;
+export function lapCode(week,code){
+  return week<5 ? code+'\nif "samples" not in globals():\n    samples = [gear] + [speed] * 10' : code;
+}
 export const raceGuide =
   'Set gear to 0, 1 or 2. Send ten whole speeds from 1 to 6. Each speed costs its square in charge. A sector takes 90 divided by speed, rounded up in tenths of a second. Add 20 tenths per unit over its limit. Touring has 143 charge. Sprint has 129 and saves 5 tenths at speeds 5 or 6. Endurance has 170 and adds 3 tenths per sector. Score 120 per completed sector minus elapsed tenths. A flat battery keeps the points already earned.';
 export function allocation(demand, plan) {

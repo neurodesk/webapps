@@ -1,10 +1,12 @@
+import {examplePanel} from './feedback-path.js';
 import {stageExercise} from './crew-practice.js';
 import {flightBoard,tutorialTools} from './flight-director.js';
-import {crewGames} from './constellation.js';
+import {allGames} from './constellation.js';
 import {instruments,priorities,prescription} from './room-insights.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { node, note, action, group, box, disclose, $, codeBlock } from './study-tools.js';
-import { topic, traceCard, writing } from './study-bank.js';
+import {lecturePaper} from './deck.js';
+import { topic, traceCard } from './study-bank.js';
 import { corrections } from './recall.js';
 import { festivalGames, stages } from './festival.js';
 import { twin } from './lab-pairs.js';
@@ -31,7 +33,7 @@ export function findings(r) {
   for (const [week, n, , after] of r.applications || [])
     add(week, 'New application', n, after, twin(week).prompt);
   for(const [week,g,i,n,hits] of r.signals||[]){
-    const kind=crewGames[g][0];
+    const kind=allGames[g][0];
     add(week,stages[kind][i],n,hits,stageExercise(kind,i,week).why);
   }
   for (const [week, g, i, n, hits] of r.labReport || []) {
@@ -109,7 +111,7 @@ export function evidencePanel(r, id = 'saveTeachingNotes') {
 
 export function paperCopy(w, key = false) {
   const a = traceCard(w, 1),
-    b = writing(w, 1);
+    b = lecturePaper(w, 1);
   return [
     'ENGG1001 · Week ' + w + ' · ' + topic(w) + ' · ' + (key ? 'Private practice guide' : 'Student sheet'),
     'No connection required. Allow six minutes. Use paper and a pen.',
@@ -141,7 +143,7 @@ export function emergencyKit(w, suffix = '') {
     codeBlock(traceCard(w, 1).code),
   );
 }
-export function controlPad(read) {
+export function controlPad(read, startDemo) {
   const gauge=instruments(),flight=flightBoard();
   const pad = disclose('Touch controls · lecturer only'),
     hint = note(''),
@@ -225,10 +227,10 @@ export function controlPad(read) {
     const reports=findings(s.term||{});
     gauge.refresh(s,reports);
     flight.refresh(s,reports);
-    const key = JSON.stringify(s.term);
+    const key = JSON.stringify([s.term,s.campaign?.id,s.campaign?.stage,s.campaignDesk?.cause,s.campaign?.closed,s.hold]);
     if (previous !== key && s.term) {
       previous = key;
-      heat.replaceChildren(evidencePanel(s.term));
+      heat.replaceChildren(examplePanel(s,startDemo),evidencePanel(s.term));
     }
   }
   pad.ontoggle = refresh;

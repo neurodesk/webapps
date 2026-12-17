@@ -282,11 +282,11 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       if(!confirm('Start the optional two-explanation comparison? Confirm local requirements for consent and use of results first. Students can watch without submitting.'))return false;
       setup.optIn=true;
     }
-    if(kind==='football'){
+    if(kind==='football'||kind==='decathlon'){
       const picker=$('tutorialGroup');
       if(!picker?.value){
         controls.open=true;
-        $('campaignGame').value='football';
+        $('campaignGame').value=kind;
         $('campaignGame').dispatchEvent(new Event('change'));
         $('cupNotice').textContent='Choose a tutorial before launching. For a planned match, then press Next activity again.';
         picker.focus();
@@ -334,13 +334,13 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       try{sessionStorage.setItem('engg1001:tutorial',JSON.stringify([state.expires,v]))}catch{ /* This screen still has the choice. */ }
     });
     tutorial.append(status('cupNotice'));
-    tutorial.hidden=selected!=='football';
+    tutorial.hidden=!['football','decathlon'].includes(selected);
     settings.hidden=selected!=='duel';
     const go = action('launchCampaign', 'Launch activity', () => launch(selected, Number($('liveWeek').value),undefined,
       selected==='duel'?{edit:+$('duelEdit').value,rule:+$('duelRule').value,limit:+$('duelLimit').value}:{}));
     controls = disclose(
       'Classroom campaign',
-      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;tutorial.hidden=v!=='football';settings.hidden=v!=='duel';}),
+      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;tutorial.hidden=!['football','decathlon'].includes(v);settings.hidden=v!=='duel';}),
       settings,tutorial,
       note('Uses Round mission for the week. Launch between rounds. Starting another activity replaces this one.'),
       go,
@@ -395,11 +395,12 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         () => {
           if(sealing())return;
           const confirmGroup=state.cupGroup;
-          if(e.kind==='football'){
+          const finalMatch=e.kind==='football'||(e.kind==='decathlon'&&e.stage===2);
+          if(finalMatch){
             const tutorial=tutorials[confirmGroup]?.[1];
-            if(!tutorial || !confirm('Close Week '+e.week+' football for '+tutorial+'? At least three entries will record the result permanently. If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
+            if(!tutorial || !confirm('Close Week '+e.week+(e.kind==='football'?' football':' championship')+' for '+tutorial+'? At least three entries will record the result permanently. If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
           }
-          if (!transmit('sealCampaign',e.kind==='football'?{confirmGroup}:{})) return;
+          if (!transmit('sealCampaign',finalMatch?{confirmGroup}:{})) return;
           // Only a changed stage or closed flag confirms this request. A tally
           // update can still describe the open activity while the reply travels.
           sealTimer = setTimeout(() => {
@@ -566,7 +567,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
        workspace.append(note('Your last entry · '+(last.points!=null?last.points+' points':last.passed?'Accepted':'Review the last challenge')));
      }
      const settled=e.closed?e.stage:e.stage-1;
-     const ballot=(e.kind==='universe'&&settled===0)||e.kind==='mayday'&&[0,3].includes(settled);
+     const ballot=(['sabotage','universe'].includes(e.kind)&&settled===0)||e.kind==='mayday'&&[0,3].includes(settled);
      if(settled>=0&&!ballot&&(last?.stage!==settled||!last.passed))
        workspace.append(catchUp(e.week,'Private catch-up · try one short practice case',e.kind,settled));
      if(e.closed&&state.me?.cadet?.pieces)workspace.append(note('Your team’s final key · '+state.me.cadet.pieces.key));

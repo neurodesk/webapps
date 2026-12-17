@@ -1,3 +1,4 @@
+import {incidents,incident,incidentRounds,incidentView} from './incident.js';
 // Stable order used by semester 13 reports. Do not renumber.
 export const crewGames = [
   ['human', 'Human Python'],
@@ -6,8 +7,10 @@ export const crewGames = [
   ['worldCup', 'Debugging World Cup'],
   ['universe', 'Class vs the Universe'],
 ];
-export const isCrewGame = (k) => crewGames.some(([id]) => id === k);
+export const allGames = [...crewGames,...incidents];
+export const isCrewGame = (k) => allGames.some(([id]) => id === k);
 export const rounds = {
+  ...incidentRounds,
   human: ['Load the registers', 'Process the signals', 'Reduce the registers'],
   metropolis: ['Build the first district', 'Connect the water grid', 'Power the night shift'],
   energyBid: ['Choose a search', 'Buy a route', 'Secure the fastest link'],
@@ -102,6 +105,7 @@ export function crewView(e) {
     balances: balances?.slice(),
     city: city?.map((v) => v.slice()),
     registers: registers?.slice(),
+    ...(incident(kind)?incidentView(e):{}),
     board: e.board?.map(({ club, points }) => ({ club, points })),
   };
 }

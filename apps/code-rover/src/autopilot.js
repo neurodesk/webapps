@@ -1,3 +1,4 @@
+import {teachingChoice} from './feedback-path.js';
 import { action, field, group, note, node, box } from './study-tools.js';
 
 // Each route starts with a cold prediction. Use the weekly trace as a runnable demo,
@@ -43,7 +44,7 @@ export function worldRoute(w) {
  return ['diagnose','demo',w%2?'lecture':'vote',event,'commons','paper','exit'];
 }
 export const minutes = (id) =>
-  ({ intro:2,human:9,metropolis:12,energyBid:9,worldCup:9,universe:10,mayday:40, grandTour:12,survival:12,cipher:10,faculty:8,lifeline:13,grandprix:12,fork:5,diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
+  ({ brief:2,opinion:2,intro:2,cascade:12,bots:12,exchange:12,sabotage:9,inspector:6,decathlon:9,human:9,metropolis:12,energyBid:9,worldCup:9,universe:10,mayday:40, grandTour:12,survival:12,cipher:10,faculty:8,lifeline:13,grandprix:12,fork:5,diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
 export function advise(s, plan, cursor, left, used) {
   const next = plan.steps[cursor],
     end = plan.steps.indexOf('exit', cursor),
@@ -57,6 +58,8 @@ export function advise(s, plan, cursor, left, used) {
   if (left <= 4 && end > cursor) return { jump: end, text: 'Save the remaining time for an exit ticket.' };
   if (left <= 10 && paper > cursor)
     return { jump: paper, text: 'Keep six minutes for handwritten work and three for the exit ticket.' };
+  const cue=teachingChoice(s);
+  if(cue&&s.campaign.week===plan.week&&cue.extra&&!used?.has(cue.evidence)&&left>=minutes(next)+minutes(cue.extra)&&!['exit','paper',cue.extra].includes(next))return cue;
   const surveys = s.term?.surveys?.filter((r) => r[0] === plan.week) || [];
   const survey = surveys.at(-1);
   const weak = survey && Math.min(...survey.slice(2)) < 0.7 * survey[1];
@@ -121,7 +124,7 @@ export function navigation(label, move) {
     extra.disabled = current.busy;
     if (!extra.hidden)
       extra.textContent = suggestion.extra
-        ? 'Add a guided trace'
+        ? suggestion.extra==='demo'?'Insert the suggested Python demonstration':suggestion.extra==='apply'?'Add a transfer check':'Add a guided trace'
         : 'Skip ahead to ' + label(plan.steps[suggestion.jump]);
   }
   function update(s, plan, cursor, busy, used) {

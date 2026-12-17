@@ -11,7 +11,7 @@ import {
   driveLap,
   garages,
   stages,
-  stageMinutes,
+  stageMinutes,lapCode,
   validVector,
   vehicle,
 } from './festival.js';
@@ -230,7 +230,7 @@ export function enterFestival({ e, me, entry, area, output, run, stop, submit, c
       test.disabled = true;
       const code = cell.value;
       const fix=sensor?.value;
-      const result = await run(exercise?gateProgram(exercise,fix,code):prefix + code + (q.runner || ''), output);
+      const result = await run(exercise?gateProgram(exercise,fix,lapCode(e.week,code)):prefix + (race?lapCode(e.week,code):code) + (q.runner || ''), output);
       test.disabled = false;
       if (sensor?.value!==fix|| cell.value !== code || !cell.isConnected) return;
       if (!result) {

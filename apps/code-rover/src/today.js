@@ -1,3 +1,4 @@
+import {flashcards} from "./revision-room.js";
 import {mix,playlist} from './field-test.js';
 import {trainingGrid} from './race-studio.js';
 import {pairedLab,calibration} from './paired-lab.js';
@@ -207,7 +208,7 @@ function overview(panel, ctx) {
   featured.append(note(districts+' / 14 districts · '+levels.filter(Boolean).length+' / 14 flight systems'),companion(ctx));
   if(record)featured.append(action('reviewRescue','My rescue recap · W'+record.week,()=>open('debrief',record.week)));
   if(recent)next.append(action('lastLecture','My latest lecture recap · Week '+recent,()=>open('recap',recent)));
-  next.append(personalCoach(ctx),action('myRecord','My independent record',()=>open('proof',w)));
+  next.append(personalCoach(ctx),flashcards(ctx),action('myRecord','My independent record',()=>open('proof',w)));
   now.append(featured,lecture);
   layout.append(now,box(next,practical));
   panel.append(controls,layout,directory('Learn · all activities', 'hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));

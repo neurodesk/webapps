@@ -1,5 +1,9 @@
+import {pilotPresentation} from '../src/deck.js';
+import {cardFor} from '../src/revision-room.js';
+import {scenario as incidentQuestion} from '../live/incident.js';
+import {collectCode,previewPlan} from '../src/incident.js';
 import {stageExercise} from '../src/crew-practice.js';
-import {crewGames} from '../src/constellation.js';
+import {allGames as crewGames} from '../src/constellation.js';
 import {cupRepair, cupInputs} from '../live/cup-repairs.js';
 import {otherSolutions} from '../src/paper-partner.js';
 import {buildExample,initial} from '../src/hands-on.js';
@@ -81,8 +85,22 @@ for(const [kind] of crewGames)for(let w=1;w<=14;w++)for(let stage=0;stage<3;stag
  const q=stageExercise(kind,stage,w);
  assert.equal(run(q.code)[0],q.answer,kind+' '+w+' '+stage);
 }
-console.log('210 private catch-up and follow-up options verified in Python.');
+console.log('462 private catch-up and follow-up options verified in Python.');
 const samples=code=>run(code,'list(map(float,samples))')[1];
+for(let week=1;week<=14;week++){
+ for(let index=0;index<10;index++)for(let serial=0;serial<20;serial++){
+   const q=cardFor({week,index,count:2,serial});
+   assert.equal(run(q.code)[0],String(q.answer),'Flashcard W'+week+' issue '+index+' variant '+serial);
+ }
+ for(const kind of ['bots','cascade','exchange'])for(let stage=0;stage<3;stage++){
+   const e={kind,week,stage,impact:[0,0,0]};
+   const q=incidentQuestion(e,0xffbb4321);
+   const v=samples(collectCode(e,q.starter));
+   assert.ok(previewPlan(kind,q,v),kind+' W'+week+' stage '+stage);
+ }
+}
+assert.equal(run(pilotPresentation().pages[2])[0],'[8 5 9]\n5');
+console.log('2,800 spaced card outputs and 126 engineering starters verified with shipped Python.');
 for(let w=1;w<=14;w++){
  for(let i=0;i<12;i++){
  const limits=i?Array.from({length:10},(_,j)=>2+((i*13+j*3+i*j)%5)):trainingLimits(w);

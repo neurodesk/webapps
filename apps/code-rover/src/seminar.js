@@ -10,8 +10,9 @@ import {screenEvent,pausedActivity,publicRound} from './live-voyage.js';
 import { broadcastGame, planet, seasonLabel } from './live-coach.js';
 import { missions } from './missions.js';
 import { contests, prompts } from '../live/seminar.js';
+import {lecturePaper,publicSlide} from './deck.js';
 import { fieldwork } from './fieldwork.js';
-import { traceCard, writing } from './study-bank.js';
+import { traceCard } from './study-bank.js';
 import { $, action, node, group, box, status, codeBlock, note } from './study-tools.js';
 
 export const slides = [
@@ -19,6 +20,7 @@ export const slides = [
   ['explain', 'Explain again'], ['retry', 'Second check'], ['paper','Handwritten challenge'], ['exit', 'Exit ticket'], ['off', 'Close slide'],
 ];
 function slideTitle(seg) {
+  if(['brief','opinion','showTotals'].includes(seg.part))return 'Week '+seg.week+(seg.part==='brief'?' · Briefing':' · Class poll');
   if (seg.part === 'field') return 'Engineering challenge · ' + fieldwork[seg.week - 1].title;
   return 'Week ' + seg.week + ' · ' + slides.find(([id]) => id === seg.part)[1];
 }
@@ -26,12 +28,24 @@ export function slide(seg, submit, answered) {
   const m = missions[seg.week - 1];
   const head = node('strong', slideTitle(seg), 'rover-title');
   const body = box(head);
+  if(seg.part==='brief')return box(head,codeBlock(seg.page));
+  if(['opinion','showTotals'].includes(seg.part)){
+    body.append(node('strong',seg.page[0]));
+    for(const [pick,label] of seg.page.slice(1).entries()){
+      const title='ABC'[pick]+' · '+label;
+      if(submit&&!answered&&seg.part==='opinion')body.append(action('pollAnswer'+pick,title,()=>submit({type:'respond',step:seg.id,pick})));
+      else body.append(node('p',title+(seg.tally?' · '+seg.tally[pick]+' votes':'')));
+    }
+    if(seg.part==='showTotals'&&!seg.tally)body.append(note('At least three responses are needed to show results.'));
+    if(answered)body.append(note('Vote received.'));
+    return body;
+  }
   if (seg.part === 'field') {
     body.append(node('p', fieldwork[seg.week - 1].goal), note(seg.week === 3 ? 'Score 10 points per Wh stored.'
       : seg.week === 13 ? 'One point per successful trial.' : 'Score 100 minus the number of moves.'));
   }
   if(seg.part==='paper'){
-    const q=writing(seg.week, 12);
+    const q=lecturePaper(seg.week, 12);
     body.append(node('strong','Put the keyboard aside · 6 min'),node('p',q.prompt),note('Write your solution by hand. Trade papers, trace a small input and discuss a boundary case. Pseudocode is welcome.'));
   }
   if (seg.part === 'intro') body.append(node('strong', m.topic), node('p', m.idea), node('p', m.goal), note('In pairs · ' + m.pair));
@@ -109,7 +123,7 @@ export function projection(s, room) {
   if (s.campaign) return {...out,quiet:!!s.quiet,campaign:screenCampaign(s.campaign)};
   if (s.voyage) return {...out,voyage:screenEvent(s.voyage)};
   if (s.colony) out.colony=broadcastGame(s.colony);
-  else if (s.segment && s.segment.part !== 'off') out.segment = { id: s.segment.id, part: s.segment.part, week: s.segment.week };
+  else if (s.segment && s.segment.part !== 'off') out.segment = publicSlide(s.segment);
   else if (s.round) {
     out.question = s.question;
     out.choices = s.choices;
@@ -362,6 +376,7 @@ export function seminar(send, joinField) {
     if (key !== slideKey) {
       slideKey = key;
       $('currentSlide').replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me?.answered)] : []));
+      if(s.host&&s.segment?.part==='opinion')$('currentSlide').append(action('revealPoll','Close poll and reveal',()=>send({type:'slide',part:'showTotals',step:s.segment.id,week:s.segment.week})));
       if (s.segment?.part === 'field') {
         const target = $('currentSlide');
         if (s.me) target.append(action('joinField', 'Open engineering challenge', () => joinField(s.segment.week)));
@@ -392,7 +407,8 @@ export function seminar(send, joinField) {
     const desk = $('privateLesson');
     desk.replaceChildren();
     if (!s.rows || !$('desk').open) return;
-    if (s.responses) {
+    if(s.responses?.poll)desk.append(note(s.responses.n+' voted · results hidden until you close the poll.'));
+    else if (s.responses) {
       const w = s.segment.week;
       desk.append(insights(s.responses, w, () => {
         $('liveWeek').value = w;

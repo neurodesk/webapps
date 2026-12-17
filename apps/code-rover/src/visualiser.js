@@ -1,3 +1,4 @@
+import {motion,predictRun} from './trace-motion.js';
 import { memoryDiagram } from './clinic.js';
 const $ = id => document.getElementById(id);
 function item(tag, text, cls) {
@@ -25,7 +26,7 @@ function values(title, rows, before) {
 
 export function visualiser(run) {
   const panel = $('trace'), slider = $('traceSlider'), lines = $('traceLines');
-  let steps = [], index = 0, timer, active;
+  let steps = [], index = 0, timer, active, scene, tutor;
   function pause() {
     clearInterval(timer);
     timer = null;
@@ -60,6 +61,9 @@ export function visualiser(run) {
     };
     $('traceEvent').textContent = what[step.event];
     $('traceStack').textContent = stack.join(' → ');
+    scene?.stop();
+    scene=motion(step,before);
+    $('traceVars').append(scene.canvas);
     const diagram = memoryDiagram(step,before);
     if (diagram) $('traceVars').append(diagram);
     if (step.local.length) {
@@ -89,6 +93,7 @@ export function visualiser(run) {
 
   function clear() {
     pause();
+    scene?.stop();scene=null;tutor?.remove();tutor=null;
     steps = [];
     active = null;
     panel.hidden = true;
@@ -122,6 +127,8 @@ export function visualiser(run) {
       clear();
       steps = result.events;
       const source = code.split('\n');
+      tutor=predictRun(steps,source,n=>{pause();seek(n)});
+      if(tutor)$('traceVars').before(tutor);
       const max = Math.min(source.length, 1000);
       lines.replaceChildren(...source.slice(0, max).map((s, i) => {
         const row = item('div', '');
@@ -138,7 +145,7 @@ export function visualiser(run) {
           result.changed != null ? 'Value changed at step ' + (result.changed + 1) + '. Step forward to see its effect.' :
             result.requested ? 'No change made. Select an executable line and a number, Boolean or text variable.' : '',
         result.error ? (result.line ? 'Line ' + result.line + ' · ' : '') + result.error : '',
-        result.clipped ? 'Replay stopped after the first 200 steps. Check what changes each time through the loop.' : '',
+        result.clipped ? (steps.length>=200 ? 'Replay stopped after the first 200 steps. Check what changes each time through the loop.' : 'Replay stopped at the storage limit. Try fewer variables or shorter values.') : '',
         max < source.length ? 'Showing the first 1,000 lines.' : '',
         'Local replay · Up to 12 names per scope. Run the cell normally for checks and plots.',
       ].filter(Boolean).join(' ');

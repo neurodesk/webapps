@@ -1,7 +1,8 @@
+import {publicSlide,readyPage} from '../src/deck.js';
 import { traceCard } from '../src/study-bank.js';
 import { simulate } from '../src/fieldwork.js';
 
-const parts = ['intro', 'example', 'check', 'explain', 'retry', 'paper', 'exit', 'field', 'off'];
+const parts = ['brief','opinion','showTotals','intro', 'example', 'check', 'explain', 'retry', 'paper', 'exit', 'field', 'off'];
 export const contests = [3, 4, 7, 13, 14];
 const validWeek = n => Number.isInteger(n) && n >= 1 && n <= 14;
 const open = r => ['lobby', 'results'].includes(r.phase);
@@ -22,6 +23,17 @@ export function teaching(room, seat, msg) {
     if (!open(room) || msg.step !== step || !validWeek(msg.week) || !parts.includes(msg.part)) return false;
     if (msg.part === 'field' && !contests.includes(msg.week)) return false;
     const last = room.segment;
+    if(msg.part==='showTotals'){
+      if(last?.part!=='opinion'||msg.week!==last.week)return false;
+      const counts=last.counts;
+      room.segment={id:step+1,week:last.week,part:'showTotals',page:last.page,...(counts.reduce((a,b)=>a+b,0)>=3?{tally:counts}:{})};
+      return 'room';
+    }
+    if(['brief','opinion'].includes(msg.part)){
+      if(!readyPage(msg.part,msg.page))return false;
+      room.segment={id:step+1,week:msg.week,part:msg.part,page:msg.page,...(msg.part==='opinion'?{counts:[0,0,0]}:{})};
+      return 'room';
+    }
     const baseline = msg.part === 'check' ? step + 1 : last?.week === msg.week ? last.baseline : undefined;
     room.segment = { part: msg.part, week: msg.week, id: step + 1, baseline };
     return 'room';
@@ -36,6 +48,12 @@ export function teaching(room, seat, msg) {
   }
   if (msg.type === 'respond' && seat) {
     if (!open(room) || !step || msg.step !== step || seat.reply?.step === step) return false;
+    if(room.segment.part==='opinion'){
+      if(!Number.isInteger(msg.pick)||msg.pick<0||msg.pick>=3)return false;
+      room.segment.counts[msg.pick]++;
+      seat.reply={step,correct:[]};
+      return 'both';
+    }
     const cards = prompts(room.segment);
     if (!cards.length || !Array.isArray(msg.values) || msg.values.length !== cards.length ||
       !msg.values.every(s => typeof s === 'string' && /^-?\d{1,8}$/.test(s))) return false;
@@ -83,12 +101,13 @@ export function publicLesson(room, seats) {
   const field = segment?.part === 'field' ? seats.filter(s => s.field?.step === segment.id)
     .sort((a, b) => b.field.score - a.field.score || a.id - b.id)
     .slice(0, 10).map(s => ({ name: s.name, score: s.field.score })) : undefined;
-  return { segment, wall, field };
+  return { segment:segment&&['brief','opinion','showTotals'].includes(segment.part)?publicSlide(segment):segment, wall, field };
 }
 
 export function responseStats(room, seats) {
   const step = room.segment;
   if (!step || !open(room)) return;
+  if(step.part==='opinion')return {poll:true,n:step.counts.reduce((a,b)=>a+b,0)};
   const cards = prompts(step);
   if (!cards.length) return;
   const replies = seats.filter(s => s.reply?.step === step.id);

@@ -59,7 +59,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
     if (
       !index(week - 1, 14) ||
       !Number.isInteger(week) ||
-      !titleOf(kind) ||
+      !titleOf(kind) || (m.page!==undefined&&(kind!=='demo'||!usableDemo(m.page))) ||
       (kind==='universe' && m.road!==undefined && !(typeof m.road==='string' && /^[0-4]{14}$/.test(m.road))) || !validStudio(m) || !validGame(m) || !validControl(m) || (kind==='spaceport'&&m.modules!==undefined&&!validModules(m.modules)) || !validStart(m) || (m.season!==undefined&&!validTable(m.season)) ||
       step >= 500 ||
       !index(m.earlier, 16384)
@@ -92,7 +92,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
     if(isLeague(kind))startLeague(room,e,m,online?.size);
     if(fleet(kind))initFleet(e);
     if(kind==='detective'&&index(m.focus,8))e.focus=m.focus;
-    if(kind==='demo')Object.assign(e,{code:'# Week '+week+'\n'+traceCard(week,[11,15,19].includes(m.example)?m.example:4).code,version:0});
+    if(kind==='demo')Object.assign(e,{code:m.page||'# Week '+week+'\n'+traceCard(week,[11,15,19].includes(m.example)?m.example:4).code,version:0});
     if (kind === 'diagnose') e.correct = [0, 0, 0];
     return 'room';
   }
@@ -188,14 +188,19 @@ export function ownCampaign(r, s) {
   return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...(isCrewGame(e.kind)?privateCrew(e,s):festivalSeat(e,s)),...gameSeat(e,s),...studioSeat(e,s), ...fleetSeat(e,s), ...ownLeague(e,s),...(isAcademy(e.kind)?academySeat(e,s,s.cadet?.id===e.id?s.cadet:null):inClass(e.kind)?campusSeat(e,s):{}) } : null };
 }
 export function campaignTerm(r) {
-  return { ...(r.horizon?{horizon:r.horizon}:{}), ...(r.signals?.length?{signals:r.signals}:{}), ...(r.sites?{sites:[...r.sites]}:{}),...(r.labReport?.length?{labReport:r.labReport}:{}),...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+  return { ...(r.championship?.length?{championship:r.championship}:{}), ...(r.horizon?{horizon:r.horizon}:{}), ...(r.signals?.length?{signals:r.signals}:{}), ...(r.sites?{sites:[...r.sites]}:{}),...(r.labReport?.length?{labReport:r.labReport}:{}),...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
   const e = current(room);
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};
+  if(isCrewGame(e.kind)&&e.results.length){
+    desk.released=e.results;
+    if(e.cause>=0)desk.cause=e.cause;
+  }
   if(festival(e.kind)&&!isCrewGame(e.kind))desk.festival=e.results;
+  if(e.kind==='decathlon')desk.tutorial=e.group;
   studioReport(e,view,desk);
   gameReport(e,view,desk);
   if(e.kind==='detour'&&e.closed&&e.summary)desk.branch=e.summary;

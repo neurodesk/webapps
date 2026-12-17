@@ -1,5 +1,7 @@
 import { cupRepair } from './cup-repairs.js';
-import { crewGames, supply, completeRoad, isOffer } from '../src/constellation.js';
+import { beginIncident, scenario, enterIncident, closeIncident, sensor, mistakeIndex } from './incident.js';
+import { incident, formulas, identifiers } from '../src/incident.js';
+import { allGames, supply, completeRoad, isOffer } from '../src/constellation.js';
 import { checkpoint } from '../src/rescue-cases.js';
 import { garages } from '../src/festival.js';
 
@@ -19,15 +21,17 @@ export function registersFor(e, id) {
 export function compute(e, id) {
   const { value } = registersFor(e, id);
   if (e.stage === 0) return 2 * value + e.week;
-  if (e.stage === 1) return value % 2 ? value + 1 : value / 2;
+  if (e.stage === 1) return e.rules===6&&e.week<4 ? value+2 : value % 2 ? value + 1 : value / 2;
   return sum(e.registers);
 }
 function prompt(e, roll) {
   const i = e.stage;
   e.lanes = bank();
+  e.misreads=[0,0,0];
   e.hits = e.entries = 0;
   e.votes = [0, 0];
   e.roll = roll;
+  if(incident(e.kind))return scenario(e,roll);
   if (e.kind === 'human') {
     const tasks = [
       [
@@ -43,6 +47,8 @@ function prompt(e, roll) {
         'result = 0\nfor x in registers:\n    result += x',
       ],
     ];
+    if(e.rules===6&&e.week<4)tasks[1]=['Your signal moved to the next register. Add two to its value.','result = x + 2'];
+    if(e.rules===6&&e.week<6)tasks[2]=['Add the four registers in order.','result = a + b + c + d'];
     return { title: tasks[i][0], code: tasks[i][1] + '\nprint(result)' };
   }
   if (e.kind === 'metropolis') {
@@ -51,7 +57,7 @@ function prompt(e, roll) {
       title:
         'Use up to 24 whole units for air, water and power. Maximise the lowest percentage supplied. Reach 90% to earn a service star. Each crew builds one district from its average plan.',
       demand: d,
-      starter: 'demand = [' + d.join(', ') + ']\n# Plan one allocation per service\nsamples = [6, 6, 6]',
+      starter: e.week<5 ? formulas(e.week,'metropolis',identifiers.metropolis,[6,6,6]):'demand = [' + d.join(', ') + ']\n# Plan one allocation per service\nsamples = [6, 6, 6]',
     };
   }
   if (e.kind === 'energyBid') {
@@ -63,7 +69,7 @@ function prompt(e, roll) {
         ['n * 2 + 4', n * 2 + 4],
       ],
       [
-        ['sum(range(n))', (n * (n - 1)) / 2],
+        e.week<6?['n * 2 + 1',n*2+1]:['sum(range(n))', (n * (n - 1)) / 2],
         ['n + 12', n + 12],
         ['2 * n', 2 * n],
       ],
@@ -107,8 +113,10 @@ function prompt(e, roll) {
   };
 }
 export function launchCrew(room, e, m, online, random) {
+  e.rules=6;
   e.goal = Math.max(3, Math.ceil(online.size / 2));
   e.results = [];
+  if(incident(e.kind))beginIncident(e,m);
   e.points = four();
   if (e.kind === 'worldCup') e.tiebreak = order([0, 1, 2, 3], e.seed % 4);
   if (e.kind === 'metropolis') e.city = bank().map((x) => x.designs);
@@ -142,19 +150,23 @@ function playoffs(e) {
 function settle(room, e, random) {
   const i = e.stage;
   const outcome = e.entries >= 3 && e.hits * 2 >= e.entries;
-  const openVote = e.kind === 'universe' && !i;
+  const openVote = ['universe','sabotage'].includes(e.kind) && !i;
   if (e.entries >= 3 && !openVote) {
-    const signal = [e.week, crewGames.findIndex(([id]) => id === e.kind), i, e.entries, e.hits];
+    const signal = [e.week, allGames.findIndex(([id]) => id === e.kind), i, e.entries, e.hits];
     e.results.push(signal);
     (room.signals ??= []).push(signal);
     if (room.signals.length > 42) room.signals.shift();
   }
   // Never publish a small team's total. Use a complete practice grid if a
   // register is under-subscribed. It also lets one tester rehearse every step.
+  const common=Math.max(0,...(e.misreads||[]));
+  e.cause=common>=3?e.misreads.indexOf(common):-1;
+  delete e.misreads;
   const broad = e.lanes.every((l) => l.n >= 3);
   const end = i === 2;
   const ranks = () => e.points.map((points, club) => ({ club, points })).sort((a, b) => b.points - a.points);
-  if (e.kind === 'human') {
+  if(incident(e.kind))closeIncident(room,e,broad);
+  else if (e.kind === 'human') {
     if (!end) {
       e.registers = broad ? e.lanes.map((l) => l.total) : [3 + i, 8 + i, 12 + i, 17 + i];
       e.reveal = broad
@@ -288,6 +300,7 @@ export function crewAction(room, seat, m, random) {
   const e = room.campaign;
   if (!seat) {
     if (m.type !== 'sealCampaign' || m.extract !== undefined) return false;
+    if(e.kind==='decathlon'&&e.stage===2&&e.group!==m.confirmGroup)return false;
     settle(room, e, random);
     return 'room';
   }
@@ -297,7 +310,10 @@ export function crewAction(room, seat, m, random) {
   const slot = crew(seat.id);
   const lane = e.lanes[e.kind === 'human' ? registersFor(e, seat.id).column : slot];
   let ok;
-  if (e.kind === 'human') {
+  if(incident(e.kind)){
+    ok=enterIncident(e,m,slot,lane);
+    if(ok===null)return false;
+  }else if (e.kind === 'human') {
     if (!number(m.x, 0, 10000000)) return false;
     ok = m.x === compute(e, seat.id);
     if (ok) lane.total += m.x;
@@ -322,6 +338,10 @@ export function crewAction(room, seat, m, random) {
     if (!number(m.x, -1000000, 1000000)) return false;
     ok = m.x === e.solution;
   }
+  if(!ok&&e.misreads){
+    const category=mistakeIndex(e,m,slot);
+    if(category>=0)e.misreads[category]++;
+  }
   e.entries++;
   lane.n++;
   e.hits += Number(ok);
@@ -333,6 +353,7 @@ export function crewAction(room, seat, m, random) {
 export function privateCrew(e, s) {
   const c = s.cadet;
   return {
+    ...(e.kind==='sabotage' && e.stage && !e.closed ? {readings:Array.from({length:9},(_,x)=>sensor(e,crew(s.id),x))}:{}),
     ...(e.kind === 'human' && !e.closed ? { register: registersFor(e, s.id) } : {}),
     ...(c?.id === e.id && (c.stage < e.stage || e.closed)
       ? { last: { stage: c.stage, passed: c.passed } }

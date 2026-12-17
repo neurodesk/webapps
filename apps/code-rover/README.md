@@ -2,6 +2,45 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students edit one Python cell, test a prediction, see the rover move and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 6.0 · Cooperative engineering
+
+### Try the new class sequence
+
+Open [Week 8](https://engg1001.sciget.org/?week=8), choose **Tutor → Lecture authoring → Week 8 · engineering pilot → Start engineering pilot** and allow the projector window. Keep the lecturer dashboard private. Students join by QR or room code. The pilot leaves your weekly plans alone. It records a session when people participate. For a standalone activity, use [Live](https://engg1001.sciget.org/?live=1&week=8) → **Create room → Classroom campaign**.
+
+1. Project the station briefing and take the pump poll. Close it to show totals. At least three responses are required. In Code along, read the NumPy example and ask for the two printed lines before anyone runs a private copy.
+2. In **Emergency • Save the station**, teams have 24 units to allocate. A power deficit reduces cooling, which can knock out water filters. Test a plan in Python and submit once per stage. Advance through three failures. The class average uses whole units, with spare units going to the largest remainders. Fewer than three entries use a practice plan.
+3. In **Build your own robot**, set priorities for value, travel distance and steering before and after collecting six energy. Test the robot, submit the six settings and watch the crew replay. Each crew votes on each setting. The room scores all four starting corners to balance the arena. A tie for a crystal shares its energy. The replay shows the first heat.
+4. Finish with the handwritten task and exit ticket. Export the semester before leaving a shared lectern. A course backup can contain private lecture material and should stay with the teaching team.
+
+### More crew activities
+
+- **Mars Stock Exchange** takes a six-cell policy for buying, selling or holding ore. Price and inventory determine each trade. Completed trades influence the next price. Crew cash and stock carry across three days. Individual feedback compares a solo trial with holding.
+- **Sabotage the Rover** asks crews to choose a sensor fault and a trigger. Rival crews can probe it and identify a counterexample with the correct reading. Each fault comes from a bounded simulation.
+- **Python • Find the impostor** challenges students to trace the first broken component. The next component receives what the previous one actually sent.
+- **Semester Championship** has a prediction, repair and sprint. Choose the correct tutorial before launch and confirm it before finishing. Each heat needs three submissions and contributes equally. **Tutor → Semester Championship** keeps the best result per tutorial per week, shares tied trophies and totals all 14 weeks. The grand final combines Weeks 5, 8 and 14. Import the results files from other tutorials here. Re-imports count once. The football cup stays separate.
+
+In all eleven crew games, students can switch between guided, independent and stretch practice for the same points. This choice stays on the device. The early Human Python, city and auction tasks use simpler expressions. In the new engineering games the room receives numbers or short decision tables. It never executes student Python. Each stage accepts one contribution per seat. Competitive crew results require three responses per crew. Small groups can use practice opponents. A unanimous group result or a visible strategy may let classmates infer an answer. These activities are ungraded. The service cannot establish who wrote a solution, and tournament files are editable.
+
+### Practise privately
+
+- Open [My independent record](https://engg1001.sciget.org/?week=8&today=proof). Mistake flashcards draw on the error categories stored in this browser. A new mistake makes that card due. The first attempt of the day schedules the next review. Guided cards never earn independent credit.
+- **Exam readiness forecast** combines independent checks, delayed applications, separate self-marks and optional exam dates. It suggests a next activity and shows where evidence is missing. It cannot predict a grade.
+- In a mission, choose **Visualise → Predict each change with Pip**. Compare your prediction to a recorded Python value and jump to the line that changed it. The animation shows calls, variable values and up to six cells from one list or array. Replay stops at 200 events or the size limit. The coach can locate a mismatched prediction. It cannot infer private reasoning.
+- [Transfer to paper](https://engg1001.sciget.org/?week=1&today=crossing) lets you write on paper or the pen pad, transcribe the solution and run a Python example check. Ink is temporary. Only typed work can be checked. Download offline practice before losing connectivity. Live rooms require a connection.
+
+### Build and adapt a lecture
+
+In **Tutor → Lecture authoring**, use **Interactive presentation builder** to add slides, code, three-choice polls and games. Edit and reorder the numbered steps below. The preview shows the sequence. Only a launched step goes to the class. Keep confidential information out of it. Review imported material before presenting or running it. Plans allow 24 steps with up to 600 characters per text slide or Python cell.
+
+Open **Touch controls** in the private dashboard. After a stage closes, three or more responses can trigger a demonstration or an extension suggestion. Recurring errors need three matching reports. You decide whether to open a demonstration or take a proposed branch. **Semester trends and next tutorial** groups observations by topic and task, keeps delayed and paired responses distinct and generates a student worksheet, tutor guide and follow-up presentation. Participation and help vary between groups. Counts describe submitted answers and cannot establish teaching effects.
+
+### Upgrade and venue check
+
+Progress v16 and semester 14 retain the previous device records on upgrade. Export both backups before switching devices or rolling back. Files with new fields and plan steps need the new release. An older page cannot show new work. End live rooms between releases, then reopen the course on all devices. A cached offline copy can be replaced from the offline controls.
+
+**Venue rehearsal pending.** Use 20–30 volunteers before a full lecture. Check back-row readability, keyboard and touch use, Wi-Fi and cold NumPy startup. Include late joiners, a dropped connection, tutor help, one paper-only participant and a complete crew race. Verify the projected view and export the class report. Use the printable emergency kit if a device cannot load Python. Synthetic sessions cannot establish campus capacity.
+
 ## Code Rover 5.0 · Constellation
 
 ### First flight

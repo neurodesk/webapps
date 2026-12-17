@@ -1,6 +1,7 @@
 import { node, note, box } from './study-tools.js';
 import { palette } from './voyage-art.js';
-import { traceCard, writing, topic } from './study-bank.js';
+import {lecturePaper as writing} from './deck.js';
+import { traceCard, topic } from './study-bank.js';
 
 export function priorities(rows) {
   const seen = new Set();

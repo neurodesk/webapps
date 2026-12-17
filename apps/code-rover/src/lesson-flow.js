@@ -1,6 +1,8 @@
 import { action, box, group, node, note, field, disclose } from './study-tools.js';
 
+import {allGames} from './constellation.js';
 const paths = [
+  ...allGames,
   ['example', 'Trace together'],
   ['demo', 'Code along'],
   ['explain', 'Worked example'],
@@ -57,7 +59,8 @@ export function dragStep(row, i, move) {
   return row;
 }
 export function decisionPanel(branches, state, choose) {
-  const report = state.campaignDesk?.stages?.at(-1);
+  const recent=state.campaignDesk?.released?.at(-1);
+  const report = recent?.[3]>=3?[recent[4],recent[3]]:state.campaignDesk?.stages?.at(-1);
   const text = report
     ? report[0] +
       ' / ' +

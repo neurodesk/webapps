@@ -148,20 +148,44 @@ export function crossing(panel, ctx) {
   const row = (data['crossing-' + w] ??= {}),
     task = crossingTask(w, row.tries || 0);
   const heading = node('strong', 'From ' + missions[w - 1].title + ' to paper · Week ' + w, 'rover-title');
-  const instructions = 'Write adapt(x) without running Python. ' + task.prompt;
-  const prediction = 'Trace adapt(' + task.input + '). Give the result and one intermediate step.';
+  const instructions = (w<3?'With x = '+task.input+', calculate result on paper. ':'Write adapt(x) without running Python. ') + task.prompt;
+  const prediction = (w<3?'':'Trace adapt(' + task.input + '). ')+'Give the result and one intermediate step.';
   const { pad, draw, strokes } = writingPad('crossingPad');
   const answer = notebookCell('writtenCrossing', 'Written working', row.notes || '', (s) => {
     row.notes = s;
     player.save();
   });
   const review = node('div', '', 'rover-stack');
+  const runLog=codeBlock('');
+  const testResult=status('checkHandwriting');
+  const attempt=notebookCell('handCopy','Python transcription of your answer',row.labCode||'',s=>{row.labCode=s;player.save();testResult.textContent='';runLog.textContent='';});
+  const copy=action('paperCopy','Use my typed working',()=>{
+    if(!answer.value.trim()||(attempt.value&&!confirm('Replace this transcription with the typed working above?')))return;
+    attempt.value=answer.value;
+    attempt.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  const compare=action('handTest','Run my transcription',async()=>{
+    const text=attempt.value;
+    if(!text.trim()){testResult.textContent='Transcribe the Python you wrote first.';return;}
+    const setup=w<3?'x = '+task.input+'\n':'';
+    const check='abs(float('+(w<3?'result':'adapt('+task.input+')')+') - ('+task.answer+')) < 1e-7';
+    compare.disabled=true;
+    const out=await ctx.execute(setup+text,runLog,[check]);
+    compare.disabled=false;
+    if(out&&text===attempt.value){
+      testResult.textContent=out.checks[0]?'Matches the example. Change the input on paper and predict again.':'Check the input and output. '+task.mark;
+    }
+  });
+  const bridge=disclose('Paper to Python · test your transcription',
+    note('Type your answer exactly as written. Ink stays on the pad. This example check is for practice only.'),
+    note(w<3?'Start with x = '+task.input+'. Store your answer in result.':'Define adapt(x). The example input is '+task.input+'.'),
+    attempt,group(copy,compare,action('stopHand','Stop',ctx.stop)),runLog,testResult);
   const reveal = action('revealCrossing', 'Compare with an example', () => {
     const line = status('transferScore');
     const marks = [
       'I predicted the correct result.',
       task.mark,
-      'I wrote a valid Python function with a return.',
+      w<3?'I wrote a valid expression for result.':'I wrote a valid Python function with a return.',
     ];
     const checks = marks.map((t, i) => {
       const label = node('label'),
@@ -173,7 +197,7 @@ export function crossing(panel, ctx) {
     });
     review.replaceChildren(
       node('strong', 'One solution · ' + task.answer + (w === 11 && Number.isInteger(task.answer) ? '.0' : '')),
-      codeBlock(task.solution),
+      codeBlock(w<3?'x = '+task.input+'\n'+task.solution.split('return ').at(-1).replace(/^/,'result = '):task.solution),
       note('Practice only. Mark the algorithm independently of syntax.'),
       ...checks,
       action('scoreCrossing', 'Record this attempt', () => {
@@ -190,9 +214,9 @@ export function crossing(panel, ctx) {
       group(
         action('', 'Review the idea', () => open('visual', w)),
         action('newCrossing', 'Fresh version', () => {
-          if ((answer.value || strokes.length) && !confirm('Start a new version and clear this paper draft?'))
+          if ((answer.value || attempt.value || strokes.length) && !confirm('Start a new version and clear this paper draft?'))
             return;
-          row.notes = '';
+          row.notes = '';row.labCode='';
           row.tries = ((row.tries || 0) + 1) % 4;
           player.save();
           open('crossing', w);
@@ -232,6 +256,7 @@ export function crossing(panel, ctx) {
       }),
     ),
     answer,
+    bridge,
     reveal,
     review,
   );

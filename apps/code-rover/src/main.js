@@ -412,7 +412,7 @@ async function run(trace = false) {
   try {
     const code = editor.read();
     const result = await notebook.run(current, code, job.signal,
-      () => progress.setIndeterminate(trace ? 'Recording Python steps…' : 'Running Python…'), $('stdin').value, trace);
+      () => progress.setIndeterminate(trace ? 'Recording Python steps…' : 'Running Python…'), $('stdin').value, trace ? {...(trace===true?{}:trace),motion:true}:false);
     if (job.signal.aborted) return;
     if (trace) {
       if (result.events.length) earn('explored');

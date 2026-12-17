@@ -1,3 +1,4 @@
+import { flashcards,forecastView } from './revision-room.js';
 import { notebookQueue, drill } from './learning-data.js';
 import { readinessRows, names, explain } from './recall.js';
 import { today, topic, traceCard } from './study-bank.js';
@@ -46,7 +47,10 @@ export function personalCoach({ week: w, player, open }) {
     const check = action('coachCheck', 'Test prediction', () => {
       if (!answer.value.trim()) return;
       const ok = answer.value.trim() === String(q.answer);
-      const reason = q.why || q.steps.at(-1)[1];
+      const reason = q.why || q.steps.at(-2)[1];
+      if(!ok)hints.replaceChildren(note('Your prediction · '+answer.value.trim()),
+        ...((q.steps||[]).map(([code,why],j)=>box(codeBlock(code),note('Line '+(j+1)+' · '+why)))),
+        note('Python prints '+q.answer+'. Compare the first step that differed. Use Visualise to test a variable in your own solution.'));
       if (ok && issue) {
         const row = player.data['log-' + w];
         row['retry' + issue.index] = Math.max(row['retry' + issue.index] || 0, issue.count);
@@ -96,7 +100,7 @@ export function proof(panel, ctx) {
     note(
       'A star requires correct first predictions on two separate days, a correct latest prediction and a successful first seven-day application. A visual badge belongs to its model and appears in each week using it. Everything here is private practice.',
     ),
-    personalCoach(ctx),
+    forecastView(ctx),flashcards(ctx),personalCoach(ctx),
     group(
       action('proofCheck', 'Daily check', () => ctx.open('daily', ctx.week)),
       action('proofMix', 'Due challenges', () => ctx.open('mix', ctx.week)),
