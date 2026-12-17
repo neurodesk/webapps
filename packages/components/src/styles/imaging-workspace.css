@@ -407,7 +407,10 @@ nd-imaging-brand {
   background-position: right 12px center;
   padding-right: 36px;
 }
-:is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls) :is(select, input, button):disabled, .nd-report-form :is(select, input, button):disabled { opacity: 0.5; cursor: not-allowed; }
+/* Every container sits inside one :is() so each takes the list's highest specificity (0,3,1).
+   The hosted theme resets disabled controls to full opacity at (0,2,1) and loads later, so a
+   bare `.nd-report-form` or `.nd-data-table` branch lost to it and its disabled controls looked enabled. */
+:is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls, .nd-report-form, .nd-data-table) :is(select, input, button):disabled { opacity: 0.5; cursor: not-allowed; }
 :is(.nd-imaging-controls .nd-section-content, .nd-report-controls) input[type="range"], .nd-report-form input[type="range"] { width: 100%; margin: 0; accent-color: var(--nd-color-primary); }
 
 .nd-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
@@ -1588,4 +1591,235 @@ nd-result-list {
   font-size: 0.95rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+/* Local folder mounts dialog and result save-back controls. */
+.nd-lm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nd-space-md);
+  min-width: 0;
+}
+.nd-lm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nd-space-sm) var(--nd-space-md);
+}
+.nd-lm-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nd-space-xs);
+  color: var(--nd-color-text-muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.nd-lm-remember input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--nd-color-primary);
+}
+.nd-lm-hint {
+  margin: 0;
+}
+.nd-lm-status {
+  margin: 0;
+  padding: var(--nd-space-xs) var(--nd-space-sm);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-bg);
+  color: var(--nd-color-text);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.nd-lm-status[data-tone="error"] {
+  border-color: var(--nd-color-error);
+  color: var(--nd-color-error);
+}
+.nd-lm-mounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nd-space-sm);
+  min-width: 0;
+}
+.nd-lm-mount-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nd-space-xs);
+  padding: var(--nd-space-sm) var(--nd-space-md);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-md);
+  background: var(--nd-color-surface-elevated);
+  min-width: 0;
+}
+.nd-lm-mount-card[data-active="true"] {
+  border-color: var(--nd-color-primary);
+}
+.nd-lm-mount-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nd-space-sm);
+  min-width: 0;
+}
+.nd-lm-mount-name {
+  min-width: 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.nd-lm-badge {
+  flex: none;
+  padding: 2px var(--nd-space-xs);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-surface);
+  color: var(--nd-color-text-muted);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+.nd-lm-warn {
+  margin: 0;
+  color: var(--nd-color-warning);
+  font-size: 0.75rem;
+}
+.nd-lm-mount-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nd-space-xs);
+}
+.nd-lm-explorer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nd-space-sm);
+  padding-top: var(--nd-space-sm);
+  border-top: 1px solid var(--nd-color-border);
+  min-width: 0;
+}
+.nd-lm-explorer-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nd-space-sm);
+  min-width: 0;
+}
+.nd-lm-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.8rem;
+}
+.nd-lm-crumb {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--nd-radius-sm);
+  background: none;
+  color: var(--nd-color-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.nd-lm-crumb:hover {
+  text-decoration: underline;
+}
+.nd-lm-crumb-current {
+  padding: 2px 4px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nd-lm-crumb-sep {
+  color: var(--nd-color-text-dim);
+}
+.nd-lm-filter {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 100%;
+}
+.nd-lm-files {
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-bg);
+  min-width: 0;
+}
+.nd-lm-row {
+  display: flex;
+  align-items: center;
+  gap: var(--nd-space-sm);
+  padding: var(--nd-space-xs) var(--nd-space-sm);
+  border-bottom: 1px solid var(--nd-color-border);
+  min-width: 0;
+}
+.nd-lm-row:last-child {
+  border-bottom: 0;
+}
+.nd-lm-entry-btn {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--nd-color-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.nd-lm-entry-btn:hover {
+  text-decoration: underline;
+}
+.nd-lm-file-label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--nd-space-xs);
+  min-width: 0;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.nd-lm-file-label input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--nd-color-primary);
+}
+.nd-lm-file-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nd-lm-file-size {
+  flex: none;
+  color: var(--nd-color-text-dim);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+.nd-lm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--nd-space-sm);
+}
+.nd-result-local-save {
+  margin-top: var(--nd-space-sm);
+}
+.nd-result-local-save .nd-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: var(--nd-space-xs);
+  font-size: 0.78rem;
+  color: var(--nd-color-text-muted);
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .nd-lm-filter { font-size: 16px; }
+  .nd-lm-entry-btn,
+  .nd-lm-crumb { min-height: 44px; }
 }

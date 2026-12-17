@@ -57,9 +57,11 @@ export const DIALOG_FORBIDDEN = /cargo build|compile from source|make macos-rele
 
 export const SHELL_COMPONENTS = [
   'core/dom.js', 'ui/ConsoleOutput.js', 'ui/renderInfoDialog.js', 'ui/renderStandalone.js', 'ui/pageDrop.js', 'ui/memoryCrash.js', 'file-io/detectFiles.js', 'handoff/index.js', 'handoff/receive.js', 'styles/imaging-workspace.css', 'styles/base.css',
+  // Local folder mounts, loaded lazily when the user opens Folders or Local folders…
+  'local-mounts/shell.js', 'local-mounts/browser-dialog.js', 'local-mounts/manager.js', 'local-mounts/handle-store.js', 'local-mounts/file-list-tree.js', 'local-mounts/folder-picker.js', 'local-mounts/permissions.js', 'local-mounts/paths.js', 'local-mounts/schema.js',
   // WebMCP tools, loaded only in a browser that exposes a model context.
   'webmcp/page.js', 'webmcp/tools.js', 'webmcp/examples.js', 'webmcp/tool-inputs.js', 'webmcp/schema.js', 'webmcp/niivue-methods.js', 'ui/agentPrompt.js', 'ui/bindFileDrop.js', 'elements/define.js', 'elements/file-field.js',
-  'automation/files.js', 'file-io/NiftiUtils.js', 'file-io/hash.js', 'worker/fetchModel.js', 'net/fetchWithRetry.js', 'net/stallGuard.js',
+  'automation/files.js', 'file-io/NiftiUtils.js', 'file-io/hash.js', 'worker/fetchModel.js', 'worker/publisherExample.js', 'elements/example-order.js', 'net/fetchWithRetry.js', 'net/stallGuard.js',
 ];
 
 export async function stageStandaloneAssets(destination) {

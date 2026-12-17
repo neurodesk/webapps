@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // End-to-end workflow tests for Bitewing Contact Overlap against the production build:
 // real pinned synthetic example loading, exact overlap oracle (open / 1.2 mm moderate /
 // 2.4 mm severe + radiopacity boost confirmation), views & report, all 3 downloads,
@@ -8,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { syntheticBitewingPng } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('bitewing-overlap');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadRow(page, label) {
@@ -32,6 +33,7 @@ test("pinned synthetic bitewing example quantifies exact oracle, views, and all 
   const example = examples[0];
   await page.goto("./");
 
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#pixelsPerMm")).toHaveValue("10");

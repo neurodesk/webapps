@@ -1,8 +1,8 @@
-import { readDraftRelease } from '../lib/github-release.mjs';
+import { isPublishedSuiteMatch, readExistingRelease } from '../lib/github-release.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
@@ -14,6 +14,7 @@ import { catalogApps, loadAppsRegistry } from '../lib/apps-registry.mjs';
 import { loadStandalone } from '../lib/standalone.mjs';
 import { recordUrls, reusePlan } from '../lib/release-reuse.mjs';
 import { suiteCatalog, suiteHasModels, suitePlatforms, suiteTag } from './suite.mjs';
+import { testShards } from './ci-apps.mjs';
 import { parseArgs } from 'node:util';
 
 const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { catalog: { type: 'string' }, 'prepare-only': { type: 'boolean' } } });
@@ -105,24 +106,39 @@ for (const [index, { record, candidate }] of reusePlan(standalone.suites?.[catal
 }
 const downloads = published.slice(0, platforms.length);
 const models = hasModels ? published.at(-1) : undefined;
-const expectedApps = apps.map(app => app.id).sort();
-async function checkReport(artifact, report, { complete }) {
-  const matching = files.filter(path => path.includes(`${artifact}/`) && path.endsWith(`/${report}/startup.json`));
-  if (matching.length !== 1) throw new Error(`Missing ${report} from ${artifact}`);
+async function checkReport(artifact, report, expected) {
+  // A reports-only upload drops its outer directory. An upload that also
+  // contains packages keeps it. In either case require exactly one match.
+  const matching = files.filter(path => path.startsWith(join(directory, artifact) + sep)
+    && path.endsWith(sep + join(report, 'startup.json')));
+  if (matching.length !== 1) throw new Error(`Missing or duplicate ${report} from ${artifact}`);
   const results = JSON.parse(await readFile(matching[0]));
-  if (results.some(result => !result.passed)) throw new Error(`Failed ${report} in ${artifact}`);
-  if (complete && JSON.stringify(results.map(result => result.app).sort()) !== JSON.stringify(expectedApps)) throw new Error(`Incomplete ${report} in ${artifact}`);
+  if (results.some(result => result.passed !== true)) throw new Error(`Failed ${report} in ${artifact}`);
+  if (JSON.stringify(results.map(result => result.app).sort()) !== JSON.stringify([...expected].sort())) {
+    throw new Error(`Incomplete ${report} in ${artifact}`);
+  }
   return results;
 }
-for (const os of ['ubuntu-22.04', 'macos-15', 'windows-latest']) await checkReport(`desktop-${catalog.id}-${os}`, 'packaged-desktop-reports', { complete: true });
-if (container && !files.some(path => path.includes(`desktop-${catalog.id}-ubuntu-22.04/`) && path.endsWith('/container-reports/batch.json'))) throw new Error('Missing HPC batch tests');
-if (hasModels) {
-  // The pack replaces the model-inclusive edition, so a networkless run against
-  // an extracted pack is the evidence that offline installations still work.
-  const offline = await checkReport(`desktop-${catalog.id}-models-offline`, 'desktop-workflow-reports', { complete: false });
-  if (!offline.some(result => result.workflow)) throw new Error('The offline model pack test ran no workflow');
-  if (offline.some(result => result.downloaded !== 0)) throw new Error('The offline model pack test downloaded a model instead of reading the pack');
+
+async function checkShards(platform, modelSources) {
+  for (const { suffix, startup, workflows } of testShards(registry, catalog, modelSources)) {
+    const artifact = `desktop-${catalog.id}-${platform}${suffix}`;
+    if (startup.length) await checkReport(artifact, 'desktop-reports', startup);
+    if (!workflows.length) continue;
+    const results = await checkReport(artifact, 'desktop-workflow-reports', workflows);
+    if (results.some(result => !result.workflow)) throw new Error(`Missing workflow result in ${artifact}`);
+    if (modelSources && results.some(result => result.downloaded !== 0)) {
+      throw new Error(`Downloaded a model instead of reading the pack in ${artifact}`);
+    }
+  }
 }
+
+for (const os of ['ubuntu-22.04', 'macos-15', 'windows-latest']) {
+  await checkShards(os);
+  await checkReport(`desktop-${catalog.id}-${os}`, 'packaged-desktop-reports', apps.map(app => app.id));
+}
+if (container && !files.some(path => path.includes(`desktop-${catalog.id}-ubuntu-22.04/`) && path.endsWith('/container-reports/batch.json'))) throw new Error('Missing HPC batch tests');
+if (hasModels) await checkShards('models-offline', sources);
 const suiteApps = await Promise.all(apps.map(async app => ({ id: app.id, version: JSON.parse(await readFile(`apps/${app.id}/package.json`)).version })));
 standalone.suites = { ...standalone.suites, [catalog.id]: { version, revision, apps: suiteApps, downloads, ...(models ? { models } : {}) } };
 const metadataPath = join(directory, 'standalone-catalog.json');
@@ -141,8 +157,14 @@ await writeFile(notesPath, `# ${desktop.product_name} ${version}\n\nAll ${apps.l
 if (options['prepare-only']) {
   console.log(metadataPath);
 } else {
-  const existing = readDraftRelease(gh, tag);
-  if (existing && !existing.isDraft) throw new Error('Refusing to replace an already published release');
+  const existing = readExistingRelease(gh, tag);
+  if (existing && !existing.isDraft) {
+    if (await isPublishedSuiteMatch(existing, { catalogId: catalog.id, version, revision })) {
+      console.log(`Already published ${tag} at ${revision}; keeping existing release`);
+      process.exit(0);
+    }
+    throw new Error('Refusing to replace an already published release');
+  }
   if (!existing) gh(['release', 'create', tag, '--draft', '--target', revision, '--title', `${desktop.product_name} ${version}`, '--notes-file', notesPath]);
   // The release-asset API returns transient 500s under load, and each suite
   // carries gigabytes per platform. Resume completed uploads and retry the rest.

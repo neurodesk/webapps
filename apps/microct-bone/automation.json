@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 2,
+  "app": "microct-bone",
+  "title": "Micro-CT Bone",
+  "description": "3D trabecular and cortical micro-CT bone morphometry",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Measure bone",
+      "description": "Compute 3D trabecular (BV/TV, BS, BS/BV, Tb.Th, Tb.Sp, Tb.N, Conn.D) or cross-sectional cortical (Ct.Ar, Tt.Ar, Ma.Ar, Ct.Po, Ct.Th, Imax, Imin, J) bone morphometry from a 3D micro-CT NIfTI volume.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "3D micro-CT image or binary bone mask (NIfTI)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional volume-of-interest (VOI) mask (NIfTI)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "analysisMode": {
+          "type": "string",
+          "enum": [
+            "trabecular",
+            "cortical"
+          ],
+          "default": "trabecular",
+          "description": "Morphometry mode (3D trabecular network or cross-sectional cortical shaft)"
+        },
+        "thresholdMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "otsu",
+            "manual"
+          ],
+          "default": "auto",
+          "description": "Segmentation mode (auto detects binary masks vs grayscale Otsu, or fixed manual threshold)"
+        },
+        "thresholdValue": {
+          "type": "number",
+          "default": 0,
+          "minimum": -32768,
+          "maximum": 1000000,
+          "description": "Manual bone intensity threshold (used when thresholdMode is manual)"
+        },
+        "removeFloatingIslands": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "description": "Remove interior floating 26-connected islands that touch no VOI boundary"
+        },
+        "sliceAxis": {
+          "type": "string",
+          "enum": [
+            "z",
+            "y",
+            "x"
+          ],
+          "default": "z",
+          "description": "Long-bone axis perpendicular to cross-sectional slices (cortical mode)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "slices": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bone_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "tb_th_mm": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "tb_sp_mm": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ct_th_mm": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

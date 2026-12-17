@@ -11,6 +11,13 @@ import { loadTemplateCatalogue } from '../scripts/lib/templates.mjs';
 // nightly build the day its host redeploys. Each pattern names an address that
 // cannot serve different bytes later.
 const IMMUTABLE = [
+  // Published article figures at NCBI content-addressed paths.
+  /^https:\/\/cdn\.ncbi\.nlm\.nih\.gov\/pmc\/blobs\/[0-9a-f]{4}\/\d+\/[0-9a-f]{12}\/[\w.-]+\.jpg$/,
+  /^https:\/\/zenodo\.org\/api\/records\/16738223\/files\/Case%201%20Pre-operative%20CBCT%20DICOM\.zip\/content$/,
+  // Version-specific Zenodo record, verified against the published file checksum.
+  /^https:\/\/zenodo\.org\/api\/records\/6108435\/files\/halle_skull_(?:segmented\.nrrd|2D_projections\.zip)\/content$/,
+  // DentVoxel v4, paired CBCT–IOS v3 and the prepared tooth scan v1. Each member is SHA-256 pinned.
+  /^https:\/\/ndownloader\.figshare\.com\/files\/(?:71291560|49083148|69648822)$/,
   // Hugging Face file at a commit.
   /^https:\/\/huggingface\.co\/(?:datasets\/)?[^/]+\/[^/]+\/resolve\/[0-9a-f]{40}\//,
   // npm CDNs at an exact version.

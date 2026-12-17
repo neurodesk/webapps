@@ -11,16 +11,14 @@ const stackDirectory = process.argv[3];
 if (!modelDirectory || !stackDirectory) throw new Error('Usage: node verify-pipeline.mjs MODEL_DIRECTORY STACK_DIRECTORY');
 const source = fileURLToPath(new URL('../../../../', import.meta.url));
 const runtimeDirectory = fileURLToPath(new URL('../../node_modules/onnxruntime-web/dist/', import.meta.url));
-const examples = JSON.parse(await readFile(new URL('../../../../apps/nesvor/examples.json', import.meta.url), 'utf8'));
-const lock = JSON.parse(await readFile(new URL('../../../../registry/offline-assets.lock.json', import.meta.url), 'utf8'));
+const examples = JSON.parse(await readFile(new URL('../../../../test/example-fixtures/nesvor.json', import.meta.url), 'utf8'));
 const stacks = [];
 const fixture = [];
 for (let i = 0; i < 3; i++) {
   const filename = `simulated-stack-d${i}.nii.gz`;
   const bytes = await readFile(resolve(stackDirectory, filename));
   const sha256 = createHash('sha256').update(bytes).digest('hex');
-  const assetUrl = examples[0].files.find(file => file.name === `stack-d${i}.nii.gz`).url;
-  const pinned = lock.assets[assetUrl];
+  const pinned = examples[0].files.find(file => file.name === `stack-d${i}.nii.gz`);
   if (!pinned || pinned.sha256 !== sha256 || pinned.bytes !== bytes.byteLength) throw new Error(`Pinned example integrity failed: ${filename}`);
   const full = decodeStacks([{ image: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), thickness: 3 }])[0];
   const first = Math.floor(full.shape[2] / 2) - 2;
@@ -31,7 +29,7 @@ for (let i = 0; i < 3; i++) {
   mask.fill(0, 0, pixels);
   mask.fill(0, 4 * pixels);
   stacks.push({ data: Array.from(data), mask: Array.from(mask), shape: [full.shape[0], full.shape[1], 5], resolution: full.resolution, thickness: 3, transforms: Array.from(full.transforms.slice(first * 12, (first + 5) * 12)) });
-  fixture.push({ filename, sha256, assetUrl, originalShape: full.shape, retainedSliceRange: [first, first + 4], maskedSliceRange: [first + 1, first + 3], thicknessAssumptionMm: 3, mask: 'positive-intensity support, empty first and last retained slice' });
+  fixture.push({ filename, sha256, assetUrl: pinned.url, originalShape: full.shape, retainedSliceRange: [first, first + 4], maskedSliceRange: [first + 1, first + 3], thicknessAssumptionMm: 3, mask: 'positive-intensity support, empty first and last retained slice' });
 }
 const server = createServer(async (request, response) => {
   try {

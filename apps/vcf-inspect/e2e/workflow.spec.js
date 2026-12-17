@@ -1,11 +1,13 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...regressionFixtures('vcf-inspect'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
 test("pinned synthetic BGZF VCF inspects 11 PASS variants with Ts/Tv 2.00 and downloads filtered VCF", async ({ page }) => {
   const example = examples[0];
   await page.goto("./");
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await page.locator("#runButton").click();
@@ -43,6 +45,7 @@ test("real Ensembl GRCh38 TP53 VCF toggles passOnly off, inspects 195 SNVs, and 
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("VCF ready · 195 variants · Ts/Tv 0.88", { timeout: 60000 });
 
+  await addRegressionFixture(page, examples[0]);
   await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
   await expect(page.locator("#fileInfo")).toContainText(examples[0].files[0].name, { timeout: 60000 });
   await expect(page.locator("#passOnly")).toBeChecked();

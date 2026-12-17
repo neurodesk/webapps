@@ -1,3 +1,4 @@
+import uploadOnly from '../registry/upload-only.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agenticCatalog } from '../test-utils/agentic-catalog.mjs';
@@ -8,7 +9,7 @@ test('every registered webapp has an e2e catalog entry and its declared examples
   const catalog = await agenticCatalog('');
   assert.deepEqual(catalog.map(app => app.id), registry.apps.map(app => app.id));
   for (const app of catalog) {
-    assert.ok(app.examples.length > 0, `${app.id}: missing example workflow`);
+    assert.equal(app.examples.length === 0, Object.hasOwn(uploadOnly, app.id), app.id);
   }
 });
 

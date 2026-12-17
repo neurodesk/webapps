@@ -150,7 +150,7 @@ function renderPhotoCanvas() {
     ctx.fillStyle = fg;
     ctx.font = '14px Inter, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Load a frontal smile photograph (PNG/JPEG) or select the example.', w / 2, h / 2);
+    ctx.fillText('Load a frontal smile photograph (PNG/JPEG).', w / 2, h / 2);
     lastTransform = null;
     return;
   }
@@ -198,6 +198,18 @@ function updateViewMode() {
   if (viewMode === 'report' && lastRun) renderSmileDesignReport($('reportView'), lastRun.result);
 }
 
+function clearPhotoResults() {
+  lastRun = null;
+  results.render({});
+  $('reportView').replaceChildren();
+  if (viewMode === 'report') {
+    viewMode = 'photo';
+    toolbar.setActive(viewMode);
+    updateViewMode();
+  }
+}
+
+$('mmPerPx').addEventListener('input', clearPhotoResults);
 $('canvas').addEventListener('click', (e) => {
   if (!photoState || !lastTransform) return;
   const rect = $('canvas').getBoundingClientRect();
@@ -208,6 +220,7 @@ $('canvas').addEventListener('click', (e) => {
 
   const sel = $('activeLandmark');
   const id = sel.value || SMILE_LANDMARK_DEFS[0].id;
+  clearPhotoResults();
   landmarks[id] = { x: Number(ix.toFixed(2)), y: Number(iy.toFixed(2)) };
 
   const curIdx = SMILE_LANDMARK_DEFS.findIndex((d) => d.id === id);
@@ -218,25 +231,21 @@ $('canvas').addEventListener('click', (e) => {
   status(`Placed ${id} at (${ix.toFixed(1)}, ${iy.toFixed(1)}) px.`);
 });
 
-async function loadPhotoFile(file) {
+async function loadPhotoFile(file, signal) {
   if (!file) return;
   const bytes = await readImageFileChecked(file);
   const sha256 = await sha256Hex(bytes);
   const decoded = await decodeColorPhoto(bytes, file.name);
+  signal?.throwIfAborted();
+  const example = examples.find(item => item.id === 'adult-teeth' && item.files[0].name === file.name
+    && item.files[0].sha256 === sha256);
   photoState = {
     ...decoded,
     meta: { name: file.name, sha256, size: bytes.byteLength, width: decoded.width, height: decoded.height },
   };
   $('emptyState').hidden = true;
   landmarks = {};
-  lastRun = null;
-  results.render({});
-  $('reportView').replaceChildren();
-  if (viewMode === 'report') {
-    viewMode = 'photo';
-    toolbar.setActive(viewMode);
-    updateViewMode();
-  }
+  clearPhotoResults();
 
   if (isVerifiedSmilePhantom(photoState.meta)) {
     const phantom = generateSmileDesignPhantom();
@@ -245,9 +254,17 @@ async function loadPhotoFile(file) {
     log.log('Verified synthetic frontal smile phantom detected (SHA-256 match); loaded 17 reference landmarks and 0.2 mm/px scale.');
   } else {
     $('mmPerPx').value = '';
+    if (example) {
+      landmarks = JSON.parse(example.automation.parameters.landmarksJson);
+      photoState.meta.source = example.source;
+      photoState.meta.attribution = example.description;
+      photoState.meta.license = example.license;
+      log.log('Guides estimated from the photograph. Check the lip corners and tooth boundaries.');
+    }
   }
 
   populateLandmarkSelect();
+  if (example) $('activeLandmark').value = 'commissureRight';
   $('runBtn').disabled = false;
   renderPhotoCanvas();
   status(`Loaded "${file.name}" (${decoded.width}×${decoded.height} px).`);
@@ -263,6 +280,9 @@ function runAnalysis(overrideOptions = null) {
   progress.begin('Computing smile proportions...');
   try {
     const result = computeSmileDesign(landmarks, { mmPerPx });
+    if (photoState.meta.source) {
+      result.warnings.push('The Wikimedia photograph has no physical scale. Its initial guides are visual estimates.');
+    }
     lastRun = { result };
 
     renderPhotoCanvas();
@@ -318,6 +338,7 @@ $('photoInput').addEventListener('change', async (e) => {
 
 $('clearLandmarksBtn').addEventListener('click', () => {
   landmarks = {};
+  clearPhotoResults();
   populateLandmarkSelect();
   renderPhotoCanvas();
   status('Cleared all smile landmarks.');
@@ -338,7 +359,7 @@ const exampleSelector = createExampleSelector({
       const files = await fetchFiles();
       assertCurrent();
       if (!files.length) throw new Error('Example bundle missing photograph.');
-      await loadPhotoFile(files[0]);
+      await loadPhotoFile(files[0], signal);
       assertCurrent();
       progress.end(`Loaded ${example.label}`);
       status(`Loaded ${example.label}`);

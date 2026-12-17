@@ -26,6 +26,7 @@
     "test:runtime-startup": "node test/runtime-startup.smoke.mjs",
     "test:smoke": "node test/composite-site.smoke.mjs",
     "test:app-handoff": "node test/app-handoff.smoke.mjs",
+    "test:local-mounts": "node test/local-mounts.smoke.mjs",
     "test:interface-workflows": "node test/interface-workflows.smoke.mjs",
     "test:public-examples": "node test/public-examples.smoke.mjs && node test/analysis-handoffs.smoke.mjs",
     "test:image-uploads": "node test/image-upload.smoke.mjs",
@@ -47,7 +48,9 @@
     "quality:mutations": "node scripts/report-mutations.mjs",
     "quality:mutations:smoke": "node scripts/report-mutations.mjs --smoke",
     "check:dependencies": "node scripts/check-dependencies.mjs",
+    "check:test-quality": "node scripts/check-test-quality.mjs",
     "test:dependencies": "node --test test/dependency-quality.test.mjs",
+    "test:test-quality": "node --test test/test-quality.test.mjs",
     "check:integration": "node --test test/ci-required-jobs.test.mjs test/app-information.test.mjs test/standalone.test.mjs test/greedy-distribution.test.mjs test/independent-workflows.test.mjs test/app-examples.test.mjs test/offline-asset-lock.test.mjs test/catalog-titles.test.mjs",
     "check:ci": "pnpm install --frozen-lockfile && pnpm check:integration && pnpm check:dependencies"
   },

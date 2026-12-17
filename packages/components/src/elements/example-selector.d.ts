@@ -2,6 +2,7 @@ export interface ExampleFile {
   role: string;
   name: string;
   url: string;
+  publisher?: string;
   sha256?: string;
   bytes?: number;
 }
@@ -37,6 +38,8 @@ export interface ExampleSelectorOptions<T extends AppExample = AppExample> {
   scope?: HTMLElement;
   /** False lists only the examples, for an owner with its own picker for every slot. */
   fileActions?: boolean;
+  /** The host handles both status announcements and download cancellation in its footer. */
+  footerStatus?: boolean;
 }
 
 export interface ExampleSelectorElement<T extends AppExample = AppExample> extends HTMLElement {

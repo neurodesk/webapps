@@ -256,6 +256,14 @@ const exampleControl = createExampleSelector({
       } else {
         clearOpposingState();
       }
+      const settings = example.automation?.parameters;
+      if (settings) {
+        $("archSelect").value = settings.arch;
+        $("toothSide").value = settings.toothSide;
+        $("pathTiltXDeg").value = String(settings.pathTiltXDeg);
+        $("pathTiltYDeg").value = String(settings.pathTiltYDeg);
+        refreshViewer();
+      }
     } catch (err) {
       progress.reset();
       throw err;
@@ -333,6 +341,9 @@ async function runPrepCheck(paramOverrides = null, signal = null) {
       },
     );
     const result = await runPrepWorker(prepState.mesh, oppState?.mesh || null, settings, signal);
+    if (examples.some(example => example.files.some(file => file.sha256 === prepState.sha256))) {
+      result.warnings.push("Optical scan of a prepared bench specimen. The initial insertion axis is an estimate. The surface includes the preparation margin.");
+    }
     lastRun = { result };
     refreshViewer();
     const pngBytes = viewer.exportPngBytes({ width: 800, height: 600 });

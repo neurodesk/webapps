@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/microscope-qc",
-  "version": "0.1.20261124",
+  "version": "0.1.20261216",
   "description": "Microscope quality control (bead PSF FWHM and field illumination uniformity following MetroloJ_QC) core and portable command line",
   "type": "module",
   "license": "MIT",

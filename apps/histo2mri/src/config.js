@@ -1,5 +1,4 @@
-// DOM-independent app config. Kept pure so it can be unit-tested under Node
-// without a browser (see test/config.test.js).
+// DOM-independent app config.
 import automation from "../automation.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 

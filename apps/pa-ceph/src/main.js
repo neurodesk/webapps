@@ -20,6 +20,7 @@ import {
   decodeRadiographBytes,
   encodeRgbaToPng,
   generatePaCephPhantom,
+  grayFloatToRgba,
   isCalibrated,
   sha256Hex,
 } from "@neurodesk/dental-core";
@@ -421,7 +422,13 @@ function initializeLandmarksForInput(isPhantom) {
   rulerP1 = null;
   rulerP2 = null;
   rulerPlacementStep = null;
-  if (isPhantom) {
+  if (input.exposure) {
+    const preset = input.exposure.automation.parameters;
+    landmarks = cloneLandmarks(JSON.parse(preset.landmarksJson));
+    $("viewerLeftIsPatientRight").checked = preset.viewerLeftIsPatientRight;
+    $("calibrationMode").value = preset.calibrationMode;
+    $("pixelsPerMm").value = String(preset.pixelsPerMm);
+  } else if (isPhantom) {
     const ref = getPhantomReference();
     landmarks = cloneLandmarks(ref.landmarks);
     $("viewerLeftIsPatientRight").checked = true;
@@ -441,6 +448,17 @@ function initializeLandmarksForInput(isPhantom) {
 
 // ---------------------------------------------------------------------------------------------
 // Radiograph loading (size guard BEFORE arrayBuffer; monotonic loadSeq superseding)
+
+// The pinned exposure stores transmitted intensity. Apply a logarithmic
+// display window to the measured pixels without resampling the detector.
+async function readHalleExposure(buffer, signal) {
+  const { readTiffStack } = await import("@neurodesk/webapp-components/file-io/tiff");
+  const { data, width, height, pages } = await readTiffStack(buffer, { signal });
+  if (width !== 1750 || height !== 2000 || pages !== 1) throw new Error("Unexpected detector grid");
+  const gray = Float32Array.from(data, value => Math.log(65535 / Math.max(value, 1)));
+  const rgba = grayFloatToRgba(gray, width, height, null, null, 0, 2.2);
+  return { width, height, gray, rgba, min: 0, max: 2.2, meta: { format: "tiff" } };
+}
 
 async function loadFiles(
   filesSource,
@@ -512,14 +530,14 @@ async function loadFiles(
       );
     }
 
-    const decoded = await decodeRadiographBytes(bytes, file.name);
-    if (seq !== loadSeq) {
-      if (rethrowSuperseded) throw makeSupersededError();
-      return;
-    }
-    current.throwIfAborted();
-
     const digest = await sha256Hex(bytes);
+    current.throwIfAborted();
+    const exposure = examples.find(({ id, files }) =>
+      id === "halle-skull-pa" && files[0].name === file.name && files[0].sha256 === digest
+    );
+    const decoded = exposure
+      ? await readHalleExposure(buffer, current)
+      : await decodeRadiographBytes(bytes, file.name);
     if (seq !== loadSeq) {
       if (rethrowSuperseded) throw makeSupersededError();
       return;
@@ -533,6 +551,7 @@ async function loadFiles(
       ...decoded,
       sha256: digest,
       isPhantom,
+      exposure,
       format: decoded.meta?.format || "image",
     };
 
@@ -550,7 +569,9 @@ async function loadFiles(
     $("emptyState").hidden = true;
     syncCommittedFiles(false);
 
-    const calBadge = isPhantom
+    const calBadge = exposure
+      ? "isocenter scale · estimated guides · no mandible"
+      : isPhantom
       ? "4.0 px/mm (synthetic phantom)"
       : isCalibrated(input.calibration)
         ? `${input.calibration.pixelsPerMm.toFixed(2)} px/mm (DICOM)`
@@ -732,9 +753,13 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
     );
     current.throwIfAborted();
 
+    if (input.exposure) {
+      analysis.warnings.push("Halle detector exposure 1251. Initial guides are estimates. Original scale applies only at scanner isocenter. No mandible is present.");
+    }
     const annotatedPngBytes = captureAnnotatedPngBytes(snapshotLandmarks, snapshotOverlays);
     const { record, files, csvText, landmarksPayload } = buildOutputFiles(analysis, {
       inputName: frozenInput.name,
+      exposure: input.exposure,
       width: frozenInput.width,
       height: frozenInput.height,
       format: frozenInput.format,

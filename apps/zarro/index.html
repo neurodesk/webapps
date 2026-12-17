@@ -23,6 +23,7 @@
               <option value="dandi" selected>DANDI Archive</option>
               <option value="nextbrain">NextBrain human hemisphere</option>
               <option value="custom">OME-Zarr URL</option>
+              <option value="local">Local folder (OME-Zarr)</option>
             </select>
           </label>
 
@@ -88,6 +89,25 @@
               </label>
               <div id="dandiResults" class="dandi-results" aria-label="DANDI OME-Zarr results"></div>
             </details>
+          </div>
+
+          <div class="field" id="localZarrControl" hidden>
+            <label class="field" for="localMountSelect">
+              <span>Mounted folder</span>
+              <select id="localMountSelect">
+                <option value="">Choose a local folder…</option>
+              </select>
+            </label>
+            <div class="dandi-search-row">
+              <button id="pickLocalZarr" type="button">Mount folder…</button>
+              <button id="scanLocalZarr" type="button">Scan folder</button>
+            </div>
+            <label class="field" for="localStoreSelect">
+              <span>OME-Zarr volume</span>
+              <select id="localStoreSelect" disabled>
+                <option value="">No OME-Zarr folder scanned yet</option>
+              </select>
+            </label>
           </div>
 
           <div class="field custom-url" id="zarrUrlControl" hidden>

@@ -1,0 +1,24 @@
+[
+  {
+    "id": "synthetic-bed-pair",
+    "label": "Synthetic BED Track A + Track B (chr1 & chr2)",
+    "description": "Synthetic pair of BED6 interval tracks across chr1 and chr2 with known 350 bp merged intersection, 1,450 bp union, and exact Jaccard index 0.2414.",
+    "expectedResult": "Computes exact sweep-line intersections, Jaccard = 0.2414, per-chromosome coverage chart, and exports BED, CSV, PNG, and JSON summary.",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "synthetic-track-a.bed",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-track-a.bed",
+        "sha256": "116ac22f2019cbd1abb8ae1b0f64ec4840f1168101310d6dc8e466f84f163659",
+        "bytes": 86
+      },
+      {
+        "role": "mask",
+        "name": "synthetic-track-b.bed",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/12e98a7ecbaca46d885f8cd3fb3a195a5e103d65/genomics/wave-2/synthetic-track-b.bed",
+        "sha256": "39cfa202e5ae5be9ca2c9cff15d87f7fb5555023788ff35c04e692cf8e3ea2ed",
+        "bytes": 67
+      }
+    ]
+  }
+]

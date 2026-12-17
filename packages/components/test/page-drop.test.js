@@ -67,6 +67,21 @@ test('a dropped BIDS diffusion dataset stays together at the primary input', () 
   // A session folder holds the DWI images of a longitudinal dataset.
   const session = ['ds/sub-01/ses-1/dwi/sub-01_ses-1_dwi.nii.gz', 'ds/sub-01/ses-2/dwi/sub-01_ses-2_dwi.nii.gz'].map(path => ({ name: path.replace(/^.*\//, ''), _webkitRelativePath: path }));
   assert.deepEqual(routeFiles(session, [scan, mask], scan), [[scan, session]]);
+  // Dropping a naming CSV alongside a BIDS dataset routes only the naming CSV to metadata,
+  // keeping BIDS tables (participants.tsv, sub-01_sessions.tsv) with the primary input.
+  const metadata = { dataset: { neurodeskInput: 'metadata' }, accept: '.csv,.tsv,.txt' };
+  const csv = { name: 'names.csv', _webkitRelativePath: '' };
+  const participants = { name: 'participants.tsv', _webkitRelativePath: 'ds/participants.tsv' };
+  const sessionsTsv = { name: 'sub-01_sessions.tsv', _webkitRelativePath: 'ds/sub-01/sub-01_sessions.tsv' };
+  const phenotypeTsv = { name: 'scores.tsv', _webkitRelativePath: 'ds/phenotype/scores.tsv' };
+  assert.deepEqual(
+    routeFiles([...files, participants, sessionsTsv, phenotypeTsv, csv], [scan, metadata], scan),
+    [[scan, [...files, participants, sessionsTsv, phenotypeTsv]], [metadata, [csv]]],
+  );
+  assert.deepEqual(
+    routeFiles([...anat, participants, phenotypeTsv, csv], [scan, metadata], scan),
+    [[scan, [...anat, participants, phenotypeTsv]], [metadata, [csv]]],
+  );
 });
 
 // jsdom has no DataTransfer; a drop carries file items and the input keeps whatever files it is given.

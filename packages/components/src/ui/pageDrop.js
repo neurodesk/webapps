@@ -13,13 +13,20 @@ const AUXILIARY = new Set([...AUXILIARY_KINDS.map(([kind]) => kind), 'mask']);
 // An app that handles drops itself marks the region; NiiVue canvases elsewhere are taken over.
 const OWNED = '[data-drop-target], .nd-file, .file-upload-zone, .file-drop, .upload-zone';
 const PROGRESS_MANAGER_KEY = Symbol.for('neurodesk.progressManager');
+const PAGE_DROP_CONTROLLER_KEY = Symbol.for('neurodesk.pageDropController');
 const UNDO_MS = 8000;
 const HIDE_MS = 150;
 const SCAN_FILE = /\.(nii(?:\.gz)?|mgz|mgh|png|jpe?g|webp|tiff?)$/i;
 // A dropped BIDS diffusion dataset is one input: its runs, gradients and sidecars stay together.
 // Other BIDS images (for example sub-01/anat/*_T1w and *_T2w) still fill the image slots in turn.
 const BIDS_DWI_IMAGE = /(^|\/)sub-[A-Za-z0-9]+\/(ses-[A-Za-z0-9]+\/)?dwi\/[^/]*_dwi\.nii(\.gz)?$/i;
-const inBidsDwiDataset = file => BIDS_DWI_IMAGE.test(file.webkitRelativePath || file._webkitRelativePath || '');
+const BIDS_SUBJECT_FILE = /(^|\/)sub-[A-Za-z0-9]+\/(ses-[A-Za-z0-9]+\/)?(?:anat|dwi|func|fmap|perf|meg|eeg|ieeg|beh|micr)\//i;
+const BIDS_TABLE_TSV = /^(?:participants|sessions|samples|phenotype|.*_(?:sessions|scans|events|channels|electrodes|coordsystem|physio|stim|beh))\.tsv$/i;
+const BIDS_TABLE_PATH = /(?:^|\/)(?:phenotype|sourcedata|derivatives)\/[^/]+\.tsv$/i;
+const relativePathOf = file => file.webkitRelativePath || file._webkitRelativePath || '';
+const inBidsDwiDataset = file => BIDS_DWI_IMAGE.test(relativePathOf(file));
+const inBidsDataset = file => BIDS_SUBJECT_FILE.test(relativePathOf(file));
+const topFolder = rel => (rel.includes('/') ? rel.split('/')[0] : '');
 
 // The automation contract's hidden input (automation/app-automation.js) takes runs, not people's files.
 const AUTOMATION_INPUT = 'neurodesk-input-transfer';
@@ -55,7 +62,30 @@ function acceptsExtension(input, name) {
 }
 
 export function routeFiles(files, inputs, primary, occupied = new Set()) {
-  if (primary && files.some(inBidsDwiDataset)) return [[primary, [...files]]];
+  const hasBidsDataset = files.some(inBidsDataset);
+  const bidsRoots = new Set(files.filter(inBidsDataset).map(file => topFolder(relativePathOf(file))).filter(Boolean));
+  const isBidsTable = file => {
+    const rel = relativePathOf(file);
+    return BIDS_TABLE_TSV.test(file.name)
+      || BIDS_TABLE_PATH.test(rel)
+      || (/\.tsv$/i.test(file.name) && bidsRoots.size > 0 && bidsRoots.has(topFolder(rel)));
+  };
+  if (primary && files.some(inBidsDwiDataset)) {
+    const metadataInput = inputs.find(candidate => candidate.dataset.neurodeskInput === 'metadata');
+    const primaryFiles = [];
+    const metadataFiles = [];
+    for (const file of files) {
+      if (metadataInput && /\.(csv|tsv)$/i.test(file.name) && !isBidsTable(file) && acceptsExtension(metadataInput, file.name)) {
+        metadataFiles.push(file);
+      } else {
+        primaryFiles.push(file);
+      }
+    }
+    const routed = [];
+    if (primaryFiles.length) routed.push([primary, primaryFiles]);
+    if (metadataFiles.length) routed.push([metadataInput, metadataFiles]);
+    return routed;
+  }
   const plan = new Map();
   const images = primary?.dataset.neurodeskInput === 'image'
     ? inputs.filter(input => input.dataset.neurodeskInput === 'image')
@@ -64,7 +94,8 @@ export function routeFiles(files, inputs, primary, occupied = new Set()) {
   const slots = [...empty, ...images.filter(input => !empty.includes(input))];
   let slotIndex = 0;
   for (const file of files) {
-    const kind = AUXILIARY_KINDS.find(([, pattern]) => pattern.test(file.name))?.[0];
+    const rawKind = AUXILIARY_KINDS.find(([, pattern]) => pattern.test(file.name))?.[0];
+    const kind = rawKind === 'metadata' && hasBidsDataset && isBidsTable(file) ? undefined : rawKind;
     let input = (kind && inputs.find(candidate => candidate.dataset.neurodeskInput === kind && acceptsExtension(candidate, file.name))) || primary;
     if (!kind && slots.length > 1 && SCAN_FILE.test(file.name)) {
       input = slots[slotIndex++ % slots.length];
@@ -88,6 +119,29 @@ export function deliverFiles(input, files, { replace = false } = {}) {
   for (const file of files) transfer.items.add(file);
   input.files = transfer.files;
   input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/**
+ * Deliver files into the active page using the shared page-drop transaction
+ * (preserving occupied-slot tracking, generation cancellation, append semantics
+ * and Undo). Pass `target` for targeted input delivery; omit it for page-wide
+ * routing across classified inputs.
+ */
+export function openFilesInPage(doc = globalThis.document, files = [], { target = null } = {}) {
+  if (!files?.length) return false;
+  const controller = doc?.[PAGE_DROP_CONTROLLER_KEY];
+  if (controller) return controller.openFiles(files, { target });
+  if (target) {
+    if (!target.isConnected || !usable(target)) return false;
+    deliverFiles(target, files);
+    return true;
+  }
+  const primary = primaryInput(doc);
+  if (!primary) return false;
+  const plan = routeFiles(files, classifiedInputs(doc), primary);
+  if (!plan.length) return false;
+  for (const [input, group] of plan) deliverFiles(input, group, { replace: true });
+  return true;
 }
 
 export function reportDropError(doc, error) {
@@ -201,6 +255,41 @@ export function bindPageDrop(doc = globalThis.document) {
     scheduleUndoExpiry();
   }
 
+  function applyRoutedFiles(files, current, initialPrimary, initialInputs) {
+    if (current !== generation || !files.length || !initialPrimary.isConnected || !usable(initialPrimary)) return false;
+    const activeInputs = initialInputs.filter(input => input.isConnected && usable(input));
+    const occupied = new Set(initialInputs.filter(input => previous.get(input)?.length));
+    const plan = routeFiles(files, activeInputs, initialPrimary, occupied);
+    if (!plan.length) return false;
+    const multiImage = activeInputs.filter(input => input.dataset.neurodeskInput === 'image').length > 1;
+    const snapshot = plan
+      .filter(([input]) => previous.has(input) || occupied.size || multiImage)
+      .map(([input]) => [input, previous.get(input) ?? []]);
+    undoSnapshot = snapshot;
+    for (const [input, group] of plan) {
+      replace(input, group);
+      // A change handler may already have cleared or rejected this drop.
+      if (current !== generation) return true;
+    }
+    offerUndo(snapshot);
+    return true;
+  }
+
+  function openFiles(files, { target = null } = {}) {
+    if (!files?.length) return false;
+    if (target) {
+      if (!target.isConnected || !usable(target)) return false;
+      supersede();
+      deliverFiles(target, files);
+      return true;
+    }
+    const primary = primaryInput(doc);
+    if (!primary) return false;
+    const current = ++generation;
+    withdrawUndo();
+    return applyRoutedFiles(files, current, primary, classifiedInputs(doc));
+  }
+
   function drop(event) {
     if (!carriesFiles(event) || !ours(event)) return;
     // Even without an input to take them, a dropped file must not navigate away from the session.
@@ -213,21 +302,7 @@ export function bindPageDrop(doc = globalThis.document) {
     withdrawUndo();
     const inputs = classifiedInputs(doc);
     filesFromDataTransferItems(event.dataTransfer.items).then(files => {
-      if (current !== generation || !files.length || !primary.isConnected || !usable(primary)) return;
-      const activeInputs = inputs.filter(input => input.isConnected && usable(input));
-      const occupied = new Set(inputs.filter(input => previous.get(input)?.length));
-      const plan = routeFiles(files, activeInputs, primary, occupied);
-      const multiImage = activeInputs.filter(input => input.dataset.neurodeskInput === 'image').length > 1;
-      const snapshot = plan
-        .filter(([input]) => previous.has(input) || occupied.size || multiImage)
-        .map(([input]) => [input, previous.get(input) ?? []]);
-      undoSnapshot = snapshot;
-      for (const [input, group] of plan) {
-        replace(input, group);
-        // A change handler may already have cleared or rejected this drop.
-        if (current !== generation) return;
-      }
-      offerUndo(snapshot);
+      applyRoutedFiles(files, current, primary, inputs);
     }).catch(error => {
       if (current !== generation) return;
       reportDropError(doc, error);
@@ -317,9 +392,12 @@ export function bindPageDrop(doc = globalThis.document) {
     [doc, 'nd-example-status', exampleStatus, false],
   ];
   for (const [target, type, listener, capture] of listeners) target.addEventListener(type, listener, capture);
+  doc[PAGE_DROP_CONTROLLER_KEY] = { openFiles };
   return {
+    openFiles,
     destroy() {
       supersede();
+      if (doc[PAGE_DROP_CONTROLLER_KEY]?.openFiles === openFiles) delete doc[PAGE_DROP_CONTROLLER_KEY];
       for (const [target, type, listener, capture] of listeners) target.removeEventListener(type, listener, capture);
       view.clearTimeout(undoTimer);
       view.clearTimeout(hideTimer);

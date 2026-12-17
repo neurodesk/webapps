@@ -23,6 +23,7 @@ import { APP } from './config.js';
 import { PRESETS, DEFAULT_OPTIONS, presetOptions, validateNesvorSpec } from './spec.js';
 import { assembleJob, describeStack, formatDims, isNiftiName, matchMasks } from './stacks.js';
 import examples from '../examples.json';
+import { sha256File } from '@neurodesk/webapp-components/file-io/hash';
 import { createProgressReporter } from './progress.js';
 
 const $ = id => document.getElementById(id);
@@ -293,6 +294,7 @@ function isBrowserReference() {
 
 function syncThicknessHint() {
   $('stackHint').hidden = !rows.some(row => row.thicknessSource === 'spacing');
+  $('pvrHint').hidden = !rows.some(row => row.thicknessSource === 'pvr');
 }
 
 function syncRun() {
@@ -342,6 +344,14 @@ async function loadFiles(filesPromise, signal, { replace = false, asMasks = fals
     const prepared = [];
     for (const file of stacks) {
       const description = await describeStack(file);
+      // Only the four published stacks use the PVR example command's default.
+      // Keep identical names on unrelated uploads from changing their settings.
+      const stack = examples.find(example => example.id === 'pvr-fetal-stacks')?.files
+        .find(item => item.name === file.name && item.bytes === file.size);
+      if (stack && await sha256File(file, controller.signal) === stack.sha256) {
+        description.thickness = 2 * description.spacing[2];
+        description.thicknessSource = 'pvr';
+      }
       controller.signal.throwIfAborted();
       prepared.push({ file, ...description, mask: null });
     }

@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { APP, assertValidDims, outputNames, provenance, resolvedSpacingUm, stackNifti, stackTiff, stem } from "../src/config.js";
+import { assertValidDims, outputNames, provenance, resolvedSpacingUm, stackNifti, stackTiff, stem } from "../src/config.js";
 import { checkSingleChannelStack, formatOf, readVolume } from "../src/input.js";
 import { DEFAULT_SETTINGS } from "@neurodesk/denoise/core";
 
-test("APP identity and output names strip TIFF and NIfTI extensions cleanly", () => {
-  assert.equal(APP.id, "denoise");
-  assert.equal(APP.title, "Denoise");
+test("output names strip TIFF and NIfTI extensions cleanly", () => {
   assert.equal(stem("sample.ome.tif"), "sample");
   assert.equal(stem("stack.nii.gz"), "stack");
   const names = outputNames("hela.ome.tiff");

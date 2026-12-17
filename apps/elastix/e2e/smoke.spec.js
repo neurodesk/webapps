@@ -126,18 +126,23 @@ test("a built-in template as the fixed image registers a user's moving image", a
   const templateBytes = await fetchPinnedExample(template.url);
   const { files } = await downsampledExamplePair(examples[0], 2);
   const movingName = examples[0].files.find(({ role }) => role === "moving").name;
-  await page.route(template.url, (route) => route.fulfill({
-    body: templateBytes,
-    contentType: "application/gzip",
-    headers: { "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" },
-  }));
+  let templateHits = 0;
+  await page.context().route(template.url, (route) => {
+    templateHits++;
+    return route.fulfill({
+      body: templateBytes,
+      contentType: "application/gzip",
+      headers: { "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" },
+    });
+  });
   await page.goto("/");
   await expect(page.locator("#fixedTemplate")).toBeEnabled({ timeout: 60_000 });
   await page.locator("#fixedTemplate").selectOption(template.id);
-  await expect(page.locator("#fixedInfo")).toContainText(`${template.label} · 182×218×182 · 1×1×1 mm`);
+  await expect(page.locator("#fixedInfo")).toContainText(`${template.label} · 182×218×182 · 1×1×1 mm`, { timeout: 60_000 });
+  expect(templateHits).toBe(1);
   await expect(page.locator("#fixedTemplate")).toHaveValue(template.id);
   await page.locator("#movingInput").setInputFiles({ name: movingName, mimeType: "application/gzip", buffer: files[movingName] });
-  await expect(page.locator("#movingInfo")).toContainText(movingName);
+  await expect(page.locator("#movingInfo")).toContainText(movingName, { timeout: 60_000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Registration complete", { timeout: 480_000 });
   const nifti = await downloadResult(page, "Registered NIfTI");

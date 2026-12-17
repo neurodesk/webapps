@@ -14,13 +14,14 @@
           "source": "files",
           "type": "neuro:raster-image",
           "formats": [
+            "tif",
             "png",
             "jpg",
             "jpeg",
             "dcm",
             "dicom"
           ],
-          "description": "One 2D posteroanterior (PA) frontal cephalogram radiograph in PNG, JPEG, or uncompressed single-frame DICOM format.",
+          "description": "One 2D posteroanterior (PA) frontal cephalogram radiograph in PNG, JPEG, or uncompressed single-frame DICOM format. TIFF is limited to the pinned Halle example.",
           "minimum": 1,
           "maximum": 1
         }

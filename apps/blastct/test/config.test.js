@@ -1,10 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { APP, CT_BRAIN_WINDOW, labelColormap, legendOf, normalizeBackend, outputName, stemName } from "../src/config.js";
+import { CT_BRAIN_WINDOW, labelColormap, legendOf, normalizeBackend, outputName, stemName } from "../src/config.js";
 
-test("BLAST-CT app metadata, CT display window, and naming helpers", () => {
-  assert.equal(APP.id, "blastct");
-  assert.equal(APP.title, "BLAST-CT");
+test("CT display window and naming helpers", () => {
   assert.deepEqual(CT_BRAIN_WINDOW, { min: 0, max: 80 });
   assert.equal(normalizeBackend("wasm"), "wasm");
   assert.equal(normalizeBackend("auto"), "auto");

@@ -26,10 +26,11 @@
         <div class="nd-section-content">
           <div class="nd-field">
             <label for="method">Method
-              <span class="nd-info-icon" tabindex="0" aria-label="About the methods">i<span class="nd-info-tooltip">PyHySCO 0.0.4 estimates the field from a reverse phase-encoding b = 0 pair. SyN-SDC (sdcflows 2.17.1, fieldmap-less) registers the mean b0 to a T1w along the phase-encoding axis and corrects the DWI series; the example takes about an hour.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the methods">i<span class="nd-info-tooltip">PyHySCO 0.0.4 estimates the field from a reverse phase-encoding b = 0 pair. B-spline PE-polar (Andersson et al. 2003, clean-room) jointly estimates a cubic B-spline field and head movement between the two mean b = 0 images and allows unequal readout times. SyN-SDC (sdcflows 2.17.1, fieldmap-less) registers the mean b0 to a T1w along the phase-encoding axis and corrects the DWI series; the example takes about an hour.</span></span>
             </label>
             <select id="method">
               <option value="pyhysco" selected>PyHySCO</option>
+              <option value="pepolar">B-spline PE-polar</option>
               <option value="syn">SyN-SDC</option>
             </select>
           </div>
@@ -40,7 +41,13 @@
               </label>
               <select id="reference" disabled><option value="0">Image 1</option></select>
             </div>
-            <p class="nd-hint">Both images in one space; their b = 0 volumes are averaged.</p>
+            <p class="nd-hint" id="pairHint">Both images in one space; their b = 0 volumes are averaged.</p>
+            <div class="nd-field" id="pairReadoutField" hidden>
+              <label for="pairReadout">Total readout time (s)
+                <span class="nd-info-icon" tabindex="0" aria-label="About the total readout time of the pair">i<span class="nd-info-tooltip">Read from the sidecars' TotalReadoutTime, or EffectiveEchoSpacing × (N − 1); 0.05 s when they give neither. It scales the field in Hz; the corrected images, and a correction of the DWI series with the same value, do not depend on it.</span></span>
+              </label>
+              <input id="pairReadout" type="number" min="0" step="any" inputmode="decimal" />
+            </div>
           </div>
           <div id="synFields" hidden>
             <div class="nd-field" id="directionField" hidden>
@@ -59,9 +66,9 @@
             </div>
             <div class="nd-field" id="readoutField" hidden>
               <label for="readout">Total readout time (s)
-                <span class="nd-info-icon" tabindex="0" aria-label="About the total readout time">i<span class="nd-info-tooltip">No sidecar gives TotalReadoutTime or EffectiveEchoSpacing. It scales the field in Hz; the corrected images do not depend on it.</span></span>
+                <span class="nd-info-icon" tabindex="0" aria-label="About the total readout time">i<span class="nd-info-tooltip">Read from the sidecar's TotalReadoutTime, or EffectiveEchoSpacing × (N − 1); 0.05 s when it gives neither. It scales the field in Hz; the corrected series does not depend on it.</span></span>
               </label>
-              <input id="readout" type="number" min="0" step="any" inputmode="decimal" placeholder="0.038" />
+              <input id="readout" type="number" min="0" step="any" inputmode="decimal" />
             </div>
             <details class="nd-sidebar-section" id="advancedSettings">
               <summary class="nd-section-title">Advanced settings</summary>

@@ -1,18 +1,25 @@
 [
   {
-    "id": "synthetic-frontal-smile-photo",
-    "label": "Synthetic Frontal Smile Photograph (RED 70% / W/H 81%)",
-    "description": "Calibrated synthetic frontal smile photograph with known Ward RED proportions, central incisor W/H ratio, midline shift, and intercommissural cant. Software-generated demo data — not a patient photo.",
-    "expectedResult": "Loads the calibrated frontal smile photograph and 17 reference landmarks, computes 80.95% central W/H ratio, ~70% Ward RED proportions, -1.97° intercommissural cant, 1.2 mm midline shift, and consonant smile arc, and exports overlay PNG, JSON report, and CSV metrics.",
-    "license": "CC0-1.0",
+    "id": "adult-teeth",
+    "label": "Adult teeth · photograph (ratios only)",
+    "description": "Genusfotografen (Tomas Gunnarsson) / Wikimedia, Adult human teeth (2016), CC BY-SA 4.0. Unmodified 500 px Wikimedia preview with editable guides estimated from the image.",
+    "expectedResult": "Review relative tooth widths and incisor proportions. Without a physical scale or the whole face, millimeters, pupil-based cant and facial midline offsets are unavailable.",
+    "source": "https://commons.wikimedia.org/wiki/File:Adult_human_teeth.jpg",
+    "license": "CC-BY-SA-4.0",
     "files": [
       {
         "role": "photo",
-        "name": "synthetic-smile-photo.png",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-smile-photo.png",
-        "bytes": 4737,
-        "sha256": "d9c40dfc0ebb04ad4b877209b55bd7c687d9a052094edc3619051968d8d60256"
+        "name": "adult-teeth.jpg",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/706d18511cfcee5bc219b8da98e498f17a1e1057/education/wikimedia-adult-teeth/adult-teeth.jpg",
+        "sha256": "529158e8c37e5da58fb413fecb023a659487b38dd57779b116ccb040851aa9ce",
+        "bytes": 32238,
+        "license": "CC-BY-SA-4.0"
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "landmarksJson": "{\"commissureRight\": {\"x\": 120, \"y\": 133}, \"commissureLeft\": {\"x\": 343, \"y\": 132}, \"dentalMidline\": {\"x\": 225, \"y\": 142}, \"tooth13Distal\": {\"x\": 155, \"y\": 139}, \"tooth12Distal\": {\"x\": 171, \"y\": 141}, \"tooth11Distal\": {\"x\": 192, \"y\": 142}, \"tooth11Zenith\": {\"x\": 209, \"y\": 109}, \"tooth11Incisal\": {\"x\": 209, \"y\": 142}, \"tooth21Zenith\": {\"x\": 241, \"y\": 109}, \"tooth21Incisal\": {\"x\": 241, \"y\": 143}, \"tooth21Distal\": {\"x\": 257, \"y\": 144}, \"tooth22Distal\": {\"x\": 280, \"y\": 146}, \"tooth23Distal\": {\"x\": 303, \"y\": 147}}"
+      }
+    }
   }
 ]

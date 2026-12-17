@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { catalogApps, findCatalog, loadAppsRegistry, primaryCatalog, repoRoot } from '../lib/apps-registry.mjs';
 
 /** Whether any app served by this catalogue's suite declares a pinned model asset. */
@@ -11,6 +12,18 @@ export function suiteHasModels(registry, catalog, sources) {
 /** The catalogue a desktop script builds the suite of, from its `--catalog` value: the primary catalogue by default. */
 export function suiteCatalog(registry, id) {
   return id === undefined ? primaryCatalog(registry) : findCatalog(registry, id);
+}
+
+/** Filter registry catalogues from `--catalogs` (comma-separated ids, or "all"). */
+export function selectSuiteCatalogs(registry, raw = 'all') {
+  const value = String(raw ?? 'all').trim();
+  if (!value || value === 'all') return registry.site.catalogs;
+  const ids = [...new Set(value.split(',').map(part => part.trim()).filter(Boolean))];
+  if (!ids.length) throw new Error('Expected at least one catalogue id or "all"');
+  const known = new Map(registry.site.catalogs.map(catalog => [catalog.id, catalog]));
+  const unknown = ids.filter(id => !known.has(id));
+  if (unknown.length) throw new Error(`Unknown catalogue ids: ${unknown.join(', ')}`);
+  return ids.map(id => known.get(id));
 }
 
 /** The GitHub release tag of a catalogue's suite. */
@@ -45,9 +58,10 @@ export function builderConfig(registry, catalog) {
 
 // The standalone workflow's matrix: one suite per catalogue, the subset with a model pack, and the catalogue that also ships the Apptainer image.
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { values } = parseArgs({ options: { catalogs: { type: 'string', default: 'all' } } });
   const registry = await loadAppsRegistry();
   const sources = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.sources.json'), 'utf8'));
-  const suites = registry.site.catalogs.map(catalog => ({
+  const suites = selectSuiteCatalogs(registry, values.catalogs).map(catalog => ({
     catalog: catalog.id,
     release: catalog.desktop.release,
     has_models: suiteHasModels(registry, catalog, sources),

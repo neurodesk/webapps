@@ -311,6 +311,7 @@ async function themedIndex() {
     moreAppsHref: '../',
     iconHref: './neurodesk-logo.svg',
     information: appInformationPayload(await loadAppInformation(registry), themeAppId),
+    localMounts: app.local_mounts,
   });
 }
 

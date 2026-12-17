@@ -1,25 +1,33 @@
 [
   {
-    "id": "synthetic-earr-magnified-pair",
-    "label": "Synthetic Periapical T1→T2 Pair (+12% T2 Magnification)",
-    "description": "Serial periapical radiographs demonstrating Linge & Linge (1983) crown-ratio correction on Tooth 11 (-2.50 mm, Grade 3) and Tooth 21 (-1.20 mm, Grade 2). Software-generated demo data — not a patient scan.",
-    "expectedResult": "Loads paired T1 and +12% magnified T2 periapical radiographs with reference incisal/CEJ/apex landmarks, cancels projection magnification via crown ratio, reports -2.50 mm (Grade 3) on tooth 11 and -1.20 mm (Grade 2) on tooth 21, and exports comparison PNG, JSON report, and CSV table.",
-    "license": "CC0-1.0",
+    "id": "incisor-followup",
+    "label": "Incisor radiographs at 6 and 12 months · online",
+    "description": "Deepanjan et al. (2025), figures 15 and 16, CC BY 4.0. Review the estimated landmarks on the central incisor in the right panel of each image. Projection differences affect the ratio. Neither figure has a verified scale.",
+    "expectedResult": "Compare the root and crown proportions for tooth 21. Absolute length change is unavailable.",
+    "source": "https://doi.org/10.1155/crid/6262904",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "baseline",
-        "name": "synthetic-periapical-t1.png",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-periapical-t1.png",
-        "bytes": 164500,
-        "sha256": "5f580b04d7f173522a489bda696e5c3024d70ae9cac2c90156676d0cfd963d5e"
+        "name": "incisors-t1-6mo.jpg",
+        "url": "https://cdn.ncbi.nlm.nih.gov/pmc/blobs/7023/12588763/61c18c5ddef4/CRID2025-6262904.015.jpg",
+        "sha256": "2afcff92f149584d76b8b9d78c55d9e498dd474cf41cd98e6379cf60ddefb601",
+        "bytes": 69797,
+        "publisher": "root-resorption"
       },
       {
         "role": "followup",
-        "name": "synthetic-periapical-t2.png",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-periapical-t2.png",
-        "bytes": 164650,
-        "sha256": "0889dfb0de01788ebf2134fb2276dc44262f50232541780eafa6c949ac4fc147"
+        "name": "incisors-t2-12mo.jpg",
+        "url": "https://cdn.ncbi.nlm.nih.gov/pmc/blobs/7023/12588763/6b1e41f1e5dc/CRID2025-6262904.016.jpg",
+        "sha256": "bc3875755796d9ed7f262d3ad4fce1bead70b239f0da9579e3740be6197fb032",
+        "bytes": 76460,
+        "publisher": "root-resorption"
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "landmarksJson": "{\"t1\":{\"21\":{\"incisal\":{\"x\":548,\"y\":344},\"cej\":{\"x\":536,\"y\":236},\"apex\":{\"x\":511,\"y\":62}}},\"t2\":{\"21\":{\"incisal\":{\"x\":499,\"y\":365},\"cej\":{\"x\":484,\"y\":247},\"apex\":{\"x\":453,\"y\":98}}}}"
+      }
+    }
   }
 ]

@@ -1,30 +1,34 @@
 [
   {
-    "id": "synthetic-serial-ceph-pair",
-    "label": "Synthetic T1/T2 lateral cephalogram pair (5° pose shift + growth)",
-    "description": "Synthetic longitudinal lateral cephalogram pair (640×600 px, 3.0 px/mm) with known cranial-base head-pose shift (+5.0° rotation, +15/−9 px translation) and biological growth (+1.5 mm maxilla A, +4.5 mm mandible Pg, −3.0 mm overjet change). Synthetic data only — not a patient radiograph and does not reproduce clinical soft-tissue overlap, projection magnification variation, or anatomical variability.",
-    "expectedResult": "Loads baseline T1 and follow-up T2 synthetic cephalograms with reference landmarks and 3.0 px/mm calibration, performs cranial-base landmark Kabsch superimposition (recovering −5.0° rotation and < 0.05 mm RMS), computes Pancherz (1982) sagittal occlusal skeletal vs dental decomposition and angular deltas, and exports composite overlay PNG, report JSON, and Pancherz CSV.",
+    "id": "vishnani-laterals",
+    "label": "Lateral cephalograms before and after treatment · online",
+    "description": "Vishnani et al., Cureus (2024), figures 3 and 12, CC BY 4.0. These are two visits from one case. Review the estimated landmarks on both images. The published figures lack a verified physical scale.",
+    "expectedResult": "Align the cranial base and export the overlay. Distances are in pixels.",
+    "source": "https://doi.org/10.7759/cureus.57665",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "baseline",
-        "name": "synthetic-ceph-t1.png",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-ceph-t1.png",
-        "sha256": "aff6d9cee8aa1d6518e26120f9f0d79005a2b9e4b12699dfe35fd72892421b95",
-        "bytes": 334300
+        "name": "lateral-t1.jpg",
+        "url": "https://cdn.ncbi.nlm.nih.gov/pmc/blobs/7988/11070212/925c8ce0d7a2/cureus-0016-00000057665-i03.jpg",
+        "sha256": "afd0e8620c084091a18852214fd355cdd6d04ec6c5ce63b9327d14aa289f9853",
+        "bytes": 149556,
+        "publisher": "ceph-superimpose"
       },
       {
         "role": "followup",
-        "name": "synthetic-ceph-t2.png",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-ceph-t2.png",
-        "sha256": "ebf015f6e82bad2572f46c21e8f1559e690872932db44ae088a1f45d6ad67486",
-        "bytes": 334523
+        "name": "lateral-t2.jpg",
+        "url": "https://cdn.ncbi.nlm.nih.gov/pmc/blobs/7988/11070212/3f330e8e9c63/cureus-0016-00000057665-i12.jpg",
+        "sha256": "d4d349c41b780ff050a24727bcb1fed7ac8cd7476171d9c8b1f5ec843681fcd6",
+        "bytes": 157291,
+        "publisher": "ceph-superimpose"
       }
     ],
     "automation": {
       "parameters": {
         "method": "cranial-base-kabsch",
-        "pxPerMmT1": 3,
-        "pxPerMmT2": 3
+        "landmarksT1Json": "{\"S\":{\"x\":236,\"y\":457},\"N\":{\"x\":509,\"y\":425},\"Se\":{\"x\":345,\"y\":414},\"AW\":{\"x\":253,\"y\":448},\"Po\":{\"x\":151,\"y\":536},\"Or\":{\"x\":450,\"y\":525},\"ANS\":{\"x\":528,\"y\":620},\"PNS\":{\"x\":333,\"y\":626},\"A\":{\"x\":520,\"y\":653},\"B\":{\"x\":546,\"y\":805},\"Pg\":{\"x\":535,\"y\":884},\"Me\":{\"x\":506,\"y\":904},\"Go\":{\"x\":196,\"y\":757},\"U1\":{\"x\":599,\"y\":744},\"U1a\":{\"x\":518,\"y\":641},\"L1\":{\"x\":573,\"y\":737},\"L1a\":{\"x\":495,\"y\":831},\"U6\":{\"x\":361,\"y\":709},\"L6\":{\"x\":361,\"y\":716}}",
+        "landmarksT2Json": "{\"S\":{\"x\":248,\"y\":472},\"N\":{\"x\":547,\"y\":474},\"Se\":{\"x\":367,\"y\":436},\"AW\":{\"x\":266,\"y\":459},\"Po\":{\"x\":165,\"y\":550},\"Or\":{\"x\":469,\"y\":558},\"ANS\":{\"x\":555,\"y\":648},\"PNS\":{\"x\":344,\"y\":651},\"A\":{\"x\":537,\"y\":688},\"B\":{\"x\":518,\"y\":838},\"Pg\":{\"x\":506,\"y\":902},\"Me\":{\"x\":486,\"y\":934},\"Go\":{\"x\":210,\"y\":787},\"U1\":{\"x\":558,\"y\":789},\"U1a\":{\"x\":514,\"y\":676},\"L1\":{\"x\":533,\"y\":784},\"L1a\":{\"x\":477,\"y\":850},\"U6\":{\"x\":370,\"y\":744},\"L6\":{\"x\":370,\"y\":754}}"
       }
     }
   }

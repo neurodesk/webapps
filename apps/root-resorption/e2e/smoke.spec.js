@@ -1,7 +1,8 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 import { expect, test } from '@playwright/test';
 import { dentalFileDropTests, checkReportReplacement } from '../../../test-utils/dental-file-drop.mjs';
-import { routeExampleAssets } from '../test/offline.mjs';
-import examples from '../examples.json' with { type: 'json' };
+import { routeExampleAssets, uploadFixture } from '../test/offline.mjs';
+import examples from '../../../test/example-fixtures/root-resorption.json' with { type: 'json' };
 
 dentalFileDropTests(test, routeExampleAssets, examples[0].files, ['#t1Field', '#t2Field']);
 
@@ -10,7 +11,7 @@ test('loads T1/T2 periapical pair, computes magnification-corrected EARR, and do
   await page.goto('./');
 
   await expect(page.locator('#statusText')).toHaveText('Drag and drop files');
-  await page.locator('select[data-neurodesk-example]').selectOption('synthetic-earr-magnified-pair');
+  await uploadFixture(page);
   await expect(page.locator('#runBtn')).toBeEnabled({ timeout: 10000 });
 
   await page.locator('#runBtn').click();
@@ -35,6 +36,7 @@ test('cancels in-flight example download via footer cancel button', async ({ pag
   });
 
   await page.goto('./');
+  await installTestExample(page, examples[0]);
   await page.locator('select[data-neurodesk-example]').selectOption('synthetic-earr-magnified-pair');
   await expect(page.locator('#cancelButton')).toBeVisible({ timeout: 5000 });
   await page.locator('#cancelButton').click();

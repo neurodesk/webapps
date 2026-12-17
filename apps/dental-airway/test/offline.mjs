@@ -1,4 +1,6 @@
-import examples from "../examples.json" with { type: "json" };
+import { uploadFiles } from '../../../test-utils/upload-only.mjs';
+import { pinnedDentalGzip } from '../../../test-utils/dental-offline.mjs';
+import examples from "../../../test/example-fixtures/dental-airway.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { generateAirwaySinusCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
@@ -12,20 +14,20 @@ export async function syntheticAirwaySinusNiiGz() {
     cached = {
       name: "synthetic-cbct-airway-sinus.nii.gz",
       mimeType: "application/gzip",
-      buffer: Buffer.from(built.niiGz),
+      buffer: pinnedDentalGzip(built.niiGz, examples[0].files[0]),
       groundTruth: built.groundTruth,
     };
   }
   return cached;
 }
 
+export async function uploadFixture(page) {
+  await uploadFiles(page, [["#imageInput", await syntheticAirwaySinusNiiGz()]]);
+}
+
 export async function verifyOffline(page, { download }) {
-  const [example] = examples;
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 120000,
-  });
-  await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
+  await uploadFixture(page);
+  await expect(page.locator("#fileInfo")).toContainText(examples[0].files[0].name, {
     timeout: 60000,
   });
   await expect(page.locator("#runButton")).toBeEnabled();

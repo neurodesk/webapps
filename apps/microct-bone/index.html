@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Micro-CT Bone — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="imageInput">3D Micro-CT volume or bone mask (NIfTI)</label>
+            <div id="imageSlot"></div>
+            <p class="nd-file-info" id="imageFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional VOI mask (NIfTI)</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="analysisMode">Analysis mode</label>
+            <select id="analysisMode">
+              <option value="trabecular" selected>Trabecular 3D morphometry</option>
+              <option value="cortical">Cortical cross-sectional morphometry</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="thresholdMode">Segmentation</label>
+            <select id="thresholdMode">
+              <option value="auto" selected>Auto (binary or Otsu)</option>
+              <option value="otsu">Otsu global threshold</option>
+              <option value="manual">Manual threshold</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="thresholdValue">Manual threshold</label>
+            <input id="thresholdValue" type="number" min="-32768" max="1000000" step="any" value="0" />
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="removeFloatingIslands">Floating island removal</label>
+                <select id="removeFloatingIslands">
+                  <option value="off" selected>Off (keep all bone voxels)</option>
+                  <option value="on">On (remove interior disconnected specks)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="sliceAxis">Long-bone axis (cortical)</label>
+                <select id="sliceAxis">
+                  <option value="z" selected>Z axis (axial cross-sections)</option>
+                  <option value="y">Y axis (coronal cross-sections)</option>
+                  <option value="x">X axis (sagittal cross-sections)</option>
+                </select>
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Measure bone</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All 3D micro-CT bone morphometry runs locally in your browser in a dedicated Web Worker. No NIfTI images,
+        masks, or morphometric tables leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

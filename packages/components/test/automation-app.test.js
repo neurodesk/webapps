@@ -57,6 +57,37 @@ test('dispatch waits for actual operation, hashes original files and downloads e
   assert.deepEqual(JSON.parse(await f.downloads[1].text()), report);
 });
 
+test('count-only inputs report totals without reading files or exposing conversion candidates', async t => {
+  const spec = contract();
+  const fields = spec.operations.run.inputs;
+  fields.image.record = 'files';
+  fields.study = { ...fields.image, maximum: 2, record: 'count' };
+  fields.optional = { ...fields.study, minimum: 0 };
+  fields.scan = { ...fields.study, formats: ['nifti', 'dicom'] };
+  const files = [new File(['abc'], 'private-a.nii'), new File(['defgh'], 'private-b.nii')];
+  for (const file of files) file.arrayBuffer = () => assert.fail('counting must not read the input');
+  const f = fixture(t, async ({ inputs }) => {
+    assert.deepEqual(inputs.study, files);
+    assert.deepEqual(inputs.scan, files);
+    return result();
+  }, spec, { convertDicom: () => assert.fail('direct NIfTI inputs need no conversion') });
+  await f.upload();
+  await f.upload('study', files);
+  await f.upload('scan', files);
+  await f.dispatch('start');
+  const state = await completed(f.dispatch);
+  assert.equal(state.state, 'succeeded', JSON.stringify(state.error));
+  assert.deepEqual(state.report.inputs, {
+    image: [{ filename: 'input.nii', bytes: 5, sha256: createHash('sha256').update('input').digest('hex') }],
+    study: { count: 2, bytes: 8 },
+    optional: { count: 0, bytes: 0 },
+    scan: { count: 2, bytes: 8 },
+  });
+  assert.deepEqual(state.report.provenance.inputConversions, { scan: { converter: null } });
+  await f.dispatch('download', { artifactId: 'report' });
+  assert.doesNotMatch(await f.downloads[0].text(), /private-/);
+});
+
 test('cancel during callback or artifact hashing cannot publish a stale report', async t => {
   let release;
   const file = new File(['result'], 'labels.nii');

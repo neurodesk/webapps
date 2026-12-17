@@ -6,7 +6,8 @@ import {
   invertAffine4x4,
   sha256Hex,
 } from '@neurodesk/dental-core';
-import { isVerifiedCbctQaPhantom, validateQaOptions, VERIFIED_PHANTOM } from '../src/config.js';
+import studies from '../examples.json' with { type: 'json' };
+import { verifiedProtocol, isVerifiedCbctQaPhantom, validateQaOptions, VERIFIED_PHANTOM } from '../src/config.js';
 import {
   analyzeCbctQa,
   buildCbctQaCsv,
@@ -222,4 +223,20 @@ test('CBCT QA withholds 0-deg axis-aligned and off-center truncated MTF, validat
   const outOfBounds = analyzeCbctQa(vol, { uniformityRoi: { z: 999, centerXy: [999, 999] } });
   assert.equal(outOfBounds.uniformity, null);
   assert.ok(outOfBounds.warnings.length > 0);
+});
+
+test('the RadRepro protocol requires the exact acquisition and cannot claim calibrated measurements', () => {
+  const [file] = studies[0].files;
+  assert.equal(verifiedProtocol({ ...file, name: 'another.nii.gz' }), null);
+  assert.equal(verifiedProtocol({ ...file, sha256: '0'.repeat(64) }), null);
+  const protocol = validateQaProtocol(verifiedProtocol(file));
+  assert.equal(protocol.intensityUnit, 'stored units');
+  assert.equal(protocol.inserts.length, 7);
+  assert.ok(protocol.inserts.every(insert => insert.nominalHu === null));
+  assert.equal(protocol.backgroundRoi.nominalHu, null);
+  assert.equal(protocol.beads, undefined);
+  assert.equal(protocol.mtfRoi, undefined);
+  protocol.inserts[0].nominalHu = -1000;
+  assert.throws(() => validateQaProtocol(protocol), /without HU reference/);
+  assert.equal(verifiedProtocol(file).inserts[0].nominalHu, null);
 });

@@ -1,25 +1,29 @@
 [
   {
-    "id": "synthetic-endodontic-healing-pair",
-    "label": "Synthetic Endodontic CBCT T1→T2 Healing (CBCTPAI 4→3)",
-    "description": "Serial high-resolution endodontic CBCT pair showing periapical lesion volume regression from 6.0 mm (CBCTPAI 4) to 3.0 mm (CBCTPAI 3). Software-generated demo data — not a patient scan.",
-    "expectedResult": "Loads baseline T1 and follow-up T2 endodontic CBCT scans with the reference apex seed, segments both radiolucent lesions while detaching the root canal, assigns Estrela CBCTPAI 4 to 3 with ~85% volume healing reduction, and exports lesion STL, MPR PNG, JSON report, and CSV metrics.",
-    "license": "CC0-1.0",
+    "id": "invaginatus-baseline",
+    "label": "Preoperative periapical CBCT · case 1 (6 MB online)",
+    "description": "Deep Agrawal, Zenodo, CC BY 4.0. This 0.3 mm crop comes from the preoperative scan. Review the suggested seed and thresholds. The segmented region depends on these settings.",
+    "expectedResult": "Measure the baseline region and export its surface. No follow-up or healing estimate is supplied.",
+    "source": "https://doi.org/10.5281/zenodo.16738223",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "baseline",
-        "name": "synthetic-periapical-t1.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-periapical-t1.nii.gz",
-        "bytes": 2590,
-        "sha256": "9eed5da70eb40ccac98a39d62bf5809036ca8835bf5c95bfb0c78883435fd5b3"
-      },
-      {
-        "role": "followup",
-        "name": "synthetic-periapical-t2.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-periapical-t2.nii.gz",
-        "bytes": 2524,
-        "sha256": "78eeeb97df1ef0491c021d3955db4cd85e4ca1dd9719ddc0e6a9a648ee93e789"
+        "name": "apical-t1.nii",
+        "url": "https://zenodo.org/api/records/16738223/files/Case%201%20Pre-operative%20CBCT%20DICOM.zip/content",
+        "sha256": "86d27dd0f0754c1cceeb733995962d4938860ce7fb3fd5f0a8cba97832785e83",
+        "bytes": 2420352,
+        "publisher": "periapical-cbct"
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "seedRasMm": "[7.8,3,7.95]",
+        "upperHu": 250,
+        "lowerHu": -850,
+        "maxRadiusMm": 12,
+        "detachCanal": true
+      }
+    }
   }
 ]

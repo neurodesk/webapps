@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { regressionFixtures } from '../../../test-utils/example-fixtures.mjs';
 // Verifies a built structure-tensor executable on both pinned examples:
 // 1. 2D SHG collagen dermis image checked against apps/structure-tensor/validation/reference.json
 // 2. 3D synthetic fibre stack checking azimuth, elevation, coherency, RGB TIFF, and NIfTI vectors.
@@ -17,7 +18,7 @@ import { readTiff } from "../src/tiff.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
-const examples = JSON.parse(readFileSync(join(repoRoot, "apps/structure-tensor/examples.json"), "utf8"));
+const examples = [...JSON.parse(readFileSync(join(repoRoot, "apps/structure-tensor/examples.json"), "utf8")), ...regressionFixtures('structure-tensor')];
 const reference = JSON.parse(readFileSync(join(repoRoot, "apps/structure-tensor/validation/reference.json"), "utf8")).example;
 
 const { values } = parseArgs({ options: { executable: { type: "string" } } });

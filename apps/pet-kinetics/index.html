@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PET Kinetics — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="petInput">Dynamic 4D PET</label>
+            <div id="petSlot"></div>
+            <p class="nd-file-info" id="petFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="labelsInput">Aligned atlas</label>
+            <div id="labelsSlot"></div>
+            <p class="nd-file-info" id="labelsFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="timingInput">Frame timing CSV/TSV</label>
+            <div id="timingSlot"></div>
+            <p class="nd-file-info" id="timingFiles" hidden></p>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="model">Kinetic model</label>
+            <select id="model">
+              <option value="SRTM" selected>SRTM (Gunn 1997 BFM)</option>
+              <option value="SRTM2">SRTM2 (Wu &amp; Carson 2002)</option>
+              <option value="LoganRef">Logan reference plot</option>
+              <option value="PatlakRef">Patlak reference plot</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="reference">Reference label</label>
+            <input id="reference" type="number" min="1" max="65535" step="1" value="6" />
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="weighting">Frame weighting</label>
+                <select id="weighting">
+                  <option value="duration-decay" selected>Duration × decay</option>
+                  <option value="duration">Duration</option>
+                  <option value="uniform">Uniform</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="halfLifeMin">Isotope half-life (min)</label>
+                <input id="halfLifeMin" type="number" min="0.1" max="100000" step="any" value="20.38" />
+              </div>
+              <div class="nd-field">
+                <label for="tStarMin">Graphical start t* (min)</label>
+                <input id="tStarMin" type="number" min="0" max="1000" step="any" value="30" />
+              </div>
+              <div class="nd-field">
+                <label for="k2primeMode">Reference k2' mode</label>
+                <select id="k2primeMode">
+                  <option value="auto" selected>Auto (SRTM median)</option>
+                  <option value="fixed">Fixed value</option>
+                  <option value="none">None (Logan only)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="k2prime">Fixed k2' (1/min)</label>
+                <input id="k2prime" type="number" min="0.001" max="5" step="any" value="0.06" />
+              </div>
+              <div class="nd-field">
+                <label for="theta3Min">Basis θ3 min (1/min)</label>
+                <input id="theta3Min" type="number" min="0.0001" max="5" step="any" value="0.002" />
+              </div>
+              <div class="nd-field">
+                <label for="theta3Max">Basis θ3 max (1/min)</label>
+                <input id="theta3Max" type="number" min="0.001" max="10" step="any" value="1.0" />
+              </div>
+              <div class="nd-field">
+                <label for="minR2">Minimum voxel R²</label>
+                <input id="minR2" type="number" min="0" max="0.9999" step="any" value="0.5" />
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Fit kinetics</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent"><p>Fit reference-tissue pharmacokinetic models (SRTM via Gunn 1997 basis functions, SRTM2, Logan reference graphical analysis, and Patlak reference graphical analysis) to a motion-corrected, decay-corrected 4D dynamic PET series with an aligned integer atlas and contiguous frame timing table (start_s, duration_s from t = 0). Supports up to 128 million samples (512 MiB). Use PatlakRef only for irreversibly trapped tracers; reversible tracers such as [11C]SB207145 do not satisfy Patlak assumptions. Research use only.</p></template>
+    <template id="privacyContent"><p>Files stay in this browser. Examples download public research data.</p></template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

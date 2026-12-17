@@ -20,6 +20,7 @@ export function defineComputeConnection(view = globalThis.window) {
     #createClient = createComputeClient;
     #autodetect = true;
     #fetch = null;
+    #beforeDisconnect = null;
 
     connectedCallback() {
       upgradeProperties(this, ['disabled']);
@@ -39,11 +40,12 @@ export function defineComputeConnection(view = globalThis.window) {
       if (this.#address) this.#sync();
     }
 
-    configure({ createClient, autodetect, fetch, tool } = {}) {
+    configure({ createClient, autodetect, fetch, tool, beforeDisconnect } = {}) {
       if (tool !== undefined) this.setAttribute('tool', tool);
       if (createClient) this.#createClient = createClient;
       if (autodetect !== undefined) this.#autodetect = Boolean(autodetect);
       if (fetch) this.#fetch = fetch;
+      if (beforeDisconnect !== undefined) this.#beforeDisconnect = typeof beforeDisconnect === 'function' ? beforeDisconnect : null;
       return this;
     }
 
@@ -164,12 +166,17 @@ export function defineComputeConnection(view = globalThis.window) {
         if (controller.signal.aborted) return null;
         if (error.status === 401) this.#session(baseUrl, '');
         const pageOrigin = this.ownerDocument.defaultView?.location?.origin || '';
-        this.#set('error', describeConnectionError(error, { pageOrigin, baseUrl }).message);
+        const isDesktopOffline = Boolean(this.ownerDocument.documentElement?.hasAttribute('data-neurodesk-offline'));
+        this.#set('error', describeConnectionError(error, { pageOrigin, baseUrl, isDesktopOffline }).message);
         return null;
       }
     }
 
     async disconnect() {
+      if (this.#beforeDisconnect) {
+        const allow = await this.#beforeDisconnect();
+        if (allow === false) return false;
+      }
       this.#controller?.abort();
       const client = this.#client;
       if (client) this.#session(client.baseUrl, '');

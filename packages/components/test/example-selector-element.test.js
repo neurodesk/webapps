@@ -112,9 +112,24 @@ test('an invalid rotation aborts an earlier import and clears its identity', asy
   assert.equal(control.dataset.exampleState, 'error');
   control.destroy();
 });
-function setup(onLoad) {
+test('a footer-managed picker reports state without a second message or cancel button', async () => {
+  let release;
+  const { control, choose } = setup(() => new Promise(resolve => { release = resolve; }), { footerStatus: true });
+  const states = [];
+  control.addEventListener('nd-example-status', event => states.push(event.detail.state));
+  choose();
+  assert.equal(control.querySelector('button').hidden, true);
+  assert.equal(control.querySelector('[role="status"]').hidden, true);
+  control.cancel();
+  release();
+  await tick();
+  assert.deepEqual(states, ['loading', 'cancelled']);
+  assert.equal(control.select.disabled, false);
+});
+
+function setup(onLoad, options = {}) {
   const { window } = new JSDOM('<!doctype html><body><input type="file"></body>');
-  const control = createExampleSelector({ examples, onLoad }, window.document);
+  const control = createExampleSelector({ examples, onLoad, ...options }, window.document);
   window.document.body.append(control);
   const choose = () => {
     control.select.value = 'brain';
@@ -472,7 +487,7 @@ test('resolved upload scope exposes misplaced selectors to the interface audit',
 });
 
 test('a non-scan input offers Load folder only when it opts in', () => {
-  for (const [attributes, expected] of [['', ['Load files…']], [' data-neurodesk-folder', ['Load files…', 'Load folder…']]]) {
+  for (const [attributes, expected] of [['', ['Load files…', 'Local folders…']], [' data-neurodesk-folder', ['Load files…', 'Load folder…', 'Local folders…']]]) {
     const { window } = new JSDOM(`<body><div id="scope"><label class="nd-file"><input type="file" data-neurodesk-input="dataset"${attributes}></label></div></body>`);
     const scope = window.document.getElementById('scope');
     const control = createExampleSelector({ examples, onLoad: async () => {}, scope }, window.document);
@@ -493,7 +508,7 @@ test('the menu ends with file actions that open the scope input and hide its dro
   input.click = () => { opened++; };
   const actions = [...control.select.options].filter(option => option.dataset.action);
   assert.equal(control.select.options[0].textContent, 'Load data or example…');
-  assert.deepEqual(actions.map(option => option.textContent), ['Load files…', 'Load folder…']);
+  assert.deepEqual(actions.map(option => option.textContent), ['Load files…', 'Load folder…', 'Local folders…']);
   assert.deepEqual([...control.select.options].map(option => option.value).filter(Boolean), ['brain'], 'only examples carry values');
   assert.ok(scope.querySelector('.nd-file').classList.contains('nd-file-merged'));
   actions[0].selected = true;
@@ -501,7 +516,24 @@ test('the menu ends with file actions that open the scope input and hide its dro
   assert.equal(opened, 1);
   assert.equal(control.select.value, '');
   assert.equal(control.dataset.exampleState, 'idle', 'a file action never loads an example');
+  let localFoldersEvent = null;
+  window.document.addEventListener('nd-open-local-folders', event => { localFoldersEvent = event.detail; });
+  actions[2].selected = true;
+  control.select.dispatchEvent(new window.Event('change'));
+  assert.equal(localFoldersEvent?.target, input);
+  assert.equal(localFoldersEvent?.trigger, control.select);
   control.destroy();
+});
+
+test('pages with data-neurodesk-local-mounts="disabled" omit the Local folders menu action', () => {
+  const { window } = new JSDOM('<html data-neurodesk-local-mounts="disabled"><body><div id="scope"><label class="nd-file"><input type="file" data-neurodesk-input="image"></label></div></body></html>');
+  const scope = window.document.getElementById('scope');
+  const control = createExampleSelector({ examples, onLoad: async () => {}, scope }, window.document);
+  scope.prepend(control);
+  const actions = [...control.select.options].filter(option => option.dataset.action).map(option => option.textContent);
+  assert.deepEqual(actions, ['Load files…', 'Load folder…']);
+  control.destroy();
+  window.close();
 });
 
 // A browser with File System Access: the pickers and handles are stubs, and
@@ -615,7 +647,7 @@ test('the menu releases its file box and removes stale actions while the input i
   assert.equal(box.classList.contains('nd-file-merged'), false);
   input.disabled = false;
   control.select.dispatchEvent(new window.Event('focus'));
-  assert.equal(control.select.querySelectorAll('option[data-action]').length, 2);
+  assert.equal(control.select.querySelectorAll('option[data-action]').length, 3);
   assert.equal(box.classList.contains('nd-file-merged'), true);
   control.destroy();
   assert.equal(box.classList.contains('nd-file-merged'), false);
@@ -816,4 +848,23 @@ test('merged file actions keep their concise drop guidance available to sighted 
   assert.equal(hint.textContent, '');
   assert.equal(scope.querySelector('.nd-file-merged'), null);
   window.close();
+});
+
+test('upload-only inputs retain file and folder actions without advertising example data', () => {
+  const { window } = new JSDOM('<section><label class="nd-file"><input type="file" data-neurodesk-input="image"></label></section>');
+  const scope = window.document.querySelector('section');
+  const control = createExampleSelector({ examples: [], scope, onLoad: assert.fail }, window.document);
+  scope.prepend(control);
+  assert.equal(control.hasAttribute('data-upload-only'), true);
+  assert.equal(control.select.disabled, false);
+  assert.deepEqual([...control.select.options].map(option => option.textContent), ['Load data…', 'Load files…', 'Load folder…', 'Local folders…']);
+  assert.equal(control.querySelector('hr'), null);
+  control.fileActions = false;
+  assert.equal(control.hidden, true);
+  assert.equal(scope.querySelector('.nd-file').classList.contains('nd-file-merged'), false);
+  control.examples = examples;
+  assert.equal(control.hidden, false);
+  assert.equal(control.hasAttribute('data-upload-only'), false);
+  assert.equal(control.select.options[1].value, examples[0].id);
+  control.destroy();
 });

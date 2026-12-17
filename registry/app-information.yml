@@ -657,13 +657,61 @@ apps:
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
 
+  study-deidentify:
+    packages:
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion of each series }
+      - { name: niimath (WebAssembly), url: https://github.com/rordenlab/niimath, role: affine registration and face voxel removal }
+      - { name: MindGrab (brainchop), url: https://github.com/neuroneural/brainchop, role: optional deep-learning brain extraction on the GPU or CPU }
+      - { name: BIDS, url: https://bids-specification.readthedocs.io/en/v1.11.2/, role: output folder and file naming }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: NIfTI compression and ZIP export }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: quality-control image viewer }
+    citations:
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Defacing
+        title: niimath
+        reference: "Rorden C, Webster M, Drake C, et al. niimath and fslmaths: replication as a method to enhance testing and improve tool quality. Aperture Neuro. 2024;4."
+        doi: 10.52294/001c.94384
+        code: https://github.com/rordenlab/niimath
+      - group: Template
+        title: MNI152 average template
+        reference: "Mazziotta J, Toga A, Evans A, et al. A probabilistic atlas and reference system for the human brain: International Consortium for Brain Mapping (ICBM). Philosophical Transactions of the Royal Society B. 2001;356(1412):1293–1322."
+        doi: 10.1098/rstb.2001.0915
+      - group: Brain extraction
+        title: MindGrab
+        reference: "Fani A, Doan M, Le I, et al. MindGrab for BrainChop: fast and accurate skull stripping for command line and browser. arXiv. 2025."
+        url: https://arxiv.org/abs/2506.11860
+      - group: Brain extraction
+        title: Brainchop
+        reference: "Masoud M, Hu F, Plis S. Brainchop: in-browser MRI volumetric segmentation and rendering. Journal of Open Source Software. 2023;8(83):5098."
+        doi: 10.21105/joss.05098
+      - group: Dataset organization
+        title: Brain Imaging Data Structure
+        reference: "Gorgolewski KJ, Auer T, Calhoun VD, et al. The brain imaging data structure, a format for organizing and describing outputs of neuroimaging experiments. Scientific Data. 2016;3:160044."
+        doi: 10.1038/sdata.2016.44
+      - group: Example data
+        title: Vestibular-Schwannoma-SEG
+        reference: "Shapey J, Kujawa A, Dorent R, et al. Segmentation of vestibular schwannoma from MRI, an open annotated dataset and baseline algorithm. Scientific Data. 2021;8:286."
+        doi: 10.1038/s41597-021-01064-w
+      - group: Example data
+        title: Vestibular-Schwannoma-SEG (The Cancer Imaging Archive, CC BY 4.0)
+        reference: "Shapey J, Kujawa A, Dorent R, et al. Segmentation of Vestibular Schwannoma from Magnetic Resonance Imaging: An Open Annotated Dataset and Baseline Algorithm (Version 2) [Data set]. The Cancer Imaging Archive. 2021."
+        doi: 10.7937/TCIA.9YTJ-5Q73
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
   easy-mp2rage:
     about:
       - Computes quantitative T1 maps in milliseconds from Siemens MP2RAGE, corrected for transmit-field inhomogeneity with SA2RAGE or a separately acquired B1 map. It also produces relative B1 maps and denoises UNI images using robust combination.
       - Load NIfTI images with optional JSON sidecars or uncompressed Siemens DICOM series. T1 mapping uses UNI, INV2 for the brain mask, and a B1 source. SA2RAGE must contain both GRE volumes. Denoising requires UNI, INV1 and INV2. Confirm acquisition parameters against your protocol before processing.
       - Outputs include corrected and uncorrected T1, relative B1, corrected or denoised UNI, and parameters.json. Inspect orthogonal slices and the intensity histogram, then download individual NIfTI maps or a ZIP bundle. DICOM inputs also support a derived T1 DICOM series with optional de-identification.
       - BIDS directory mode matches image roles by subject and session. Calculate a session, inspect its output, then download and unload it before processing the next. Only one session is held in memory at a time.
-      - Processing runs locally in Rust and WebAssembly. Images and results remain in the browser. The synthetic example demonstrates the workflow; it does not establish accuracy on patient data.
+      - Processing runs locally in Rust and WebAssembly. Images and results remain in the browser unless you explicitly connect a user-operated local `neurodesk-compute` PACS gateway to retrieve studies and return explicitly confirmed derived T1 series. The synthetic example demonstrates the workflow; it does not establish accuracy on patient data.
     builders: The MP2RAGE port was written by Thomas B. Shaw, based on Ashley Stewart's QSMbly.
     packages:
       - { name: Rust → WebAssembly T1-mapping core, url: https://github.com/neurodesk/webapps/tree/main/apps/easy-mp2rage, role: MP2RAGE and SA2RAGE computations }
@@ -1843,13 +1891,17 @@ apps:
 
   sdc:
     about:
-      - "SDC estimates the susceptibility field of an EPI acquisition from two b = 0 images with opposite phase-encoding directions, such as AP and PA, in this browser. It is a port of PyHySCO 0.0.4 (Julian and Ruthotto 2024), the hyperelastic susceptibility correction of Ruthotto et al. 2012, and its CPU field differs from PyHySCO's by a median of 5e-6 Hz (at most 0.03 Hz). In a comparison on six subjects it was the closest fast method to FSL topup; DR-BUDDI was closer but takes about 40 minutes. Each input's volumes with b ≤ 50 are averaged, without motion correction, and the two images must be in one space. The field is in Hz, with topup's sign, on the grid of the field reference; a constant offset against another tool is a translation along the phase-encoding axis. PyHySCO's corrected images are for quality control: it does not resample the DWI series. The example is a 10-slice slab of OpenNeuro ds005134 (CC0); because the regularization is 3D, a slab's field is not identical to the field of the full volume. The solver is GPL-3.0-or-later, as PyHySCO is. ANTs restricted SyN is not offered for reverse-PE pairs: its tested schedule failed the image gate on all six subjects."
-      - "Without a reverse phase-encoding image, SyN-SDC estimates the field from one DWI series and a T1w of the same session. It ports sdcflows 2.17.1's fieldmap-less workflow as fMRIPrep wires it (Wang et al. 2017 evaluated the method in diffusion MRI): the mean b0 is registered to the T1w with ANTs SyN (Avants et al. 2008), deforming mainly along the phase-encoding axis, on a 1.2 mm grid, and sdcflows' distortion atlas (Treiber et al. 2016) limits the second stage to where distortion is expected. An optional greedy registration mode runs the same steps with greedy-rs (stationary-velocity NMI with deformation restricted to the phase-encoding axis, skipping the prior) roughly 10–15 times faster; because its metrics differ and it skips the prior, its fields differ from ANTs'. MindGrab masks the mean b0 and the T1w unless you give masks. The field is fitted with cubic B-splines and the whole series is resampled once, with the Jacobian factor; the b0 volumes are kept, and b-vectors are not rotated, because the correction moves voxels along the phase-encoding axis only. Of the two methods, only SyN-SDC writes a corrected DWI series. The phase-encoding direction and the total readout time come from the sidecar, or from the sidebar when no sidecar has them; the direction is never guessed. On the full-brain ds005134 reference, given native N4's EPI reference, its field is within 0.04 Hz (median in the brain) of native sdcflows at the same seed; N4's float rounding alone moves it by about 0.5 Hz. A bias-corrected T1w is better. The example, the ds005134 slab with the full T1w, took 56 minutes in Chromium on a 16-core server, and its outputs equal the Node pipeline's byte for byte; most of the time goes to registering the 0.8 mm T1w. The SyN-SDC code is Apache-2.0."
+      - "SDC estimates the susceptibility field of an EPI acquisition from two b = 0 images with opposite phase-encoding directions, such as AP and PA, in this browser. It is a port of PyHySCO 0.0.4 (Julian and Ruthotto 2024), the hyperelastic susceptibility correction of Ruthotto et al. 2012, and its CPU field differs from PyHySCO's by a median of 5e-6 Hz (at most 0.03 Hz). In a comparison on six subjects it was the closest fast method to FSL topup; DR-BUDDI was closer but takes about 40 minutes. Each input's volumes with b ≤ 50 are averaged, without motion correction, and the two images must be in one space. The field is in Hz, with topup's sign, on the grid of the field reference; a constant offset against another tool is a translation along the phase-encoding axis. PyHySCO's corrected images are for quality control: it does not resample the DWI series. The example is a 10-slice slab of OpenNeuro ds005134 (CC0); because the regularization is 3D, a slab's field is not identical to the field of the full volume. The solver is GPL-3.0-or-later, as PyHySCO is. For every method, the total readout time is read from the sidecars (TotalReadoutTime, or EffectiveEchoSpacing × (N − 1)) into an editable box in the sidebar, which shows 0.05 s when they give neither; it scales the field in Hz, while the corrected images do not depend on it. ANTs restricted SyN is not offered for reverse-PE pairs: its tested schedule failed the image gate on all six subjects."
+      - "Without a reverse phase-encoding image, SyN-SDC estimates the field from one DWI series and a T1w of the same session. It ports sdcflows 2.17.1's fieldmap-less workflow as fMRIPrep wires it (Wang et al. 2017 evaluated the method in diffusion MRI): the mean b0 is registered to the T1w with ANTs SyN (Avants et al. 2008), deforming mainly along the phase-encoding axis, on a 1.2 mm grid, and sdcflows' distortion atlas (Treiber et al. 2016) limits the second stage to where distortion is expected. An optional greedy registration mode runs the same steps with greedy-rs (stationary-velocity NMI with deformation restricted to the phase-encoding axis, skipping the prior) roughly 10–15 times faster; because its metrics differ and it skips the prior, its fields differ from ANTs'. MindGrab masks the mean b0 and the T1w unless you give masks. The field is fitted with cubic B-splines and the whole series is resampled once, with the Jacobian factor; the b0 volumes are kept, and b-vectors are not rotated, because the correction moves voxels along the phase-encoding axis only. Of the two methods, only SyN-SDC writes a corrected DWI series. The phase-encoding direction comes from the sidecar, or from the sidebar when no sidecar has it; the direction is never guessed. On the full-brain ds005134 reference, given native N4's EPI reference, its field is within 0.04 Hz (median in the brain) of native sdcflows at the same seed; N4's float rounding alone moves it by about 0.5 Hz. A bias-corrected T1w is better. The example, the ds005134 slab with the full T1w, took 56 minutes in Chromium on a 16-core server, and its outputs equal the Node pipeline's byte for byte; most of the time goes to registering the 0.8 mm T1w. The SyN-SDC code is Apache-2.0."
       - PyHySCO uses float32 WebGPU on a hardware adapter when the browser supports WebAssembly JSPI, and CPU WebAssembly otherwise. A failed GPU run falls back to the CPU. Saved sidecars and automation provenance record the actual backend, adapter and any GPU failure.
+      - "B-spline PE-polar is a clean-room Apache-2.0 implementation of Andersson, Skare and Ashburner (2003) (no FSL code). It averages each input's b ≤ 50 volumes and jointly estimates a 3D cubic B-spline susceptibility field with bending-energy regularization and 6-DOF head movement between the two mean images, supports unequal TotalReadoutTime and odd image dimensions, and writes intent-2016 cubic B-spline coefficients (read by dwi-pe-field and shoreline) alongside the Hz field map and QC images. Across the six CC0 benchmark subjects (mean b0 pairs, native 8 threads) it agrees with FSL topup to a mean demeaned difference of 0.85 Hz (r = 0.9967) and with the ds005134 GRE field map to 2.73 Hz."
     packages:
       - name: PyHySCO 0.0.4 (Rust, WebAssembly and WebGPU port)
         url: https://github.com/EmoryMLIP/PyHySCO
         role: susceptibility field estimation, ported under the GPL-3.0
+      - name: dwi-pepolar (Rust/WebAssembly, clean-room)
+        url: https://github.com/neurodesk/webapps/tree/main/exes/dwi/pepolar
+        role: reverse phase-encoding cubic B-spline field and head-movement estimation (Andersson et al. 2003), Apache-2.0
       - name: sdcflows 2.17.1 SyN-SDC (JavaScript and WebAssembly port)
         url: https://github.com/nipreps/sdcflows
         role: fieldmap-less susceptibility distortion correction, ported under the Apache-2.0
@@ -1881,6 +1933,14 @@ apps:
           Diffeomorphic susceptibility artifact correction of diffusion-weighted magnetic resonance
           images. Physics in Medicine and Biology. 2012;57(18):5715–5731."
         doi: 10.1088/0031-9155/57/18/5715
+      - group: Distortion correction
+        title: B-spline reverse phase-encoding field estimation
+        reference: "Andersson JLR, Skare S, Ashburner J. How to correct susceptibility distortions in spin-echo echo-planar images: application to diffusion tensor imaging. NeuroImage. 2003;20(2):870–888."
+        doi: 10.1016/S1053-8119(03)00336-7
+      - group: Distortion correction
+        title: Cubic B-spline image interpolation
+        reference: "Unser M. Splines: a perfect fit for signal and image processing. IEEE Signal Processing Magazine. 1999;16(6):22–38."
+        doi: 10.1109/79.799930
       - group: Distortion correction
         title: SDCFlows
         reference: "Esteban O, Markiewicz CJ, Blair R, et al. SDCFlows: Susceptibility Distortion Correction workFLOWS [Computer software]. Zenodo."
@@ -2297,7 +2357,7 @@ apps:
 
   brainqcnet:
     packages:
-      - { name: BrainQCNet, url: https://github.com/garciaml/BrainQCNet_CPU, role: slice classifier (ResNet152 ProtoPNet checkpoint 19112020) and the BIDS app's preprocessing and summaries, ported in packages/brainqcnet }
+      - { name: BrainQCNet, url: https://github.com/garciaml/BrainQCNet_CPU, role: "slice classifier (ResNet152 ProtoPNet checkpoint 19112020, ONNX converted copy under CC BY-NC-SA 4.0, non-commercial use) and the BIDS app's preprocessing and summaries (Apache-2.0), ported in packages/brainqcnet" }
       - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: inference on WebGPU or the CPU }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
@@ -4902,7 +4962,7 @@ apps:
   cell-atlas:
     packages:
       - { name: "@neurodesk/genomics-core", url: https://github.com/neurodesk/webapps/tree/main/packages/genomics-core, role: "MatrixMarket CSR sparse indexing, log1p-CP10K normalization, and per-cluster Welch marker ranking" }
-      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell UMAP scatter and marker gene dotplot rendering" }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API, role: "high-density single-cell embedding and marker gene dotplot rendering" }
       - { name: fflate, url: https://github.com/101arrowz/fflate, role: "gzip and BGZF decompression for 10x MatrixMarket bundles" }
     citations:
       - group: Single-cell transcriptomics workflows
@@ -6251,3 +6311,349 @@ apps:
         reference: "Box GEP, Muller ME. A note on the generation of random normal deviates. Annals of Mathematical Statistics. 1958."
         doi: "10.1214/aoms/1177706645"
 
+  pet-kinetics:
+    packages:
+      - { name: "@neurodesk/pet-kinetics", url: https://github.com/neurodesk/webapps/tree/main/packages/pet-kinetics, role: reference-tissue PET kinetic modelling }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: Methods
+        title: Simplified Reference Tissue Model (SRTM)
+        reference: "Lammertsma AA, Hume SP. Simplified reference tissue model for PET receptor studies. NeuroImage. 1996;4(3 Pt 1):153–158."
+        doi: 10.1006/nimg.1996.0066
+      - group: Methods
+        title: SRTM basis function parametric imaging
+        reference: "Gunn RN, Lammertsma AA, Hume SP, Cunningham VJ. Parametric imaging of ligand-receptor binding in PET using a simplified reference region model. NeuroImage. 1997;6(4):279–287."
+        doi: 10.1006/nimg.1997.0303
+      - group: Methods
+        title: SRTM2 (fixed reference efflux)
+        reference: "Wu Y, Carson RE. Noise reduction in the simplified reference tissue model for neuroreceptor functional imaging. Journal of Cerebral Blood Flow & Metabolism. 2002;22(12):1440–1452."
+        doi: 10.1097/01.WCB.0000033967.83623.34
+      - group: Methods
+        title: Logan reference graphical analysis
+        reference: "Logan J, Fowler JS, Volkow ND, Wang GJ, Ding YS, Alexoff DL. Distribution volume ratios without blood sampling from graphical analysis of PET data. Journal of Cerebral Blood Flow & Metabolism. 1996;16(5):834–840."
+        doi: 10.1097/00004647-199609000-00008
+      - group: Methods
+        title: Patlak reference graphical analysis
+        reference: "Patlak CS, Blasberg RG. Graphical evaluation of blood-to-brain transfer constants from multiple-time uptake data: generalizations. Journal of Cerebral Blood Flow & Metabolism. 1985;5(4):584–590."
+        doi: 10.1038/jcbfm.1985.87
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Example data
+        title: Cimbi [11C]SB207145 PET database
+        reference: "Knudsen GM, Jensen PS, Erritzoe D, et al. The Center for Integrated Molecular Brain Imaging (Cimbi) database. NeuroImage. 2016;124(Pt B):1213–1219."
+        doi: 10.1016/j.neuroimage.2015.04.025
+      - group: Example data
+        title: OpenNeuro ds001421 (v1.4.1, CC0)
+        reference: "Knudsen GM, Jensen PS, Erritzoe D, et al. Cimbi [11C]SB207145 brain PET dataset (OpenNeuro ds001421, version 1.4.1, CC0)."
+        doi: 10.18112/openneuro.ds001421.v1.4.1
+
+  dce-mri:
+    packages:
+      - { name: "@neurodesk/dce-mri", url: https://github.com/neurodesk/webapps/tree/main/packages/dce-mri, role: DCE-MRI signal conversion and pharmacokinetic modelling }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: Methods
+        title: Tofts and Extended Tofts DCE-MRI consensus model
+        reference: "Tofts PS, Brix G, Buckley DL, et al. Estimating kinetic parameters from dynamic contrast-enhanced T1-weighted MRI of a diffusable tracer: standardized quantities and symbols. Journal of Magnetic Resonance Imaging. 1999;10(3):223–232."
+        doi: 10.1002/(sici)1522-2586(199909)10:3<223::aid-jmri2>3.0.co;2-s
+      - group: Methods
+        title: Parker population-averaged arterial input function
+        reference: "Parker GJM, Roberts C, Macdonald A, et al. Experimentally-derived functional form for a population-averaged high-temporal-resolution arterial input function for dynamic contrast-enhanced MRI. Magnetic Resonance in Medicine. 2006;56(5):993–1000."
+        doi: 10.1002/mrm.21066
+      - group: Methods
+        title: Patlak graphical transfer constant analysis
+        reference: "Patlak CS, Blasberg RG, Fenstermacher JD. Graphical evaluation of blood-to-brain transfer constants from multiple-time uptake data. Journal of Cerebral Blood Flow & Metabolism. 1983;3(1):1–7."
+        doi: 10.1038/jcbfm.1983.1
+      - group: Methods
+        title: Model-free initial area under the contrast curve (iAUC)
+        reference: "Evelhoch JL. Key factors in the acquisition of contrast kinetic data for oncology. Journal of Magnetic Resonance Imaging. 1999;10(3):254–259."
+        doi: 10.1002/(sici)1522-2586(199909)10:3<254::aid-jmri5>3.0.co;2-9
+      - group: Methods
+        title: Spoiled gradient-echo (FLASH/SPGR) signal equation
+        reference: "Haase A, Frahm J, Matthaei D, Hanicke W, Merboldt KD. FLASH imaging: rapid NMR imaging using low flip-angle pulses. Journal of Magnetic Resonance. 1986;67(2):258–266."
+        doi: 10.1016/0022-2364(86)90433-6
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Example data
+        title: SPIE-AAPM PROSTATEx Challenge Data (TCIA, CC BY 3.0)
+        reference: "Litjens G, Debats O, Barentsz J, Karssemeijer N, Huisman H. SPIE-AAPM PROSTATEx Challenge Data (Version 2). The Cancer Imaging Archive. 2017."
+        doi: 10.7937/K9TCIA.2017.MURS5CL
+      - group: Example data
+        title: PROSTATEx clinical publication
+        reference: "Litjens G, Debats O, Barentsz J, Karssemeijer N, Huisman H. Computer-aided detection of prostate cancer in MRI. IEEE Transactions on Medical Imaging. 2014;33(5):1083–1092."
+        doi: 10.1109/tmi.2014.2303821
+      - group: Example data
+        title: The Cancer Imaging Archive (TCIA)
+        reference: "Clark K, Vendt B, Smith K, et al. The Cancer Imaging Archive (TCIA): maintaining and operating a public information repository. Journal of Digital Imaging. 2013;26(6):1045–1057."
+        doi: 10.1007/s10278-013-9622-7
+
+  dixon-fat:
+    packages:
+      - { name: "@neurodesk/dixon-fat", url: https://github.com/neurodesk/webapps/tree/main/packages/dixon-fat, role: multipeak complex/magnitude Dixon and R2* separation engine }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local NIfTI processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: shared file reader }
+    citations:
+      - group: Methods
+        title: Two-point Dixon chemical shift imaging
+        reference: "Dixon WT. Simple proton spectroscopic imaging. Radiology. 1984;153(1):189–194."
+        doi: 10.1148/radiology.153.1.6089263
+      - group: Methods
+        title: Iterative water-fat decomposition (IDEAL)
+        reference: "Reeder SB, Pineda AR, Wen Z, et al. Iterative decomposition of water and fat with echo asymmetry and least-squares estimation (IDEAL): Application with fast spin-echo imaging. Magnetic Resonance in Medicine. 2005;54(3):636–644."
+        doi: 10.1002/mrm.20624
+      - group: Methods
+        title: Noise-bias correction in fat quantification
+        reference: "Liu CY, McKenzie CA, Yu H, Brittain JH, Reeder SB. Fat quantification with IDEAL gradient echo imaging: Correction of bias from T1 and noise. Magnetic Resonance in Medicine. 2007;58(2):354–364."
+        doi: 10.1002/mrm.21301
+      - group: Methods
+        title: Magnitude multi-echo relaxation and fat quantification
+        reference: "Bydder M, Yokoo T, Hamilton G, et al. Relaxation effects in the quantification of fat using gradient echo imaging. Magnetic Resonance Imaging. 2008;26(3):347–359."
+        doi: 10.1016/j.mri.2007.08.012
+      - group: Methods
+        title: Multiecho water-fat separation with R2* and multifrequency fat modeling
+        reference: "Yu H, Shimakawa A, McKenzie CA, Brodsky E, Brittain JH, Reeder SB. Multiecho water-fat separation and simultaneous R2* estimation with multifrequency fat spectrum modeling. Magnetic Resonance in Medicine. 2008;60(5):1122–1134."
+        doi: 10.1002/mrm.21737
+      - group: Methods
+        title: Comparison of chemical-shift water-fat signal models
+        reference: "Hernando D, Liang ZP, Kellman P. Chemical shift-based water/fat separation: A comparison of signal models. Magnetic Resonance in Medicine. 2010;64(3):811–822."
+        doi: 10.1002/mrm.22455
+      - group: Methods
+        title: In vivo liver fat 1H MR spectrum characterization
+        reference: "Hamilton G, Yokoo T, Bydder M, et al. In vivo characterization of the liver fat 1H MR spectrum. NMR in Biomedicine. 2011;24(7):784–790."
+        doi: 10.1002/nbm.1622
+      - group: Methods
+        title: ISMRM Fat-Water Toolbox 6-peak spectrum convention
+        reference: "Hu HH, Börnert P, Hernando D, et al. ISMRM workshop on fat-water separation: Insights, applications and progress in MRI. Magnetic Resonance in Medicine. 2012;68(2):378–388."
+        doi: 10.1002/mrm.24369
+      - group: Example data
+        title: SPARCQ 3T human knee multi-echo GRE dataset (CC BY 4.0)
+        reference: "Rossi GMC, Mackowiak ALC, Açikgöz BC, Pierzchala K, Kober T, Hilbert T, Bastiaansen JAM. SPARCQ: A new approach for fat fraction mapping using asymmetries in the phase-cycled balanced SSFP signal profile. Magnetic Resonance in Medicine. 2023;90(6):2348–2366."
+        doi: 10.1002/mrm.29813
+      - group: Example data
+        title: Zenodo archive for Rossi et al. (2023)
+        reference: "Rossi GMC, Mackowiak ALC, Açikgöz BC, Pierzchala K, Kober T, Hilbert T, Bastiaansen JAM. SPARCQ: A new approach for fat fraction mapping using asymmetries in the phase-cycled bSSFP signal profile [Data set]. Zenodo. 2023."
+        doi: 10.5281/zenodo.7789414
+
+  microct-bone:
+    packages:
+      - { name: "@neurodesk/microct-bone", url: https://github.com/neurodesk/webapps/tree/main/packages/microct-bone, role: 3D trabecular and cortical bone morphometry engine }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local NIfTI processing and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: image previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: shared file reader }
+    citations:
+      - group: Methods
+        title: Micro-CT bone microstructure assessment guidelines
+        reference: "Bouxsein ML, Boyd SK, Christiansen BA, Guldberg RE, Jepsen KJ, Müller R. Guidelines for assessment of bone microstructure in rodents using micro-computed tomography. Journal of Bone and Mineral Research. 2010;25(7):1468–1486."
+        doi: 10.1002/jbmr.141
+      - group: Methods
+        title: Model-independent 3D local thickness (Tb.Th, Tb.Sp, Ct.Th)
+        reference: "Hildebrand T, Rüegsegger P. A new method for the model-independent assessment of thickness in three-dimensional images. Journal of Microscopy. 1997;185(1):67–75."
+        doi: 10.1046/j.1365-2818.1997.1340694.x
+      - group: Methods
+        title: Direct 3D morphometry of human cancellous bone
+        reference: "Hildebrand T, Laib A, Müller R, Dequeker J, Rüegsegger P. Direct three-dimensional morphometric analysis of human cancellous bone: microstructural data from spine, femur, iliac crest, and calcaneus. Journal of Bone and Mineral Research. 1999;14(7):1167–1174."
+        doi: 10.1359/jbmr.1999.14.7.1167
+      - group: Methods
+        title: Edge-corrected 3D Euler connectivity (Conn.D)
+        reference: "Odgaard A, Gundersen HJG. Quantification of connectivity in cancellous bone, with special emphasis on 3-D reconstructions. Bone. 1993;14(2):173–182."
+        doi: 10.1016/8756-3282(93)90245-6
+      - group: Methods
+        title: BoneJ open-source bone image analysis conventions
+        reference: "Doube M, Kłosowski MM, Arganda-Carreras I, Cordelières FP, Dougherty RP, Jackson JS, Schmid B, Hutchinson JR, Shefelbine SJ. BoneJ: Free and extensible bone image analysis in ImageJ. Bone. 2010;47(6):1076–1079."
+        doi: 10.1016/j.bone.2010.08.023
+      - group: Methods
+        title: Otsu global intensity thresholding
+        reference: "Otsu N. A threshold selection method from gray-level histograms. IEEE Transactions on Systems, Man, and Cybernetics. 1979;9(1):62–66."
+        doi: 10.1109/TSMC.1979.4310076
+      - group: Methods
+        title: Marching Cubes surface area (BS)
+        reference: "Lorensen WE, Cline HE. Marching cubes: A high resolution 3D surface construction algorithm. ACM SIGGRAPH Computer Graphics. 1987;21(4):163–169."
+        doi: 10.1145/37401.37422
+      - group: Methods
+        title: Exact separable Euclidean distance transform
+        reference: "Felzenszwalb PF, Huttenlocher DP. Distance transforms of sampled functions. Theory of Computing. 2012;8(1):415–428."
+        doi: 10.4086/toc.2012.v008a019
+      - group: Example data
+        title: Xradia 17 µm human trabecular bone benchmark dataset (CC BY 4.0)
+        reference: "Kuczynski M. MicroCT Trabecular Bone Samples for Trabecular Thickness and Separation Measures [Data set]. Zenodo. 2024."
+        doi: 10.5281/zenodo.11061947
+
+  ivim-dki:
+    about:
+      - "IVIM & DKI fits voxelwise Diffusion Kurtosis Imaging (DKI) and Intravoxel Incoherent Motion (IVIM) bi-exponential perfusion-diffusion models to 4D diffusion-weighted MRI directly in this browser, with no server uploads. DKI fits the 21-parameter linear log-signal model via two-step Veraart weighted least squares (default) or ordinary least squares, dropping non-positive samples per voxel without flooring, and outputs MD, AD, RD, FA, analytic MK, AK, RK, Hansen mean kurtosis tensor (MKT), S0, signal-space R², and a valid-voxel mask; AK and RK are omitted when the principal diffusion axis is degenerate ((λ1 − λ2)/λ1 < 10⁻⁴). IVIM fits S(b) = S0[(1 − f) exp(−bD) + f exp(−bD*)] in signal space via segmented-initialized multi-start bounded nonlinear least squares (default) or two-stage segmented fitting, outputting f (%), D, D*, f·D*, S0, R², and a valid-voxel mask while reporting D*-identifiable voxel counts separately when perfusion is negligible or boundary-active. Fit preprocessed DWI (denoised and motion/eddy-corrected); outputs are for research and educational use and are not clinically validated."
+    packages:
+      - { name: "@neurodesk/ivim-dki", url: "https://github.com/neurodesk/webapps/tree/main/packages/ivim-dki", role: "browser DKI (two-step Veraart WLS / OLS + analytic kurtosis invariants) and IVIM (segmented / multi-start bounded NLLS) solver" }
+      - { name: Neurodesk analysis workspace, url: "https://github.com/neurodesk/webapps", role: "worker orchestration, CSV tables, provenance, and WebMCP contract" }
+      - { name: Canvas 2D, url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "slice viewer and distribution plots" }
+      - { name: dcm2niix (WebAssembly), url: "https://github.com/rordenlab/dcm2niix", role: "DICOM to NIfTI conversion when a DICOM study is supplied" }
+    citations:
+      - group: Intravoxel incoherent motion (IVIM)
+        title: Original IVIM bi-exponential diffusion-perfusion model
+        reference: "Le Bihan D, Breton E, Lallemand D, Aubin ML, Vignaud J, Laval-Jeantet M. Separation of diffusion and perfusion in intravoxel incoherent motion MR imaging. Radiology. 1988;168(2):497–505."
+        doi: 10.1148/radiology.168.2.3393671
+      - group: Intravoxel incoherent motion (IVIM)
+        title: Segmented and nonlinear bi-exponential IVIM fitting algorithms
+        reference: "Barbieri S, Donati OF, Froehlich JM, Thoeny HC. Impact of the calculation algorithm on biexponential fitting of diffusion-weighted MRI in upper abdominal organs. Magnetic Resonance in Medicine. 2016;75(5):2175–2184."
+        doi: 10.1002/mrm.25765
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Diffusional kurtosis imaging
+        reference: "Jensen JH, Helpern JA, Ramani A, Lu H, Kaczynski K. Diffusional kurtosis imaging: the quantification of non-Gaussian water diffusion by means of magnetic resonance imaging. Magnetic Resonance in Medicine. 2005;53(6):1432–1440."
+        doi: 10.1002/mrm.20508
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Analytic DKI tensor-derived invariants (MK, AK, RK)
+        reference: "Tabesh A, Jensen JH, Ardekani BA, Helpern JA. Estimation of tensors and tensor-derived measures in diffusional kurtosis imaging. Magnetic Resonance in Medicine. 2011;65(3):823–836."
+        doi: 10.1002/mrm.22655
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Erratum to Tabesh et al. (2011) DKI invariant formulas
+        reference: "Tabesh A, Jensen JH, Ardekani BA, Helpern JA. Erratum: Estimation of tensors and tensor-derived measures in diffusional kurtosis imaging. Magnetic Resonance in Medicine. 2011;65(5):1507."
+        doi: 10.1002/mrm.22932
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Two-step weighted linear least squares DKI estimation
+        reference: "Veraart J, Sijbers J, Sunaert S, Leemans A, Jeurissen B. Weighted linear least squares estimation of diffusion MRI parameters: strengths, limitations, and pitfalls. NeuroImage. 2013;81:335–346."
+        doi: 10.1016/j.neuroimage.2013.05.028
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Mean kurtosis tensor (MKT)
+        reference: "Hansen B, Lund TE, Sangill R, Jespersen SN. Experimentally and computationally fast method for estimation of a mean kurtosis. Magnetic Resonance in Medicine. 2013;69(6):1754–1760."
+        doi: 10.1002/mrm.24743
+      - group: Diffusion kurtosis imaging (DKI)
+        title: Erratum to Hansen et al. (2013) MKT derivation
+        reference: "Hansen B, Lund TE, Sangill R, Jespersen SN. Erratum: Experimentally and computationally fast method for estimation of a mean kurtosis. Magnetic Resonance in Medicine. 2014;71(6):2250."
+        doi: 10.1002/mrm.25090
+      - group: Diffusion kurtosis imaging (DKI)
+        title: DKI reference implementation and conventions in DIPY
+        reference: "Henriques RN, Correia MM, Marrale M, Huber E, Kruper J, Koudoro S, Yeatman JD, Garyfallidis E, Rokem A. Diffusional Kurtosis Imaging in the Diffusion Imaging in Python Project. Frontiers in Human Neuroscience. 2021;15:675433."
+        doi: 10.3389/fnhum.2021.675433
+      - group: Example datasets
+        title: Multi-shell human brain DWI (OpenNeuro ds005134, CC0)
+        reference: "OpenNeuro ds005134 multi-shell human brain diffusion MRI acquisition (sub-01, CC0)."
+        url: https://openneuro.org/datasets/ds005134
+      - group: Example datasets
+        title: OSIPI TF2.4 human abdominal 3T IVIM dataset (CC BY 4.0)
+        reference: "Gurney-Champion O, Rashid I, van der Thiel M, Kuppens D, Voorter P, van Houdt P, Peterson E, Jalnefjord O, Pasini S. Data to https://github.com/OSIPI/TF2.4_IVIM-MRI_CodeCollection [Data set]. Zenodo. 2026."
+        doi: 10.5281/zenodo.22959607
+
+  t1-mapping:
+    about:
+      - "T1 Mapping fits voxelwise longitudinal relaxation time T1 (ms) and relaxation rate R1 (s⁻¹) maps directly in this browser from 4D MRI series using three quantitative protocols: MOLLI Look-Locker inversion recovery, Barral RD-NLS inversion recovery (magnitude with polarity restoration or signed real), and Variable Flip Angle (VFA) spoiled gradient-echo (SPGR / DESPOT1 linear or raw-signal variable-projection NLLS with optional B1+ flip-angle correction in relative or BIDS percentage units). In IR and MOLLI modes, the solver scans a 64-point log-spaced variable-projection grid across all distinct TI polarity splits, refines every grid local minimum by golden-section search, and classifies the lowest-SSE candidate strictly (rejecting non-inverting curves and bound hits without falling back to suboptimal points). VFA estimates assume ideal RF and gradient spoiling (incomplete spoiling and uncorrected B1+ inhomogeneity bias T1); two-angle VFA fits have zero residual degrees of freedom. The Look-Locker MOLLI correction T1 = T1*(B/A − 1) is an approximation for intermittent bSSFP readouts that depends on flip angle, inversion efficiency, heart rate, and recovery pauses. Outputs are for research and educational use and are not clinically validated."
+    packages:
+      - { name: "@neurodesk/t1-mapping", url: "https://github.com/neurodesk/webapps/tree/main/packages/t1-mapping", role: "browser VFA (DESPOT1 / VarPro NLLS), Barral RD-NLS inversion recovery, and MOLLI Look-Locker T1 solver" }
+      - { name: Neurodesk analysis workspace, url: "https://github.com/neurodesk/webapps", role: "worker orchestration, CSV tables, provenance, and WebMCP contract" }
+      - { name: Canvas 2D, url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "slice viewer and distribution plots" }
+      - { name: dcm2niix (WebAssembly), url: "https://github.com/rordenlab/dcm2niix", role: "DICOM to NIfTI conversion when a DICOM study is supplied" }
+    citations:
+      - group: Variable Flip Angle (VFA / DESPOT1)
+        title: Variable flip angle SPGR T1 calculation
+        reference: "Fram EK, Herfkens RJ, Johnson GA, Glover GH, Karis JP, Shimakawa A, Perkins TG, Pelc NJ. Rapid calculation of T1 using variable flip angle gradient refocused imaging. Magnetic Resonance Imaging. 1987;5(3):201–208."
+        doi: 10.1016/0730-725X(87)90021-X
+      - group: Variable Flip Angle (VFA / DESPOT1)
+        title: DESPOT1 steady-state T1 mapping
+        reference: "Deoni SCL, Rutt BK, Peters TM. Rapid combined T1 and T2 mapping using gradient recalled acquisition in the steady state. Magnetic Resonance in Medicine. 2003;49(3):515–526."
+        doi: 10.1002/mrm.10407
+      - group: Variable Flip Angle (VFA / DESPOT1)
+        title: Noise bias in unweighted linear VFA estimation
+        reference: "Chang LC, Koay CG, Basser PJ, Pierpaoli C. Linear least-squares method for unbiased estimation of T1 from SPGR signals. Magnetic Resonance in Medicine. 2008;60(2):496–501."
+        doi: 10.1002/mrm.21669
+      - group: Numerical optimization
+        title: Variable projection for separable nonlinear least squares
+        reference: "Golub GH, Pereyra V. The differentiation of pseudo-inverses and nonlinear least squares problems whose variables separate. SIAM Journal on Numerical Analysis. 1973;10(2):413–432."
+        doi: 10.1137/0710036
+      - group: Inversion Recovery & MOLLI
+        title: Barral RD-NLS polarity-restored magnitude IR T1 mapping
+        reference: "Barral JK, Gudmundson E, Stikov N, Etezadi-Amoli M, Stoica P, Nishimura DG. A robust methodology for in vivo T1 mapping. Magnetic Resonance in Medicine. 2010;64(4):1057–1067."
+        doi: 10.1002/mrm.22497
+      - group: Inversion Recovery & MOLLI
+        title: Look-Locker apparent T1* correction
+        reference: "Deichmann R, Haase A. Quantification of T1 values by SNAPSHOT-FLASH NMR imaging. Journal of Magnetic Resonance. 1992;96(3):608–612."
+        doi: 10.1016/0022-2364(92)90347-A
+      - group: Inversion Recovery & MOLLI
+        title: Modified Look-Locker Inversion Recovery (MOLLI)
+        reference: "Messroghli DR, Radjenovic A, Kozerke S, Higgins DM, Sivananthan MU, Ridgway JP. Modified Look-Locker inversion recovery (MOLLI) for high-resolution T1 mapping of the heart. Magnetic Resonance in Medicine. 2004;52(1):141–146."
+        doi: 10.1002/mrm.20110
+      - group: Inversion Recovery & MOLLI
+        title: MOLLI accuracy and Look-Locker approximation review
+        reference: "Kellman P, Hansen MS. T1-mapping in the heart: accuracy and precision. Journal of Cardiovascular Magnetic Resonance. 2014;16(1):2."
+        doi: 10.1186/1532-429X-16-2
+      - group: Example datasets
+        title: Philips 3T human renal MOLLI dataset (CC BY 4.0)
+        reference: "Daniel AJ, Buchanan C. Example T1-MOLLI data acquired on a Philips scanner [Data set]. Zenodo. 2022."
+        doi: 10.5281/zenodo.5846750
+      - group: Example datasets
+        title: qMRI-BIDS 3D human brain VFA + B1+ dataset (ds-mpm, CC BY 4.0)
+        reference: "Karakuzu A, Appelhoff S, Auer T, Boudreau M, Feingold F, Khan AR, Lazari A, Markiewicz C, Mulder M, Phillips C, Salo T, Stikov N, Whitaker K, de Hollander G. qMRI-BIDS example dataset [Data set]. OSF. 2022."
+        doi: 10.17605/OSF.IO/K4BS5
+      - group: Example datasets
+        title: qMRI-BIDS specification paper
+        reference: "Karakuzu A, Appelhoff S, Auer T, Boudreau M, Feingold F, Khan AR, Lazari A, Markiewicz C, Mulder M, Phillips C, Salo T, Stikov N, Whitaker K, de Hollander G. qMRI-BIDS: An extension to the brain imaging data structure for quantitative magnetic resonance imaging data. Scientific Data. 2022;9:517."
+        doi: 10.1038/s41597-022-01571-4
+      - group: Example datasets
+        title: qMRLab quantitative MRI framework
+        reference: "Karakuzu A, Boudreau M, Duval T, Boshkovski T, Leppert IR, Cabana JF, Gagnon I, Beliveau P, Pike GB, Cohen-Adad J, Stikov N. qMRLab: Quantitative MRI analysis, under one umbrella. Journal of Open Source Software. 2020;5(53):2343."
+        doi: 10.21105/joss.02343
+
+  eeg-explorer:
+    about:
+      - "EEG Explorer inspects EDF/EDF+ and 24-bit BioSemi BDF/BDF+ electroencephalography recordings directly in this browser inside a Web Worker. It performs unified zero-phase Butterworth bandpass and IIR notch filtering (odd-padded forward-backward sosfiltfilt in Float64), pre-CAR channel quality control (sustained flatline runs, rail clipping, raw pre-filter line-noise density ratio, and robust log-RMS outlier detection), spatial re-referencing (common average excluding bad/non-EEG channels, as recorded, linked mastoids, or Cz), Welch power spectral density and canonical band power (delta 1–4, theta 4–8, alpha 8–13, beta 13–30, gamma 30–45 Hz), interior-peak Individual Alpha Frequency and Center of Gravity, STFT spectrograms, and Perrin spherical spline 10-10 scalp topomaps. Patient and recording EDF/BDF header identifiers are never written into summaries or exported provenance files. Outputs are for research and educational use and are not clinically validated."
+    packages:
+      - { name: "@neurodesk/eeg-explorer", url: "https://github.com/neurodesk/webapps/tree/main/packages/eeg-explorer", role: "browser EDF/BDF reader, zero-phase Butterworth+notch sosfiltfilt, pre-CAR QC, Welch PSD, STFT, and Perrin spherical spline topomap engine" }
+      - { name: "@neurodesk/webapp-components/fft", url: "https://github.com/neurodesk/webapps/tree/main/packages/components/src/fft", role: "arbitrary-length radix-2 and Bluestein FFT" }
+      - { name: Canvas 2D, url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "interactive multi-channel EEG traces, PSD, STFT spectrogram, and scalp topomap rendering" }
+    citations:
+      - group: Data formats & electrode coordinates
+        title: European Data Format (EDF)
+        reference: "Kemp B, Värri A, Rosa AC, Nielsen KD, Gade J. A simple format for exchange of digitized polygraphic recordings. Electroencephalography and Clinical Neurophysiology. 1992;82(5):391–393."
+        doi: 10.1016/0013-4694(92)90009-7
+      - group: Data formats & electrode coordinates
+        title: European Data Format Plus (EDF+)
+        reference: "Kemp B, Olivan J. European data format 'plus' (EDF+), an EDF alike standard format for the exchange of physiological data. Clinical Neurophysiology. 2003;114(9):1755–1761."
+        doi: 10.1016/S1388-2457(03)00123-8
+      - group: Data formats & electrode coordinates
+        title: 10-10 / 10-5 scalp electrode coordinate system
+        reference: "Oostenveld R, Praamstra P. The five percent electrode system for high-resolution EEG and ERP measurements. Clinical Neurophysiology. 2001;112(4):713–719."
+        doi: 10.1016/S1388-2457(00)00527-7
+      - group: Spectral analysis & scalp topomaps
+        title: Welch overlapped-segment power spectral estimation
+        reference: "Welch PD. The use of fast Fourier transform for the estimation of power spectra: A method based on time averaging over short, modified periodograms. IEEE Transactions on Audio and Electroacoustics. 1967;15(2):70–73."
+        doi: 10.1109/TAU.1967.1161901
+      - group: Spectral analysis & scalp topomaps
+        title: Spherical splines for scalp potential and current density mapping
+        reference: "Perrin F, Pernier J, Bertrand O, Echallier JF. Spherical splines for scalp potential and current density mapping. Electroencephalography and Clinical Neurophysiology. 1989;72(2):184–187."
+        doi: 10.1016/0013-4694(89)90180-6
+      - group: Spectral analysis & scalp topomaps
+        title: EEG alpha oscillations and Individual Alpha Frequency
+        reference: "Klimesch W. EEG alpha and theta oscillations reflect cognitive and memory performance: a review and analysis. Brain Research Reviews. 1999;29(2–3):169–195."
+        doi: 10.1016/S0165-0173(98)00056-3
+      - group: Example datasets
+        title: SRM 64-channel resting-state EEG dataset (OpenNeuro ds003775, CC0)
+        reference: "Hatlestad-Hall C, Rygvold TW, Andersson S. SRM Resting-state EEG [Data set]. OpenNeuro. 2022."
+        doi: 10.18112/openneuro.ds003775.v1.2.1
+      - group: Example datasets
+        title: SRM resting-state EEG dataset paper
+        reference: "Hatlestad-Hall C, Rygvold TW, Andersson S. BIDS-structured resting-state electroencephalography (EEG) data extracted from an experimental paradigm. Data in Brief. 2022;45:108647."
+        doi: 10.1016/j.dib.2022.108647
+      - group: Example datasets
+        title: UC San Diego resting-state EEG dataset (OpenNeuro ds002778, CC0)
+        reference: "Rockhill AP, Jackson N, George J, Aron A, Swann NC. UC San Diego Resting State EEG Data from Patients with Parkinson's Disease [Data set]. OpenNeuro. 2020."
+        doi: 10.18112/openneuro.ds002778.v1.0.5
+      - group: Example datasets
+        title: UC San Diego resting-state EEG waveform study
+        reference: "Jackson N, Cole SR, Voytek B, Swann NC. Characteristics of waveform shape in Parkinson's disease detected with scalp electroencephalography. eNeuro. 2019;6(3):ENEURO.0151-19.2019."
+        doi: 10.1523/ENEURO.0151-19.2019
+      - group: Example datasets
+        title: UC San Diego resting-state EEG synchrony study
+        reference: "Swann NC, de Hemptinne C, Aron AR, Ostrem JL, Knight RT, Starr PA. Elevated synchrony in Parkinson disease detected with electroencephalography. Annals of Neurology. 2015;78(5):742–750."
+        doi: 10.1002/ana.24507
+      - group: Example datasets
+        title: UC San Diego resting-state EEG beta coherence study
+        reference: "George JS, Strunk J, Mak-McCully R, Houser M, Poizner H, Aron AR. Dopaminergic therapy in Parkinson's disease decreases cortical beta band coherence in the resting state and increases cortical beta band power during executive control. NeuroImage: Clinical. 2013;3:261–270."
+        doi: 10.1016/j.nicl.2013.07.013

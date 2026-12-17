@@ -31,6 +31,9 @@ Paths in this table are relative to the repository root. Existing implementation
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
 | `histo2mri` | One histology section registered to its MRI (histo2mri v0.1.1), or its `histo2mri register` command | The browser engine is `@neurodesk/histo2mri` (`packages/histo2mri`), histo2mri v0.1.1 ported to Rust and WebAssembly in `exes/histo2mri` and run in Web Workers, with cleanslide v0.2.0 at a working resolution of at most 20 µm; `packages/histo2mri/test/parity.test.js` checks it against histo2mri container fixtures kept outside the repository. Mounting geometry (`src/section-geometry.js`) is tested against histo2mri.io fixtures, the command lives in `src/spec.js`, and `apps/histo2mri/test/offline.mjs` verifies the offline export. The standalone command line is the histo2mri Neurodesk container; no separate CLI of the browser engine is packaged. |
+| `t1-mapping` | No separate command line | T1 Mapping runs through the browser analysis workspace and its automation contract. |
+| `eeg-explorer` | No separate command line | EEG Explorer runs through the browser EEG workspace and its automation contract. |
+| `ivim-dki` | No separate command line | IVIM & DKI runs through the browser analysis workspace and its automation contract. |
 | `synthetic-data` | No separate command line | Synthetic Data Generator runs through the browser table workspace and its automation contract. |
 | `network-explorer` | No separate command line | Network Explorer runs through the browser table workspace and its automation contract. |
 | `anomaly-detection` | No separate command line | Anomaly Detection runs through the browser table workspace and its automation contract. |
@@ -98,6 +101,10 @@ Paths in this table are relative to the repository root. Existing implementation
 | `rodent-atlas` | Rodent Atlas | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `msk-measures` | MSK Measures | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `pet-suvr` | PET SUVR | Run the public research example and verify the measurements CSV in the desktop suite. |
+| `pet-kinetics` | PET Kinetics | Run the public dynamic PET example and verify the regional kinetics CSV and parametric NIfTI maps in the desktop suite. |
+| `dce-mri` | DCE-MRI | Run the public 4D DCE-MRI example and verify the regional kinetics CSV and parametric NIfTI maps in the desktop suite. |
+| `dixon-fat` | Dixon Fat | Run the public 3T human knee 6-echo GRE example and verify the regional fat quantification CSV and parametric NIfTI maps in the desktop suite. |
+| `microct-bone` | Micro-CT Bone | Run the public 17 µm Xradia trabecular bone example and verify the 3D morphometry CSV and local thickness/separation NIfTI maps in the desktop suite. |
 | `t2-mapping` | T2 Mapping | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `asl-perfusion` | ASL Perfusion | Run the public research example and verify the measurements CSV in the desktop suite. |
 | `colocalisation` | Colocalisation | Run the public research example and verify the measurements CSV in the desktop suite. |
@@ -198,6 +205,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `qsmbly` | QSM reconstruction | `apps/qsmbly/js/qsm-worker-pure.js` and `rust-wasm`. Add native input/output and an execution adapter for the full reconstruction sequence. |
 | `seedseg` | Fiducial marker segmentation | `apps/seedseg/web/js/inference-worker.js`. Add headless inference, local model resolution and packaging. |
 | `deface` | Batch MRI defacing | `apps/deface/src/main.ts` and `src/mindgrab`. Separate reusable execution from UI and provide headless inference. |
+| `study-deidentify` | No default batch equivalent | Interactive study curation: names, inclusion and per-series defacing are user decisions. Its pipeline is the pure `packages/study-deidentify`, with tools injected, so a command line can later drive it with `@neurodesk/deface/node` and `@neurodesk/node-drivers/dcm2niix`; `deface` and dcm2niix already ship the batch steps. |
 | `browserqc` | Segmentation and QC reports | `apps/browserqc/src/qc.ts` separates metrics, but `src/main.ts` owns inference. Add headless execution and report export. |
 | `topofit` | Cortical surface reconstruction | `packages/topofit/bin/topofit.js` runs reconstruction on the CPU with `onnxruntime-node`; `exes/node-cli` packages it with its models for Linux x64, Windows x64 and macOS arm64. Surface analysis and DICOM input remain web-only. |
 | `dwi2trx` | Tensor fitting and tractography | `apps/dwi2trx/src/dwi2trx` needs WebGPU and subgroup support for tracking. Prove a headless GPU runtime and keep the pinned registry `@niivue/niimath` dtifit build. |

@@ -72,6 +72,7 @@ test('root build filter keeps apps and vessel-surfer, excludes CLIs, and hashes 
     ['fastprep', '../../exes/fastprep/wasm/src/lib.rs'],
     ['fastprep', '../../exes/glm/wasm/src/lib.rs'],
     ['dwicorrect', '../../exes/dwi/shoreline-wasm/src/lib.rs'],
+    ['sdc', '../../exes/dwi/pepolar-wasm/src/lib.rs'],
   ];
   for (const [appId, expectedInput] of expectedRustInputs) {
     const task = byPackage.get(appId);

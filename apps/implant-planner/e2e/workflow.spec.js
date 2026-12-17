@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // End-to-end workflow tests for Implant Site Planner against the production build:
 // real pinned synthetic CBCT mandible example loading, 10 mm adequate plan evaluation,
 // ridge width & clearance readouts, verified STL/PNG/CSV/JSON downloads,
@@ -8,9 +9,7 @@ import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { generateMandibleCbctPhantom } from "@neurodesk/dental-core/phantoms3d";
 
-const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
-);
+const examples = regressionFixtures('implant-planner');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadRow(page, label) {
@@ -34,6 +33,7 @@ test("pinned CBCT mandible example evaluates 8 mm wall-clearance plan, downloads
   const example = examples[0];
   await page.goto("./");
 
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,

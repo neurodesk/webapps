@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/vcf-inspect",
-  "version": "0.1.20261212",
+  "version": "0.1.20261216",
   "description": "Streaming VCF and BGZF .vcf.gz variant filtering, Ts/Tv, and summary portable command line",
   "type": "module",
   "license": "MIT",

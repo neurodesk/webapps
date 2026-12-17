@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { validationExample } from "../../../test-utils/example-fixtures.mjs";
 
 const { values } = parseArgs({ options: { executable: { type: "string" } } });
 const command = values.executable
@@ -31,7 +32,7 @@ function runCli(args) {
 }
 
 async function prefetchExample(id, workDir) {
-  const example = examples.find((entry) => entry.id === id);
+  const example = validationExample("interval-tools", examples, id);
   const paths = [];
   for (const file of example.files) {
     const response = await fetch(file.url);

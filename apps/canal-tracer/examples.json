@@ -1,22 +1,27 @@
 [
   {
-    "id": "synthetic-cbct-mandible",
-    "label": "Synthetic mandible CBCT phantom (0.8 mm isotropic)",
-    "description": "Synthetic 3D CBCT mandible phantom (96×88×64, 0.8 mm isotropic) with bilateral inferior alveolar canals (3.2 mm nominal diameter) and known mandibular and mental foramen reference seeds. Synthetic data only — not a patient scan.",
-    "expectedResult": "Loads the synthetic mandible CBCT with verified reference foramen seeds, traces the 3D mandibular canal centerline and 1 mm radial diameter profile, and exports binary STL, 3D NIfTI mask, annotated multiplanar PNG, CSV, and JSON.",
+    "id": "dentvoxel-canal",
+    "label": "Left mandibular canal · DentVoxel (88 MB online)",
+    "description": "Case 1, 0.6 mm. The two editable endpoints come from the published canal mask. Your browser extracts this region from DentVoxel v4 by You Zhou, Yan Xu and Mihai-Adrian Tarce (CC BY 4.0, https://doi.org/10.6084/m9.figshare.31239889.v4).",
+    "expectedResult": "Trace the canal and export the path. Review the endpoints and line before interpreting them.",
+    "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "image",
-        "name": "synthetic-cbct-mandible.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/297a2d305293c58bba91a12c28dd545da2015350/dental/wave-2/synthetic-cbct-mandible.nii.gz",
-        "sha256": "a132af8aee10528722c42459ceb070168c0b15ec8bbf00c8865ac9428b15cec2",
-        "bytes": 605873
+        "name": "left-canal.nii",
+        "url": "https://ndownloader.figshare.com/files/71291560",
+        "sha256": "035b956d039bdb6b2dc4471023864edf3c52343a1933c6cc3f7a58c209f20d51",
+        "bytes": 958744,
+        "publisher": "canal-tracer"
       }
     ],
     "automation": {
       "parameters": {
-        "side": "right",
-        "targetIntensity": -200
+        "side": "left",
+        "targetIntensity": 320,
+        "startMmJson": "[-43.5, -12.0, 1.5]",
+        "endMmJson": "[-23.1, 35.4, -30.3]"
       }
     }
   }

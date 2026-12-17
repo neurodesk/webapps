@@ -156,6 +156,10 @@ function parseDataset(ctx, start, end, { stopGroupAbove = null, topLevel = false
       length = view.getUint32(off, littleEndian);
       off += 4;
       vr = IMPLICIT_VR.get(tag) || ctx.vrOf?.(tag) || (length === 0xffffffff ? 'SQ' : 'UN');
+      if (ctx.probeSequences && vr === 'UN' && length !== 0xffffffff && length >= 8 && off + 4 <= end) {
+        const firstTag = view.getUint16(off, littleEndian) * 0x10000 + view.getUint16(off + 2, littleEndian);
+        if (firstTag === T.ItemStart) vr = 'SQ';
+      }
     } else {
       vr = String.fromCharCode(view.getUint8(off), view.getUint8(off + 1));
       off += 2;
@@ -170,13 +174,23 @@ function parseDataset(ctx, start, end, { stopGroupAbove = null, topLevel = false
       }
     }
 
+    const record = (entry) => {
+      const prev = map.get(tag);
+      if (prev) {
+        const duplicates = prev.duplicates ? [...prev.duplicates, prev] : [prev];
+        map.set(tag, { ...entry, duplicates });
+      } else {
+        map.set(tag, entry);
+      }
+    };
+
     if (vr === 'SQ') {
       const seqEnd = length === 0xffffffff ? end : Math.min(off + length, end);
       const { items, next, truncated } = parseSequence(ctx, off, seqEnd, length === 0xffffffff);
-      map.set(tag, { vr, items });
+      record({ vr, items });
       // A header prefix can end inside a sequence; what follows the cut is not an element.
       if ((truncated || (length !== 0xffffffff && off + length > end)) && ctx.header) return { map, next, stop: 'truncated' };
-      off = next;
+      off = length === 0xffffffff ? next : Math.max(next, off + length);
       continue;
     }
 
@@ -184,7 +198,7 @@ function parseDataset(ctx, start, end, { stopGroupAbove = null, topLevel = false
       // Undefined length on a non-SQ element: encapsulated (compressed) pixel data
       // or an undefined-length item. We do not support compressed pixels.
       if (tag === T.PixelData) {
-        map.set(tag, { vr, encapsulated: true });
+        record({ vr, encapsulated: true });
         if (!ctx.header) throw new DicomError('This DICOM uses a compressed transfer syntax (encapsulated pixel data). Decode it to uncompressed DICOM/NIfTI locally first.');
       }
       // Skip to sequence delimiter.
@@ -199,14 +213,14 @@ function parseDataset(ctx, start, end, { stopGroupAbove = null, topLevel = false
     }
 
     if (tag === T.PixelData) {
-      map.set(tag, { vr, pixelOffset: off, pixelLength: length });
+      record({ vr, pixelOffset: off, pixelLength: length });
     } else if (NUM_VR.has(vr)) {
-      map.set(tag, { vr, numbers: decodeNumbers(vr, view, off, length, littleEndian) });
+      record({ vr, numbers: decodeNumbers(vr, view, off, length, littleEndian) });
     } else if (BYTES_VR.has(vr)) {
-      map.set(tag, { vr, bytes: new Uint8Array(bytes.buffer, bytes.byteOffset + off, length) });
+      record({ vr, bytes: new Uint8Array(bytes.buffer, bytes.byteOffset + off, length) });
     } else {
       const str = decodeString(new Uint8Array(bytes.buffer, bytes.byteOffset + off, length));
-      map.set(tag, { vr, str });
+      record({ vr, str });
     }
     off = valEnd;
   }
@@ -295,9 +309,10 @@ export function parseDicom(arrayBuffer, { headerOnly = false } = {}) {
 // sequence items. Any little-endian transfer syntax is read, compressed ones included,
 // because the pixels are never touched, and a deflated dataset is inflated first; a buffer
 // may be just the start of a file. vrOf(tag) supplies the VR of Implicit VR elements, e.g.
-// from a DICOM dictionary. complete is false when the buffer ended before the pixel data;
+// from a DICOM dictionary. probeSequences treats unknown Implicit VR values starting with
+// an item tag as sequences. complete is false when the buffer ended before the pixel data;
 // headerBytes is the file offset of the pixel data, null when unknown.
-export async function parseDicomHeader(arrayBuffer, { vrOf } = {}) {
+export async function parseDicomHeader(arrayBuffer, { vrOf, probeSequences = false } = {}) {
   const { meta, dataStart, transferSyntax } = parseFileMeta(arrayBuffer);
   if (transferSyntax === TS_EXPLICIT_BE) {
     throw new DicomError(`Transfer syntax ${transferSyntax} is not supported.`);
@@ -306,7 +321,7 @@ export async function parseDicomHeader(arrayBuffer, { vrOf } = {}) {
   const bytes = deflated ? await inflateDataset(meta.bytes, dataStart) : meta.bytes;
   const view = deflated ? new DataView(bytes.buffer) : meta.view;
   const implicitVR = transferSyntax === TS_IMPLICIT_LE;
-  const ctx = { view, bytes, implicitVR, littleEndian: true, vrOf, header: true };
+  const ctx = { view, bytes, implicitVR, littleEndian: true, vrOf, probeSequences, header: true };
   const { map, stop, next } = parseDataset(ctx, dataStart, bytes.length, { topLevel: true });
   const complete = stop === 'pixels';
   return { meta: meta.map, map, transferSyntax, implicitVR, complete, headerBytes: complete && !deflated ? next : null };

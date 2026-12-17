@@ -1,4 +1,6 @@
-import examples from "../examples.json" with { type: "json" };
+import { uploadFiles } from '../../../test-utils/upload-only.mjs';
+import { pinnedDentalGzip } from '../../../test-utils/dental-offline.mjs';
+import examples from "../../../test/example-fixtures/canal-tracer.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { decode } from "fast-png";
@@ -13,20 +15,20 @@ export async function syntheticMandibleNifti() {
     cachedSample = {
       name: VERIFIED_PHANTOM.filename,
       mimeType: "application/gzip",
-      buffer: Buffer.from(phantom.niiGz),
+      buffer: pinnedDentalGzip(phantom.niiGz, examples[0].files[0]),
       phantom,
     };
   }
   return cachedSample;
 }
 
+export async function uploadFixture(page) {
+  await uploadFiles(page, [["#imageInput", await syntheticMandibleNifti()]]);
+}
+
 export async function verifyOffline(page, { download }) {
-  const [example] = examples;
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 120000,
-  });
-  await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
+  await uploadFixture(page);
+  await expect(page.locator("#fileInfo")).toContainText(examples[0].files[0].name, {
     timeout: 60000,
   });
   await expect(page.locator("#runButton")).toBeEnabled();

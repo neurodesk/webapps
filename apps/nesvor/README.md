@@ -20,8 +20,8 @@ server: [exes/compute-server](../../exes/compute-server).
   The Node reference server (`test-utils/compute-reference-server.mjs`) imports
   this module so both sides validate identically.
 - `src/stacks.js` — NIfTI header inspection, thickness defaults, mask pairing.
-- `examples.json` — SVRTK's simulated fetal stacks (Apache-2.0), mirrored on the
-  Neurodesk Hugging Face dataset.
+- The online example reads four fetal MRI stacks directly from the [PVR authors](https://github.com/bkainz/fetalReconstruction/tree/9918e88717c2665f2f668cf584b5a992476e724c). The project lists MIT without separate data terms. These stacks are excluded from offline bundles. The regression suite uses SVRTK’s
+  simulated stacks (Apache-2.0) from `test/example-fixtures/nesvor.json`.
 
 ## Tests
 
@@ -34,7 +34,7 @@ COMPUTE_SERVER_URL=http://127.0.0.1:8765 COMPUTE_SERVER_TOKEN=dev node --test te
 
 The last line runs the same suite against `neurodesk-compute serve --runner simulate --insecure-http --listen 127.0.0.1:8765 --token dev`.
 
-Remote full-preset reconstruction requires a Linux NVIDIA Docker host. Pairing creates an owned session; the app can recover its jobs after a tab reload. Slice thickness defaults to spacing and remains editable. A note identifies inferred values; no confirmation checkbox is required. DICOM series convert locally.
+Remote full-preset reconstruction requires a Linux NVIDIA Docker host. Pairing creates an owned session and the app can recover its jobs after a tab reload. Slice thickness defaults to spacing for uploads. The four verified example files use PVR's documented default of twice the spacing (2.5 mm). This is an editable estimate. The NIfTI header establishes only the 1.25 mm spacing. DICOM series convert locally.
 
 The experimental WebGPU option runs the same exposed reconstruction methods locally:
 SVoRT or rigid registration, automatic fetal brain masks, N4, Otsu, stack

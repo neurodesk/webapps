@@ -123,16 +123,41 @@ test('privacy export clears text and extensions while preserving independent ima
   const { clearNiftiText } = await import('../src/file-io/NiftiUtils.js');
   const source = await decodeNiftiBuffer(await fixture('sform-int16-scaled.nii.gz'));
   const original = new Uint8Array(source);
-  const privateImage = original.slice();
-  privateImage.set(new TextEncoder().encode('Private patient'), 148);
-  privateImage.set(new TextEncoder().encode('Private comment'), 228);
+  const { voxOffset, littleEndian } = parseNiftiHeader(original);
+  const offset = voxOffset + 32;
+  const privateImage = new Uint8Array(original.length + 32);
+  privateImage.set(original.subarray(0, voxOffset));
+  privateImage.set(original.subarray(voxOffset), offset);
+  const view = new DataView(privateImage.buffer);
+  view.setFloat32(108, offset, littleEndian);
+  privateImage.fill(1, 4, 14);
+  privateImage.fill(2, 14, 32);
+  privateImage.fill(3, 32, 39);
+  privateImage[39] = 0x2d;
+  privateImage.fill(4, 148, 252);
+  privateImage.fill(5, 328, 344);
+  privateImage.fill(6, 348, offset);
+  const header = parseNiftiHeader(privateImage);
   const output = clearNiftiText(privateImage);
-  const header = parseNiftiHeader(original);
+  for (const [start, end] of [[4, 39], [148, 252], [328, 344], [348, offset]]) {
+    assert.ok(output.subarray(start, end).every(value => value === 0), `clear [${start}, ${end})`);
+  }
+  assert.equal(output[39], 0x2d);
   assert.deepEqual(parseNiftiHeader(output), header);
-  assert.deepEqual(output.subarray(Math.ceil(header.voxOffset)), original.subarray(Math.ceil(header.voxOffset)));
-  assert.ok(output.subarray(148, 252).every(value => value === 0));
-  assert.ok(output.subarray(328, 344).every(value => value === 0));
+  assert.deepEqual(output.subarray(offset), original.subarray(voxOffset));
   assert.notEqual(privateImage[148], 0, 'the in-memory source is not changed');
-  new DataView(privateImage.buffer).setFloat32(108, privateImage.length + 1, header.littleEndian);
-  assert.throws(() => clearNiftiText(privateImage), /voxel offset/);
+});
+
+test('privacy export checks NIfTI-1 magic and voxel offset before clearing', async () => {
+  const { clearNiftiText } = await import('../src/file-io/NiftiUtils.js');
+  const bytes = new Uint8Array(await fixture('qform-float32.nii'));
+  bytes[345] = 0;
+  assert.throws(() => clearNiftiText(bytes), /NIfTI-1/);
+  bytes[345] = 0x69; // ni1
+  assert.equal(clearNiftiText(bytes)[345], 0x69);
+  const view = new DataView(bytes.buffer);
+  for (const offset of [351, 352.5, bytes.length + 1, NaN]) {
+    view.setFloat32(108, offset, true);
+    assert.throws(() => clearNiftiText(bytes), /voxel offset/);
+  }
 });

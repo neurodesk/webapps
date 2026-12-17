@@ -44,9 +44,16 @@ test('Docker and OCI images become the registry tag or manifest URL that must ex
 test('every link a Standalone dialog offers is checked, with where the catalog names it', () => {
   const links = standaloneLinks(catalog);
   const where = (url) => links.get(url) ?? [];
-  for (const suite of Object.values(catalog.suites)) {
-    for (const download of [...suite.downloads, suite.models, ...(suite.models.parts || [])]) {
-      assert.ok(links.has(download.url), download.url);
+  for (const [id, suite] of Object.entries(catalog.suites)) {
+    const path = `$.suites.${id}`;
+    for (const [index, download] of suite.downloads.entries()) {
+      assert.ok(where(download.url).includes(`${path}.downloads[${index}].url`), download.url);
+    }
+    if (suite.models) {
+      assert.ok(where(suite.models.url).includes(`${path}.models.url`), suite.models.url);
+      for (const [index, part] of (suite.models.parts ?? []).entries()) {
+        assert.ok(where(part.url).includes(`${path}.models.parts[${index}].url`), part.url);
+      }
     }
   }
   for (const [id, app] of Object.entries(catalog.apps)) {

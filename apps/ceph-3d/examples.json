@@ -1,18 +1,25 @@
 [
   {
-    "id": "synthetic-ceph3d-cbct",
-    "label": "Synthetic 3D CBCT skull (asymmetry & occlusal cant)",
-    "description": "Deterministic 96×96×96 (2 mm isotropic) synthetic CBCT skull phantom with known RAS craniofacial landmarks, Class I SNA/SNB/ANB, 3.0 mm ramal height asymmetry, -2.5 mm Menton deviation, and 2.2° occlusal roll cant. Software-generated demo data — not a patient scan.",
-    "expectedResult": "Loads the synthetic 3D CBCT skull volume and 20 reference RAS landmarks, computes Swennen anatomical Frankfort and midsagittal planes, Class I sagittal angles, 3.0 mm ramal asymmetry, -2.5 mm Menton shift, and 2.2° occlusal cant, and exports MPR PNG, JSON provenance, and CSV metrics.",
-    "license": "CC0-1.0",
+    "id": "halle-skull-bone",
+    "label": "Ex vivo skull · estimated landmarks (37 MB online)",
+    "description": "Thomas Kirchner, A micro-CT of a human skull, CC BY 4.0 (https://doi.org/10.5281/zenodo.6108435). Each 1.25 mm block stores the count of bone voxels in the published, manually corrected segmentation. The specimen lacks the mandible.",
+    "expectedResult": "Review the six editable cranial guides and measure the S–N inclination. The guides are visual estimates from the scan. Mandibular measurements are unavailable.",
+    "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.5281/zenodo.6108435",
     "files": [
       {
+        "publisher": "ceph-3d",
         "role": "cbct",
-        "name": "synthetic-ceph3d-cbct.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-ceph3d-cbct.nii.gz",
-        "bytes": 27082,
-        "sha256": "7a1fb8ace67f95243068532e48988e473a3d06f7bad517b59ab7646b536e5f03"
+        "name": "halle-skull-bone.nii",
+        "url": "https://zenodo.org/api/records/6108435/files/halle_skull_segmented.nrrd/content",
+        "bytes": 5474352,
+        "sha256": "3a84829e4dc4a6b9fa607222757d72d83549b56c78fb407751b785f2359beaa5"
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "landmarksJson": "{\"S\": [-2.5, 24.375, -16.875], \"N\": [-2.5, 88.125, -0.625], \"PoR\": [51.25, 5.625, -31.875], \"PoL\": [-53.75, -5.625, -33.125], \"OrR\": [32.5, 80.625, -31.875], \"OrL\": [-38.75, 75.625, -34.375]}"
+      }
+    }
   }
 ]

@@ -119,6 +119,173 @@ export class ComputeClient {
     return this.#json('GET', `${API}/roots/${encodeURIComponent(root)}/entries?${query}`, { signal });
   }
 
+  /** PACS search (`POST /api/v1/dicom/searches`). */
+  async dicomSearch(spec, { signal, idempotencyKey = crypto.randomUUID() } = {}) {
+    return this.#json('POST', `${API}/dicom/searches`, {
+      body: JSON.stringify(spec),
+      signal,
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  async dicomDeleteSearch(id, { signal } = {}) {
+    return this.#json('DELETE', `${API}/dicom/searches/${encodeURIComponent(id)}`, { signal });
+  }
+
+  /** PACS retrieval (`POST /api/v1/dicom/retrievals`). */
+  async dicomRetrieve(spec, { signal, idempotencyKey = crypto.randomUUID() } = {}) {
+    return this.#json('POST', `${API}/dicom/retrievals`, {
+      body: JSON.stringify(spec),
+      signal,
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  async dicomRetrieval(id, { signal } = {}) {
+    return this.#json('GET', `${API}/dicom/retrievals/${encodeURIComponent(id)}`, { signal });
+  }
+
+  async dicomDeleteRetrieval(id, { signal } = {}) {
+    return this.#json('DELETE', `${API}/dicom/retrievals/${encodeURIComponent(id)}`, { signal });
+  }
+
+  async dicomInstance(retrievalId, objectId, { signal } = {}) {
+    const response = await this.#request(
+      'GET',
+      `${API}/dicom/retrievals/${encodeURIComponent(retrievalId)}/instances/${encodeURIComponent(objectId)}`,
+      { signal },
+    );
+    if (!response.ok) throw await this.#error(response);
+    return response.blob();
+  }
+
+  /** Reserve export slots and UIDs (`POST /api/v1/dicom/exports`). */
+  async dicomCreateExport(spec, { signal, idempotencyKey = crypto.randomUUID() } = {}) {
+    return this.#json('POST', `${API}/dicom/exports`, {
+      body: JSON.stringify(spec),
+      signal,
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  /** Upload serialized `application/dicom` bytes to a reserved export slot. */
+  async dicomUploadExportObject(exportId, slot, bytes, { signal } = {}) {
+    return this.#json('POST', `${API}/dicom/exports/${encodeURIComponent(exportId)}/objects/${encodeURIComponent(slot)}`, {
+      body: bytes,
+      signal,
+      headers: { 'Content-Type': 'application/dicom' },
+    });
+  }
+
+  async dicomSealExport(exportId, { signal } = {}) {
+    return this.#json('POST', `${API}/dicom/exports/${encodeURIComponent(exportId)}/seal`, { signal });
+  }
+
+  async dicomDeleteExport(exportId, { signal } = {}) {
+    return this.#json('DELETE', `${API}/dicom/exports/${encodeURIComponent(exportId)}`, { signal });
+  }
+
+  /** Start or recover a delivery transfer (`POST /api/v1/dicom/transfers`). */
+  async dicomCreateTransfer(spec, { signal, idempotencyKey = crypto.randomUUID() } = {}) {
+    return this.#json('POST', `${API}/dicom/transfers`, {
+      body: JSON.stringify(spec),
+      signal,
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  async dicomTransfer(id, { signal } = {}) {
+    return this.#json('GET', `${API}/dicom/transfers/${encodeURIComponent(id)}`, { signal });
+  }
+
+  async dicomCancelTransfer(id, { signal } = {}) {
+    return this.#json('POST', `${API}/dicom/transfers/${encodeURIComponent(id)}/cancel`, { signal });
+  }
+
+  async dicomRetryTransfer(id, { signal, idempotencyKey = crypto.randomUUID() } = {}) {
+    return this.#json('POST', `${API}/dicom/transfers/${encodeURIComponent(id)}/retry`, {
+      signal,
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  /**
+   * Watch a PACS transfer until it reaches a terminal or paused state. Streams
+   * SSE from `/api/v1/dicom/transfers/{id}/events` and falls back to polling.
+   */
+  async dicomWatchTransfer(id, handlers = {}, { signal } = {}) {
+    let done = null;
+    try {
+      done = await this.#streamTransfer(id, handlers, signal);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (error instanceof ComputeError && error.status) throw error;
+    }
+    if (!done) done = await this.#pollTransfer(id, handlers, signal);
+    return done;
+  }
+
+  async #streamTransfer(id, handlers, signal) {
+    const response = await this.#request('GET', `${API}/dicom/transfers/${encodeURIComponent(id)}/events`, {
+      signal,
+      headers: { Accept: 'text/event-stream' },
+    });
+    if (!response.ok) throw await this.#error(response);
+    if (!response.body) throw new Error('streaming responses are not supported');
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    let event = null;
+    let data = [];
+    const dispatch = () => {
+      if (event === null && !data.length) return null;
+      const payload = data.length ? JSON.parse(data.join('\n')) : {};
+      const name = event || 'message';
+      event = null;
+      data = [];
+      if (name === 'state') handlers.onState?.(payload);
+      else if (name === 'done') return payload;
+      return null;
+    };
+    while (true) {
+      const { value, done: finished } = await reader.read();
+      if (finished) break;
+      buffer += value;
+      let index;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index).replace(/\r$/, '');
+        buffer = buffer.slice(index + 1);
+        if (line === '') {
+          const result = dispatch();
+          if (result) {
+            await reader.cancel().catch(() => {});
+            return result;
+          }
+        } else if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+      }
+    }
+    return dispatch();
+  }
+
+  async #pollTransfer(id, handlers, signal) {
+    let lastSequence = -1;
+    const terminal = new Set(['ready', 'paused', 'accepted', 'partial', 'cancelled', 'failed', 'unknown']);
+    while (true) {
+      signal?.throwIfAborted();
+      const snapshot = await this.dicomTransfer(id, { signal });
+      if (snapshot.sequence !== lastSequence) {
+        lastSequence = snapshot.sequence;
+        handlers.onState?.(snapshot);
+      }
+      if (terminal.has(snapshot.state)) return snapshot;
+      await new Promise((resolve, reject) => {
+        const abort = () => { clearTimeout(timer); reject(signal.reason); };
+        const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, POLL_INTERVAL_MS);
+        signal?.addEventListener('abort', abort, { once: true });
+      });
+    }
+  }
+
   /**
    * Follow a job until it finishes. Streams Server-Sent Events over fetch so the
    * bearer token stays in a header, and falls back to polling when the stream
@@ -233,6 +400,11 @@ export class ComputeClient {
     const message = payload?.error?.message || `${response.status} ${response.statusText}`.trim();
     return new ComputeError(code, message, { status: response.status });
   }
+}
+
+/** True only when the authenticated server explicitly reports pairing mode and PACS nodes. */
+export function hasDicomCapability(info) {
+  return info?.ownership === 'pairing' && Array.isArray(info?.dicom?.nodes) && info.dicom.nodes.length > 0;
 }
 
 export function createComputeClient(options) {

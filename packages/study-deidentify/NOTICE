@@ -1,0 +1,13 @@
+Study De-identify
+Copyright (c) 2026 Neurodesk
+MIT License (LICENSE)
+
+Runtime dependencies
+
+@neurodesk/deface, BSD-2-Clause. See its NOTICE for niimath, MindGrab and
+MNI template attribution. The host supplies the browser or Node runtimes.
+@neurodesk/mri2vid, BSD-3-Clause. DICOM header reader and MR series classifier.
+@neurodesk/webapp-components, MIT. NIfTI, gradient and SHA-256 utilities.
+fflate 0.8.3, MIT. Copyright (c) 2026 Arjun Barrett.
+
+This package contains no patient data, model weights or external executables.

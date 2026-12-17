@@ -29,6 +29,7 @@ use crate::jobs::{DeleteError, Event, JobStore, OutputError, SubmitError};
 use crate::tools::{self, Tool};
 
 mod hpc;
+mod pacs;
 mod uploads;
 
 /// Maximum size of the `spec` part.
@@ -45,6 +46,7 @@ pub struct AppState {
     pub tools: Arc<Vec<Arc<dyn Tool>>>,
     pub sessions: Arc<auth::Sessions>,
     pub submissions: Arc<SubmissionLocks>,
+    pub pacs: Option<Arc<crate::pacs::store::PacsStore>>,
 }
 
 /// An API error with the protocol's JSON shape.
@@ -72,9 +74,19 @@ impl ApiError {
         ApiError::new(StatusCode::BAD_REQUEST, "invalid-spec", message)
     }
 
+    /// `400 too-many-results`.
+    pub fn too_many_results(message: impl Into<String>) -> ApiError {
+        ApiError::new(StatusCode::BAD_REQUEST, "too-many-results", message)
+    }
+
     /// `401 unauthorized`.
     pub fn unauthorized(message: impl Into<String>) -> ApiError {
         ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", message)
+    }
+
+    /// `403 forbidden`.
+    pub fn forbidden(message: impl Into<String>) -> ApiError {
+        ApiError::new(StatusCode::FORBIDDEN, "forbidden", message)
     }
 
     /// `404 not-found`.
@@ -85,6 +97,21 @@ impl ApiError {
     /// `409 conflict` for an incompatible retry or premature deletion.
     pub fn conflict(message: impl Into<String>) -> ApiError {
         ApiError::new(StatusCode::CONFLICT, "conflict", message)
+    }
+
+    /// `409 profile-changed`.
+    pub fn profile_changed(message: impl Into<String>) -> ApiError {
+        ApiError::new(StatusCode::CONFLICT, "profile-changed", message)
+    }
+
+    /// `409 transfer-paused`.
+    pub fn transfer_paused(message: impl Into<String>) -> ApiError {
+        ApiError::new(StatusCode::CONFLICT, "transfer-paused", message)
+    }
+
+    /// `410 expired`.
+    pub fn expired(message: impl Into<String>) -> ApiError {
+        ApiError::new(StatusCode::GONE, "expired", message)
     }
 
     /// `413 too-large`.
@@ -113,6 +140,7 @@ impl IntoResponse for ApiError {
 pub fn router(state: AppState) -> Router {
     let policy = CorsPolicy {
         extra: state.config.allow_origins.clone(),
+        strict_origins: state.config.strict_origins,
         scheme: state.config.scheme(),
     };
     let max_body = usize::try_from(state.config.max_upload_bytes).unwrap_or(usize::MAX);
@@ -138,6 +166,35 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/roots", get(hpc::list_roots))
         .route("/roots/{root}/entries", get(hpc::list_entries))
+        .route("/dicom/searches", post(pacs::create_search))
+        .route(
+            "/dicom/searches/{id}",
+            axum::routing::delete(pacs::delete_search),
+        )
+        .route("/dicom/retrievals", post(pacs::create_retrieval))
+        .route(
+            "/dicom/retrievals/{id}",
+            get(pacs::get_retrieval).delete(pacs::delete_retrieval),
+        )
+        .route(
+            "/dicom/retrievals/{id}/instances/{object_id}",
+            get(pacs::get_retrieval_instance),
+        )
+        .route("/dicom/exports", post(pacs::create_export))
+        .route(
+            "/dicom/exports/{id}",
+            axum::routing::delete(pacs::delete_export),
+        )
+        .route(
+            "/dicom/exports/{id}/objects/{slot}",
+            post(pacs::upload_export_object).layer(DefaultBodyLimit::disable()),
+        )
+        .route("/dicom/exports/{id}/seal", post(pacs::seal_export))
+        .route("/dicom/transfers", post(pacs::create_transfer))
+        .route("/dicom/transfers/{id}", get(pacs::get_transfer))
+        .route("/dicom/transfers/{id}/events", get(pacs::transfer_events))
+        .route("/dicom/transfers/{id}/cancel", post(pacs::cancel_transfer))
+        .route("/dicom/transfers/{id}/retry", post(pacs::retry_transfer))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,
@@ -174,12 +231,13 @@ async fn info(State(state): State<AppState>, request: Request) -> Result<Json<Va
     });
     // Without a valid token the probe stays anonymous; a wrong token is not
     // rejected here so that the capability probe never needs credentials.
-    if auth::presented_token(&request)
-        .and_then(|token| state.sessions.authenticate(&token))
-        .is_none()
-    {
+    let presented = auth::presented_token(&request);
+    let authenticated_owner = presented
+        .as_deref()
+        .and_then(|token| state.sessions.authenticate(token));
+    let Some(owner) = authenticated_owner else {
         return Ok(Json(body));
-    }
+    };
     let tools: Vec<Value> = state
         .tools
         .iter()
@@ -226,6 +284,11 @@ async fn info(State(state): State<AppState>, request: Request) -> Result<Json<Va
                 .map(|profile| json!({ "name": profile.name, "summary": profile.summary() }))
                 .collect();
             object.insert("profiles".to_string(), Value::Array(profiles));
+        }
+        if let (Some(pacs), Some(token)) = (&state.pacs, presented.as_deref()) {
+            if let Some(dicom) = pacs.info_for_owner(&owner, token) {
+                object.insert("dicom".to_string(), dicom);
+            }
         }
     }
     Ok(Json(body))
@@ -501,10 +564,13 @@ async fn revoke_session(
     State(state): State<AppState>,
     Extension(Credential(token)): Extension<Credential>,
 ) -> Result<StatusCode, ApiError> {
-    state
+    let revoked_owner = state
         .sessions
         .revoke(&token)
         .map_err(|error| ApiError::runner_unavailable(error.to_string()))?;
+    if let (Some(pacs), Some(owner)) = (&state.pacs, revoked_owner) {
+        pacs.on_owner_disconnected(&owner);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -545,7 +611,7 @@ pub struct SubmissionLocks {
 }
 
 impl SubmissionLocks {
-    fn for_key(&self, owner: &str, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn for_key(&self, owner: &str, key: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut entries = self.entries.lock().unwrap();
         entries.retain(|_, value| value.strong_count() > 0);
         let entry = entries

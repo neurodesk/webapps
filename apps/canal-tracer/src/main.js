@@ -462,17 +462,27 @@ async function loadFiles(
     if (seq !== loadSeq) throw makeSupersededError();
     current.throwIfAborted();
 
+    const demo = examples.find(({ files }) => files[0].name === file.name && files[0].sha256 === digest);
+    if (input?.demo && !demo) $("targetIntensity").value = String(DEFAULTS.targetIntensity);
     const verifiedPhantom = isVerifiedMandiblePhantom(file.name, digest);
     input = {
       file,
       sourceFiles: rawFiles,
+      demo: Boolean(demo),
       volume,
       isVerifiedPhantom: verifiedPhantom,
       sha256: digest,
     };
     activeSide = $("side").value;
 
-    if (verifiedPhantom) {
+    if (demo) {
+      const settings = readSettings(demo.automation.parameters);
+      activeSide = settings.side;
+      $("side").value = settings.side;
+      $("targetIntensity").value = String(settings.targetIntensity);
+      seeds = { startMm: settings.startMm, endMm: settings.endMm, rootApexMm: null };
+      $("seedMode").value = "rootApex";
+    } else if (verifiedPhantom) {
       const ref = referenceSeedsForSide(activeSide);
       seeds = { startMm: ref.startMm, endMm: ref.endMm, rootApexMm: null };
       $("seedMode").value = "rootApex";
@@ -511,7 +521,9 @@ async function loadFiles(
     $("dropZone").classList.add("has-files");
     progress.setProgress(0);
 
-    const readyMsg = verifiedPhantom
+    const readyMsg = demo
+      ? "DentVoxel loaded · review the two mask-derived canal endpoints"
+      : verifiedPhantom
       ? `${file.name} loaded with verified ${activeSide} reference foramen seeds · ready to trace`
       : `${file.name} loaded · place Mandibular Foramen and Mental Foramen seeds to trace`;
     status(readyMsg);

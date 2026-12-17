@@ -50,6 +50,68 @@ function Invoke-WithRetry([string]$Description, [scriptblock]$Action, [int]$MaxA
     }
 }
 
+function Invoke-ProcessWithTimeout(
+    [string]$Description,
+    [string]$FilePath,
+    [string[]]$ArgumentList = @(),
+    [int]$TimeoutSeconds = 600,
+    [scriptblock]$OnTimeout = $null
+) {
+    if ($TimeoutSeconds -le 0) { throw 'TimeoutSeconds must be positive' }
+    $resolved = Get-Command $FilePath -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = if ($null -ne $resolved) { $resolved.Source } else { $FilePath }
+    foreach ($arg in $ArgumentList) {
+        [void]$psi.ArgumentList.Add($arg)
+    }
+    $psi.UseShellExecute = $false
+    $process = [System.Diagnostics.Process]::Start($psi)
+    if ($null -eq $process) { throw "$Description failed to start" }
+    try {
+        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+            if (-not $process.HasExited) {
+                try { $process.Kill($true) } catch { try { $process.Kill() } catch {} }
+            }
+            try { [void]$process.WaitForExit(15000) } catch {}
+            if ($null -ne $OnTimeout) {
+                & $OnTimeout
+            }
+            throw "$Description timed out after $TimeoutSeconds s"
+        }
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            throw "$Description failed (exit $($process.ExitCode))"
+        }
+    } finally {
+        $process.Dispose()
+    }
+}
+
+function Wait-DockerDaemon([int]$TimeoutSeconds = 60) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while ($true) {
+        $previousErrorAction = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $global:LASTEXITCODE = 1
+            $output = & docker version --format 'Docker {{.Server.Version}} ({{.Server.Os}})' 2>&1
+            $code = $global:LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorAction
+        }
+        $text = ($output | Out-String).Trim()
+        if ($code -eq 0) {
+            if ($text) { $text }
+            return
+        }
+        if ([DateTime]::UtcNow -ge $deadline) {
+            if ($text) { $text }
+            throw 'The Docker daemon is not reachable'
+        }
+        Start-Sleep -Seconds 2
+    }
+}
+
 $installerPath = Join-Path $work 'vc_redist_2019.x64.exe'
 Invoke-WithRetry 'Download Visual C++ 2019 installer' {
     if (Test-Path -LiteralPath $installerPath) { Remove-Item -LiteralPath $installerPath -Force }
@@ -69,12 +131,18 @@ if ($service.Status -ne 'Running') {
     Start-Service $service.Name
     $service.WaitForStatus('Running', [TimeSpan]::FromMinutes(2))
 }
-docker version --format 'Docker {{.Server.Version}} ({{.Server.Os}})'
-if ($LASTEXITCODE -ne 0) { throw 'The Docker daemon is not reachable' }
+Wait-DockerDaemon
+# Bound each docker pull attempt so a stalled MCR layer download retries on a fresh connection
+# instead of hanging until the 60-minute job timeout cancels the run.
+$dockerPullTimeoutSeconds = 720
 Invoke-WithRetry "docker pull $image" {
-    docker pull $image
-    if ($LASTEXITCODE -ne 0) { throw "docker pull $image failed (exit $LASTEXITCODE)" }
-}
+    Invoke-ProcessWithTimeout "docker pull $image" 'docker' @('pull', $image) $dockerPullTimeoutSeconds {
+        'Restarting the docker service after a stalled pull'
+        Restart-Service docker -Force
+        (Get-Service docker).WaitForStatus('Running', [TimeSpan]::FromMinutes(2))
+        Wait-DockerDaemon
+    }
+} -MaxAttempts 3
 
 function Invoke-Clean([string]$Title, [string]$Folder, [string[]]$Switches) {
     "=== $Title ($image)"

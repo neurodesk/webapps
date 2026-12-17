@@ -110,6 +110,7 @@ body { font-family: var(--nd-font-ui, Inter, -apple-system, BlinkMacSystemFont, 
 .nd-status-undo:hover { background: var(--nd-color-surface-elevated); }
 
 /* The input menu: its label is visually hidden, so the example's info icon sits beside the select. */
+nd-example-selector[hidden] { display: none; }
 nd-example-selector { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; align-items: center; }
 nd-example-selector > label { display: contents; }
 nd-example-selector > label > .nd-info-icon { grid-row: 1; grid-column: 2; margin-left: var(--nd-space-sm); }

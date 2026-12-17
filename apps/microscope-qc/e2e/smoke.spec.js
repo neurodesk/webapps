@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // Browser tests against `vite preview` of the production build: the shared shell, both examples
 // through their real workflow and downloads against MetroloJ_QC/ImageJ reference numbers and the
 // Node pipeline, manual optics for a TIFF without metadata, refusals, cancellation, the examples'
@@ -10,7 +11,7 @@ import { beadStack } from "../test/synthetic.js";
 import { FWHM_PER_SIGMA } from "../src/core/fit.js";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8")), ...regressionFixtures('microscope-qc')];
 const reference = JSON.parse(readFileSync(new URL("../test/fixtures/metroloj-reference.json", import.meta.url), "utf8"));
 const [beads, field] = examples;
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -45,6 +46,7 @@ async function downloadRow(page, label) {
 }
 
 async function loadExample(page, example) {
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 180000 });
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -246,10 +248,12 @@ for (const failure of ["download", "corrupt bytes"]) {
     });
     await page.goto("/");
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
+    await addRegressionFixture(page, field);
     await picker.selectOption(field.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
+    await addRegressionFixture(page, field);
     await picker.selectOption(field.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 180000 });
     await expect(page.locator("#runButton")).toBeEnabled();
@@ -275,6 +279,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
     };
   });
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, field);
   await picker.selectOption(field.id);
   await page.waitForFunction(() => typeof window.finishExampleRead === "function", null, { timeout: 180000 });
   await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
@@ -282,6 +287,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
+  await addRegressionFixture(page, field);
   await picker.selectOption(field.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 180000 });
   await expect(page.locator("#runButton")).toBeEnabled();

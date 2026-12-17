@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>T1 Mapping — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="imageInput">4D T1-weighted MRI series</label>
+            <div id="imageSlot"></div>
+            <p class="nd-file-info" id="imageFiles" hidden></p>
+          </div>
+          <div class="nd-field">
+            <label for="b1mapInput">Optional B1+ flip-angle map (VFA)</label>
+            <div id="b1mapSlot"></div>
+            <p class="nd-file-info" id="b1mapFiles" hidden></p>
+            <button id="b1mapClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear B1+ map</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional ROI label mask (NIfTI)</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="mode">Acquisition model</label>
+            <select id="mode">
+              <option value="molli" selected>MOLLI (Look-Locker IR)</option>
+              <option value="vfa">Variable Flip Angle (SPGR / DESPOT1)</option>
+              <option value="ir">Inversion Recovery (Barral RD-NLS)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="inversionTimesMs">Inversion times TI (ms)</label>
+            <input id="inversionTimesMs" type="text" placeholder="e.g. 118, 201, 1118, 1205, 2118, 2201, 3118, 4118" value="" />
+          </div>
+          <div class="nd-field">
+            <label for="irDataType">IR signal polarity</label>
+            <select id="irDataType">
+              <option value="magnitude" selected>Magnitude (polarity restored)</option>
+              <option value="signed">Signed real (phase corrected)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="vfaEstimator">VFA estimator</label>
+            <select id="vfaEstimator">
+              <option value="nlls" selected>Variable-projection NLLS</option>
+              <option value="linear">DESPOT1 linear regression</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="trMs">Repetition time TR (ms)</label>
+            <input id="trMs" type="number" min="0.5" max="5000" step="any" value="20" />
+          </div>
+          <div class="nd-field">
+            <label for="flipAnglesDeg">Nominal flip angles (°)</label>
+            <input id="flipAnglesDeg" type="text" placeholder="e.g. 6, 20" value="" />
+          </div>
+          <div class="nd-field">
+            <label for="b1Units">B1+ map units</label>
+            <select id="b1Units">
+              <option value="relative" selected>Relative scale (1 = nominal)</option>
+              <option value="percent">Percentage (100 = nominal, BIDS)</option>
+            </select>
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="t1MinMs">Min T1 (ms)</label>
+                <input id="t1MinMs" type="number" min="1" max="5000" step="any" value="50" />
+              </div>
+              <div class="nd-field">
+                <label for="t1MaxMs">Max T1 (ms)</label>
+                <input id="t1MaxMs" type="number" min="100" max="20000" step="any" value="6000" />
+              </div>
+              <div class="nd-field">
+                <label for="t1StarMinMs">Min apparent T1* (ms)</label>
+                <input id="t1StarMinMs" type="number" min="1" max="5000" step="any" value="50" />
+              </div>
+              <div class="nd-field">
+                <label for="t1StarMaxMs">Max apparent T1* (ms)</label>
+                <input id="t1StarMaxMs" type="number" min="100" max="20000" step="any" value="6000" />
+              </div>
+              <div class="nd-field">
+                <label for="maskThresholdPct">Auto mask threshold (%)</label>
+                <input id="maskThresholdPct" type="number" min="0" max="95" step="any" value="10" />
+              </div>
+              <div class="nd-field">
+                <label for="minR2">Min signal R² cutoff</label>
+                <input id="minR2" type="number" min="0" max="0.9999" step="any" value="0" />
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Fit T1 map</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All VFA, Inversion Recovery, and MOLLI T1 relaxometry fitting runs locally in your browser inside a Web Worker.
+        No MRI volumes, B1+ maps, masks, or parameter maps leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

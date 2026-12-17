@@ -76,7 +76,7 @@ test('shared examples load through the image workflow and preserve input on fail
   await page.goto('./');
   await mockExampleIntegrity(page, positiveExamples.flatMap(example => example.files), await readFile(fixture));
   await expect(page.locator('#exampleSelect option:not([data-action])')).toHaveText(['Load data or example…', ...examples.map(example => example.label)]);
-  await expect(page.locator('#exampleSelect option[data-action]')).toHaveText(['Load files…', 'Load folder…']);
+  await expect(page.locator('#exampleSelect option[data-action]')).toHaveText(['Load files…', 'Load folder…', 'Local folders…']);
   await expect(page.locator('#exampleBtn')).toHaveCount(0);
   for (const id of ['t1-head', 'brain-ct']) {
     const example = examples.find(example => example.id === id);

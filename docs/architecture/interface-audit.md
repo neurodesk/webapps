@@ -1,5 +1,24 @@
 # Interface consistency audit
 
+## Acquired examples, 16 December 2026
+
+The eight workflows restored in the [example review](../quality/verified-example-review.md)
+passed the picker audit at 390 and 1440 px, the phone layout checks and browser
+tests through report download. Reviewing PA Ceph revealed landmarks on a blank
+canvas even though the exported measurements were correct. The detector image
+now supplies both intensity and display pixels. Its test checks visible greyscale
+coverage before running the analysis. Smile Design starts on a visible lip corner
+and clears old downloads when a guide or the scale changes.
+
+## Public examples and local file inputs, 15 December 2026
+
+The 16 apps covered by the [example review](../quality/verified-example-review.md)
+passed the interface audit at 390 and 1440 px and the mobile layout checks.
+CBCT QA loads an acquired Catphan and exports seven insert measurements.
+The other 15 apps expose local inputs only. Ceph Superimpose retains both
+file fields. The remaining upload-only apps keep the shared file menu.
+Each app retained its file inputs in the browser automation checks.
+
 ## Public table examples, 14 December 2026
 
 All 51 Data Science apps passed the layout audit at 390 and 1440 px.
@@ -680,3 +699,19 @@ The category counts changed without moving the buttons.
 
 The interface audit, mobile layout and workflow checks covered Table Profile,
 Linear Regression, K-Means, Cohort Explorer, Scatter Explorer and Signal Explorer.
+
+## Public study examples, 14 December 2026
+
+The interface audit loaded the public examples at 1440 and 390 pixels in
+Network Explorer, Reliability Analysis, Signal Explorer, Meta-Analysis,
+Cell Atlas, Spatial Map, GWAS View, Coverage QC and Block Map. Mobile layout
+and navigation passed at 320, 390, 768 and 844 pixels. The four table apps
+also passed the workflow disclosure and settings checks.
+
+All nine pickers showed the footer cancel control during a held download.
+Chromium cancelled, triggered an HTTP error and retried each example. All
+nine workflows produced the [expected results](../quality/public-studies.md)
+from the public downloads and again on a 390-pixel viewport with external
+requests blocked and only locked assets available. Chromium's WebMCP tools
+also loaded, ran and exported the examples with live downloads and with
+the cache. These checks used local production builds.

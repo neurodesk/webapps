@@ -1,17 +1,27 @@
 [
   {
-    "id": "synthetic-wave",
-    "label": "Synthetic · Two-tone signal",
-    "description": "256 samples at 128 Hz combining frequencies of 8 and 32 Hz. Synthetic demonstration only. This example cannot establish accuracy.",
-    "expectedResult": "Find the 8 Hz peak and filter the 32 Hz component.",
+    "id": "mhealth-walk",
+    "label": "MHEALTH · Walking at 50 Hz",
+    "description": "Chest X acceleration in m/s² during one continuous walk, sampled at 50 Hz. Adapted from Banos et al., UCI, doi.org/10.24432/C5TW22 (CC BY 4.0).",
+    "expectedResult": "3,072 samples with the strongest nonzero spectral peak near 1.823 Hz.",
+    "license": "CC-BY-4.0",
     "files": [
       {
         "role": "dataset",
-        "name": "wave.csv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/570041257fca63b60229475082dadd4131d4fa85/datascience/starter-v1/wave.csv",
-        "sha256": "8b0e84a43352bc33b53dd2b997164ac4c6833f17150fcb05bab74de2982b6e8a",
-        "bytes": 3436
+        "name": "walking.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ee73554d3917d772e97cb4d38c780f6ffd804cb9/public-studies/v1/walking.tsv",
+        "sha256": "5186844f71a13a34db338d8742db4573109e02e9c676ee848b850e653f91fdc5",
+        "bytes": 24199
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "column": "chest_x_m_s2",
+        "rate": 50,
+        "low": 0,
+        "high": 0,
+        "view": "Spectrum"
+      }
+    }
   }
 ]

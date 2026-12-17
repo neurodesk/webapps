@@ -65,6 +65,11 @@ canonical source commit and declared licence for each app are recorded in
 - `packages/synthsr`: Apache-2.0 (`packages/synthsr/LICENSE`); shared browser/native SynthSR pipeline
 - `apps/seedseg` web application: MIT (`apps/seedseg/web/LICENSE`)
 - `apps/deface`: BSD-2-Clause (`apps/deface/LICENSE`)
+- `apps/study-deidentify` and `packages/study-deidentify`: MIT (`apps/study-deidentify/LICENSE`,
+  `packages/study-deidentify/LICENSE`); attribution in `apps/study-deidentify/NOTICE`. The app runs
+  `@neurodesk/deface` (BSD-2-Clause: niimath and MindGrab), the dcm2niix WebAssembly build and
+  fflate (MIT); the MNI152 template keeps the ICBM152 copyright notice of the Montreal
+  Neurological Institute, and the example DICOM series is CC BY 4.0
 - `apps/easy-mp2rage` and `packages/easy-mp2rage`: GPL-3.0-or-later
   (`apps/easy-mp2rage/LICENSE`, `packages/easy-mp2rage/LICENSE`,
   `packages/easy-mp2rage/NOTICE`); Rust/WebAssembly port of José Marques's
@@ -96,6 +101,15 @@ canonical source commit and declared licence for each app are recorded in
 - `apps/instanseg`: Apache-2.0 (`packages/instanseg/LICENSE`), browser interface for `@neurodesk/instanseg`
 - `packages/blastct`: Apache-2.0 (`packages/blastct/LICENSE`, `packages/blastct/NOTICE`), browser geometry resampling, normalization, and DeepMedic tiling pipeline for `biomedia-mira/blast-ct` v2.1.0 (v2 multi-centre model, checkpoint 1, Apache-2.0; `models/blastct.manifest.json`)
 - `apps/blastct`: Apache-2.0 (`packages/blastct/LICENSE`), browser interface for `@neurodesk/blastct`
+- `apps/brainqcnet` and `packages/brainqcnet`: Apache-2.0 (`packages/brainqcnet/LICENSE`,
+  `packages/brainqcnet/NOTICE`); the ResNet152 ProtoPNet ONNX weights
+  (`brainqcnet-resnet152-19112020.onnx`) fetched at runtime and bundled in offline
+  releases are an ONNX converted copy (no retraining) of `garciaml/BrainQCNet`
+  (`10push0.8167.pth`, Garcia, Dosenbach & Kelly 2024) redistributed under
+  **CC BY-NC-SA 4.0** (non-commercial use, attribution, ShareAlike; trained on
+  ABIDE I; license terms accompany the weights on Hugging Face and in
+  `models/brainqcnet.manifest.json`). The MR-ART example scans (OpenNeuro
+  `ds004173`) are CC0.
 - `packages/brkraw`: GPL-3.0-only (`packages/brkraw/LICENSE`, `packages/brkraw/NOTICE`), JavaScript port of Bruker ParaVision JCAMP-DX, `2dseq`, and affine conversion from `BrkRaw/brkraw` v0.5.7 (`5664cef2`, GPL-3.0-only)
 - `apps/brkraw`: GPL-3.0-only (`packages/brkraw/LICENSE`), browser interface for `@neurodesk/brkraw`
 - `packages/petpvc`: Apache-2.0 (`packages/petpvc/LICENSE`, `packages/petpvc/NOTICE`), JavaScript port of `UCL/PETPVC` v1.2.12 (`8a62640d`, Apache-2.0) and ITK v5.4.8 `GaussianOperator` / `DiscreteGaussianImageFilter` (Apache-2.0)
@@ -125,6 +139,10 @@ canonical source commit and declared licence for each app are recorded in
   `packages/deconvolution/THIRD_PARTY_NOTICES.md` (generated from the Cargo lock with their licence
   texts); libm's Bessel functions carry the FreeBSD msun / Sun Microsystems notice
   (`packages/deconvolution/NOTICE`). `apps/deconvolution` stages these files in its build under `licenses/`.
+- `packages/pepolar`: Apache-2.0 AND BSD-3-Clause (`packages/pepolar/LICENSE`,
+  `packages/pepolar/NOTICE`); the WebAssembly build of `exes/dwi/pepolar` (clean-room
+  Andersson et al. 2003 reverse-PE cubic B-spline estimator, Apache-2.0, no FSL code)
+  and its `exes/dwi/pe-field` dependency (QSIPrep BSD-3-Clause)
 - `packages/shoreline`: Apache-2.0 AND BSD-3-Clause (`packages/shoreline/LICENSE`,
   `packages/shoreline/NOTICE`); the WebAssembly build of `exes/dwi/shoreline`, whose 3dSHORE
   and topup displacement crates port QSIPrep and DIPY code (BSD-3-Clause)
@@ -292,6 +310,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/noddi` | `Apache-2.0 AND BSD-3-Clause AND MIT AND Artistic-2.0` | `packages/noddi/LICENSE`, `packages/noddi/NOTICE` |
 | `packages/omezarr-convert` | `Apache-2.0` | `packages/omezarr-convert/LICENSE`, `packages/omezarr-convert/NOTICE` |
 | `packages/openads` | `SEE LICENSE IN LICENSE` | `packages/openads/LICENSE`, `packages/openads/NOTICE` |
+| `packages/pepolar` | `Apache-2.0 AND BSD-3-Clause` | `packages/pepolar/LICENSE`, `packages/pepolar/NOTICE` |
 | `packages/petpvc` | `Apache-2.0` | `packages/petpvc/LICENSE`, `packages/petpvc/NOTICE` |
 | `packages/phantomkit` | `Apache-2.0` | `packages/phantomkit/LICENSE` |
 | `packages/pipeline-drivers` | `Apache-2.0` | `packages/pipeline-drivers/LICENSE` |

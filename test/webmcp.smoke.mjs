@@ -19,6 +19,7 @@
 //
 //   pnpm build && node test/webmcp.smoke.mjs
 //   SMOKE_APPS=brain-extraction,n4 WEBMCP_RUNS=1 WEBMCP_REPORT=report.json WEBMCP_SHOTS=shots node test/webmcp.smoke.mjs
+import uploadOnly from '../registry/upload-only.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -29,7 +30,7 @@ import { chromium } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
 import { auditAppExamples } from '../scripts/lib/webmcp-examples.mjs';
-import { serveSite } from '../test-utils/serve-site.mjs';
+import { serveSite, siteContentType } from '../test-utils/serve-site.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 
 const FIXED_TOOLS = ['app_describe', 'inputs_request_files', 'inputs_use_page_files', 'inputs_load_example', 'runs_get', 'runs_cancel', 'outputs_download', 'user_ask',
@@ -247,7 +248,16 @@ async function flaggedContext() {
   if (STAND_IN) await context.addInitScript(standInModelContext);
   await context.route(/googletagmanager\.com|google-analytics\.com|cloudflareinsights\.com/, route => route.abort());
   if (cache) {
-    await context.route(url => existsSync(exampleCachePath(cache, url.href)), async route => route.fulfill({ body: await readFile(exampleCachePath(cache, route.request().url())) }));
+    // The cache also holds runtime modules. Chromium rejects a module served
+    // as binary data, even when the cached bytes match the original.
+    await context.route(url => existsSync(exampleCachePath(cache, url.href)), route => {
+      const url = route.request().url();
+      return route.fulfill({
+        path: exampleCachePath(cache, url),
+        contentType: siteContentType(new URL(url).pathname),
+        headers: { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' },
+      });
+    });
   }
   return context;
 }
@@ -319,7 +329,12 @@ try {
         const loadable = entry.describe.examples;
         delete entry.describe;
         entry.runs = [];
-        if (!loadable.length) entry.runs.push({ outcome: 'no loadable example', reasons: entry.unavailableExamples });
+        if (Object.hasOwn(uploadOnly, app.id)) {
+          assert.equal(loadable.length, 0);
+          assert.ok(entry.pageInputs?.checked > 0, `${app.id}: no local input verified`);
+        } else if (!loadable.length) {
+          entry.runs.push({ outcome: 'no loadable example', reasons: entry.unavailableExamples });
+        }
         for (const example of ALL_EXAMPLES ? loadable : loadable.slice(0, 1)) entry.runs.push(await runInPage(app, example));
         const unexpected = entry.runs.filter(run => run.outcome !== 'completed' && !expected(app, run));
         if (unexpected.length) throw new Error(`example runs ${unexpected.map(run => `${run.example ?? ''} ${run.outcome}: ${JSON.stringify(run.error ?? run.reasons ?? '')}`).join('; ')}`);

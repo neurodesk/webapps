@@ -3,12 +3,10 @@ import assert from 'node:assert/strict';
 import { RELION_COMMANDS, RELION_DEFINITION, validateRelionSpec } from '@neurodesk/cryo-em';
 import { INPUT_TEXT, OPTION_TEXT, STEPS, classSelectionInputs, defaultInput, finalIterationFirst, inputChoices, parseOption, stepForm, typeLabel } from '../src/steps.js';
 import { EXAMPLE_SETTINGS, exampleMovies } from '../src/example.js';
-import { APP } from '../src/config.js';
 
 const PROJECT = '0123456789abcdef0123456789abcdef';
 
 test('the steps are every relion command in pipeline order, each option and input with words', () => {
-  assert.equal(APP.id, 'cryo-em');
   assert.deepEqual(STEPS.map(step => step.command), [...RELION_COMMANDS]);
   for (const [command, entry] of Object.entries(RELION_DEFINITION.commands)) {
     for (const name of Object.keys(entry.options)) assert.ok(OPTION_TEXT[command]?.[name]?.label, `${command}.${name} has a label`);

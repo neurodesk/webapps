@@ -15,7 +15,7 @@ export function exampleCachePath(directory, url) {
 
 // The interface audit imports each app's first example, so those are the files it needs.
 export function auditedExampleFiles(examples) {
-  return examples.length ? examples[0].files : [];
+  return examples.length ? examples[0].files.filter(file => !file.publisher) : [];
 }
 
 // With the cache, the audit runs every app without any request to another host. These apps'

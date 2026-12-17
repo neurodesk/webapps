@@ -1,24 +1,26 @@
 [
   {
-    "id": "synthetic-cbct-skull",
-    "label": "Synthetic CBCT Craniofacial Skull Phantom (Demo)",
-    "description": "Synthetic 3D craniofacial CBCT skull phantom (96×104×96, 1.8 mm isotropic) with Frankfort Horizontal at Z = +8 mm and an asymmetric right-ramus marker bead. Synthetic data only — not a patient scan or clinical validation.",
-    "expectedResult": "Loads the synthetic CBCT skull phantom, synthesizes calibrated lateral, PA, or half-skull cephalograms via Siddon ray-sum projection, and exports annotated PNG, raw DRR PNG, JSON report, and CSV metrics.",
+    "id": "halle-skull-bone",
+    "label": "Ex vivo skull · bone fraction (37 MB online)",
+    "description": "Thomas Kirchner, A micro-CT of a human skull, CC BY 4.0 (https://doi.org/10.5281/zenodo.6108435). Each 1.25 mm block stores the count of bone voxels in the published, manually corrected segmentation. The specimen lacks the mandible.",
+    "expectedResult": "Project the measured bone distribution and check the exported image scale. This example demonstrates projection geometry only. It has no tissue attenuation values or validated clinical landmarks.",
+    "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.5281/zenodo.6108435",
     "files": [
       {
+        "publisher": "cbct-ceph",
         "role": "image",
-        "name": "synthetic-cbct-skull.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-cbct-skull.nii.gz",
-        "sha256": "4050bd0a6b2bc7fe7a5c0fdcf7b67114c04ba7e5efff9dc49799390b0d9cb808",
-        "bytes": 779684
+        "name": "halle-skull-bone.nii",
+        "url": "https://zenodo.org/api/records/6108435/files/halle_skull_segmented.nrrd/content",
+        "bytes": 5474352,
+        "sha256": "3a84829e4dc4a6b9fa607222757d72d83549b56c78fb407751b785f2359beaa5"
       }
     ],
     "automation": {
       "parameters": {
         "view": "lateral-right",
-        "geometry": "perspective",
-        "mode": "ray-sum",
-        "detectorMmPerPx": 0.8
+        "geometry": "orthogonal",
+        "mode": "ray-sum"
       }
     }
   }

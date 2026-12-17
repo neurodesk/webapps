@@ -1,3 +1,4 @@
+import { installTestExample } from "../../../test-utils/upload-only.mjs";
 // End-to-end browser tests for CBCT-to-Ceph against the production build (`vite preview`):
 // - Workspace boot, COOP/COEP, shared app bar (About, Privacy, Cite, theme toggle)
 // - Real pinned synthetic-cbct-skull.nii.gz example load & strict demo Frankfort landmark guard
@@ -10,13 +11,13 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode as decodePng } from "fast-png";
 import { generateSkullCbctPhantom } from "@neurodesk/dental-core";
-import { verifyOffline } from "../test/offline.mjs";
+import { verifyOffline, uploadFixture } from "../test/offline.mjs";
 
 const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
 );
 const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../test/example-fixtures/cbct-ceph.json", import.meta.url), "utf8"),
 );
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -95,12 +96,12 @@ test("shared app bar owns About, Privacy, Cite, and theme toggle", async ({ page
   await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
 });
 
-test("real pinned skull CBCT example synthesizes perspective and orthogonal views, switches tabs, and downloads all 4 verified artifacts", async ({ page }) => {
+test("uploaded skull CBCT fixture synthesizes perspective and orthogonal views, switches tabs, and downloads all 4 verified artifacts", async ({ page }) => {
   test.setTimeout(120000);
   const example = examples[0];
   await page.goto("./");
 
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await uploadFixture(page);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });
@@ -246,6 +247,7 @@ for (const failure of ["download", "corrupt volume"]) {
     });
 
     await page.goto("./");
+    await installTestExample(page, example);
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(

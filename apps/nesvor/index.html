@@ -13,7 +13,7 @@
       See docs/architecture/design-system.md and docs/architecture/nesvor-remote-compute.md.
     -->
     <header id="controls">
-      <!-- 1. Input: the example first, then one picker for every stack. -->
+      <!-- 1. Local file inputs for stacks and optional masks. -->
       <details class="nd-sidebar-section" id="inputSection" open>
         <summary class="nd-section-title">Input stacks</summary>
         <div class="nd-section-content">
@@ -26,6 +26,7 @@
           <p id="fileInfo" class="nd-file-info" hidden></p>
           <div id="stackRows" aria-label="Loaded stacks"></div>
           <p class="nd-hint" id="stackHint" hidden>Thickness estimated from spacing. <span class="nd-info-icon" tabindex="0" aria-label="About slice thickness">i<span class="nd-info-tooltip" role="tooltip">You can reconstruct with these values. If the acquisition used gaps or overlapping slices, enter the physical slice thickness above. Use two or more orthogonal acquisitions.</span></span></p>
+          <p class="nd-hint" id="pvrHint" hidden>PVR estimates 2.5 mm from twice the slice spacing. Verify thickness before use.</p>
           <details class="nd-sidebar-section" id="maskSection">
             <summary class="nd-section-title">Masks (optional)</summary>
             <div class="nd-section-content">

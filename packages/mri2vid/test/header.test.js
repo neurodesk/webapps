@@ -90,6 +90,25 @@ test('Implicit VR elements take their VR from the dictionary the caller supplies
   assert.equal(unknown.vr, 'UN', 'without a dictionary a defined-length sequence stays opaque');
 });
 
+test('probing unknown Implicit VR sequences is opt-in and follows nested private items', async () => {
+  const nested = item(implicit(0x0008, 0x103e, 'scan'));
+  const value = item(implicit(0x0029, 0x1020, nested));
+  const buffer = dicomFile('1.2.840.10008.1.2', [
+    implicit(0x0029, 0x1010, value),
+    implicit(0x0029, 0x1030, Buffer.alloc(8)),
+    implicit(0x7fe0, 0x0010, Buffer.alloc(4)),
+  ]);
+  const opaque = await parseDicomHeader(arrayBuffer(buffer));
+  assert.deepEqual(opaque.map.get(0x00291010), { vr: 'UN', bytes: new Uint8Array(value) });
+  const { map, complete } = await parseDicomHeader(arrayBuffer(buffer), { probeSequences: true });
+  assert.equal(map.get(0x00291010).vr, 'SQ');
+  const inner = map.get(0x00291010).items[0].get(0x00291020);
+  assert.equal(inner.vr, 'SQ');
+  assert.equal(inner.items[0].get(0x0008103e).str, 'scan');
+  assert.equal(map.get(0x00291030).vr, 'UN');
+  assert.equal(complete, true);
+});
+
 test('a prefix cut at any byte, inside element headers, items or delimiters, is read without throwing', async () => {
   const pixels = explicit(0x7fe0, 0x0010, 'OW', Buffer.alloc(4));
   const buffer = dicomFile('1.2.840.10008.1.2.1', [
@@ -188,4 +207,17 @@ test('headerBytes is where the pixel data starts in the file', async () => {
   assert.equal(header.headerBytes, slice.buffer.length - (12 + 16 * 16 * 2));
   const cut = await parseDicomHeader(arrayBuffer(slice.buffer.subarray(0, header.headerBytes)));
   assert.equal(cut.headerBytes, null, 'a prefix that ends before the pixel data does not know it');
+});
+
+test('a probed sequence cannot expose its malformed tail as top-level tags', async () => {
+  const nested = Buffer.concat([item(implicit(0x0008, 0x103e, 'scan')), implicit(0x0010, 0x0020, 'fake')]);
+  const buffer = dicomFile('1.2.840.10008.1.2', [
+    implicit(0x0011, 0x1001, nested),
+    implicit(0x0028, 0x0010, uint16(32)),
+    implicit(0x7fe0, 0x0010, Buffer.alloc(64)),
+  ]);
+  const header = await parseDicomHeader(arrayBuffer(buffer), { probeSequences: true });
+  assert.equal(header.complete, true);
+  assert.equal(header.map.has(0x00100020), false);
+  assert.deepEqual(header.map.get(0x00280010).numbers, [32]);
 });

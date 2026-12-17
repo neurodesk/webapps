@@ -1,25 +1,38 @@
 [
   {
-    "id": "synthetic-cbct-ios-arch",
-    "label": "Synthetic CBCT + Offset IOS Arch (5° / 2.5 mm)",
-    "description": "Paired synthetic lower-arch CBCT and rigidly offset optical IOS mesh for registration verification. Software-generated demo data — not a patient scan.",
-    "expectedResult": "Loads the paired CBCT arch volume and rigidly offset IOS STL mesh with 4 reference cusp fiducials, recovers the exact inverse rigid transform via Horn + trimmed ICP, overlays the fused IOS contour on CBCT MPR slices, and exports aligned STL, QA PNG, JSON report, and CSV metrics.",
-    "license": "CC0-1.0",
+    "id": "paired-lower-arch",
+    "label": "Lower arch · CBCT and oral scan (195 MB online)",
+    "description": "Matched acquisition from Xiang Li, 3D multimodal dental dataset based on CBCT and oral scan, v3 (CC BY 4.0, https://doi.org/10.6084/m9.figshare.26965903.v3). The browser extracts the dental region and removes the mesh header. Four approximate surface correspondences initialize registration.",
+    "expectedResult": "Inspect the contour in all planes and export the rigid transform and discrepancy report. The guide points are estimated and have no clinical adjudication.",
+    "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.6084/m9.figshare.26965903.v3",
     "files": [
       {
+        "publisher": "cbct-ios-fuse",
         "role": "cbct",
-        "name": "synthetic-fuse-cbct.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-fuse-cbct.nii.gz",
-        "bytes": 3704,
-        "sha256": "125db77d72bbd5044c5aecbffad4bbbbfc62871a1e6416e5cce3317bf895843b"
+        "name": "mandible.nii",
+        "url": "https://ndownloader.figshare.com/files/49083148",
+        "bytes": 16961200,
+        "sha256": "21eaf2eea050a482b46f1d8b894700713653b4f86c516527d1735cd6617df6b7"
       },
       {
+        "publisher": "cbct-ios-fuse",
         "role": "ios",
-        "name": "synthetic-fuse-ios.stl",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-fuse-ios.stl",
-        "bytes": 80484,
-        "sha256": "44df3442d6aa79fc159af16522a840cff348cc3e39712c3978e7e61625d7024b"
+        "name": "lower.stl",
+        "url": "https://ndownloader.figshare.com/files/49083148",
+        "bytes": 9830784,
+        "sha256": "5bd6e7e0c80201dd36d653ce4e03e776b0c7e45f67abcc4fd9483fa209498a9c"
       }
-    ]
+    ],
+    "automation": {
+      "parameters": {
+        "mode": "fiducial-plus-icp",
+        "thresholdHu": 1350,
+        "trimFraction": 0.65,
+        "maxIterations": 60,
+        "cbctFiducialsJson": "{\"46\": [-98.355, -47.808, -72.75], \"43\": [-88.146, -31.374, -72.5], \"33\": [-67.977, -30.876, -71.75], \"36\": [-54.531, -51.045, -71.75]}",
+        "iosFiducialsJson": "{\"46\": [19.066, -6.953, -2.041], \"43\": [10.053, -1.966, 14.429], \"33\": [-10.002, -1.34, 15.863], \"36\": [-24.751, -8.328, -2.005]}"
+      }
+    }
   }
 ]

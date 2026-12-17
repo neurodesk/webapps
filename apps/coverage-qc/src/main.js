@@ -407,17 +407,18 @@ $("maskInput").addEventListener("nd-replace", () => {
 
 const exampleControl = createExampleSelector({
   examples,
+  footerStatus: true,
   onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    signal?.throwIfAborted();
-    if (!files.length) throw new Error("Example returned no files");
-    const bamAndBai = files.filter((f) => /\.(?:bam|bai)$/i.test(f.name));
-    const bed = files.find((f) => /\.(?:bed|gff3?|gtf)(?:\.gz)?$/i.test(f.name)) ?? null;
-    setInputs(bamAndBai, bed, { announcePrimary: true, announceSecondary: true, fromExample: true });
-    status(`Ready · ${bamAndBai[0]?.name || files[0].name}`, false, "technical");
-  },
+  onLoad: runner.exampleLoader({
+    progress,
+    runButton: $("runButton"),
+    hasInput: () => currentFiles.length,
+    applyFiles(files) {
+      const bamAndBai = files.filter((f) => /\.(?:bam|bai)$/i.test(f.name));
+      const bed = files.find((f) => /\.(?:bed|gff3?|gtf)(?:\.gz)?$/i.test(f.name)) ?? null;
+      setInputs(bamAndBai, bed, { announcePrimary: true, announceSecondary: true, fromExample: true });
+    },
+  }),
 });
 $("exampleControl").append(exampleControl);
 

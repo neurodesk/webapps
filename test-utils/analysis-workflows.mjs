@@ -89,6 +89,75 @@ const checks = {
     near(rows.find((r) => r.label === "3").mean_suvr, 4.288015);
     near(rows.find((r) => r.label === "3").sd_suvr, 1.589393);
   },
+  "pet-kinetics": (rows) => {
+    assert.equal(rows.length, 7);
+    const ref = rows.find((r) => r.label === "6");
+    near(ref.bp_nd, 0, 1e-6);
+    near(ref.r1, 1, 1e-6);
+    assert.equal(ref.status, "reference");
+    const striatum = rows.find((r) => r.label === "3");
+    near(striatum.bp_nd, 2.631528);
+    near(striatum.r1, 0.946467);
+    near(striatum.r2, 0.989644);
+    const cortex = rows.find((r) => r.label === "1");
+    near(cortex.bp_nd, 0.582271);
+    near(cortex.r1, 0.920517);
+  },
+  "dce-mri": (rows) => {
+    assert.equal(rows.length, 1);
+    near(rows[0].valid_voxels, 140856);
+    near(rows[0].iauc_mean, 0.100643);
+    near(rows[0].iauc_sd, 0.320644);
+    near(rows[0].peak_mean, 0.399551);
+    near(rows[0].ttp_mean_s, 51.365, 0.01);
+  },
+  "dixon-fat": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "whole_mask");
+    near(rows[0].valid_voxels, 78858, 10);
+    near(rows[0].ff_median_pct, 91.0, 0.2);
+    near(rows[0].r2star_median_s_1 ?? rows[0]["r2star_median_s-1"], 58.75, 0.5);
+    near(rows[0].off_resonance_median_hz, 13.47, 0.5);
+    near(rows[0].explained_energy_median, 0.9949, 0.005);
+  },
+  "microct-bone": (rows) => {
+    const byMetric = Object.fromEntries(rows.map((r) => [r.metric, r.value]));
+    near(byMetric["BV/TV"], 29.291, 0.01);
+    near(byMetric["TV"], 5.2764, 0.002);
+    near(byMetric["BV"], 1.5455, 0.002);
+    near(byMetric["BS"], 24.8348, 0.01);
+    near(byMetric["BS/BV"], 16.0689, 0.01);
+    near(byMetric["Tb.Th (mean)"], 0.2329, 0.001);
+    near(byMetric["Tb.Sp (mean)"], 0.6071, 0.001);
+    near(byMetric["Tb.N (spacing-derived)"], 1.1906, 0.002);
+    near(byMetric["Conn.D (BoneJ)"], 32.6928, 0.01);
+    assert.equal(Number(byMetric["Euler χ_raw"]), -162);
+    near(byMetric["Euler χ_edge"], -171.5, 0.01);
+  },
+  "ivim-dki": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "whole_mask");
+    near(rows[0].eligible_voxels, 49335, 1);
+    near(rows[0].valid_voxels, 49147, 1);
+    near(rows[0].md_median_1e_3 ?? rows[0]["md_median_1e-3"], 1.0234, 0.001);
+    near(rows[0].fa_median, 0.2918, 0.001);
+    near(rows[0].mk_median, 0.7537, 0.001);
+    near(rows[0].ak_median, 0.7571, 0.001);
+    near(rows[0].rk_median, 0.7120, 0.001);
+    near(rows[0].mkt_median, 0.7929, 0.001);
+    near(rows[0].r2_median, 0.9435, 0.001);
+  },
+  "t1-mapping": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "whole_mask");
+    near(rows[0].eligible_voxels, 60270, 1);
+    near(rows[0].valid_voxels, 37670, 1);
+    near(rows[0].t1_median_ms, 1241.60, 0.05);
+    near(rows[0].t1star_median_ms, 1101.35, 0.05);
+    near(rows[0].r1_median_s1, 0.8054, 0.001);
+    near(rows[0].inv_ratio_median, 2.1052, 0.001);
+    near(rows[0].fit_r2_median, 0.9649, 0.001);
+  },
   "msk-measures": (rows) => {
     assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
     near(rows[0].volume_ml, 127.099419);
@@ -184,6 +253,47 @@ const imageReferences = {
   "pet-suvr": {
     dims: [78, 94, 85],
     suvr: [[92150, 13.725037], [244720, 1.381179], [474721, 0.427622]],
+  },
+  "pet-kinetics": {
+    dims: [39, 47, 43],
+    bp_nd: [[0, 0], [20412, 0.533288], [37608, 3.037230]],
+    r1: [[0, 0], [20412, 1.136772], [37608, 0.966563]],
+    fit_r2: [[0, 0], [20412, 0.899329], [37608, 0.800233]],
+    valid: [[0, 0], [20412, 1], [37608, 1]],
+  },
+  "dce-mri": {
+    dims: [96, 104, 16],
+    iauc: [[2060, 0], [68746, 0.299177], [75794, 0.931202]],
+    peak_conc: [[2060, 0], [68746, 0.500000], [75794, 1.370370]],
+    ttp_s: [[2060, 0], [68746, 16.995001], [75794, 20.379999]],
+    valid: [[2060, 0], [68746, 1], [75794, 1]],
+  },
+  "dixon-fat": {
+    dims: [84, 80, 32],
+    fat_fraction: [[0, 0], [100002, 7.689936], [101518, 97.819283]],
+    r2star: [[0, 0], [100002, 212.118149], [101518, 52.076725]],
+    off_resonance_hz: [[0, 0], [100002, 31.422335], [101518, 53.091648]],
+    valid_mask: [[0, 0], [100002, 1], [101518, 1]],
+  },
+  "microct-bone": {
+    dims: [100, 100, 100],
+    tb_th_mm: [[64356, 0], [24852, 0.151770], [582347, 0.349922]],
+    tb_sp_mm: [[64356, 0.383003], [24852, 0], [582347, 0]],
+    bone_mask: [[64356, 0], [24852, 1], [582347, 1]],
+  },
+  "ivim-dki": {
+    dims: [67, 92, 10],
+    md: [[0, 0], [32009, 0.981850], [31182, 1.196844]],
+    fa: [[0, 0], [32009, 0.641067], [31182, 0.242607]],
+    mk: [[0, 0], [32009, 0.934151], [31182, 0.843387]],
+    valid_mask: [[0, 0], [32009, 1], [31182, 1]],
+  },
+  "t1-mapping": {
+    dims: [144, 144, 3],
+    t1_ms: [[10, 0], [33703, 1105.633057], [34798, 1494.197144]],
+    t1star_ms: [[10, 0], [33703, 968.635620], [34798, 1454.140015]],
+    fit_r2: [[10, 0], [33703, 0.992524], [34798, 0.980823]],
+    valid_mask: [[10, 0], [33703, 1], [34798, 1]],
   },
 };
 

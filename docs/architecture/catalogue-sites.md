@@ -232,9 +232,24 @@ primary catalogue only.
 `registry/standalone.json` lists each published suite under `suites`, keyed by
 catalogue id. A catalogue without an entry has not published a suite yet, and its
 landing page shows no download link. The `standalone` workflow builds once, then
-assembles, tests and publishes one suite per catalogue. A suite runs the offline
-workflows of the apps it is home to; a copy's workflow runs in its home suite.
+calls `desktop-suite` for each selected catalogue. Each suite assembles, tests
+and publishes independently. A suite runs the offline workflows of the apps
+it is home to. A copy's workflow runs in its home suite.
 Its model pack is tested with every app it serves that reads a model.
+
+Assembly verifies the full suite and creates the separate model pack from
+it. Runners download the smaller `resources-light` archive. Only jobs testing
+the extracted model pack also fetch that pack. Before packaging, each app
+gets a fresh-profile startup check, either in its workflow or separately
+for copies and hardware-only apps. The packaged suite still launches every
+app on each platform.
+
+`node scripts/desktop/ci-apps.mjs --catalog neuro --matrix` prints the
+test assignments for Neuro. Each suite plans only its own tests during assembly.
+The primary catalogue splits long workflows onto a second runner per
+platform and a second model-pack runner. Only the main runner packages and
+signs each platform. Publication checks every shard's report against the
+assigned app IDs and rejects model downloads in the offline pack tests.
 
 ## Deployment
 

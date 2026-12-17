@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Apply pending changesets with UTC date versions for apps and linked packages.
-// pnpm release [--dry-run] [--same-day] [--date YYYYMMDD]
+// pnpm release [--dry-run] [--same-day] [--date YYYYMMDD] [--only app1,app2]
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
@@ -13,9 +13,14 @@ const { values } = parseArgs({
     'dry-run': { type: 'boolean' },
     'same-day': { type: 'boolean' },
     date: { type: 'string' },
+    only: { type: 'string' },
   },
 });
-const release = await planRelease(repoRoot, { date: values.date, sameDay: values['same-day'] });
+const release = await planRelease(repoRoot, {
+  date: values.date,
+  sameDay: values['same-day'],
+  only: values.only ? values.only.split(',') : [],
+});
 if (!release.plan.changesets.length) {
   console.log('No changesets to release. Add one with `pnpm changeset`.');
   process.exit(0);

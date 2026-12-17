@@ -1,9 +1,24 @@
 # PACS transfers for a paired gateway
 
-Proposed contract for [#988](https://github.com/neurodesk/webapps/issues/988).
-No server advertises this capability yet. A client must keep archive operations
-disabled when discovery omits it. Existing compute jobs and local downloads
-remain unchanged.
+Contract for [#988](https://github.com/neurodesk/webapps/issues/988).
+Stage 1 (protocol, gateway transport, Orthanc/DICOMweb adapters, shared client
+and conformance tests) is implemented in `exes/compute-server` and
+`test-utils/compute-reference-server.mjs` behind explicit opt-in gateway
+configuration (`--pacs-config` / `pacs`). Stage 2 (shared `SourceContext`,
+per-frame affine-to-source-plane validator, pure `derivedMR` serializer with
+decoded pixel self-check, shared `nd-pacs-panel` review UI, and Easy-MP2RAGE
+T1 integration) is implemented in `@neurodesk/webapp-components` (`pacs`,
+`elements/pacs-panel`) and `apps/easy-mp2rage`. Stage 3 (destination
+qualification: structured product/coercion profile metadata, gateway-side
+`readBack` pixel/geometry/identity/units/coercion verification, operator
+`record-viewer-confirmation`, `--strict-origins` isolated CORS enforcement,
+CA-trusted HTTPS, browser Local Network Access / desktop `NEURODESK_COMPUTE_ORIGINS`
+policy verification, and Orthanc 1.12.8 + Stone Web Viewer qualification) is
+documented in [pacs-destination-qualification.md](pacs-destination-qualification.md).
+Both servers omit the `dicom`
+capability unless explicitly configured and granted. A client must keep archive
+operations disabled when discovery omits it. Existing compute jobs and local
+downloads remain unchanged.
 
 ## Discovery and authorization
 
@@ -51,6 +66,7 @@ compute file counts and GPU availability.
         "profileRevision": "r3",
         "operations": ["search", "retrieve", "store"],
         "outputFamilies": ["derivedMR"],
+        "acceptedSopClasses": ["1.2.840.10008.5.1.4.1.1.4"],
         "verification": ["query", "readBack"]
       }
     ],
@@ -255,6 +271,76 @@ opaque resource ID and outcome in a separately protected audit store with
 site-defined retention. Include protected patient and study identifiers there
 when required for audit after staging expires. Require explicit audit and cleanup policies before
 enabling discovery.
+
+## Wire schemas and error codes
+
+Every `/api/v1/dicom/*` error uses the v1 envelope
+`{ "error": { "code": string, "message": string } }`:
+
+| HTTP | Code | Meaning |
+| --- | --- | --- |
+| 400 | `invalid-spec` | Malformed body, unbounded filters, unknown fields, missing `Idempotency-Key`, invalid DICOM or unreserved UIDs, source UID reuse, private tags or disallowed attributes |
+| 400 | `too-many-results` | Matching studies exceed the site's `maxSearchResults` cap; narrow filters |
+| 401 | `unauthorized` | Missing, invalid or revoked bearer credential |
+| 403 | `forbidden` | Eligible owner lacks a node/operation/family/study grant, or natural-key reservation belongs to another pairing |
+| 404 | `not-found` | Server not in pairing mode, ineligible owner provenance, unknown/foreign handle or finally purged resource |
+| 409 | `conflict` | Idempotency key reused with different body, slot upload byte mismatch, seal on incomplete export, slot-count conflict on natural-key reuse, protected delivery record conflict, retrieval retry on changed inventory, or delivery retry while any slot is `unknown` |
+| 409 | `profile-changed` | Supplied `profileRevision` does not match the node's current profile revision |
+| 409 | `transfer-paused` | Client retry or repeated `POST /transfers` while delivery is `paused` |
+| 410 | `expired` | Known owner handle past `expiresAt` awaiting final purge |
+| 413 | `too-large` | `ownerBytes`, `installationBytes`, `maxInstances` or `receiverSpoolBytes` exceeded |
+| 503 | `runner-unavailable` | Adapter/Orthanc unreachable or recovery/audit persistence failed |
+
+### Search filters and study handles
+
+`POST /api/v1/dicom/searches` accepts `{ "nodeId", "profileRevision", "filters" }`
+where `filters` is an object containing a subset of `patientId`, `patientName`,
+`studyDate`, `accessionNumber`, `studyInstanceUid`, `studyDescription` and
+`modality`. At least one filter must contain a non-wildcard character (not empty
+and not solely `*`, `?` or whitespace). Responses return `201` with
+`{ searchId, nodeId, profileRevision, expiresAt, studies }`, where each study
+exposes `{ studyHandle, studyInstanceUid, reviewMetadata, series }` and each
+series exposes `{ seriesId, seriesInstanceUid, modality, seriesDescription, seriesNumber, instanceCount }`.
+
+### Retrieval and source manifest
+
+`POST /api/v1/dicom/retrievals` accepts `{ "searchId", "inputs": [{ "role", "seriesId" }] }`
+and returns `202` with `{ retrievalId, transferId, nodeId, profileRevision, status, expiresAt }`.
+`GET /api/v1/dicom/retrievals/{id}` returns `{ retrievalId, transferId, nodeId, profileRevision, status, expiresAt, error, manifest }`,
+with `manifest: null` until `status === "ready"`.
+
+### Export reservation, upload and seal
+
+`POST /api/v1/dicom/exports` accepts
+`{ retrievalId, nodeId, profileRevision, family, method, resultDigest, mapping, objectCount }`
+and returns `201` with `{ exportId, retrievalId, nodeId, profileRevision, family, status, seriesInstanceUid, slots: [{ slot, sopInstanceUid }], createdAt, expiresAt }`.
+`createdAt` is the persisted UTC ISO-8601 reservation timestamp used by browser exporters to derive deterministic Type 1 `ContentDate` (`0008,0023`) and `ContentTime` (`0008,0033`) across retries.
+Supported `family` values are gated independently on both node profile (`outputFamilies`, aligned with `acceptedSopClasses` exposed per granted family in discovery) and owner grant (`outputFamilies`):
+
+- `derivedMR`: classic single-frame derived MR series (`1.2.840.10008.5.1.4.1.1.4`, `objectCount >= 1`, `mapping.spatialReferenceRole` required, optional `mapping.contributingRoles`).
+- `seg`: source-frame multi-frame `BINARY` DICOM Segmentation (`1.2.840.10008.5.1.4.1.1.66.4`, `objectCount == 1`, `mapping.spatialReferenceRole` required). Gateway validates valid calendar/clock Type 1 `ContentDate`/`ContentTime`, `SegmentSequence` (contiguous `1..N` segment numbers, labels, SNOMED-CT/coded category and type), `SharedFunctionalGroupsSequence` (`ImageOrientationPatient`, `PixelSpacing`, `SliceThickness`) and `PerFrameFunctionalGroupsSequence` (source-frame alignment, contiguous 1-based `DimensionIndexValues`, non-duplicate `(SegmentNumber, ImagePositionPatient)` frames), `ReferencedSeriesSequence`, bit-packed 1-bit `PixelData` bounds and zero padding bits, and strict tag/sequence allowlists. Read-back verifies decoded mask bits bit-for-bit plus canonical functional-group geometry and segment metadata.
+- `sr`: coded TID 1500 Measurement Report DICOM SR (`1.2.840.10008.5.1.4.1.1.88.33` Comprehensive SR or `1.2.840.10008.5.1.4.1.1.88.22` Enhanced SR, `objectCount == 1`, `mapping.spatialReferenceRole` required, optional `mapping.referencedExportId` linking a same-owner/same-retrieval/same-node/same-`destinationIdentity` `seg` export). If `mapping.referencedExportId` is supplied, reservation requires the companion SEG to already be `sealed` (`409 conflict` otherwise), and `POST /api/v1/dicom/transfers` requires an `accepted` delivery of that companion SEG to the same `destinationIdentity` (`409 conflict` otherwise). Gateway rejects `PixelData`, validates valid calendar/clock Type 1 `ContentDate`/`ContentTime`, TID 1500 title/template (`DCMR 1500`), root observation context, `Imaging Measurements` → `Measurement Group` structure, TID 1500 relationships (`HAS CONCEPT MOD` for `Finding Site` and `Algorithm Name`/`Version`/`Parameters`; `121232` only with a `Referenced Segment`), `CurrentRequestedProcedureEvidenceSequence` (backing every `IMAGE` content reference and requiring `SOP_SEG_STORAGE` + valid `ReferencedSegmentNumber` entries for companion SEG citations), UCUM-coded numeric measurements (`NUM` with `DS`/`FD` agreement), and strict tag/sequence allowlists. Read-back verifies evidence, canonical `ContentSequence` structure, and numeric `DS`/`FD` values within `1e-9`.
+
+`POST /api/v1/dicom/exports/{id}/objects/{slot}` accepts `application/dicom` bytes
+and returns `200` with `{ exportId, slot, bytes, sha256, sopInstanceUid }`.
+`POST /api/v1/dicom/exports/{id}/seal` returns `200` with
+`{ exportId, status, manifestDigest, nodeId, profileRevision, family, seriesInstanceUid, objectCount, reviewMetadata, priorDeliveries, createdAt, expiresAt }`.
+
+### Transfers and events
+
+`POST /api/v1/dicom/transfers` accepts `{ exportId, manifestDigest, profileRevision }`
+and returns `202` with `{ transferId, exportId, direction: "delivery", state, sequence, expiresAt }`.
+`GET /api/v1/dicom/transfers/{id}` returns
+`{ transferId, direction, resourceId, nodeId, profileRevision, state, sequence, expiresAt, cancellationRequested, counts, objects, aggregateReceipt, verification, warnings, error }`.
+`GET /api/v1/dicom/transfers/{id}/events` streams SSE frames (`state`, `progress`,
+`done` and `: keepalive`) carrying `{ transferId, sequence, ... }` with no patient
+identifiers or credentials.
+
+### Pinned integration test Orthanc image
+
+Two-Orthanc integration tests pin the multi-architecture image
+`orthancteam/orthanc:25.6.3@sha256:b58aab778e06b5965d99d9ff0b2a7c5d5cca269a85813fbbd1010f4222d21404`
+(linux/amd64 and linux/arm64).
 
 ## Acceptance gates
 

@@ -1,22 +1,29 @@
-import { dentalReportWorkflow } from '../../../test-utils/dental-offline.mjs';
+import { uploadFiles } from '../../../test-utils/upload-only.mjs';
+import { dentalReportWorkflow, pinnedDentalGzip } from '../../../test-utils/dental-offline.mjs';
 import { generatePeriapicalCbctPhantom } from '@neurodesk/dental-core';
-import examples from '../examples.json' with { type: 'json' };
+import examples from '../../../test/example-fixtures/periapical-cbct.json' with { type: 'json' };
 
-export async function routeExampleAssets(page) {
+async function fixtureInputs() {
   const phantom = await generatePeriapicalCbctPhantom();
   const files = examples[0].files;
-  await page.context().route(files[0].url, (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/gzip',
-    headers: { 'access-control-allow-origin': '*' },
-    body: Buffer.from(phantom.t1NiftiGzBytes),
-  }));
-  await page.context().route(files[1].url, (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/gzip',
-    headers: { 'access-control-allow-origin': '*' },
-    body: Buffer.from(phantom.t2NiftiGzBytes),
-  }));
+  return [
+    ['#t1Input', { name: files[0].name, mimeType: 'application/gzip', buffer: pinnedDentalGzip(phantom.t1NiftiGzBytes, files[0]) }, '#statusText'],
+    ['#t2Input', { name: files[1].name, mimeType: 'application/gzip', buffer: pinnedDentalGzip(phantom.t2NiftiGzBytes, files[1]) }, '#statusText'],
+  ];
 }
 
-export const verifyOffline = dentalReportWorkflow('periapical-cbct', 'synthetic-endodontic-healing-pair', 'CBCTPAI 4 → 3');
+export async function uploadFixture(page) {
+  await uploadFiles(page, await fixtureInputs());
+}
+
+export async function routeExampleAssets(page) {
+  for (const [i, [, file]] of (await fixtureInputs()).entries()) {
+    await page.context().route(examples[0].files[i].url, route => route.fulfill({
+      contentType: file.mimeType,
+      headers: { 'access-control-allow-origin': '*' },
+      body: file.buffer,
+    }));
+  }
+}
+
+export const verifyOffline = dentalReportWorkflow('periapical-cbct', uploadFixture, 'CBCTPAI 4 → 3');

@@ -1,4 +1,4 @@
-export type OmezarrSourceId = 'dandi' | 'nextbrain' | 'custom'
+export type OmezarrSourceId = 'dandi' | 'nextbrain' | 'custom' | 'local'
 
 const DEFAULT_SOURCE: OmezarrSourceId = 'dandi'
 
@@ -8,7 +8,7 @@ const CATALOG_DEFAULT_SOURCES: Readonly<Record<string, OmezarrSourceId>> = {
 }
 
 export function isOmezarrSourceId(value: string): value is OmezarrSourceId {
-  return value === 'dandi' || value === 'nextbrain' || value === 'custom'
+  return value === 'dandi' || value === 'nextbrain' || value === 'custom' || value === 'local'
 }
 
 export function hostingCatalog(doc: Document): string | null {

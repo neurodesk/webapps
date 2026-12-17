@@ -55,6 +55,25 @@ test('an example must give every parameter its operation requires, and translate
   assert.equal(audit.examples[0].operation, 'correct');
 });
 
+test('an example outside its operation file count bounds is rejected', async t => {
+  const root = join(process.env.TMPDIR ?? repoRoot, `webmcp-bounds-${process.pid}`);
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'apps/demo'), { recursive: true });
+  await writeFile(join(root, 'apps/demo/automation.json'), JSON.stringify({
+    defaultOperation: 'analyze',
+    operations: { analyze: { inputs: { dataset: { source: 'files', minimum: 2, maximum: 2, formats: ['csv', 'tsv'] } }, parameters: {} } },
+  }));
+  await writeFile(join(root, 'apps/demo/examples.json'), JSON.stringify([
+    { id: 'too-few', files: [{ role: 'dataset', name: 'a.csv' }] },
+    { id: 'too-many', files: [{ role: 'dataset', name: 'a.csv' }, { role: 'dataset', name: 'b.csv' }, { role: 'dataset', name: 'c.csv' }] },
+    { id: 'wrong-ext', files: [{ role: 'dataset', name: 'a.csv' }, { role: 'dataset', name: 'b.json' }] },
+  ]));
+  const { problems } = await auditAppExamples('demo', root);
+  assert.match(problems[0], /too-few: analyze requires at least 2 dataset file\(s\), got 1/);
+  assert.match(problems[1], /too-many: analyze accepts at most 2 dataset file\(s\), got 3/);
+  assert.match(problems[2], /wrong-ext: b\.json extension \.json is not in dataset\.formats \(csv, tsv\)/);
+});
+
 test('every app the full-run smoke may leave unrun is a registered app with the reason it cannot run here', async () => {
   const skips = JSON.parse(await readFile(join(repoRoot, 'test/webmcp-run-skips.json'), 'utf8'));
   const ids = new Set((await loadAppsRegistry()).apps.map(app => app.id));

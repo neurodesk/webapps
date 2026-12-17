@@ -57,6 +57,7 @@ export function buildOutputFiles(
   analysis,
   {
     inputName,
+    exposure,
     width,
     height,
     format = "png",
@@ -77,6 +78,7 @@ export function buildOutputFiles(
     calibration: analysis.calibration,
     notation: "pa-cephalometric",
     parameters: {
+      ...(exposure ? { source: exposure.source, sha256: exposure.files[0].sha256, scalePlane: "scanner isocenter" } : {}),
       msrMode: settings.msrMode,
       viewerLeftIsPatientRight: settings.viewerLeftIsPatientRight,
       calibrationMode: settings.calibrationMode,

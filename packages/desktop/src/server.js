@@ -140,6 +140,7 @@ export function parseComputeOrigins(value) {
     let url;
     try { url = new URL(text); } catch { throw new Error(`NEURODESK_COMPUTE_ORIGINS entry is not a URL: ${text}`); }
     if (!['http:', 'https:'].includes(url.protocol)) throw new Error(`NEURODESK_COMPUTE_ORIGINS entry must be http or https: ${text}`);
+    if (url.username || url.password) throw new Error(`NEURODESK_COMPUTE_ORIGINS entry must not contain credentials: ${text}`);
     origins.add(url.origin);
   }
   return origins;

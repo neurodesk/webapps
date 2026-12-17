@@ -91,7 +91,7 @@
       <div class="nd-viewer-canvas-wrapper">
         <canvas id="canvas" tabindex="0" width="760" height="520" aria-label="CBCT multi-planar slice with fused IOS contour overlay"></canvas>
         <canvas id="meshCanvas" tabindex="0" width="760" height="520" hidden aria-label="3D optical intraoral scan surface viewer"></canvas>
-        <p id="emptyState" class="nd-viewer-empty">Drop a dental CBCT volume and IOS mesh, or select the example.</p>
+        <p id="emptyState" class="nd-viewer-empty">Drop a dental CBCT volume and IOS mesh.</p>
         <section id="reportView" class="nd-viewer-report" aria-label="CBCT-IOS registration report" hidden></section>
       </div>
     </main>
@@ -110,6 +110,8 @@
     </template>
 
     <template id="privacyContent">
+      <p>The optional paired example reads about 195 MB directly from Figshare. Your browser extracts a CBCT region and strips the mesh header locally. The desktop package omits this online example.</p>
+      <p>Adapted from <a href="https://doi.org/10.6084/m9.figshare.26965903.v3" target="_blank" rel="noopener noreferrer">Xiang Li’s paired CBCT and oral scan dataset v3</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. The four surface matches are algorithmic guides. Check the overlay in all planes.</p>
       <p>All CBCT volume decoding, surface registration, contour slicing, and STL/PNG exports run strictly locally in your browser. No patient files or scans are transmitted to any server.</p>
     </template>
 

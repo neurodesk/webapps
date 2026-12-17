@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::pacs::config::PacsConfig;
 use crate::profiles::Profiles;
 use crate::roots::DataRoot;
 use crate::runner::slurm::SlurmSettings;
@@ -91,6 +92,8 @@ pub struct ServeConfig {
     pub retain: Duration,
     /// Extra origins allowed by CORS.
     pub allow_origins: Vec<String>,
+    /// When true, admit only explicit `--allow-origin` entries and the server's own origin.
+    pub strict_origins: bool,
     /// TLS mode.
     pub tls: TlsMode,
     /// Directory with static files served at `/`.
@@ -115,6 +118,10 @@ pub struct ServeConfig {
     pub profiles: Profiles,
     /// The Slurm runner's settings.
     pub slurm: Option<SlurmSettings>,
+    /// Opt-in PACS gateway configuration (`--pacs-config`).
+    pub pacs: Option<PacsConfig>,
+    /// Source path of `--pacs-config` (used to detect runtime profile revision changes).
+    pub pacs_config_path: Option<PathBuf>,
 }
 
 impl ServeConfig {
@@ -131,6 +138,7 @@ impl ServeConfig {
             parallel: 1,
             retain: Duration::from_secs(3600),
             allow_origins: Vec::new(),
+            strict_origins: false,
             tls: TlsMode::Insecure,
             www: None,
             max_upload_bytes: 4 * 1024 * 1024 * 1024,
@@ -143,6 +151,8 @@ impl ServeConfig {
             max_download_bytes: DEFAULT_MAX_DOWNLOAD_BYTES,
             profiles: Profiles::local(),
             slurm: None,
+            pacs: None,
+            pacs_config_path: None,
         }
     }
 

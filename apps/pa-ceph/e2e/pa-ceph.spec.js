@@ -10,11 +10,8 @@ import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
-import { syntheticPaCephPng } from "../test/offline.mjs";
+import { syntheticPaCephPng, uploadFixture } from "../test/offline.mjs";
 
-const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
-);
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadRow(page, label) {
@@ -84,19 +81,8 @@ function buildMinimalDicomWithSpacing(rows = 64, cols = 64, spacingStr = "0.25\\
 
 test("verified synthetic PA phantom computes Grummons & Ricketts analysis, updates on Menton nudge, handles uncalibrated mode, and downloads all 3 verified artifacts", async ({ page }) => {
   test.setTimeout(120000);
-  const example = examples[0];
-  const sample = syntheticPaCephPng();
-  await page.context().route(example.files[0].url, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "image/png",
-      headers: { "access-control-allow-origin": "*" },
-      body: sample.buffer,
-    }),
-  );
-
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await uploadFixture(page);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-pa-ceph.png", {
     timeout: 60000,
   });

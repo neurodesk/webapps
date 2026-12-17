@@ -1,11 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APP, DEFAULTS, MEMORY_BUDGET, checkRun, detectionSettings, formatThreshold, outputNames, voxelFromFile } from "../src/config.js";
-
-test("app id is lowercase kebab-case and frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-});
+import { DEFAULTS, MEMORY_BUDGET, checkRun, detectionSettings, formatThreshold, outputNames, voxelFromFile } from "../src/config.js";
 
 test("defaults are the Big-FISH tutorial's voxel size and spot radius", () => {
   const settings = detectionSettings(DEFAULTS);

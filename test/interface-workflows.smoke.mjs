@@ -265,6 +265,20 @@ try {
     await pending;
     await expect(page.locator('#statusText')).toHaveText('BIDS dataset ready');
   });
+  await check('study-deidentify', async page => {
+    const advanced = page.locator('#advancedSettings > summary');
+    await advanced.tap();
+    await page.locator('#datasetName').fill('Research cohort');
+    await page.locator('#descriptionNames').check();
+    await advanced.tap();
+    await expect(page.locator('#datasetName')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#datasetName')).toHaveValue('Research cohort');
+    await expect(page.locator('#descriptionNames')).toBeChecked();
+    await page.locator('#scrubSettings > summary').tap();
+    await page.locator('#preset').selectOption('clinical_research');
+    await expect(page.locator('#actionUids')).toHaveValue('replace_consistent');
+  });
   await check('lcmodel', async page => {
     await page.locator('#waterSection > summary').tap();
     await expect(page.locator('#waterInput')).toBeDisabled();
@@ -1706,6 +1720,24 @@ try {
     await page.getByLabel('Input', { exact: true }).selectOption('real-flair-wmh');
     await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60000 });
     await expect(page.locator('#modeHint')).toContainText('Single-scan FLAIR');
+  });
+  await check('eeg-explorer', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#welchWindowSec')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#welchWindowSec').fill('3');
+    await advanced.tap();
+    await expect(page.locator('#welchWindowSec')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#welchWindowSec')).toHaveValue('3');
+    await page.locator('#highpassHz').fill('0.5');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#highpassHz')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#highpassHz')).toHaveValue('0.5');
   });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));

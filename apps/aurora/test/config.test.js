@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { APP, LABEL_COLORS, THRESHOLD_RANGE, labelColormap, legendOf, normalizeThreshold } from "../src/config.js";
+import { LABEL_COLORS, THRESHOLD_RANGE, labelColormap, legendOf, normalizeThreshold } from "../src/config.js";
 
-test("APP and THRESHOLD_RANGE expose AURORA defaults", () => {
-  assert.equal(APP.id, "aurora");
+test("THRESHOLD_RANGE and normalizeThreshold enforce AURORA bounds", () => {
   assert.equal(THRESHOLD_RANGE.default, 0.5);
   assert.equal(normalizeThreshold("0.5"), 0.5);
   assert.equal(normalizeThreshold(0.35), 0.35);

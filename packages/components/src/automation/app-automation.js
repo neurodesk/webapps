@@ -1,5 +1,5 @@
 import { downloadFile } from '../file-io/download.js';
-import { convertsDicom, describeFile, prepareImageInput } from './files.js';
+import { convertsDicom, describeFile, prepareImageInput, projectInputFiles } from './files.js';
 import { createViewerRegistry } from './viewers.js';
 import { createAgentConnection } from './agent-connection.js';
 import { operationParametersSchema } from './parameters.js';
@@ -149,8 +149,10 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
         }
         const files = sourceFiles.get(role) ?? [];
         if (!files.length && field.minimum > 0) throw new Error(`Missing input: ${role}`);
-        inputRecords[role] = [];
-        for (const file of files) inputRecords[role].push(await describeFile(file, signal));
+        inputRecords[role] = await projectInputFiles(files, field.record, {
+          describe: file => describeFile(file, signal),
+          size: file => file.size,
+        });
         if (files.length && convertsDicom(field)) {
           const prepared = await prepareImageInput(files, field, { selection: request.selections?.[role], convertDicom, signal });
           inputs[role] = prepared.files;

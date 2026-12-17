@@ -1,0 +1,18 @@
+[
+  {
+    "id": "synthetic-ceph3d-cbct",
+    "label": "Synthetic 3D CBCT skull (asymmetry & occlusal cant)",
+    "description": "Deterministic 96×96×96 (2 mm isotropic) synthetic CBCT skull phantom with known RAS craniofacial landmarks, Class I SNA/SNB/ANB, 3.0 mm ramal height asymmetry, -2.5 mm Menton deviation, and 2.2° occlusal roll cant. Software-generated demo data — not a patient scan.",
+    "expectedResult": "Loads the synthetic 3D CBCT skull volume and 20 reference RAS landmarks, computes Swennen anatomical Frankfort and midsagittal planes, Class I sagittal angles, 3.0 mm ramal asymmetry, -2.5 mm Menton shift, and 2.2° occlusal cant, and exports MPR PNG, JSON provenance, and CSV metrics.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "cbct",
+        "name": "synthetic-ceph3d-cbct.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7bbc3480f356f246b570297dbed3e3a217918cbf/dental/wave-5/synthetic-ceph3d-cbct.nii.gz",
+        "bytes": 27082,
+        "sha256": "7a1fb8ace67f95243068532e48988e473a3d06f7bad517b59ab7646b536e5f03"
+      }
+    ]
+  }
+]

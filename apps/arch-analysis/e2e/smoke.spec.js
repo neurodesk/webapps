@@ -1,10 +1,11 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { checkReportViews } from "../../../test-utils/dental-file-drop.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { syntheticArchPairFiles } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('arch-analysis');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadRow(page, label) {
@@ -38,6 +39,7 @@ test("pinned synthetic example runs Bolton, Little, and Spee analysis and downlo
   const example = examples[0];
   await page.goto("./");
 
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#upperFileInfo")).toContainText("synthetic-upper-arch.stl", { timeout: 60000 });
   await expect(page.locator("#lowerFileInfo")).toContainText("synthetic-lower-arch.stl", { timeout: 60000 });
@@ -83,8 +85,10 @@ test("example download failure can retry cleanly and neurodeskAutomation succeed
 
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
   expect(attempts).toBe(2);
@@ -119,6 +123,7 @@ test("example loading can be cancelled cleanly from the footer cancel control", 
 
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("#cancelButton")).toBeVisible();
   await page.locator("#cancelButton").click();

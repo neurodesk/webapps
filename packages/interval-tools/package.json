@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/interval-tools",
-  "version": "0.1.20261212",
+  "version": "0.1.20261216",
   "description": "Genomic interval intersect, merge, subtract, complement, and Jaccard portable command line",
   "type": "module",
   "license": "MIT",

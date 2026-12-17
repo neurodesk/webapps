@@ -1,10 +1,8 @@
 // DOM-independent unit tests for config, settings validation, and output encoders.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { decode as decodePng } from "fast-png";
 import {
-  APP,
   DEFAULTS,
   DESCRIPTIVE_THRESHOLDS,
   SettingsError,
@@ -14,16 +12,6 @@ import {
   readSettings,
 } from "../src/config.js";
 import { encodeRgbaPng, metricsCsv, outputStem, provenanceJson } from "../src/outputs.js";
-
-const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-
-test("app config reads version from package.json and is frozen", () => {
-  assert.equal(APP.id, "derm-compare");
-  assert.equal(APP.title, "DermCompare");
-  assert.equal(APP.version, pkg.version);
-  assert.match(APP.version, /^\d+\.\d+\.\d{8}$/);
-  assert.ok(Object.isFrozen(APP));
-});
 
 test("readSettings applies defaults and validates maxAngle bounds", () => {
   assert.deepEqual(readSettings(), {

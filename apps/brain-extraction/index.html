@@ -59,7 +59,13 @@
         <div class="nd-section-content">
           <div id="resultList"></div>
           <button id="reportBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Download report (.json)</button>
+          <button id="sendPacsSegBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Review &amp; send SEG to PACS</button>
+          <button id="sendPacsSrBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Review &amp; send SR to PACS</button>
         </div>
+      </details>
+      <details class="nd-sidebar-section" id="pacsSection">
+        <summary class="nd-section-title">PACS archive</summary>
+        <div class="nd-section-content" id="pacsPanelHost"></div>
       </details>
       <button id="aboutBtn" type="button" hidden>About</button>
       <button id="privacyBtn" type="button" hidden>Privacy</button>
@@ -85,6 +91,7 @@
     <template id="aboutContent"><p>Extract a brain image and mask with QSMbly’s Rust BET, MindGrab or SynthStrip. Outputs retain the input image geometry.</p></template>
     <template id="privacyContent">
       <p>Brain Extraction processes images locally in this browser and does not upload them.</p>
+      <p>If you connect an optional user-operated local <code>neurodesk-compute</code> PACS gateway, retrieved studies and explicitly confirmed DICOM SEG masks or TID 1500 measurement SRs travel only between this browser and that local gateway; patient data never traverses the public Neurodesk host.</p>
       <p>With <code>?agent</code> in the address, the viewer offers <strong>Connect an agent</strong>. The page shares nothing with an agent until you choose it. While the page is connected, an AI agent reaches this viewer through a server on this computer. The agent can take screenshots of the viewer and read the names, dimensions, intensity statistics, and display settings of the loaded images. If the agent runs on a cloud model, it sends what it reads to the model provider, whose terms then apply. Choose <strong>Disconnect agent</strong> to end the connection.</p>
     </template>
 

@@ -1,6 +1,7 @@
 import { exampleMenuOrder } from './example-order.js';
 import { defineElement, upgradeProperties } from './define.js';
 import { bindInfoTooltips, renderInfoIcon } from '../ui/bindInfoTooltips.js';
+import { fetchExampleFile } from '../worker/publisherExample.js';
 import { fetchModel } from '../worker/fetchModel.js';
 import { bindPageDrop, deliverFiles, primaryInput } from '../ui/pageDrop.js';
 import { filesFromDirectoryHandle } from '../file-io/detectFiles.js';
@@ -158,7 +159,11 @@ export function defineExampleSelector(view = globalThis.window) {
 
     #renderOptions() {
       this.#releaseInput();
-      this.#select.replaceChildren(this.#option(this.#fileActions ? 'Load data or example…' : 'Choose an example…'));
+      const uploadOnly = this.#examples.length === 0;
+      this.toggleAttribute('data-upload-only', uploadOnly);
+      this.hidden = uploadOnly && !this.#fileActions;
+      const prompt = this.#fileActions ? 'Load data or example…' : 'Choose an example…';
+      this.#select.replaceChildren(this.#option(uploadOnly ? 'Load data…' : prompt));
       for (const example of this.#examples) this.#select.append(this.#option(example.label, example.id));
       this.#renderActions();
     }
@@ -186,9 +191,13 @@ export function defineExampleSelector(view = globalThis.window) {
       const hint = field?.querySelector(':scope > span')?.textContent.trim() ?? '';
       this.#guidance.textContent = hint.length <= 90 ? hint : '';
       this.#guidance.hidden = !this.#guidance.textContent;
-      this.#select.append(this.ownerDocument.createElement('hr'), this.#option('Load files…', '', 'files'));
+      if (this.#examples.length) this.#select.append(this.ownerDocument.createElement('hr'));
+      this.#select.append(this.#option('Load files…', '', 'files'));
       // Scans offer a folder; another input opts in with data-neurodesk-folder.
       if (input.dataset.neurodeskInput === 'image' || input.hasAttribute('data-neurodesk-folder')) this.#select.append(this.#option('Load folder…', '', 'folder'));
+      const localMountsDisabled = this.ownerDocument.documentElement?.getAttribute('data-neurodesk-local-mounts') === 'disabled'
+        || this.ownerDocument.querySelector('script[data-neurodesk-app-shell]')?.dataset?.localMounts === 'disabled';
+      if (!localMountsDisabled) this.#select.append(this.#option('Local folders…', '', 'local-folders'));
       field?.classList.add('nd-file-merged');
     };
 
@@ -204,6 +213,14 @@ export function defineExampleSelector(view = globalThis.window) {
         && this.isConnected && !this.disabled
         && this.#actionsFor === target && primaryInput(this.#boundScope) === target;
       if (!current()) return;
+      if (action === 'local-folders') {
+        this.dispatchEvent(new view.CustomEvent('nd-open-local-folders', {
+          bubbles: true,
+          composed: true,
+          detail: { target, trigger: this.#select },
+        }));
+        return;
+      }
       // Chromium's file input dialogs say "Upload"; its File System Access pickers
       // say "Open" or "Select". Other browsers have only the input's picker.
       if (view.showOpenFilePicker && view.showDirectoryPicker) {
@@ -275,6 +292,7 @@ export function defineExampleSelector(view = globalThis.window) {
 
     #status(state, text, error = false, extra = {}, inline = true) {
       this.dataset.exampleState = state;
+      if (this.hasAttribute('footer-status')) inline = false;
       this.#message.hidden = !inline;
       this.#message.textContent = inline ? text : '';
       this.#onStatus?.(text, error);
@@ -288,7 +306,7 @@ export function defineExampleSelector(view = globalThis.window) {
     #refresh() {
       if (!this.#select) return;
       this.#select.disabled = this.disabled || this.#active !== null;
-      this.#cancelButton.hidden = this.#active === null;
+      this.#cancelButton.hidden = this.#active === null || this.hasAttribute('footer-status');
       this.setAttribute('aria-busy', String(this.#active !== null));
     }
 
@@ -364,7 +382,7 @@ export function defineExampleSelector(view = globalThis.window) {
               assertCurrent();
               let bytes;
               try {
-                bytes = await fetchModel({ url: asset.url, integrity: { bytes: asset.bytes, sha256: asset.sha256 } }, {
+                bytes = await fetchExampleFile(asset, fetchModel, {
                   signal: controller.signal,
                   retries: 4,
                   onRetry,
@@ -408,9 +426,10 @@ export function defineExampleSelector(view = globalThis.window) {
   }, view);
 }
 
-export function createExampleSelector({ examples, onLoad, onStatus = () => {}, scope, fileActions = true }, doc = globalThis.document) {
+export function createExampleSelector({ examples, onLoad, onStatus = () => {}, scope, fileActions = true, footerStatus = false }, doc = globalThis.document) {
   defineExampleSelector(doc.defaultView);
   const element = doc.createElement('nd-example-selector');
+  element.toggleAttribute('footer-status', footerStatus);
   element.examples = examples;
   element.onLoad = onLoad;
   element.onStatus = onStatus;

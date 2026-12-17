@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -391,7 +392,7 @@ test('unknown root tools, runtime dependencies and mixed changes still select th
 
 test('Knip and Stryker remain independent of app, native and browser inputs', async () => {
   const paths = execFileSync('git', ['ls-files', '-z', '--', 'apps', 'packages', 'exes', 'test-utils'], { cwd: repoRoot, encoding: 'utf8' })
-    .split('\0').filter(path => /\.(?:[cm]?[jt]sx?|json|ya?ml|toml|sh|py|rs)$|\/Makefile$/.test(path));
+    .split('\0').filter(path => /\.(?:[cm]?[jt]sx?|json|ya?ml|toml|sh|py|rs)$|\/Makefile$/.test(path) && existsSync(join(repoRoot, path)));
   for (const path of paths) {
     assert.doesNotMatch(await readFile(join(repoRoot, path), 'utf8'), /\bknip\b|@stryker-mutator\/core|\bstryker\b/, `${path} now consumes an independent root tool; revisit its CI ownership`);
   }
@@ -410,7 +411,7 @@ test('ESLint stays out of every app build, unit test and browser test', async ()
   const loaders = new Set(['scripts/lint.mjs', 'scripts/report-maintainability.mjs', 'eslint.config.js', 'test-utils/lint-coverage-suite.mjs']);
   const imports = /(?:from\s*|import\s*\(\s*|require\(\s*)['"](?:(?:eslint|@eslint\/js|globals)(?:\/[^'"]*)?|[^'"]*\/(?:lint\.mjs|eslint\.config\.js))['"]|['"](?:[^'"]*\/)?scripts\/lint\.mjs['"]/;
   const sources = execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'utf8' })
-    .split('\0').filter(path => /\.(?:[cm]?[jt]sx?)$/.test(path));
+    .split('\0').filter(path => /\.(?:[cm]?[jt]sx?)$/.test(path) && existsSync(join(repoRoot, path)));
   for (const path of sources) {
     // Workspace ESLint configs re-export the root one; only ESLint loads them.
     if (loaders.has(path) || /(?:^|\/)eslint\.config\.m?js$/.test(path)) continue;
@@ -961,6 +962,7 @@ const SITE_HELPERS = {
   findCatalog: { reads: ['site.catalogs[].id'], entry: true },
   primaryCatalog: { reads: ['site.domain', 'site.catalogs[].host'], entry: true },
   suiteCatalog: { reads: ['site.domain', 'site.catalogs[].id', 'site.catalogs[].host'], entry: true },
+  selectSuiteCatalogs: { reads: ['site.catalogs[].id'], entry: true },
   appUrl: { reads: ['site.catalogs[].id', 'site.catalogs[].host'], entry: false },
 };
 const SITE_KEYS = Object.keys(SITE_KEY_READERS);
@@ -2565,7 +2567,7 @@ test('removing lint reason edges preserves the diffusion, N4 and Node driver con
     ['packages/node-drivers/src/niimath.js', [
       ...diffusionAndN4,
       'aria-report', 'brain-extraction', 'brain2print', 'brainchomp', 'brainchop', 'browserqc', 'dcm2niix', 'deface',
-      'dicomview', 'edgereg', 'lcmodel', 'mri2vid', 'niimath', 'syncro', 'tumour-report',
+      'dicomview', 'edgereg', 'lcmodel', 'mri2vid', 'niimath', 'study-deidentify', 'syncro', 'tumour-report',
     ]],
   ];
   for (const [path, consumers] of cases) {
@@ -3289,7 +3291,7 @@ test('changedManifests loads pnpm-workspace.yaml, pnpm-lock.yaml, and scripts/li
 test('e2e-test-data.mjs provisioner narrowing matches its repository callers and ci.yml dispatch', async () => {
   const sources = execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'utf8' })
     .split('\0')
-    .filter((path) => /\.(?:[cm]?[jt]sx?)$/.test(path));
+    .filter((path) => /\.(?:[cm]?[jt]sx?)$/.test(path) && existsSync(join(repoRoot, path)));
   const importers = [];
   for (const path of sources) {
     if (path === 'scripts/lib/e2e-test-data.mjs') continue;

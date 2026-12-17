@@ -1,3 +1,5 @@
+import { publisherSpec } from '../../packages/components/src/worker/publisherExample.js';
+import uploadOnly from '../../registry/upload-only.json' with { type: 'json' };
 import { exampleMenuOrder } from '../../packages/components/src/elements/example-order.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,8 +17,12 @@ export async function loadAppExamples(app, root = repoRoot) {
   } catch (error) {
     throw new Error(`${app.id}: provide examples.json with a working, pinned example`, { cause: error });
   }
-  if (!Array.isArray(examples) || examples.length === 0) {
+  const uploads = Object.hasOwn(uploadOnly, app.id);
+  if (!Array.isArray(examples) || (!uploads && examples.length === 0)) {
     throw new Error(`${app.id}: examples.json must contain at least one example`);
+  }
+  if (uploads && examples.length) {
+    throw new Error(`${app.id}: remove the upload-only entry when publishing an example`);
   }
   const ids = new Set();
   for (const example of examples) {
@@ -29,8 +35,8 @@ export async function loadAppExamples(app, root = repoRoot) {
         throw new Error(`${app.id}: each example needs a descriptive ${field}`);
       }
     }
-    if (example.generated !== undefined) {
-      throw new Error(`${app.id}: export synthetic examples and host their files in the pinned dataset`);
+    if (example.generated !== undefined || /\b(?:synthetic|simulated|simulation)\b/i.test(example.id + ' ' + example.label)) {
+      throw new Error(`${app.id}: examples must use measured data`);
     }
     if (!Array.isArray(example.files) || example.files.length === 0) {
       throw new Error(`${app.id}: each example needs its complete files bundle`);
@@ -44,7 +50,15 @@ export async function loadAppExamples(app, root = repoRoot) {
         throw new Error(`${app.id}: example file names must be unique basenames`);
       }
       names.add(file.name);
-      if (!/^https:\/\/huggingface\.co\/datasets\/neurodeskorg\/webapps\/resolve\/[a-f0-9]{40}\/.+/.test(file.url ?? '')) {
+      if (file.publisher !== undefined) {
+        const spec = publisherSpec(file);
+        if (!spec || app.id !== file.publisher || file.url !== spec.url || example.license !== (spec.license ?? 'CC-BY-4.0')
+            || (spec.unchanged && (file.sha256 !== spec.member.sha256 || file.bytes !== spec.member.bytes))
+            || example.source !== spec.source
+            || !file.sha256 || !Number.isSafeInteger(file.bytes) || file.bytes <= 0) {
+          throw new Error(`${app.id}: unknown or unpinned publisher example`);
+        }
+      } else if (!/^https:\/\/huggingface\.co\/datasets\/neurodeskorg\/webapps\/resolve\/[a-f0-9]{40}\/.+/.test(file.url ?? '')) {
         throw new Error(`${app.id}: pin example URLs to a neurodeskorg/webapps dataset commit`);
       }
       if (file.sha256 !== undefined && !/^[a-f0-9]{64}$/.test(file.sha256)) {

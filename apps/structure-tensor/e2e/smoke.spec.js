@@ -1,3 +1,4 @@
+import { addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // Browser tests against `vite preview` of the production build: the shared shell, both pinned
 // examples through analysis and download against the scipy reference and the known synthetic
 // directions, TIFF and NIfTI inputs, refusals, cancellation, the example's failure and retry
@@ -108,6 +109,7 @@ test("the SHG example gives the scipy reference's maps, distribution and dominan
 test("the synthetic 3D example recovers both fibre domains and writes the direction map", async ({ page }) => {
   test.setTimeout(180000);
   await page.goto("/");
+  await addRegressionFixture(page, synthetic);
   await page.locator("select[data-neurodesk-example]").selectOption(synthetic.id);
   await expect(page.locator("#fileInfo")).toHaveText(`${synthetic.files[0].name} · 3D 64 × 64 × 32 · 1 × 1 × 1 micron`, { timeout: 120000 });
   await run(page);

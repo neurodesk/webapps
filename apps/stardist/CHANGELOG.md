@@ -1,5 +1,12 @@
 # stardist
 
+## 0.2.20261216
+
+### Patch Changes
+
+- Keep only public, measured inputs in the example menu and offline inventory.
+  - @neurodesk/stardist@0.2.20261216
+
 ## 0.2.20261213
 
 ### Patch Changes

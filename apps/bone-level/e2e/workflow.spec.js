@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // End-to-end workflow tests for Bone Level against the production build:
 // pinned synthetic periapical molar phantom loading, exact 25% / 40% oracle verification,
 // all three downloads (CSV, annotated PNG, JSON provenance), notation switching,
@@ -9,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { syntheticPeriapicalPng } from "../test/offline.mjs";
 
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = regressionFixtures('bone-level');
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function downloadRow(page, label) {
@@ -33,6 +34,7 @@ test("pinned synthetic example pre-places landmarks, verifies exact 25% / 40% or
   const example = examples[0];
   await page.goto("./");
 
+  await addRegressionFixture(page, example);
   await page.locator("select[data-neurodesk-example]").selectOption(example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#pixelsPerMm")).toHaveValue("10");

@@ -3,7 +3,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  APP,
   DEFAULT_SETTINGS,
   MAX_ANALYSIS_SIDE,
   buildProvenance,
@@ -14,17 +13,6 @@ import { analyzeSkinImage } from "@neurodesk/skin-chromophore/core/analyze";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
-const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-
-test("app id is lowercase kebab-case and config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.equal(APP.id, "skin-chromophore");
-  assert.equal(APP.title, "Skin Chromophore");
-  assert.equal(APP.version, pkg.version);
-  assert.match(APP.version, /^\d+\.\d+\.\d{8}$/);
-  assert.ok(Object.isFrozen(APP));
-});
-
 test("readSettings validates defaults and rejects unknown ROI modes", () => {
   assert.deepEqual(readSettings(), DEFAULT_SETTINGS);
   assert.deepEqual(

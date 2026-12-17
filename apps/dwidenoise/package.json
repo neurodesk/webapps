@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app dwidenoise",
     "preview": "vite preview",
-    "test": "node --test test/*.test.js",
+    "test": "pnpm --filter @neurodesk/dwidenoise test",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },

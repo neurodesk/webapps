@@ -1,27 +1,5 @@
 [
   {
-    "id": "synthetic-rnaseq-de",
-    "label": "Synthetic RNA-seq cohort (120 genes × 6 samples, Treated vs Control)",
-    "description": "Synthetic raw count matrix (120 genes across 3 Control and 3 Treated replicates) with 10 strongly up-regulated and 10 down-regulated genes; synthetic fixture, not real patient data.",
-    "expectedResult": "Detects all 10 up-regulated and 10 down-regulated genes at FDR <= 0.05 and |log2FC| >= 1 with empirical Bayes moderated variance shrinkage.",
-    "files": [
-      {
-        "role": "dataset",
-        "name": "synthetic-de-counts.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-de-counts.tsv",
-        "sha256": "b875a793193cd6247056285c449862e295e45d1e1203ffbffd2d26038b4b97fd",
-        "bytes": 4594
-      },
-      {
-        "role": "mask",
-        "name": "synthetic-de-design.tsv",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/1d4539e18d8c84ee2dd10822e4e7f7ec8763e6ee/genomics/wave-4/synthetic-de-design.tsv",
-        "sha256": "f050a3c96eac22a7f963ff23f931ee16bfbe020d63008d0daf583df9e8775c52",
-        "bytes": 140
-      }
-    ]
-  },
-  {
     "id": "real-airway-gse52778-de-counts",
     "label": "Real airway smooth muscle RNA-seq DE (GSE52778, 800-gene panel)",
     "description": "Alphabetically sorted 800-gene protein-coding subset of official NCBI GEO GSE52778 GRCh38.p13 raw RNA-seq counts and sample design (4 Untreated vs 4 Dexamethasone; Himes et al. 2014, CC-BY-4.0).",

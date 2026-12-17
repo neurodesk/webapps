@@ -191,13 +191,15 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
   }
   if (id === 'nesvor') {
     assert.ok(compute, 'the nesvor workflow needs the reference compute server from prepareWorkflow');
-    const examples = JSON.parse(await readFile(join(root, 'apps', id, 'examples.json')));
-    const selector = page.getByRole('combobox', { name: 'Input', exact: true });
-    await expect(selector).toBeEnabled({ timeout: 120000 });
-    await selector.selectOption(examples[0].id);
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+    // Exercise local file selection with the offline reference server.
+    const stacks = Array.from({ length: 6 }, (_, index) => ({
+      name: `stack-${index}.nii.gz`,
+      mimeType: 'application/gzip',
+      buffer: syntheticNifti({ dims: [32, 32, 16], value: i => (i + index) % 256 }),
+    }));
+    await page.locator('#imageInput').setInputFiles(stacks);
+    await expect(page.locator('#stackRows input[type=number]')).toHaveCount(stacks.length);
     await page.locator('#executionMode').selectOption('remote');
-    await expect(page.locator('#stackRows input[type=number]')).toHaveCount(examples[0].files.length);
     const panel = page.locator('#computeConnection');
     await panel.locator('input[type="text"]').fill(compute.origin);
     await panel.locator('input[type="password"]').fill(compute.token);

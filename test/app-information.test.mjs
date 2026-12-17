@@ -89,7 +89,7 @@ const REQUIRED_METHODS = {
   dcm2niix: ['10.1016/j.jneumeth.2016.03.001', '10.1038/sdata.2016.44', '10.1038/s41597-021-01064-w', '10.7937/TCIA.9YTJ-5Q73'],
   'brain-extraction': ['10.1002/hbm.10062', 'arxiv.org/abs/2506.11860', '10.1016/j.neuroimage.2022.119474', 'github.com/niivue/niivue'],
   dwi2trx: ['10.1016/S0006-3495(94)80775-1', 'github.com/dipy/GPUStreamlines', 'PMC5381389', 'brainder.org/2025/05/05/15656/'],
-  sdc: ['arxiv.org/abs/2403.10706', '10.1088/0031-9155/57/18/5715', '10.5281/zenodo.3758524', '10.3389/fninf.2017.00017', '10.1371/journal.pone.0152472', '10.1016/j.media.2007.06.004', '10.1016/j.jalz.2016.06.205', 'sites.google.com/view/greedyreg/cite', '10.1109/TMI.2010.2046908', '10.1002/jmri.22003', 'arxiv.org/abs/2506.11860', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
+  sdc: ['arxiv.org/abs/2403.10706', '10.1088/0031-9155/57/18/5715', '10.1016/S1053-8119(03)00336-7', '10.1109/79.799930', '10.5281/zenodo.3758524', '10.3389/fninf.2017.00017', '10.1371/journal.pone.0152472', '10.1016/j.media.2007.06.004', '10.1016/j.jalz.2016.06.205', 'sites.google.com/view/greedyreg/cite', '10.1109/TMI.2010.2046908', '10.1002/jmri.22003', 'arxiv.org/abs/2506.11860', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   dwicorrect: ['10.1016/j.neuroimage.2015.10.019', '10.1016/j.neuroimage.2016.06.058', '10.1016/j.neuroimage.2017.02.085', '10.1016/j.neuroimage.2015.07.067', '10.1016/j.media.2013.02.010', '10.1038/s41592-021-01185-5', 'arxiv.org/abs/2403.10706', '10.1088/0031-9155/57/18/5715', 'arxiv.org/abs/2506.11860', '10.21105/joss.05098', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   dwidenoise: ['arxiv.org/abs/2011.01355', '10.3389/fninf.2014.00008', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   stardist: ['10.1007/978-3-030-00934-2_30', '10.1109/WACV45572.2020.9093435', '10.1038/s41592-018-0216-7', '10.1038/s41592-019-0612-7', '10.7717/peerj.453', 'onnxruntime.ai', 'github.com/niivue/niivue'],
@@ -119,6 +119,7 @@ const REQUIRED_METHODS = {
   dicomview: ['10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue', 'github.com/astewartau/dicompare', 'pyodide.org'],
   'pipeline-builder': ['github.com/cdrake/neuroflow', 'github.com/cdrake/neuroflow-spec'],
   deface: ['10.52294/001c.94384', 'arxiv.org/abs/2506.11860', '10.21105/joss.05098', '10.1098/rstb.2001.0915', '10.1016/j.jneumeth.2016.03.001'],
+  'study-deidentify': ['10.1016/j.jneumeth.2016.03.001', '10.52294/001c.94384', 'arxiv.org/abs/2506.11860', '10.21105/joss.05098', '10.1098/rstb.2001.0915', '10.1038/sdata.2016.44', '10.1038/s41597-021-01064-w', '10.7937/TCIA.9YTJ-5Q73'],
   'easy-mp2rage': ['10.1016/j.neuroimage.2009.10.002', '10.1371/journal.pone.0069294', '10.1002/mrm.23145', '10.1371/journal.pone.0099676'],
   niimath: ['10.52294/001c.94384', '10.1016/j.jneumeth.2016.03.001'],
   mri2vid: ['10.1007/s003300101100', '10.1016/j.jneumeth.2016.03.001', 'github.com/Vanilagy/mp4-muxer'],
@@ -496,6 +497,91 @@ const REQUIRED_METHODS = {
     '10.1111/j.2517-6161.1995.tb02031.x',
     '10.1371/journal.pone.0099625',
   ],
+  'pet-kinetics': [
+    '10.1006/nimg.1996.0066',
+    '10.1006/nimg.1997.0303',
+    '10.1097/01.WCB.0000033967.83623.34',
+    '10.1097/00004647-199609000-00008',
+    '10.1038/jcbfm.1985.87',
+    '10.1016/j.jneumeth.2016.03.001',
+    '10.1016/j.neuroimage.2015.04.025',
+    '10.18112/openneuro.ds001421.v1.4.1',
+  ],
+  'dce-mri': [
+    '10.1002/(sici)1522-2586(199909)10:3<223::aid-jmri2>3.0.co;2-s',
+    '10.1002/mrm.21066',
+    '10.1038/jcbfm.1983.1',
+    '10.1002/(sici)1522-2586(199909)10:3<254::aid-jmri5>3.0.co;2-9',
+    '10.1016/0022-2364(86)90433-6',
+    '10.1016/j.jneumeth.2016.03.001',
+    '10.7937/K9TCIA.2017.MURS5CL',
+    '10.1109/tmi.2014.2303821',
+    '10.1007/s10278-013-9622-7',
+  ],
+  'dixon-fat': [
+    '10.1148/radiology.153.1.6089263',
+    '10.1002/mrm.20624',
+    '10.1002/mrm.21301',
+    '10.1016/j.mri.2007.08.012',
+    '10.1002/mrm.21737',
+    '10.1002/mrm.22455',
+    '10.1002/nbm.1622',
+    '10.1002/mrm.24369',
+    '10.1002/mrm.29813',
+    '10.5281/zenodo.7789414',
+  ],
+  'microct-bone': [
+    '10.1002/jbmr.141',
+    '10.1046/j.1365-2818.1997.1340694.x',
+    '10.1359/jbmr.1999.14.7.1167',
+    '10.1016/8756-3282(93)90245-6',
+    '10.1016/j.bone.2010.08.023',
+    '10.1109/TSMC.1979.4310076',
+    '10.1145/37401.37422',
+    '10.4086/toc.2012.v008a019',
+    '10.5281/zenodo.11061947',
+  ],
+  'ivim-dki': [
+    '10.1148/radiology.168.2.3393671',
+    '10.1002/mrm.25765',
+    '10.1002/mrm.20508',
+    '10.1002/mrm.22655',
+    '10.1002/mrm.22932',
+    '10.1016/j.neuroimage.2013.05.028',
+    '10.1002/mrm.24743',
+    '10.1002/mrm.25090',
+    '10.3389/fnhum.2021.675433',
+    'openneuro.org/datasets/ds005134',
+    '10.5281/zenodo.22959607',
+  ],
+  't1-mapping': [
+    '10.1016/0730-725X(87)90021-X',
+    '10.1002/mrm.10407',
+    '10.1002/mrm.21669',
+    '10.1137/0710036',
+    '10.1002/mrm.22497',
+    '10.1016/0022-2364(92)90347-A',
+    '10.1002/mrm.20110',
+    '10.1186/1532-429X-16-2',
+    '10.5281/zenodo.5846750',
+    '10.17605/OSF.IO/K4BS5',
+    '10.1038/s41597-022-01571-4',
+    '10.21105/joss.02343',
+  ],
+  'eeg-explorer': [
+    '10.1016/0013-4694(92)90009-7',
+    '10.1016/S1388-2457(03)00123-8',
+    '10.1016/S1388-2457(00)00527-7',
+    '10.1109/TAU.1967.1161901',
+    '10.1016/0013-4694(89)90180-6',
+    '10.1016/S0165-0173(98)00056-3',
+    '10.18112/openneuro.ds003775.v1.2.1',
+    '10.1016/j.dib.2022.108647',
+    '10.18112/openneuro.ds002778.v1.0.5',
+    '10.1523/ENEURO.0151-19.2019',
+    '10.1002/ana.24507',
+    '10.1016/j.nicl.2013.07.013',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {
@@ -765,4 +851,22 @@ test('the shell names the hosting catalogue in its Privacy text and More Apps li
   assert.ok(sciget.document.querySelector('.nd-app-bar a[title="More MSK web apps"]'));
   const cite = (sciget.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="cite"]').click(), sciget.document.querySelector('.nd-app-dialog[data-dialog="cite"]').textContent);
   assert.match(cite, /Neurodesk \(\d{4}\)\. /, 'the citation keeps its factual Neurodesk attribution');
+});
+
+test('PET Kinetics cites SRTM, Gunn BFM, SRTM2, Logan, Patlak, dcm2niix, and Cimbi', () => {
+  const app = information.apps['pet-kinetics'];
+  assert.ok(app, 'pet-kinetics entry exists');
+  const dois = new Set(app.citations.map((c) => c.doi));
+  for (const doi of [
+    '10.1006/nimg.1996.0066',
+    '10.1006/nimg.1997.0303',
+    '10.1097/01.WCB.0000033967.83623.34',
+    '10.1097/00004647-199609000-00008',
+    '10.1038/jcbfm.1985.87',
+    '10.1016/j.jneumeth.2016.03.001',
+    '10.1016/j.neuroimage.2015.04.025',
+    '10.18112/openneuro.ds001421.v1.4.1',
+  ]) {
+    assert.ok(dois.has(doi), `missing citation DOI ${doi}`);
+  }
 });

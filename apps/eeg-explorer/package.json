@@ -1,0 +1,24 @@
+{
+  "name": "eeg-explorer",
+  "version": "0.1.20261215",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app eeg-explorer",
+    "preview": "vite preview",
+    "test": "pnpm --filter @neurodesk/eeg-explorer test",
+    "test:e2e": "playwright test",
+    "test:offline": "node test/offline.mjs",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/eeg-explorer": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "vite": "^6.0.0"
+  }
+}

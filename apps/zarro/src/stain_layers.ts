@@ -1,4 +1,4 @@
-export type StainLayerSource = 'dandi' | 'nextbrain' | 'custom'
+export type StainLayerSource = 'dandi' | 'nextbrain' | 'custom' | 'local'
 
 export interface StainLayer {
   id: string
@@ -84,14 +84,14 @@ export function updateStainLayer(
 }
 
 export function serializeStainLayers(layers: readonly StainLayer[]): string {
-  const serialized: SerializedStainLayer[] = layers.map(
-    ({ id, name, source, storeUrls }) => ({
+  const serialized: SerializedStainLayer[] = layers
+    .filter(({ source }) => source !== 'local')
+    .map(({ id, name, source, storeUrls }) => ({
       id,
       name,
       source,
       storeUrls,
-    }),
-  )
+    }))
   return JSON.stringify(serialized)
 }
 

@@ -1,15 +1,15 @@
 // End-to-end workflow tests for Mandibular Canal Tracer against the production build:
-// real pinned synthetic mandible CBCT loading, 3D canal tracing, Report inspection,
+// uploaded regression synthetic mandible CBCT loading, 3D canal tracing, Report inspection,
 // verified downloads of STL / NIfTI mask / PNG / CSV / JSON, and WebMCP automation.
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { decodeNiftiVolume } from "@neurodesk/dental-core/volume3d";
-import { syntheticMandibleNifti } from "../test/offline.mjs";
+import { syntheticMandibleNifti, uploadFixture } from "../test/offline.mjs";
 
 const examples = JSON.parse(
-  readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../test/example-fixtures/canal-tracer.json", import.meta.url), "utf8"),
 );
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -29,12 +29,12 @@ async function downloadRow(page, label) {
   };
 }
 
-test("real pinned example traces right mandibular canal, inspects metrics, and downloads verified STL, NIfTI mask, PNG, CSV, and JSON", async ({ page }) => {
+test("uploaded fixture traces right mandibular canal, inspects metrics, and downloads verified STL, NIfTI mask, PNG, CSV, and JSON", async ({ page }) => {
   test.setTimeout(120000);
   const example = examples[0];
   await page.goto("./");
 
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await uploadFixture(page);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });

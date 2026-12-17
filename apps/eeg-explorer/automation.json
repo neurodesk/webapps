@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 2,
+  "app": "eeg-explorer",
+  "title": "EEG Explorer",
+  "description": "Inspect EDF/BDF EEG traces, spectra, spectrograms and maps.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyze EEG",
+      "description": "Parse an EDF/EDF+ or 24-bit BioSemi BDF/BDF+ recording, run zero-phase Butterworth bandpass and IIR notch filtering (sosfiltfilt), evaluate pre-CAR channel QC, re-reference, compute Welch PSD, canonical band power (delta, theta, alpha, beta, gamma), interior-peak IAF, STFT spectrogram, and Perrin spherical spline 10-10 scalp topomaps.",
+      "mode": "batch",
+      "inputs": {
+        "recording": {
+          "source": "files",
+          "type": "file:edf",
+          "formats": [
+            "edf",
+            "bdf"
+          ],
+          "description": "EEG recording (.edf, .bdf, or gzipped .edf.gz / .bdf.gz)",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "reference": {
+          "type": "string",
+          "enum": [
+            "car",
+            "none",
+            "linked_mastoids",
+            "cz"
+          ],
+          "default": "car",
+          "description": "EEG spatial reference (common average excluding bad channels, as recorded, linked mastoids, or vertex Cz)"
+        },
+        "highpassHz": {
+          "type": "number",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 40,
+          "description": "Zero-phase Butterworth high-pass cutoff in Hz (0 disables high-pass)"
+        },
+        "lowpassHz": {
+          "type": "number",
+          "default": 70,
+          "minimum": 0,
+          "maximum": 500,
+          "description": "Zero-phase Butterworth low-pass cutoff in Hz (0 disables low-pass)"
+        },
+        "notchHz": {
+          "type": "number",
+          "enum": [
+            0,
+            50,
+            60
+          ],
+          "default": 50,
+          "description": "Power-line notch frequency in Hz (0 disables, 50 Hz Europe/AU, 60 Hz Americas)"
+        },
+        "spectrogramChannel": {
+          "type": "string",
+          "default": "auto",
+          "description": "Channel for STFT spectrogram and highlighted PSD overlay (auto selects Oz/O1/O2 or highest alpha)"
+        },
+        "filterOrder": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 6,
+          "description": "Butterworth analog prototype order (applied forward and backward via sosfiltfilt)"
+        },
+        "welchWindowSec": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0.5,
+          "maximum": 10,
+          "description": "Welch Hann window length in seconds"
+        },
+        "welchOverlapPct": {
+          "type": "number",
+          "default": 50,
+          "minimum": 0,
+          "maximum": 75,
+          "description": "Welch segment overlap percentage"
+        },
+        "excludeBadFromCar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Exclude QC-flagged bad channels from the Common Average Reference pool"
+        },
+        "startSec": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 86400,
+          "description": "Start offset in seconds within the recording"
+        },
+        "durationSec": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 3600,
+          "description": "Duration in seconds to analyze (0 analyzes the full contiguous recording)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "psd": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "topomap": {
+          "type": "neuro:report",
+          "mediaType": "image/svg+xml",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "psd_plot": {
+          "type": "neuro:report",
+          "mediaType": "image/svg+xml",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "annotations": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

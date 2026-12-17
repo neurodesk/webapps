@@ -16,7 +16,7 @@ export function syntheticPaCephPng() {
   };
 }
 
-export async function verifyOffline(page, { download }) {
+export async function uploadFixture(page) {
   const sample = syntheticPaCephPng();
   await page.locator("#imageInput").setInputFiles({
     name: sample.name,
@@ -26,6 +26,11 @@ export async function verifyOffline(page, { download }) {
   await expect(page.locator("#fileInfo")).toContainText("synthetic-pa-ceph.png", {
     timeout: 60000,
   });
+  return sample;
+}
+
+export async function verifyOffline(page, { download }) {
+  const sample = await uploadFixture(page);
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^PA analysis complete · Me /, {

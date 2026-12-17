@@ -1,0 +1,17 @@
+[
+  {
+    "id": "synthetic-pediatric-opg",
+    "label": "Synthetic pediatric mixed-dentition OPG phantom (~9.5 y male)",
+    "description": "Synthetic 840×420 panoramic radiograph phantom (4.0 px/mm) showing left mandibular permanent teeth 31–37 and developing third molar 38 with closed apices on 31, 32, 36 and open apices on 33, 34, 35, 37. Synthetic software demonstration only; does not establish clinical accuracy.",
+    "expectedResult": "Pre-applies verified reference Demirjian stages (H, H, F, E, E, H, D), open-apex calipers, male sex, 9.5 y chronological age, and third molar stage D to compute Willems (9.06 y), Cameriere (~10.40 y), Mincer Table 2 reference, and export annotated PNG, JSON report, and per-tooth CSV.",
+    "files": [
+      {
+        "role": "image",
+        "name": "synthetic-pediatric-opg.png",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pediatric-opg.png",
+        "sha256": "b3e2b9b512c1f5a4b3a6a26d8eff26954b60f04fc8076c20780113eae52650fa",
+        "bytes": 310228
+      }
+    ]
+  }
+]

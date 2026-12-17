@@ -1,9 +1,10 @@
+import { regressionFixtures } from '../../../test-utils/example-fixtures.mjs';
 // The typed automation contract: adopt files, run `fit`, check the report and an artifact.
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
-const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
+const examples = [...JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8")), ...regressionFixtures('lcmodel')];
 const example = examples.find((e) => e.id === "lcmodel-test");
 const dispatch = (page, command, request = {}) => page.evaluate(({ command, request }) => globalThis.neurodeskAutomation.dispatch(command, request), { command, request });
 

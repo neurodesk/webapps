@@ -1,3 +1,4 @@
+import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 // Browser smoke tests for Ceph Tracer against the production build (`vite preview`):
 // workspace boot, shared app bar & About/Privacy/theme, COOP/COEP isolation,
 // corrupt local upload recovery & nd-files restoration, example failure/retry,
@@ -9,9 +10,9 @@ import { syntheticCephPng } from "../test/offline.mjs";
 const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
 );
-const examples = JSON.parse(
+const examples = [...regressionFixtures('ceph-tracer'), ...JSON.parse(
   readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
-);
+)];
 
 test("app boots on its workspace with analysis disabled and technical log collapsed", async ({ page }) => {
   await page.goto("./");
@@ -129,6 +130,7 @@ for (const failure of ["download", "corrupt image"]) {
 
     await page.goto("./");
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
+    await addRegressionFixture(page, example);
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
       "data-example-state",
@@ -138,6 +140,7 @@ for (const failure of ["download", "corrupt image"]) {
     await expect(picker).toBeEnabled();
     expect(await page.locator("#progress").evaluate((el) => el.hasAttribute("value"))).toBe(true);
 
+    await addRegressionFixture(page, example);
     await picker.selectOption(example.id);
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
       "data-example-state",
@@ -175,6 +178,7 @@ test("example download disables Run and can be cancelled via footer cancel butto
   await expect(page.locator("#runButton")).toBeEnabled();
 
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await startedPromise;
 
@@ -219,6 +223,7 @@ test("cancelling during radiograph reading prevents a late commit and permits re
   });
 
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await page.waitForFunction(() => typeof window.finishExampleRead === "function");
   await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
@@ -230,6 +235,7 @@ test("cancelling during radiograph reading prevents a late commit and permits re
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
 
+  await addRegressionFixture(page, example);
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute(
     "data-example-state",

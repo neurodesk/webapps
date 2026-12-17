@@ -1,22 +1,27 @@
 [
   {
-    "id": "synthetic-pa-ceph",
-    "label": "Synthetic PA frontal cephalogram phantom (50 mm ruler)",
-    "description": "Synthetic posteroanterior (PA) frontal cephalogram phantom (640×720 px, 4.0 px/mm) with a 50 mm calibration bar and deliberate mandibular asymmetry (Menton +4.0 mm toward Patient Left, ~2.96° occlusal cant). Synthetic data only — not a patient radiograph and does not reproduce clinical soft-tissue overlap, head-roll projection distortion, or anatomical variability.",
-    "expectedResult": "Loads the synthetic PA cephalogram with verified reference landmarks and 4.0 px/mm scale, then computes Grummons paired triangles, horizontal plane cants, midline deviations (+4.0 mm Menton), and Ricketts frontal transverse widths with downloadable tracing PNG, JSON report, and CSV.",
+    "id": "halle-skull-pa",
+    "label": "Ex vivo skull · frontal exposure (6 MB online)",
+    "description": "Thomas Kirchner, A micro-CT of a human skull, CC BY 4.0 (https://doi.org/10.5281/zenodo.6108435). Detector exposure 1251 from the published scan. The 0.2 mm detector pitch and source distances give 8.00017 pixels/mm at isocenter.",
+    "expectedResult": "Check the six estimated upper facial guides and export the projected facial width. Magnification varies with depth. The specimen lacks the mandible.",
+    "license": "CC-BY-4.0",
+    "source": "https://doi.org/10.5281/zenodo.6108435",
     "files": [
       {
+        "publisher": "pa-ceph",
         "role": "image",
-        "name": "synthetic-pa-ceph.png",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d4cb33abb89a316ce6a812d4d51d9c1a6440d50/dental/wave-3/synthetic-pa-ceph.png",
-        "sha256": "beac005fb7822c5f5513968dc0cda698e6a6ac3057cbc2b04adaed5f6aeb7691",
-        "bytes": 420311
+        "name": "halle_skull_1251.tif",
+        "url": "https://zenodo.org/api/records/6108435/files/halle_skull_2D_projections.zip/content",
+        "bytes": 7000126,
+        "sha256": "282062ae09e184706c33665d93c5ac4925f5bf646140bf2b55cab1faebe5e803"
       }
     ],
     "automation": {
       "parameters": {
-        "msrMode": "grummons-z-perp",
-        "viewerLeftIsPatientRight": true
+        "viewerLeftIsPatientRight": true,
+        "calibrationMode": "manual",
+        "pixelsPerMm": 8.000168840282209,
+        "landmarksJson": "{\"ZR\": {\"x\": 520, \"y\": 982}, \"ZL\": {\"x\": 1169, \"y\": 994}, \"Cg\": {\"x\": 845, \"y\": 998}, \"ANS\": {\"x\": 829, \"y\": 1351}, \"ZA_R\": {\"x\": 357, \"y\": 1254}, \"ZA_L\": {\"x\": 1318, \"y\": 1261}}"
       }
     }
   }

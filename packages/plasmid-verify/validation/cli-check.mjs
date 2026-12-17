@@ -13,7 +13,7 @@ const command = values.executable
   ? [resolve(values.executable)]
   : [process.execPath, fileURLToPath(new URL("../bin/plasmid-verify.js", import.meta.url))];
 
-const examples = JSON.parse(await readFile(new URL("../../../apps/plasmid-verify/examples.json", import.meta.url), "utf8"));
+const examples = JSON.parse(await readFile(new URL("../../../test/example-fixtures/plasmid-verify.json", import.meta.url), "utf8"));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const failures = [];

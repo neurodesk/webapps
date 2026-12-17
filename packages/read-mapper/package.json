@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/read-mapper",
-  "version": "0.1.20261213",
+  "version": "0.1.20261216",
   "description": "Minimizer seed-and-extend read mapper for amplicon, viral, and plasmid references exporting BAM, BAI, and SAM",
   "type": "module",
   "license": "MIT",

@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { APP, DEFAULT_MODEL_ID, MODEL, MODEL_IDS, MODELS, resolveModel } from "../src/config.js";
+import { DEFAULT_MODEL_ID, MODEL, MODEL_IDS, MODELS, resolveModel } from "../src/config.js";
 import { labelColormap, outputName, segmentationSettings } from "../src/settings.js";
-
-test("APP exports canonical metadata", () => {
-  assert.equal(APP.id, "cellpose");
-  assert.equal(APP.title, "Cellpose");
-  assert.match(APP.version, /^\d+\.\d+\.\d{8}$/);
-});
 
 test("manifest pins cyto3 and nuclei models with immutable Hugging Face URLs and checksums", () => {
   assert.deepEqual(MODEL_IDS, ["cyto3", "nuclei"]);

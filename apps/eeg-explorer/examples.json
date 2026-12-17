@@ -1,0 +1,64 @@
+[
+  {
+    "id": "openneuro-ds003775-rest-edf",
+    "label": "64-ch resting eyes-closed EEG (OpenNeuro ds003775, EDF)",
+    "description": "BioSemi 64-channel 10-10 eyes-closed resting-state human EEG (1024 Hz, 12 s lossless slice from t=30–42 s, 50 Hz mains) from OpenNeuro ds003775 v1.2.1 (Hatlestad-Hall et al., 2022, CC0).",
+    "expectedResult": "Produces 64/64 good EEG channels (mapped to 10-10 scalp topomap) with median RMS 7.1 µV, relative alpha 64.4% (O1 86.2%, Oz 85.5%, O2 86.4%), and Individual Alpha Frequency peak 10.37 Hz.",
+    "files": [
+      {
+        "role": "recording",
+        "name": "rest_eyesclosed_64ch.edf",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/rest_eyesclosed_64ch.edf",
+        "sha256": "f21db9e51e090b7708cdd9a3d8e130243eb48c835f66b9fd48a1aabf14adb4d4",
+        "bytes": 1589504
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "reference": "car",
+        "highpassHz": 0.5,
+        "lowpassHz": 70,
+        "notchHz": 50,
+        "spectrogramChannel": "auto",
+        "filterOrder": 4,
+        "welchWindowSec": 2,
+        "welchOverlapPct": 50,
+        "excludeBadFromCar": true,
+        "startSec": 0,
+        "durationSec": 0
+      }
+    }
+  },
+  {
+    "id": "openneuro-ds002778-rest-bdf",
+    "label": "32-ch resting healthy control EEG (OpenNeuro ds002778, 24-bit BDF)",
+    "description": "BioSemi 24-bit BDF resting-state healthy control EEG (512 Hz, 16 s lossless slice from t=30–46 s, 32 scalp EEG + 8 EXG + Status trigger, 60 Hz mains) from OpenNeuro ds002778 v1.0.5 (Jackson et al., 2019, CC0).",
+    "expectedResult": "Decodes 32 good scalp EEG channels while excluding 8 EXG and Status channels from CAR and topomap, yielding median RMS 12.1 µV, delta 60.3%, alpha 13.7% (O2 23.1%), and beta 15.1%.",
+    "files": [
+      {
+        "role": "recording",
+        "name": "rest_healthy_32ch.bdf",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0b20de3eec996544836cb4617ada4df570d94878/eeg-explorer/examples/rest_healthy_32ch.bdf",
+        "sha256": "48e3dab5fae543e383d95e1eb590dc47c6322be1869a9de86f49fbd2652474c4",
+        "bytes": 1018368
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "reference": "car",
+        "highpassHz": 0.5,
+        "lowpassHz": 70,
+        "notchHz": 60,
+        "spectrogramChannel": "auto",
+        "filterOrder": 4,
+        "welchWindowSec": 2,
+        "welchOverlapPct": 50,
+        "excludeBadFromCar": true,
+        "startSec": 0,
+        "durationSec": 0
+      }
+    }
+  }
+]

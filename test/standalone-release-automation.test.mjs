@@ -422,15 +422,16 @@ test('a suite entry must match its release and every file it lists', async () =>
 
 test('the nightly suite release announces every succeeded suite in one catalog dispatch', async () => {
   const standalone = await workflow('standalone.yml');
-  const publish = standalone.jobs.publish;
+  const suiteFlow = await workflow('desktop-suite.yml');
+  const publish = suiteFlow.jobs.publish;
   assert.equal(publish.permissions.contents, 'write');
   assert.ok(publish.steps.some((step) => (step.run || '').includes('node scripts/desktop/publish.mjs')));
-  assert.ok(!publish.steps.some((step) => (step.run || '').includes(CATALOG_DISPATCH)), 'publish matrix legs do not dispatch one catalog run each');
-  assert.ok(publish.steps.some((step) => step.uses?.startsWith('actions/upload-artifact@') && step.with?.name === 'published-suite-${{ matrix.suite.catalog }}'), 'publish records each succeeded suite as an artifact');
+  assert.ok(!publish.steps.some((step) => (step.run || '').includes(CATALOG_DISPATCH)), 'publish suite legs do not dispatch one catalog run each');
+  assert.ok(publish.steps.some((step) => step.uses?.startsWith('actions/upload-artifact@') && step.with?.name === 'published-suite-${{ inputs.catalog }}'), 'publish records each succeeded suite as an artifact');
   const announce = standalone.jobs.announce;
   assert.ok(announce, 'standalone.yml has a fan-in announce job');
-  assert.deepEqual(announce.needs, ['bundle', 'publish']);
-  assert.match(announce.if, /needs\.publish\.result == 'success' \|\| needs\.publish\.result == 'failure'/, 'announce runs even if one suite leg failed so succeeded suites are still listed');
+  assert.deepEqual(announce.needs, ['bundle', 'suite']);
+  assert.match(announce.if, /needs\.suite\.result == 'success' \|\| needs\.suite\.result == 'failure'/, 'announce runs even if one suite leg failed so succeeded suites are still listed');
   assert.equal(announce.permissions.contents, 'write');
   assert.ok(announce.steps.some((step) => step.uses?.startsWith('actions/download-artifact@') && step.with?.pattern === 'published-suite-*'), 'announce downloads only succeeded suite receipts');
   const dispatchStep = announce.steps.find((step) => (step.run || '').includes(CATALOG_DISPATCH));

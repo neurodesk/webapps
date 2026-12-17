@@ -1,6 +1,6 @@
 {
   "name": "occlusion-map",
-  "version": "0.0.20261213",
+  "version": "0.0.20261216",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -14,8 +14,7 @@
   },
   "dependencies": {
     "@neurodesk/dental-core": "workspace:*",
-    "@neurodesk/webapp-components": "workspace:*",
-    "fast-png": "8.0.0"
+    "@neurodesk/webapp-components": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "^1.44.0",
