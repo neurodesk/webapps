@@ -15,7 +15,7 @@ const source = await build({
   format: 'iife', globalName: 'rover', bundle: true, write: false,
 });
 const scenarios = await build({
-  stdin: {contents:"export * from './academy-data.js'; export {gate} from './telemetry.js';",resolveDir:fileURLToPath(new URL('../src/', import.meta.url))},
+  stdin: {contents:"export * from './academy-data.js'; export {gate} from './telemetry.js'; export {buildTrial, inCampus} from './campus-games.js';",resolveDir:fileURLToPath(new URL('../src/', import.meta.url))},
   format: 'iife', globalName: 'games', bundle: true, write: false,
 });
 const browser = await chromium.launch();
@@ -49,6 +49,33 @@ try {
           });
         }
       };
+      // Use the same public evidence as the browser. No server keys or seeds.
+      function campusEntry(e, own) {
+        const { kind, stage: j, prompt: q } = e;
+        if (kind === 'commandDeck') {
+          const input = Number(q.code.split(own.station + ' = ')[1].split(/\s/)[0]);
+          const numbers = q.title.match(/\d+/g).map(Number);
+          const cost = numbers.at(-1);
+          return [[input * 2 + cost, 32 - input - cost, input * 3 + numbers[0] - cost][j]];
+        }
+        if (kind === 'heist') {
+          const [a,b,c,d,token] = q.code.replace(/p\d = /g, '').match(/\d+/g).map(Number);
+          return [[a+d, (b+c+token)%10, 10*token+d%10][j]];
+        }
+        if (kind === 'distortion') {
+          const [, , , duration, first, , third, last] = q.code.match(/\d+/g).map(Number);
+          return [[third - Number(q.title.match(/\d+/)?.[0]), (last-first)/duration, last/1000][j]];
+        }
+        if (kind === 'breakLab') {
+          const [m,b] = q.demand;
+          const x = j ? own.observed.findIndex((v,k) => v !== m*k+b) : 3;
+          return [x,m*x+b];
+        }
+        for (let a=0; a<=12; a++) for (let b=0; b<=12-a; b++) for (let c=0; c<=12-a-b; c++) {
+          if (window.games.buildTrial(kind,q.demand,[a,b,c]).pass) return [a,b,c];
+        }
+        throw new Error('No feasible design for ' + kind);
+      }
       window.students = Array.from({ length: Math.min(100,total - group * 100) }, (_, i) => {
         const seat = { choice: (group * 100 + i) % 3 };
         const client = window.rover.roomClient({
@@ -109,11 +136,18 @@ try {
               if(e.seed||e.group!=null||e.results||e.solution!=null||e.policies||e.targets||e.lanes||e.hits)window.traffic.errors.push('engineering disclosure');
               if(!e.closed&&seat.inFlight!==e.id+'-'+e.stage){
                 seat.inFlight=e.id+'-'+e.stage;
-                const payload=['commandDeck','heist','distortion'].includes(e.kind)?{values:[3]}:e.kind==='breakLab'?{values:[3,8]}:['expo','defenceGrid'].includes(e.kind)?{values:[4,4,4]}:e.kind==='exchange'?{values:[2,0,-1,2,0,-1]}:e.kind==='cascade'?{values:e.prompt.demand}:e.kind==='bots'?{values:[2,3,4,1,3,4]}:e.kind==='sabotage'?{x:3,expected:9,pick:1}:e.prompt.choices?{pick:0}:{x:3};
+                const payload=window.games.inCampus(e.kind)?{values:campusEntry(e,s.me.cadet)}:e.kind==='exchange'?{values:[2,0,-1,2,0,-1]}:e.kind==='cascade'?{values:e.prompt.demand}:e.kind==='bots'?{values:[2,3,4,1,3,4]}:e.kind==='sabotage'?{x:3,expected:9,pick:1}:e.prompt.choices?{pick:0}:{x:3};
                 client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,...payload});
               }
               if(s.me.cadet?.sent)seat[e.kind+e.stage]=true;
-              if(e.closed&&e.entries===total&&e.ending)seat[e.kind+'Done']=true;
+              if(e.closed&&e.entries===total&&e.ending){
+                if(window.games.inCampus(e.kind)){
+                  const minimum = ['defenceGrid','expo'].includes(e.kind) ? 270 : 300;
+                  if(e.board?.length !== 4 || e.board.some(row=>row.points < minimum) || !s.me.cadet?.last?.passed)
+                    window.traffic.errors.push('incorrect standings for '+e.kind);
+                }
+                seat[e.kind+'Done']=true;
+              }
             }
             if(s.campaign?.kind==='human'){
               const e=s.campaign;

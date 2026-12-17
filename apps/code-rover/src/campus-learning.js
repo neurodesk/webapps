@@ -69,11 +69,14 @@ export function coaching(data, w, query, turn = 0, last = -1, variant = turn) {
   const issue = notebookQueue(data).find((x) => x.week === w && !x.retried);
   const prior = requires[w - 1];
   const evidence = readinessRows(data)[w - 1];
-  const follow = /^(simpler|again|more|why|hint|example|explain|another|next|help)\b/i.test(query.trim());
+  // Only a request for another hint carries the current subject and hint level.
+  const request = query.trim().toLowerCase().replace(/[?!.]+$/, '').replace(/\s+/g, ' ');
+  const follow = /^(?:simpler|again|more|why|hint|example|explain|another|next|help|explain that|(?:a |another |next |simpler )(?:hint|example))(?:,? please)?$/.test(request);
   const inferred = infer(query);
-  const idx = inferred >= 0 ? inferred : follow ? (last >= 0 ? last : issue?.index ?? -1) : -1;
+  const review = request === 'help with my mistakes';
+  const idx = inferred >= 0 ? inferred : follow && last >= 0 ? last : review || follow ? issue?.index ?? -1 : -1;
   const subject = topics[idx];
-  const level = follow ? Math.min(2, turn) : 0;
+  const level = follow && idx === last ? Math.min(2, turn) : 0;
   const inferredWeek = [4, 3, 2, 5, 4, 1, 5, 8, 3][idx];
   const use = subject && w < inferredWeek ? inferredWeek : w;
   const n = 3 + (variant % 17);
@@ -243,10 +246,11 @@ export function paperStage(w, i) {
 }
 export function paperJourney(panel, ctx) {
   const { week: w, player, open } = ctx;
-  const row = (player.data['cadet-' + w] ??= {});
+  const key = 'cadet-' + w;
+  const record = () => (player.data[key] ??= {});
   const root = node('div', '', 'rover-stack');
   const levels = ['Worked structure', 'Logic cue', 'Blank paper'];
-  const next = levels.findIndex((_, i) => !(row.inkPass & (1 << i)));
+  const next = levels.findIndex((_, i) => !(player.data[key]?.inkPass & (1 << i)));
   const weak = weakest(player.data, w, 1, undefined, w)[0].w;
   const choose = field(
     'inkLevel',
@@ -276,9 +280,9 @@ export function paperJourney(panel, ctx) {
     const scratch = notebookCell(
       'inkCopy',
       'Transcription of your paper answer',
-      row[k] ?? '',
+      player.data[key]?.[k] ?? '',
       (text) => {
-        row[k] = text;
+        record()[k] = text;
         player.save();
       },
       7,
@@ -309,7 +313,8 @@ export function paperJourney(panel, ctx) {
       });
       run.disabled = !scratch.value.trim();
       const tally = status('inkTally');
-      const record = action('keepInk', 'Record practice marks', () => {
+      const keep = action('keepInk', 'Record practice marks', () => {
+        const row = record();
         const [syntax, first, second] = marks.map((label) => Number(label.firstChild.checked));
         row.guide = syntax;
         row.handScore = first + second;
@@ -341,7 +346,7 @@ export function paperJourney(panel, ctx) {
         box(
           note('Unofficial self-marks. Writing assistance never increases independent credit.'),
           ...marks,
-          record,
+          keep,
           tally,
         ),
         group(
@@ -355,7 +360,7 @@ export function paperJourney(panel, ctx) {
       );
     }
     const form = box(
-      node('strong', levels[i] + (row.inkPass & (1 << i) ? ' · previously completed' : '')),
+      node('strong', levels[i] + (player.data[key]?.inkPass & (1 << i) ? ' · previously completed' : '')),
       note(item.prompt),
     );
     if (i === 0)

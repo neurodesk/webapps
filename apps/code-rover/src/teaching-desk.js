@@ -219,8 +219,10 @@ export function controlPad(read, startDemo) {
       (s.quiet ? 'Low bandwidth on' : 'Normal bandwidth') +
       ' · ' +
       (s.hold ? 'Paused' : count ? 'Connection problems. Consider paper fallback.' : 'Class active');
-    const w =
-      s.campaign?.week || s.voyage?.week || s.segment?.week || s.week || Number($('liveWeek')?.value) || 1;
+    const selected = Number($('liveWeek')?.value);
+    const activeSlide = s.segment?.part !== 'off' && s.segment?.week;
+    const planning = s.phase === 'lobby' || s.phase === 'results';
+    const w = s.campaign?.week || s.voyage?.week || activeSlide || (planning && selected) || s.week || 1;
     if (w !== week) {
       week = w;
       local.replaceChildren(emergencyKit(w, 'Live'));
@@ -228,7 +230,7 @@ export function controlPad(read, startDemo) {
     const reports=findings(s.term||{});
     gauge.refresh(s,reports);
     flight.refresh(s,reports);
-    const key = JSON.stringify([s.term,s.campaign?.id,s.campaign?.stage,s.campaignDesk?.cause,s.campaign?.closed,s.hold]);
+    const key = JSON.stringify([w,s.term,s.campaign?.id,s.campaign?.stage,s.campaignDesk?.cause,s.campaign?.closed,s.hold]);
     if (previous !== key && s.term) {
       previous = key;
       heat.replaceChildren(teachingNext(reports,w),examplePanel(s,startDemo),evidencePanel(s.term));

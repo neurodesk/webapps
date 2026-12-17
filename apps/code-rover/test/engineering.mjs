@@ -68,12 +68,22 @@ try {
     await p.locator('#arena:visible').waitFor();
     return p;
   };
+  if (process.argv.includes('--campus')) {
+    await see(host, '#touchDesk', 'W8 · Next teaching move');
+    await host.selectOption('#liveWeek', '6');
+    await see(host, '#touchDesk', 'W6 · Next teaching move');
+    await host.selectOption('#liveWeek', '8');
+    await projection.getByAltText('Join room ' + code).waitFor();
+    await projection.evaluate(() => { window.joinButton = document.getElementById('bigStage'); });
+  }
   const a = await join(),
     c = await join();
   const d = await join();
   const racers = [a, c, d];
   await a.setViewportSize({ width: 320, height: 720 });
   if (process.argv.includes('--campus')) {
+    await see(projection, 'body', '3 online');
+    assert(await projection.evaluate(() => window.joinButton && window.joinButton === document.getElementById('bigStage')));
     for (const [kind] of campusGames) {
       await start(kind);
       for (let i = 0; i < 3; i++) {
@@ -85,11 +95,35 @@ try {
         if (kind === 'breakLab' && i) await see(a, '#campaignStage', 'Rival');
         const cell = a.locator('#campaignPython');
         const starter = await cell.inputValue();
+        if (kind === 'commandDeck' && !i) {
+          await cell.fill('while True:\n    pass');
+          await button(a, 'runCampaign');
+          await see(a, '#campaignFeedback', 'Running Python', 90000);
+          await cell.fill(starter);
+          await see(a, '#campaignFeedback', 'Stopped.', 7000);
+          await expect(a.locator('#runCampaign')).toBeEnabled();
+        }
         if (kind === 'defenceGrid' && !i) {
           await cell.fill('burst = 13\nbeam = slow = 0');
           await button(a, 'runCampaign');
           await see(a, '#campaignFeedback', '12 tokens', 90000);
           await expect(a.locator('#sendCampaign')).toBeDisabled();
+        }
+        if (kind === 'heist') {
+          const expression = ['packets[0]+packets[3]', '(packets[1]+packets[2]+token)%10', 'token*10+packets[3]%10'][i];
+          const solution = starter.replace('result = 0', 'result = ' + expression);
+          await Promise.all(racers.map(async (student) => {
+            await see(student, '#campaignStage', stages[kind][i]);
+            await student.fill('#campaignPython', solution + '\n# PRIVATE_LAP');
+            await button(student, 'runCampaign');
+            await expect(student.locator('#sendCampaign')).toBeEnabled({ timeout: 90000 });
+            await button(student, 'sendCampaign');
+            await see(student, '#campaignReceipt', 'recorded');
+          }));
+          await see(host, '#campaignStage', '3 submitted');
+          await seal(kind, i);
+          await see(projection, 'body', 'Locks cracked ' + (i + 1) + ' / 3');
+          continue;
         }
         await cell.fill(starter + '\n# PRIVATE_LAP');
         await button(a, 'runCampaign');

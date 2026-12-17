@@ -4,7 +4,7 @@ export const campusGames = [
   ['heist', 'Code Heist'],
   ['defenceGrid', 'Python Tower Defence'],
   ['expo', 'Engineering Hackathon'],
-  ['breakLab', 'Break My Code'],
+  ['breakLab', 'Break My Code · crew traps'],
   ['distortion', 'The Impossible Graph'],
 ];
 export const inCampus = (id) => campusGames.some(([k]) => id === k);

@@ -145,9 +145,11 @@ export function projectorPage(token) {
   document.body.replaceChildren(screen);
   document.title = 'ENGG1001 · Classroom display';
   let city,cityInfo,expiry, previous, step, game, headerText, publicNotes, voyage, replay, wide=false;
+  let joinImage, joinRoom;
   function blank() {
     voyage=null;
     previous = replay = null;
+    joinRoom = joinImage = null;
     game = null;
     root.replaceChildren(node('strong', 'Waiting for the lecturer display…', 'rover-title'));
   }
@@ -156,15 +158,20 @@ export function projectorPage(token) {
     clearTimeout(expiry);
     if (!s) return blank();
     expiry = setTimeout(blank, 75000);
-    const signature = JSON.stringify(s);
-    if (signature === previous) return;
+    // Joining students change the counter without disturbing a slide, focus or replay.
+    const { online, ...content } = s;
+    const signature = JSON.stringify(content);
+    const tally=online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
+    if (signature === previous) {
+      if (headerText.textContent !== tally) headerText.textContent = tally;
+      return;
+    }
     previous = signature;
     const now = s.campaign?.id ?? s.voyage?.id ?? s.colony?.step ?? s.segment?.id;
     if (step !== now) screen.scrollTop = 0;
     const prior = now === step && s.campaign?.kind === 'rescue' && root.querySelector('details');
     const focused = prior && prior.contains(document.activeElement);
     step = now;
-    const tally=s.online+' online · '+s.voted+' voted · '+s.solved+' passed'+(s.season?' · '+s.season:'');
     const questions=s.questions.map(q=>node('div','▲ '+q.votes+' · '+q.text,'rover-choice'));
     // A changing join count or question must not restart a sealed design replay.
     const stable = !s.hold && s.campaign && (festival(s.campaign.kind)||inStudio(s.campaign.kind)||s.campaign.kind==='demo'||s.campaign.kind==='commons'||(s.campaign.closed&&(s.campaign.best||s.campaign.launched)));
@@ -198,12 +205,15 @@ export function projectorPage(token) {
       return;
     }
     game=null;
-    const qr = qrcode(0, 'M');
-    qr.addData(location.origin + location.pathname + '?room=' + s.room);
-    qr.make();
-    const image = node('img');
-    image.alt = 'Join room ' + s.room;
-    image.src = qr.createDataURL(5, 20);
+    if (!joinImage || joinRoom !== s.room) {
+      const qr = qrcode(0, 'M');
+      qr.addData(location.origin + location.pathname + '?room=' + s.room);
+      qr.make();
+      joinRoom = s.room;
+      joinImage = node('img');
+      joinImage.alt = 'Join room ' + s.room;
+      joinImage.src = qr.createDataURL(5, 20);
+    }
     const header = node('div', '', 'rover-header');
     headerText=node('span',tally,'rover-goal');
     header.append(node('strong', 'ENGG1001 · Room ' + s.room, 'rover-title'),
@@ -211,7 +221,7 @@ export function projectorPage(token) {
       action('fullScreen', 'Full screen', () => {if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>{});}));
     const grid = node('div', '', 'rover-grid');
     const body = node('div', '', 'rover-stack');
-    const join = box(image, node('strong', location.host + ' → Live'), node('strong', s.room, 'rover-title'));
+    const join = box(joinImage, node('strong', location.host + ' → Live'), node('strong', s.room, 'rover-title'));
     const applyWide=()=>{
       join.hidden=wide;
       root.className=wide?'nd-report-presentation rover-block':'rover-lab rover-block';

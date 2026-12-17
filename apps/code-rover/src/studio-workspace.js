@@ -1,14 +1,11 @@
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
 import { notebookCell } from './practice-studio.js';
-import { studios, notebookExport } from './studio-projects.js';
+import { studios, notebookExport, unfinishedStudio } from './studio-projects.js';
 
-export function projectBench(panel, { player, execute, stop, week }) {
-  let active = studios.findIndex((p, i) => {
-    const item = player.data['studio-' + (i + 1)];
-    return item && item.medals !== 15;
-  });
-  if (active < 0) active = Math.floor((week - 1) / 2);
+export function projectBench(panel, { player, execute, stop, week, selectedStudio, selectStudio }) {
+  const resume = unfinishedStudio(player.data);
+  let active = selectedStudio ?? (resume >= 0 ? resume : Math.floor((week - 1) / 2));
   const display = node('div', '', 'rover-stack');
   function download(all) {
     const book = notebookExport(player.data, all ? undefined : [active]);
@@ -29,6 +26,7 @@ export function projectBench(panel, { player, execute, stop, week }) {
       (v) => {
         stop();
         active = Number(v);
+        selectStudio(active);
         show();
       },
     ),
@@ -37,7 +35,7 @@ export function projectBench(panel, { player, execute, stop, week }) {
   function show() {
     const p = studios[active];
     const key = 'studio-' + (active + 1);
-    const row = (player.data[key] ??= {});
+    const draft = () => (player.data[key] ??= {});
     const msg = status('studioStatus');
     const heading = node('strong', p.title, 'rover-title');
     let revision = 0;
@@ -48,7 +46,7 @@ export function projectBench(panel, { player, execute, stop, week }) {
     function mark() {
       pins.forEach((pin, i) => {
         pin.textContent =
-          'W' + p.weeks[i] + '  ·  Cell ' + (i + 1) + (row.medals & (1 << i) ? '  ·  previously passed' : '');
+          'W' + p.weeks[i] + '  ·  Cell ' + (i + 1) + (player.data[key]?.medals & (1 << i) ? '  ·  previously passed' : '');
       });
     }
     async function through(last) {
@@ -57,19 +55,23 @@ export function projectBench(panel, { player, execute, stop, week }) {
         source: (i ? '' : p.data + '\n') + el.value,
         check: p.stages[i].check,
       }));
-      if (cells.some((_, i) => editors[i].value !== (row['cell' + i] ?? p.stages[i].start))) {
+      function changed() {
+        if (cells.every((_, i) => editors[i].value === (player.data[key]?.['cell' + i] ?? p.stages[i].start)))
+          return false;
         msg.textContent = 'This project changed in another tab. Reopen it to review the latest cells.';
-        return;
+        return true;
       }
+      if (changed()) return;
       buttons.forEach((b) => (b.disabled = true));
       outputs.forEach((o) => o.replaceChildren());
       try {
         const results = await execute(cells.map((c) => c.source).join('\n'), msg, [], false, cells);
-        if (!msg.isConnected || revision !== version) return;
+        if (!msg.isConnected || revision !== version || changed()) return;
         if (!results) {
           if (!msg.textContent) msg.textContent = 'Finish your current run, then try again.';
           return;
         }
+        let passed = 0;
         results.forEach((result, i) => {
           const el = outputs[i];
           if (result.text) el.append(codeBlock(result.text));
@@ -79,13 +81,17 @@ export function projectBench(panel, { player, execute, stop, week }) {
             chart.src = 'data:image/png;base64,' + result.image;
             el.append(chart);
           }
-          if (result.passed) row.medals = (row.medals || 0) | (1 << i);
+          if (result.passed) passed |= 1 << i;
           el.append(
             note(result.error || (result.passed ? 'Passed this run' : 'Check the result. ' + p.stages[i].hint)),
           );
         });
-        mark();
-        player.save();
+        if (passed) {
+          const row = draft();
+          row.medals = (row.medals || 0) | passed;
+          player.save();
+          mark();
+        }
         msg.textContent = results.every((r) => r.passed)
           ? last === 3
             ? 'Project verified from a clean start.'
@@ -101,11 +107,11 @@ export function projectBench(panel, { player, execute, stop, week }) {
       const editor = notebookCell(
         'studioCell' + i,
         'Cell ' + (i + 1) + ' · ' + cell.goal,
-        row['cell' + i] ?? cell.start,
+        player.data[key]?.['cell' + i] ?? cell.start,
         (text) => {
           revision++;
           stop();
-          row['cell' + i] = text;
+          draft()['cell' + i] = text;
           player.save();
           outputs.slice(i).forEach((o) => o.replaceChildren());
           msg.textContent = 'Edited cell ' + (i + 1) + '. Run again to refresh dependent outputs.';

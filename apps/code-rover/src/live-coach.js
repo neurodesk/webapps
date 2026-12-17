@@ -182,6 +182,7 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
   const voyage = liveVoyage({send,book,notebook});
   const twin=director(),resources=node('div','','rover-stack');
   let launchWeek,touch;
+  $('liveWeek').addEventListener('change', () => touch?.refresh());
   function begin(lesson,projected=false) {
     if (active() || pending) return;
     if(projected === true){project();launchWeek=lesson.week}

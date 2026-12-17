@@ -114,6 +114,10 @@ for(const p of studios){
    assert(!fresh,p.title+' starter');
    sequence+='\n'+cell.answer;
    assert(run(sequence,'bool('+cell.check+')')[1],p.title+' '+cell.goal);
+   if(sequence.includes('import numpy as np')){
+     const unaliased=sequence.replaceAll('import numpy as np','import numpy').replaceAll('np.','numpy.');
+     assert(run(unaliased,'bool('+cell.check+')')[1],p.title+' without alias '+cell.goal);
+   }
  }
 }
 for(let w=1;w<=14;w++)for(let v=1;v<=20;v++){

@@ -2,13 +2,55 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { campusPlan, reviewText } from '../src/campus-lecture.js';
 import { paperStage, dailyRoute, coaching } from '../src/campus-learning.js';
-import { readTerm } from '../src/semester.js';
+import { choices, readTerm } from '../src/semester.js';
 import { minutes } from '../src/autopilot.js';
 import { traceCard } from '../src/study-bank.js';
 import { Notebook } from '../src/kernel.js';
 import { exportProgress, importProgress, merge } from '../src/journal.js';
-import { notebookExport } from '../src/studio-projects.js';
+import { notebookExport, unfinishedStudio } from '../src/studio-projects.js';
 import { campusGames } from '../src/campus-games.js';
+import { campaigns } from '../src/campaign.js';
+import { topics } from '../src/inference.js';
+
+test('the lecturer can distinguish individual and crew traps in both game lists', () => {
+  for (const entries of [campaigns, choices]) {
+    const labels = new Map(entries);
+    assert.equal(labels.get('breakCode'), 'Break My Code');
+    assert.equal(labels.get('breakLab'), 'Break My Code · crew traps');
+  }
+});
+
+test('Pip carries explicit follow-ups, but starts a new question with a hint', () => {
+  const first = coaching({}, 8, 'Why is the index out of range?');
+  assert.equal(first.idx, 3);
+  const simpler = coaching({}, 8, 'Simpler, please!', 1, first.idx);
+  assert.equal(simpler.idx, first.idx);
+  assert.equal(simpler.level, 1);
+  const fresh = coaching({}, 8, 'Why do both lists change?', 2, simpler.idx);
+  assert.equal(fresh.idx, 6);
+  assert.equal(fresh.level, 0);
+  assert.ok(fresh.response.includes(topics[6][2]));
+  assert.ok(!fresh.response.includes(fresh.example.why));
+  assert.equal(coaching({}, 8, 'Why?', 1, fresh.idx).level, 1);
+  for (const q of ['Why is Mars red?', 'Help me with a telescope', 'Explain Saturn']) {
+    const unknown = coaching({}, 8, q, 2, fresh.idx);
+    assert.equal(unknown.idx, -1);
+    assert.equal(unknown.level, 0);
+    assert.match(unknown.response, /could not match/);
+  }
+  const review = coaching({ 'log-8': { issue7: 3 } }, 8, 'Help with my mistakes', 2, fresh.idx);
+  assert.equal(review.idx, 7);
+  assert.equal(review.level, 0);
+});
+
+test('studio resume ignores empty visits, blank entries and completed projects', () => {
+  const data = { 'studio-1': {}, 'studio-2': { cell0: '  ', medals: 0 }, 'studio-3': { cell2: 'done', medals: 15 } };
+  assert.equal(unfinishedStudio(data), -1);
+  data['studio-6'] = { cell3: 'gain = 1' };
+  assert.equal(unfinishedStudio(data), 5);
+  data['studio-4'] = { medals: 3 };
+  assert.equal(unfinishedStudio(data), 3);
+});
 
 test('all fourteen teaching routes survive the semester archive and have valid steps', () => {
   const plans = {};

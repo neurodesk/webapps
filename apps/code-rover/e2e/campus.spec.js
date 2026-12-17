@@ -27,6 +27,13 @@ test('campus routes, keyboard coaching and device checklist work on a narrow scr
   await expect(p.locator('#pipReply')).toContainText('output');
   await p.click('#simplerPip');
   await expect(p.locator('#pipTry')).toHaveValue('');
+  await p.fill('#askLocal', 'Why do both lists change?');
+  await p.press('#askLocal', 'Enter');
+  await expect(p.locator('#launchPanel')).toContainText('Do both names point to the same object?');
+  await expect(p.locator('#launchPanel')).not.toContainText('Both names point to one list.');
+  await p.fill('#askLocal', 'Why is Mars red?');
+  await p.press('#askLocal', 'Enter');
+  await expect(p.locator('#launchPanel')).toContainText('could not match');
   await fits();
   await p.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
   const tabs = await p.evaluate(async () => {
@@ -43,6 +50,45 @@ test('campus routes, keyboard coaching and device checklist work on a narrow scr
   expect(report).not.toContain('Why is the index');
   await fits();
   expect(errors).toEqual([]);
+});
+
+test('visiting a notebook or a paper prompt cannot pin a new week to an empty draft', async ({ page: p }) => {
+  await p.goto('./?today=studio&week=1');
+  const picker = p.locator('#studioSelect');
+  await expect(picker).toHaveValue('0');
+  await p.selectOption('#todayWeek', '8');
+  await expect(picker).toHaveValue('3');
+  await p.selectOption('#todayMode', 'papers');
+  await expect(p.locator('#inkCopy')).toHaveValue('');
+  await p.selectOption('#todayMode', 'studio');
+  await p.fill('#studioCell0', 'n = 77');
+  const rows = await p.evaluate((key) => JSON.parse(localStorage.getItem(key)), progressKey);
+  expect(rows['studio-1']).toBeUndefined();
+  expect(rows['cadet-8']?.ink0).toBeUndefined();
+  expect(rows['studio-4'].cell0).toBe('n = 77');
+  await p.goto('./?today=studio&week=2');
+  await expect(picker).toHaveValue('0');
+  await p.selectOption('#studioSelect', '2');
+  await p.reload();
+  await expect(picker).toHaveValue('2');
+  await p.goto('./?today=studio');
+  await expect(picker).toHaveValue('3');
+  await expect(p.locator('#studioCell0')).toHaveValue('n = 77');
+});
+
+test('the solar project generates its figure in a fresh notebook kernel', async ({ page: p }) => {
+  test.setTimeout(140000);
+  await p.goto('./?today=studio&week=3');
+  await expect(p.locator('#studioSelect')).toHaveValue('1');
+  for (const [i, cell] of studios[1].stages.entries()) await p.fill('#studioCell' + i, cell.answer);
+  await p.click('#studioRun3');
+  await expect(p.locator('#studioStatus')).toContainText('Project verified', { timeout: 119000 });
+  const chart = p.getByAltText(/Notebook figure for Find gain/);
+  await expect(chart).toBeVisible();
+  expect(await chart.evaluate(async (image) => {
+    await image.decode();
+    return image.naturalWidth;
+  })).toBeGreaterThan(50);
 });
 
 test('run dependent cells from fresh Python, save drafts and export an unexecuted portfolio', async ({

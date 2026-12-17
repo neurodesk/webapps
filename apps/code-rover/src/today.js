@@ -1,5 +1,6 @@
 import {campusScene} from './campus-scene.js';
 import {projectBench} from './studio-workspace.js';
+import {studios} from './studio-projects.js';
 import {mentor, paperJourney, dailyCard} from './campus-learning.js';
 import {flashcards} from "./revision-room.js";
 import {mix,playlist} from './field-test.js';
@@ -289,6 +290,7 @@ export function todayPanel(deps) {
   let mode = 'home',
     preferred,
     capstoneWeek,
+    selectedStudio,
     index = 0,
     cleanup,
     job;
@@ -344,7 +346,10 @@ export function todayPanel(deps) {
       capstoneWeek = Math.max(8, nextWeek(deps.player.data, w || preferred || deps.room()?.week));
     mode = modes.some((a) => a[0] === m) ? m : 'home';
     if (w && m !== 'capstone') preferred = nextWeek(deps.player.data, w);
-    if (Number.isInteger(i) && disciplines[i]) index = i;
+    // A direct project link or a chosen teaching week takes precedence over auto-resume.
+    if (mode === 'studio') {
+      selectedStudio = Number.isInteger(i) && studios[i] ? i : preferred ? Math.floor((preferred - 1) / 2) : undefined;
+    } else if (Number.isInteger(i) && disciplines[i]) index = i;
     deps.view('today');
   }
   function render() {
@@ -379,7 +384,13 @@ export function todayPanel(deps) {
     if(mode==='beginner') { const focus=action('beginnerFocus','Focus on this step',()=>{tabs.hidden=!tabs.hidden;focus.textContent=tabs.hidden?'Show course controls':'Focus on this step';$('inputSection').open=!tabs.hidden;$('viewer').scrollIntoView({block:'start'})}); host.prepend(group(focus,action('beginnerExit','Exit beginner mode',()=>open('home')))); }
     if(mode==='journey')panel.append(group(action('mixNow','My revision playlist',()=>open('mix')),action('myConfidence','Confidence record',()=>open('confidence')),action('readinessNow','Exam readiness map',()=>open('evidence')),action('writeExam','Paper and Python',()=>open('written'))));
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches)panel.animate?.([{opacity:.4,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:180});
-    cleanup = start[mode](panel, { ...deps, week, index, mode, execute, open, stop });
+    function selectStudio(i) {
+      selectedStudio = i;
+      const url = new URL(location.href);
+      url.searchParams.set('project', i + 1);
+      history.replaceState(null, '', url);
+    }
+    cleanup = start[mode](panel, { ...deps, week, index, mode, execute, open, stop, selectedStudio, selectStudio });
     if (mode === 'home') {
       const choices = panel.firstElementChild;
       choices.after(tabs);
@@ -429,6 +440,7 @@ export function todayPanel(deps) {
     if (preferred || mode === 'capstone') url.searchParams.set('week', week);
     else url.searchParams.delete('week');
     if (mode === 'projects') url.searchParams.set('project', index + 1);
+    if (mode === 'studio' && selectedStudio != null) url.searchParams.set('project', selectedStudio + 1);
     history.replaceState(null, '', url);
   }
   window.addEventListener('hashchange',()=>{

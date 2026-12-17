@@ -45,7 +45,7 @@ export const studios = [
         'Calculate spills for 20, 50 and 80 mm as a NumPy vector.',
         'Apply np.maximum to volumes minus capacity.',
         'import numpy as np\nspills = np.maximum(volume(np.array([20,50,80])/1000) - capacity, 0)',
-        'isinstance(spills,np.ndarray) and spills.shape==(3,) and np.allclose(spills,[0,0,42])',
+        'isinstance(spills,__import__("numpy").ndarray) and spills.shape==(3,) and __import__("numpy").allclose(spills,[0,0,42])',
         'spills',
       ],
     ],
@@ -103,14 +103,14 @@ export const studios = [
         'Make a NumPy array roi of both inner pixels at every instant.',
         'Slice both axes.',
         'import numpy as np\nroi = np.array(strip)[:,1:-1]',
-        'np.array_equal(roi,[[2,4],[4,6],[8,10]])',
+        '__import__("numpy").array_equal(roi,[[2,4],[4,6],[8,10]])',
         'roi',
       ],
       [
         'Get the mean signal over the pixels at each instant.',
         'Average across columns with axis=1.',
         'signal = roi.mean(axis=1)',
-        'np.array_equal(signal,[3,5,9])',
+        '__import__("numpy").array_equal(signal,[3,5,9])',
         'signal',
       ],
       [
@@ -182,7 +182,7 @@ export const studios = [
         'Use NumPy to find peak indices where y equals its maximum.',
         'np.flatnonzero finds matching positions.',
         'import numpy as np\na = np.array(y)\npeaks = np.flatnonzero(a == a.max())',
-        'np.array_equal(peaks,[1,5])',
+        '__import__("numpy").array_equal(peaks,[1,5])',
         'peaks',
       ],
       [
@@ -267,6 +267,15 @@ export const studios = [
     ],
   ),
 ];
+
+// A visit or an abandoned blank cell isn't evidence of an unfinished project.
+export function unfinishedStudio(data) {
+  return studios.findIndex((project, i) => {
+    const row = data['studio-' + (i + 1)];
+    if (!row || row.medals === 15) return false;
+    return Boolean(row.medals) || project.stages.some((_, j) => row['cell' + j]?.trim());
+  });
+}
 
 export function notebookExport(data, selected = studios.map((_, i) => i)) {
   const cells = [];

@@ -137,8 +137,11 @@ export function campusEntry({ e, me, entry, area, output, run, stop, submit, con
     note('Only numbers are sent. One entry per phase. Standings need three per crew.'),
   );
   if (local?.station) entry.append(node('strong', 'Your system · ' + local.station));
-  if (local?.observed)
-    entry.append(codeBlock('x       0  1  2  3  4  5  6  7  8  9  10\nRival   ' + local.observed.join('  ')));
+  if (local?.observed) {
+    const columns = (values) => values.map((v) => String(v).padStart(3)).join('');
+    const inputs = local.observed.map((_, i) => i);
+    entry.append(codeBlock('x    ' + columns(inputs) + '\nRival' + columns(local.observed)));
+  }
   if (build)
     entry.append(
       note(
@@ -173,6 +176,7 @@ export function campusEntry({ e, me, entry, area, output, run, stop, submit, con
     submit.disabled = false;
   });
   cell.addEventListener('input', () => {
+    stop();
     tested = null;
     submit.disabled = true;
     feedback.replaceChildren();

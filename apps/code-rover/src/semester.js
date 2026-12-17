@@ -670,7 +670,7 @@ export function semester(start, current, active) {
       disclose('Lecture authoring · private schedule', editor),
       disclose('Semester analytics and backup', summary, group(saveFile, reset), file, confirm),
       note(
-        'Export this semester before switching devices. Older builds cannot read the new backup. Keep the 5.0 backup for rollback.',
+        'Export this semester before switching devices. Older builds cannot read the new backup. Keep a backup from the previous release in case you need to roll back.',
       ),
       feedback,
     );
