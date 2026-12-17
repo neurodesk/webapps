@@ -113,3 +113,24 @@ test('launch a weekly class and project only the current animation', async ({ pa
     await display.close();
   }
 });
+
+test('slow startup never offers the Python controls before their handlers are connected', async ({ page }) => {
+  let release;
+  const ready = new Promise(resolve => { release = resolve; });
+  await page.route('**/assets/main-*.js', async route => {
+    await ready;
+    await route.continue();
+  });
+  const main = page.waitForRequest('**/assets/main-*.js');
+  try {
+    await page.goto('./?week=1', { waitUntil: 'domcontentloaded' });
+    await main;
+    await expect(page.locator('#taskSection')).toBeHidden();
+    await expect(page.locator('#pairs')).toBeHidden();
+  } finally {
+    release();
+  }
+  await page.click('#hintButton');
+  await page.getByRole('button', { name: 'Another hint' }).click();
+  await expect(page.locator('#infoDialog')).toContainText('multiplication');
+});

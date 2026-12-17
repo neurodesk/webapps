@@ -142,6 +142,7 @@ test('SciGet pages take sciget.org\'s orange accent and greys, at WCAG AA contra
     ['nd-brand-primary', 'nd-brand-menu'],
     ['nd-brand-light', 'nd-brand-surface'],
     ['nd-brand-text-dim', 'nd-brand-pale'],
+    ['nd-brand-text-dim', 'nd-brand-menu'], // The app version sits on the menu.
     ['nd-brand-success', 'nd-brand-surface'],
     ['nd-brand-console-text', 'nd-brand-console-surface'],
     ['nd-brand-console-time', 'nd-brand-console-surface'],
