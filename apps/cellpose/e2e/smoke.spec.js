@@ -81,7 +81,7 @@ for (const failure of ["download", "corrupted checksum"]) {
     await page.route(exampleFile.url, async (route) => {
       attempts++;
       if (attempts === 1) return route.fulfill({ status: failure === "download" ? 503 : 200, body: failure === "download" ? "" : "not an image" });
-      return route.fulfill({ response: await route.fetch() });
+      return route.continue();
     });
     await page.goto("./");
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
