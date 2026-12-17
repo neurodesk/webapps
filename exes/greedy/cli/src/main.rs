@@ -7,13 +7,13 @@ use std::{
 use flate2::{Compression, write::GzEncoder};
 
 use greedy_rs_core::{
-    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, DEFAULT_WARP_PRECISION, Error, Grid,
-    Interpolation, Mat4, NiftiImage, NiftiSeries, ScalarType, SvfMetric, Transform, UNRESTRICTED,
-    build_pyramid, decode_image, decode_series, decode_vector_field, encode_image,
-    encode_series_header, encode_vector_field_with_precision, grids_match, image_centers,
-    invert_warp, ncc_score_gradient_affine, nmi_score_gradient_affine, read_matrix,
-    register_affine_multichannel, register_rigid_multichannel,
-    register_svf_multichannel_restricted, reslice, reslice_with_background, score_affine,
+    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, DEFAULT_WARP_PRECISION,
+    DeformableUpdate, Error, Grid, Interpolation, Mat4, NiftiImage, NiftiSeries, ScalarType,
+    SvfMetric, Transform, UNRESTRICTED, build_pyramid, decode_image, decode_series,
+    decode_vector_field, encode_image, encode_series_header, encode_vector_field_with_precision,
+    grids_match, image_centers, invert_warp, ncc_score_gradient_affine, nmi_score_gradient_affine,
+    read_matrix, register_affine_multichannel, register_deformable_multichannel,
+    register_rigid_multichannel, reslice, reslice_with_background, score_affine,
     ssd_score_gradient, write_scalars,
 };
 
@@ -483,10 +483,13 @@ fn run_deform(args: &[String]) {
     let mut dump_prefix = String::new();
     let mut metric = SvfMetric::Nmi;
     let mut restrict = UNRESTRICTED;
+    // Greedy's default update unless -sv asks for a stationary velocity field.
+    let mut update = DeformableUpdate::Compositive;
     let mut at = 0;
     while at < args.len() {
         match args[at].as_str() {
-            "-sv" | "-float" => {}
+            "-sv" => update = DeformableUpdate::Stationary,
+            "-float" => {}
             "-dump-moving" => dump_moving = true,
             "-dump-freq" | "-dump-frequency" => {
                 take(args, &mut at, "-dump-freq");
@@ -599,13 +602,14 @@ fn run_deform(args: &[String]) {
         }
     };
     let mask = mask.map(|path| decode_image(&read(&path)).unwrap_or_else(|e| fail(e)));
-    let (forward, inverse) = register_svf_multichannel_restricted(
+    let (forward, inverse) = register_deformable_multichannel(
         channels,
         mask,
         moving_mask,
         metric,
         levels,
         restrict,
+        update,
         verbose,
         inverse_output.is_some(),
         dump,

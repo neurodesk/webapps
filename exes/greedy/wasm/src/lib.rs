@@ -1,10 +1,11 @@
 use greedy_rs_core::{
-    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, Interpolation, Mat4, NiftiImage,
-    SvfMetric, Transform, UNRESTRICTED, decode_image, decode_vector_field, encode_image,
-    encode_vector_field, encode_vector_field_with_precision, grids_match, invert_warp, read_matrix,
-    register_affine, register_affine_masked, register_affine_multichannel, register_nmi_svf,
-    register_rigid_masked, register_rigid_multichannel, register_svf,
-    register_svf_multichannel_restricted, reslice, reslice_with_background,
+    AffineMetric, AffineStart, Channel, DEFAULT_AFFINE_JITTER, DeformableUpdate, Interpolation,
+    Mat4, NiftiImage, SvfMetric, Transform, UNRESTRICTED, decode_image, decode_vector_field,
+    encode_image, encode_vector_field, encode_vector_field_with_precision, grids_match,
+    invert_warp, read_matrix, register_affine, register_affine_masked,
+    register_affine_multichannel, register_deformable_multichannel, register_nmi_svf,
+    register_rigid_masked, register_rigid_multichannel, register_svf, reslice,
+    reslice_with_background,
 };
 use wasm_bindgen::prelude::*;
 
@@ -576,7 +577,7 @@ impl RegistrationChannels {
             .collect())
     }
 
-    /// Runs multichannel stationary-velocity deformable registration and
+    /// Runs multichannel stationary-velocity deformable registration (Greedy's `-sv`) and
     /// returns both forward and inverse warps encoded at `warp_precision`
     /// (`0.0` for lossless float32, `0.1` for Greedy's default).
     pub fn register_svf(
@@ -585,6 +586,44 @@ impl RegistrationChannels {
         iterations: &str,
         initial_matrix: Option<String>,
         warp_precision: f64,
+    ) -> Result<SvfResult, JsValue> {
+        self.register_deformable(
+            metric,
+            iterations,
+            initial_matrix,
+            warp_precision,
+            DeformableUpdate::Stationary,
+        )
+    }
+
+    /// Runs multichannel deformable registration with Greedy's default compositive update
+    /// (no `-sv`), as `register_svf` otherwise does. The inverse warp is solved per voxel, as
+    /// Greedy's `-iw` does.
+    pub fn register_compositive(
+        &self,
+        metric: &str,
+        iterations: &str,
+        initial_matrix: Option<String>,
+        warp_precision: f64,
+    ) -> Result<SvfResult, JsValue> {
+        self.register_deformable(
+            metric,
+            iterations,
+            initial_matrix,
+            warp_precision,
+            DeformableUpdate::Compositive,
+        )
+    }
+}
+
+impl RegistrationChannels {
+    fn register_deformable(
+        &self,
+        metric: &str,
+        iterations: &str,
+        initial_matrix: Option<String>,
+        warp_precision: f64,
+        update: DeformableUpdate,
     ) -> Result<SvfResult, JsValue> {
         if self.channels.is_empty() {
             return Err(JsValue::from_str(
@@ -639,13 +678,14 @@ impl RegistrationChannels {
                 }
             })
             .transpose()?;
-        let (forward, inverse) = register_svf_multichannel_restricted(
+        let (forward, inverse) = register_deformable_multichannel(
             channels,
             self.fixed_mask.clone(),
             moving_mask,
             metric,
             iterations,
             self.restrict,
+            update,
             false,
             true,
             |_, _| {},
