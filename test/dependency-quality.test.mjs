@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -35,6 +35,47 @@ function assertUniqueReleaseAgePackages(exclusions) {
 test('release-age exclusions have one entry per exact package name', async () => {
   const workspace = parseYaml(await readFile(new URL('../pnpm-workspace.yaml', import.meta.url), 'utf8'));
   assertUniqueReleaseAgePackages(workspace.minimumReleaseAgeExclude ?? []);
+});
+
+// NiiVue 1.0 prereleases before 1.0.0-rc.26 defaulted to the WebGPU backend,
+// which corrupts DMA-BUF canvas presentation on Linux Intel Xe2 GPUs under
+// Chromium ANGLE/Vulkan. Keep every NiiVue 1.0 workspace on 1.0.0-rc.26+.
+const FIRST_WEBGL2_DEFAULT_NIIVUE_RC = 26;
+
+test('no workspace, override or lockfile entry pins a WebGPU-default @niivue/niivue prerelease (< 1.0.0-rc.26)', async () => {
+  const repoRoot = new URL('../', import.meta.url);
+  const offenders = [];
+  const checkSpec = (location, spec) => {
+    const match = /^[^0-9]*1\.0\.0-rc\.(\d+)$/.exec(spec);
+    if (match && Number(match[1]) < FIRST_WEBGL2_DEFAULT_NIIVUE_RC) {
+      offenders.push(`${location}: ${spec}`);
+    }
+  };
+  for (const parent of ['apps', 'packages']) {
+    const entries = await readdir(new URL(`${parent}/`, repoRoot), { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const manifestUrl = new URL(`${parent}/${entry.name}/package.json`, repoRoot);
+      const manifest = JSON.parse(await readFile(manifestUrl, 'utf8').catch(() => '{}'));
+      for (const section of ['dependencies', 'devDependencies', 'peerDependencies']) {
+        const spec = manifest[section]?.['@niivue/niivue'];
+        if (spec) checkSpec(`${parent}/${entry.name}/package.json (${section})`, spec);
+      }
+    }
+  }
+  const workspace = parseYaml(await readFile(new URL('pnpm-workspace.yaml', repoRoot), 'utf8'));
+  for (const [key, spec] of Object.entries(workspace.overrides ?? {})) {
+    if (key === '@niivue/niivue' || key.endsWith('>@niivue/niivue')) {
+      checkSpec(`pnpm-workspace.yaml (overrides.${key})`, String(spec));
+    }
+  }
+  const lockfile = await readFile(new URL('pnpm-lock.yaml', repoRoot), 'utf8');
+  for (const match of lockfile.matchAll(/'@niivue\/niivue@(1\.0\.0-rc\.(\d+))['(]/g)) {
+    if (Number(match[2]) < FIRST_WEBGL2_DEFAULT_NIIVUE_RC) {
+      offenders.push(`pnpm-lock.yaml: ${match[1]}`);
+    }
+  }
+  assert.deepEqual(offenders, [], `Found WebGPU-default @niivue/niivue pins (< 1.0.0-rc.${FIRST_WEBGL2_DEFAULT_NIIVUE_RC}):\n${offenders.join('\n')}`);
 });
 
 test('release-age exclusions reject shadowed versions and accept unions and distinct patterns', () => {

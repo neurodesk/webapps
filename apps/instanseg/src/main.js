@@ -4,6 +4,7 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
+  applyLabelColormap,
   createResultList,
   bindFileDrop,
   createInfoDialog,
@@ -208,7 +209,7 @@ function show() {
     }
     await nv.loadVolumes(layers);
     if (snapLabels) {
-      await nv.setColormapLabel(1, labelColormap(snapLabels.count));
+      await applyLabelColormap(nv, 1, labelColormap(snapLabels.count));
       await applyDisplay();
     }
     $("viewerNotice").hidden = true;

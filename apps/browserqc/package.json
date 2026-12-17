@@ -20,7 +20,7 @@
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niimath": "1.4.20260928",
-    "@niivue/niivue": "1.0.0-rc.16"
+    "@niivue/niivue": "1.0.0-rc.295"
   },
   "devDependencies": {
     "@playwright/test": "1.64.0",

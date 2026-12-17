@@ -644,8 +644,9 @@ test('re-analysis with another region of the same atlas replaces the parcellatio
   await expect(page.locator('#imageLabel')).toContainText('V2 in full colour');
   await expect(page.locator('#viewerError')).toBeHidden();
   expect((await viewerMeshes(page)).filter(({ name }) => name.endsWith('.annot')).map(({ name, opacity }) => [name, opacity])).toEqual([['lh.wang2015.annot', 1]]);
-  // Left V1v lies outside V2, so it is drawn faded and no full-colour V1 remains.
-  await expect.poll(() => atlasRedPixels(page)).toBeLessThan(50);
+  // Left V1v lies outside V2, so it is drawn faded and no full-colour V1 remains
+  // (a few dozen crosshair/edge anti-aliased pixels aside, vs > 2000 in full colour).
+  await expect.poll(() => atlasRedPixels(page)).toBeLessThan(100);
   await page.screenshot({ path: testInfo.outputPath('region-parcellation-v2.png') });
 });
 

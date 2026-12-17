@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, gzipSync } from 'node:zlib';
-import { alignViewerVolumes, readFileWorldAffine } from '../src/viewer-geometry.js';
+import { alignViewerVolumes, inflateGzipFile, readFileWorldAffine } from '../src/viewer-geometry.js';
 
 function fakeNiivue(volumes) {
   const calls = [];
@@ -405,4 +405,41 @@ test('readFileWorldAffine stops at the NIfTI-1 header or DEFLATE member end on c
   await assert.rejects(readFileWorldAffine(concatNonNifti.file), /Choose a NIfTI image/);
   assert.ok(concatNonNifti.stats().slices <= 3, `expected <= 3 slices, saw ${concatNonNifti.stats().slices}`);
   assert.ok(concatNonNifti.stats().bytes < 1024, `expected < 1024 bytes read, saw ${concatNonNifti.stats().bytes}`);
+});
+
+test('inflateGzipFile recovers bad-CRC gzip payloads and rejects non-gzip, truncated, ISIZE-mismatched and cancelled inputs', async () => {
+  const payload = makeNifti2Bytes();
+  const badCrc = Buffer.from(gzipSync(payload));
+  badCrc[badCrc.length - 8] ^= 0xff;
+  const badCrcFile = new File([badCrc], 'bad-crc.nii.gz', { type: 'application/gzip' });
+
+  const recovered = await inflateGzipFile(badCrcFile);
+  assert.ok(recovered instanceof File);
+  assert.equal(recovered.name, 'bad-crc.nii.gz');
+  assert.deepEqual(new Uint8Array(await recovered.arrayBuffer()), payload);
+
+  const plainFile = new File([payload], 'plain.nii', { type: 'application/nifti' });
+  assert.equal(await inflateGzipFile(plainFile), null);
+
+  assert.equal(await inflateGzipFile(badCrcFile, { isCurrent: () => false }), null);
+
+  const badIsize = Buffer.from(badCrc);
+  badIsize[badIsize.length - 1] ^= 0x01;
+  await assert.rejects(
+    inflateGzipFile(new File([badIsize], 'bad-isize.nii.gz')),
+    /length does not match its trailer/,
+  );
+
+  const multiMember = Buffer.concat([Buffer.from(gzipSync(payload)), Buffer.from(gzipSync(payload))]);
+  await assert.rejects(
+    inflateGzipFile(new File([multiMember], 'multi.nii.gz')),
+    /unexpected trailing or multi-member data/,
+  );
+
+  const truncated = badCrc.subarray(0, 14);
+  assert.equal(await inflateGzipFile(new File([truncated], 'tiny.nii.gz')), null);
+  await assert.rejects(
+    inflateGzipFile(new File([badCrc.subarray(0, 24)], 'truncated.nii.gz')),
+    /unexpected EOF|length does not match|truncated/i,
+  );
 });

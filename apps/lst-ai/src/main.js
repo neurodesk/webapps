@@ -2,6 +2,7 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
+  applyLabelColormap,
   createResultList,
   bindFileDrop,
   createInfoDialog,
@@ -355,7 +356,7 @@ async function show(stage) {
     if (!isBase) layers.push(overlayLayer(stage, target.file));
     const crosshair = shownBaseKey === baseKey && nv.volumes.length > 0 && nv.getCrosshairPos();
     await nv.loadVolumes(layers);
-    if (stage === "annotated" && layers.length > 1) await nv.setColormapLabel(1, mcdonaldColormap());
+    if (stage === "annotated" && layers.length > 1) await applyLabelColormap(nv, 1, mcdonaldColormap());
     if (crosshair) nv.setCrosshairPos(crosshair);
     shownBaseKey = baseKey;
     if (revision !== viewRevision) return;

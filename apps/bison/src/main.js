@@ -6,6 +6,7 @@ import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from "@niivue/niivu
 import { zipSync } from "fflate";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
+  applyLabelColormap,
   createResultList,
   bindFileDrop,
   createInfoDialog,
@@ -260,7 +261,7 @@ function show() {
     if (overlay) layers.push(overlay);
     const crosshair = shownBase === base && nv.getCrosshairPos();
     await nv.loadVolumes(layers);
-    if (overlay && outputs[view.overlay].kind === "labels") await nv.setColormapLabel(1, labelColormap(result.mode));
+    if (overlay && outputs[view.overlay].kind === "labels") await applyLabelColormap(nv, 1, labelColormap(result.mode));
     if (crosshair) nv.setCrosshairPos(crosshair);
     shownBase = base;
     $("viewerNotice").hidden = true;

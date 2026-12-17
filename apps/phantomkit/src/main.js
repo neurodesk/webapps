@@ -3,6 +3,7 @@ import './styles.css';
 import { NiiVue, MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from '@niivue/niivue';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import {
+  applyLabelColormap,
   ProgressManager,
   bindInfoTooltips,
   createConsole,
@@ -393,7 +394,7 @@ async function displayVolumesInViewer(baseFile, overlayFile = null, phantomId = 
     }
     await nv.loadVolumes(vols);
     if (overlayFile && nv.volumes.length > 1 && phantomId) {
-      await nv.setColormapLabel(1, buildVialLabelColormap(phantomId));
+      await applyLabelColormap(nv, 1, buildVialLabelColormap(phantomId));
       nv.setOpacity(1, overlayVisible ? overlayOpacity : 0);
       nv.updateGLVolume();
     }

@@ -1,8 +1,8 @@
 // Two-finger touch gestures for the embedded viewer.
 //
-// NiiVue 1.0.0-rc.13 tracks a single pointer: a second finger only moves the
-// crosshair, so a phone or tablet can neither zoom nor pan. This adapter turns
-// a two-finger gesture into the zoom and pan NiiVue already implements:
+// Intercepts two-finger gestures in capture phase and maps them to NiiVue's
+// 2D/3D zoom, pan and draw-mode stroke undo so touch interaction behaves
+// consistently across embedded FreeBrowse hosts:
 //
 //   - pinch on a slice    -> `pan2Dxyzmm[3]` (the 2D zoom factor)
 //   - pinch on the render -> `scaleMultiplier` (the 3D zoom factor)

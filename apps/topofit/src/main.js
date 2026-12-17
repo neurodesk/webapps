@@ -1,5 +1,5 @@
 import examples from '../examples.json';
-import { createExampleSelector } from '@neurodesk/webapp-components/ui';
+import { applyLabelColormap, createExampleSelector } from '@neurodesk/webapp-components/ui';
 import { SLICE_TYPE } from '@niivue/niivue';
 import { mountViewer } from '@neurodesk/runtime-support/freebrowse-viewer';
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
@@ -22,7 +22,7 @@ import { automationArtifacts } from './automation-results.js';
 import manifest from '@neurodesk/topofit/manifest';
 import { REGIONS, REGION_ATLASES } from '@neurodesk/topofit/regions';
 import { parcellationMesh, regionMaskColormap } from './region-view.js';
-import { alignViewerVolumes, readFileWorldAffine } from './viewer-geometry.js';
+import { alignViewerVolumes, inflateGzipFile, readFileWorldAffine } from './viewer-geometry.js';
 
 const $ = (id) => document.getElementById(id);
 const assetBase = import.meta.env.VITE_TOPOFIT_ASSET_BASE || manifest.base_url;
@@ -474,6 +474,39 @@ function volumeOverlayEntry(stage, file) {
   return { url: file, name: file.name, opacity: stage === 'region-mask' ? 0.6 : 0.75, ...overlay };
 }
 
+const inflatedViewerFiles = new WeakMap();
+const GZIP_DECODE_ERROR_PATTERN = /decompress|gzip|crc|data check|incorrect|zlib|deflate|corrupt|invalid/i;
+
+async function loadVolumesWithGzipFallback(nv, entries, isCurrent = () => true) {
+  const resolveEntries = () => entries.map((entry) => (
+    entry?.url instanceof Blob && inflatedViewerFiles.has(entry.url)
+      ? { ...entry, url: inflatedViewerFiles.get(entry.url) }
+      : entry
+  ));
+  try {
+    await nv.loadVolumes(resolveEntries());
+  } catch (error) {
+    if (!isCurrent() || !GZIP_DECODE_ERROR_PATTERN.test(String(error?.message ?? error))) throw error;
+    let recovered = false;
+    for (const entry of entries) {
+      if (!(entry?.url instanceof Blob) || inflatedViewerFiles.has(entry.url)) continue;
+      let inflated = null;
+      try {
+        inflated = await inflateGzipFile(entry.url, { isCurrent });
+      } catch {
+        inflated = null;
+      }
+      if (!isCurrent()) throw error;
+      if (inflated) {
+        inflatedViewerFiles.set(entry.url, inflated);
+        recovered = true;
+      }
+    }
+    if (!recovered) throw error;
+    await nv.loadVolumes(resolveEntries());
+  }
+}
+
 async function restorePreviousSource(nv, snapshot = null) {
   const previousResult = snapshot?.displayedResult ?? null;
   const overlayFile = previousResult && volumeStages.has(previousResult) ? outputs.get(previousResult) : null;
@@ -481,10 +514,10 @@ async function restorePreviousSource(nv, snapshot = null) {
     const entries = overlayFile
       ? [{ url: source, name: source.name }, volumeOverlayEntry(previousResult, overlayFile)]
       : [{ url: source, name: source.name }];
-    await nv.loadVolumes(entries);
+    await loadVolumesWithGzipFallback(nv, entries, () => true);
     await alignViewerVolumes(nv, () => true, sourceAffine ? [sourceAffine] : []);
     if (overlayFile && previousResult === 'region-mask') {
-      await nv.setColormapLabel(1, regionMaskColormap(searchRegion().name));
+      await applyLabelColormap(nv, 1, regionMaskColormap(searchRegion().name));
     }
     if (snapshot) {
       const keepLabel = Boolean(overlayFile || !snapshot.meshesCleared);
@@ -506,7 +539,7 @@ async function restorePreviousSource(nv, snapshot = null) {
 function loadSceneVolumes(nv, entries, { isCurrent = () => true, expectedAffines = sourceAffine ? [sourceAffine] : [] } = {}) {
   return serializeViewerLoad(async () => {
     if (!isCurrent()) return false;
-    await nv.loadVolumes(entries);
+    await loadVolumesWithGzipFallback(nv, entries, isCurrent);
     if (!isCurrent()) return false;
     return alignViewerVolumes(nv, isCurrent, expectedAffines);
   });
@@ -542,7 +575,7 @@ async function showSource({
       return false;
     };
     try {
-      await nv.loadVolumes([{ url: file, name: file.name }]);
+      await loadVolumesWithGzipFallback(nv, [{ url: file, name: file.name }], isCurrent);
       if (!isCurrent()) return rollbackOnCancel();
       if (!await alignViewerVolumes(nv, isCurrent, affine ? [affine] : [])) return rollbackOnCancel();
       if (reset) {
@@ -629,7 +662,7 @@ async function showResult(stage, { duringRun = false } = {}) {
     if (volumeStages.has(stage)) {
       nv.setClipPlane([2, 0, 0]);
       await loadSceneVolumes(nv, [{ url: source, name: source.name }, volumeOverlayEntry(stage, file)]);
-      if (stage === 'region-mask') await nv.setColormapLabel(1, regionMaskColormap(searchRegion().name));
+      if (stage === 'region-mask') await applyLabelColormap(nv, 1, regionMaskColormap(searchRegion().name));
       nv.sliceType = SLICE_TYPE.MULTIPLANAR;
       $('imageLabel').textContent = stage === 'region-mask' ? `${searchRegion().name} SEARCH REGION · LEFT BLUE · RIGHT ORANGE`
         : stage === 'patch-qc' ? 'PATCHES · WHITE 2400 · PIAL 2700 · MID 3000 · NORMAL 4095' : 'ORIGINAL IMAGE · TOPOFIT QC';

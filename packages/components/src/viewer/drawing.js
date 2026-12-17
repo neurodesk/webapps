@@ -266,8 +266,17 @@ function currentApi(nv) {
         nv.drawColormap = colormap;
         return;
       }
-      nv.addColormap(DRAWING_COLORMAP, colormap);
-      nv.drawColormap = DRAWING_COLORMAP;
+      const hasIndices = Array.isArray(colormap.I);
+      const table = Array.isArray(colormap.labels)
+        ? colormap
+        : {
+            ...colormap,
+            labels: hasIndices
+              ? colormap.I.map((value) => String(value))
+              : colormap.R.map((_, index) => String(index)),
+          };
+      const canonical = nv.addColormap(DRAWING_COLORMAP, table);
+      nv.drawColormap = canonical ?? DRAWING_COLORMAP;
     },
     volumeOpacity: (index, opacity) => nv.setVolume(index, { opacity }),
     save: () => nv.saveDrawing(''),

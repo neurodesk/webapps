@@ -1,6 +1,6 @@
 import { getTaskLabels } from './sct-tasks.js';
 
-// NiiVue 1.0 label colormap for `nv.setColormapLabel(volumeIndex, colormap)`:
+// NiiVue 1.0 label colormap for `nv.addColormap(name, colormap)` + `nv.setVolume(volumeIndex, { colormap })`:
 // one entry per label, `I` holding the raw label value. NiiVue builds an
 // index-addressed lookup table from it, samples it nearest-neighbour (so
 // neighbouring labels never blend), and reports `labels[value]` in its

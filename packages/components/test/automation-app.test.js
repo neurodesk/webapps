@@ -221,7 +221,7 @@ test('NiiVue 1.0 viewers answer nv-mcp tools with the scene state', async t => {
   };
   f.registration.registerViewer('main', createNiivueAdapter(nv));
   const idle = await f.dispatch('viewers.niivue', { viewerId: 'main' });
-  assert.deepEqual(idle, { state: { volume: 'T1.nii.gz', crosshair: { mm: [0.5, 0.5, 0.5] }, plane: idle.state.plane } });
+  assert.deepEqual(idle, { state: { volume: 'T1.nii.gz', crosshair: { mm: [0.5, 0.5, 0.5], unit: 'mm' }, plane: idle.state.plane } });
   const shown = await f.dispatch('viewers.niivue', { viewerId: 'main', method: 'set_view', params: { slice: 'axial' } });
   assert.equal(nv.sliceType, 0);
   assert.equal(shown.state.volume, 'T1.nii.gz');

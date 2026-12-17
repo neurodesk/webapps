@@ -20,6 +20,6 @@
     "@neurodesk/webapp-components": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@niivue/niimath": "1.3.2",
-    "@niivue/niivue": "^0.62.1"
+    "@niivue/niivue": "0.69.0"
   }
 }

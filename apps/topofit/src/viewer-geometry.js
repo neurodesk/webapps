@@ -4,6 +4,7 @@ import { readVolumeHeader, resolveWorldAffine } from '@neurodesk/topofit';
 const HEADER_PREFIX_BYTES = 544;
 const GZIP_CHUNK_BYTES = 256;
 const GZIP_SCAN_BYTES = 512;
+const GZIP_FALLBACK_CHUNK_BYTES = 65536;
 
 function affineDiffers(actual, expected) {
   for (let row = 0; row < 4; row += 1) {
@@ -130,6 +131,58 @@ async function readHeaderBytes(file, isCurrent) {
     return head.buffer.slice(head.byteOffset, head.byteOffset + head.byteLength);
   }
   return inflateGzipHeaderPrefix(file, isCurrent);
+}
+
+// Inflates a gzipped File/Blob using raw DEFLATE so valid NIfTI payloads whose
+// gzip CRC32 trailer is damaged still open in NiiVue's DecompressionStream-based
+// loader, matching readVolume() and readFileWorldAffine(). Verifies the gzip
+// ISIZE trailer so truncated or multi-member streams are not silently returned
+// with missing bytes.
+export async function inflateGzipFile(file, { isCurrent = () => true } = {}) {
+  if (!(file instanceof Blob) || file.size < 18) return null;
+  const head = await readSlice(file, 0, 2, isCurrent);
+  if (!head || head.byteLength < 2 || head[0] !== 0x1f || head[1] !== 0x8b) return null;
+  const start = await findGzipPayloadOffset(file, isCurrent);
+  if (start === null) return null;
+  if (start + 8 >= file.size) throw new Error('The NIfTI image is truncated.');
+  const chunks = [];
+  let totalBytes = 0;
+  let done = false;
+  const inflater = new Inflate((chunk, final) => {
+    if (chunk.byteLength > 0) {
+      chunks.push(chunk);
+      totalBytes += chunk.byteLength;
+    }
+    if (final) done = true;
+  });
+  let position = start;
+  while (!done && position < file.size) {
+    const end = Math.min(position + GZIP_FALLBACK_CHUNK_BYTES, file.size);
+    const slice = await readSlice(file, position, end, isCurrent);
+    if (!slice) return null;
+    position = end;
+    inflater.push(slice, position >= file.size);
+    if (inflater.s?.f && !inflater.s.l) break;
+  }
+  if (!isCurrent()) return null;
+  if (chunks.length === 0) throw new Error('The NIfTI gzip stream is empty.');
+  const alignedRest = inflater.p ? inflater.p.length - (inflater.s?.p ? 1 : 0) : 0;
+  const trailingBytes = (file.size - position) + alignedRest;
+  if (trailingBytes !== 8) {
+    throw new Error('The NIfTI gzip stream has unexpected trailing or multi-member data.');
+  }
+  const trailer = await readSlice(file, file.size - 4, file.size, isCurrent);
+  if (!trailer || trailer.byteLength < 4) return null;
+  const expectedIsize = new DataView(trailer.buffer, trailer.byteOffset, 4).getUint32(0, true);
+  if ((totalBytes >>> 0) !== expectedIsize) {
+    throw new Error('The NIfTI gzip stream length does not match its trailer.');
+  }
+  const name = typeof file.name === 'string' && file.name ? file.name : 'volume.nii';
+  console.warn(`TopoFit: recovered ${name} via raw-DEFLATE fallback after strict gzip decoding failed (CRC trailer mismatch).`);
+  return new File(chunks, name, {
+    type: 'application/nifti',
+    lastModified: typeof file.lastModified === 'number' ? file.lastModified : Date.now(),
+  });
 }
 
 // Validates the original untouched NIfTI header (before NiiVue normalizes zero

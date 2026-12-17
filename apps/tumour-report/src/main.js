@@ -6,6 +6,7 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
+  applyLabelColormap,
   createResultList,
   createFileField,
   createInfoDialog,
@@ -299,7 +300,7 @@ function show() {
     const crosshair = shownBase === base && nv.getCrosshairPos();
     await nv.loadVolumes(layers);
     if (overlayFile) {
-      await nv.setColormapLabel(1, overlayKey === "brainMask" ? brainColormap() : tumourColormap());
+      await applyLabelColormap(nv, 1, overlayKey === "brainMask" ? brainColormap() : tumourColormap());
     }
     if (crosshair) nv.setCrosshairPos(crosshair);
     shownBase = base;
