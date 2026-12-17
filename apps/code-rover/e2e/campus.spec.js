@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { studios } from '../src/studio-projects.js';
 import { paperStage } from '../src/campus-learning.js';
 import { progressKey } from '../src/save-keys.js';
@@ -27,6 +28,14 @@ test('campus routes, keyboard coaching and device checklist work on a narrow scr
   await p.click('#simplerPip');
   await expect(p.locator('#pipTry')).toHaveValue('');
   await fits();
+  await p.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
+  const tabs = await p.evaluate(async () => {
+    const results = await window.axe.run('.nd-view-tabs', {
+      runOnly: { type: 'rule', values: ['color-contrast'] },
+    });
+    return results.violations.flatMap((v) => v.nodes.map((n) => n.target));
+  });
+  expect(tabs).toEqual([]);
   await p.selectOption('#todayMode', 'ready');
   const [check] = await Promise.all([p.waitForEvent('download'), p.click('#exportRehearsal')]);
   const report = await readFile(await check.path(), 'utf8');

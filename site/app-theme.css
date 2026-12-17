@@ -473,6 +473,11 @@
   color: var(--nd-brand-selected);
 }
 
+/* Active workspace tabs sit on a tinted surface. Use the text accent on it. */
+:root[data-neurodesk-app][data-neurodesk-brand="sciget"] .nd-view-tab:is(.active, [aria-selected="true"]) {
+  color: var(--nd-brand-light);
+}
+
 /* Primary actions use vivid green with near-black text. */
 [data-neurodesk-app] :is(.btn-primary, .nd-btn-primary) {
   color: var(--nd-brand-action-text);
