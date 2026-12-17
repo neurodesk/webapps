@@ -4483,7 +4483,8 @@ function currentMeasurements() {
 }
 
 function clearMeasurements(): void {
-  nv?.clearAnnotations()
+  const ids = measurementAnnotations().map((annotation) => annotation.id)
+  if (ids.length > 0) nv?.removeAnnotations(ids)
   syncNvSlideView()
   els.clearMeasurements.disabled = true
   els.measurementStatus.value =
@@ -5693,7 +5694,7 @@ async function loadOmezarrVolume(
   currentDetailLevel = minLevel
   const volumeId = `${layer?.id ?? source.id}-render-${++streamedVolumeRevision}`
   activeChunkSource = createOmezarrPyramidSource(source, readSession)
-  chunkedVolume = await nv.loadChunkedVolume(
+  const created = await nv.loadChunkedVolume(
     activeChunkSource,
     {
       // NiiVue keys its streamed texture cache by volume URL, which defaults
@@ -5719,11 +5720,13 @@ async function loadOmezarrVolume(
       maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
     },
   )
+  chunkedVolume = created
   if (focusBounds.length > 0) {
-    await chunkedVolume.setFocus(focusFraction, focusBounds)
+    await created.setFocus(focusFraction, focusBounds)
+    if (chunkedVolume !== created || readSession.lifetimeSignal.aborted) return
   }
-  chunkedVolume.volume.chunkExplode = { enabled: false }
-  chunkPlan = chunkedVolume.currentPlan
+  created.volume.chunkExplode = { enabled: false }
+  chunkPlan = created.currentPlan
   lastAdaptiveRequestKey = adaptiveRequestKey(
     minLevel,
     focusFraction,
@@ -5758,7 +5761,7 @@ async function loadMosaicVolume(
   currentDetailLevel = minLevel
   const volumeId = `${layer?.id ?? source.id}-render-${++streamedVolumeRevision}`
   activeChunkSource = createMosaicPyramidSource(source, readSession)
-  chunkedVolume = await nv.loadChunkedVolume(
+  const created = await nv.loadChunkedVolume(
     activeChunkSource,
     {
       id: volumeId,
@@ -5779,11 +5782,13 @@ async function loadMosaicVolume(
       maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
     },
   )
+  chunkedVolume = created
   if (focusBounds.length > 0) {
-    await chunkedVolume.setFocus(focusFraction, focusBounds)
+    await created.setFocus(focusFraction, focusBounds)
+    if (chunkedVolume !== created || readSession.lifetimeSignal.aborted) return
   }
-  chunkedVolume.volume.chunkExplode = { enabled: false }
-  chunkPlan = chunkedVolume.currentPlan
+  created.volume.chunkExplode = { enabled: false }
+  chunkPlan = created.currentPlan
   lastAdaptiveRequestKey = adaptiveRequestKey(
     minLevel,
     focusFraction,
@@ -6166,15 +6171,35 @@ async function main(): Promise<void> {
     }
   })
   nv.addEventListener('annotationChanged', (event) => {
-    const added = event.detail.added
-    if (added.length === 0) return
-    const lastId = added[added.length - 1]
-    const lastAnnotation = measurementAnnotations().find((annotation) => annotation.id === lastId)
-    const measured = lastAnnotation ? annotationToMeasurement(lastAnnotation) : null
-    if (!measured) return
-    els.measurementStatus.value = `${formatMeasuredDistance(measured.distance)} · right-click to remove`
-    els.clearMeasurements.disabled = false
-    syncNvSlideView()
+    const { added, updated, removed } = event.detail
+    const measurements = measurementAnnotations()
+    const changedIds = added.length > 0 ? added : updated
+    if (changedIds.length > 0) {
+      const lastId = changedIds[changedIds.length - 1]
+      const lastAnnotation = measurements.find((annotation) => annotation.id === lastId)
+      const measured = lastAnnotation ? annotationToMeasurement(lastAnnotation) : null
+      if (measured) {
+        els.measurementStatus.value = `${formatMeasuredDistance(measured.distance)} · right-click to remove`
+        els.clearMeasurements.disabled = false
+        syncNvSlideView()
+        return
+      }
+    }
+    if (removed.length > 0 || updated.length > 0 || added.length > 0) {
+      els.clearMeasurements.disabled = measurements.length === 0
+      if (measurements.length === 0) {
+        els.measurementStatus.value =
+          els.interactionTool.getAttribute('aria-pressed') === 'true'
+            ? 'drag across a structure'
+            : 'crosshair movement active'
+      } else {
+        const latest = annotationToMeasurement(measurements[measurements.length - 1])
+        if (latest) {
+          els.measurementStatus.value = `${formatMeasuredDistance(latest.distance)} · right-click to remove`
+        }
+      }
+      syncNvSlideView()
+    }
   })
   nv.addEventListener('locationChange', () => {
     syncAxialSliceControl()

@@ -42,9 +42,15 @@ test('release-age exclusions have one entry per exact package name', async () =>
 // Chromium ANGLE/Vulkan. Keep every NiiVue 1.0 workspace on 1.0.0-rc.26+.
 const FIRST_WEBGL2_DEFAULT_NIIVUE_RC = 26;
 
-test('no workspace pins a WebGPU-default @niivue/niivue prerelease (< 1.0.0-rc.26)', async () => {
+test('no workspace, override or lockfile entry pins a WebGPU-default @niivue/niivue prerelease (< 1.0.0-rc.26)', async () => {
   const repoRoot = new URL('../', import.meta.url);
   const offenders = [];
+  const checkSpec = (location, spec) => {
+    const match = /^[^0-9]*1\.0\.0-rc\.(\d+)$/.exec(spec);
+    if (match && Number(match[1]) < FIRST_WEBGL2_DEFAULT_NIIVUE_RC) {
+      offenders.push(`${location}: ${spec}`);
+    }
+  };
   for (const parent of ['apps', 'packages']) {
     const entries = await readdir(new URL(`${parent}/`, repoRoot), { withFileTypes: true });
     for (const entry of entries) {
@@ -53,12 +59,20 @@ test('no workspace pins a WebGPU-default @niivue/niivue prerelease (< 1.0.0-rc.2
       const manifest = JSON.parse(await readFile(manifestUrl, 'utf8').catch(() => '{}'));
       for (const section of ['dependencies', 'devDependencies', 'peerDependencies']) {
         const spec = manifest[section]?.['@niivue/niivue'];
-        if (!spec) continue;
-        const match = /^[^0-9]*1\.0\.0-rc\.(\d+)$/.exec(spec);
-        if (match && Number(match[1]) < FIRST_WEBGL2_DEFAULT_NIIVUE_RC) {
-          offenders.push(`${parent}/${entry.name}/package.json (${section}): ${spec}`);
-        }
+        if (spec) checkSpec(`${parent}/${entry.name}/package.json (${section})`, spec);
       }
+    }
+  }
+  const workspace = parseYaml(await readFile(new URL('pnpm-workspace.yaml', repoRoot), 'utf8'));
+  for (const [key, spec] of Object.entries(workspace.overrides ?? {})) {
+    if (key === '@niivue/niivue' || key.endsWith('>@niivue/niivue')) {
+      checkSpec(`pnpm-workspace.yaml (overrides.${key})`, String(spec));
+    }
+  }
+  const lockfile = await readFile(new URL('pnpm-lock.yaml', repoRoot), 'utf8');
+  for (const match of lockfile.matchAll(/'@niivue\/niivue@(1\.0\.0-rc\.(\d+))['(]/g)) {
+    if (Number(match[2]) < FIRST_WEBGL2_DEFAULT_NIIVUE_RC) {
+      offenders.push(`pnpm-lock.yaml: ${match[1]}`);
     }
   }
   assert.deepEqual(offenders, [], `Found WebGPU-default @niivue/niivue pins (< 1.0.0-rc.${FIRST_WEBGL2_DEFAULT_NIIVUE_RC}):\n${offenders.join('\n')}`);

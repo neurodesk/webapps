@@ -475,6 +475,7 @@ function volumeOverlayEntry(stage, file) {
 }
 
 const inflatedViewerFiles = new WeakMap();
+const GZIP_DECODE_ERROR_PATTERN = /decompress|gzip|crc|data check|incorrect|zlib|deflate|corrupt|invalid/i;
 
 async function loadVolumesWithGzipFallback(nv, entries, isCurrent = () => true) {
   const resolveEntries = () => entries.map((entry) => (
@@ -485,7 +486,7 @@ async function loadVolumesWithGzipFallback(nv, entries, isCurrent = () => true) 
   try {
     await nv.loadVolumes(resolveEntries());
   } catch (error) {
-    if (!isCurrent()) throw error;
+    if (!isCurrent() || !GZIP_DECODE_ERROR_PATTERN.test(String(error?.message ?? error))) throw error;
     let recovered = false;
     for (const entry of entries) {
       if (!(entry?.url instanceof Blob) || inflatedViewerFiles.has(entry.url)) continue;

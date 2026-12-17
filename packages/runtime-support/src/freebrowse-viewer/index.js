@@ -17,7 +17,14 @@ export function mountViewer(element, options, embed = {}) {
   shadow.replaceChildren();
   const style = document.createElement('style');
   // Locked drawing controls stay in place, dimmed, while a host edits the layer.
-  style.textContent = `${freebrowseStyles}\n${workspaceStyles}\n[${LOCKED_ATTRIBUTE}] { opacity: 0.5; }`;
+  // Hide FreeBrowse's remote-URL load form so embedded hosts remain strictly local.
+  style.textContent = [
+    freebrowseStyles,
+    workspaceStyles,
+    `[${LOCKED_ATTRIBUTE}] { opacity: 0.5; }`,
+    '.nd-freebrowse form:has(input[aria-label="Volume or zarr URL"]),',
+    '.nd-freebrowse form:has(input[aria-label="OME-Zarr store URL"]) { display: none !important; }',
+  ].join('\n');
   const container = document.createElement('div');
   container.className = 'nd-freebrowse';
   shadow.append(style, container);
