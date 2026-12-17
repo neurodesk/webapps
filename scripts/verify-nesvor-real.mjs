@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile, rename, realpath, readdir } from 'node:fs/p
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createComputeClient } from '../packages/components/src/compute/index.js';
+import examples from '../apps/nesvor/examples.json' with { type: 'json' };
 import { presetOptions } from '../apps/nesvor/src/spec.js';
 import { readVolume } from '../packages/synthsr/src/volume.js';
 
@@ -85,11 +86,26 @@ export async function cleanupScientificJob(client, id) {
   await client.remove(id, { signal });
 }
 
+// Both gates require the same complete acquisition and independently confirmed
+// thicknesses. The interactive table's estimate cannot validate geometry.
+export function reconstructionExample(thicknesses) {
+  const example = examples.find(item => item.id === 'pvr-fetal-stacks');
+  if (example?.files.length !== 4 || example.files.some(file => file.role !== 'stacks' || file.publisher !== 'nesvor')
+      || new Set(example.files.map(file => file.sha256)).size !== 4) {
+    throw new Error('Expected the four distinct PVR acquisition stacks.');
+  }
+  if (!Array.isArray(thicknesses) || ![1, example.files.length].includes(thicknesses.length)
+      || thicknesses.some(value => !Number.isFinite(value) || value <= 0 || value > 20)) {
+    throw new Error('Set NESVOR_EXAMPLE_THICKNESSES_MM to one or four confirmed physical thicknesses in millimetres.');
+  }
+  return example;
+}
+
 export async function runScientificValidation({ baseUrl, credential, pairingCode, thicknesses, reportDirectory, cacheDirectory, signal, onProgress = () => {}, fetch = globalThis.fetch } = {}) {
   if (!baseUrl || !(credential || pairingCode)) throw new Error('Set NESVOR_BACKEND_URL and NESVOR_BACKEND_CREDENTIAL or NESVOR_PAIRING_CODE. This gate never skips missing infrastructure.');
   const url = new URL(baseUrl);
   if (url.username || url.password || url.search || url.hash) throw new Error('Backend credentials must not occur in a URL.');
-  if (!Array.isArray(thicknesses) || ![1, 6].includes(thicknesses.length) || thicknesses.some(value => !Number.isFinite(value) || value <= 0 || value > 20)) throw new Error('Set NESVOR_EXAMPLE_THICKNESSES_MM to one or six confirmed physical thicknesses, in millimetres.');
+  const example = reconstructionExample(thicknesses);
   if (!reportDirectory || !cacheDirectory) throw new Error('Report and cache directories outside the repository are required.');
   for (const directory of [reportDirectory, cacheDirectory]) {
     await mkdir(directory, { recursive: true });
@@ -98,9 +114,6 @@ export async function runScientificValidation({ baseUrl, credential, pairingCode
     if (!path.startsWith('..') && !path.startsWith('/')) throw new Error('Scientific reports, volumes and cached data must stay outside the source repository.');
   }
   if ((await readdir(reportDirectory)).length) throw new Error('Use a new empty report directory for each scientific validation run.');
-  const examples = JSON.parse(await readFile(join(root, 'test/example-fixtures/nesvor.json'), 'utf8'));
-  const example = examples.find(example => example.id === 'svrtk-simulated-fetal');
-  if (example.files.length !== 6 || example.files.some(file => file.role !== 'stack')) throw new Error('Expected the pinned six-stack example.');
   const expectedImage = JSON.parse(await readFile(join(root, 'registry/neurocontainers.json'), 'utf8')).containers.nesvor.image;
   const client = createComputeClient({ baseUrl, token: credential, fetch });
   if (!credential) await client.pair(pairingCode, { signal });

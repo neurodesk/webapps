@@ -182,7 +182,7 @@ export function buildTmjCsv(analysis) {
 
 export function buildOutputFiles(
   analysis,
-  { inputName, volumeMeta, settings, annotatedPngBytes },
+  { inputName, sha256, volumeMeta, settings, annotatedPngBytes },
 ) {
   const csvText = buildTmjCsv(analysis);
   const rightJson = serializeSideForJson(analysis.right);
@@ -201,6 +201,7 @@ export function buildOutputFiles(
     },
     notation: "tmj-ikeda-pullinger",
     parameters: {
+      sha256,
       side: settings.side,
       boneThreshold: settings.boneThreshold,
       rightCenterMm: settings.rightCenterMm,

@@ -1,1 +1,45 @@
-[]
+[
+  {
+    "id": "pvr-fetal-stacks",
+    "label": "Fetal brain MRI · four PVR stacks (33 MB online)",
+    "description": "Kainz et al., original PVR example. The 2.5 mm thickness estimate uses the PVR default of twice the 1.25 mm slice spacing. Verify thickness before reconstruction. The authors provide these example stacks directly with their MIT project without separate data terms.",
+    "expectedResult": "Review four stacks locally. Reconstruct using a connected compute server or experimental WebGPU.",
+    "source": "https://github.com/bkainz/fetalReconstruction/tree/9918e88717c2665f2f668cf584b5a992476e724c",
+    "license": "PVR example · MIT project, no separate data licence",
+    "files": [
+      {
+        "role": "stacks",
+        "name": "14_3T_nody_001.nii.gz",
+        "url": "https://raw.githubusercontent.com/bkainz/fetalReconstruction/9918e88717c2665f2f668cf584b5a992476e724c/data/14_3T_nody_001.nii.gz",
+        "sha256": "56611636bbfbee12fbc2f56a2383ea2ba31e51eb691403a3176ca5038267da4b",
+        "bytes": 8685938,
+        "publisher": "nesvor"
+      },
+      {
+        "role": "stacks",
+        "name": "10_3T_nody_001.nii.gz",
+        "url": "https://raw.githubusercontent.com/bkainz/fetalReconstruction/9918e88717c2665f2f668cf584b5a992476e724c/data/10_3T_nody_001.nii.gz",
+        "sha256": "e2ded04eb18c693943adcb42249e54c997fd5cb6beafef48697dea467789f065",
+        "bytes": 8492020,
+        "publisher": "nesvor"
+      },
+      {
+        "role": "stacks",
+        "name": "21_3T_nody_001.nii.gz",
+        "url": "https://raw.githubusercontent.com/bkainz/fetalReconstruction/9918e88717c2665f2f668cf584b5a992476e724c/data/21_3T_nody_001.nii.gz",
+        "sha256": "11d3303a0ca6497f38f0843577284eba179eb504448dc584beb11f55700faad1",
+        "bytes": 8157612,
+        "publisher": "nesvor"
+      },
+      {
+        "role": "stacks",
+        "name": "23_3T_nody_001.nii.gz",
+        "url": "https://raw.githubusercontent.com/bkainz/fetalReconstruction/9918e88717c2665f2f668cf584b5a992476e724c/data/23_3T_nody_001.nii.gz",
+        "sha256": "0e16e381143591ce110072a454c242747c38b04fed51a987f561a2745f329098",
+        "bytes": 7591573,
+        "publisher": "nesvor"
+      }
+    ],
+    "protocol": "fetal-brain"
+  }
+]

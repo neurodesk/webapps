@@ -229,6 +229,28 @@ test('publisher examples stay out of disconnected pickers and have two integrity
   }
 });
 
+test('direct publisher files pin their licence, original bytes and input role', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'direct-examples-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const id of ['ceph-superimpose', 'root-resorption', 'prep-checker', 'nesvor']) {
+    const app = { id, ci: { browser_test: true } };
+    const [item] = await loadAppExamples(app);
+    const dir = join(root, 'apps', id);
+    await mkdir(dir, { recursive: true });
+    for (const change of [
+      copy => { copy.license = 'unverified'; },
+      copy => { copy.files[0].bytes++; },
+      copy => { copy.files[0].sha256 = '0'.repeat(64); },
+      copy => { copy.files[0].role = 'unrelated'; },
+    ]) {
+      const copy = structuredClone(item);
+      change(copy);
+      await writeFile(join(dir, 'examples.json'), JSON.stringify([copy]));
+      await assert.rejects(loadAppExamples(app, root), /unknown or unpinned publisher example/);
+    }
+  }
+});
+
 test('publisher downloads reject replacements, cancellation, whole archives and wrong ranges', async t => {
   const { apps } = await loadAppsRegistry();
   const [asset] = exampleAssets(await loadAppExamples(apps.find(app => app.id === 'canal-tracer')));
@@ -320,7 +342,8 @@ test('menus cannot include simulations and upload-only fixtures stay out of publ
 test('an upload-only app still requires its manifest, CI coverage and removal of stale exceptions', async t => {
   const root = await mkdtemp(join(tmpdir(), 'upload-only-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const app = { id: 'nesvor', ci: { browser_test: true } };
+  const [id] = Object.keys(uploadOnly);
+  const app = { id, ci: { browser_test: true } };
   const dir = join(root, 'apps', app.id);
   await mkdir(dir, { recursive: true });
   await assert.rejects(loadAppExamples(app, root), /provide examples.json/);

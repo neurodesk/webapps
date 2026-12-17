@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 export const publicDentalApps = [
+  'ceph-superimpose', 'root-resorption', 'prep-checker', 'tmj-space', 'periapical-cbct',
   'canal-tracer', 'dental-airway', 'third-molar', 'cbct-ios-fuse', 'cbct-ceph', 'ceph-3d', 'pa-ceph',
   'smile-design', 'cbct-qa', 'arch-analysis', 'occlusion-map', 'ios-superimpose', 'dental-film-ruler',
   'bitewing-overlap', 'bone-level', 'mandible-indices', 'canal-curvature',
@@ -46,6 +47,57 @@ export async function verifyPublicDental(page, example) {
   expect(download.suggestedFilename()).toMatch(/\.json$/);
   const text = await readFile(await download.path(), 'utf8');
   const record = JSON.parse(text);
+  if (publisher === 'ceph-superimpose') {
+    for (const file of example.files) expect(record.results[file.role].sha256).toBe(file.sha256);
+    expect(record.calibration).toMatchObject({ calibrated: false, unit: 'px' });
+    expect(record.results.registration.landmarksUsed).toEqual(['S', 'N', 'Se', 'AW']);
+    expect(record.results.registration.rmsPx).toBeCloseTo(10.4116, 2);
+    expect(record.warnings.join(' ')).toContain('estimates');
+    return;
+  }
+  if (publisher === 'root-resorption') {
+    expect(record.provenance.baselineT1.sha256).toBe(example.files[0].sha256);
+    expect(record.provenance.followupT2.sha256).toBe(example.files[1].sha256);
+    expect(record.calibrated).toBe(false);
+    expect(record.measuredCount).toBe(1);
+    expect(record.teeth[0]).toMatchObject({ toothId: '21', shorteningMm: null });
+    expect(record.summary.worstMalmgrenGrade).toBeNull();
+    expect(record.warnings.join(' ')).toContain('Projection');
+    return;
+  }
+  if (publisher === 'prep-checker') {
+    expect(record.inputs.preparation.sha256).toBe(example.files[0].sha256);
+    expect(record.inputs.opposing).toBeNull();
+    expect(record.parameters).toMatchObject(example.automation.parameters);
+    expect(record.results.metrics.undercutAreaMm2).toBeCloseTo(0.67, 2);
+    expect(record.results.clearance.evaluated).toBe(false);
+    expect(record.results.warnings.join(' ')).toContain('bench specimen');
+    return;
+  }
+  if (publisher === 'tmj-space') {
+    expect(record.parameters.sha256).toBe(example.files[0].sha256);
+    expect(record.calibration.dims).toEqual([440, 170, 124]);
+    const spaces = [record.results.right, record.results.left].flatMap(side => Object.values(side.spaces));
+    expect(spaces.filter(space => Number.isFinite(space.distanceMm))).toHaveLength(11);
+    expect(record.results.left.spaces.mjs.distanceMm).toBeNull();
+    expect(record.warnings.join(' ')).toContain('LEFT MJS');
+    expect(spaces.every(space => space.zScore === null)).toBe(true);
+    expect(record.results.left.pullinger.category).toBe('unavailable');
+    return;
+  }
+  if (publisher === 'periapical-cbct') {
+    expect(record.provenance.baselineT1.sha256).toBe(example.files[0].sha256);
+    expect(record.baselineT1).toMatchObject({ voxelCount: 1750, volumeMm3: 47.25, seedOutsideRange: false });
+    expect(record.followupT2).toBeNull();
+    expect(record.longitudinalComparison).toBeNull();
+    const pending = page.waitForEvent('download');
+    await page.locator('#resultList [data-stage="mesh"] .nd-download-btn').click();
+    const stl = await readFile(await (await pending).path());
+    const triangles = stl.readUInt32LE(80);
+    expect(triangles).toBeGreaterThan(0);
+    expect(stl.length).toBe(84 + 50 * triangles);
+    return;
+  }
   if (publisher === 'pa-ceph') {
     expect(record.parameters.sha256).toBe(example.files[0].sha256);
     expect(record.results.landmarkCount).toBe(6);

@@ -1,1 +1,30 @@
-[]
+[
+  {
+    "id": "dentvoxel-joints",
+    "label": "Bilateral joints at recorded jaw position · DentVoxel (89 MB online)",
+    "description": "You Zhou, Yan Xu and Mihai-Adrian Tarce, DentVoxel v4, case 3, CC BY 4.0. A 0.3 mm posterior crop with editable guides estimated from the mandible mask. Bite position was not documented. Avoid comparisons with closed-mouth norms.",
+    "expectedResult": "Inspect the two condyles and export threshold-based distances. Review rays with missing surfaces.",
+    "source": "https://doi.org/10.6084/m9.figshare.31239889.v4",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "tmj-region.nii",
+        "url": "https://ndownloader.figshare.com/files/71291560",
+        "sha256": "88de702f08016730e8b61ca7c569baf6cf0123b9ad40e5f51edfd0f34e1f1aab",
+        "bytes": 18550752,
+        "publisher": "tmj-space"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "side": "bilateral",
+        "boneThreshold": 450,
+        "rightCenterMmJson": "[51.3,-30.6,35.7]",
+        "leftCenterMmJson": "[-47.4,-34.5,35.7]",
+        "rightAngleDeg": 18.7,
+        "leftAngleDeg": -11.6
+      }
+    }
+  }
+]

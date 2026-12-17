@@ -209,12 +209,14 @@ export function buildOutputFiles(
     results: {
       baseline: {
         name: t1Info.name,
+        sha256: t1Info.sha256,
         width: t1Info.width,
         height: t1Info.height,
         format: t1Info.format,
       },
       followup: {
         name: t2Info.name,
+        sha256: t2Info.sha256,
         width: t2Info.width,
         height: t2Info.height,
         format: t2Info.format,

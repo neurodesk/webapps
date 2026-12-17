@@ -376,7 +376,13 @@ function initializeSlotLandmarks(slot) {
     landmarks[slot] = cloneLandmarks(src.landmarks);
     slotScaleEl(slot).value = String(PHANTOM_GUARDS[slot].pxPerMm);
   } else {
-    landmarks[slot] = defaultLandmarksForSize(loaded.width, loaded.height);
+    const role = slot === "t1" ? "baseline" : "followup";
+    const example = examples.find(({ files }) =>
+      files.some((file) => file.role === role && file.sha256 === loaded.digest),
+    );
+    const settings = readSettings(example?.automation?.parameters);
+    const guides = slot === "t1" ? settings.landmarksT1Overrides : settings.landmarksT2Overrides;
+    landmarks[slot] = guides ?? defaultLandmarksForSize(loaded.width, loaded.height);
     if (isCalibrated(loaded.calibration)) {
       slotScaleEl(slot).value = String(Number(loaded.calibration.pixelsPerMm.toFixed(4)));
     } else {
@@ -638,6 +644,10 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       calibrationT1: calT1,
       calibrationT2: calT2,
     });
+    if (examples.some(example => example.files.some(file =>
+      file.sha256 === t1Snapshot.digest || file.sha256 === t2Snapshot.digest))) {
+      analysis.warnings.push("The starting landmarks are estimates on published figures. Review placement and scale before interpreting displacements.");
+    }
     controller.signal.throwIfAborted();
 
     liveRegistration = analysis.registration;
@@ -668,12 +678,14 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
 
     const t1Info = {
       name: t1Snapshot.file.name,
+      sha256: t1Snapshot.digest,
       width: t1Snapshot.width,
       height: t1Snapshot.height,
       format: t1Snapshot.format,
     };
     const t2Info = {
       name: t2Snapshot.file.name,
+      sha256: t2Snapshot.digest,
       width: t2Snapshot.width,
       height: t2Snapshot.height,
       format: t2Snapshot.format,
@@ -864,6 +876,11 @@ const exampleControl = createExampleSelector({
       message: `Loading ${example.label}…`,
     });
     assertCurrent();
+    if (example.automation?.parameters) {
+      $("method").value = example.automation.parameters.method;
+      recomputeLiveRegistration();
+      viewer.render();
+    }
   },
 });
 $("exampleControl").append(exampleControl);

@@ -1,10 +1,10 @@
 # Public example review, 16 December 2026
 
-The 213 application manifests contain 282 choices across 206 apps. The
-[upload-only register](../../registry/upload-only.json) records the seven
-exceptions. This review removed 48 simulated choices from 47 apps, including
+The 213 application manifests contain 288 choices across 212 apps. The
+[upload-only register](../../registry/upload-only.json) has one entry, Plasmid
+Verify. This review removed 48 simulated choices from 47 apps, including
 optional ones. Missing Data now demonstrates gaps in the observations of 344
-Palmer penguins. Eight previously upload-only apps gained a measured example.
+Palmer penguins. Fourteen previously upload-only apps gained a measured example.
 A scan of a physical quality-control object counts as measured data.
 
 The numerical regression suite still has test-only fixtures. The catalogue
@@ -14,9 +14,9 @@ Source review is still required for each new study.
 
 ## Measurements and provenance
 
-Seven large examples read the [publisher files](../../packages/components/src/worker/publisherExample.js)
-directly. All three releases use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-The web app requests only the required archive members, checks lengths and
+Thirteen examples read the [publisher files](../../packages/components/src/worker/publisherExample.js)
+directly. The dental sources in this group use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The web app requests the individual files or necessary archive ranges, checks lengths and
 SHA-256 digests, and creates the inputs in memory. It skips persistent
 caching and checks the resulting file digests against the manifest. The
 desktop and disconnected pickers keep local file selection. No clinical
@@ -85,24 +85,61 @@ visible lip corners and tooth outlines. The photograph has no ruler or
 pupil reference. The test verifies the exported ratios and absence of
 millimetre offsets and pupil-based cant.
 
-## Evidence still needed
+### Ceph Superimpose and Root Resorption
 
-- Ceph Superimpose, Periapical CBCT and Root Resorption require longitudinal
-  images of the same anatomy. Separate views of one visit cannot demonstrate
-  longitudinal change. The [AAOF collection](https://www.aaoflegacycollection.org/aaof_help.html)
-  requires a request for high-resolution material.
-- NeSVoR needs actual multi-orientation stacks from one examination with
-  known slice thickness. The [FetMRQC release](https://zenodo.org/records/10118981)
-  provides quality-control data. Re-slicing an already reconstructed volume
-  would create an artificial acquisition.
-- Prep Checker requires a calibrated prepared tooth mesh. The
-  [preparation study](https://data.mendeley.com/datasets/v4fmg35844/1)
-  does not provide a verified surface for the example.
-- TMJ Joint Space has a plausible [ScienceDB dataset](https://doi.org/10.57760/sciencedb.37727).
-  The [protocol](https://doi.org/10.1038/s41597-026-08592-3) documents maximum
-  intercuspation. The public record lists CC BY 4.0. Individual DICOM files,
-  their checksums and browser access could not be verified.
-- Plasmid Verify retains its local input menu.
+- [Vishnani et al., figures 3 and 12](https://pmc.ncbi.nlm.nih.gov/articles/PMC11070212/)
+  show lateral cephalograms before and after treatment. The 19 starting points
+  on each figure are manual estimates. The overlay reports distances in pixels.
+- [Deepanjan et al., figures 15 and 16](https://pmc.ncbi.nlm.nih.gov/articles/PMC12588763/)
+  show the six- and twelve-month follow-ups. The right panel of each figure
+  has three initial guides on tooth 21. The ratio depends on projection and
+  guide placement. These figures establish neither a physical scale nor a
+  reference amount of shortening.
+
+The browser checks both source hashes and the absence of millimetre calibration
+for each pair. Users can edit all starting points.
+
+### Prep Checker
+
+[He et al., Figshare v1](https://doi.org/10.6084/m9.figshare.34067511.v1)
+provide a scan of a printed mandibular molar after robotic preparation.
+The example uses the optically measured 15,058-triangle tooth surface
+`36/G1-R-1-A-36.stl` in the region archive. The initial insertion axis
+approximates the area-weighted surface normal. The test checks undercuts
+and confirms that clearance stays unavailable without an opposing arch.
+
+### Periapical CBCT and TMJ Joint Space
+
+Both crops keep the source spacing of 0.3 mm, stored in increasing RAS order
+with a fresh NIfTI header. Independent reads with pydicom and NiBabel matched
+every output voxel.
+
+- [Deep Agrawal, Zenodo](https://doi.org/10.5281/zenodo.16738223) provides
+  the case 1 preoperative series. The browser reads only the ZIP range for
+  the selected planes. It uses the original intensities with the series
+  intercept and keeps `[24:134,48:148,65:175]`. The editable seed and
+  thresholds produce 1,750 voxels. The test checks the exported binary STL
+  length and triangle count. No second visit or healing estimate is supplied.
+- [DentVoxel v4](https://doi.org/10.6084/m9.figshare.31239889.v4), case 3,
+  supplies the posterior region `[0:440,220:390,220:344]`. The mandible mask
+  guided the initial centers and angles. At the initial threshold the left
+  medial ray has no bounded joint space. Its distance stays unavailable.
+  The bite position is undocumented, so the example withholds z-scores and
+  position classifications.
+
+### NeSVoR
+
+The [PVR example command and files](https://github.com/bkainz/fetalReconstruction/tree/9918e88717c2665f2f668cf584b5a992476e724c)
+supply four independently acquired fetal MRI stacks in order 14, 10, 21 and
+23. PVR lists the MIT project licence without separate data terms. The web
+example links directly to the upstream files and excludes them from offline
+bundles. The headers establish a slice spacing of 1.25 mm. PVR defaults to
+twice that spacing, so the table labels 2.5 mm as an editable estimate.
+
+The browser test opens all four stacks, checks the slice counts and edits
+the estimates locally. Full reconstruction validation requires a hardware
+GPU or the real compute backend and independently confirmed thicknesses.
+Loading the stacks alone establishes no reconstruction accuracy.
 
 ## Earlier review, 15 December 2026
 

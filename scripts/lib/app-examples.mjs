@@ -52,7 +52,8 @@ export async function loadAppExamples(app, root = repoRoot) {
       names.add(file.name);
       if (file.publisher !== undefined) {
         const spec = publisherSpec(file);
-        if (!spec || app.id !== file.publisher || file.url !== spec.url || example.license !== 'CC-BY-4.0'
+        if (!spec || app.id !== file.publisher || file.url !== spec.url || example.license !== (spec.license ?? 'CC-BY-4.0')
+            || (spec.unchanged && (file.sha256 !== spec.member.sha256 || file.bytes !== spec.member.bytes))
             || example.source !== spec.source
             || !file.sha256 || !Number.isSafeInteger(file.bytes) || file.bytes <= 0) {
           throw new Error(`${app.id}: unknown or unpinned publisher example`);

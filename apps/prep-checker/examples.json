@@ -1,1 +1,28 @@
-[]
+[
+  {
+    "id": "molar-preparation",
+    "label": "Optical scan of a prepared bench molar · online",
+    "description": "Qihang He et al., Figshare v1, CC BY 4.0. Measured surface of a physical printed tooth after robotic preparation (G1-R-1-A, FDI 36). The initial insertion axis is an estimate. No opposing arch is included.",
+    "expectedResult": "Inspect the taper and undercuts on the measured preparation. Clearance requires an opposing scan.",
+    "source": "https://doi.org/10.6084/m9.figshare.34067511.v1",
+    "license": "CC-BY-4.0",
+    "files": [
+      {
+        "role": "preparation",
+        "name": "g1-r1-prep-36.stl",
+        "url": "https://ndownloader.figshare.com/files/69648822",
+        "sha256": "d791f4bc63e6153fe4dc87bdb5b704488672406f194e79a74ad14baaa7349aa7",
+        "bytes": 4203098,
+        "publisher": "prep-checker"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "arch": "mandibular",
+        "toothSide": "left",
+        "pathTiltXDeg": 18,
+        "pathTiltYDeg": 1
+      }
+    }
+  }
+]

@@ -655,6 +655,19 @@ async function measureJointSpaces(signal, rawSettings = formValues()) {
       throw new DOMException("Stale measurement discarded after edit", "AbortError");
     }
 
+    if (examples.some(example => example.files.some(file => file.sha256 === input.sha256))) {
+      analysis.normCaveat = "DentVoxel case 3 has no documented bite position. Distances describe only the captured position. Initial centers and angles are estimates.";
+      analysis.warnings.unshift(analysis.normCaveat);
+      for (const side of [analysis.right, analysis.left]) {
+        if (!side) continue;
+        for (const space of Object.values(side.spaces)) {
+          space.zScore = null;
+          space.status = "unavailable";
+        }
+        side.pullinger.category = "unavailable";
+        side.pullinger.bandLabel = "Bite position unknown";
+      }
+    }
     const annotatedPngBytes = renderSnapshotPngBytes(input.volume, analysis, {
       inputName: input.file.name,
       invert: $("invertDisplay").checked,
@@ -662,6 +675,7 @@ async function measureJointSpaces(signal, rawSettings = formValues()) {
 
     const { record, files, csvText } = buildOutputFiles(analysis, {
       inputName: input.file.name,
+      sha256: input.sha256,
       volumeMeta: input.volume,
       settings,
       annotatedPngBytes,
@@ -871,6 +885,10 @@ const exampleControl = createExampleSelector({
       },
     );
     assertCurrent();
+    if (example.automation?.parameters) {
+      applySettingsToUi(readSettings(example.automation.parameters));
+      updateControls();
+    }
   },
 });
 $("exampleControl").append(exampleControl);

@@ -1,8 +1,8 @@
 import { sha256 } from '../file-io/hash.js';
 import { createNiftiFromData, createNiftiHeaderFromVolume, parseNiftiHeader } from '../file-io/NiftiUtils.js';
 
-// The publisher's immutable release, not a user-supplied archive. Each range
-// starts after its ZIP local header and ends before the data descriptor.
+// Only pinned publisher releases. Single-member ranges contain the payload
+// alone. The multi-slice series also pins the intervening ZIP records.
 const dentVoxel = {
   url: 'https://ndownloader.figshare.com/files/71291560',
   source: 'https://doi.org/10.6084/m9.figshare.31239889.v4',
@@ -27,6 +27,13 @@ const sinus = {
 };
 
 const regions = new Map([
+  ['tmj-space', {
+    ...dentVoxel, bounds: [0, 440, 220, 390, 220, 344], step: 1,
+    member: {
+      offset: 5047233393, length: 89117446, bytes: 89483286,
+      sha256: 'de3cf4c777f89599ba8fb53469bb7c3fe554437a88b7d4352d02981023cb8ac6',
+    },
+  }],
   ['canal-tracer', { ...dentVoxel, member: mandible, bounds: [274, 390, 80, 284, 40, 202], step: 2 }],
   ['third-molar', { ...dentVoxel, member: mandible, bounds: [278, 371, 136, 248, 68, 179], step: 1 }],
   ['dental-airway', { ...dentVoxel, member: sinus, bounds: [248, 354, 106, 258, 210, 344], step: 1 }],
@@ -70,7 +77,76 @@ const exposure = {
   },
 };
 
-export function publisherSpec({ publisher, role }) {
+const preparation = {
+  url: 'https://ndownloader.figshare.com/files/69648822',
+  source: 'https://doi.org/10.6084/m9.figshare.34067511.v1',
+  archiveBytes: 455283638,
+  member: {
+    offset: 71, length: 1012978, bytes: 4203098,
+    sha256: 'd791f4bc63e6153fe4dc87bdb5b704488672406f194e79a74ad14baaa7349aa7',
+  },
+  unchanged: true,
+};
+
+// Case 1, first axial series, slices 65 through 174 in increasing patient Z.
+// Pin the contiguous range including its ZIP descriptors before unpacking it.
+const periapical = {
+  url: 'https://zenodo.org/api/records/16738223/files/Case%201%20Pre-operative%20CBCT%20DICOM.zip/content',
+  source: 'https://doi.org/10.5281/zenodo.16738223',
+  archiveBytes: 45428429,
+  member: {
+    offset: 3402905, length: 5547367, bytes: 5547367, stored: true,
+    sha256: 'd71b867127961d2e7bea160f02bf6635f03d8e1deae1edf766a7c024654c9280',
+  },
+};
+
+const pvrRevision = '9918e88717c2665f2f668cf584b5a992476e724c';
+const stackSource = 'https://github.com/bkainz/fetalReconstruction/tree/' + pvrRevision;
+const stacks = new Map([
+  ['14', 8685938, '56611636bbfbee12fbc2f56a2383ea2ba31e51eb691403a3176ca5038267da4b'],
+  ['10', 8492020, 'e2ded04eb18c693943adcb42249e54c997fd5cb6beafef48697dea467789f065'],
+  ['21', 8157612, '11d3303a0ca6497f38f0843577284eba179eb504448dc584beb11f55700faad1'],
+  ['23', 7591573, '0e16e381143591ce110072a454c242747c38b04fed51a987f561a2745f329098'],
+].map(([id, bytes, digest]) => {
+  const name = id + '_3T_nody_001.nii.gz';
+  return [name, {
+    url: 'https://raw.githubusercontent.com/bkainz/fetalReconstruction/' + pvrRevision + '/data/' + name,
+    source: stackSource,
+    license: 'PVR example · MIT project, no separate data licence',
+    member: { bytes, sha256: digest },
+    unchanged: true,
+  }];
+}));
+
+function figure(doi, path, bytes, digest) {
+  return {
+    url: 'https://cdn.ncbi.nlm.nih.gov/pmc/blobs/' + path,
+    source: 'https://doi.org/' + doi,
+    member: { bytes, sha256: digest },
+    unchanged: true,
+  };
+}
+
+const radiographs = new Map([
+  ['ceph-superimpose', new Map([
+    ['baseline', figure('10.7759/cureus.57665', '7988/11070212/925c8ce0d7a2/cureus-0016-00000057665-i03.jpg',
+      149556, 'afd0e8620c084091a18852214fd355cdd6d04ec6c5ce63b9327d14aa289f9853')],
+    ['followup', figure('10.7759/cureus.57665', '7988/11070212/3f330e8e9c63/cureus-0016-00000057665-i12.jpg',
+      157291, 'd4d349c41b780ff050a24727bcb1fed7ac8cd7476171d9c8b1f5ec843681fcd6')],
+  ])],
+  ['root-resorption', new Map([
+    ['baseline', figure('10.1155/crid/6262904', '7023/12588763/61c18c5ddef4/CRID2025-6262904.015.jpg',
+      69797, '2afcff92f149584d76b8b9d78c55d9e498dd474cf41cd98e6379cf60ddefb601')],
+    ['followup', figure('10.1155/crid/6262904', '7023/12588763/6b1e41f1e5dc/CRID2025-6262904.016.jpg',
+      76460, 'bc3875755796d9ed7f262d3ad4fce1bead70b239f0da9579e3740be6197fb032')],
+  ])],
+]);
+
+export function publisherSpec({ publisher, role, name }) {
+  if (radiographs.has(publisher)) return radiographs.get(publisher).get(role);
+  if (publisher === 'nesvor' && role === 'stacks') return stacks.get(name);
+  if (publisher === 'prep-checker' && role === 'preparation') return preparation;
+  if (publisher === 'periapical-cbct' && role === 'baseline') return periapical;
   if (publisher === 'pa-ceph' && role === 'image') return exposure;
   if (publisher === 'ceph-3d' && role === 'cbct') return halle;
   if (publisher === 'cbct-ceph' && role === 'image') return halle;
@@ -105,7 +181,8 @@ export async function fetchExampleFile(asset, fetchAsset, options) {
       // partial content, the exact length and verified member digest there.
       const contentRange = response.headers.get('content-range');
       const expectedRange = 'bytes ' + range + '/' + spec.archiveBytes;
-      if (response.status !== 206 || (contentRange !== expectedRange && !(spec === exposure && contentRange === null))
+      const hiddenZenodoRange = (spec === exposure || spec === periapical) && contentRange === null;
+      if (response.status !== 206 || (contentRange !== expectedRange && !hiddenZenodoRange)
           || Number(response.headers.get('content-length')) !== length) {
         await response.body?.cancel();
         throw new Error('Publisher did not return the requested archive member');
@@ -125,7 +202,8 @@ export async function fetchExampleFile(asset, fetchAsset, options) {
 // Only the selected slabs survive decompression. Do not copy the original
 // header, patient metadata, extensions or any voxels outside the region.
 export async function extractPublisherFile(member, spec, signal) {
-  if (spec === exposure) return member;
+  if (spec === exposure || spec.unchanged) return member;
+  if (spec === periapical) return axialRegion(member, signal);
   if (spec === halle) return halleBoneFraction(member, signal);
   if (spec === fusion.ios) {
     // Strip the free-text binary STL header, retaining every measured triangle.
@@ -199,6 +277,44 @@ export async function extractPublisherFile(member, spec, signal) {
     return spec.origin[axis] + (start + (step - 1) / 2) * scale;
   });
   return rasVolume(output, shape, spacing, origin);
+}
+
+// This fixed release was checked independently with pydicom. Each ZIP entry
+// holds a 204 x 204 unsigned 16-bit LE plane at the end of the record, with
+// slope 1 and intercept -1000. No file names, tags or headers leave this step.
+// Walk backwards because the writer put each compressed size after the data.
+async function axialRegion(member, signal) {
+  const entries = new DataView(member);
+  const values = new Int16Array(110 * 100 * 110);
+  const planeBytes = 204 * 204 * 2;
+  let end = entries.byteLength;
+  for (let z = 109; z >= 0; z--) {
+    signal?.throwIfAborted();
+    const descriptor = end - 16;
+    const length = entries.getUint32(descriptor + 8, true);
+    const size = entries.getUint32(descriptor + 12, true);
+    const start = descriptor - length;
+    // Local ZIP header including the fixed 61-byte name and extra fields.
+    end = start - 91;
+    if (end < 0 || entries.getUint32(end, true) !== 0x04034b50 ||
+        entries.getUint32(descriptor, true) !== 0x08074b50 || size < planeBytes || size > 86000) {
+      throw new Error('Unexpected axial series layout');
+    }
+    const compressed = new Uint8Array(member, start, length);
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    const record = await new Response(stream).arrayBuffer();
+    if (record.byteLength !== size) throw new Error('Truncated axial slice');
+    const plane = new DataView(record, size - planeBytes);
+    // The acquired columns and rows increase towards left and posterior.
+    let index = z * 110 * 100;
+    for (let y = 147; y >= 48; y--) {
+      for (let x = 133; x >= 24; x--) {
+        values[index++] = plane.getUint16(2 * (y * 204 + x), true) - 1000;
+      }
+    }
+  }
+  if (end !== 0) throw new Error('Unexpected axial slice count');
+  return rasVolume(values, [110, 100, 110], [0.3, 0.3, 0.3], [-9.3, -13.5, -10.65]);
 }
 
 function rasVolume(output, shape, spacing, origin) {
