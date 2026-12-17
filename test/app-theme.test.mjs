@@ -146,6 +146,7 @@ test('SciGet pages take sciget.org\'s orange accent and greys, at WCAG AA contra
     ['nd-brand-success', 'nd-brand-surface'],
     ['nd-brand-console-text', 'nd-brand-console-surface'],
     ['nd-brand-console-time', 'nd-brand-console-surface'],
+    ['nd-brand-console-time', 'nd-brand-console-header'],
   ];
   for (const mode of ['dark', 'light']) {
     for (const [foreground, background] of pairs) {
