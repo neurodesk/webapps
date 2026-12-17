@@ -113,11 +113,14 @@ greedy-rs -d 3 -rf fixed.nii.gz -rm ct.nii.gz warped-ct.nii.gz -rb auto -r warp.
   and deformable modes, combining per-channel objectives and gradients as a weighted sum (`-w`
   applies to the next `-i` pair and resets to `1`).
 - `-gm MASK` (affine and deformable) is Greedy's fixed-image mask. It must be on the fixed grid. At every pyramid level the mask is smoothed and resampled like an image; with NMI, at the coarse levels the fixed image is divided by it where it is at least 0.5 and zeroed elsewhere (Greedy's masked downsampling), and fixed voxels outside it are excluded from the joint histogram and the gradient. With NCC, only the windows centred inside it count, at a mask value of at least 0.5 on each level. This differs from Greedy, which keeps the mask's weights, scores centres where the mask is 1 and dilates it by the radius for the gradient; at coarse levels Greedy therefore drops boundary voxels that greedy-rs keeps. BISON registers unmasked. Use it with whole-head images, rather than registering two skull-stripped images whose mask boundaries differ (for example, at the brainstem cut-off).
-- `-mm MASK` (affine and deformable) is Greedy's moving-image mask: where the trilinearly sampled
-  moving mask is below `0.5`, NMI and SSD exclude the sample from the metric and gradient, while
-  NCC zeroes the moving sample and gradient within unweighted box sums (matching C++ Greedy 1.3).
-  In deformable runs with `-it`, the moving mask is resliced onto the fixed grid alongside the
-  moving images.
+- `-mm MASK` (affine and deformable) is Greedy's moving-image mask. With NMI and SSD, a sample is
+  excluded from the metric and gradient where the trilinearly sampled moving mask is below `0.5`.
+  With NCC, as in C++ Greedy 1.3, a sample is outside the mask only when all 8 of its trilinear
+  mask corners are zero (corners outside the image count as zero); there the moving sample and its
+  gradient are zeroed within unweighted box sums, and anywhere else the sample is the plain,
+  unmasked interpolation. NCC's coarse mask levels are thresholded to 1 at `0.5`. In deformable
+  runs with `-it`, the moving mask is resliced onto the fixed grid alongside the moving images:
+  with nearest neighbour for NCC, as Greedy does, and linearly for NMI.
 - `-oinv FILE` / `-iw FILE` in deformable mode writes the inverse warp from the negated stationary
   velocity field (`exp(-v, 6)`), and `-wp VALUE` sets saved warp precision in voxels (default `0.1`;
   `0` disables quantization). Deformable mode always uses stationary velocity (`-sv` is accepted and
