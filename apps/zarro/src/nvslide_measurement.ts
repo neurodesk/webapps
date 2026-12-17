@@ -180,6 +180,10 @@ export function measurementIndexAtSlidePoint(
 }
 
 export function formatMeasuredDistance(distanceMM: number): string {
+  if (distanceMM < 0.001) {
+    const nanometres = distanceMM * 1_000_000
+    return `${nanometres.toFixed(nanometres < 10 ? 1 : 0)} nm`
+  }
   if (distanceMM < 1) {
     const micrometres = distanceMM * 1000
     return `${micrometres.toFixed(micrometres < 10 ? 1 : 0)} µm`

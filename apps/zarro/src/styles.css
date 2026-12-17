@@ -861,7 +861,7 @@ a:focus-visible {
   isolation: isolate;
 }
 
-#nv-canvas {
+#nv-canvas, #externalSlideCanvas {
   display: block;
   width: 100%;
   height: 100%;
@@ -869,7 +869,7 @@ a:focus-visible {
   outline: none;
 }
 
-#nv-canvas:focus-visible {
+#nv-canvas:focus-visible, #externalSlideCanvas:focus-visible {
   outline: 2px solid var(--nd-color-primary);
   outline-offset: -2px;
 }

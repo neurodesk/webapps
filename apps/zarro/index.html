@@ -24,6 +24,7 @@
               <option value="nextbrain">NextBrain human hemisphere</option>
               <option value="custom">OME-Zarr URL</option>
               <option value="local">Local folder (OME-Zarr)</option>
+              <option value="files">Local files (EM, TIFF, DICOM, FITS)</option>
             </select>
           </label>
 
@@ -110,6 +111,39 @@
             </label>
           </div>
 
+          <div class="field" id="localFilesControl" hidden>
+            <label class="field" for="localImageFiles">
+              <span>Image files <span class="nd-info-icon" tabindex="0" aria-label="About supported local formats">i<span class="nd-info-tooltip">Opens MRC/CCP4, Gatan DM3/DM4, multi-slice EM stacks, OpenSlide TIFF/SVS, DICOM-WSI, and FITS files directly in the browser.</span></span></span>
+              <input id="localImageFiles" type="file" data-neurodesk-input="image" multiple />
+            </label>
+            <div class="field" id="emStackOptions" hidden>
+              <div class="dandi-search-grid">
+                <label for="emStackSpacingX">
+                  <span>Pixel X (nm)</span>
+                  <input id="emStackSpacingX" type="number" min="0.0001" step="any" value="5" />
+                </label>
+                <label for="emStackSpacingY">
+                  <span>Pixel Y (nm)</span>
+                  <input id="emStackSpacingY" type="number" min="0.0001" step="any" value="5" />
+                </label>
+              </div>
+              <label class="field" for="emStackSpacingZ">
+                <span>Slice spacing Z (nm)</span>
+                <input id="emStackSpacingZ" type="number" min="0.0001" step="any" value="8" />
+              </label>
+              <div class="toggle-grid">
+                <label><input id="emStackReverse" type="checkbox" /> Reverse slice order</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="field" id="externalSlideControl" hidden>
+            <label class="field" for="externalSlideSelect">
+              <span>Slide / page</span>
+              <select id="externalSlideSelect"></select>
+            </label>
+          </div>
+
           <div class="field custom-url" id="zarrUrlControl" hidden>
             <label for="customStainName">
               <span>Stain name</span>
@@ -120,7 +154,7 @@
                 autocomplete="off"
               />
             </label>
-            <span>Store URLs <span class="nd-info-icon" tabindex="0" aria-label="About store placement">i<span class="nd-info-tooltip">Each store is placed from its OME-NGFF translation coordinates. All selected-level voxel spacings must match.</span></span></span>
+            <span>Store URLs <span class="nd-info-icon" tabindex="0" aria-label="About store placement">i<span class="nd-info-tooltip">Supports OME-Zarr, N5, Neuroglancer Precomputed (precomputed://), OpenSlide TIFF/SVS, DICOM-WSI manifests, DICOMweb, IIIF, Deep Zoom, FITS, and EM MRC/DM4 URLs. Multiple OME-Zarr stores compose by NGFF translation.</span></span></span>
             <div id="zarrUrls" class="zarr-url-list">
               <div class="zarr-url-row">
                 <input
@@ -245,6 +279,17 @@
               <option value="hot">Hot</option>
               <option value="plasma">Plasma</option>
               <option value="turbo">Turbo</option>
+            </select>
+          </label>
+
+          <label class="field" for="renderMode">
+            <span>3D render mode <span class="nd-info-icon" tabindex="0" aria-label="About 3D render mode">i<span class="nd-info-tooltip">Composite, MIP, orthogonal slices, or path-traced cinematic rendering. Tiled cinematic mode automatically uses a slices 3D floor plan.</span></span></span>
+            <select id="renderMode">
+              <option value="volume" selected>Volume (composite)</option>
+              <option value="mip">Maximum (MIP)</option>
+              <option value="slices">Orthogonal slices</option>
+              <option value="cinematic-faster">Cinematic (faster)</option>
+              <option value="cinematic-better">Cinematic (better)</option>
             </select>
           </label>
 
@@ -380,6 +425,18 @@
               <output id="scrollZoomSpeedValue" for="scrollZoomSpeed">5×</output>
             </label>
 
+            <label class="field" for="budgetPlan">
+              <span>Budget plan <span class="nd-info-icon" tabindex="0" aria-label="About budget plans">i<span class="nd-info-tooltip">Slices plans keep a steady whole-volume 3D floor (enabling cinematic rendering) while streaming 2D slices. Focus, uniform, and interactive stream octree bricks.</span></span></span>
+              <select id="budgetPlan">
+                <option value="focus" selected>Focus (crosshair)</option>
+                <option value="slices-256">Slices · 256³ 3D floor (192 MiB)</option>
+                <option value="slices-384">Slices · 384³ 3D floor (640 MiB)</option>
+                <option value="slices-512">Slices · 512³ 3D floor (1.5 GiB)</option>
+                <option value="uniform">Uniform (whole volume)</option>
+                <option value="interactive">Interactive (fewer bricks)</option>
+              </select>
+            </label>
+
             <label class="slider-field" for="detailBudget">
               <span>Detail budget <span class="nd-info-icon" tabindex="0" aria-label="About the detail budget">i<span class="nd-info-tooltip">Higher values allow finer FOV tiles. GPU residency stays capped at 512 MiB.</span></span></span>
               <input
@@ -404,6 +461,7 @@
       <main id="viewer" aria-label="OME-Zarr volume viewer">
         <div id="canvasWrapper" class="nd-viewer-canvas-wrapper">
         <canvas id="nv-canvas" aria-label="Interactive streamed volume" tabindex="0"></canvas>
+        <canvas id="externalSlideCanvas" aria-label="Interactive tiled slide viewer" tabindex="0" hidden></canvas>
         <section
           id="nvslideView"
           class="nvslide-view"
