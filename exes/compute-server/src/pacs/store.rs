@@ -916,7 +916,7 @@ impl PacsStore {
         node_id: &str,
         new_revision: &str,
     ) -> Result<(), ApiError> {
-        {
+        let dest_identity = {
             let mut cfg = self.config.lock().unwrap();
             let node = cfg
                 .nodes
@@ -924,20 +924,35 @@ impl PacsStore {
                 .find(|n| n.id == node_id)
                 .ok_or_else(|| ApiError::not_found("unknown PACS node"))?;
             node.profile_revision = new_revision.to_string();
-        }
-        self.pause_active_deliveries_for_node(node_id, new_revision);
+            node.destination_identity.clone()
+        };
+        self.pause_active_deliveries_for_node(node_id, new_revision, &dest_identity);
         Ok(())
     }
 
-    fn pause_active_deliveries_for_node(&self, node_id: &str, current_revision: &str) {
+    fn pause_active_deliveries_for_node(
+        &self,
+        node_id: &str,
+        current_revision: &str,
+        current_destination_identity: &str,
+    ) {
         let mut to_emit = Vec::new();
         {
             let mut st = self.state.lock().unwrap();
             let mut dirty = false;
+            let mismatched_exports: std::collections::HashSet<String> = st
+                .exports
+                .values()
+                .filter(|e| {
+                    e.node_id == node_id && e.destination_identity != current_destination_identity
+                })
+                .map(|e| e.export_id.clone())
+                .collect();
             for transfer in st.transfers.values_mut() {
                 if transfer.direction == TransferDirection::Delivery
                     && transfer.node_id == node_id
-                    && transfer.profile_revision != current_revision
+                    && (transfer.profile_revision != current_revision
+                        || mismatched_exports.contains(&transfer.resource_id))
                     && transfer.state.is_active()
                 {
                     transfer.state = TransferState::Paused;
@@ -1100,10 +1115,14 @@ impl PacsStore {
                         valid_node_ids.insert(new_node.id.clone());
                         match cfg.node(&new_node.id) {
                             Some(old_node) => {
-                                if old_node.profile_revision != new_node.profile_revision {
+                                if old_node.profile_revision != new_node.profile_revision
+                                    || old_node.destination_identity
+                                        != new_node.destination_identity
+                                {
                                     changed_revs.push((
                                         new_node.id.clone(),
                                         new_node.profile_revision.clone(),
+                                        new_node.destination_identity.clone(),
                                     ));
                                 }
                                 let old_adapter = serde_json::to_vec(&old_node.adapter).ok();
@@ -1134,8 +1153,8 @@ impl PacsStore {
                 }
                 adapters.retain(|id, _| valid_node_ids.contains(id));
             }
-            for (node_id, new_rev) in changed_revs {
-                self.pause_active_deliveries_for_node(&node_id, &new_rev);
+            for (node_id, new_rev, new_dest_id) in changed_revs {
+                self.pause_active_deliveries_for_node(&node_id, &new_rev, &new_dest_id);
             }
         }
     }
@@ -1355,7 +1374,7 @@ impl PacsStore {
                 "delivery transfer worker is currently active; wait for it to pause before authorizing",
             ));
         }
-        let (node_id, new_rev, owner) = {
+        let (node_id, new_rev, current_dest_id, owner) = {
             let st = self.state.lock().unwrap();
             let t = st
                 .transfers
@@ -1368,7 +1387,26 @@ impl PacsStore {
             let node = self
                 .node_config_cached(&t.node_id)
                 .ok_or_else(|| ApiError::not_found("node no longer configured"))?;
-            (t.node_id.clone(), node.profile_revision, t.owner.clone())
+            let exp = st
+                .exports
+                .get(&t.resource_id)
+                .ok_or_else(|| ApiError::not_found("parent export missing"))?;
+            if exp.destination_identity != node.destination_identity
+                || exp.referenced_seg.as_ref().is_some_and(|s| {
+                    !s.destination_identity.is_empty()
+                        && s.destination_identity != node.destination_identity
+                })
+            {
+                return Err(ApiError::conflict(
+                    "destination identity changed; create a new export for the new archive instead of resuming",
+                ));
+            }
+            (
+                t.node_id.clone(),
+                node.profile_revision,
+                node.destination_identity,
+                t.owner.clone(),
+            )
         };
         if !self.sessions.is_archive_eligible(&owner, None) {
             return Err(ApiError::forbidden(
@@ -1395,11 +1433,32 @@ impl PacsStore {
                 .get(transfer_id)
                 .map(|t| t.resource_id.clone())
                 .ok_or_else(|| ApiError::not_found("no such delivery transfer"))?;
-            let manifest_digest = st
-                .exports
-                .get(&export_id)
-                .and_then(|e| e.manifest_digest.clone())
-                .ok_or_else(|| ApiError::conflict("export is not sealed"))?;
+            let (manifest_digest, exp_dest_id, seg_dest_id) = {
+                let e = st
+                    .exports
+                    .get(&export_id)
+                    .ok_or_else(|| ApiError::not_found("parent export missing"))?;
+                let md = e
+                    .manifest_digest
+                    .clone()
+                    .ok_or_else(|| ApiError::conflict("export is not sealed"))?;
+                (
+                    md,
+                    e.destination_identity.clone(),
+                    e.referenced_seg
+                        .as_ref()
+                        .map(|s| s.destination_identity.clone()),
+                )
+            };
+            if exp_dest_id != current_dest_id
+                || seg_dest_id
+                    .as_deref()
+                    .is_some_and(|d| !d.is_empty() && d != current_dest_id)
+            {
+                return Err(ApiError::conflict(
+                    "destination identity changed; create a new export for the new archive instead of resuming",
+                ));
+            }
             let t = st
                 .transfers
                 .get_mut(transfer_id)
@@ -5194,9 +5253,10 @@ impl PacsStore {
 
         if node.profile_revision != profile_revision
             || node.profile_revision != exp.profile_revision
+            || node.destination_identity != exp.destination_identity
         {
             return Err(ApiError::profile_changed(
-                "destination profileRevision changed; renewed review required",
+                "destination profileRevision or destinationIdentity changed; renewed review required",
             ));
         }
 
@@ -5370,6 +5430,18 @@ impl PacsStore {
                 &ret.modalities(),
             ) {
                 return None;
+            }
+            if node.destination_identity != exp.destination_identity {
+                return None;
+            }
+            if exp.family == "sr" {
+                if let Some(ref seg_ref) = exp.referenced_seg {
+                    if !seg_ref.destination_identity.is_empty()
+                        && seg_ref.destination_identity != node.destination_identity
+                    {
+                        return None;
+                    }
+                }
             }
             let rev_ok = node.profile_revision == expected_rev
                 || rev_auths.iter().any(|a| {
@@ -6316,7 +6388,7 @@ impl PacsStore {
                         "delivery transfer is paused; operator authorization is required to resume",
                     ));
                 }
-                let (exp_family, pat_id, study_uid, mods) = {
+                let (exp_family, exp_dest_id, exp_ref_seg, pat_id, study_uid, mods) = {
                     let st = self.state.lock().unwrap();
                     let e = st
                         .exports
@@ -6328,6 +6400,8 @@ impl PacsStore {
                         .ok_or_else(|| ApiError::not_found("parent retrieval missing"))?;
                     (
                         e.family.clone(),
+                        e.destination_identity.clone(),
+                        e.referenced_seg.clone(),
                         r.patient_id.clone(),
                         r.study_instance_uid.clone(),
                         r.modalities(),
@@ -6347,10 +6421,16 @@ impl PacsStore {
                         "destination grant no longer authorizes this study",
                     ));
                 }
-                if node.profile_revision != expected_rev {
+                if node.profile_revision != expected_rev
+                    || node.destination_identity != exp_dest_id
+                    || exp_ref_seg.as_ref().is_some_and(|s| {
+                        !s.destination_identity.is_empty()
+                            && s.destination_identity != node.destination_identity
+                    })
+                {
                     self.pause_transfer(id);
                     return Err(ApiError::transfer_paused(
-                        "destination profileRevision changed; delivery paused pending operator review",
+                        "destination profileRevision or destinationIdentity changed; delivery paused pending operator review",
                     ));
                 }
                 let snap = {

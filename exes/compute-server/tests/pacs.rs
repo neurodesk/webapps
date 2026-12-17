@@ -5668,6 +5668,102 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
         .await
         .unwrap();
 
+    // Also create a third SR whose initial delivery fails on the original destinationIdentity,
+    // so we can verify retry and operator-authorize are BOTH blocked once destinationIdentity changes.
+    let sr3_res: Value = http
+        .post(format!("{base}/api/v1/dicom/exports"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "exp-sr-retry-dest-check")
+        .json(&json!({
+            "retrievalId": ret_id,
+            "nodeId": "seg-sr",
+            "profileRevision": "r4-full",
+            "family": "sr",
+            "method": { "app": "brain-extraction", "version": "0.6" },
+            "resultDigest": "sr-digest-retry-dest-check",
+            "mapping": { "spatialReferenceRole": "image", "referencedExportId": seg_exp_id },
+            "objectCount": 1
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let sr3_exp_id = sr3_res["exportId"].as_str().unwrap();
+    let sr3_bytes = build_sr_for(
+        sr3_res["seriesInstanceUid"].as_str().unwrap(),
+        sr3_res["slots"][0]["sopInstanceUid"].as_str().unwrap(),
+        true,
+        "UCUM",
+        8.0,
+        8.0,
+        Some(&[1]),
+        SOP_SEG_STORAGE,
+        Some(("20261216", "120700")),
+        true,
+        false,
+    );
+    assert_eq!(
+        http.post(format!(
+            "{base}/api/v1/dicom/exports/{sr3_exp_id}/objects/0"
+        ))
+        .bearer_auth(&token)
+        .header("Content-Type", "application/dicom")
+        .body(sr3_bytes)
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+    let sealed_sr3: Value = http
+        .post(format!("{base}/api/v1/dicom/exports/{sr3_exp_id}/seal"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    mem.set_store_transform(None::<fn(usize, &[u8]) -> Vec<u8>>);
+    mem.set_store_behavior(MemoryStoreBehavior::RejectSlot(0));
+    let tx_sr3: Value = http
+        .post(format!("{base}/api/v1/dicom/transfers"))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "tx-sr3-initial")
+        .json(&json!({
+            "exportId": sr3_exp_id,
+            "manifestDigest": sealed_sr3["manifestDigest"],
+            "profileRevision": "r4-full"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tx_sr3_id = tx_sr3["transferId"].as_str().unwrap();
+    let mut sr3_failed = false;
+    for _ in 0..40 {
+        let s: Value = http
+            .get(format!("{base}/api/v1/dicom/transfers/{tx_sr3_id}"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if s["state"] == "failed" {
+            sr3_failed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(sr3_failed, "initial sr3 delivery must reach failed state");
+    mem.set_store_behavior(MemoryStoreBehavior::AcceptAll);
+
     let mut cfg_retargeted = cfg.clone();
     cfg_retargeted.nodes[1].destination_identity = "s4-seg-sr-replaced".into();
     std::fs::write(
@@ -5684,6 +5780,33 @@ async fn stage4_seg_and_sr_gating_validation_and_readback() {
             .unwrap()
             .status(),
         StatusCode::OK
+    );
+    // Retrying the previously failed SR must pause & fail with 409 when destinationIdentity changed (even with unchanged profileRevision).
+    assert_eq!(
+        http.post(format!("{base}/api/v1/dicom/transfers/{tx_sr3_id}/retry"))
+            .bearer_auth(&token)
+            .header("Idempotency-Key", "retry-sr3-retargeted")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT,
+        "retrying failed SR must pause with 409 when destinationIdentity changed"
+    );
+    let sr3_after_retry: Value = http
+        .get(format!("{base}/api/v1/dicom/transfers/{tx_sr3_id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(sr3_after_retry["state"], "paused");
+    assert!(
+        pacs.authorize_revision(tx_sr3_id, "op", "s4-seg-sr-replaced")
+            .is_err(),
+        "operator revision resume must reject delivery whose destinationIdentity changed"
     );
     // Transfer of pre-sealed SR must be rejected with 409 because companion SEG was not delivered to s4-seg-sr-replaced.
     assert_eq!(

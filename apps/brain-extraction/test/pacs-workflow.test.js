@@ -201,15 +201,7 @@ test('brain-extraction links SR to companion SEG only after accepted delivery, b
     /Finish or cancel the active operation/,
   );
   assert.equal(h.getState().activePacsContext?.retrievalId, 'ret-1', 'refused load during edit must keep current study context');
-  h.setState({ outputs: { mask: { file: maskB, description: 'Brain mask (edited)' } } });
-  // Close edit and verify aborting during onRetrieved show() clears activePacsContext!
   const abortController = new AbortController();
-  h.setShowBehavior(async () => { abortController.abort(); });
-  // Clear editing before testing onRetrieved abort.
-  await h.getCallbacks().onDiscarded();
-  h.setState({ activePacsContext: ctx });
-  h.mockPanel.disabled = false;
-  // Reset editing via closeEdit helper is covered; re-run with fresh harness for abort check.
   const h2 = await createBrainExtractionPacsHarness();
   h2.setShowBehavior(async () => { abortController.abort(); });
   await h2.getCallbacks().onRetrieved({ sourceContext: ctx, signal: abortController.signal });

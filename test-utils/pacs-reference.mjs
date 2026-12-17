@@ -2327,6 +2327,10 @@ export function createPacsGateway({
         try {
           const { grant, node } = requireGrant(t.owner, t.nodeId, 'store', exp.family);
           if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) return false;
+          if (node.destinationIdentity !== exp.destinationIdentity) return false;
+          if (exp.family === 'sr' && exp.referencedSeg?.destinationIdentity && exp.referencedSeg.destinationIdentity !== node.destinationIdentity) {
+            return false;
+          }
           if (node.profileRevision === exp.profileRevision) return true;
           return t.revisionAuthorizations.some(a => a.profileRevision === node.profileRevision && a.manifestDigest === exp.manifestDigest);
         } catch {
@@ -2963,6 +2967,13 @@ export function createPacsGateway({
       if (!isArchiveEligible(t.owner, null)) throw new PacsHttpError(403, 'forbidden', 'owner ineligible in current mode');
       const node = nodes.find(n => n.id === t.nodeId);
       const exp = state.exports[t.resourceId];
+      if (!node || !exp) throw new PacsHttpError(404, 'not-found', 'no such export or node');
+      if (
+        exp.destinationIdentity !== node.destinationIdentity
+        || (exp.referencedSeg?.destinationIdentity && exp.referencedSeg.destinationIdentity !== node.destinationIdentity)
+      ) {
+        throw new PacsHttpError(409, 'conflict', 'destination identity changed; create a new export for the new archive instead of resuming');
+      }
       if (t.objects.some(o => o.status === 'unknown')) {
         throw new PacsHttpError(409, 'conflict', 'reconcile all unknown slot outcomes before resuming a paused delivery');
       }
@@ -3799,8 +3810,12 @@ export function createPacsGateway({
                 expiresAt: existingT.expiresAt,
               });
             }
-            if (node.profileRevision !== body.profileRevision || node.profileRevision !== exp.profileRevision) {
-              throw new PacsHttpError(409, 'profile-changed', 'destination profileRevision changed');
+            if (
+              node.profileRevision !== body.profileRevision
+              || node.profileRevision !== exp.profileRevision
+              || node.destinationIdentity !== exp.destinationIdentity
+            ) {
+              throw new PacsHttpError(409, 'profile-changed', 'destination profileRevision or destinationIdentity changed');
             }
             const transferId = newId();
             const transfer = {
@@ -3973,12 +3988,16 @@ export function createPacsGateway({
             if (!studyScopeAllowsStudy(grant.studyScope, studyDescriptorForRetrieval(ret))) {
               throw new PacsHttpError(403, 'forbidden', 'study outside authorized scope');
             }
-            if (node.profileRevision !== t.profileRevision) {
+            if (
+              node.profileRevision !== t.profileRevision
+              || node.destinationIdentity !== exp.destinationIdentity
+              || (exp.referencedSeg?.destinationIdentity && exp.referencedSeg.destinationIdentity !== node.destinationIdentity)
+            ) {
               t.state = 'paused';
               t.sequence += 1;
               persistState();
               emitTransfer(t, true);
-              throw new PacsHttpError(409, 'transfer-paused', 'destination profileRevision changed; delivery paused');
+              throw new PacsHttpError(409, 'transfer-paused', 'destination profileRevision or destinationIdentity changed; delivery paused');
             }
             if (t.objects.some(o => o.status === 'unknown')) {
               throw new PacsHttpError(409, 'conflict', 'cannot retry delivery while any slot has an unknown outcome');

@@ -535,8 +535,8 @@ function setupPacsPanel() {
       const safeStem = (series.seriesDescription || 'pacs_mr').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 48) || 'pacs_mr';
       const file = new File([niftiBuffer], `${safeStem}.nii`);
       source = file;
-      activePacsContext = sourceContext;
       await resetOutputs();
+      activePacsContext = sourceContext;
       if (signal?.aborted) {
         activePacsContext = null;
         refreshControls();
