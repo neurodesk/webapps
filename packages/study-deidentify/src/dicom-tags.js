@@ -47,17 +47,29 @@ register('direct', {
 register('patientId', { 0x00100020: 'LO PatientID' });
 register('accession', { 0x00080050: 'SH AccessionNumber' });
 register('dates', {
+  0x00080012: 'DA InstanceCreationDate',
   0x00080020: 'DA StudyDate',
   0x00080021: 'DA SeriesDate',
   0x00080022: 'DA AcquisitionDate',
   0x00080023: 'DA ContentDate',
+  0x00080024: 'DA OverlayDate',
+  0x00080025: 'DA CurveDate',
+  0x00400002: 'DA ScheduledProcedureStepStartDate',
+  0x00400004: 'DA ScheduledProcedureStepEndDate',
+  0x00400244: 'DA PerformedProcedureStepStartDate',
+  0x00400250: 'DA PerformedProcedureStepEndDate',
 });
 register('times', {
+  0x00080013: 'TM InstanceCreationTime',
   0x0008002a: 'DT AcquisitionDateTime',
   0x00080030: 'TM StudyTime',
   0x00080031: 'TM SeriesTime',
   0x00080032: 'TM AcquisitionTime',
   0x00080033: 'TM ContentTime',
+  0x00400003: 'TM ScheduledProcedureStepStartTime',
+  0x00400005: 'TM ScheduledProcedureStepEndTime',
+  0x00400245: 'TM PerformedProcedureStepStartTime',
+  0x00400251: 'TM PerformedProcedureStepEndTime',
 });
 register('institution', {
   0x00080080: 'LO InstitutionName',

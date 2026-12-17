@@ -29,9 +29,9 @@ const shell = (script, cwd, environment) => execFileSync('bash', ['-e', '-o', 'p
   cwd, env: { ...process.env, ...environment }, stdio: 'pipe',
 });
 
-test('both full-catalog agent targets run in three shards on isolated runners and retain the existing time and worker bounds', async () => {
+test('both full-catalog agent targets run in six shards on isolated runners and retain the existing time and worker bounds', async () => {
   assert.deepEqual(job.strategy.matrix.target, ['desktop', 'phone']);
-  assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3]);
+  assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4, 5, 6]);
   assert.equal(job.strategy['max-parallel'], 4, 'the model key allows four concurrent requests');
   assert.equal(interact.env.AGENTIC_SHARD, `\${{ matrix.shard }}/${job.strategy.matrix.shard.length}`);
   const upload = job.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
@@ -136,9 +136,10 @@ process.exit(Number(process.env.RUN_EXIT || 0));
 test('the real e2e selector partitions every catalog interaction exactly once per target', async () => {
   const cli = new URL('../node_modules/e2e/dist/cli/bin.js', import.meta.url).pathname;
   const catalog = await agenticCatalog('');
+  const shardTotal = job.strategy.matrix.shard.length;
   const list = async (target, shard) => {
-    const { stdout } = await promisify(execFile)(process.execPath, [cli, 'list', '--tag', 'help,example', '--target', target, '--reporter', 'json', ...(shard ? ['--shard', `${shard}/3`] : [])], {
-      cwd: new URL('..', import.meta.url), env: { ...process.env, E2E_APPS: '', E2E_TELEMETRY_DISABLED: '1' }, maxBuffer: 1024 * 1024,
+    const { stdout } = await promisify(execFile)(process.execPath, [cli, 'list', '--tag', 'help,example', '--target', target, '--reporter', 'json', ...(shard ? ['--shard', `${shard}/${shardTotal}`] : [])], {
+      cwd: new URL('..', import.meta.url), env: { ...process.env, E2E_APPS: '', E2E_TELEMETRY_DISABLED: '1' }, maxBuffer: 4 * 1024 * 1024,
     });
     return JSON.parse(stdout).pairs.filter(pair => pair.disposition === 'run');
   };

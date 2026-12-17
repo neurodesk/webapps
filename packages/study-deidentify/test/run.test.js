@@ -1861,3 +1861,80 @@ test('clinical dates allow incidental UID date and year components while blockin
   const { TECHNICAL_FIELDS: scrubTech } = await import('../src/scrub.js');
   assert.strictEqual(metaTech, scrubTech);
 });
+
+test('standard DICOM instance and procedure dates repeating StudyDate allow clinical export while private or distinct dates still block', async () => {
+  const { defaultPolicy, indexStudy, filesToEntries } = await import('../src/index.js');
+  const implicitTag = (tag, str) => {
+    const payload = Buffer.from(str.length % 2 ? str + ' ' : str, 'latin1');
+    const out = Buffer.alloc(8 + payload.length);
+    out.writeUInt16LE(tag >>> 16, 0);
+    out.writeUInt16LE(tag & 0xffff, 2);
+    out.writeUInt32LE(payload.length, 4);
+    payload.copy(out, 8);
+    return out;
+  };
+  const makeDicom = (extraTags = []) => Array.from({ length: 32 }, (_, i) => new File([
+    Buffer.alloc(128), 'DICM',
+    // Explicit VR file meta with Implicit VR Little Endian transfer syntax (1.2.840.10008.1.2)
+    Buffer.from([0x02, 0x00, 0x10, 0x00, 0x55, 0x49, 18, 0]), Buffer.from('1.2.840.10008.1.2\0', 'latin1'),
+    implicitTag(0x00080012, '19940904'), // InstanceCreationDate
+    implicitTag(0x00080013, '085349.562000'), // InstanceCreationTime
+    implicitTag(0x00080016, '1.2.840.10008.5.1.4.1.1.4'),
+    implicitTag(0x00080018, `1.2.840.113619.2.1.2.${i + 1}`),
+    implicitTag(0x00080020, '19940904'), // StudyDate
+    implicitTag(0x00080021, '19940904'), // SeriesDate
+    implicitTag(0x00080022, '19940904'), // AcquisitionDate
+    implicitTag(0x00080023, '19940904'), // ContentDate
+    implicitTag(0x00080060, 'MR'),
+    implicitTag(0x0008103e, 't1_mpr_tra'),
+    implicitTag(0x00100020, 'VS-SEG-001'),
+    implicitTag(0x0020000d, '1.2.840.113619.2.1.1'),
+    implicitTag(0x0020000e, '1.2.840.113619.2.1.2'),
+    implicitTag(0x00400244, '19940904'), // PerformedProcedureStepStartDate
+    implicitTag(0x00400245, '084200.468000'), // PerformedProcedureStepStartTime
+    ...extraTags,
+    Buffer.from([0xe0, 0x7f, 0x10, 0x00, 64, 0, 0, 0]), Buffer.alloc(64),
+  ], `im${i}.dcm`));
+
+  const study = await indexStudy(filesToEntries(makeDicom()));
+  assert.equal(study.series[0].defaultInclude, true);
+  for (const datesMode of ['keep', 'year_only']) {
+    const ledger = createLedger(study.ledgerSeeds);
+    const plan = buildPlan(study, null, { ledger });
+    const res = await runStudy({
+      plan,
+      ledger,
+      policy: defaultPolicy({ preset: 'clinical_research', actions: { dates: datesMode } }),
+      convert: async () => ({ nifti: image(), json: { Modality: 'MR', StudyDate: '19940904', SeriesDate: '19940904', AcquisitionDate: '19940904' } }),
+      deface,
+    });
+    assert.equal(res.report.completed, 1, `clinical export should succeed with standard instance/procedure dates under dates=${datesMode}`);
+  }
+
+  // Auxiliary dates never authorize themselves, and a distinct auxiliary date blocks both ISO and compact forms.
+  const distinctLedger = createLedger([
+    ['StudyDate', '19940904'],
+    ['InstanceCreationDate', '19940904'],
+    ['PerformedProcedureStepStartDate', '19940905'],
+  ]);
+  const kept = { StudyDate: '1994-09-04' };
+  const opts = { keptDates: kept, policy: defaultPolicy('clinical_research') };
+  assert.deepEqual(scanResidual(kept, distinctLedger, opts), []);
+  assert.ok(scanResidual({ InstanceCreationDate: '1994-09-04' }, distinctLedger, opts).length > 0);
+  assert.ok(scanResidual({ StudyDate: '1994-09-04', Note: '1994-09-05' }, distinctLedger, opts).length > 0);
+  assert.ok(scanResidual({ StudyDate: '1994-09-04', Note: '19940905' }, distinctLedger, opts).length > 0);
+
+  // A private vendor tag holding the same compact date still fails closed.
+  const privateStudy = await indexStudy(filesToEntries(makeDicom([implicitTag(0x00191010, '19940904')])));
+  const privateLedger = createLedger(privateStudy.ledgerSeeds);
+  const privatePlan = buildPlan(privateStudy, null, { ledger: privateLedger });
+  const privateRes = await runStudy({
+    plan: privatePlan,
+    ledger: privateLedger,
+    policy: defaultPolicy('clinical_research'),
+    convert: async () => ({ nifti: image(), json: { Modality: 'MR', StudyDate: '19940904' } }),
+    deface,
+  });
+  assert.equal(privateRes.report.completed, 0);
+  assert.equal(privateRes.report.series[0].reasonCode, 'residual-identifier');
+});
