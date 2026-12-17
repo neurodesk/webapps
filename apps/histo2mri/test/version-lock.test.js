@@ -31,6 +31,17 @@ function appInfoBlock(yml, appId) {
   return out.join("\n");
 }
 
+test("the engine's reference version, the remote container and the D1 parity fixtures pin one histo2mri release", () => {
+  assert.equal(REFERENCE_VERSION, HISTO2MRI_VERSION, "apps/histo2mri/src/browser-run.js REFERENCE_VERSION disagrees with remote-spec.js HISTO2MRI_VERSION");
+
+  // The container fixtures the CI parity job gates the engine against (histo2mri-native.yml).
+  const parity = JSON.parse(readText("packages/histo2mri/scripts/parity-manifest.json"));
+  assert.equal(parity.histo2mriVersion, REFERENCE_VERSION, "packages/histo2mri/scripts/parity-manifest.json histo2mriVersion");
+  assert.equal(parity.cleanslideVersion, CLEANSLIDE_VERSION, "packages/histo2mri/scripts/parity-manifest.json cleanslideVersion");
+  assert.equal(parity.containerImage, HISTO2MRI_IMAGE, "packages/histo2mri/scripts/parity-manifest.json containerImage");
+  assert.match(parity.manifest.path, new RegExp(`^parity/v${REFERENCE_VERSION.replaceAll(".", "\\.")}/manifest\\.json$`), "parity-manifest.json fixture manifest is not the pinned release's");
+});
+
 test("pinned histo2mri and cleanslide versions are semver and emitted by browser-run", () => {
   assert.match(REFERENCE_VERSION, /^\d+\.\d+\.\d+$/);
   assert.match(CLEANSLIDE_VERSION, /^\d+\.\d+\.\d+$/);
