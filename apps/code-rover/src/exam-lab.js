@@ -1,4 +1,5 @@
 import {mockTopics} from './paper-partner.js';
+import { secondAnswer } from './paper-partner.js';
 import { fullPaper, totalMarks, objectivesPanel } from './full-paper.js';
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
 import { today, topic } from './study-bank.js';
@@ -407,12 +408,14 @@ export function personalMock(panel, ctx) {
         code.trim() ? codeBlock(code) : writtenLabel,
         marks.box,
         disclose('One solution', codeBlock(task.code)),
+        disclose('Another approach', codeBlock(secondAnswer(w,v)), note(task.marks.slice(1).join(' '))),
       );
       if (code.trim())
         card.append(
           action('tryMock' + w, 'Test my own answer on one example', async () => {
             const example = writtenExample(w, v);
-            const reply = await ctx.execute(code, out, example.check);
+            const prefix = w === 8 || w === 9 ? 'import numpy as np\n' : '';
+            const reply = await ctx.execute(prefix+code, out, example.check);
             if (reply)
               out.textContent =
                 (reply.checks[0] ? 'Example passes · ' : 'Recheck · ') +

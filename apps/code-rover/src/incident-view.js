@@ -18,7 +18,9 @@ const modes = [
   ['solo', 'Independent'],
   ['stretch', 'Stretch · extra test'],
 ];
+import {campusHelp} from './campus-games.js';
 const guide = {
+  ...campusHelp,
   cascade: 'Compare power first. Subtract any shortage from working pumps. Repeat for water.',
   bots: 'Start with a high distance penalty for nearby targets. Raise value to chase larger crystals.',
   exchange: 'Write the three prices on paper. Try buying one before a rise and selling afterwards.',

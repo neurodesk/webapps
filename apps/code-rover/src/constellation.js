@@ -1,3 +1,4 @@
+import {campusGames,phases} from './campus-games.js';
 import {incidents,incident,incidentRounds,incidentView} from './incident.js';
 // Stable order used by semester 13 reports. Do not renumber.
 export const crewGames = [
@@ -7,10 +8,11 @@ export const crewGames = [
   ['worldCup', 'Debugging World Cup'],
   ['universe', 'Class vs the Universe'],
 ];
-export const allGames = [...crewGames,...incidents];
+export const allGames = [...crewGames,...incidents,...campusGames];
 export const isCrewGame = (k) => allGames.some(([id]) => id === k);
 export const rounds = {
   ...incidentRounds,
+  ...phases,
   human: ['Load the registers', 'Process the signals', 'Reduce the registers'],
   metropolis: ['Build the first district', 'Connect the water grid', 'Power the night shift'],
   energyBid: ['Choose a search', 'Buy a route', 'Secure the fastest link'],

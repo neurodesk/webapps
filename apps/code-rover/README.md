@@ -1,6 +1,40 @@
 # Code Rover
 
-An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students edit one Python cell, test a prediction, see the rover move and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
+An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
+
+## Code Rover 7.0 · Mars campus
+
+Start on [My day](https://engg1001.sciget.org/?today=home&week=8). Rotate the campus or use the five labelled entrances. The launch pad lights up as you solve missions. Each solar array tracks a notebook. Open **Semester finale → Play my flight** for a fly-through and a count of your work. The text log and all destinations are available without animation. Every week and difficulty remains open.
+
+### Practise on your own
+
+- **Start today’s practice** gives a 5–15 minute recommendation and explains the choice. Review due applications, previous predictions, recorded mistakes and paper work. Independent stars use separate days and a transfer check. Game scores, notebook checks and self-marks do not award them.
+- [Ask Pip](https://engg1001.sciget.org/?today=mentor&week=8) about a topic or a Python error. Try “Why do both lists change?” and ask for a simpler example. A local text classifier selects a course hint and a runnable example for you to predict. It can misunderstand questions. Prompts stay in the open view. No general-purpose language model or cloud service is used.
+- [Written exam journey](https://engg1001.sciget.org/?today=papers&week=8) offers a structure, a reasoning cue and a blank page on different versions of the question. Write on paper first. A transcription is optional. Check an example in Python, compare two approaches and record syntax and logic separately. The timed mock uses the existing exam controls. All scores and criteria are unofficial.
+- [Engineering notebooks](https://engg1001.sciget.org/?today=studio&week=1) connect flood runoff, solar generation, simulated imaging, a model vehicle, bridge vibration, satellite packets and battery capacity to the course. Each has four editable cells. Run through a cell to rebuild its dependencies in a fresh JupyterLite kernel. The first failed check stops the run. Review imported drafts before running anything. Exports include setup, prompts and your current code with no recorded outputs. A portfolio contains all seven projects. Examples and synthetic measurements are for practice only.
+
+### Teach a class
+
+In **Tutor → Lecture authoring**, choose the week and **Start W… with projector**. The one-click sequence leaves your edited plan alone. Allow a projector window and keep the dashboard on a private screen. Advance the briefing, opinion poll, initial check, code example, explanation and retry. The stock code example has a replayable diagram. Editing the code removes its diagram. Play a crew game and coding rally, use the paper task, then collect feedback and an exit response. Allow about 50 minutes and skip activities if time runs short.
+
+**Classroom campaign** also offers each game separately. Students can test and revise locally. Send one set of numbers per phase. The server checks bounds and recomputes outcomes. The lecturer advances each of three phases.
+
+- **Mars Mission Command** gives each of four systems its own calculation. A system with at least half correct supplies a reserve. Small classes receive backup reserves.
+- **Code Heist** carries a digit through three locks. At least half of three or more entries must be correct to open a lock without a backup.
+- **Python Tower Defence** models one drone arrival per tick until the wave has arrived. Choose burst, beam and slow towers within a 12-token budget. Each tick applies damage to the remaining wave.
+- **Engineering Hackathon** asks for a day and night microgrid under a material budget. Test both outputs. These two design games award 90 points for meeting the target and two per unused token up to 100.
+- **Break My Code** asks for a boundary and its correct reference output. Three matching valid choices can set a rival trap. Otherwise the simulator supplies one. Compare the rival readings with the reference and find the failing input, then try the mirrored boundary.
+- **The Impossible Graph** asks you to repair a misleading offset, uneven time spacing and wrong units using the raw readings.
+
+Standings use crew means, with three responses per crew in every phase. With fewer entries the class plays for practice. A unanimous result can reveal an individual choice. Never use these activities for marks. The room receives numeric entries and cannot establish authorship.
+
+The private touch desk suggests a teaching move from completed checks with three or more responses. A follow-up replaces the initial concept check for that suggestion. Use the existing revision worksheet and lecturer guide for follow-up. **Teaching reflection** combines eligible clarity, pace and confidence ratings with paired application checks and questions about writing without a keyboard. This is a classroom reflection aid. It cannot establish a teaching effect or substitute for a SECaT survey.
+
+### Release and rehearsal
+
+Progress v17 and semester 15 retain the previous device records during a normal upgrade. Older builds cannot see new drafts or plans. Export both backups before a rollback. Keep earlier backups for the earlier build. End active rooms before changing releases and reopen old tabs. Each student may opt out of saving. No Blackboard connection is used.
+
+**Venue rehearsal pending.** Start with 20–30 people in the intended room. Use [Before class](https://engg1001.sciget.org/?today=ready&week=8) to time Python and save a device checklist. Try a cold start with NumPy, back-row reading, keyboard and phone controls, one disconnection, a tutor visit, the paper fallback and a crew game. The local load test uses simulated clients. It cannot verify campus Wi-Fi, the projector or physical devices.
 
 ## Code Rover 6.0 · Cooperative engineering
 

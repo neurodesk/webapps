@@ -1,3 +1,6 @@
+import {campusScene} from './campus-scene.js';
+import {projectBench} from './studio-workspace.js';
+import {mentor, paperJourney, dailyCard} from './campus-learning.js';
 import {flashcards} from "./revision-room.js";
 import {mix,playlist} from './field-test.js';
 import {trainingGrid} from './race-studio.js';
@@ -41,7 +44,7 @@ import { Notebook } from './kernel.js';
 import { watchRecording } from './studio.js';
 
 const modes = [
-  ['home', 'My day'], ['hands','Build visually'], ['proof','My independent record'],
+  ['home', 'My day'], ['studio','Engineering notebooks'], ['mentor','Ask Pip'], ['papers','Written exam journey'], ['hands','Build visually'], ['proof','My independent record'],
   ['play','Play · choose a game'],['track','Python Grand Prix · test track'],
   ['mix','My revision playlist'],['compare','Compare Python programs'],
   ['confidence','Confidence record'],
@@ -133,6 +136,9 @@ const start = {
   datasets,
   showcase,
   home: overview,
+  studio: projectBench,
+  mentor,
+  papers: paperJourney,
   examples,
   paper: fade,
   revision,
@@ -200,19 +206,21 @@ function overview(panel, ctx) {
   if(live)next.prepend(action('returnClass','Return to room '+live.code,()=>view('live')));
   const record=latestRecord(data);
   const panorama=headquarters(ctx);
+  const campus=campusScene(ctx);
   const stationTitle=panorama.title;
   stationTitle.id='asterTitle';
-  panorama.canvas.id='asterScene';
-  const featured=box(stationTitle,panorama.canvas,panorama.extras,disclose('Choose a planet · 14 missions',panorama.route),panorama.controls,group(action('todayGrid','Race W'+w+' · Python Grand Prix',()=>open('track',w)),action('incidentNow','Investigate a fault',()=>open('drill',w)),action('teachNow','Teach Pip',()=>open('teach',w))));
+  campus.canvas.id='asterScene';
+  const featured=box(stationTitle,campus.canvas,campus.controls,campus.stage,campus.turn,campus.pod,
+    panorama.extras,disclose('Choose a planet · 14 missions',panorama.canvas,panorama.route),panorama.controls,group(action('todayGrid','Race W'+w+' · Python Grand Prix',()=>open('track',w)),action('incidentNow','Investigate a fault',()=>open('drill',w)),action('teachNow','Teach Pip',()=>open('teach',w))));
   const districts=soloLevels(data).filter(n=>n===100).length;
   featured.append(note(districts+' / 14 districts · '+levels.filter(Boolean).length+' / 14 flight systems'),companion(ctx));
   if(record)featured.append(action('reviewRescue','My rescue recap · W'+record.week,()=>open('debrief',record.week)));
   if(recent)next.append(action('lastLecture','My latest lecture recap · Week '+recent,()=>open('recap',recent)));
   next.append(personalCoach(ctx),flashcards(ctx),action('myRecord','My independent record',()=>open('proof',w)));
   now.append(featured,lecture);
-  layout.append(now,box(next,practical));
-  panel.append(controls,layout,directory('Learn · all activities', 'hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
-  return panorama.stop;
+  layout.append(now,box(dailyCard(ctx),next,practical));
+  panel.append(controls,layout,directory('Learn · all activities', 'studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
+  return ()=>{campus.stop();panorama.stop();};
 }
 function directory(title,ids,open){
  return disclose(title,group(...ids.split(' ').map(id=>action('today-'+id,modes.find(m=>m[0]===id)[1],()=>open(id)))));
@@ -291,17 +299,18 @@ export function todayPanel(deps) {
     cleanup = null;
     host.replaceChildren();
   }
-  async function execute(code, target, check, trace = false) {
+  async function execute(code, target, check, trace = false, cells) {
     if (job) return;
     const run = (job = new AbortController());
     // Imported recordings get a disposable interpreter. Local exercises can reuse the warm kernel.
-    const isolated = mode === 'recording' || mode === 'compare';
+    const isolated = mode === 'recording' || mode === 'compare' || !!cells;
     const lab = isolated ? new Notebook() : deps.notebook;
     target.textContent = 'Preparing Python…';
     try {
       const out = await lab.run(
         {
           checks: (Array.isArray(check) ? check : check ? [check] : []).map((test) => ['example', test]),
+          cells,
           telemetry: true,
         },
         code,
@@ -313,6 +322,10 @@ export function todayPanel(deps) {
         trace,
       );
       if (run.signal.aborted || !target.isConnected) return;
+      if (cells) {
+        target.textContent = '';
+        return out.outputs;
+      }
       if (trace) {
         target.textContent = out.error || (out.clipped ? 'Replay stopped at the step limit.' : '');
         return out;
@@ -344,6 +357,22 @@ export function todayPanel(deps) {
         open(mode, +v),
       ),
     );
+    // Keep deep links and the keyboard picker while grouping the long catalogue.
+    const selector=tabs.querySelector('#todayMode');
+    const options=[...selector.options];
+    for (const [heading, ids] of [
+      ['Start here','home mentor studio papers beginner book hands'],
+      ['Class and projects','slides review projects career datasets capstone notes recap library creator showcase ready'],
+      ['Play','play track circuit football critter world story friends race robots tycoon survey valley drill teach'],
+      ['Revision','proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
+      ['Explore',''],
+    ]) {
+      const group=node('optgroup');
+      group.label=heading;
+      for(const option of options)if(option.parentNode===selector&&(!ids||ids.split(' ').includes(option.value)))group.append(option);
+      selector.append(group);
+    }
+    selector.value=mode;
     if (mode !== 'home') tabs.prepend(action('dayHome', '← My day', () => open('home')));
     const panel = node('div', '', 'rover-stack');
     host.append(tabs, panel);
@@ -410,7 +439,7 @@ export function todayPanel(deps) {
     render,
     hide,
     stop,
-    canFollow:()=>!job && ['home','play','confidence','world','career','notes','creator','journey','readiness','friends','ready'].includes(mode),
+    canFollow:()=>!job && ['home','play','confidence','world','career','notes','creator','journey','readiness','friends','ready','mentor'].includes(mode),
     reset(erase = false) {
       hide();
       if (erase) clearMock();

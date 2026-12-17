@@ -177,7 +177,7 @@ try {
   await close();
   await see(host, 'campaignDesk', 'Clarity 1.0/5');
   const term = await host.evaluate(() =>
-    Object.values(JSON.parse(localStorage.getItem('engg1001:semester:14')).records).at(-1),
+    Object.values(JSON.parse(localStorage.getItem('engg1001:semester:15')).records).at(-1),
   );
   assert.deepEqual(term.pulses[0].slice(1), [3, 3, 6, 9]);
   await verifyControl({a,b,c,host,display,tablet,start,close,click,select,see,run,frames});

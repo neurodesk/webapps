@@ -91,14 +91,35 @@ if ${telemetry ? 'True' : 'False'}:
 print(_json.dumps(dict(position=_position, checks=[_probe(q) for q in ${JSON.stringify(checks)}], samples=_samples)))`;
 }
 
-async function run({ indexUrl, code, setup, checks, position, imports, stdin, preload, trace, telemetry }) {
-  ready ??= start(indexUrl);
-  await ready;
-  await kernel.prepare(imports, stdin);
+// A project has one fresh namespace and distinct cell outputs. Stop at
+// the first failed contract so later cells never run with missing inputs.
+async function project(cells) {
+  const outputs = [];
+  for (const {source, check} of cells) {
+    const result = await cell(source);
+    outputs.push(result);
+    if (result.error) break;
+    const test = await cell(probes([check], null, false));
+    if (test.error) throw new Error(test.error);
+    result.passed = JSON.parse(test.text).checks[0];
+    if (!result.passed) break;
+  }
+  return {outputs};
+}
+
+async function run({ indexUrl, code, cells, setup, checks, position, imports, stdin, preload, trace, telemetry }) {
+  try {
+    ready ??= start(indexUrl);
+    await ready;
+    await kernel.prepare(imports, stdin);
+  } catch (error) {
+    throw Object.assign(new Error(String(error)), { beforeExecution: true });
+  }
   if (preload) return;
   const reset = await cell('%reset -f\n' + (setup || ''));
   if (reset.error) throw new Error(reset.error);
   self.postMessage({ type: 'running' });
+  if (cells) return project(cells);
   if (trace) {
     const initial = setup ? '{"points": points}' : '{}';
     const control = typeof trace === 'object'
@@ -121,6 +142,6 @@ self.onmessage = async ({ data }) => {
     const output = await run(data);
     self.postMessage({ type: 'result', output });
   } catch (error) {
-    self.postMessage({ type: 'failure', message: String(error) });
+    self.postMessage({ type: error.beforeExecution ? 'startupError' : 'failure', message: String(error) });
   }
 };

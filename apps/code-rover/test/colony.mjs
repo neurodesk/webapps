@@ -137,7 +137,7 @@ try {
   await see(host, 'classPlanet', 'Landing pad online');
   await see(host, 'semesterBoard', 'Pennants');
   await see(host, 'classPlanet', '3 / 1');
-  const stored = await host.evaluate(() => JSON.parse(localStorage.getItem('engg1001:semester:14')));
+  const stored = await host.evaluate(() => JSON.parse(localStorage.getItem('engg1001:semester:15')));
   assert.equal(Object.values(stored.records).length, 1);
   assert.equal(Object.values(stored.records)[0].lessons[0].votes, 3);
   assert.ok(!JSON.stringify(stored).includes('rover'));

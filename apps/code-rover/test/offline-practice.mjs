@@ -34,9 +34,14 @@ try {
   await expect(cold.locator('#labResult')).toContainText('Alarms', { timeout: 100000 });
   await expect(cold.locator('#studyPanel img')).toBeVisible();
   console.log('Cold offline page executed NumPy and plotted a Matplotlib chart.');
-  for(const mode of ['book','proof','confidence','compare','play','track','datasets','story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
+  for(const mode of ['home','mentor','studio','papers','book','proof','confidence','compare','play','track','datasets','story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
     await cold.goto(url+'?today='+mode+'&week=8');
     await expect(cold.locator('#todayMode')).toHaveValue(mode);
+    if(mode==='mentor'){
+      await cold.fill('#askLocal','Why do both lists change?');
+      await cold.press('#askLocal','Enter');
+      await expect(cold.locator('#pipTry')).toBeVisible();
+    }
     if(mode==='proof'){
       await cold.click('#reviewCards > summary');
       await cold.fill('#flashPrediction','17');

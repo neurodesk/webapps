@@ -1,3 +1,5 @@
+import { inCampus } from '../src/campus-games.js';
+import { campusPrompt,campusSeat,enterCampus,settleCampus } from './campus-games.js';
 import { cupRepair } from './cup-repairs.js';
 import { beginIncident, scenario, enterIncident, closeIncident, sensor, mistakeIndex } from './incident.js';
 import { incident, formulas, identifiers } from '../src/incident.js';
@@ -31,6 +33,7 @@ function prompt(e, roll) {
   e.hits = e.entries = 0;
   e.votes = [0, 0];
   e.roll = roll;
+  if(inCampus(e.kind))return campusPrompt(e,roll);
   if(incident(e.kind))return scenario(e,roll);
   if (e.kind === 'human') {
     const tasks = [
@@ -165,7 +168,8 @@ function settle(room, e, random) {
   const broad = e.lanes.every((l) => l.n >= 3);
   const end = i === 2;
   const ranks = () => e.points.map((points, club) => ({ club, points })).sort((a, b) => b.points - a.points);
-  if(incident(e.kind))closeIncident(room,e,broad);
+  if(inCampus(e.kind))settleCampus(e,broad);
+  else if(incident(e.kind))closeIncident(room,e,broad);
   else if (e.kind === 'human') {
     if (!end) {
       e.registers = broad ? e.lanes.map((l) => l.total) : [3 + i, 8 + i, 12 + i, 17 + i];
@@ -310,7 +314,10 @@ export function crewAction(room, seat, m, random) {
   const slot = crew(seat.id);
   const lane = e.lanes[e.kind === 'human' ? registersFor(e, seat.id).column : slot];
   let ok;
-  if(incident(e.kind)){
+  if(inCampus(e.kind)){
+    ok=enterCampus(e,lane,slot,m.values);
+    if(ok===null)return false;
+  }else if(incident(e.kind)){
     ok=enterIncident(e,m,slot,lane);
     if(ok===null)return false;
   }else if (e.kind === 'human') {
@@ -353,6 +360,7 @@ export function crewAction(room, seat, m, random) {
 export function privateCrew(e, s) {
   const c = s.cadet;
   return {
+    ...(inCampus(e.kind)?campusSeat(e,crew(s.id)):{}),
     ...(e.kind==='sabotage' && e.stage && !e.closed ? {readings:Array.from({length:9},(_,x)=>sensor(e,crew(s.id),x))}:{}),
     ...(e.kind === 'human' && !e.closed ? { register: registersFor(e, s.id) } : {}),
     ...(c?.id === e.id && (c.stage < e.stage || e.closed)

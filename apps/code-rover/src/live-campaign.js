@@ -66,6 +66,7 @@ function podium(e) {
     ),
   );
 }
+import { walkDemo } from './campus-lecture.js';
 export function publicCampaign(e) {
   const panel = box(node('strong', 'Week ' + e.week + ' · ' + titleOf(e.kind), 'rover-title'));
   const counter = note(info(e));
@@ -163,6 +164,8 @@ export function publicCampaign(e) {
     const block = codeBlock(e.code);
     block.dataset.demo = '';
     panel.append(block,stageDirections(e));
+    const demo = walkDemo(e);
+    if (demo) panel.append(demo);
   }
   return panel;
 }
@@ -784,7 +787,12 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       const block = display.querySelector('[data-demo]');
       const spotlight=display.querySelector('[data-spot]');
       if(spotlight&&spotlight.textContent!==(latest.spot||'')){spotlight.textContent=latest.spot||'';spotlight.hidden=!latest.spot}
-      if (block && block.textContent !== latest.code) block.textContent = latest.code;
+      if (block && block.textContent !== latest.code) {
+        block.textContent = latest.code;
+        display.querySelector('[data-walk]')?.remove();
+        const demo = walkDemo(latest);
+        if (demo) block.after(demo);
+      }
       if (host && is(e, 'market') && display.querySelectorAll('pre').length !== latest.tools.length) {
         const next = publicCampaign(latest);
         display.replaceWith(next);

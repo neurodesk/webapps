@@ -1,4 +1,6 @@
 import { node, action, box, note, codeBlock, group } from './study-tools.js';
+import {inCampus} from './campus-games.js';
+import {campusBoard,campusEntry} from './campus-stage.js';
 import {incident,collectCode} from './incident.js';
 import {incidentBoard,incidentEntry,difficulty} from './incident-view.js';
 import { supply, rounds } from './constellation.js';
@@ -138,6 +140,7 @@ function screen(e) {
   );
 }
 export function gameBoard(e) {
+  if(inCampus(e.kind))return campusBoard(e);
   if(incident(e.kind))return incidentBoard(e);
   const q = e.prompt;
   const banner = node('div');
@@ -184,6 +187,7 @@ export function gameEntry({ e, me, entry, area, output, run, stop, submit, contr
   const q = e.prompt;
   const club = (me.id - 1) % 4;
   entry.append(difficulty(e));
+  if(inCampus(e.kind))return campusEntry({e,me,entry,area,output,run,stop,submit,contribute});
   if(incident(e.kind))return incidentEntry({e,me,entry,area,output,run,stop,submit,contribute});
   if (!['human', 'universe'].includes(e.kind))
     entry.append(

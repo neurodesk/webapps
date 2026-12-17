@@ -17,6 +17,7 @@ import {rehearsal,recoveryPanel,validComparison} from './teaching-lab.js';
 import {validTable,combineTables} from './league.js';
 import {seasonBoard,trendBoard} from './league-ui.js';
 import { previousEdits } from './upgrade.js';
+import { weeklyLaunch, reflection } from './campus-lecture.js';
 import {pulseLabels} from './fleet.js';
 import {lectures,route,minutes,worldRoute} from './autopilot.js';
 import {campaigns,relayStations} from './campaign.js';
@@ -50,6 +51,7 @@ import {validPages,starterPage,editableStep,pilotPresentation} from './deck.js';
 import {pageEditor,storyboard,incomplete} from './deck-editor.js';
 import {trophyBook, tournamentPanel} from './trophy.js';
 import {allGames} from './constellation.js';
+const constellationTerm='engg1001:semester:13';
 const twelfthTerm='engg1001:semester:12';
 const sourceStamp = key + ':previous';
 const topics = missions.map((m) => [m.week, 'Week ' + m.week + ' · ' + m.topic]);
@@ -79,7 +81,7 @@ const check = (ok) => {
 export function readTerm(text) {
   check(text.length <= 1000000);
   const input = JSON.parse(text);
-  check((input?.schema === 1 || input?.schema === 14) && valid(input.goal, 1, 1200) && input.plans && input.records);
+  check((input?.schema === 1 || input?.schema === 14 || input?.schema === 15) && valid(input.goal, 1, 1200) && input.plans && input.records);
   const data = empty();
   data.goal = input.goal;
   if(input.champs!==undefined){check(validCup(input.champs));data.champs=input.champs;}
@@ -201,7 +203,7 @@ export function semester(start, current, active) {
   let stamp;
   function readStored() {
     const stored = localStorage.getItem(key);
-    const prior = localStorage.getItem(previousSemester) ?? localStorage.getItem(twelfthTerm) ?? localStorage.getItem(eleventhTerm) ?? localStorage.getItem(tenthTerm) ?? localStorage.getItem(ninthTerm) ?? localStorage.getItem(odysseyTerm) ?? localStorage.getItem(academyTerm) ?? localStorage.getItem(previousTerm) ?? localStorage.getItem(campusTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
+    const prior = localStorage.getItem(previousSemester) ?? localStorage.getItem(constellationTerm) ?? localStorage.getItem(twelfthTerm) ?? localStorage.getItem(eleventhTerm) ?? localStorage.getItem(tenthTerm) ?? localStorage.getItem(ninthTerm) ?? localStorage.getItem(odysseyTerm) ?? localStorage.getItem(academyTerm) ?? localStorage.getItem(previousTerm) ?? localStorage.getItem(campusTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
     const current = stored === null ? empty() : readTerm(stored);
     stamp = undefined;
     try {
@@ -246,7 +248,7 @@ export function semester(start, current, active) {
       const serialized = JSON.stringify(data);
       check(new Blob([serialized]).size < 1000000);
       localStorage.setItem(key, serialized);
-      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(previousSemester);localStorage.removeItem(twelfthTerm);localStorage.removeItem(twelfthTerm+':previous');localStorage.removeItem(eleventhTerm);localStorage.removeItem(eleventhTerm+':previous');localStorage.removeItem(previousSemester+':previous');localStorage.removeItem(tenthTerm);localStorage.removeItem(tenthTerm+':previous');localStorage.removeItem(ninthTerm);localStorage.removeItem(ninthTerm+':previous');localStorage.removeItem(odysseyTerm);localStorage.removeItem(odysseyTerm+':previous');localStorage.removeItem(academyTerm);localStorage.removeItem(academyTerm+':previous');localStorage.removeItem(campusTerm);localStorage.removeItem(campusTerm+':previous');localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(frontierTerm);localStorage.removeItem(frontierTerm+':previous');localStorage.removeItem(rescueTerm);localStorage.removeItem(rescueTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
+      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(previousSemester);localStorage.removeItem(constellationTerm);localStorage.removeItem(constellationTerm+':previous');localStorage.removeItem(twelfthTerm);localStorage.removeItem(twelfthTerm+':previous');localStorage.removeItem(eleventhTerm);localStorage.removeItem(eleventhTerm+':previous');localStorage.removeItem(previousSemester+':previous');localStorage.removeItem(tenthTerm);localStorage.removeItem(tenthTerm+':previous');localStorage.removeItem(ninthTerm);localStorage.removeItem(ninthTerm+':previous');localStorage.removeItem(odysseyTerm);localStorage.removeItem(odysseyTerm+':previous');localStorage.removeItem(academyTerm);localStorage.removeItem(academyTerm+':previous');localStorage.removeItem(campusTerm);localStorage.removeItem(campusTerm+':previous');localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(frontierTerm);localStorage.removeItem(frontierTerm+':previous');localStorage.removeItem(rescueTerm);localStorage.removeItem(rescueTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
       else if (stamp !== undefined) localStorage.setItem(sourceStamp, stamp);
     } catch {
       available = false;
@@ -325,7 +327,7 @@ export function semester(start, current, active) {
     if(trials.length)summary.append(disclose('Explanation comparisons · matched volunteers',note('Each group needs five completers. Participation and drop-out can affect results. No causal conclusions.'),...trials.slice(-42).map(r=>box(node('strong','Week '+r[0]),...trialLines(r).map(note)))));
     const atlas=atlasFor(data.records);
     if(/[1-9a]/.test(atlas))summary.append(disclose('Shared Mars · saved class map',sharedMap(atlas),snapshotLink(atlas)));
-    summary.append(matchedReview(data),conceptPanel(data),recoveryPanel(data,start,active,feedback),courseReport(data));
+    summary.append(reflection(data.records),matchedReview(data),conceptPanel(data),recoveryPanel(data,start,active,feedback),courseReport(data));
     const applied=Object.values(data.records).flatMap(r=>r.applications||[]);
     if(applied.length)summary.append(disclose('Learning transfer · matched responses',...applied.slice(-42).reverse().map(transferBoard)));
     const shield=shieldHistory();
@@ -562,6 +564,7 @@ export function semester(start, current, active) {
         if(!window.confirm('Use the weekly route with a spacecraft contract in place of the final game?'))return;
         dataForWeek.steps=route(week);dataForWeek.steps.splice(-3,1,'spaceport');savePlan();configure(week);
       }),
+      weeklyLaunch(week,start,active,feedback),
       timing,builder,
       disclose('Week 8 · engineering pilot',
         note('Open a separate projector for the briefing, poll, NumPy demo, station emergency, robot arena, paper task and exit ticket. Your saved plan stays intact. Results count as a class session once students participate.'),
@@ -652,7 +655,7 @@ export function semester(start, current, active) {
     }
   };
   const saveFile = action('exportTerm', 'Export semester', () =>
-    downloadFile(new File([JSON.stringify({...data,schema:14})], 'ENGG1001-semester.json', { type: 'application/json' })),
+    downloadFile(new File([JSON.stringify({...data,schema:15})], 'ENGG1001-semester.json', { type: 'application/json' })),
   );
   const reset = action('clearTerm', 'New semester', () => {
     ticket++;

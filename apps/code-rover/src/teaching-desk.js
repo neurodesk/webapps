@@ -1,3 +1,4 @@
+import { teachingNext } from './campus-lecture.js';
 import {examplePanel} from './feedback-path.js';
 import {stageExercise} from './crew-practice.js';
 import {flightBoard,tutorialTools} from './flight-director.js';
@@ -230,7 +231,7 @@ export function controlPad(read, startDemo) {
     const key = JSON.stringify([s.term,s.campaign?.id,s.campaign?.stage,s.campaignDesk?.cause,s.campaign?.closed,s.hold]);
     if (previous !== key && s.term) {
       previous = key;
-      heat.replaceChildren(examplePanel(s,startDemo),evidencePanel(s.term));
+      heat.replaceChildren(teachingNext(reports,w),examplePanel(s,startDemo),evidencePanel(s.term));
     }
   }
   pad.ontoggle = refresh;

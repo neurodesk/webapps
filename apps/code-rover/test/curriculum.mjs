@@ -85,7 +85,42 @@ for(const [kind] of crewGames)for(let w=1;w<=14;w++)for(let stage=0;stage<3;stag
  const q=stageExercise(kind,stage,w);
  assert.equal(run(q.code)[0],q.answer,kind+' '+w+' '+stage);
 }
-console.log('462 private catch-up and follow-up options verified in Python.');
+console.log(crewGames.length * 42, 'private catch-up and follow-up options verified in Python.');
+import { paperStage,coaching } from '../src/campus-learning.js';
+import { campusPlan } from '../src/campus-lecture.js';
+import {studios} from '../src/studio-projects.js';
+for(let w=1;w<=14;w++){
+  assert.equal(run(campusPlan(w).pages[3])[0],traceCard(w,7).answer);
+  for(let level=0;level<3;level++){
+    const item=paperStage(w,level);
+    for(const code of [item.code,item.other]){
+      if(w<3)assert.equal(run(code)[0],String(item.check.expected));
+      else assert(run(code,'bool('+item.check.check+')')[1],'Paper stage W'+w+' level '+level);
+    }
+    for(let topic=0;topic<9;topic++){
+      const {example}=coaching({},w,'simpler',level,topic);
+      assert.equal(run(example.code)[0],String(example.answer),'Coach W'+w+' level '+level+' topic '+topic);
+    }
+  }
+}
+console.log('14 classroom demos, 84 paper solutions and 378 tutor prompts checked in Python.');
+import {secondAnswer} from '../src/paper-partner.js';
+for(const p of studios){
+ let sequence=p.data;
+ for(const cell of p.stages){
+   let fresh=false;
+   try{fresh=run(sequence+'\n'+cell.start,'bool('+cell.check+')')[1];}
+   catch{ /* Empty, unfinished cells cannot pass. */ }
+   assert(!fresh,p.title+' starter');
+   sequence+='\n'+cell.answer;
+   assert(run(sequence,'bool('+cell.check+')')[1],p.title+' '+cell.goal);
+ }
+}
+for(let w=1;w<=14;w++)for(let v=1;v<=20;v++){
+ const test=writtenExample(w,v);
+ assert(run(secondAnswer(w,v),'bool('+test.check+')')[1],'W'+w+' alternative '+v);
+}
+console.log('All seven projects, 28 connected cell contracts and 280 alternative writing examples verified.');
 const samples=code=>run(code,'list(map(float,samples))')[1];
 for(let week=1;week<=14;week++){
  for(let index=0;index<10;index++)for(let serial=0;serial<20;serial++){

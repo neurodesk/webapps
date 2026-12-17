@@ -104,12 +104,12 @@ try {
               if(s.me.cadet?.sent)seat['rescue'+e.stage]=true;
               if(e.closed&&e.entries===total&&s.me.cadet?.work===2)seat.returned=true;
             }
-            if(['cascade','exchange','sabotage','inspector','bots','decathlon'].includes(s.campaign?.kind)){
+            if(['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion'].includes(s.campaign?.kind)){
               const e=s.campaign;
               if(e.seed||e.group!=null||e.results||e.solution!=null||e.policies||e.targets||e.lanes||e.hits)window.traffic.errors.push('engineering disclosure');
               if(!e.closed&&seat.inFlight!==e.id+'-'+e.stage){
                 seat.inFlight=e.id+'-'+e.stage;
-                const payload=e.kind==='exchange'?{values:[2,0,-1,2,0,-1]}:e.kind==='cascade'?{values:e.prompt.demand}:e.kind==='bots'?{values:[2,3,4,1,3,4]}:e.kind==='sabotage'?{x:3,expected:9,pick:1}:e.prompt.choices?{pick:0}:{x:3};
+                const payload=['commandDeck','heist','distortion'].includes(e.kind)?{values:[3]}:e.kind==='breakLab'?{values:[3,8]}:['expo','defenceGrid'].includes(e.kind)?{values:[4,4,4]}:e.kind==='exchange'?{values:[2,0,-1,2,0,-1]}:e.kind==='cascade'?{values:e.prompt.demand}:e.kind==='bots'?{values:[2,3,4,1,3,4]}:e.kind==='sabotage'?{x:3,expected:9,pick:1}:e.prompt.choices?{pick:0}:{x:3};
                 client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,...payload});
               }
               if(s.me.cadet?.sent)seat[e.kind+e.stage]=true;
@@ -329,7 +329,7 @@ try {
   }
   await all('safe');
   console.log(total,'Disaster Day students credited through all three shifts, no outstanding damage');
-  for(const kind of ['cascade','exchange','sabotage','inspector','bots','decathlon']){
+  for(const kind of ['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion']){
     await host.selectOption('#campaignGame',kind);
     if(kind==='decathlon')await host.selectOption('#tutorialGroup','2');
     await host.click('#launchCampaign');

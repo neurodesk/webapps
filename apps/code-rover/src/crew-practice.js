@@ -200,7 +200,9 @@ const cases = {
     ['n = 8\nprint(n**2, 5*n, n*3+19)', '64 40 43', 'Increase n by two. Which cost grows fastest?'],
   ],
 };
+import {inCampus, campusExercise} from './campus-games.js';
 export function stageExercise(kind, stage, w) {
+  if(inCampus(kind))return campusExercise(kind,stage);
   if (kind==='human' && stage===1 && (w===4 || w===5)) {
     return {code:'x = 7\nif x % 2:\n    result = x + 1\nelse:\n    result = x // 2\nprint(result)',
       answer:'8',why:'An odd input leaves remainder one. Increment it. Halve an even input instead.',

@@ -23,7 +23,14 @@ export class Notebook {
       await this.warming;
       signal.removeEventListener('abort', stop);
     }
-    return this.request(mission, code, signal, onRunning, stdin, false, trace);
+    try {
+      return await this.request(mission, code, signal, onRunning, stdin, false, trace);
+    } catch (error) {
+      // Only a confirmed package/interpreter failure before any cell began.
+      // Never replay input after a timeout, user exception, stop or execution.
+      if (!error.beforeExecution || signal.aborted) throw error;
+      return this.request(mission, code, signal, onRunning, stdin, false, trace);
+    }
   }
 
   request(mission, code, signal, onRunning, stdin, preload, trace = false) {
@@ -45,8 +52,12 @@ export class Notebook {
       let timer = setTimeout(() => finish(null, new Error('Python took too long to start. Try running again.')), 90000);
       signal.addEventListener('abort', abort, { once: true });
       worker.onerror = event => finish(null, new Error(event.message || 'Python could not start.'));
+      let began = false;
       worker.onmessage = ({ data }) => {
+        if (data.type === 'startupError')
+          finish(null, Object.assign(new Error(data.message), { beforeExecution: !began }));
         if (data.type === 'running') {
+          began = true;
           onRunning();
           clearTimeout(timer);
           timer = setTimeout(() => finish(null, new Error('Time limit reached. Check that your loop can finish.')), 12000);
@@ -57,7 +68,7 @@ export class Notebook {
       const imports = ['numpy', 'matplotlib'].filter(name => code.includes(name) || mission.imports?.includes(name));
       worker.postMessage({
         indexUrl: new URL('kernel/', document.baseURI).href,
-        preload, trace, code, imports, stdin, setup: mission.setup, position: mission.position, telemetry: mission.telemetry,
+        preload, trace, code, imports, stdin, cells: mission.cells, setup: mission.setup, position: mission.position, telemetry: mission.telemetry,
         checks: mission.checks.map(([, expression]) => expression),
       });
     });

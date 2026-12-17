@@ -3,9 +3,11 @@ import { notebookQueue } from './learning-data.js';
 import { weakest } from './recall.js';
 import { today } from './study-bank.js';
 
-// Alternatives for Exam Simulator Pro's fixed paper (version 5).
-export const otherSolutions = [
-  'def cost(packs):\n    variable = packs * 8\n    return 3 + variable',
+// Two approaches for each parameterised paper, including the fixed Pro paper.
+export function secondAnswer(w, v) {
+  const n = v + 3;
+  const code = [
+  `def cost(packs):\n    variable = packs * 8\n    return ${2 + v % 4} + variable`,
   'def decode(text):\n    raw = int(text)\n    return raw - 8',
   'def panels(area):\n    whole, leftover = divmod(area, 8)\n    return whole',
   'def drain(charge):\n    left = charge\n    while not left < 8:\n        left = left - 8\n    return left',
@@ -14,12 +16,15 @@ export const otherSolutions = [
   'def credit(d, key):\n    if key not in d:\n        d[key] = 0\n    d[key] += 8',
   'def convert(a):\n    readings = np.take(a, 1, axis=1)\n    return np.divide(readings, 8)',
   'def hot(t):\n    mask = np.greater_equal(t, 8)\n    return t[mask]',
-  'def error(actual):\n    difference = abs(8 - actual)\n    return difference * 12.5',
-  'def velocity(a, b):\n    displacement = b - a\n    return displacement * 0.125',
+  'def error(actual):\n    difference = abs(8 - actual)\n    return difference * 100 / 8',
+  'def velocity(a, b):\n    displacement = b - a\n    return displacement / 8',
   'class Probe:\n    def __init__(self):\n        self.x = 8\n    def step(self):\n        self.x = self.x + 1',
   'def hits(draws):\n    count = 0\n    for value in draws:\n        if value < 8 / 30:\n            count += 1\n    return count',
   'def remaining(costs):\n    used = 0\n    for value in costs:\n        if used + value > 8:\n            return 8 - used\n        used += value\n    return 8 - used',
-];
+  ][w-1];
+  return (w === 8 || w === 9 ? 'import numpy as np\n' : '') + code.replace(/\b8\b/g,String(n));
+}
+export const otherSolutions = Array.from({length:14},(_,i)=>secondAnswer(i+1,5));
 
 export function comparison(w, q, row) {
   const pair = node('div', '', 'rover-routes');

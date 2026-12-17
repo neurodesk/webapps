@@ -783,3 +783,68 @@ test('Constellation · visual badges follow their shared models and tutorials ma
       }
   }
 });
+
+import {buildTrial, campusGames} from '../src/campus-games.js';
+
+function campusSolution(e,seat){
+  if(e.kind==='commandDeck')return [e.solution[(seat-1)%4]];
+  if(e.kind==='breakLab'){
+    const [m,b]=e.prompt.demand;
+    const x=e.stage===2?4:6;
+    return [x,m*x+b];
+  }
+  if(e.kind==='defenceGrid'||e.kind==='expo'){
+    for(let a=0;a<=12;a++)for(let b=0;b<=12-a;b++)for(let c=0;c<=12-a-b;c++){
+      if(buildTrial(e.kind,e.prompt.demand,[a,b,c]).pass)return [a,b,c];
+    }
+    assert.fail('No solution '+e.kind+' '+e.stage);
+  }
+  return [e.solution];
+}
+test('Campus · 14 weeks of six team missions, failed input, reconnection and disclosure',()=>{
+  for(let w=1;w<=14;w++)for(const n of [1,2,3,11,12]){
+    const s=session(n);
+    for(const [kind] of campusGames){
+      assert(s.start(kind,w),kind);
+      for(let stage=0;stage<3;stage++){
+        const e=s.room.campaign;
+        let values=campusSolution(e,1);
+        assert(!s.enter(1,{stage:stage-1,values}));
+        assert(!s.enter(1,{values:[1.25]}));
+        assert(!s.enter(1,{values:[30,-1,0]}));
+        assert(!s.send(1,{type:'sealCampaign'}));
+        s.room.hold={};
+        assert(!s.enter(1,{values}));
+        delete s.room.hold;
+        for(let j=1;j<=n;j++){
+          values=campusSolution(e,j);
+          if(kind==='breakLab'&&stage){
+            const a=s.seat(j).observed;
+            const [m,b]=e.prompt.demand;
+            const x=a.findIndex((value,k)=>value!==k*m+b);
+            values=[x,x*m+b];
+          }
+          assert(s.enter(j,{values}));
+          assert(!s.enter(j,{values}));
+          assert(!s.seat(j).last);
+          assert(s.seat(j).sent);
+        }
+        assert.equal(e.hits,n,kind+' '+stage);
+        const p=publicOnly(s);
+        if(n<12)assert(!p.board);
+        for(const frame of [p,remoteFrame(s.room,true)])
+          assert.doesNotMatch(JSON.stringify(frame),/"(seed|roll|solution|edges|lanes|observed|passed|signals|station|results|hits)":/);
+        s.restore();
+        assert(s.seat(1).sent);
+        assert(s.next());
+        assert(s.seat(1).last.passed);
+      }
+      assert(s.room.campaign.ending);
+      assert.equal(!!s.room.campaign.board,n>=12);
+    }
+    const record={...campaignTerm(s.room),units:Array(14).fill(0),lessons:[]};
+    const file={schema:15,goal:40,records:{1800000000000:record},plans:{[w]:{steps:campusGames.map(g=>g[0]),when:'',discipline:0}}};
+    const copy=readTerm(JSON.stringify(file));
+    assert.equal(copy.records[1800000000000].signals?.length||0,n>=3?18:0);
+  }
+});

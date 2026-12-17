@@ -1,0 +1,115 @@
+import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { studios } from '../src/studio-projects.js';
+import { paperStage } from '../src/campus-learning.js';
+import { progressKey } from '../src/save-keys.js';
+
+test('campus routes, keyboard coaching and device checklist work on a narrow screen', async ({ page: p }) => {
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.setViewportSize({ width: 320, height: 720 });
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.goto('./?today=home&week=8');
+  const fits = async () =>
+    expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+  await expect(p.locator('#dailyMission')).toBeVisible();
+  await p.click('#turnLeft');
+  await p.getByText('Semester finale · flight log').click();
+  await p.click('#liftOff');
+  await p.click('#stopFilm');
+  await fits();
+  await p.press('#enter-mentor', 'Enter');
+  await p.fill('#askLocal', 'Why is the index out of range?');
+  await p.press('#askLocal', 'Enter');
+  await p.fill('#pipTry', '-9999');
+  await p.press('#pipTry', 'Enter');
+  await expect(p.locator('#pipReply')).toContainText('output');
+  await p.click('#simplerPip');
+  await expect(p.locator('#pipTry')).toHaveValue('');
+  await fits();
+  await p.selectOption('#todayMode', 'ready');
+  const [check] = await Promise.all([p.waitForEvent('download'), p.click('#exportRehearsal')]);
+  const report = await readFile(await check.path(), 'utf8');
+  expect(report).toContain('320 × 720');
+  expect(report).not.toContain('Why is the index');
+  await fits();
+  expect(errors).toEqual([]);
+});
+
+test('run dependent cells from fresh Python, save drafts and export an unexecuted portfolio', async ({
+  page: p,
+}) => {
+  test.setTimeout(175000);
+  await p.setViewportSize({ width: 390, height: 820 });
+  await p.goto('./?today=studio&week=1');
+  await p.click('#studioRun3');
+  await expect(p.locator('#studioStatus')).toContainText('Stopped at cell 1', { timeout: 95000 });
+  for (let i = 0; i < 4; i++) await p.fill('#studioCell' + i, studios[0].stages[i].answer);
+  await p.click('#studioRun3');
+  await expect(p.locator('#studioStatus')).toContainText('Project verified', { timeout: 69000 });
+  await p.reload();
+  await expect(p.locator('#studioCell3')).toHaveValue(studios[0].stages[3].answer);
+  await expect(p.locator('#studioStatus')).toHaveText('');
+  await expect(p.locator('#todayPanel, #studioSelect').first()).toBeVisible();
+  const [file] = await Promise.all([p.waitForEvent('download'), p.click('#studioPortfolio')]);
+  const book = JSON.parse(await readFile(await file.path(), 'utf8'));
+  const cells = book.cells.filter((c) => c.cell_type === 'code');
+  expect(cells).toHaveLength(35); // 7 setup cells and 28 student cells
+  expect(cells.every((c) => c.outputs.length === 0 && c.execution_count === null)).toBe(true);
+  expect(JSON.stringify(cells)).toContain('spills = np.maximum');
+  expect(await p.evaluate((key) => JSON.parse(localStorage.getItem(key))['studio-1'].medals, progressKey)).toBe(
+    15,
+  );
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+});
+
+test('first-week paper work uses expressions, preserves a transcription and fades support', async ({
+  page: p,
+}) => {
+  test.setTimeout(110000);
+  await p.goto('./?today=papers&week=1');
+  await expect(p.locator('#todayMode')).toHaveValue('papers');
+  const task = paperStage(1, 0);
+  expect(task.other).not.toContain('def ');
+  await p.fill('#inkCopy', task.other);
+  await p.click('#sealInk');
+  await p.click('#inkExecute');
+  await expect(p.locator('#inkOutcome')).toContainText('Example passed', { timeout: 93000 });
+  for (let i = 0; i < 3; i++) await p.check('#inkMark' + i);
+  await p.click('#keepInk');
+  await p.click('#lessInk');
+  await expect(p.locator('#inkCopy')).toHaveValue('');
+  await p.reload();
+  await expect(p.locator('#inkLevel')).toHaveValue('1');
+  await p.selectOption('#inkLevel', '0');
+  await expect(p.locator('#inkCopy')).toHaveValue(task.other);
+});
+
+test('launch a weekly class and project only the current animation', async ({ page: p }) => {
+  test.setTimeout(75000);
+  await p.goto('./?week=8');
+  await p.click('[data-view="tutor"]');
+  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.selectOption('#lectureWeek', '8');
+  const pending = p.context().waitForEvent('page');
+  await p.click('#launchCampusLecture');
+  const display = await pending;
+  try {
+    await expect(display.locator('body')).toContainText('Mars campus', { timeout: 20000 });
+    await expect(display.locator('[data-walk]')).toHaveCount(0);
+    await p.click('#advancePlan');
+    await p.click('#revealPoll');
+    await expect(p.locator('#advancePlan')).toContainText('Step 3 /');
+    await p.click('#advancePlan');
+    await expect(p.locator('#advancePlan')).toContainText('Step 4 /');
+    await expect(display.locator('[data-walk]')).toHaveCount(0);
+    await p.click('#advancePlan');
+    await expect(p.locator('#advancePlan')).toContainText('Step 5 /');
+    await expect(display.locator('[data-walk]')).toContainText('Select the sensor column', { timeout: 16000 });
+    await expect(display.locator('body')).not.toContainText('Next teaching move');
+  } finally {
+    p.on('dialog', (d) => d.accept());
+    await p.evaluate(() => document.getElementById('endClass')?.click()).catch(() => {});
+    await display.close();
+  }
+});
