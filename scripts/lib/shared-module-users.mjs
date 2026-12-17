@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import sourceParser from '@neurodesk/code-quality';
-import { declarationClosure, moduleClosure } from './module-closure.mjs';
+import { declarationClosureDetailed, moduleClosure } from './module-closure.mjs';
 import { SHELL_COMPONENTS } from './standalone.mjs';
 
 // Which modules of a shared package each of its users loads, so that a change
@@ -101,7 +101,7 @@ function* allFiles(dir) {
   }
 }
 
-const exportTarget = (value) => (typeof value === 'string' ? value : value?.import ?? value?.node ?? value?.default);
+const exportTarget = (value) => (typeof value === 'string' ? value : value?.import ?? value?.default);
 const exportTypes = (value) => (typeof value === 'object' && value !== null && typeof value.types === 'string' ? value.types : null);
 
 // The files an export subpath (`./ui`, `.`) names: its runtime target and, if
@@ -136,7 +136,7 @@ function hasAmbientDeclaration(node) {
   if (!node || typeof node !== 'object') return false;
   if (Array.isArray(node)) return node.some(hasAmbientDeclaration);
   if (node.type === 'TSModuleDeclaration' && (node.global === true || node.id?.type === 'Literal')) return true;
-  if (node.type === 'TSImportEqualsDeclaration' || node.type === 'TSNamespaceExportDeclaration') return true;
+  if (node.type === 'TSImportEqualsDeclaration' || node.type === 'TSNamespaceExportDeclaration' || node.type === 'TSExportAssignment') return true;
   for (const [key, value] of Object.entries(node)) {
     if (key === 'parent' || key === 'loc' || key === 'range' || key === 'tokens' || key === 'comments') continue;
     if (hasAmbientDeclaration(value)) return true;
@@ -144,29 +144,32 @@ function hasAmbientDeclaration(node) {
   return false;
 }
 
-// Whether a declaration file (.d.ts/.d.mts/.d.cts) is strictly module-scoped:
-// exists on disk, has no triple-slash reference directives, parses cleanly as
-// an ES module (at least one top-level import/export), and contains no ambient
-// `declare global`, `declare module '...'`, `import = require(...)` or
-// `export as namespace`. Any other declaration file fails closed and stays with
-// the whole package.
-export function isScopedDeclaration(absolutePath) {
-  if (!isFile(absolutePath)) return false;
-  let text;
-  try {
-    text = readFileSync(absolutePath, 'utf8');
-  } catch {
-    return false;
-  }
-  if (/^\/\/\/\s*</m.test(text)) return false;
+// Whether declaration source text is strictly module-scoped: parses cleanly as
+// an ES module (at least one top-level import/export), has no triple-slash
+// directives (checked via parsed comments, covering leading whitespace, BOM and
+// inline block comments), and contains no ambient `declare global`,
+// `declare module '...'`, `import = require(...)`, `export = ...` or
+// `export as namespace`. Any other declaration fails closed.
+export function isScopedDeclarationText(text, filePath = 'declaration.d.ts') {
+  if (typeof text !== 'string') return false;
   let ast;
   try {
-    ast = sourceParser.parse(text, { filePath: absolutePath, sourceType: 'module' });
+    ast = sourceParser.parse(text, { filePath, sourceType: 'module' });
   } catch {
     return false;
   }
+  if ((ast.comments ?? []).some((comment) => comment.type === 'Line' && /^\s*\/\s*</.test(comment.value))) return false;
   if (!ast.body.some((statement) => MODULE_DECLARATION_NODES.has(statement.type))) return false;
   return !hasAmbientDeclaration(ast.body);
+}
+
+export function isScopedDeclaration(absolutePath) {
+  if (!isFile(absolutePath)) return false;
+  try {
+    return isScopedDeclarationText(readFileSync(absolutePath, 'utf8'), absolutePath);
+  } catch {
+    return false;
+  }
 }
 
 // What one text names in the package: repository paths of runtime and
@@ -266,46 +269,62 @@ function singlePackageModuleUsers(root, graph, dir, listed = DEFAULT_LISTED_READ
     } else {
       // A module that was deleted is still loaded by the module that imports it.
       const runtimeFiles = moduleClosure(root, [...runtime], { missing: true }).filter(within);
-      const declFiles = declarationClosure(root, [...decls, ...runtimeFiles], { missing: true }).filter(within);
-      loads.set(user, new Set([...runtimeFiles, ...declFiles]));
+      const declResult = declarationClosureDetailed(root, [...decls, ...runtimeFiles], { missing: true });
+      if (declResult.opaque) {
+        loads.set(user, WHOLE);
+      } else {
+        loads.set(user, new Set([...runtimeFiles, ...declResult.files.filter(within)]));
+      }
     }
   }
   // Ambient/global or deleted declarations and implicit package/tsconfig JSON
   // files stay with the whole package: TypeScript, Vite and Node load them
   // implicitly across sibling modules. Module-scoped declarations (.d.ts with
-  // ES module syntax and no ambient global/module blocks or triple-slash
-  // directives) follow their declaration closure.
+  // ES module syntax and no ambient global/module blocks, export = or
+  // triple-slash directives, at both base and head when both texts are given)
+  // follow their AST declaration closure.
   const scopedCache = new Map();
-  const isScoped = (path) => {
+  const isScopedOnDisk = (path) => {
     if (!scopedCache.has(path)) scopedCache.set(path, isScopedDeclaration(join(root, path)));
     return scopedCache.get(path);
   };
-  const followed = (path) => {
+  const isScoped = (path, manifest) => {
+    if (manifest) {
+      if (manifest.unreadable) return false;
+      if (typeof manifest.after !== 'string' || !isScopedDeclarationText(manifest.after, path)) return false;
+      if (manifest.before !== null && manifest.before !== undefined) {
+        if (typeof manifest.before !== 'string' || !isScopedDeclarationText(manifest.before, path)) return false;
+      }
+      return true;
+    }
+    return isScopedOnDisk(path);
+  };
+  const followed = (path, manifest) => {
     if (!path.startsWith(`${dir}/src/`)) return null;
     if (MODULE.test(path)) {
       if (!DECLARATION.test(path)) return path;
-      return isScoped(path) ? path : null;
+      return isScoped(path, manifest) ? path : null;
     }
     return path.endsWith('.json') && !CONFIG_JSON.test(path) ? path : null;
   };
-  return (path) => {
-    const module = followed(path);
+  return (path, manifest) => {
+    const module = followed(path, manifest);
     return module && users.filter((user) => loads.get(user) === WHOLE || loads.get(user).has(module));
   };
 }
 
-// Returns `usersOf(path)`: the graph nodes that load the file at `path` in one
-// of the shared module packages (`dir`, either a single package directory or a
-// list of directories), or null when the analysis does not follow that file
-// (the caller then treats it as the whole package). It follows JavaScript,
-// TypeScript and JSON modules under `src/`.
+// Returns `usersOf(path, manifest)`: the graph nodes that load the file at
+// `path` in one of the shared module packages (`dir`, either a single package
+// directory or a list of directories), or null when the analysis does not
+// follow that file (the caller then treats it as the whole package). It follows
+// JavaScript, TypeScript, module-scoped declarations and JSON modules under `src/`.
 export function sharedModuleUsers(root, graph, dir = SHARED_MODULE_PACKAGES, listed) {
   if (!Array.isArray(dir)) return singlePackageModuleUsers(root, graph, dir, listed);
   const resolvers = dir.map((entry) => ({ prefix: `${entry}/`, entry, resolve: null }));
-  return (path) => {
+  return (path, manifest) => {
     const match = resolvers.find(({ prefix }) => path.startsWith(prefix));
     if (!match) return null;
     match.resolve ??= singlePackageModuleUsers(root, graph, match.entry, match.entry === SHARED_MODULE_PACKAGE ? listed : undefined);
-    return match.resolve(path);
+    return match.resolve(path, manifest);
   };
 }

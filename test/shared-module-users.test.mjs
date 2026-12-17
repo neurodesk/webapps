@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
+import { existsSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import test from 'node:test';
 import { build } from 'esbuild';
 import sourceParser from '@neurodesk/code-quality';
 import { createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { declarationClosure, moduleClosure } from '../scripts/lib/module-closure.mjs';
+import { moduleClosure } from '../scripts/lib/module-closure.mjs';
 import {
   isScopedDeclaration,
   LISTED_READS,
@@ -51,7 +52,7 @@ async function fixture(t, files, users, listed = []) {
   }
   const graph = { edges: new Map([[SHARED, new Set()], ...users.map((user) => [user, new Set([SHARED])])]) };
   const usersOf = sharedModuleUsers(root, graph, SHARED, listed);
-  return { usersOf: (path) => usersOf(`${SHARED}/${path}`) };
+  return { usersOf: (path, manifest) => usersOf(`${SHARED}/${path}`, manifest) };
 }
 
 test('a module reaches the users whose imports load it, through the package and through each other', async (t) => {
@@ -87,43 +88,125 @@ test('TypeScript imports follow emitted extensions and directory indexes, includ
   }
 });
 
-test('module-scoped declarations follow their declaration closure without widening runtime selection', async (t) => {
+test('module-scoped declarations follow AST imports, bridges, and syntax edge cases without widening runtime selection', async (t) => {
   const repo = await fixture(t, {
+    [`${SHARED}/package.json`]: JSON.stringify({
+      name: '@scope/shared',
+      exports: {
+        '.': './src/index.js',
+        './tiff': { types: './src/tiff-api.d.ts', default: './src/tiff.js' },
+        './fft': './src/fft.js',
+        './node-cond': { node: './src/node-only.js', default: './src/browser-default.js' },
+      },
+    }),
+    [`${SHARED}/src/node-only.js`]: 'export const n = 1;\n',
+    [`${SHARED}/src/browser-default.js`]: 'export const b = 1;\n',
     'apps/stack/src/main.ts': "import { read } from '@scope/shared/tiff';\n",
-    'apps/spectrum/src/main.ts': "import '@scope/shared/fft';\n",
-    [`${SHARED}/src/tiff-api.d.ts`]: "import type { Helper } from './types';\nexport { Helper };\nexport const read: number;\n",
+    'apps/spectrum/src/main.ts': "import '@scope/shared/fft';\nimport '@scope/shared/node-cond';\n",
+    [`${SHARED}/src/tiff-api.d.ts`]: [
+      "import type { // the caller's type",
+      "  Helper",
+      "} from './types';",
+      "import req = require('./req-dep.js');",
+      '/// <reference path="./ref-dep.d.ts" />',
+      "export{Compact}from'./compact.js';",
+      "export*from'./star.js';",
+      "export { Aliased as 'aliased-name' } from './aliased.js';",
+      "export type WithAttr = import('./with-attr.js', { with: { type: 'json' } }).WithAttr;",
+      "export type Bridged = import('./bridge.ts').Bridged;",
+      "export type Dual = import('./dual').Dual;",
+      "export type JsBridge = import('./js-bridge.js').JsBridge;",
+      'export { Helper, req };',
+      'export const read: number;',
+    ].join('\n'),
     [`${SHARED}/src/types.d.ts`]: "export type Helper = import('./fft.js').FftKind;\n",
+    [`${SHARED}/src/req-dep.d.ts`]: 'export const reqVal: number;\n',
+    [`${SHARED}/src/ref-dep.d.ts`]: 'export interface RefDep { id: string }\n',
+    [`${SHARED}/src/compact.d.ts`]: 'export type Compact = number;\n',
+    [`${SHARED}/src/star.d.ts`]: 'export type Star = number;\n',
+    [`${SHARED}/src/aliased.d.ts`]: 'export type Aliased = number;\n',
+    [`${SHARED}/src/with-attr.d.ts`]: 'export type WithAttr = number;\n',
+    [`${SHARED}/src/bridge.ts`]: "import type { Target } from './target.js';\nexport type Bridged = Target;\n",
+    [`${SHARED}/src/target.d.ts`]: 'export type Target = string;\n',
+    [`${SHARED}/src/dual.ts`]: "export type { DualLeaf } from './dual-leaf.js';\nexport type Dual = number;\n",
+    [`${SHARED}/src/dual.d.ts`]: 'export type Dual = number;\n',
+    [`${SHARED}/src/dual-leaf.d.ts`]: 'export type DualLeaf = string;\n',
+    [`${SHARED}/src/js-bridge.js`]: "export * from './js-bridge-leaf.js';\n",
+    [`${SHARED}/src/js-bridge-leaf.d.ts`]: 'export type JsBridge = boolean;\n',
     [`${SHARED}/src/fft.d.ts`]: 'export type FftKind = string;\n',
     [`${SHARED}/src/strips.d.ts`]: 'export declare const strips: number;\n',
   }, ['apps/stack', 'apps/spectrum']);
-  // tiff-api.d.ts (via exports.types), types.d.ts (transitively), and strips.d.ts (sibling of strips.js) reach stack.
-  assert.deepEqual(repo.usersOf('src/tiff-api.d.ts'), ['apps/stack']);
-  assert.deepEqual(repo.usersOf('src/types.d.ts'), ['apps/stack']);
-  assert.deepEqual(repo.usersOf('src/strips.d.ts'), ['apps/stack']);
-  // types.d.ts references import('./fft.js') for its type: fft.d.ts reaches both apps, while runtime fft.js stays spectrum-only.
+  // Every declaration reached through AST imports, require, reference path, TS bridge,
+  // dual .ts/.d.ts, and allowJs .js bridge selects stack (without widening runtime .js).
+  for (const dts of [
+    'src/types.d.ts',
+    'src/req-dep.d.ts',
+    'src/ref-dep.d.ts',
+    'src/compact.d.ts',
+    'src/star.d.ts',
+    'src/aliased.d.ts',
+    'src/with-attr.d.ts',
+    'src/target.d.ts',
+    'src/dual.d.ts',
+    'src/dual-leaf.d.ts',
+    'src/js-bridge-leaf.d.ts',
+    'src/strips.d.ts',
+  ]) {
+    assert.deepEqual(repo.usersOf(dts), ['apps/stack'], dts);
+  }
   assert.deepEqual(repo.usersOf('src/fft.d.ts'), ['apps/stack', 'apps/spectrum']);
+  // Runtime fft.js and js-bridge.js are never widened by declaration-only imports.
   assert.deepEqual(repo.usersOf('src/fft.js'), ['apps/spectrum']);
+  assert.deepEqual(repo.usersOf('src/js-bridge.js'), []);
+  // Export condition `default` (browser bundle) is not shadowed by `node`.
+  assert.deepEqual(repo.usersOf('src/browser-default.js'), ['apps/spectrum']);
+  // Removing ambient declarations between base and head fails closed to whole-package.
+  assert.equal(repo.usersOf('src/types.d.ts', { before: 'declare const GLOBAL_X: number;\n', after: 'export {};\n' }), null);
+  assert.equal(repo.usersOf('src/types.d.ts', { before: 'export {};\ndeclare global { interface Window { x?: number } }\n', after: 'export {};\n' }), null);
+  assert.equal(repo.usersOf('src/types.d.ts', { unreadable: true }), null);
+  // Adding a brand-new module-scoped declaration (absent at base) narrows cleanly.
+  assert.deepEqual(repo.usersOf('src/types.d.ts', { before: null, after: 'export type Helper = string;\n' }), ['apps/stack']);
 });
 
-test('ambient or deleted declarations, implicit config json, styles and files outside the sources stay with the whole package', async (t) => {
+test('ambient, indented triple-slash, export=, opaque intermediate, or deleted declarations fail closed', async (t) => {
   const repo = await fixture(t, {
+    [`${SHARED}/package.json`]: JSON.stringify({
+      name: '@scope/shared',
+      exports: {
+        '.': './src/index.js',
+        './tiff': { types: './src/tiff-api.d.ts', default: './src/tiff.js' },
+        './opaque': { types: './src/opaque-entry.d.ts', default: './src/fft.js' },
+      },
+    }),
     'apps/stack/src/main.ts': "import { read } from '@scope/shared/tiff';\n",
+    'apps/opaque-user/src/main.ts': "import '@scope/shared/opaque';\n",
+    [`${SHARED}/src/opaque-entry.d.ts`]: '  /// <reference types="node" />\nexport const x: number;\n',
     [`${SHARED}/src/ambient.d.ts`]: 'declare const GLOBAL_X: number;\n',
     [`${SHARED}/src/global-aug.d.ts`]: 'export {};\ndeclare global { interface Window { nd?: boolean } }\n',
     [`${SHARED}/src/module-aug.d.ts`]: "export {};\ndeclare module 'other' { export const x: number; }\n",
     [`${SHARED}/src/triple-slash.d.ts`]: '/// <reference types="node" />\nexport const a: number;\n',
+    [`${SHARED}/src/triple-slash-space.d.ts`]: '  /// <reference types="node" />\nexport const a: number;\n',
+    [`${SHARED}/src/triple-slash-tab.d.ts`]: '\t/// <reference types="node" />\nexport const a: number;\n',
+    [`${SHARED}/src/triple-slash-bom.d.ts`]: '\uFEFF/// <reference types="node" />\nexport const a: number;\n',
+    [`${SHARED}/src/triple-slash-block.d.ts`]: '/* comment */ /// <reference types="node" />\nexport const a: number;\n',
     [`${SHARED}/src/import-equals.d.ts`]: "import x = require('node:fs');\nexport type X = typeof x;\n",
+    [`${SHARED}/src/export-assign.d.ts`]: "import type { A } from './strips.js';\nexport = A;\n",
     [`${SHARED}/src/umd-ns.d.ts`]: 'export const a: number;\nexport as namespace SharedLib;\n',
     [`${SHARED}/src/broken.d.ts`]: 'export interface {{{ broken\n',
-  }, ['apps/stack']);
-  // Ambient/global/deleted declarations and nested package.json/tsconfig*.json
-  // stay whole-package: TypeScript, Vite and Node load them implicitly.
+  }, ['apps/stack', 'apps/opaque-user']);
+  // An intermediate declaration with an opaque triple-slash directive marks its user WHOLE.
+  assert.deepEqual(repo.usersOf('src/tiff-api.d.ts'), ['apps/stack', 'apps/opaque-user']);
   for (const path of [
     'src/ambient.d.ts',
     'src/global-aug.d.ts',
     'src/module-aug.d.ts',
     'src/triple-slash.d.ts',
+    'src/triple-slash-space.d.ts',
+    'src/triple-slash-tab.d.ts',
+    'src/triple-slash-bom.d.ts',
+    'src/triple-slash-block.d.ts',
     'src/import-equals.d.ts',
+    'src/export-assign.d.ts',
     'src/umd-ns.d.ts',
     'src/broken.d.ts',
     'src/deleted.d.ts',
@@ -409,39 +492,68 @@ test('every module behind a shared package import an app writes selects that app
             assert.ok(selections.get(path).includes(app.id), `${file} imports ${target}, which loads ${path}`);
             checked += 1;
           }
-          // Independent TypeScript AST check on every declaration reached from the export's types or loaded runtime siblings.
+          // Independent TypeScript AST walk (without calling declarationClosure) over every
+          // declaration reached from the export's `types` field and loaded runtime siblings.
           const typesTarget = typeof entry === 'object' && entry !== null && typeof entry.types === 'string'
             ? `${pkgDir}/${entry.types.replace(/^\.\//, '')}`
             : null;
           const declKey = `${target}::${typesTarget ?? ''}`;
           if (!loaded.has(declKey)) {
-            const seeds = [...loaded.get(target), ...(typesTarget ? [typesTarget] : [])];
-            const decls = declarationClosure(repoRoot, seeds).filter((path) => path.startsWith(`${pkgDir}/src/`));
-            // Verify every AST-level import/export specifier in each reached declaration is in the closure too.
-            for (const dtsPath of decls) {
-              const ast = sourceParser.parse(await readFile(join(repoRoot, dtsPath), 'utf8'), { filePath: dtsPath, sourceType: 'module' });
-              const astSpecs = [];
+            const isLocalFile = (abs) => existsSync(abs) && statSync(abs).isFile();
+            const resolveRelDecl = (fromAbs, spec) => {
+              const base = resolve(dirname(fromAbs), spec);
+              const out = [];
+              const add = (p) => { if (isLocalFile(p) && !out.includes(p)) out.push(p); };
+              if (/\.d\.[cm]?ts$/.test(base) || /\.[cm]?tsx?$/.test(base)) add(base);
+              const stem = /\.[cm]?[jt]sx?$/.test(base) ? base.slice(0, base.lastIndexOf('.')) : null;
+              if (stem) for (const ext of ['.ts', '.tsx', '.d.ts', '.d.mts', '.d.cts']) add(stem + ext);
+              for (const s of [base, join(base, 'index')]) {
+                for (const ext of ['.ts', '.tsx', '.d.ts', '.d.mts', '.d.cts']) add(s + ext);
+              }
+              return out;
+            };
+            const visited = new Set();
+            const queue = [];
+            if (typesTarget) queue.push(join(repoRoot, typesTarget));
+            for (const runtimePath of loaded.get(target)) {
+              const abs = join(repoRoot, runtimePath);
+              const sib = abs.replace(/\.[cm]?[jt]sx?$/, '.d.ts');
+              if (isLocalFile(sib)) queue.push(sib);
+            }
+            while (queue.length) {
+              const abs = queue.pop();
+              if (visited.has(abs) || !isLocalFile(abs)) continue;
+              visited.add(abs);
+              const ast = sourceParser.parse(await readFile(abs, 'utf8'), { filePath: abs, sourceType: 'module' });
+              const specs = [];
               const walkAst = (node) => {
                 if (!node || typeof node !== 'object') return;
                 if (Array.isArray(node)) { for (const child of node) walkAst(child); return; }
-                if ((node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') && node.source?.value) {
-                  astSpecs.push(node.source.value);
+                if ((node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') && typeof node.source?.value === 'string') {
+                  specs.push(node.source.value);
                 }
                 if (node.type === 'TSImportType') {
-                  const spec = node.argument?.literal?.value ?? node.parameter?.literal?.value;
-                  if (spec) astSpecs.push(spec);
+                  const spec = node.source?.value ?? node.argument?.literal?.value ?? node.parameter?.literal?.value;
+                  if (typeof spec === 'string') specs.push(spec);
+                }
+                if (node.type === 'TSImportEqualsDeclaration' && node.moduleReference?.type === 'TSExternalModuleReference' && typeof node.moduleReference.expression?.value === 'string') {
+                  specs.push(node.moduleReference.expression.value);
                 }
                 for (const [k, v] of Object.entries(node)) {
                   if (k !== 'parent' && k !== 'loc' && k !== 'range') walkAst(v);
                 }
               };
               walkAst(ast.body);
-              for (const spec of astSpecs) {
+              for (const spec of specs) {
                 if (!spec.startsWith('.')) continue;
-                const nested = declarationClosure(repoRoot, [dtsPath]).filter((p) => p.startsWith(`${pkgDir}/src/`));
-                for (const p of nested) assert.ok(decls.includes(p), `${dtsPath} imports ${spec} -> ${p}`);
+                for (const next of resolveRelDecl(abs, spec)) {
+                  if (!visited.has(next)) queue.push(next);
+                }
               }
             }
+            const decls = [...visited]
+              .map((abs) => relative(repoRoot, abs).split('\\').join('/'))
+              .filter((p) => /\.d\.[cm]?ts$/.test(p) && p.startsWith(`${pkgDir}/src/`));
             loaded.set(declKey, decls);
           }
           for (const dtsPath of loaded.get(declKey)) {

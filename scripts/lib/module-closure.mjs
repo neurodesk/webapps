@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import sourceParser from '@neurodesk/code-quality';
 
 // The files a workspace package's command line and Node entry points load,
 // outside the package itself: static and literal dynamic imports, followed
@@ -29,6 +30,7 @@ const exportTarget = (value) => (typeof value === 'string' ? value : value?.impo
 const exportTypesTarget = (value) => (typeof value === 'object' && value !== null && typeof value.types === 'string' ? value.types : null);
 
 const DECLARATION_FILE = /\.d\.[cm]?ts$/;
+const TS_SOURCE_FILE = /\.[cm]?tsx?$/;
 const RUNTIME_FILE = /\.[cm]?[jt]sx?$/;
 
 function siblingDeclarationCandidates(file) {
@@ -39,32 +41,103 @@ function siblingDeclarationCandidates(file) {
   return [`${stem}.d.ts`];
 }
 
+function parseDeclarationSpecifiers(file) {
+  let ast;
+  try {
+    ast = sourceParser.parse(readFileSync(file, 'utf8'), { filePath: file, sourceType: 'module' });
+  } catch {
+    return { specifiers: [], opaque: true };
+  }
+  const specifiers = [];
+  let opaque = false;
+  for (const comment of ast.comments ?? []) {
+    if (comment.type !== 'Line' || !/^\s*\/\s*</.test(comment.value)) continue;
+    const refPath = comment.value.match(/^\s*\/\s*<reference\s+path\s*=\s*['"]([^'"]+)['"]\s*\/>/i);
+    if (refPath) {
+      const target = refPath[1];
+      specifiers.push(target.startsWith('.') ? target : `./${target}`);
+    } else {
+      opaque = true;
+    }
+  }
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child);
+      return;
+    }
+    if ((node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') && node.source) {
+      if (typeof node.source.value === 'string') specifiers.push(node.source.value);
+      else opaque = true;
+    } else if (node.type === 'TSImportType') {
+      const spec = node.source?.value ?? node.argument?.literal?.value ?? node.parameter?.literal?.value;
+      if (typeof spec === 'string') specifiers.push(spec);
+      else opaque = true;
+    } else if (node.type === 'ImportExpression') {
+      if (node.source?.type === 'Literal' && typeof node.source.value === 'string') specifiers.push(node.source.value);
+      else opaque = true;
+    } else if (node.type === 'TSImportEqualsDeclaration' && node.moduleReference?.type === 'TSExternalModuleReference') {
+      if (node.moduleReference.expression?.type === 'Literal' && typeof node.moduleReference.expression.value === 'string') {
+        specifiers.push(node.moduleReference.expression.value);
+      } else {
+        opaque = true;
+      }
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'parent' || key === 'loc' || key === 'range' || key === 'tokens' || key === 'comments') continue;
+      walk(value);
+    }
+  };
+  walk(ast.body);
+  return { specifiers, opaque };
+}
+
 function resolveDeclarationSpecifier(packages, specifier, from, missing) {
   if (specifier.startsWith('.')) {
     const base = resolve(dirname(from), specifier);
-    if (isFile(base) && DECLARATION_FILE.test(base)) return [base];
+    const resolved = [];
+    const addExisting = (candidate) => {
+      if (isFile(candidate) && !resolved.includes(candidate)) resolved.push(candidate);
+    };
+    if (isFile(base) && (DECLARATION_FILE.test(base) || TS_SOURCE_FILE.test(base))) {
+      addExisting(base);
+      for (const sib of siblingDeclarationCandidates(base)) addExisting(sib);
+      return resolved;
+    }
     const candidates = [];
     if (base.endsWith('.js') || base.endsWith('.jsx')) {
       const stem = base.slice(0, base.lastIndexOf('.'));
-      candidates.push(`${stem}.d.ts`, `${stem}.ts`, `${stem}.tsx`);
+      candidates.push(`${stem}.ts`, `${stem}.tsx`, `${stem}.d.ts`);
     } else if (base.endsWith('.mjs')) {
       const stem = base.slice(0, base.lastIndexOf('.'));
-      candidates.push(`${stem}.d.mts`, `${stem}.d.ts`, `${stem}.mts`);
+      candidates.push(`${stem}.mts`, `${stem}.d.mts`, `${stem}.d.ts`);
     } else if (base.endsWith('.cjs')) {
       const stem = base.slice(0, base.lastIndexOf('.'));
-      candidates.push(`${stem}.d.cts`, `${stem}.d.ts`, `${stem}.cts`);
+      candidates.push(`${stem}.cts`, `${stem}.d.cts`, `${stem}.d.ts`);
     }
     for (const stem of [base, join(base, 'index')]) {
-      for (const ext of ['.d.ts', '.d.mts', '.d.cts', '.ts', '.tsx']) candidates.push(stem + ext);
+      for (const ext of ['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.d.mts', '.d.cts']) candidates.push(stem + ext);
     }
-    const file = candidates.find(isFile);
-    if (!file) {
+    for (const candidate of candidates) addExisting(candidate);
+    if (!resolved.length) {
+      // AllowJS bridge: follow a .js/.mjs/.cjs target that has no TS/d.ts sibling
+      // so declarations reached behind it stay in the declaration closure without
+      // adding runtime .js files to the returned declaration set.
+      if (isFile(base) && RUNTIME_FILE.test(base)) {
+        addExisting(base);
+      } else {
+        for (const stem of [base, join(base, 'index')]) {
+          for (const ext of ['.js', '.mjs', '.cjs', '.jsx']) addExisting(stem + ext);
+        }
+      }
+    }
+    if (!resolved.length) {
       if (DECLARATION_FILE.test(base)) missing?.add(base);
       for (const candidate of candidates) {
         if (DECLARATION_FILE.test(candidate)) missing?.add(candidate);
       }
     }
-    return file ? [file] : [];
+    return resolved;
   }
   const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0];
   const dir = packages.get(name);
@@ -93,7 +166,7 @@ function resolveDeclarationSpecifier(packages, specifier, from, missing) {
   }
   if (runtime) {
     const abs = join(dir, runtime);
-    if (isFile(abs) && (DECLARATION_FILE.test(abs) || /\.[cm]?tsx?$/.test(abs))) resolved.push(abs);
+    if (isFile(abs) && (DECLARATION_FILE.test(abs) || TS_SOURCE_FILE.test(abs))) resolved.push(abs);
     for (const sib of siblingDeclarationCandidates(abs)) {
       if (isFile(sib)) resolved.push(sib);
     }
@@ -103,18 +176,20 @@ function resolveDeclarationSpecifier(packages, specifier, from, missing) {
 
 // Every declaration file (.d.ts/.d.mts/.d.cts) reached from `seeds` (declaration
 // entry points and/or runtime files whose sibling declarations TypeScript loads),
-// without traversing into runtime .js module bodies.
-export function declarationClosure(root, seeds, { missing = false } = {}) {
+// using AST specifier extraction. `opaque` is true when any reached declaration
+// cannot be parsed or contains an unresolvable directive/dynamic import.
+export function declarationClosureDetailed(root, seeds, { missing = false } = {}) {
   const absent = missing ? new Set() : null;
   const packages = workspacePackages(root);
   const pending = [];
   const seen = new Set();
+  let opaque = false;
   for (const seed of seeds) {
     const abs = resolve(root, seed);
     if (DECLARATION_FILE.test(abs)) {
       if (isFile(abs)) pending.push(abs);
       else absent?.add(abs);
-    } else if (/\.[cm]?tsx?$/.test(abs) && isFile(abs)) {
+    } else if (TS_SOURCE_FILE.test(abs) && isFile(abs)) {
       pending.push(abs);
       for (const sib of siblingDeclarationCandidates(abs)) {
         if (isFile(sib)) pending.push(sib);
@@ -129,19 +204,24 @@ export function declarationClosure(root, seeds, { missing = false } = {}) {
     const file = pending.pop();
     if (seen.has(file)) continue;
     seen.add(file);
-    if (!DECLARATION_FILE.test(file) && !/\.[cm]?tsx?$/.test(file)) continue;
-    for (const match of readFileSync(file, 'utf8').matchAll(IMPORT)) {
-      if (match[4]) continue;
-      const specifier = match[1] ?? match[2] ?? match[3];
+    if (!RUNTIME_FILE.test(file)) continue;
+    const parsed = parseDeclarationSpecifiers(file);
+    if (parsed.opaque) opaque = true;
+    for (const specifier of parsed.specifiers) {
       for (const next of resolveDeclarationSpecifier(packages, specifier, file, absent)) {
         if (!seen.has(next)) pending.push(next);
       }
     }
   }
-  return [...seen, ...(absent ?? [])]
+  const files = [...seen, ...(absent ?? [])]
     .filter((file) => DECLARATION_FILE.test(file))
     .map((file) => relative(root, file).split('\\').join('/'))
     .sort();
+  return { files, opaque };
+}
+
+export function declarationClosure(root, seeds, options = {}) {
+  return declarationClosureDetailed(root, seeds, options).files;
 }
 
 function exportsOf(manifest) {

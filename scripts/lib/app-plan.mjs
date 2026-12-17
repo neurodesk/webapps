@@ -1092,7 +1092,7 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
     // New export entries resolve every existing import as before.
     if (manifest && /^packages\/[^/]+\/package\.json$/.test(path) && onlyAddsExports(manifest)) continue;
     // A module of a shared package reaches the apps that load it.
-    const loadedBy = graph?.moduleUsers?.(path);
+    const loadedBy = graph?.moduleUsers?.(path, manifests.get(path));
     if (loadedBy) {
       if (loadedBy.some((user) => site.has(user))) siteBuild(path);
       for (const candidate of registry.apps) {
@@ -1297,23 +1297,36 @@ export function changedPathsFromGit({ base, head = 'HEAD', cwd }) {
   return [...paths];
 }
 
-const MANIFEST = /^(?:(?:packages|apps|exes)\/[^/]+\/)?package\.json$|^registry\/(?:offline-assets\.(?:sources|lock)\.json|apps\.yml|app-information\.yml|standalone\.json)$|^pnpm-(?:lock\.yaml|workspace\.yaml)$|^\.gitattributes$|^\.github\/workflows\/ci\.yml$|^scripts\/lib\/e2e-test-data\.mjs$/;
+const SHARED_DECLARATION = /^packages\/(?:components|genomics-core|runtime-support)\/src\/.+\.d\.[cm]?ts$/;
+const MANIFEST = /^(?:(?:packages|apps|exes)\/[^/]+\/)?package\.json$|^registry\/(?:offline-assets\.(?:sources|lock)\.json|apps\.yml|app-information\.yml|standalone\.json)$|^pnpm-(?:lock\.yaml|workspace\.yaml)$|^\.gitattributes$|^\.github\/workflows\/ci\.yml$|^scripts\/lib\/e2e-test-data\.mjs$|^packages\/(?:components|genomics-core|runtime-support)\/src\/.+\.d\.[cm]?ts$/;
 
-// The text of each changed manifest (ci.yml included) and the lockfile for
-// root manifest edits, at the merge base (changedPathsFromGit diffs from there)
-// and at head. A manifest
-// missing on either side, or every manifest when there is no merge base, is left
-// out and counts as an ordinary code change.
+// The text of each changed manifest (ci.yml and shared .d.ts declarations
+// included) and the lockfile for root manifest edits, at the merge base
+// (changedPathsFromGit diffs from there) and at head. A manifest missing on
+// either side, or every manifest when there is no merge base, is left out and
+// counts as an ordinary code change (shared .d.ts files record `{ unreadable: true }`
+// when base/head cannot be verified so removed ambient declarations fail closed).
 export function changedManifests({ base, head = 'HEAD', cwd, changedPaths }) {
   const manifests = new Map();
   const paths = new Set(changedPaths.filter((path) => MANIFEST.test(path) || EMBEDDED_VERSION_FILES.has(path)));
   if (changedPaths.includes('package.json') || changedPaths.includes(WORKSPACE_CONFIG)) paths.add(LOCKFILE);
   if (!paths.size) return manifests;
   const show = (args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024 });
+  const hasGitObject = (revPath) => {
+    try {
+      execFileSync('git', ['cat-file', '-e', revPath], { cwd, stdio: ['ignore', 'ignore', 'ignore'] });
+      return true;
+    } catch {
+      return false;
+    }
+  };
   let mergeBase;
   try {
     mergeBase = show(['merge-base', base, head]).trim();
   } catch {
+    for (const path of paths) {
+      if (SHARED_DECLARATION.test(path)) manifests.set(path, { unreadable: true });
+    }
     return manifests;
   }
   for (const path of paths) {
@@ -1322,6 +1335,16 @@ export function changedManifests({ base, head = 'HEAD', cwd, changedPaths }) {
         manifests.set(path, { files: attributeChanges({ base: mergeBase, head, cwd }) });
       } catch {
         // Without the attribute comparison the change stays shared.
+      }
+      continue;
+    }
+    if (SHARED_DECLARATION.test(path)) {
+      try {
+        const before = hasGitObject(`${mergeBase}:${path}`) ? show(['show', `${mergeBase}:${path}`]) : null;
+        const after = hasGitObject(`${head}:${path}`) ? show(['show', `${head}:${path}`]) : null;
+        manifests.set(path, { before, after });
+      } catch {
+        manifests.set(path, { unreadable: true });
       }
       continue;
     }
