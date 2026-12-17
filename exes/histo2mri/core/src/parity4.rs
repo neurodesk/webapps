@@ -1,5 +1,5 @@
 //! Parity gates of Step 1D (refinement, Stage 4) and of the export (Stage 5) against the
-//! histo2mri v0.1.1 container fixtures. Like `parity`, this module only compares; the fixtures
+//! histo2mri v0.2.0 container fixtures. Like `parity`, this module only compares; the fixtures
 //! live outside the repository.
 
 use serde_json::Value;

@@ -20,7 +20,7 @@ use crate::stats::{median_f32, quantile_weak_f32};
 use crate::torchops::{resize_bilinear, resize_nearest, scaled_size};
 use crate::{Result, bail};
 
-/// `PROFILES["default"]["matcher"]` of histo2mri v0.1.1.
+/// `PROFILES["default"]["matcher"]` of histo2mri v0.2.0.
 #[derive(Debug, Clone, Serialize)]
 pub struct MatcherSettings {
     pub min_histo_mask_frac: f32,

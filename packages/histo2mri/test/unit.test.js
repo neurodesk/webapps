@@ -142,7 +142,7 @@ test('TiffSlideSource decodes Deflate + predictor strips band by band', { skip: 
   assert.equal(t.height, h);
   assert.deepEqual(await t.readBand(5, 9), px.subarray(5 * w, 14 * w));
   assert.deepEqual(await t.readBand(0, h), px);
-  assert.match(engine.version().reference, /^0\.1\.1$/);
+  assert.match(engine.version().reference, /^0\.2\.0$/);
 });
 
 test('TiffSlideSource reads RGB bands (and replicates a grey file)', { skip: noWasm }, async () => {

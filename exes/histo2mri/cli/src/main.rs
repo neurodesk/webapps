@@ -1,6 +1,6 @@
 //! Native parity command line for the histo2mri Rust engine: runs Steps 1A-1D on files, writes the
 //! v5 `*_transform_grid.npz` and, with `--fixtures`, compares every stage with a histo2mri
-//! v0.1.1 container fixture.
+//! v0.2.0 container fixture.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

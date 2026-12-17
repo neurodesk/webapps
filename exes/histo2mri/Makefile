@@ -19,7 +19,7 @@ fmt:
 wasm:
 	cd ../.. && pnpm --filter @neurodesk/histo2mri build:wasm
 
-# Native parity of Steps 1A-1D and the export with the histo2mri v0.1.1 container fixtures.
+# Native parity of Steps 1A-1D and the export with the histo2mri v0.2.0 container fixtures.
 # HISTO2MRI_PARITY_FIXTURES_DIR is the parity set described in the README (never committed).
 parity: build
 	@test -n "$(HISTO2MRI_PARITY_FIXTURES_DIR)" || (echo "set HISTO2MRI_PARITY_FIXTURES_DIR" && false)

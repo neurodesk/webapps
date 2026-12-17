@@ -2,7 +2,7 @@
 
 A DOM-free JavaScript engine for registering a cleaned 2D histology section to a 3D T1w MRI.
 It runs the WebAssembly build of the Rust port of
-[histo2mri](https://github.com/spittayapong/histo2mri) v0.1.1. The Rust sources are in
+[histo2mri](https://github.com/spittayapong/histo2mri) v0.2.0. The Rust sources are in
 [`exes/histo2mri`](../../exes/histo2mri/README.md). The engine runs in the browser
 and in Node 22 or later.
 

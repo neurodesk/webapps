@@ -1,4 +1,4 @@
-//! Browser/CLI port of the histo2mri v0.1.1 registration pipeline (Steps 1A-1C: streamed
+//! Browser/CLI port of the histo2mri v0.2.0 registration pipeline (Steps 1A-1C: streamed
 //! downsampling, patch matching, outlier filtering, global plane, robust TPS and the initial
 //! curved sheet).
 //!
@@ -49,4 +49,4 @@ pub mod tps;
 pub use error::{Error, Result};
 
 /// The histo2mri release this port reproduces.
-pub const REFERENCE_VERSION: &str = "0.1.1";
+pub const REFERENCE_VERSION: &str = "0.2.0";

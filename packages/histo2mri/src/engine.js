@@ -1,4 +1,4 @@
-// RegistrationEngine: drives histo2mri v0.1.1 in WebAssembly, Steps 1A-1D and the v5 export,
+// RegistrationEngine: drives histo2mri v0.2.0 in WebAssembly, Steps 1A-1D and the v5 export,
 // optionally after cleaning a raw slide with cleanslide v0.2.0 (at most 20 µm per pixel).
 //
 //   const engine = await RegistrationEngine.create({ workers: 4 });

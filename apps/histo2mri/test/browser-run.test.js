@@ -181,7 +181,7 @@ test("the run log records what a container run is compared on", () => {
     transformGrid: new ArrayBuffer(10),
   };
   const meta = exportMetaFor("sub-01_sample-A_stain-HE_desc-clean_BF.tif", "sub-01_T1w.nii.gz", null);
-  const record = runLog({ app: { id: "histo2mri" }, engine: { reference: "0.1.1", engine: "0.1.0" }, form: complete(), exportMeta: meta, out, gridName: "g.npz", gridSha256: "ab", workers: 4, environment: {}, memory: {}, inputs: {} });
+  const record = runLog({ app: { id: "histo2mri" }, engine: { reference: "0.2.0", engine: "0.1.0" }, form: complete(), exportMeta: meta, out, gridName: "g.npz", gridSha256: "ab", workers: 4, environment: {}, memory: {}, inputs: {} });
   assert.equal(record.reference.histo2mri, `v${REFERENCE_VERSION}`);
   assert.equal(record.results.scale.chosen, 1.2);
   assert.deepEqual([record.results.patchConfig.patch, record.results.patchConfig.histologyStride, record.results.patchConfig.mriStride], [64, 32, 4]);

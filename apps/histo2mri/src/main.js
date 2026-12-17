@@ -1,7 +1,7 @@
 // Histology to MRI: sets up one histology section for histo2mri (curved-surface
 // registration). The page loads the MRI and the section, shows the MRI slice and the mounted
 // section the way histo2mri.io will load them (src/section-geometry.js), and either registers a
-// cleaned section here (Run in browser: @neurodesk/histo2mri, histo2mri v0.1.1 in
+// cleaned section here (Run in browser: @neurodesk/histo2mri, histo2mri v0.2.0 in
 // WebAssembly, in src/registration-worker.js) or exports the `histo2mri register` command
 // (src/spec.js) for the container, or sends it to a neurodesk-compute server the user connects
 // to (Run on compute server, src/remote-run.js). Nothing is uploaded unless the user runs it there.
@@ -1354,7 +1354,7 @@ $("cancelButton").addEventListener("click", () => {
   current?.abort();
 });
 
-// --- Run in browser: histo2mri v0.1.1 in WebAssembly, off the page's thread. One worker per
+// --- Run in browser: histo2mri v0.2.0 in WebAssembly, off the page's thread. One worker per
 // run (src/registration-worker.js) holds the engine and starts the shortlist workers; the footer
 // × terminates it, which ends them all and frees the engine's memory, and the form is as before.
 function registerOffThread(message, { signal, onProgress }) {

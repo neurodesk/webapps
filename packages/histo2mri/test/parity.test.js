@@ -1,4 +1,4 @@
-// Parity of the WebAssembly engine (Steps 1A-1D and the v5 export) with histo2mri v0.1.1
+// Parity of the WebAssembly engine (Steps 1A-1D and the v5 export) with histo2mri v0.2.0
 // container fixtures.
 //
 // HISTO2MRI_PARITY_FIXTURES_DIR points at a parity set laid out as
@@ -168,7 +168,7 @@ const stage4Fixture = Number(process.env.HISTO2MRI_PARITY_STAGE4_FIXTURE ?? 3);
 const fdPerGrid = Number(process.env.HISTO2MRI_PARITY_FD ?? 8);
 const expectFail = (process.env.HISTO2MRI_PARITY_EXPECT_FAIL ?? '').split(',').filter(Boolean);
 
-test('Steps 1A-1D and the export match the histo2mri v0.1.1 container fixtures', { skip }, async (t) => {
+test('Steps 1A-1D and the export match the histo2mri v0.2.0 container fixtures', { skip }, async (t) => {
   const engine = await RegistrationEngine.create();
   for (const section of sections()) {
     const summaries = [];

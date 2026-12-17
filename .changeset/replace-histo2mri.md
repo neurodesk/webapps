@@ -4,7 +4,7 @@
 "@neurodesk/webapp-components": patch
 ---
 
-Replace Histology to MRI (`histo2mri`) with the curved-surface `histo2mri` (v0.1.1) and `cleanslide` (v0.2.0) registration pipeline:
+Replace Histology to MRI (`histo2mri`) with the curved-surface `histo2mri` (v0.2.0) and `cleanslide` (v0.2.0) registration pipeline:
 
 - New DOM-free Rust/WebAssembly engine (`@neurodesk/histo2mri`, `exes/histo2mri`) running full section preprocessing, patch matching, robust TPS, curved-sheet refinement, and version 5 transform grid export in Web Workers.
 - Section mounting setup, 3D NiiVue histology-on-MRI overlay, zoomed full-resolution MRI-on-histology viewer (`NVSlide`), sheet and full-resolution TIFF exports, ZIP export, and optional remote `neurodesk-compute` container execution.

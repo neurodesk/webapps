@@ -2,7 +2,7 @@
 
 Registers one 2D histology section to a 3D MRI on a curved surface through the volume, with
 [histo2mri](https://github.com/spittayapong/histo2mri). In the browser it runs
-`@neurodesk/histo2mri`, the Rust port of histo2mri 0.1.1 built as WebAssembly with SIMD128, in
+`@neurodesk/histo2mri`, the Rust port of histo2mri 0.2.0 built as WebAssembly with SIMD128, in
 Web Workers; cancelling terminates the workers.
 
 1. **Inputs**: one 3D NIfTI MRI and one histology section (TIFF, PNG or JPEG, or a section picked
@@ -23,7 +23,7 @@ Web Workers; cancelling terminates the workers.
    It runs at 1 mm only: without WebGPU or enough memory it is refused, with no CPU or coarser
    fallback.
 5. **Registration**: matching, initial surface and curved-sheet refinement, as histo2mri
-   0.1.1. The engine and its numerical parity are described in
+   0.2.0. The engine and its numerical parity are described in
    [`packages/histo2mri`](../../packages/histo2mri/README.md) and
    [`exes/histo2mri`](../../exes/histo2mri/README.md).
 

@@ -1,4 +1,4 @@
-// The in-browser registration (@neurodesk/histo2mri, histo2mri v0.1.1 in WebAssembly):
+// The in-browser registration (@neurodesk/histo2mri, histo2mri v0.2.0 in WebAssembly):
 // when a case can run here, the labels the transform grid records, the request the engine takes
 // and the run log written next to the grid. DOM-free (test/browser-run.test.js).
 //
@@ -11,7 +11,7 @@ import { parseBackgroundThreshold, parsePixelSize, parseRansacSampleSize, parseR
 import { isMirrored } from "./section-geometry.js";
 
 /** histo2mri release the engine reproduces (the container the parity fixtures came from). */
-export const REFERENCE_VERSION = "0.1.1";
+export const REFERENCE_VERSION = "0.2.0";
 /** cleanslide release the engine reproduces for raw-slide cleaning. */
 export const CLEANSLIDE_VERSION = "0.2.0";
 const TIFF = /\.tiff?$/i;

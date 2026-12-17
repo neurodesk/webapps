@@ -1,5 +1,5 @@
 // Runs one in-browser registration off the page's thread: @neurodesk/histo2mri's
-// RegistrationEngine (histo2mri v0.1.1 in WebAssembly) with its own shortlist workers. The page
+// RegistrationEngine (histo2mri v0.2.0 in WebAssembly) with its own shortlist workers. The page
 // starts one of these per run and terminates it to cancel, which also ends the shortlist workers
 // and frees the engine's memory. The Files are only read.
 //

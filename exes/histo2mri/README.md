@@ -1,6 +1,6 @@
 # histo2mri (Rust)
 
-A Rust port of the [histo2mri](https://github.com/spittayapong/histo2mri) v0.1.1 registration
+A Rust port of the [histo2mri](https://github.com/spittayapong/histo2mri) v0.2.0 registration
 pipeline, which registers a cleaned 2D histology section to a 3D T1w MRI. It is built natively
 and as WebAssembly (`wasm32-unknown-unknown` with `+simd128`). The JavaScript package
 [`@neurodesk/histo2mri`](../../packages/histo2mri/README.md) drives the WebAssembly

@@ -1,4 +1,4 @@
-//! Parity gates against the container fixtures of histo2mri v0.1.1 (Stages 1-3).
+//! Parity gates against the container fixtures of histo2mri v0.2.0 (Stages 1-3).
 //!
 //! The fixtures are produced outside this repository (`HISTO2MRI_PARITY_FIXTURES_DIR`); this
 //! module only compares. Every gate reports the measured value, the limit and pass/fail.
