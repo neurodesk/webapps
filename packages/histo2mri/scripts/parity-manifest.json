@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "histo2mriVersion": "0.2.0",
+  "cleanslideVersion": "0.2.0",
+  "containerImage": "vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a",
+  "datasetRepo": "spittayapong/histo2mri-example-data",
+  "revision": "1cb757f3450b0f67667dee192b151d499611c78a",
+  "prefix": "parity/v0.2.0",
+  "manifest": {
+    "path": "parity/v0.2.0/manifest.json",
+    "bytes": 5008,
+    "sha256": "b7d218eb490d655193fdffd40014d812bd4b78dcdd5cf45bbb92bc7f55499687"
+  },
+  "rawInputs": [
+    {
+      "path": "derivatives/brainmask/sub-NBEX919/anat/sub-NBEX919_desc-brain_mask.nii.gz",
+      "bytes": 456473,
+      "sha256": "4fc940743e687f3f0fbb54347c7abf2ab3a989c5f7ffe63e6f13dde27064f00f"
+    },
+    {
+      "path": "derivatives/brainmask/sub-NBP5716/anat/sub-NBP5716_desc-brain_mask.nii.gz",
+      "bytes": 471358,
+      "sha256": "05253e1e56228210279a3a1e7b293796e4d0695fd1f5e248fc1d72bbbba72a32"
+    },
+    {
+      "path": "sub-NBEX919/anat/sub-NBEX919_T1w.nii.gz",
+      "bytes": 33328766,
+      "sha256": "0c817f0d6341f7941799757b08789964ae626fcd898aedfdd500244571207393"
+    },
+    {
+      "path": "sub-NBEX919/micr/sub-NBEX919_sample-P2306_stain-HE_BF.json",
+      "bytes": 262,
+      "sha256": "23891165fb6a792339847ad4705d11816fffba6829a5f3280dbc31bdccd709f8"
+    },
+    {
+      "path": "sub-NBP5716/anat/sub-NBP5716_T1w.nii.gz",
+      "bytes": 29180867,
+      "sha256": "f118b62166dda50adb094b7c37808116c54f4d535348318d76ff014052c706a6"
+    },
+    {
+      "path": "sub-NBP5716/micr/sub-NBP5716_sample-P3109_stain-LFB_BF.json",
+      "bytes": 263,
+      "sha256": "3cb6c2df5d8aa9c0251f02204c00d3713e943a9d0d17d804f08824f7b04f46ba"
+    }
+  ]
+}

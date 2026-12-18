@@ -247,6 +247,7 @@ async fn info(State(state): State<AppState>, request: Request) -> Result<Json<Va
                 "version": tool.version(),
                 "image": tool.pinned_image().unwrap_or(&state.config.image),
                 "gpuRequired": tool.uses_gpu(),
+                "gpuOptional": tool.gpu_optional(),
                 "commands": tool.commands(),
             })
         })

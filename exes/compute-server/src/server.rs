@@ -116,6 +116,7 @@ pub fn store(config: &ServeConfig, tools: Vec<Arc<dyn Tool>>) -> io::Result<Arc<
     let options = StoreOptions {
         simulated: config.runner == RunnerKind::Simulate,
         cpu: config.cpu,
+        gpu_available: config.gpu.available,
         retain: config.retain,
         parallel: config.parallel,
         data_dir: config.data_dir.clone(),

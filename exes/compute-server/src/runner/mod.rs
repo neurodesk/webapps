@@ -161,6 +161,10 @@ pub struct RunRequest {
 
 impl RunRequest {
     /// Resolves a file tool's command line, GPU use and image for one job.
+    /// `cpu` is the server's `--cpu`; `gpu_available` whether it detected a
+    /// GPU at start. A GPU tool gets the GPU unless `cpu`; a tool whose GPU
+    /// use is optional gets it only when one was detected and not `cpu`.
+    #[allow(clippy::too_many_arguments)]
     pub fn files(
         tool: &dyn Tool,
         file_tool: &dyn FileTool,
@@ -169,17 +173,23 @@ impl RunRequest {
         job: ValidatedJob,
         paths: &ToolPaths,
         cpu: bool,
+        gpu_available: bool,
     ) -> Self {
         let mut argv = file_tool.argv(&job, paths);
         if cpu && tool.uses_gpu() {
             argv.extend(file_tool.cpu_flags().iter().map(|flag| flag.to_string()));
         }
+        let gpu = if tool.uses_gpu() {
+            !cpu
+        } else {
+            tool.gpu_optional() && gpu_available && !cpu
+        };
         Self {
             job_id,
             job_dir,
             argv,
             job,
-            gpu: tool.uses_gpu() && !cpu,
+            gpu,
             image: tool.pinned_image(),
             project: None,
             resume: None,

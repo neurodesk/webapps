@@ -1969,13 +1969,13 @@ apps:
     catalog: microscopy
     also_in: [neuro]
     title: Histology to MRI
-    description: Register 2D histology sections to an MRI volume
+    description: Register a histology section to MRI and view it.
     categories: [registration]
-    keywords: [histology, microscopy, section, slide, MRI, registration, Greedy, NMI, mutual information, slice-to-volume, colour deconvolution, H&E, Nissl, thionin, ex vivo, post-mortem, BigBrain, AHEAD]
+    keywords: [histology, microscopy, section, slide, MRI, registration, histo2mri, cleanslide, curved surface, section mounting, BIDS, NextBrain, ex vivo, post-mortem]
     anatomy: [brain]
     modalities: [microscopy, mri]
     inputs: [nifti, tiff, png, jpeg]
-    hardware: cpu
+    hardware: webgpu-optional
     legacy_domain: null
     runtime: react-vite
     model_manifest: null
@@ -1989,6 +1989,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
+      hardware_gpu: true
       release: true
   - id: tumour-report
     path: tumour-report

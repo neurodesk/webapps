@@ -1,32 +1,103 @@
 [
   {
-    "id": "ahead-152017-section150",
-    "label": "Thionin section and 7 T R1 map (AHEAD)",
-    "description": "A coronal thionin (Nissl) section of the frontal lobe and the same brain's post-mortem 7 T R1 map at 0.6 mm (AHEAD brain 152017, Alkemade et al. 2022, CC BY 4.0).",
-    "expectedResult": "The section is registered near coronal slice 50 and shown on the MRI with adjustable opacity; download the warped section, its place in the MRI grid and the Greedy transforms.",
+    "id": "nextbrain-nbex919-he",
+    "label": "H&E section, block P2.3 (NextBrain NB_EX9-19)",
+    "description": "A coronal H&E section (block P2.3, section 06) from NextBrain hemisphere NB_EX9-19. Full-resolution raw slide at 4 µm, the pseudo-T1 MRI at 0.4 mm and a SynthSeg brain mask (NextBrain, Casamitjana et al. 2025, CC0 1.0). The slide is shown downsampled; the command names the original file.",
+    "expectedResult": "The example fills the mounting (coronal, 0°, flip x), the 4 µm pixel size and cleanslide's background threshold 235; Run in browser is ready at once, or export the histo2mri register command with --cleanslide and --ransac-sample-size 3.",
+    "parameters": {
+      "cleanslide": true,
+      "ransacSampleSize": 3
+    },
     "files": [
       {
         "role": "mri",
-        "name": "ahead152017_r1_0.6mm_anterior.nii.gz",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/03b16e4efae541196defe05dd1b62520ff591d86/histo2mri/example/ahead152017_r1_0.6mm_anterior.nii.gz",
-        "sha256": "561fd1e5943ae1a231c0c43523a3445520316e91355895bcd8a4b6995b95dfc0",
-        "bytes": 4089034
+        "name": "sub-NBEX919_T1w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbex919-he/sub-NBEX919_T1w.nii.gz",
+        "sha256": "0c817f0d6341f7941799757b08789964ae626fcd898aedfdd500244571207393",
+        "bytes": 33328766,
+        "license": "CC0-1.0"
+      },
+      {
+        "role": "brain-mask",
+        "name": "sub-NBEX919_desc-brain_mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbex919-he/sub-NBEX919_desc-brain_mask.nii.gz",
+        "sha256": "4fc940743e687f3f0fbb54347c7abf2ab3a989c5f7ffe63e6f13dde27064f00f",
+        "bytes": 456473,
+        "license": "CC0-1.0"
       },
       {
         "role": "section",
-        "name": "ahead152017_thionin_section150_85um.tif",
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/03b16e4efae541196defe05dd1b62520ff591d86/histo2mri/example/ahead152017_thionin_section150_85um.tif",
-        "sha256": "8a35fb01f446c2306fdbb81c163368057137fc34bb61445bdcacfd5677af5839",
-        "bytes": 1724747
+        "name": "sub-NBEX919_sample-P2306_stain-HE_BF.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbex919-he/sub-NBEX919_sample-P2306_stain-HE_BF.tif",
+        "sha256": "c1b9731bbd49d12ee151bb07256abc6d7d1b5594718a68de097a2dc3fc84b242",
+        "bytes": 165496476,
+        "license": "CC0-1.0"
       }
     ],
-    "parameters": {
-      "axis": 2,
-      "index": 50
-    },
     "automation": {
       "roles": {
-        "section": "sections"
+        "brain-mask": "brainMask"
+      },
+      "parameters": {
+        "orientation": "coronal",
+        "rotation": 0,
+        "flip": "x",
+        "pixelSizeUm": [
+          4
+        ],
+        "backgroundThreshold": "235",
+        "profile": "default"
+      }
+    }
+  },
+  {
+    "id": "nextbrain-nbp5716-lfb",
+    "label": "LFB section, block P3.1 (NextBrain NB_P57-16)",
+    "description": "A coronal Luxol fast blue section (block P3.1, section 09) from NextBrain hemisphere NB_P57-16. Full-resolution raw slide at 4 µm, the pseudo-T1 MRI at 0.4 mm and a SynthSeg brain mask (NextBrain, Casamitjana et al. 2025, CC0 1.0). The slide is shown downsampled; the command names the original file.",
+    "expectedResult": "The example fills the mounting (coronal, 0°, flip x), the 4 µm pixel size and cleanslide's background threshold 240; Run in browser is ready at once, or export the histo2mri register command with --cleanslide and --ransac-sample-size 3.",
+    "parameters": {
+      "cleanslide": true,
+      "ransacSampleSize": 3
+    },
+    "files": [
+      {
+        "role": "mri",
+        "name": "sub-NBP5716_T1w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbp5716-lfb/sub-NBP5716_T1w.nii.gz",
+        "sha256": "f118b62166dda50adb094b7c37808116c54f4d535348318d76ff014052c706a6",
+        "bytes": 29180867,
+        "license": "CC0-1.0"
+      },
+      {
+        "role": "brain-mask",
+        "name": "sub-NBP5716_desc-brain_mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbp5716-lfb/sub-NBP5716_desc-brain_mask.nii.gz",
+        "sha256": "05253e1e56228210279a3a1e7b293796e4d0695fd1f5e248fc1d72bbbba72a32",
+        "bytes": 471358,
+        "license": "CC0-1.0"
+      },
+      {
+        "role": "section",
+        "name": "sub-NBP5716_sample-P3109_stain-LFB_BF.tif",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbp5716-lfb/sub-NBP5716_sample-P3109_stain-LFB_BF.tif",
+        "sha256": "c17f44cb9969f81ce32c091fec86537a8c2189c6e4e3b82277e89a2ec751c002",
+        "bytes": 241584360,
+        "license": "CC0-1.0"
+      }
+    ],
+    "automation": {
+      "roles": {
+        "brain-mask": "brainMask"
+      },
+      "parameters": {
+        "orientation": "coronal",
+        "rotation": 0,
+        "flip": "x",
+        "pixelSizeUm": [
+          4
+        ],
+        "backgroundThreshold": "240",
+        "profile": "default"
       }
     }
   }

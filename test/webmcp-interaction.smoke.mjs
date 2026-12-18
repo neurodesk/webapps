@@ -292,16 +292,23 @@ async function prepare(context, app) {
 
 // The parameters a run tool needs to pass its own input check; the run never starts, since the test
 // declines the dialog that comes first.
+function sampleValue(field) {
+  if (field.default !== undefined) return field.default;
+  if (field.enum) return field.enum[0];
+  if (field.type === 'boolean') return false;
+  if (field.type === 'number' || field.type === 'integer') return field.minimum ?? 0;
+  if (field.type === 'array') {
+    const count = field.minimum ?? 0;
+    return Array.from({ length: count }, () => sampleValue(field.items ?? { type: 'string' }));
+  }
+  return 'x';
+}
+
 function runInput(operation) {
   const parameters = {};
   for (const [name, field] of Object.entries(operation.parameters)) {
     if (!field.required) continue;
-    if (field.default !== undefined) parameters[name] = field.default;
-    else if (field.enum) parameters[name] = field.enum[0];
-    else if (field.type === 'boolean') parameters[name] = false;
-    else if (field.type === 'number' || field.type === 'integer') parameters[name] = field.minimum ?? 0;
-    else if (field.type === 'array') parameters[name] = [];
-    else parameters[name] = 'x';
+    parameters[name] = sampleValue(field);
   }
   const sources = Object.fromEntries(Object.entries(operation.inputs).filter(([, field]) => field.source !== 'files' && field.minimum > 0).map(([role]) => [role, { url: 'https://example.invalid/data' }]));
   return { parameters, ...(Object.keys(sources).length && { inputs: sources }), waitSeconds: 0 };

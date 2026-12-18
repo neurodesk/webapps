@@ -177,7 +177,7 @@ test('contract tests, tooling, docs and other workflows select no apps and no si
   assert.deepEqual(plan.selected, []);
   assert.equal(plan.site, false);
 
-  const paired = createAppPlan(registry, ['apps/histo2mri/src/core/nmi.js', 'config/unused-code-baseline.json'], await graph);
+  const paired = createAppPlan(registry, ['apps/histo2mri/src/spec.js', 'config/unused-code-baseline.json'], await graph);
   assert.deepEqual(paired.selected.map((app) => app.id), ['histo2mri']);
   assert.equal(paired.allApps, false);
 });
@@ -267,7 +267,7 @@ test('files the catalog e2e config reads run the site build', async () => {
 
 test('documentation in a package or exes/ directory selects the apps that read it', async () => {
   const registry = await loadAppsRegistry();
-  assert.deepEqual(createAppPlan(registry, ['exes/compute-server/README.md'], await graph).selected.map((app) => app.id), ['spinalcordtoolbox']);
+  assert.deepEqual(createAppPlan(registry, ['exes/compute-server/README.md'], await graph).selected.map((app) => app.id), ['spinalcordtoolbox', 'histo2mri']);
 });
 
 test('root package.json script edits count only where ci.yml runs them', async () => {
@@ -2548,10 +2548,10 @@ test('only the packages every app is built from are reached by most apps', async
   assert.ok(plan.selected.length < registry.apps.length / 3, `${plan.selected.length} apps`);
 });
 
-test('removing lint reason edges preserves the diffusion and Node driver consumers', async () => {
+test('removing lint reason edges preserves the diffusion, N4 and Node driver consumers', async () => {
   const workspace = await graph;
   const registry = await loadAppsRegistry();
-  const diffusion = ['bison', 'degibbs', 'dwi2trx', 'dwicorrect', 'dwidenoise', 'fastprep', 'hippunfold', 'hmc', 'limbstack', 'n4', 'noddi', 'phantomkit', 'sdc'];
+  const diffusionAndN4 = ['bison', 'degibbs', 'dwi2trx', 'dwicorrect', 'dwidenoise', 'fastprep', 'hippunfold', 'histo2mri', 'hmc', 'limbstack', 'n4', 'noddi', 'phantomkit', 'sdc'];
   const cases = [
     ...[
       'packages/hmc/src/pool.js',
@@ -2563,10 +2563,10 @@ test('removing lint reason edges preserves the diffusion and Node driver consume
       'packages/hmc-registration/src/index.js',
       'exes/dwi/sdc/src/lib.rs',
       'exes/sdc/core/src/lib.rs',
-    ].map((path) => [path, diffusion]),
-    ['packages/ants-denoise/src/index.js', ['ants-denoise', ...diffusion]],
+    ].map((path) => [path, diffusionAndN4]),
+    ['packages/ants-denoise/src/index.js', ['ants-denoise', ...diffusionAndN4]],
     ['packages/node-drivers/src/niimath.js', [
-      ...diffusion,
+      ...diffusionAndN4,
       'aria-report', 'brain-extraction', 'brain2print', 'brainchomp', 'brainchop', 'browserqc', 'dcm2niix', 'deface',
       'dicomview', 'edgereg', 'lcmodel', 'mri2vid', 'niimath', 'study-deidentify', 'syncro', 'tumour-report',
     ]],
@@ -2655,6 +2655,7 @@ test('an app build and its tests read only their own entry of the app informatio
     'apps/fastprep/index.html': 'names it in a comment',
     'apps/niimath/index.html': 'names it in a comment',
     'apps/spinalcordtoolbox/scripts/test_ui_coverage.cjs': 'checks the parsed apps.spinalcordtoolbox.citations',
+    'apps/histo2mri/test/version-lock.test.js': 'checks only apps.histo2mri via appInfoBlock',
   };
   const reached = new Set(registry.apps.flatMap((app) => [...reachableFrom(workspace, `apps/${app.id}`)]));
   for (const file of filesNaming(String.raw`app-information(\.yml|\.mjs)|loadAppInformation|appInformationPath`)) {

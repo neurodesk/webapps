@@ -1,45 +1,37 @@
 {
   "name": "@neurodesk/histo2mri",
   "version": "0.1.20261124",
-  "description": "2D histology section to 3D MRI registration (Greedy NMI rigid, affine, plane search and deformable warp) core and portable command line",
+  "private": true,
+  "description": "histo2mri (v0.2.0) histology-to-MRI registration engine in WebAssembly: banded slide reading, matching and the initial surface, DOM-free",
   "type": "module",
   "license": "MIT",
   "engines": {
     "node": ">=22"
   },
-  "dependencies": {
-    "@neurodesk/greedy": "workspace:*",
-    "@neurodesk/webapp-components": "workspace:*",
-    "jpeg-js": "0.4.4",
-    "pngjs": "7.0.0"
-  },
-  "bin": {
-    "histo2mri": "./bin/histo2mri.js"
-  },
   "exports": {
-    ".": "./src/core/register.js",
-    "./core/colour": "./src/core/colour.js",
-    "./core/image2d": "./src/core/image2d.js",
-    "./core/matrix": "./src/core/matrix.js",
-    "./core/nifti": "./src/core/nifti.js",
-    "./core/nmi": "./src/core/nmi.js",
-    "./core/outputs": "./src/core/outputs.js",
-    "./core/plane": "./src/core/plane.js",
-    "./core/register": "./src/core/register.js",
-    "./config": "./src/config.js",
-    "./nifti-io": "./src/nifti-io.js",
-    "./node": "./src/node.js"
+    ".": "./src/index.js",
+    "./bids": "./src/bids.js",
+    "./node": "./src/node.js",
+    "./worker": "./src/shortlist-worker.js",
+    "./mri-preprocess": "./src/mri-preprocess.js"
   },
   "files": [
-    "bin",
     "src",
+    "wasm",
     "LICENSE",
-    "NOTICE",
     "README.md"
   ],
   "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
     "test": "node --test test/*.test.js",
-    "lint": "node --check bin/histo2mri.js && node --check src/node.js && node --check src/nifti-io.js && node --check src/config.js && node --check src/core/colour.js && node --check src/core/image2d.js && node --check src/core/matrix.js && node --check src/core/nifti.js && node --check src/core/nmi.js && node --check src/core/outputs.js && node --check src/core/plane.js && node --check src/core/register.js && node --check validation/cli-check.mjs"
+    "test:parity": "node --test test/parity.test.js",
+    "lint": "node --check src/*.js scripts/*.mjs test/*.js"
+  },
+  "dependencies": {
+    "@neurodesk/synthseg": "workspace:*"
+  },
+  "devDependencies": {
+    "@neurodesk/n4": "workspace:*"
   },
   "repository": {
     "type": "git",

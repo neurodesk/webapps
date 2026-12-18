@@ -4,12 +4,14 @@
 
 #[cfg(test)]
 pub mod fake;
+pub mod histo2mri;
 pub mod mrc;
 pub mod nesvor;
 pub mod nifti;
 pub mod project;
 pub mod relion;
 pub mod sct;
+pub mod tiff;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -25,12 +27,12 @@ pub struct ReceivedPart {
     /// Where the bytes were stored.
     pub path: PathBuf,
     /// File name inside the job's `in/` directory (`stack-0.nii.gz`,
-    /// `stack-0.nii`, or `gain.mrc` for project tools).
+    /// `stack-0.nii`, `histo.tif`, or `gain.mrc` for project tools).
     pub file_name: String,
     /// Whether the bytes are gzip-compressed.
     pub gzipped: bool,
     /// The first (decompressed) bytes of the file: at most 352 of a NIfTI
-    /// upload, 1024 of an MRC upload.
+    /// upload, 1024 of an MRC or TIFF upload.
     pub header: Vec<u8>,
     /// Size of the stored (possibly compressed) file.
     pub bytes: u64,
@@ -74,6 +76,7 @@ pub enum JobInputs {
     Nesvor { stacks: Vec<StackInput> },
     Sct { analysis: sct::AnalysisInputs },
     Project { project: project::ProjectInputs },
+    Histo2mri { histo2mri: histo2mri::Inputs },
 }
 
 impl ValidatedJob {
@@ -204,6 +207,12 @@ pub trait Tool: Send + Sync {
     }
     /// Whether the tool runs on the GPU unless the server is started with `--cpu`.
     fn uses_gpu(&self) -> bool;
+    /// Whether a tool that does not require a GPU is given one when the server
+    /// detected one and was not started with `--cpu`; it runs on the CPU
+    /// otherwise and is never refused for lack of a GPU.
+    fn gpu_optional(&self) -> bool {
+        false
+    }
     /// Commands accepted in `spec.command`.
     fn commands(&self) -> &'static [&'static str];
     /// Validates the spec against the received parts.
@@ -222,8 +231,22 @@ pub enum Layout<'a> {
     Project(&'a dyn ProjectTool),
 }
 
-/// A tool that runs on uploaded NIfTI files in its own job directory.
+/// How an uploaded part of a file tool is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartFormat {
+    /// `<part>.nii` or `<part>.nii.gz`, by the gzip magic.
+    Nifti,
+    /// `<part>.tif`, TIFF or BigTIFF; the tool checks the magic.
+    Tiff,
+}
+
+/// A tool that runs on uploaded files in its own job directory.
 pub trait FileTool: Send + Sync {
+    /// How the part named `name` is stored.
+    fn part_format(&self, name: &str) -> PartFormat {
+        let _ = name;
+        PartFormat::Nifti
+    }
     /// Arguments appended to a GPU tool's command line when it runs on the CPU.
     fn cpu_flags(&self) -> &'static [&'static str] {
         &[]
@@ -232,6 +255,11 @@ pub trait FileTool: Send + Sync {
     fn argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String>;
     /// The outputs the tool produces.
     fn outputs(&self, job: &ValidatedJob) -> &'static [OutputSpec];
+    /// `(file the tool writes in out/, output name)`: after a successful run
+    /// the server renames each written file to its output name.
+    fn renamed_outputs(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
+    }
 }
 
 pub use project::ProjectTool;
@@ -241,13 +269,15 @@ pub fn registry() -> Vec<Arc<dyn Tool>> {
     vec![
         Arc::new(nesvor::Nesvor),
         Arc::new(sct::Sct),
+        Arc::new(histo2mri::Histo2mri),
         Arc::new(relion::Relion),
     ]
 }
 
 /// The tools a configuration offers: project tools only in single-owner
-/// mode on Slurm or the simulator, file tools never on Slurm, SCT only with
-/// Docker or the simulator.
+/// mode on Slurm or the simulator, file tools never on Slurm, and file tools
+/// pinned to their own image (SCT, histo2mri) only with Docker or the
+/// simulator, the runners that run that image.
 pub fn available(
     config: &crate::config::ServeConfig,
     tools: Vec<Arc<dyn Tool>>,
@@ -262,7 +292,7 @@ pub fn available(
             }
             Layout::Files(_) => {
                 config.runner != RunnerKind::Slurm
-                    && (tool.id() != "sct"
+                    && (tool.pinned_image().is_none()
                         || matches!(config.runner, RunnerKind::Docker | RunnerKind::Simulate))
             }
         })

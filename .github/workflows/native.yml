@@ -96,7 +96,6 @@ jobs:
         elastix-native
         expression-de-native
         fastq-qc-native
-        histo2mri-native
         hmc-native
         hmc-registration
         interval-tools-native
@@ -107,6 +106,7 @@ jobs:
         mri2vid-native
         musclemap-native
         musclemap-parity
+        n4-native
       sweeps: >-
         ants-native
         bison-native
@@ -137,7 +137,6 @@ jobs:
         elastix-native
         expression-de-native
         fastq-qc-native
-        histo2mri-native
         hmc-native
         hmc-registration
         interval-tools-native
@@ -148,6 +147,7 @@ jobs:
         mri2vid-native
         musclemap-native
         musclemap-parity
+        n4-native
 
   # Fails where ci withholds the full plan too: every call was skipped.
   full-plan-withheld:
@@ -478,17 +478,6 @@ jobs:
       pull-requests: read
     secrets: inherit
 
-  histo2mri-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"histo2mri-native"')) }}
-    uses: ./.github/workflows/histo2mri-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-    secrets: inherit
-
   hmc-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"hmc-native"')) }}
@@ -594,5 +583,16 @@ jobs:
     permissions:
       actions: read
       contents: read
+      pull-requests: read
+    secrets: inherit
+
+  n4-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"n4-native"')) }}
+    uses: ./.github/workflows/n4-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
       pull-requests: read
     secrets: inherit

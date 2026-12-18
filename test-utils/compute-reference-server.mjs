@@ -1,5 +1,5 @@
 // Node reference implementation of the remote compute protocol v1 with the
-// simulated nesvor, sct and relion tools. Used by browser tests, the desktop
+// simulated nesvor, sct, histo2mri and relion tools. Used by browser tests, the desktop
 // workflow and the protocol conformance tests. With `singleOwner` it also
 // serves the HPC features: projects, data roots and the relion tool.
 // See docs/architecture/remote-compute-protocol.md.
@@ -16,6 +16,8 @@ import { checkReferences, isMrc, launchLines, missingOutputs, syntheticLog, writ
 import { isNifti1, readVolume, writeFloat32Volume } from './nifti-fixture.mjs';
 import { validateSctSpec, sctArgv, SCT_IMAGE, SCT_VERSION, SCT_COMMANDS } from '../apps/spinalcordtoolbox/web/js/app/analysis-spec.js';
 import { validateNesvorSpec, nesvorArgv } from '../apps/nesvor/src/spec.js';
+import { HISTO2MRI_COMMANDS, HISTO2MRI_IMAGE, HISTO2MRI_STEPS, HISTO2MRI_VERSION, OUTPUT_PREFIX, PREPROCESS_STAGES, histo2mriArgv, histo2mriOutputs, parseHisto2mriLogLine, validateHisto2mriSpec } from '../apps/histo2mri/src/remote-spec.js';
+import { QC_PNG, simulatedPreparedMri, syntheticTransformGrid } from './histo2mri-simulator.mjs';
 import { createPacsGateway } from './pacs-reference.mjs';
 
 export const REFERENCE_VERSION = '0.1.20260921';
@@ -413,10 +415,87 @@ export function startReferenceServer({
     }
   };
 
+  // The simulated histo2mri tool: histo2mri's console lines through the shared
+  // progress mapping, then a synthetic version-5 transform grid that matches
+  // the registration MRI and, when the MRI is prepared, placeholder prepared
+  // files (test-utils/histo2mri-simulator.mjs).
+  const runHisto2mri = async job => {
+    const gz = name => (job.files[name]?.[0] === 31 && job.files[name]?.[1] === 139 ? '.gz' : '');
+    const fileNames = {
+      mri: `mri.nii${gz('mri')}`,
+      mri_mask: `mri_mask.nii${gz('mri_mask')}`,
+      histo: 'histo.tif',
+      histo_mask: 'histo_mask.tif',
+    };
+    const preprocessOnly = job.validated.command === 'preprocess-mri';
+    const prepares = preprocessOnly || job.validated.options.preprocessMri === true;
+    const say = (level, line) => {
+      log(job, level, line);
+      const parsed = parseHisto2mriLogLine(job.validated, job.log.at(-1));
+      if (parsed.progress) progress(job, parsed.progress[0], parsed.progress[1]);
+    };
+    say('info', `Simulated run of: ${histo2mriArgv(job.validated, fileNames).join(' ')}`);
+    say('warning', preprocessOnly
+      ? 'SIMULATED histo2mri: no MRI preprocessing was performed; the prepared T1w is the raw MRI and the brain mask its nonzero voxels'
+      : 'SIMULATED histo2mri: no registration was performed; the transform grid is a synthetic placeholder');
+    const wantsFailure = failNext;
+    failNext = null;
+    const lines = [`${OUTPUT_PREFIX} ... RUNNING`];
+    if (preprocessOnly) {
+      PREPROCESS_STAGES.forEach(([stage]) => lines.push(`    ${OUTPUT_PREFIX}: ${stage}`));
+    } else {
+      if (job.validated.options.cleanslide) lines.push(`${OUTPUT_PREFIX} ... cleaned with cleanslide (simulated)`);
+      if (prepares) lines.push(`${OUTPUT_PREFIX} ... prepared the MRI (QC: /job/out/${OUTPUT_PREFIX}_qc_00_mri_preproc.png)`);
+      HISTO2MRI_STEPS.forEach((step, index) => lines.push(`[${index + 1}/${HISTO2MRI_STEPS.length}] ${step}`));
+    }
+    for (const line of lines) {
+      if (job.cancelled) return finish(job, 'cancelled');
+      say('info', line);
+      await sleep(job, stageDelayMs);
+    }
+    if (job.cancelled) return finish(job, 'cancelled');
+    if (wantsFailure) {
+      say('error', `${OUTPUT_PREFIX} ... FAILED (${wantsFailure})`);
+      return finish(job, 'failed', { code: 'tool-failed', message: 'histo2mri exited with status 1' });
+    }
+    let grid = null;
+    let prepared = null;
+    try {
+      if (prepares) prepared = simulatedPreparedMri(job.files.mri, fileNames.mri);
+      if (!preprocessOnly) {
+        grid = syntheticTransformGrid({
+          mri: prepared ? prepared.t1w : job.files.mri,
+          mriSource: prepared ? `/job/out/${OUTPUT_PREFIX}_T1w.nii.gz` : `/job/in/${fileNames.mri}`,
+          histo: job.files.histo,
+          orientation: job.validated.options.orientation,
+          profile: job.validated.options.profile ?? 'default',
+          cleanslide: job.validated.options.cleanslide === true,
+        });
+      }
+    } catch (error) {
+      say('error', `${OUTPUT_PREFIX} ... FAILED (simulated: ${error.message})`);
+      return finish(job, 'failed', { code: 'tool-failed', message: 'histo2mri exited with status 1' });
+    }
+    say('info', `${OUTPUT_PREFIX} ... DONE (simulated)`);
+    job.outputs = histo2mriOutputs(job.validated)
+      .filter(output => output.required || output.contentType === 'image/png')
+      .map(({ name, contentType }) => {
+        if (name === 'transform_grid.npz') return { name, contentType, bytes: grid };
+        if (name === 'preproc_T1w.nii.gz') return { name, contentType, bytes: prepared.t1w };
+        if (name === 'brain_mask.nii.gz') return { name, contentType, bytes: prepared.mask };
+        if (name === 'preproc_T1w.json') return { name, contentType, bytes: prepared.sidecar };
+        if (name === 'log.txt') return { name, contentType, bytes: Buffer.from(`${job.log.join('\n')}\n`) };
+        return { name, contentType, bytes: QC_PNG };
+      });
+    finish(job, 'succeeded');
+    return null;
+  };
+
   const run = async job => {
     job.startedAt = new Date().toISOString();
     setStatus(job, 'running');
     if (job.spec.tool === 'sct') return runSct(job);
+    if (job.spec.tool === 'histo2mri') return runHisto2mri(job);
     if (job.spec.tool === 'relion') return runRelion(job);
     log(job, 'info', `Simulated run of: nesvor ${nesvorArgv(job.validated).join(' ')}`);
     const wantsFailure = failNext;
@@ -614,6 +693,22 @@ export function startReferenceServer({
     }
     if (Object.keys(files).length > maxFiles) return fail(response, 413, 'too-large', `More than ${maxFiles} files`);
     if (spec?.tool === 'relion') return submitRelion(response, owner, scopedKey, spec, files);
+    if (spec?.tool === 'histo2mri') {
+      let validated;
+      try {
+        validated = validateHisto2mriSpec(spec, Object.keys(files), files);
+        for (const name of ['mri', 'mri_mask'].filter(part => files[part])) {
+          if (!isNifti1(files[name])) throw new Error(`part '${name}' is not a NIfTI-1 file`);
+        }
+      } catch (error) {
+        return fail(response, 400, 'invalid-spec', error.message);
+      }
+      const fingerprint = fingerprintOf(validated, files);
+      const previous = submissions.get(scopedKey);
+      if (previous) return replay(response, previous, fingerprint);
+      enqueue(response, owner, scopedKey, fingerprint, { spec, validated, files });
+      return null;
+    }
     let validated;
     try {
       validated = spec?.tool === 'sct' ? validateSctSpec(spec, Object.keys(files)) : validateNesvorSpec(spec, Object.keys(files));
@@ -796,13 +891,17 @@ export function startReferenceServer({
           simulated: true,
           runner: 'simulate',
           gpu: { available: false, name: null },
-          tools: [{ id: 'nesvor', version: '0.5.0', image: NESVOR_IMAGE, commands: ['reconstruct'] }, { id: 'sct', version: SCT_VERSION, image: SCT_IMAGE, commands: SCT_COMMANDS, gpuRequired: false }],
+          tools: [
+            { id: 'nesvor', version: '0.5.0', image: NESVOR_IMAGE, commands: ['reconstruct'], gpuRequired: true, gpuOptional: false },
+            { id: 'sct', version: SCT_VERSION, image: SCT_IMAGE, commands: SCT_COMMANDS, gpuRequired: false, gpuOptional: false },
+            { id: 'histo2mri', version: HISTO2MRI_VERSION, image: HISTO2MRI_IMAGE, commands: [...HISTO2MRI_COMMANDS], gpuRequired: false, gpuOptional: true },
+          ],
           limits: { maxUploadBytes, maxFiles, maxDownloadBytes },
           ownership: singleOwner ? 'single' : 'pairing',
           features: singleOwner ? ['projects', 'dataRoots'] : [],
         });
         if (singleOwner) {
-          info.tools.push({ id: 'relion', version: RELION_DEFINITION.version, image: RELION_IMAGE, commands: [...RELION_COMMANDS], gpuRequired: false });
+          info.tools.push({ id: 'relion', version: RELION_DEFINITION.version, image: RELION_IMAGE, commands: [...RELION_COMMANDS], gpuRequired: false, gpuOptional: false });
           info.dataRoots = [...roots.keys()].map(id => ({ id, label: id }));
           info.profiles = [{ name: LOCAL_PROFILE, summary: `${localProfile.gpus} GPUs, ${localProfile.cpus} CPUs` }];
         }

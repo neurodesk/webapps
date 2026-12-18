@@ -1,0 +1,68 @@
+{
+  "fixtures": {
+    "raw_T1w.nii.gz": {
+      "bytes": 37264619,
+      "sha256": "74c25e37fbbd94b0ec78a8f8f17b34c050a35b7ecf3c3022beeb9ddad356d22b",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/histo2mri/validation/nextbrain-nbex919/raw_T1w.nii.gz"
+    },
+    "sub-NBEX919_sample-P2306_stain-HE_desc-clean_BF.tif": {
+      "bytes": 34256154,
+      "sha256": "e80c02ab94495ca6ac451404cba107a64dec3c32bbf2d76e10e2c891cc0045a7",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/histo2mri/validation/nextbrain-nbex919/sub-NBEX919_sample-P2306_stain-HE_desc-clean_BF.tif"
+    },
+    "sub-NBEX919_sample-P2306_stain-HE_desc-tissue_mask.tif": {
+      "bytes": 541180,
+      "sha256": "e606755fc6c39155006fc22cbb2b0c902ae1825faec56b1ed857d6a14841e5f4",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/histo2mri/validation/nextbrain-nbex919/sub-NBEX919_sample-P2306_stain-HE_desc-tissue_mask.tif"
+    },
+    "cpu_T1w.nii.gz": {
+      "bytes": 32422610,
+      "sha256": "94e52ae9468df68c05b74129b99b3d3aa56ef1e30a3e71f304106a4576cb4f3e",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/histo2mri/validation/nextbrain-nbex919/cpu_T1w.nii.gz"
+    },
+    "cpu_brain_mask.nii.gz": {
+      "bytes": 339402,
+      "sha256": "b2a075a5d1e2b495148e57c7458ada9d33807bacac2c6a9fa88d4efd69e6f556",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/histo2mri/validation/nextbrain-nbex919/cpu_brain_mask.nii.gz"
+    },
+    "cpu_registration_grid.npz": {
+      "bytes": 564804,
+      "sha256": "4ff5c4d4a63ed3364afef8614f06511f71427b127d1757e01abb27f13b0aef15",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/histo2mri/validation/nextbrain-nbex919/cpu_registration_grid.npz"
+    },
+    "crop/raw_T1w.nii.gz": {
+      "bytes": 26191241,
+      "sha256": "2f62378954482fdb42b8480a557b3536d8b3adb37078fa7f4c463bb29c8b243f",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/histo2mri/validation/nextbrain-nbex919/crop/raw_T1w.nii.gz"
+    },
+    "crop/cpu_T1w.nii.gz": {
+      "bytes": 23266260,
+      "sha256": "0cf83853c08803e9e6e19389138d62a930d31f9eb91772f7be202954240f17ad",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/histo2mri/validation/nextbrain-nbex919/crop/cpu_T1w.nii.gz"
+    },
+    "crop/cpu_brain_mask.nii.gz": {
+      "bytes": 225755,
+      "sha256": "3ab60e000f57b21e589b71c15fd13b1dda2f499f7696bdb2850eeccaa2a13998",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/histo2mri/validation/nextbrain-nbex919/crop/cpu_brain_mask.nii.gz"
+    }
+  },
+  "cleanInputs": [
+    {
+      "role": "mri",
+      "name": "sub-NBEX919_T1w.nii.gz",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbex919-he/sub-NBEX919_T1w.nii.gz",
+      "sha256": "0c817f0d6341f7941799757b08789964ae626fcd898aedfdd500244571207393",
+      "bytes": 33328766,
+      "license": "CC0-1.0"
+    },
+    {
+      "role": "brain-mask",
+      "name": "sub-NBEX919_desc-brain_mask.nii.gz",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbex919-he/sub-NBEX919_desc-brain_mask.nii.gz",
+      "sha256": "4fc940743e687f3f0fbb54347c7abf2ab3a989c5f7ffe63e6f13dde27064f00f",
+      "bytes": 456473,
+      "license": "CC0-1.0"
+    }
+  ],
+  "cleanGridSha256": "fe857e11c92b02101c1e8ade5828581e191347e2e1aaaf2a8494d0fe6cb2bced"
+}

@@ -865,8 +865,12 @@ mod tests {
             job.clone(),
             &paths,
             false,
+            false,
         );
-        assert!(gpu.gpu);
+        assert!(
+            gpu.gpu,
+            "NeSVoR requires the GPU whether or not one was detected"
+        );
         assert_eq!(gpu.image, None);
         assert!(!gpu.argv.contains(&"--device".to_string()));
         let cpu = crate::runner::RunRequest::files(
@@ -876,6 +880,7 @@ mod tests {
             PathBuf::from("/j"),
             job,
             &paths,
+            true,
             true,
         );
         assert!(!cpu.gpu);

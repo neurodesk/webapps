@@ -199,7 +199,7 @@ try {
         // All three viewer panels must be square (height capped at 360px), inside the page width, and reachable by scrolling.
         for (const viewport of [{ width: 375, height: 667 }, { width: 667, height: 375 }]) {
           await page.setViewportSize(viewport);
-          const panels = await page.locator('.nd-viewer-panel').evaluateAll((nodes) => nodes.map((node) => {
+          const panels = await page.locator('.nd-viewer-panel-grid:visible .nd-viewer-panel:visible').evaluateAll((nodes) => nodes.map((node) => {
             const rect = node.getBoundingClientRect();
             return { width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom + window.scrollY, page: document.documentElement.scrollHeight };
           }));
