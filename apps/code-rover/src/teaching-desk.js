@@ -146,10 +146,10 @@ export function emergencyKit(w, suffix = '') {
     codeBlock(traceCard(w, 1).code),
   );
 }
-function teachingWeek(s) {
+export function teachingWeek(s, selected = Number($('liveWeek')?.value)) {
   const slide = s.segment?.part !== 'off' && s.segment?.week;
   const planning = s.phase === 'lobby' || s.phase === 'results';
-  return s.hold?.week || s.campaign?.week || s.voyage?.week || slide || (planning && Number($('liveWeek')?.value)) || s.week || 1;
+  return s.hold?.week || s.campaign?.week || s.voyage?.week || s.colony?.week || slide || (planning && selected) || s.week || 1;
 }
 
 export function offlineControls(s) {

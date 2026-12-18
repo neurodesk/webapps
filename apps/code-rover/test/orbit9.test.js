@@ -5,12 +5,24 @@ import { enterOrbit, orbitPrompt } from '../live/orbit-games.js';
 import { screenCampaign } from '../src/campaign.js';
 import { defaultFormula, formulaResults, orbitalGames, legalOrbit, toolYield } from '../src/orbit-games.js';
 import { readTerm } from '../src/semester.js';
-import { exportProgress, importProgress, merge } from '../src/journal.js';
+import { teachingWeek } from '../src/teaching-desk.js';
+import { exportProgress, importProgress, merge, validated } from '../src/journal.js';
 import { portfolio, validPortfolio, dependencies, classSummary } from '../src/orbit-reports.js';
 import { replay, traceProblem, marks, rescuePlan, lesson } from '../src/trace-clinic.js';
 import { dispatchPair, incident } from '../src/freight.js';
 import { revisionNotebook } from '../src/academy-paper.js';
 
+test('the emergency sheet follows the resumed Mars event before the reset week picker', () => {
+  const state = { phase: 'lobby', segment: { part: 'off', week: 8 }, colony: { week: 8 } };
+  assert.equal(teachingWeek(state, 1), 8);
+  assert.equal(teachingWeek({ ...state, hold: { week: 5 } }, 1), 5);
+  assert.equal(teachingWeek({ ...state, colony: null }, 1), 1);
+});
+test('salvaging a local trace ignores unknown fields while file imports reject them', () => {
+  const draft = { 'lens-1': { badges: 3, unknown: 1 } };
+  assert.deepEqual(validated(draft, false), { 'lens-1': { badges: 3 } });
+  assert.throws(() => validated(draft));
+});
 test('every tutorial needs the 40-unit limit in the station commissioning heat', () => {
   for (let group = 0; group < 24; group++) {
     const e = { kind: 'orbitalBuild', group, stage: 2 };
