@@ -1,0 +1,7 @@
+# histo2mri instructions
+
+- The browser registration engine is `@neurodesk/histo2mri` (`packages/histo2mri`), built from Rust in `exes/histo2mri` (`wasm32-unknown-unknown`, `+simd128`). After any Rust edit, rebuild the committed `packages/histo2mri/wasm/histo2mri.wasm` with the pinned toolchain (`RUSTUP_TOOLCHAIN=1.100.1 pnpm --filter @neurodesk/histo2mri build:wasm`), verify `build-wasm.mjs --check`, and run the stage-by-stage parity suite (`packages/histo2mri/scripts/fetch-parity-fixtures.mjs` + `packages/histo2mri/test/parity.test.js`).
+- Keep every pinned `histo2mri` / `cleanslide` version, container digest (`vnmd/histo2mri_<ver>@sha256:...`), and `packages/histo2mri/scripts/parity-manifest.json` reference in sync; `apps/histo2mri/test/version-lock.test.js` enforces lockstep across the app, Rust engine, compute server, registry, and docs.
+- Never default pixel size or section mounting (cutting plane, rotation, flip): wrong pixel size silently rescales `cleanslide` filters and a wrong flip aligns plausibly to the opposite hemisphere.
+- Keep `OVERLAY_EXTENT = "full"` for the 3D RGBA32 histology overlay until NiiVue handles sub-grid RGBA32 overlays without displacement, and keep MRI preprocessing strict (N4 in WebAssembly + SynthSeg 2.0 on WebGPU at 1 mm, with no CPU or coarser fallback).
+- `apps/histo2mri/automation.json` intentionally exposes `export-command` only (keeping desktop/CPU workflow checks fast); interactive browser and compute-server registration stay in the UI until a dedicated WebMCP registration contract is reviewed.

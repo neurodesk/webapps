@@ -143,8 +143,15 @@ export function createStripPool({ count, init }) {
     }));
     worker.postMessage({ type: "init", ...init });
   }
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    for (const worker of workers) worker.terminate();
+    for (const request of pending.values()) request.reject(abortError());
+    pending.clear();
+  };
   const allReady = Promise.all(ready);
-  allReady.catch(() => {});
+  allReady.catch(() => dispose());
   return {
     ready: allReady,
     get workers() {
@@ -160,12 +167,6 @@ export function createStripPool({ count, init }) {
         worker.postMessage({ type: "strip", id, y0, rows });
       });
     },
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      for (const worker of workers) worker.terminate();
-      for (const request of pending.values()) request.reject(abortError());
-      pending.clear();
-    },
+    dispose,
   };
 }

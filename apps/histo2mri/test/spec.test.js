@@ -342,3 +342,48 @@ test("BIDS export without a brain-mask derivative prepares the MRI, directly and
   assert.ok(staged.includes("--preprocess-mri"));
   assert.ok(staged.startsWith("# Run beside the dataset.\n"));
 });
+
+test("leading-dash filenames with shell metacharacters are quoted safely and never executed", () => {
+  const run = buildRun(complete({
+    histology: file("-a$(touch pwned).tif"),
+    tissueMask: file("-slide one.tif"),
+    mri: file("-mri;echo bad.nii.gz"),
+    brainMask: file("-mask `id`.nii.gz"),
+  }));
+  assert.ok(run.argv.includes("./-a$(touch pwned).tif"));
+  assert.ok(run.argv.includes("./-slide one.tif"));
+  assert.ok(run.command.includes("--histo './-a$(touch pwned).tif'"));
+  assert.ok(run.command.includes("--histo-mask './-slide one.tif'"));
+  // Even direct commandText() calls with dash-prefixed metacharacters stay quoted.
+  const direct = commandText(["histo2mri", "register", "--histo", "-a$(touch pwned).tif", "--mri", "-slide one.tif"]);
+  assert.ok(direct.includes("--histo '-a$(touch pwned).tif'"));
+  assert.ok(direct.includes("--mri '-slide one.tif'"));
+  // Verify bash parses the exact argv without executing $(...) or backticks.
+  const out = execFileSync("bash", ["-ec", `histo2mri() { printf '%s\\n' "$@"; }\n${run.command}`], { encoding: "utf8" });
+  const parsed = out.trimEnd().split("\n");
+  assert.equal(parsed[parsed.indexOf("--histo") + 1], "./-a$(touch pwned).tif");
+  assert.equal(parsed[parsed.indexOf("--histo-mask") + 1], "./-slide one.tif");
+  assert.equal(parsed[parsed.indexOf("--mri") + 1], "./-mri;echo bad.nii.gz");
+  assert.equal(parsed[parsed.indexOf("--mri-mask") + 1], "./-mask `id`.nii.gz");
+});
+
+test("multiline BIDS dataset names never break out of the trailing whole-dataset comment", async () => {
+  const mounting = { SectionOrientation: "coronal", SectionRotation: 10, SectionFlip: "", PixelSize: [4, 4], PixelSizeUnits: "um" };
+  const badRoot = "Study\necho injected";
+  const input = (path, json) => ({ name: path.split("/").at(-1), webkitRelativePath: path, text: () => JSON.stringify(json) });
+  const files = [];
+  for (const sample of ["S1", "S2"]) {
+    const raw = `${badRoot}/sub-X/micr/sub-X_sample-${sample}_stain-HE`;
+    const clean = `${badRoot}/derivatives/cleanslide/sub-X/micr/sub-X_sample-${sample}_stain-HE`;
+    files.push(input(raw + "_BF.tif"), input(raw + "_BF.json", mounting), input(clean + "_desc-clean_BF.tif"),
+      input(clean + "_desc-tissue_mask.tif"), input(clean + "_desc-clean_BF.json", { PixelSize: [4, 4], PixelSizeUnits: "um" }));
+  }
+  files.push(input(`${badRoot}/sub-X/anat/sub-X_T1w.nii.gz`));
+  const dataset = await discoverBids(files);
+  const section = dataset.subjects[0].sections[0];
+  const form = complete({ rotation: "10", flip: "", pixelSize: { text: "4" }, brainMask: null, preprocessMri: true });
+  const command = stageBidsCommand(buildBidsRun(form, { ...section, dataset: dataset.name }), form, dataset, section, null).command;
+  assert.ok(!command.includes("# Whole dataset:"));
+  const out = execFileSync("bash", ["-ec", `histo2mri() { printf 'ARG:%s\\n' "$1" "$2"; }\n${command}`], { encoding: "utf8" });
+  assert.equal(out, `ARG:bids\nARG:${badRoot}\n`);
+});

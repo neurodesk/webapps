@@ -9,6 +9,7 @@ const END = 0x06054b50;
 const ZIP64_END = 0x06064b50;
 const ZIP64_LOCATOR = 0x07064b50;
 const U32_MAX = 0xffffffff;
+const MAX_MEMBER_BYTES = 512 * 1024 * 1024;
 
 const TYPED = {
   f4: Float32Array,
@@ -28,10 +29,33 @@ function bigToNumber(value, what) {
   return number;
 }
 
-/** Inflate raw DEFLATE bytes with the platform's DecompressionStream. */
-export async function inflateRaw(bytes) {
+/** Inflate raw DEFLATE bytes with the platform's DecompressionStream, bounded by `maxBytes`. */
+export async function inflateRaw(bytes, maxBytes = MAX_MEMBER_BYTES) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error(`Decompressed ZIP entry exceeds its ${maxBytes}-byte limit.`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 function endOfDirectory(view) {
@@ -55,7 +79,7 @@ export function listZip(bytes) {
     const locator = end - 20;
     if (locator < 0 || view.getUint32(locator, true) !== ZIP64_LOCATOR) throw new Error("ZIP64 archive without its locator.");
     const record = bigToNumber(view.getBigUint64(locator + 8, true), "ZIP64 directory offset");
-    if (view.getUint32(record, true) !== ZIP64_END) throw new Error("ZIP64 end record is missing.");
+    if (record + 56 > view.byteLength || view.getUint32(record, true) !== ZIP64_END) throw new Error("ZIP64 end record is missing.");
     count = bigToNumber(view.getBigUint64(record + 32, true), "ZIP entry count");
     offset = bigToNumber(view.getBigUint64(record + 48, true), "ZIP directory offset");
   }
@@ -74,12 +98,15 @@ export function listZip(bytes) {
     // ZIP64 extended information: only the fields whose 32-bit value is saturated, in order.
     let extra = offset + 46 + nameLength;
     const extraEnd = extra + extraLength;
+    if (extraEnd + commentLength > view.byteLength) throw new Error("Damaged ZIP directory.");
     while (extra + 4 <= extraEnd) {
       const id = view.getUint16(extra, true);
       const length = view.getUint16(extra + 2, true);
       if (id === 0x0001) {
         let field = extra + 4;
+        const fieldEnd = Math.min(extraEnd, field + length);
         const next = () => {
+          if (field + 8 > fieldEnd) throw new Error(`Damaged ZIP64 extra field in ${name}.`);
           const value = bigToNumber(view.getBigUint64(field, true), `${name} size`);
           field += 8;
           return value;
@@ -90,9 +117,9 @@ export function listZip(bytes) {
       }
       extra += 4 + length;
     }
-    if (view.getUint32(localOffset, true) !== LOCAL) throw new Error(`Damaged ZIP entry ${name}.`);
+    if (localOffset + 30 > view.byteLength || view.getUint32(localOffset, true) !== LOCAL) throw new Error(`Damaged ZIP entry ${name}.`);
     const dataOffset = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
-    if (dataOffset + compressedSize > bytes.byteLength) throw new Error(`ZIP entry ${name} is truncated.`);
+    if (dataOffset > bytes.byteLength || compressedSize > bytes.byteLength - dataOffset) throw new Error(`ZIP entry ${name} is truncated.`);
     entries.push({ name, method, size, compressedSize, dataOffset });
     offset += 46 + nameLength + extraLength + commentLength;
   }
@@ -121,11 +148,17 @@ export function parseNpy(bytes, name = "array") {
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const major = bytes[6];
+  if (major !== 1 && bytes.length < 12) throw new Error(`${name}: truncated .npy header.`);
   const headerLength = major === 1 ? view.getUint16(8, true) : view.getUint32(8, true);
   const start = major === 1 ? 10 : 12;
+  if (start + headerLength > bytes.length) throw new Error(`${name}: truncated .npy header.`);
   const header = parseHeaderDict(new TextDecoder(major >= 3 ? "utf-8" : "latin1").decode(bytes.subarray(start, start + headerLength)));
   const { descr, shape } = header;
-  const count = shape.reduce((product, value) => product * value, 1);
+  let count = 1;
+  for (const dim of shape) {
+    if (dim > 0 && count > Math.floor(Number.MAX_SAFE_INTEGER / dim)) throw new Error(`${name}: .npy shape is too large.`);
+    count *= dim;
+  }
   if (header.fortran && shape.filter((value) => value > 1).length > 1) throw new Error(`${name} is stored in Fortran order, which this reader does not take.`);
   const order = descr[0];
   const code = descr.slice(1);
@@ -134,7 +167,9 @@ export function parseNpy(bytes, name = "array") {
   const body = new Uint8Array(bytes.subarray(start + headerLength));
   if (code[0] === "U") {
     const width = Number(code.slice(1));
-    if (!Number.isInteger(width) || body.length < count * width * 4) throw new Error(`${name}: truncated string data.`);
+    if (!Number.isSafeInteger(width) || width < 0 || (width > 0 && count > Math.floor(Number.MAX_SAFE_INTEGER / (width * 4))) || body.length < count * width * 4) {
+      throw new Error(`${name}: truncated string data.`);
+    }
     const words = new DataView(body.buffer);
     const strings = [];
     for (let i = 0; i < count; i++) {
@@ -168,15 +203,16 @@ export function parseNpy(bytes, name = "array") {
  * @param {ArrayBuffer | Uint8Array} input
  * @returns {Promise<Record<string, ReturnType<typeof parseNpy>>>}
  */
-export async function readNpz(input, { inflate = inflateRaw } = {}) {
+export async function readNpz(input, { inflate = inflateRaw, maxMemberBytes = MAX_MEMBER_BYTES } = {}) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   const arrays = {};
   for (const entry of listZip(bytes)) {
     if (!entry.name.endsWith(".npy")) continue;
+    if (entry.size > maxMemberBytes) throw new Error(`${entry.name} exceeds the ${maxMemberBytes}-byte size limit.`);
     const raw = bytes.subarray(entry.dataOffset, entry.dataOffset + entry.compressedSize);
     let member;
     if (entry.method === 0) member = raw;
-    else if (entry.method === 8) member = await inflate(raw);
+    else if (entry.method === 8) member = await inflate(raw, entry.size);
     else throw new Error(`${entry.name} uses ZIP compression method ${entry.method}.`);
     if (member.length !== entry.size) throw new Error(`${entry.name} did not decompress to its recorded size.`);
     const key = entry.name.slice(0, -4);

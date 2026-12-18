@@ -31,23 +31,43 @@ pub fn maybe_gunzip(bytes: &[u8]) -> Result<Vec<u8>> {
         let flags = bytes[at + 3];
         let mut p = at + 10;
         if flags & 4 != 0 {
+            if p + 2 > bytes.len() {
+                bail!("Truncated gzip extra field");
+            }
             let xlen = u16::from_le_bytes([bytes[p], bytes[p + 1]]) as usize;
-            p += 2 + xlen;
+            p = p
+                .checked_add(2)
+                .and_then(|v| v.checked_add(xlen))
+                .ok_or_else(|| crate::Error("Invalid gzip extra field".into()))?;
+            if p > bytes.len() {
+                bail!("Truncated gzip extra field");
+            }
         }
         if flags & 8 != 0 {
-            while bytes[p] != 0 {
+            while p < bytes.len() && bytes[p] != 0 {
                 p += 1;
+            }
+            if p >= bytes.len() {
+                bail!("Truncated gzip filename");
             }
             p += 1;
         }
         if flags & 16 != 0 {
-            while bytes[p] != 0 {
+            while p < bytes.len() && bytes[p] != 0 {
                 p += 1;
+            }
+            if p >= bytes.len() {
+                bail!("Truncated gzip comment");
             }
             p += 1;
         }
         if flags & 2 != 0 {
-            p += 2;
+            p = p
+                .checked_add(2)
+                .ok_or_else(|| crate::Error("Invalid gzip header CRC".into()))?;
+        }
+        if p > bytes.len() {
+            bail!("Truncated gzip header");
         }
         let mut state =
             miniz_oxide::inflate::stream::InflateState::new(miniz_oxide::DataFormat::Raw);
@@ -75,7 +95,10 @@ pub fn maybe_gunzip(bytes: &[u8]) -> Result<Vec<u8>> {
         }
         let _ = start;
         let consumed = bytes.len() - p - input.len();
-        at = p + consumed + 8; // CRC32 + ISIZE
+        at = match p.checked_add(consumed).and_then(|v| v.checked_add(8)) {
+            Some(next) if next <= bytes.len() => next,
+            _ => break,
+        }; // CRC32 + ISIZE
     }
     Ok(out)
 }
@@ -132,13 +155,23 @@ pub fn read_nifti(bytes: &[u8]) -> Result<Volume> {
     }
     let datatype = i16le(&h, 70);
     let pixdim: Vec<f64> = (0..8).map(|k| f32le(&h, 76 + 4 * k) as f64).collect();
-    let vox_offset = f32le(&h, 108) as usize;
+    let vox_offset_raw = f32le(&h, 108);
+    if !vox_offset_raw.is_finite() || vox_offset_raw < 0.0 || vox_offset_raw > b.len() as f32 {
+        bail!("Invalid NIfTI vox_offset");
+    }
+    let vox_offset = (vox_offset_raw as usize).max(348);
+    if vox_offset > b.len() {
+        bail!("Truncated NIfTI data");
+    }
     let slope = f32le(&h, 112) as f64;
     let inter = f32le(&h, 116) as f64;
     let qform_code = i16le(&h, 252);
     let sform_code = i16le(&h, 254);
-    let n = nx * ny * nz;
-    let data_bytes = &b[vox_offset.max(348)..];
+    let n = nx
+        .checked_mul(ny)
+        .and_then(|v| v.checked_mul(nz))
+        .ok_or_else(|| crate::Error("NIfTI dimensions overflow".into()))?;
+    let data_bytes = &b[vox_offset..];
     let (width, rd): (usize, fn(&[u8]) -> f64) = match datatype {
         2 => (1, |s| s[0] as f64),
         256 => (1, |s| s[0] as i8 as f64),
@@ -152,7 +185,10 @@ pub fn read_nifti(bytes: &[u8]) -> Result<Volume> {
         }),
         _ => bail!("NIfTI datatype {datatype} is not supported"),
     };
-    if data_bytes.len() < n * width {
+    let needed = n
+        .checked_mul(width)
+        .ok_or_else(|| crate::Error("NIfTI data size overflow".into()))?;
+    if data_bytes.len() < needed {
         bail!("Truncated NIfTI data");
     }
     // A zero or non-finite scl_slope means no scaling (NIfTI-1; nibabel and ITK read it so).
@@ -406,4 +442,46 @@ pub fn load_mri(raw: &Volume, orientation: &str) -> Result<(Volume, MriFrame)> {
             view_axes,
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncated_gzip_optional_fields_return_error() {
+        let mut extra = vec![0u8; 20];
+        extra[0] = 0x1f;
+        extra[1] = 0x8b;
+        extra[3] = 4; // FEXTRA
+        extra[10] = 0xff;
+        extra[11] = 0x00; // xlen = 255 > remaining
+        assert!(maybe_gunzip(&extra).is_err());
+
+        let mut fname = vec![0x41u8; 20];
+        fname[0] = 0x1f;
+        fname[1] = 0x8b;
+        fname[3] = 8; // FNAME with no NUL terminator
+        assert!(maybe_gunzip(&fname).is_err());
+    }
+
+    #[test]
+    fn invalid_vox_offset_and_dimension_overflow_return_error() {
+        let mut buf = vec![0u8; 360];
+        buf[0..4].copy_from_slice(&348i32.to_le_bytes());
+        buf[40..42].copy_from_slice(&3i16.to_le_bytes());
+        buf[42..44].copy_from_slice(&2i16.to_le_bytes());
+        buf[44..46].copy_from_slice(&2i16.to_le_bytes());
+        buf[46..48].copy_from_slice(&2i16.to_le_bytes());
+        buf[70..72].copy_from_slice(&2i16.to_le_bytes()); // uint8
+        buf[108..112].copy_from_slice(&99999.0f32.to_le_bytes());
+        assert!(read_nifti(&buf).is_err());
+
+        buf[108..112].copy_from_slice(&352.0f32.to_le_bytes());
+        buf[42..44].copy_from_slice(&30000i16.to_le_bytes());
+        buf[44..46].copy_from_slice(&30000i16.to_le_bytes());
+        buf[46..48].copy_from_slice(&30000i16.to_le_bytes());
+        buf[70..72].copy_from_slice(&64i16.to_le_bytes()); // float64
+        assert!(read_nifti(&buf).is_err());
+    }
 }

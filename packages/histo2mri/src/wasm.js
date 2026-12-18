@@ -57,13 +57,13 @@ export class HmmWasm {
   }
 
   u8(ptr, len) {
-    return new Uint8Array(this.x.memory.buffer, ptr, len);
+    return new Uint8Array(this.x.memory.buffer, ptr >>> 0, len >>> 0);
   }
 
   /** Copy bytes into module memory; returns { ptr, len } to be released with `free`. */
   put(bytes) {
     const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes.buffer ?? bytes, bytes.byteOffset ?? 0, bytes.byteLength);
-    const ptr = this.x.hmm_alloc(view.byteLength);
+    const ptr = this.x.hmm_alloc(view.byteLength) >>> 0;
     this.u8(ptr, view.byteLength).set(view);
     return { ptr, len: view.byteLength };
   }
@@ -80,8 +80,8 @@ export class HmmWasm {
 
   /** Copy of the last output buffer. */
   outBytes() {
-    const ptr = this.x.hmm_out_ptr();
-    const len = this.x.hmm_out_len();
+    const ptr = this.x.hmm_out_ptr() >>> 0;
+    const len = this.x.hmm_out_len() >>> 0;
     return this.u8(ptr, len).slice();
   }
 
@@ -91,11 +91,12 @@ export class HmmWasm {
 
   /** Call with byte arguments copied in for the duration of the call. */
   callWith(fn, buffers, build) {
-    const blocks = buffers.map((b) => this.put(b));
+    const blocks = [];
     try {
+      for (const b of buffers) blocks.push(this.put(b));
       this.call(fn, ...build(blocks));
     } finally {
-      blocks.forEach((b) => this.free(b));
+      for (const b of blocks) this.free(b);
     }
   }
 

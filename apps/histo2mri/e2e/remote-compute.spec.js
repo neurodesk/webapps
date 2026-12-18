@@ -371,7 +371,7 @@ test("BIDS compute run submits the selected section and current mounting through
 const rawStem = "sub-01";
 const preparedNames = [`${rawStem}_preproc_T1w.nii.gz`, `${rawStem}_brain_mask.nii.gz`, `${rawStem}_preproc_T1w.json`, `${rawStem}_qc_00_mri_preproc.png`];
 const nonzeroVoxels = Array.from({ length: DIMS[0] * DIMS[1] * DIMS[2] }, (_, i) => (i * 7) % 97).filter(Boolean).length;
-const preparedHint = `Prepared MRI: ${DIMS.join("×")} voxels at 1×1×1 mm · mask ${(nonzeroVoxels / 1000).toFixed(1)} cm³`;
+const preparedHint = `Prepared MRI: ${DIMS.join("×")} voxels at 1×1×1 mm · mask ${(nonzeroVoxels / 1000).toFixed(1)} cm³ (simulated placeholder)`;
 
 test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result serves both run routes", async ({ page }) => {
   test.setTimeout(180000);
@@ -382,6 +382,7 @@ test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result
   await expect(page.locator("#browserRunButton")).toBeDisabled();
   await connect(page);
   await expect(page.locator("#preprocessMriButton")).toBeEnabled();
+  await expect(page.locator("#preprocessMriButton")).toHaveText("Preprocess MRI on local computer");
   await expect(page.locator("#preprocessMriButton")).toHaveClass(/nd-btn-secondary/);
   await expect(page.locator("#preprocessMriHint")).toBeHidden();
   await expect(page.locator("#technicalLog")).toContainText("register, preprocess-mri");
@@ -416,9 +417,9 @@ test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result
   expect(sidecar).toMatchObject({ SkullStripped: true, Simulated: true });
   expect(sidecar.Measurements.brain_mask_cm3).toBeCloseTo(nonzeroVoxels / 1000, 6);
 
-  // The prepared MRI lets the browser run, and Run on local computer reuses it.
-  await expect(page.locator("#browserRunButton")).toBeEnabled();
-  await expect(page.locator("#browserRunMessage")).toBeHidden();
+  // Simulated placeholder preparation stays isolated from real browser registration, while
+  // Run on local computer against the same simulated server reuses it.
+  await expect(page.locator("#browserRunButton")).toBeDisabled();
   await page.locator("#remoteRunButton").click();
   await expect(page.locator("#statusText")).toHaveText(`Simulated result from ${host()} loaded · the server did not run histo2mri`, { timeout: 60000 });
   await expect(page.locator("#technicalLog")).toContainText(`reusing the prepared MRI ${preparedNames[0]}`);
@@ -469,7 +470,8 @@ test("a run with --preprocess-mri prepares the MRI on the server, keeps the prep
   await expect(rows).toContainText(preparedNames);
   // Kept once, under the raw MRI's name: no second copy among the run's own outputs.
   await expect(page.locator('#resultList [data-stage^="remote-"]', { hasText: "Prepared MRI" })).toHaveCount(0);
-  await expect(page.locator("#browserRunButton")).toBeEnabled();
+  // Simulated placeholder preparation must not enable a real in-browser registration.
+  await expect(page.locator("#browserRunButton")).toBeDisabled();
 
   const pending = page.waitForEvent("download");
   await page.locator("#downloadAllButton").click();
@@ -529,4 +531,32 @@ test("a BIDS subject without a brain mask turns preprocessing on, exports it, an
   const log = await download(page, "log");
   expect(log.bytes.toString()).not.toContain("--preprocess-mri");
   expect(log.bytes.toString()).toContain("--mri-mask");
+});
+
+test("opening an external transform grid after a completed run drops prior run rows from Output and Download all", async ({ page }) => {
+  test.setTimeout(180000);
+  await loadCase(page);
+  await connect(page);
+  await page.locator("#remoteRunButton").click();
+  await expect(page.locator("#statusText")).toHaveText(`Simulated result from ${host()} loaded · the server did not run histo2mri`, { timeout: 60000 });
+  const runAGrid = await download(page, "grid");
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="log"]')).toHaveCount(1);
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="grid"]')).toHaveCount(1);
+
+  // Import a different external grid (re-labeled bytes of a valid v5 grid): run A's rows must disappear.
+  await page.locator("#resultInput").setInputFiles({
+    name: "external-grid-B_transform_grid.npz",
+    mimeType: "application/octet-stream",
+    buffer: runAGrid.bytes,
+  });
+  await expect(page.locator("#resultInfo")).toContainText("external-grid-B_transform_grid.npz", { timeout: 30000 });
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="grid"]')).toHaveCount(0);
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage="log"]')).toHaveCount(0);
+  await expect(page.locator('#resultList .nd-volume-toggle[data-stage^="remote-"]')).toHaveCount(0);
+
+  const pending = page.waitForEvent("download");
+  await page.locator("#downloadAllButton").click();
+  const names = zipEntries(readFileSync(await (await pending).path())).map((entry) => entry.name);
+  expect(names.some((name) => name.includes("_remote_log.txt") || name.includes("_qc_"))).toBe(false);
+  expect(names.some((name) => name.includes("_mri_on_sheet.tif"))).toBe(true);
 });

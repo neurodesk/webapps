@@ -3,8 +3,9 @@
 // curved-sheet rasteriser and the RGBA32 NIfTI it writes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { deflateRawSync } from "node:zlib";
 import { parseNiftiHeader } from "@neurodesk/webapp-components/file-io/nifti";
-import { listZip, parseNpy, readNpz } from "../src/npz.js";
+import { inflateRaw, listZip, parseNpy, readNpz } from "../src/npz.js";
 import {
   CHECKER_TILE,
   DT_RGBA32,
@@ -618,4 +619,22 @@ test("a grid on a prepared MRI names it and says where to find it", async () => 
     assert.match(match.reason, /prepared MRI .*T1w\.nii\.gz: load preproc_T1w\.nii\.gz from the run's outputs or ZIP/);
   }
   assert.equal(preparedMriSource(await placedGrid(SMALL, { source: "/data/sub-X/anat/sub-X_T1w.nii.gz" })), false);
+});
+
+test("inflateRaw and parseNpy reject oversized deflated streams and malformed headers", async () => {
+  const big = new Uint8Array(4096).fill(0x41);
+  const deflated = new Uint8Array(deflateRawSync(big));
+  await assert.rejects(inflateRaw(deflated, 512), /exceeds its 512-byte limit/);
+  const exact = await inflateRaw(deflated, 4096);
+  assert.equal(exact.length, 4096);
+
+  // Truncated .npy header and negative/huge string width are rejected.
+  const truncatedHeader = new Uint8Array([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 0x01, 0x00, 0xff, 0x00]);
+  assert.throws(() => parseNpy(truncatedHeader, "bad"), /truncated \.npy header/);
+  const badHeaderText = "{'descr': '<u1', 'fortran_order': False, 'shape': (99999999, 99999999), }\n";
+  const badShape = Buffer.concat([
+    Buffer.from([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 0x01, 0x00, badHeaderText.length, 0x00]),
+    Buffer.from(badHeaderText),
+  ]);
+  assert.throws(() => parseNpy(new Uint8Array(badShape), "huge"), /too large/);
 });

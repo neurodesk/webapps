@@ -151,6 +151,10 @@ export function shellQuote(argument) {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(argument) ? argument : `'${argument.replace(/'/g, "'\\''")}'`;
 }
 
+function safeFileArg(name) {
+  return name.startsWith("-") ? `./${name}` : name;
+}
+
 /**
  * The run: `histo2mri register` argv and its shell command.
  * Throws when `validate(state)` is not ready.
@@ -161,10 +165,10 @@ export function buildRun(state) {
   const [x, y = x] = parsePixelSize(state.pixelSize.text).values;
   const rotation = parseRotation(state.rotation).value;
   const prefix = `out/${stem(state.histology.name)}`;
-  const argv = ["histo2mri", "register", "--histo", state.histology.name];
-  if (!state.cleanslide) argv.push("--histo-mask", state.tissueMask.name);
-  argv.push("--mri", state.mri.name);
-  if (!state.preprocessMri) argv.push("--mri-mask", state.brainMask.name);
+  const argv = ["histo2mri", "register", "--histo", safeFileArg(state.histology.name)];
+  if (!state.cleanslide) argv.push("--histo-mask", safeFileArg(state.tissueMask.name));
+  argv.push("--mri", safeFileArg(state.mri.name));
+  if (!state.preprocessMri) argv.push("--mri-mask", safeFileArg(state.brainMask.name));
   argv.push(
     "-o", prefix,
     "--orientation", state.orientation,
@@ -207,11 +211,12 @@ export function commandText(argv, positional = 2, heading = argv.slice(0, positi
   const lines = [heading];
   let current = null;
   for (const argument of argv.slice(positional)) {
-    if (/^--?[A-Za-z]/.test(argument)) {
+    const quoted = shellQuote(argument);
+    if (/^--?[A-Za-z][A-Za-z0-9-]*$/.test(argument)) {
       if (current) lines.push(current);
-      current = argument;
+      current = quoted;
     } else {
-      current = `${current} ${shellQuote(argument)}`;
+      current = current ? `${current} ${quoted}` : quoted;
     }
   }
   if (current) lines.push(current);

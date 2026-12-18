@@ -8,7 +8,7 @@
 // Pixel size and mounting come from the validated form only (spec.js); nothing is defaulted.
 import { ComputeError } from "@neurodesk/webapp-components/compute";
 import { parseBackgroundThreshold, parsePixelSize, parseRansacSampleSize, parseRotation, validate } from "./spec.js";
-import { HISTO2MRI_VERSION, PREPARED_MRI_OUTPUTS, isTiff, validateHisto2mriSpec } from "./remote-spec.js";
+import { HISTO2MRI_IMAGE, HISTO2MRI_VERSION, PREPARED_MRI_OUTPUTS, isTiff, validateHisto2mriSpec } from "./remote-spec.js";
 
 export const REMOTE_TOOL = "histo2mri";
 export const REMOTE_COMMAND = "register";
@@ -203,7 +203,7 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
     const preprocessOnly = spec.command === PREPROCESS_COMMAND;
     const prepares = preprocessOnly || spec.options?.preprocessMri === true;
     if (active) throw new Error("A remote run is already active.");
-    const run = { transport: new AbortController(), id: null, phase: "upload", cancelling: false };
+    const run = { transport: new AbortController(), id: null, phase: "upload", cancelling: false, cancelRequested: false, onLog };
     active = run;
     const abort = () => void cancel();
     signal?.addEventListener("abort", abort, { once: true });
@@ -212,6 +212,9 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
     let noInPlaneMatches = false;
     try {
       if (signal?.aborted) throw cancelled();
+      if (toolInfo && ((toolInfo.version && toolInfo.version !== HISTO2MRI_VERSION) || (toolInfo.image && toolInfo.image !== HISTO2MRI_IMAGE))) {
+        onLog(`Server advertises histo2mri ${toolInfo.version ?? "unknown"} (${toolInfo.image ?? "unknown"}), which differs from pinned ${HISTO2MRI_VERSION} (${HISTO2MRI_IMAGE}).`, "warning");
+      }
       const count = Object.keys(parts).length;
       report("upload", 0, `Uploading ${count} files to ${host}…`);
       const submitted = await client.submit(spec, parts, { signal: run.transport.signal });
@@ -219,7 +222,10 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
       run.phase = "queued";
       onSubmitted(submitted);
       onLog(`Job ${submitted.id} submitted to ${host}${toolInfo ? ` (${toolInfo.image})` : ""}`, "info");
-      if (run.cancelling) await requestCancel(run);
+      if (run.cancelling) {
+        if (!run.cancelRequested) await requestCancel(run);
+        if (run.transport.signal.aborted) throw cancelled();
+      }
       report("queued", 0.02, submitted.position > 0 ? `Queued behind ${submitted.position} job${submitted.position === 1 ? "" : "s"}` : "Queued on the compute server");
       const done = await client.watch(submitted.id, {
         onStatus: (event) => {
@@ -241,6 +247,7 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
           onLog(event.line, event.level === "error" ? "error" : event.level === "warning" ? "warning" : "info");
         },
       }, { signal: run.transport.signal });
+      if (run.cancelling || signal?.aborted) throw cancelled();
       run.phase = "download";
       const listed = new Map((done.outputs ?? []).map((output) => [output.name, output]));
       const required = [...(preprocessOnly ? [] : ["transform_grid.npz"]), ...(prepares ? PREPARED_OUTPUT_NAMES : []), "log.txt"];
@@ -289,14 +296,24 @@ export function createRemoteEngine({ client, toolInfo = null, cancelGraceMs = CA
   }
 
   async function requestCancel(run) {
-    try {
-      await client.cancel(run.id);
-    } catch {
+    if (run.cancelRequested) return;
+    run.cancelRequested = true;
+    const cancelAbort = new AbortController();
+    // Bound cancellation before the network call so a stalled cancel request cannot hang the run,
+    // using a dedicated AbortController so an already-aborted upload signal still cancels the job.
+    run.timer ??= setTimeout(() => {
+      run.onLog?.("Server cancellation timed out; releasing the local run.", "warning");
+      cancelAbort.abort();
       run.transport.abort();
-      return;
+    }, cancelGraceMs);
+    try {
+      await client.cancel(run.id, { signal: cancelAbort.signal });
+    } catch {
+      if (!cancelAbort.signal.aborted) {
+        run.onLog?.("Could not confirm server cancellation; releasing the local run.", "warning");
+        run.transport.abort();
+      }
     }
-    // The job stops on the server; the watch ends with its cancelled state. Let go if it does not.
-    run.timer = setTimeout(() => run.transport.abort(), cancelGraceMs);
   }
 
   /** Stop the active run: abort the upload or the downloads, cancel a submitted job. */

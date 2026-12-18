@@ -334,7 +334,7 @@ class PreparedRun {
       t = now();
       emit({ type: 'stage', stage: '1B', state: 'start' });
       const { nz, ny, nx } = stage1.slab;
-      if (workers > 0) pool = await WorkerPool.create(engine.module, workers, engine.workerFactory);
+      if (workers > 0) pool = await WorkerPool.create(engine.module, workers, engine.workerFactory, { signal });
       const scanSeconds = [];
       const pass = async (jobFn, jobId, label) => {
         throwIfAborted(signal);
@@ -437,6 +437,9 @@ class PreparedRun {
 
       ok = true;
       let disposed = false;
+      const assertAlive = () => {
+        if (disposed) throw new Error('Registration result has been disposed.');
+      };
       return {
         /** cleanslide's measurements and the way back to the raw slide (raw-slide runs), else null. */
         cleanslide,
@@ -452,16 +455,19 @@ class PreparedRun {
         memory,
         /** Arrays of the initial surface for QC figures. */
         qc() {
+          assertAlive();
           w.call('hmm_stage3_qc', h);
           return w.outJson();
         },
         /** Arrays of the final sheet for QC figures (after Step 1D). */
         qcSheet() {
+          assertAlive();
           w.call('hmm_stage4_qc', h);
           return w.outJson();
         },
         /** Parity gates of stage 1, 2 or 3 against container fixture bytes (.npz, .json). */
         check(stage, npzBytes, jsonBytes) {
+          assertAlive();
           w.callWith('hmm_check', [npzBytes, jsonBytes], ([a, b]) => [h, stage, a.ptr, a.len, b.ptr, b.len]);
           track();
           return w.outJson();
@@ -472,6 +478,7 @@ class PreparedRun {
          * @param {{ stage3Npz, stage4Npz, stage4Json, stage5Npz, mode?: number, fdPerGrid?: number }} f
          */
         checkStage4Fixture(f) {
+          assertAlive();
           const mode = f.mode ?? 3;
           const fd = f.fdPerGrid ?? 8;
           w.callWith('hmm_check4_fixture', [f.stage3Npz, f.stage4Npz, f.stage4Json, f.stage5Npz], ([a, b, c, d]) => [
@@ -482,6 +489,7 @@ class PreparedRun {
         },
         /** Stage 4 gates of this run's Step 1D (end-to-end). */
         checkStage4(stage4Npz, stage4Json, stage5Npz) {
+          assertAlive();
           w.callWith('hmm_check4', [stage4Npz, stage4Json, stage5Npz], ([a, b, c]) => [h, a.ptr, a.len, b.ptr, b.len, c.ptr, c.len]);
           track();
           return w.outJson();
@@ -492,12 +500,14 @@ class PreparedRun {
          * parity checks. The same as `transformGrid` for a clean-slide run.
          */
         transformGridWorkingFrame() {
+          assertAlive();
           w.callWith('hmm_export_frame', [w.json(exportMetaOf(request.exportMeta ?? {}))], ([m]) => [h, m.ptr, m.len, 0]);
           track();
           return w.outBytes();
         },
         /** Stage 5 gates: this run's transform grid (or `got`) against a fixture's. */
         checkStage5(stage5Npz, got = transformGrid) {
+          assertAlive();
           w.callWith('hmm_check5', [got, stage5Npz], ([a, b]) => [h, a.ptr, a.len, b.ptr, b.len]);
           track();
           return w.outJson();

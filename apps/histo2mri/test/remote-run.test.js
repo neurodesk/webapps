@@ -367,3 +367,68 @@ test("register with preprocessMri returns the grid on the prepared MRI and the p
   const missing = createRemoteEngine({ client: mockClient({ outputs: [{ name: "transform_grid.npz", bytes: 1 }, { name: "log.txt", bytes: 1 }] }) });
   await assert.rejects(missing.start({ spec: remoteSpec(form({ preprocessMri: true })), parts: {} }), /without preproc_T1w\.nii\.gz/);
 });
+
+test("a stalled cancel request is bounded by cancelGraceMs and never collects a completed job", async () => {
+  const logs = [];
+  let releaseWatch;
+  const stallingClient = {
+    baseUrl: "https://compute.example",
+    async submit() {
+      return { id: "job-stall", position: 0 };
+    },
+    watch(_id, _handlers, { signal }) {
+      if (signal?.aborted) return Promise.reject(new DOMException("aborted", "AbortError"));
+      return new Promise((resolve, reject) => {
+        releaseWatch = resolve;
+        signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
+      });
+    },
+    cancel(_id, { signal }) {
+      if (signal?.aborted) return Promise.reject(new DOMException("aborted", "AbortError"));
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
+      });
+    },
+    output() {
+      throw new Error("output should not be fetched after cancel");
+    },
+  };
+  const engine = createRemoteEngine({ client: stallingClient, cancelGraceMs: 40 });
+  const running = engine.start(
+    { spec: preprocessSpec(), parts: { mri: new Blob(["mri"]) } },
+    {
+      onSubmitted: () => { void engine.cancel(); },
+      onLog: (line, level) => logs.push({ line, level }),
+    },
+  );
+  await assert.rejects(running, (error) => error?.name === "AbortError");
+  assert.ok(logs.some((entry) => entry.level === "warning" && /timed out/i.test(entry.line)));
+  assert.equal(engine.active, false);
+
+  // If watch resolves after cancel() was requested, the run still aborts without downloading outputs.
+  let triggerCancel;
+  const racingClient = {
+    baseUrl: "https://compute.example",
+    async submit() {
+      return { id: "job-race", position: 0 };
+    },
+    watch() {
+      return new Promise((resolve) => {
+        releaseWatch = resolve;
+        queueMicrotask(() => triggerCancel());
+      });
+    },
+    async cancel() {
+      releaseWatch({ id: "job-race", outputs: [{ name: "log.txt", bytes: 1 }] });
+    },
+    output() {
+      throw new Error("output should not be fetched when cancelling");
+    },
+  };
+  const racing = createRemoteEngine({ client: racingClient, cancelGraceMs: 500 });
+  triggerCancel = () => { void racing.cancel(); };
+  await assert.rejects(
+    racing.start({ spec: preprocessSpec(), parts: { mri: new Blob(["mri"]) } }),
+    (error) => error?.name === "AbortError",
+  );
+});

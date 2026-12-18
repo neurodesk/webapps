@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {
-  ArrayRgbSlideSource, ArraySlideSource, HmmWasm, RegistrationEngine, bufferByteSource, cleanslideOptions, compileHmmModule, exportMetaOf,
+  ArrayRgbSlideSource, ArraySlideSource, HmmWasm, RegistrationEngine, WorkerPool, bufferByteSource, cleanslideOptions, compileHmmModule, exportMetaOf,
   shardRanges, validateRequest,
 } from '../src/index.js';
 
@@ -195,4 +195,44 @@ test('the module cleans a raw RGB slide (synthetic tissue disc, 100 µm pixels)'
   } finally {
     w.x.hmm_free_engine(h);
   }
+});
+
+test('WorkerPool terminates started workers when startup fails or aborts', async () => {
+  let terminated = 0;
+  let count = 0;
+  const factory = async () => {
+    const id = ++count;
+    if (id === 2) throw new Error('second worker failed');
+    let onMsg = () => {};
+    return {
+      post(msg) {
+        if (msg.type === 'init') queueMicrotask(() => onMsg({ type: 'ready' }));
+      },
+      onMessage(fn) { onMsg = fn; },
+      onError() {},
+      terminate() { terminated++; },
+    };
+  };
+  await assert.rejects(WorkerPool.create({}, 2, factory), /second worker failed/);
+  assert.equal(terminated, 1);
+
+  // Abort during an in-flight shard rejects immediately without hanging.
+  let shardTerminated = 0;
+  const pool = await WorkerPool.create({}, 1, async () => {
+    let onMsg = () => {};
+    return {
+      post(msg) {
+        if (msg.type === 'init') queueMicrotask(() => onMsg({ type: 'ready' }));
+      },
+      onMessage(fn) { onMsg = fn; },
+      onError() {},
+      terminate() { shardTerminated++; },
+    };
+  });
+  const ac = new AbortController();
+  const running = pool.runShards(1, 1, () => ({ z0: 0, nz: 1, ny: 1, nx: 1, image: new ArrayBuffer(4), mask: new ArrayBuffer(1) }), { signal: ac.signal });
+  ac.abort();
+  await assert.rejects(running, (error) => error?.name === 'AbortError');
+  pool.terminate();
+  assert.equal(shardTerminated, 1);
 });

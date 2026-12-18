@@ -2,7 +2,7 @@
 // over it, panned and zoomed like a slide viewer. Kept apart from main.js, which owns the inputs,
 // the 3D panel and the controls, as Zarro keeps nvslide_view.ts apart from viewer.ts.
 //
-// - NVSlide (@niivue/niivue 1.0.0-rc.186) is the tile model: the viewport, the level for the
+// - NVSlide (@niivue/niivue) is the tile model: the viewport, the level for the
 //   zoom, the cancellable load queue, the LRU tile cache and the coarse fallback shown while
 //   finer tiles load.
 // - MohTileSource serves NVSlide's tiles as four 16-bit sample planes (histology R, G, B and the
@@ -116,8 +116,18 @@ export function createTilePool({ count, init, onStats }) {
     }));
     worker.postMessage(init.message, init.transfer?.(k) ?? []);
   }
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    for (const worker of workers) worker.terminate();
+    for (const request of pending.values()) {
+      request.cleanup();
+      request.reject(abortError());
+    }
+    pending.clear();
+  };
   const allReady = Promise.all(ready);
-  allReady.catch(() => {});
+  allReady.catch(() => dispose());
   return {
     ready: allReady,
     get pending() {
@@ -141,15 +151,7 @@ export function createTilePool({ count, init, onStats }) {
         worker.postMessage({ type: "tile", id, x, y, width, height, step });
       });
     },
-    dispose() {
-      disposed = true;
-      for (const worker of workers) worker.terminate();
-      for (const request of pending.values()) {
-        request.cleanup();
-        request.reject(abortError());
-      }
-      pending.clear();
-    },
+    dispose,
   };
 }
 

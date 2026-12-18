@@ -169,8 +169,14 @@ const fdPerGrid = Number(process.env.HISTO2MRI_PARITY_FD ?? 8);
 const expectFail = (process.env.HISTO2MRI_PARITY_EXPECT_FAIL ?? '').split(',').filter(Boolean);
 
 test('Steps 1A-1D and the export match the histo2mri v0.2.0 container fixtures', { skip }, async (t) => {
+  const discovered = sections();
+  assert.ok(discovered.length > 0, `no parity sections found under ${join(FIX, 'fixtures')}`);
+  const requested = process.env.HISTO2MRI_PARITY_SECTIONS?.split(',').filter(Boolean) ?? [];
+  for (const name of requested) {
+    assert.ok(discovered.includes(name), `requested parity section "${name}" was not found under ${join(FIX, 'fixtures')}`);
+  }
   const engine = await RegistrationEngine.create();
-  for (const section of sections()) {
+  for (const section of discovered) {
     const summaries = [];
     for (const [i, workers] of workerCounts.entries()) {
       await t.test(`${section}, ${workers} worker(s)`, async () => {

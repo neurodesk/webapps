@@ -17,6 +17,7 @@ function withDatasetHint(run, dataset) {
     else options.push(run.argv[i]);
   }
   const whole = [...run.argv.slice(0, 5), ...options].map(shellQuote).join(" ");
+  if (/[\r\n]/.test(whole)) return run;
   return { ...run, command: `${run.command}\n# Whole dataset: ${whole}` };
 }
 

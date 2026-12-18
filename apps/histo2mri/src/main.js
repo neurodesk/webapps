@@ -4,7 +4,7 @@
 // cleaned section here (Run in browser: @neurodesk/histo2mri, histo2mri v0.2.0 in
 // WebAssembly, in src/registration-worker.js) or exports the `histo2mri register` command
 // (src/spec.js) for the container, or sends it to a neurodesk-compute server the user connects
-// to (Run on compute server, src/remote-run.js). Nothing is uploaded unless the user runs it there.
+// to (Run on local computer, src/remote-run.js). Nothing is uploaded unless the user runs it there.
 // With "Preprocess raw MRI" (histo2mri --preprocess-mri) the loaded MRI is the raw T1w: a
 // compute server prepares it (N4, SynthSeg 2.0 brain mask, crop), or this browser does
 // (src/mri-preprocess-worker.js: N4 in WebAssembly, SynthSeg 2.0 on WebGPU, loaded only then), and
@@ -191,8 +191,9 @@ const state = {
 const prepared = new Map();
 let shownMri = null; // the MRI the 3D panel and the slices were last laid out with
 const preprocessOn = () => $("preprocessMri").checked;
-function preparedFor(file = state.mri?.file) {
-  return prepared.get(file) ?? null;
+function preparedFor(file = state.mri?.file, { allowSimulated = true } = {}) {
+  const entry = prepared.get(file) ?? null;
+  return entry && (allowSimulated || !entry.simulated) ? entry : null;
 }
 // Whether this browser can prepare the loaded raw MRI (@neurodesk/histo2mri/mri-preprocess): WebGPU,
 // its buffer limit for SynthSeg at 1 mm, N4's wasm32 voxel ceiling and the header's qform/sform.
@@ -326,6 +327,8 @@ function showField(key, file, text) {
 async function openMri(file, signal) {
   const mri = await readMri(file, signal);
   signal?.throwIfAborted();
+  if (!bids.enabled() && state.mri?.file && state.mri.file !== file) prepared.delete(state.mri.file);
+  mohSourceCache = null;
   state.mri = mri;
   updateGeometry({ recentre: true });
   const spacing = mri.header.voxelSize.map((value) => formatMm(Math.abs(value)));
@@ -355,7 +358,9 @@ async function openHistology(file, signal) {
 function clearInput(key) {
   if (busy) return;
   exampleControl.reset();
+  mohSourceCache = null;
   if (key === "mri") {
+    if (state.mri?.file) prepared.delete(state.mri.file);
     state.mri = null;
     updateGeometry({ recentre: true });
     void showVolumes();
@@ -729,6 +734,7 @@ async function resetCase({ keepPrepared = false } = {}) {
   remoteRun = null;
   mohExport = null;
   mohAuto = null;
+  mohSourceCache = null;
   renderResults();
   $("orientation").value = "";
   $("rotation").value = "";
@@ -988,7 +994,7 @@ function formState() {
     tissueMask: named(state.tissueMask),
     cleanslide: $("cleanslide").checked,
     preprocessMri: preprocessOn(),
-    preparedMri: Boolean(preprocessOn() && preparedFor()),
+    preparedMri: Boolean(preprocessOn() && preparedFor(state.mri?.file, { allowSimulated: false })),
     browserPreprocess: preprocessOn() ? browserPrepFor() : null,
     threshold: $("threshold").value,
     profile: $("profile").value,
@@ -1113,7 +1119,7 @@ function updateBrowserRun() {
 // register); otherwise the raw MRI goes alone and the server prepares it (--preprocess-mri).
 function remoteCase() {
   const form = formState();
-  const ready = form.preprocessMri ? preparedFor() : null;
+  const ready = form.preprocessMri ? preparedFor(state.mri?.file, { allowSimulated: Boolean(connection.info?.simulated) }) : null;
   const files = { histo: state.histology?.file };
   if (ready) {
     Object.assign(form, { preprocessMri: false, brainMask: { name: ready.mask.name } });
@@ -1258,7 +1264,8 @@ async function downloadAllOutputs() {
           const source = mohSource();
           if (!source) continue;
           const window = mohExportWindow(source);
-          if (mohExport && window && sameParts(mohExport.parts, source.parts) && sameParts(mohExport.window, window)) file = mohExport.file;
+          const pixelSizeUm = mohExportPixelSize();
+          if (mohExport && window && sameParts(mohExport.parts, source.parts) && sameParts(mohExport.window, window) && sameOptionalParts(mohExport.pixelSizeUm, pixelSizeUm)) file = mohExport.file;
           else {
             file = (await writeMohTiff(source, signal, (fraction) => progress.setProgress(step(i, fraction), `${text} (${Math.floor(100 * fraction)}%)`))).file;
             wroteMoh = true;
@@ -1411,7 +1418,7 @@ async function runInBrowser() {
   // With preprocessing on, the browser registers to the prepared MRI: one prepared already (here or
   // on a compute server), or one it prepares first (readiness.prepares).
   const raw = state.mri.file;
-  let ready = form.preprocessMri ? preparedFor() : null;
+  let ready = form.preprocessMri ? preparedFor(raw, { allowSimulated: false }) : null;
   const workers = browserWorkerCount(navigator.hardwareConcurrency);
   const workingUm = settings.cleanslide ? cleanslideWorkingUm(settings.pixelSizeUm[0], settings.cleanslide.maxWorkingUm) : null;
   // Preparing first takes the first half of the status bar.
@@ -1467,15 +1474,14 @@ async function runInBrowser() {
       const { results: r, timingsSeconds: t } = record;
       log.log(`Scale ${r.scale.chosen.toFixed(3)} (score ${r.scale.score.toFixed(4)}), patch ${r.patchConfig.patch} px, strides ${r.patchConfig.histologyStride}/${r.patchConfig.mriStride}, z centre ${r.zCenter}, ${r.matches.clean} clean matches, plane tilt ${r.plane.tiltDeg.toFixed(2)}°, folding ${(r.refinement.foldingPct ?? 0).toFixed(3)} %`, "info");
       log.log(`Times: ${t.cleanslide !== undefined ? `cleanslide ${t.cleanslide.toFixed(1)} s, ` : ""}1A ${t["1A"].toFixed(1)} s, 1B ${t["1B"].toFixed(1)} s, 1C ${t["1C"].toFixed(2)} s, 1D ${t["1D"].toFixed(1)} s, export ${t.export.toFixed(2)} s, total ${t.total.toFixed(1)} s; ${workers} worker(s); WebAssembly memory ${mib(summary.memory.mainWasmBytes)} + ${mib(summary.memory.workerWasmBytesMax)} per worker`, "info");
-      browserRun = {
+      const nextBrowserRun = {
         results: {
           grid: { description: `Transform grid · ${names.grid}`, file: gridFile, kind: "grid", viewable: false },
           log: { description: `Run log · ${names.log}`, file: logFile, kind: "log", viewable: false },
           ...(ready ? preparedRows(ready) : {}),
         },
       };
-      remoteRun = null;
-      await openResult(gridFile, signal);
+      await openResult(gridFile, signal, { nextBrowserRun, nextRemoteRun: null });
       renderResults();
       $("outputSection").open = true;
     });
@@ -1527,23 +1533,25 @@ function preparedSummary(entry) {
   const size = m.final_size ?? entry.mri.dims;
   const spacing = m.final_spacing_mm ?? entry.mri.header.voxelSize.map(Math.abs);
   const mask = Number.isFinite(m.brain_mask_cm3) ? ` · mask ${m.brain_mask_cm3.toFixed(1)} cm³` : "";
-  return `Prepared MRI: ${formatList(size)} voxels at ${formatList(spacing, 3)} mm${mask}`;
+  const sim = entry.simulated ? " (simulated placeholder)" : "";
+  return `Prepared MRI: ${formatList(size)} voxels at ${formatList(spacing, 3)} mm${mask}${sim}`;
 }
 
 function preparedSummaryRecord(entry) {
-  return { t1w: entry.t1w.name, mask: entry.mask.name, measurements: entry.sidecar?.Measurements ?? null, simulated: entry.sidecar?.Simulated === true };
+  return { t1w: entry.t1w.name, mask: entry.mask.name, measurements: entry.sidecar?.Measurements ?? null, simulated: Boolean(entry.simulated) };
 }
 
 /** The Output rows of a prepared MRI: the T1w and mask the registration uses, its sidecar and QC. */
 function preparedRows(entry) {
+  const sim = entry.simulated ? " (simulated placeholder)" : "";
   const rows = {
-    "prepared-mri": { description: `${OUTPUT_LABELS["preproc_T1w.nii.gz"]} · ${entry.t1w.name}`, file: entry.t1w, kind: "prepared", viewable: false },
-    "prepared-mask": { description: `${OUTPUT_LABELS["brain_mask.nii.gz"]} · ${entry.mask.name}`, file: entry.mask, kind: "prepared", viewable: false },
-    "prepared-sidecar": { description: `${OUTPUT_LABELS["preproc_T1w.json"]} · ${entry.sidecarFile.name}`, file: entry.sidecarFile, kind: "sidecar", viewable: false },
+    "prepared-mri": { description: `${OUTPUT_LABELS["preproc_T1w.nii.gz"]}${sim} · ${entry.t1w.name}`, file: entry.t1w, kind: "prepared", viewable: false },
+    "prepared-mask": { description: `${OUTPUT_LABELS["brain_mask.nii.gz"]}${sim} · ${entry.mask.name}`, file: entry.mask, kind: "prepared", viewable: false },
+    "prepared-sidecar": { description: `${OUTPUT_LABELS["preproc_T1w.json"]}${sim} · ${entry.sidecarFile.name}`, file: entry.sidecarFile, kind: "sidecar", viewable: false },
   };
-  if (entry.qc) rows["prepared-qc"] = { description: `${OUTPUT_LABELS["qc_00_mri_preproc.png"]} · ${entry.qc.name}`, file: entry.qc, kind: "prepared", viewable: false };
+  if (entry.qc) rows["prepared-qc"] = { description: `${OUTPUT_LABELS["qc_00_mri_preproc.png"]}${sim} · ${entry.qc.name}`, file: entry.qc, kind: "prepared", viewable: false };
   else if (entry.buildQc) rows["prepared-qc"] = {
-    description: `${OUTPUT_LABELS["qc_00_mri_preproc.png"]} · ${entry.qcName}`,
+    description: `${OUTPUT_LABELS["qc_00_mri_preproc.png"]}${sim} · ${entry.qcName}`,
     build: entry.buildQc,
     kind: "prepared",
     viewable: false,
@@ -1558,7 +1566,7 @@ function preparedRows(entry) {
  * @param {Record<string, File>} files by output name: preproc_T1w.nii.gz, brain_mask.nii.gz,
  *   preproc_T1w.json and optionally qc_00_mri_preproc.png
  */
-async function storePrepared(raw, files, signal, { browser = false } = {}) {
+async function storePrepared(raw, files, signal, { browser = false, simulated = false } = {}) {
   const stem = mriStem(raw.name);
   const named = (file, name) => (file.name === name ? file : new File([file], name, { type: file.type }));
   const t1w = named(files["preproc_T1w.nii.gz"], `${stem}_preproc_T1w.nii.gz`);
@@ -1575,7 +1583,8 @@ async function storePrepared(raw, files, signal, { browser = false } = {}) {
   const mri = await readMri(t1w, signal);
   const maskHeader = await readNiftiHeader(mask);
   if (!sameVoxelGrid(mri.header, maskHeader)) throw new Error(`${mask.name} is not on the grid of ${t1w.name}.`);
-  const entry = { t1w, mask, sidecarFile, qc, sidecar, mri, maskHeader };
+  const isSimulated = Boolean(simulated || sidecar?.Simulated);
+  const entry = { t1w, mask, sidecarFile, qc, sidecar, mri, maskHeader, simulated: isSimulated };
   if (browser) {
     entry.qcName = `${stem}_qc_00_mri_preproc.png`;
     entry.buildQc = async (downloadSignal) => {
@@ -1585,7 +1594,7 @@ async function storePrepared(raw, files, signal, { browser = false } = {}) {
     };
   }
   prepared.set(raw, entry);
-  log.log(`${raw.name}: ${preparedSummary(entry)}${sidecar?.Simulated ? " (simulated placeholder: the raw MRI and its nonzero voxels)" : ""}`, sidecar?.Simulated ? "warning" : "info");
+  log.log(`${raw.name}: ${preparedSummary(entry)}${isSimulated ? " (the raw MRI and its nonzero voxels)" : ""}`, isSimulated ? "warning" : "info");
   return entry;
 }
 
@@ -1622,9 +1631,19 @@ function preprocessHint() {
 function updatePreprocess() {
   const on = preprocessOn();
   const readiness = preprocessRoute();
-  $("preprocessMriButton").hidden = !on;
-  $("preprocessMriButton").disabled = busy || pendingLoads > 0 || !on || !readiness.ready;
-  $("preprocessMriButton").title = readiness.route === "browser" ? "Runs in this browser: N4 (WebAssembly) and SynthSeg 2.0 (WebGPU; its 53 MB model is downloaded on first use)" : "";
+  const button = $("preprocessMriButton");
+  button.hidden = !on;
+  button.disabled = busy || pendingLoads > 0 || !on || !readiness.ready;
+  button.textContent = readiness.route === "server"
+    ? "Preprocess MRI on local computer"
+    : readiness.route === "browser"
+      ? "Preprocess MRI in browser"
+      : "Preprocess MRI";
+  button.title = readiness.route === "browser"
+    ? "Runs in this browser: N4 (WebAssembly) and SynthSeg 2.0 (WebGPU; its 53 MB model is downloaded on first use)"
+    : readiness.route === "server" && connection.client
+      ? `Uploads the raw MRI to ${new URL(connection.client.baseUrl).host} for histo2mri preprocess-mri`
+      : "";
   const hint = preprocessHint();
   $("preprocessMriHint").hidden = !hint;
   $("preprocessMriHint").textContent = hint;
@@ -1668,7 +1687,7 @@ async function runPreprocess() {
       });
       simulated = outcome.simulated;
       const files = Object.fromEntries(outcome.outputs.filter((output) => output.file).map((output) => [output.name, output.file]));
-      entry = await storePrepared(raw, files, signal);
+      entry = await storePrepared(raw, files, signal, { simulated });
       log.log(`Job ${outcome.job.id} ${simulated ? "finished in simulated mode" : "succeeded"}: ${outcome.outputs.map((output) => output.fileName).join(", ")}`, simulated ? "warning" : "info");
       await syncActiveMri(signal);
       renderResults();
@@ -1795,7 +1814,7 @@ async function runOnServer() {
       let entry = ready;
       if (form.preprocessMri) {
         const made = Object.fromEntries(outcome.outputs.filter((output) => output.file).map((output) => [output.name, output.file]));
-        entry = await storePrepared(raw, made, signal);
+        entry = await storePrepared(raw, made, signal, { simulated: outcome.simulated });
         await syncActiveMri(signal);
       }
       const rows = {
@@ -1817,9 +1836,7 @@ async function runOnServer() {
         };
       }
       log.log(`Job ${jobId} ${outcome.simulated ? "finished in simulated mode" : "succeeded"}: ${[outcome.grid, outcome.log, ...outcome.outputs].map((file) => file.name ?? file.fileName).join(", ")}`, outcome.simulated ? "warning" : "info");
-      remoteRun = { results: rows };
-      browserRun = null;
-      await openResult(outcome.grid, signal);
+      await openResult(outcome.grid, signal, { nextBrowserRun: null, nextRemoteRun: { results: rows } });
       renderResults();
       $("outputSection").open = true;
     });
@@ -2224,12 +2241,17 @@ function mohView() {
 
 const shortName = (name, max = 48) => (name.length > max ? `${name.slice(0, max - 1)}…` : name);
 
-async function openResult(file, signal) {
+async function openResult(file, signal, { nextBrowserRun = null, nextRemoteRun = null } = {}) {
   if (!file.size) throw new Error(`${file.name} is empty.`);
   const buffer = await file.arrayBuffer();
   signal?.throwIfAborted();
   const { grid } = await callWorker({ type: "read", buffer }, [buffer]);
   signal?.throwIfAborted();
+  browserRun = nextBrowserRun;
+  remoteRun = nextRemoteRun;
+  mohExport = null;
+  mohAuto = null;
+  mohSourceCache = null;
   Object.assign(result, { file, grid, match: null, mriGrey: mriGrey(grid), stain: null, grey: null, centre: sheetCentre(grid), span: sheetSliceSpan(grid) });
   showInfo("resultInfo", `${file.name} · v${grid.version} · ${grid.orientation} · ${grid.validCount} sheet pixels`);
   $("clearResult").hidden = false;
@@ -2265,6 +2287,7 @@ async function clearResult() {
   remoteRun = null;
   mohExport = null;
   mohAuto = null;
+  mohSourceCache = null;
   showInfo("resultInfo", null);
   $("clearResult").hidden = true;
   resultField.setHasFiles(false);
@@ -2614,13 +2637,23 @@ function mohExportWindow(source) {
   return mohAuto && sameParts(mohAuto.parts, source.parts) ? mohAuto.window : null;
 }
 
-// Download on the Output row: the file already written for these inputs and window, or a new one.
+function mohExportPixelSize() {
+  const values = parsePixelSize($("pixelSize").value).values;
+  return values?.length ? [values[0], values[1] ?? values[0]] : null;
+}
+
+function sameOptionalParts(a, b) {
+  return a === b || (Boolean(a && b) && sameParts(a, b));
+}
+
+// Download on the Output row: the file already written for these inputs, window and pixel size, or a new one.
 function downloadMohTiff() {
   if (busy || pendingLoads) return;
   const source = mohSource();
   if (!source) return;
   const window = mohExportWindow(source);
-  if (mohExport && window && sameParts(mohExport.parts, source.parts) && sameParts(mohExport.window, window)) {
+  const pixelSizeUm = mohExportPixelSize();
+  if (mohExport && window && sameParts(mohExport.parts, source.parts) && sameParts(mohExport.window, window) && sameOptionalParts(mohExport.pixelSizeUm, pixelSizeUm)) {
     downloadFile(mohExport.file);
     status(`${mohExport.file.name} downloaded · ${(mohExport.file.size / 2 ** 20).toFixed(1)} MiB`);
     return;
@@ -2660,8 +2693,7 @@ async function writeMohTiff(source, signal, onProgress) {
   const [grid, mri] = source.parts;
   const { slide, slideName, name } = source;
   const { width, height } = slide;
-  const values = parsePixelSize($("pixelSize").value).values;
-  const pixelSizeUm = values?.length ? [values[0], values[1] ?? values[0]] : null;
+  const pixelSizeUm = mohExportPixelSize();
   const started = performance.now();
   let out = null;
   let mriWindow = null;
@@ -2703,8 +2735,8 @@ async function writeMohTiff(source, signal, onProgress) {
   }
   const seconds = (performance.now() - started) / 1000;
   const file = new File([out.blob], name, { type: "image/tiff" });
-  // Kept only while the inputs it was written from are still loaded.
-  if (sameParts(mohSource()?.parts, source.parts)) mohExport = { parts: source.parts, window: mriWindow, file };
+  // Kept only while the inputs, window and pixel size it was written from are still active.
+  if (sameParts(mohSource()?.parts, source.parts)) mohExport = { parts: source.parts, window: mriWindow, pixelSizeUm, file };
   const pixel = pixelSizeUm ? `${pixelSizeUm.map((um) => Number(um.toPrecision(6))).join(" × ")} µm pixels` : "no pixel size (no resolution tags)";
   log.log(`MRI on histology export ${name}: ${width}×${height} px (the loaded slide's grid), ${pixel}, MRI window ${formatValue(mriWindow[0])}–${formatValue(mriWindow[1])}, ${out.strips} Deflate strips of ${out.rowsPerStrip} rows, ${(out.bytes / 2 ** 20).toFixed(1)} MiB (${((width * height) / 2 ** 20).toFixed(1)} MiB uncompressed), ${EXPORT_WORKERS} worker(s), ${seconds.toFixed(1)} s`, "info");
   return { file, out, seconds };

@@ -48,35 +48,49 @@ async function sdcExample(cache) {
   return { SDC_EXAMPLE_DIR: directory };
 }
 
-async function histo2mriFixtures(cache, gpu = false) {
-  const manifest = JSON.parse(await readFile(join(root, 'apps/histo2mri/e2e/nextbrain-reference.json'), 'utf8'));
-  const directory = join(cache, 'histo2mri-nextbrain');
-  const names = ['sub-NBEX919_sample-P2306_stain-HE_desc-clean_BF.tif', 'sub-NBEX919_sample-P2306_stain-HE_desc-tissue_mask.tif'];
-  const full = process.env.HISTO2MRI_FULL_WEBGPU === '1';
-  if (gpu) {
-    const prefix = full ? '' : 'crop/';
-    names.push(...['raw_T1w.nii.gz', 'cpu_T1w.nii.gz', 'cpu_brain_mask.nii.gz'].map(name => prefix + name));
-    if (full) names.push('cpu_registration_grid.npz');
-  }
-  const assets = [...names.map(name => [name, manifest.fixtures[name]]), ...manifest.cleanInputs.map(asset => [asset.name, asset])];
-  await Promise.all(assets.map(async ([name, asset]) => {
-    const path = join(directory, name);
-    await mkdir(join(path, '..'), { recursive: true });
-    await fetchChecked(asset.url, path, asset);
-  }));
-  return gpu
-    ? { HISTO2MRI_CLEAN_FIXTURES: directory, HISTO2MRI_GPU_FIXTURES: directory }
-    : { HISTO2MRI_CLEAN_FIXTURES: directory };
-}
-
 // Apps that fetch their own pinned data once a flag is set.
 const flag = (name) => ({ env: [name], provision: async () => ({ [name]: '1' }) });
 
 export const provisioners = {
   histo2mri: {
     env: ['HISTO2MRI_CLEAN_FIXTURES', 'HISTO2MRI_GPU_FIXTURES'],
-    provision: cache => histo2mriFixtures(cache, true),
-    cpu: { env: ['HISTO2MRI_CLEAN_FIXTURES'], provision: histo2mriFixtures },
+    provision: async (cache) => {
+      const manifest = JSON.parse(await readFile(join(root, 'apps/histo2mri/e2e/nextbrain-reference.json'), 'utf8'));
+      const directory = join(cache, 'histo2mri-nextbrain');
+      const full = process.env.HISTO2MRI_FULL_WEBGPU === '1';
+      const prefix = full ? '' : 'crop/';
+      const names = [
+        'sub-NBEX919_sample-P2306_stain-HE_desc-clean_BF.tif',
+        'sub-NBEX919_sample-P2306_stain-HE_desc-tissue_mask.tif',
+        ...['raw_T1w.nii.gz', 'cpu_T1w.nii.gz', 'cpu_brain_mask.nii.gz'].map(name => prefix + name),
+        ...(full ? ['cpu_registration_grid.npz'] : []),
+      ];
+      const assets = [...names.map(name => [name, manifest.fixtures[name]]), ...manifest.cleanInputs.map(asset => [asset.name, asset])];
+      await Promise.all(assets.map(async ([name, asset]) => {
+        const path = join(directory, name);
+        await mkdir(join(path, '..'), { recursive: true });
+        await fetchChecked(asset.url, path, asset);
+      }));
+      return { HISTO2MRI_CLEAN_FIXTURES: directory, HISTO2MRI_GPU_FIXTURES: directory };
+    },
+    cpu: {
+      env: ['HISTO2MRI_CLEAN_FIXTURES'],
+      provision: async (cache) => {
+        const manifest = JSON.parse(await readFile(join(root, 'apps/histo2mri/e2e/nextbrain-reference.json'), 'utf8'));
+        const directory = join(cache, 'histo2mri-nextbrain');
+        const names = [
+          'sub-NBEX919_sample-P2306_stain-HE_desc-clean_BF.tif',
+          'sub-NBEX919_sample-P2306_stain-HE_desc-tissue_mask.tif',
+        ];
+        const assets = [...names.map(name => [name, manifest.fixtures[name]]), ...manifest.cleanInputs.map(asset => [asset.name, asset])];
+        await Promise.all(assets.map(async ([name, asset]) => {
+          const path = join(directory, name);
+          await mkdir(join(path, '..'), { recursive: true });
+          await fetchChecked(asset.url, path, asset);
+        }));
+        return { HISTO2MRI_CLEAN_FIXTURES: directory };
+      },
+    },
   },
   sdc: {
     env: ['SDC_EXAMPLE_DIR', 'SDC_WEBGPU_REFERENCE_DIR'],
