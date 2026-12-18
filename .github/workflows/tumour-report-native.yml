@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/tumour-report-native.yml'
       - 'packages/tumour-report/**'
+      - 'apps/tumour-report/automation.json'
       - 'apps/tumour-report/examples.json'
       - 'apps/tumour-report/package.json'
       - 'packages/greedy/**'
@@ -17,6 +18,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/tumour-report/**'
+      - 'apps/tumour-report/automation.json'
       - 'apps/tumour-report/examples.json'
       - 'apps/tumour-report/package.json'
       - 'packages/greedy/**'
@@ -66,6 +68,7 @@ jobs:
     with:
       package: packages/tumour-report
       allowed_app_paths: |
+        apps/tumour-report/automation.json
         apps/tumour-report/examples.json
         apps/tumour-report/package.json
       targets: >-

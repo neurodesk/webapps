@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/plasmid-verify-native.yml'
       - 'packages/plasmid-verify/**'
+      - 'apps/plasmid-verify/automation.json'
       - 'apps/plasmid-verify/package.json'
   push:
     branches: [main]
@@ -14,6 +15,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/plasmid-verify/**'
+      - 'apps/plasmid-verify/automation.json'
       - 'apps/plasmid-verify/package.json'
   # A pull request that changes only paths in the gate's shared_paths starts native.yml instead,
   # which calls this workflow when the change reaches it; its nightly run is this workflow's sweep.
@@ -55,6 +57,7 @@ jobs:
     with:
       package: packages/plasmid-verify
       allowed_app_paths: |
+        apps/plasmid-verify/automation.json
         apps/plasmid-verify/package.json
       targets: >-
         [{"os": "ubuntu-22.04", "platform": "linux-x64"},

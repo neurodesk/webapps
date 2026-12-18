@@ -46,6 +46,7 @@ jobs:
     with:
       workflow: dwidenoise-native
       portable_app_paths: |
+        apps/dwidenoise/automation.json
         apps/dwidenoise/examples.json
         apps/dwidenoise/package.json
       shared_paths: |
@@ -95,6 +96,7 @@ jobs:
     with:
       package: packages/dwidenoise
       allowed_app_paths: |
+        apps/dwidenoise/automation.json
         apps/dwidenoise/examples.json
         apps/dwidenoise/package.json
       targets: >-

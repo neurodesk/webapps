@@ -16,7 +16,8 @@ export const MODEL_ASSETS = MODELS.map(model => ({
 }));
 const MODEL_SET = createHash('sha256').update(JSON.stringify(MODEL_ASSETS.map(asset => asset.sha256))).digest('hex').slice(0, 16);
 export function selectModel(key = 'wholebody-v1.4') {
-  const index = MODELS.findIndex((model, index) => MODEL_KEYS[index] === key || (model.id === key && model.status === 'active') || (model.id === key && !MODELS.some(other => other.id === key && other.status === 'active')));
+  const normalized = typeof key === 'string' && key.startsWith('musclemap-') ? key.slice('musclemap-'.length) : key;
+  const index = MODELS.findIndex((model, index) => MODEL_KEYS[index] === normalized || (model.id === normalized && model.status === 'active') || (model.id === normalized && !MODELS.some(other => other.id === normalized && other.status === 'active')));
   if (index < 0) throw new Error(`Unknown model "${key}". Choose ${MODEL_KEYS.join(', ')}.`);
   return { model: MODELS[index], asset: MODEL_ASSETS[index] };
 }

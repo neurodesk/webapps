@@ -46,6 +46,7 @@ jobs:
     with:
       workflow: elastix-native
       portable_app_paths: |
+        apps/elastix/automation.json
         apps/elastix/e2e/fixtures.mjs
         apps/elastix/examples.json
         apps/elastix/package.json
@@ -93,6 +94,7 @@ jobs:
     with:
       package: packages/elastix
       allowed_app_paths: |
+        apps/elastix/automation.json
         apps/elastix/e2e/fixtures.mjs
         apps/elastix/examples.json
         apps/elastix/package.json

@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/stardist-native.yml'
       - 'packages/stardist/**'
+      - 'apps/stardist/automation.json'
       - 'apps/stardist/examples.json'
       - 'apps/stardist/package.json'
       - 'apps/stardist/validation/reference.json'
@@ -17,6 +18,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/stardist/**'
+      - 'apps/stardist/automation.json'
       - 'apps/stardist/examples.json'
       - 'apps/stardist/package.json'
       - 'apps/stardist/validation/reference.json'
@@ -64,6 +66,7 @@ jobs:
     with:
       package: packages/stardist
       allowed_app_paths: |
+        apps/stardist/automation.json
         apps/stardist/examples.json
         apps/stardist/package.json
         apps/stardist/validation/reference.json

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 // ONNX Runtime otherwise writes telemetry state under the user's home directory.
@@ -67,6 +69,7 @@ try {
       threads: { type: 'string' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -104,6 +107,19 @@ try {
         offline: values.offline,
         onProgress: reportProgress(),
       });
+      if (values.report) {
+        const [segFile, statsFile] = result.files;
+        await writeFile(resolve(values.report), `${JSON.stringify({
+          schemaVersion: 1,
+          app: 'totalsegmentator',
+          operation: 'segment',
+          artifacts: [
+            { role: 'segmentation', path: join(result.output, segFile) },
+            { role: 'statistics', path: join(result.output, statsFile) },
+          ],
+          metrics: { task: result.task, resolution: result.resolution, structures: result.structures, totalMl: result.totalMl },
+        }, null, 2)}\n`);
+      }
       console.log(JSON.stringify(result));
     }
   }

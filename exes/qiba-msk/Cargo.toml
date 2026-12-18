@@ -1,0 +1,31 @@
+[package]
+name = "neurodesk-qiba-msk"
+version = "0.1.20261218"
+edition = "2021"
+license = "Apache-2.0"
+description = "Pure-Rust cross-platform QIBA MSK cartilage segmentation, rigid/FoR alignment, and mono-exponential T1rho/T2 relaxometry CLI"
+
+[[bin]]
+name = "qiba-msk"
+path = "src/main.rs"
+
+[features]
+default = []
+test-helpers = []
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+ndarray = "0.16"
+nifti = { version = "0.17", features = ["nalgebra_affine"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tract-onnx = { version = "0.23", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1

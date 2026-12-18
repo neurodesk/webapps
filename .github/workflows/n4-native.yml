@@ -46,6 +46,7 @@ jobs:
     with:
       workflow: n4-native
       portable_app_paths: |
+        apps/n4/automation.json
         apps/n4/examples.json
         apps/n4/package.json
       shared_paths: |
@@ -97,6 +98,7 @@ jobs:
     with:
       package: packages/n4
       allowed_app_paths: |
+        apps/n4/automation.json
         apps/n4/examples.json
         apps/n4/package.json
       targets: >-

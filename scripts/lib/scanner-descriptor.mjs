@@ -1,0 +1,368 @@
+// Build, validate and expand resolved `scanner.json` run descriptors derived from
+// apps/<id>/automation.json + portable release metadata.
+// Uses only Node built-ins so both release tooling and standalone checks can import it.
+import { createHash } from 'node:crypto';
+
+export const SCANNER_DESCRIPTOR_SCHEMA_VERSION = 1;
+
+const SAFE_ID = /^[a-z][a-z0-9-]*$/;
+const SAFE_FIELD = /^[a-z][a-zA-Z0-9_-]*$/;
+const SAFE_REL_PATH = /^(?![/\\])(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+$/;
+const PLACEHOLDER_RE = /\{([^{}]+)\}/g;
+const VALID_PLACEHOLDER = /^(?:input:[a-z][a-zA-Z0-9_-]*|output_dir|output_file|report|opt:[a-z][a-zA-Z0-9_-]*|threads)$/;
+const VALID_ENCODINGS = new Set(['intensity-image', 'label-map', 'quantitative-map', 'dwi-4d', 'qc-report']);
+const VALID_GRID_MODES = new Set(['source-slices', 'nifti-grid', 'none']);
+const VALID_GRID_CHECKS = new Set(['exact-input', 'none']);
+const VALID_LAYOUTS = new Set(['single-top-dir', 'flat']);
+const VALID_CAPABILITIES = new Set([
+  'input.3d-nifti',
+  'input.4d-dwi',
+  'input.bval',
+  'input.bvec',
+  'input.json-sidecar',
+  'output.nifti-grid',
+  'output.qc-report',
+]);
+
+function assertSafeArgToken(token, where, inputRoles, optionNames) {
+  if (typeof token !== 'string' || !token.length) {
+    throw new Error(`${where}: argv token must be a non-empty string`);
+  }
+  // Check for unbalanced braces or disallowed placeholder names.
+  let stripped = token;
+  for (const match of token.matchAll(PLACEHOLDER_RE)) {
+    const key = match[1];
+    if (!VALID_PLACEHOLDER.test(key)) {
+      throw new Error(`${where}: disallowed placeholder {${key}}`);
+    }
+    if (key.startsWith('input:')) {
+      const role = key.slice('input:'.length);
+      if (!inputRoles.has(role)) throw new Error(`${where}: unknown input placeholder {${key}}`);
+    } else if (key.startsWith('opt:')) {
+      const name = key.slice('opt:'.length);
+      if (!optionNames.has(name)) throw new Error(`${where}: unknown option placeholder {${key}}`);
+    }
+    stripped = stripped.replace(match[0], '');
+  }
+  if (stripped.includes('{') || stripped.includes('}')) {
+    throw new Error(`${where}: unbalanced braces in token ${JSON.stringify(token)}`);
+  }
+}
+
+const ALLOWED_TOP_LEVEL_KEYS = new Set([
+  'schemaVersion', 'app', 'operation', 'version', 'target', 'executable',
+  'archiveLayout', 'displayName', 'description', 'notices', 'selfCheck',
+  'invocation', 'inputs', 'options', 'outputs',
+]);
+
+export function validateScannerDescriptor(descriptor) {
+  if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
+    throw new Error('scanner.json: must be a JSON object');
+  }
+  for (const key of Object.keys(descriptor)) {
+    if (!ALLOWED_TOP_LEVEL_KEYS.has(key)) {
+      throw new Error(`scanner.json: unexpected top-level field "${key}"`);
+    }
+  }
+  if (descriptor.schemaVersion !== SCANNER_DESCRIPTOR_SCHEMA_VERSION) {
+    throw new Error(`scanner.json: unsupported schemaVersion ${descriptor.schemaVersion}`);
+  }
+  if (!SAFE_ID.test(descriptor.app || '')) throw new Error(`scanner.json: invalid app id ${descriptor.app}`);
+  if (!/^\d+\.\d+\.\d+$/.test(descriptor.version || '')) throw new Error(`scanner.json: invalid version ${descriptor.version}`);
+  if (!['linux-x64', 'windows-x64', 'macos-arm64'].includes(descriptor.target)) {
+    throw new Error(`scanner.json: unsupported target ${descriptor.target}`);
+  }
+  if (!SAFE_REL_PATH.test(descriptor.executable || '') || descriptor.executable.includes('\\')) {
+    throw new Error(`scanner.json: unsafe executable path ${descriptor.executable}`);
+  }
+  if (!VALID_LAYOUTS.has(descriptor.archiveLayout)) {
+    throw new Error(`scanner.json: invalid archiveLayout ${descriptor.archiveLayout}`);
+  }
+  if (typeof descriptor.displayName !== 'string' || !descriptor.displayName.trim()) {
+    throw new Error('scanner.json: missing displayName');
+  }
+  if (typeof descriptor.description !== 'string' || !descriptor.description.trim()) {
+    throw new Error('scanner.json: missing description');
+  }
+  if (!Array.isArray(descriptor.notices) || !descriptor.notices.every((p) => SAFE_REL_PATH.test(p) && !p.includes('\\'))) {
+    throw new Error('scanner.json: notices must be safe relative paths');
+  }
+
+  const sc = descriptor.selfCheck;
+  if (!sc || !Array.isArray(sc.args) || !sc.args.length || !sc.args.every((a) => typeof a === 'string' && a.length)) {
+    throw new Error('scanner.json: selfCheck.args must be a non-empty string array');
+  }
+  if (!Number.isSafeInteger(sc.minFreeRamMiB) || sc.minFreeRamMiB <= 0) {
+    throw new Error('scanner.json: selfCheck.minFreeRamMiB must be a positive integer');
+  }
+
+  if (!Array.isArray(descriptor.inputs) || !descriptor.inputs.length) {
+    throw new Error('scanner.json: inputs must be non-empty');
+  }
+  const inputRoles = new Set();
+  for (const input of descriptor.inputs) {
+    if (!SAFE_FIELD.test(input?.role || '')) throw new Error(`scanner.json: invalid input role ${input?.role}`);
+    if (inputRoles.has(input.role)) throw new Error(`scanner.json: duplicate input role ${input.role}`);
+    inputRoles.add(input.role);
+    if (typeof input.required !== 'boolean') throw new Error(`scanner.json: input ${input.role} requires boolean required`);
+  }
+
+  const options = descriptor.options ?? [];
+  if (!Array.isArray(options)) throw new Error('scanner.json: options must be an array');
+  const optionNames = new Set();
+  for (const opt of options) {
+    if (!SAFE_FIELD.test(opt?.name || '')) throw new Error(`scanner.json: invalid option name ${opt?.name}`);
+    if (optionNames.has(opt.name)) throw new Error(`scanner.json: duplicate option ${opt.name}`);
+    optionNames.add(opt.name);
+    if (!['string', 'number', 'integer', 'boolean'].includes(opt.type)) {
+      throw new Error(`scanner.json: option ${opt.name} has unsupported type ${opt.type}`);
+    }
+  }
+
+  if (!Array.isArray(descriptor.outputs) || !descriptor.outputs.length) {
+    throw new Error('scanner.json: outputs must be non-empty');
+  }
+  const outputRoles = new Set();
+  for (const out of descriptor.outputs) {
+    if (!SAFE_FIELD.test(out?.role || '')) throw new Error(`scanner.json: invalid output role ${out?.role}`);
+    if (outputRoles.has(out.role)) throw new Error(`scanner.json: duplicate output role ${out.role}`);
+    outputRoles.add(out.role);
+    if (!VALID_ENCODINGS.has(out.encoding)) throw new Error(`scanner.json: invalid output encoding ${out.encoding}`);
+    if (!VALID_GRID_MODES.has(out.gridMode)) throw new Error(`scanner.json: invalid gridMode ${out.gridMode}`);
+    if (!VALID_GRID_CHECKS.has(out.gridCheck)) throw new Error(`scanner.json: invalid gridCheck ${out.gridCheck}`);
+    if (typeof out.seriesDescription !== 'string' || !out.seriesDescription.trim() || out.seriesDescription.length > 64) {
+      throw new Error(`scanner.json: output ${out.role} requires seriesDescription (1..64 chars)`);
+    }
+    if (typeof out.derivationDescription !== 'string' || !out.derivationDescription.trim()) {
+      throw new Error(`scanner.json: output ${out.role} requires derivationDescription`);
+    }
+    if (out.encoding === 'quantitative-map' && (!out.ucumUnit || typeof out.ucumUnit !== 'string')) {
+      throw new Error(`scanner.json: quantitative output ${out.role} requires ucumUnit`);
+    }
+  }
+
+  const inv = descriptor.invocation;
+  if (!inv || !Array.isArray(inv.args) || !inv.args.length) {
+    throw new Error('scanner.json: invocation.args must be non-empty');
+  }
+  for (const token of inv.args) assertSafeArgToken(token, 'invocation.args', inputRoles, optionNames);
+  if (inv.optionalArgs) {
+    for (const [role, tokens] of Object.entries(inv.optionalArgs)) {
+      if (!inputRoles.has(role)) throw new Error(`invocation.optionalArgs: unknown input role ${role}`);
+      if (!Array.isArray(tokens) || !tokens.length) throw new Error(`invocation.optionalArgs.${role}: must be non-empty`);
+      for (const token of tokens) assertSafeArgToken(token, `invocation.optionalArgs.${role}`, inputRoles, optionNames);
+    }
+  }
+  if (inv.optionArgs) {
+    for (const [name, spec] of Object.entries(inv.optionArgs)) {
+      if (!optionNames.has(name)) throw new Error(`invocation.optionArgs: unknown option ${name}`);
+      if (Array.isArray(spec)) {
+        for (const token of spec) assertSafeArgToken(token, `invocation.optionArgs.${name}`, inputRoles, optionNames);
+      } else if (spec && typeof spec === 'object') {
+        for (const branch of ['true', 'false']) {
+          if (spec[branch] !== undefined) {
+            if (!Array.isArray(spec[branch])) throw new Error(`invocation.optionArgs.${name}.${branch}: must be an array`);
+            for (const token of spec[branch]) assertSafeArgToken(token, `invocation.optionArgs.${name}.${branch}`, inputRoles, optionNames);
+          }
+        }
+      } else {
+        throw new Error(`invocation.optionArgs.${name}: invalid template`);
+      }
+    }
+  }
+  if (!Number.isSafeInteger(inv.timeoutSecs) || inv.timeoutSecs <= 0 || inv.timeoutSecs > 86400) {
+    throw new Error('scanner.json: invocation.timeoutSecs must be in 1..86400');
+  }
+  if (!Array.isArray(inv.capabilities) || !inv.capabilities.every((cap) => VALID_CAPABILITIES.has(cap))) {
+    throw new Error('scanner.json: invalid invocation.capabilities');
+  }
+  if (typeof inv.reportFlag !== 'string' || !/^--[a-z][a-z0-9-]*$/.test(inv.reportFlag)) {
+    throw new Error('scanner.json: invalid invocation.reportFlag');
+  }
+  return descriptor;
+}
+
+export function buildScannerDescriptor({
+  contract,
+  version,
+  target,
+  executable,
+  archiveLayout = 'single-top-dir',
+  notices = ['LICENSE', 'NOTICE'],
+}) {
+  const opName = contract.defaultOperation;
+  const op = contract.operations[opName];
+  if (!op?.scanner) throw new Error(`${contract.app}: automation.json default operation "${opName}" lacks a scanner binding`);
+  const s = op.scanner;
+
+  const inputs = s.inputs.map((entry) => {
+    const def = op.inputs[entry.role];
+    const kind = entry.kind ?? (def.type === 'neuro:volume' ? 'volume' : 'sidecar');
+    return {
+      role: entry.role,
+      kind,
+      required: entry.required ?? true,
+      type: def.type,
+      formats: def.formats ?? ['nifti'],
+      description: def.description,
+      allowEnhancedMr: entry.allowEnhancedMr ?? true,
+      minContrasts: entry.minContrasts ?? 1,
+      ...(entry.modalityHint ? { modalityHint: entry.modalityHint } : {}),
+    };
+  });
+
+  const optionArgNames = new Set(Object.keys(s.invocation.optionArgs ?? {}));
+  const overrides = s.optionOverrides ?? {};
+  const options = Object.entries(op.parameters ?? {})
+    .filter(([name]) => optionArgNames.has(name))
+    .map(([name, param]) => {
+      const merged = { ...param, ...(overrides[name] ?? {}) };
+      return {
+        name,
+        type: merged.type,
+        description: merged.description,
+        ...(merged.enum ? { enum: merged.enum } : {}),
+        ...(merged.minimum !== undefined ? { minimum: merged.minimum } : {}),
+        ...(merged.maximum !== undefined ? { maximum: merged.maximum } : {}),
+        ...(merged.default !== undefined ? { default: merged.default } : {}),
+      };
+    });
+
+  const outputs = s.outputs.map((out) => {
+    const art = op.artifacts[out.role];
+    return {
+      role: out.role,
+      encoding: out.encoding,
+      mediaType: art?.mediaType ?? (out.encoding === 'qc-report' ? 'application/json' : 'application/gzip'),
+      space: art?.space ?? (out.gridMode === 'nifti-grid' ? 'subject-1mm' : 'input'),
+      ...(art?.labelSystem ? { labelSystem: art.labelSystem } : {}),
+      seriesDescription: out.seriesDescription,
+      ...(out.imageType ? { imageType: out.imageType } : {}),
+      derivationDescription: out.derivationDescription,
+      ...(out.ucumUnit ? { ucumUnit: out.ucumUnit } : {}),
+      gridMode: out.gridMode ?? 'source-slices',
+      gridCheck: out.gridCheck ?? 'exact-input',
+      minInBoundsPercent: out.minInBoundsPercent ?? 50,
+      requireNonzeroVoxels: out.requireNonzeroVoxels ?? true,
+      allowEmptyMask: out.allowEmptyMask ?? false,
+      required: out.required ?? true,
+    };
+  });
+
+  return validateScannerDescriptor({
+    schemaVersion: SCANNER_DESCRIPTOR_SCHEMA_VERSION,
+    app: contract.app,
+    operation: opName,
+    version,
+    target,
+    executable,
+    archiveLayout,
+    displayName: s.displayName,
+    description: s.description,
+    notices,
+    selfCheck: {
+      args: [...s.selfCheck.args],
+      minFreeRamMiB: s.selfCheck.minFreeRamMiB,
+    },
+    invocation: {
+      args: [...s.invocation.args],
+      ...(s.invocation.optionalArgs ? { optionalArgs: s.invocation.optionalArgs } : {}),
+      ...(s.invocation.optionArgs ? { optionArgs: s.invocation.optionArgs } : {}),
+      timeoutSecs: s.invocation.timeoutSecs ?? 1800,
+      capabilities: s.invocation.capabilities ?? ['input.3d-nifti'],
+      reportFlag: s.invocation.reportFlag ?? '--report',
+    },
+    inputs,
+    options,
+    outputs,
+  });
+}
+
+// Expand a validated scanner.json invocation into a literal argv array (never a shell string).
+export function expandScannerCommand(descriptor, {
+  inputs = {},
+  outputDir,
+  outputFile,
+  reportPath,
+  options = {},
+  threads,
+}) {
+  validateScannerDescriptor(descriptor);
+  const resolvedOptions = {};
+  for (const opt of descriptor.options ?? []) {
+    const val = Object.hasOwn(options, opt.name) ? options[opt.name] : opt.default;
+    if (val === undefined) continue;
+    if (opt.enum && !opt.enum.includes(val)) {
+      throw new Error(`${descriptor.app}: invalid value ${JSON.stringify(val)} for option ${opt.name}`);
+    }
+    resolvedOptions[opt.name] = val;
+  }
+
+  for (const input of descriptor.inputs) {
+    if (input.required && !inputs[input.role]) {
+      throw new Error(`${descriptor.app}: missing required input role "${input.role}"`);
+    }
+  }
+
+  const substitute = (token) => token.replace(PLACEHOLDER_RE, (_, key) => {
+    if (key === 'output_dir') {
+      if (!outputDir) throw new Error(`${descriptor.app}: outputDir is required`);
+      return outputDir;
+    }
+    if (key === 'output_file') {
+      if (!outputFile) throw new Error(`${descriptor.app}: outputFile is required`);
+      return outputFile;
+    }
+    if (key === 'report') {
+      if (!reportPath) throw new Error(`${descriptor.app}: reportPath is required`);
+      return reportPath;
+    }
+    if (key === 'threads') {
+      return String(threads ?? 1);
+    }
+    if (key.startsWith('input:')) {
+      const role = key.slice('input:'.length);
+      if (!inputs[role]) throw new Error(`${descriptor.app}: missing input path for role "${role}"`);
+      return inputs[role];
+    }
+    if (key.startsWith('opt:')) {
+      const name = key.slice('opt:'.length);
+      if (!Object.hasOwn(resolvedOptions, name)) throw new Error(`${descriptor.app}: missing value for option "${name}"`);
+      return String(resolvedOptions[name]);
+    }
+    throw new Error(`${descriptor.app}: unsupported placeholder {${key}}`);
+  });
+
+  const argv = descriptor.invocation.args.map(substitute);
+  for (const [role, tokens] of Object.entries(descriptor.invocation.optionalArgs ?? {})) {
+    if (inputs[role]) {
+      for (const token of tokens) argv.push(substitute(token));
+    }
+  }
+  for (const [name, spec] of Object.entries(descriptor.invocation.optionArgs ?? {})) {
+    if (!Object.hasOwn(resolvedOptions, name)) continue;
+    const val = resolvedOptions[name];
+    if (Array.isArray(spec)) {
+      for (const token of spec) argv.push(substitute(token));
+    } else {
+      const branch = val ? spec.true : spec.false;
+      for (const token of branch ?? []) argv.push(substitute(token));
+    }
+  }
+  return argv;
+}
+
+export function canonicalJsonBytes(value) {
+  const sort = (node) => {
+    if (Array.isArray(node)) return node.map(sort);
+    if (node && typeof node === 'object') {
+      return Object.fromEntries(Object.keys(node).sort().map((key) => [key, sort(node[key])]));
+    }
+    return node;
+  };
+  return Buffer.from(`${JSON.stringify(sort(value), null, 2)}\n`, 'utf8');
+}
+
+export function descriptorSha256(descriptor) {
+  return createHash('sha256').update(canonicalJsonBytes(descriptor)).digest('hex');
+}

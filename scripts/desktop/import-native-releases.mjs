@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { externalCatalog, nativeReleases, portableSpecs } from '../lib/native-releases.mjs';
+import { applyScannerReleases, loadScannerReleases } from '../lib/scanner-releases.mjs';
 import { catalogReleases, parseReleases } from '../lib/standalone-import.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -34,4 +35,5 @@ for (const [id, sources] of natives) {
     console.log(`${id}: ${spec.repository} ${spec.tag} from its release.json pins`);
   }
 }
+applyScannerReleases(updated, await loadScannerReleases(root));
 await writeFile(path, `${JSON.stringify(updated, null, 2)}\n`);

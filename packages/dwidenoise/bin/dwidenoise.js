@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkInstallation, denoise } from '../src/node.js';
 
@@ -51,6 +52,7 @@ try {
       bvec: { type: 'string' },
       json: { type: 'string' },
       threads: { type: 'string' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -78,6 +80,15 @@ try {
         if (percent > reported) process.stderr.write(`${(reported = percent)}%\n`);
       },
     });
+    if (values.report) {
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'dwidenoise',
+        operation: 'denoise',
+        artifacts: result.files.map(({ role, name }) => ({ role, path: join(result.output, name) })),
+        metrics: result.provenance,
+      }, null, 2)}\n`);
+    }
     process.stderr.write(`${JSON.stringify(result.provenance)}\n`);
     console.log(result.output);
   }

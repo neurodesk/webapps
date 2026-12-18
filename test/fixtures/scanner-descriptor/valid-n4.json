@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "app": "n4",
+  "operation": "correct",
+  "version": "0.1.20261218",
+  "target": "linux-x64",
+  "executable": "n4",
+  "archiveLayout": "single-top-dir",
+  "displayName": "N4 Bias Correction",
+  "description": "N4ITK bias field inhomogeneity correction",
+  "notices": ["LICENSE", "NOTICE"],
+  "selfCheck": {
+    "args": ["self-check"],
+    "minFreeRamMiB": 1024
+  },
+  "invocation": {
+    "args": ["{input:image}", "{output_dir}", "--report", "{report}"],
+    "optionArgs": {
+      "shrink": ["--shrink", "{opt:shrink}"]
+    },
+    "timeoutSecs": 900,
+    "capabilities": ["input.3d-nifti"],
+    "reportFlag": "--report"
+  },
+  "inputs": [
+    {
+      "role": "image",
+      "required": true,
+      "type": "file",
+      "formats": ["nifti"],
+      "description": "Input 3D MR volume",
+      "allowEnhancedMr": true,
+      "minContrasts": 1
+    }
+  ],
+  "options": [
+    {
+      "name": "shrink",
+      "type": "string",
+      "description": "Shrink factor",
+      "enum": ["1", "2", "3", "4"],
+      "default": "4"
+    }
+  ],
+  "outputs": [
+    {
+      "role": "image",
+      "encoding": "intensity-image",
+      "mediaType": "application/gzip",
+      "space": "input",
+      "seriesDescription": "N4 Bias Corrected",
+      "imageType": "DERIVED\\PRIMARY\\OTHER",
+      "derivationDescription": "Neurodesk N4 shrink={opt:shrink}",
+      "gridMode": "source-slices",
+      "gridCheck": "exact-input",
+      "minInBoundsPercent": 50,
+      "requireNonzeroVoxels": true,
+      "allowEmptyMask": false,
+      "required": true
+    }
+  ]
+}

@@ -93,7 +93,44 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Degibbs",
+        "description": "Gibbs ringing removal (MRtrix3 mrdegibbs WASM)",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 2048
+        },
+        "invocation": {
+          "args": ["{input:image}", "{output_dir}", "--report", "{report}"],
+          "optionalArgs": {
+            "sidecar": ["--json", "{input:sidecar}"]
+          },
+          "optionArgs": {
+            "sliceAxes": ["--axes", "{opt:sliceAxes}"]
+          },
+          "timeoutSecs": 1800,
+          "capabilities": ["input.3d-nifti"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "sidecar", "required": false, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "image",
+            "encoding": "intensity-image",
+            "seriesDescription": "Degibbs corrected",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\DEGIBBS",
+            "derivationDescription": "Derived from MRtrix3 mrdegibbs Gibbs ringing removal",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

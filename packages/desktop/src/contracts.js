@@ -68,6 +68,68 @@ const operationParameter = z.lazy(() => z.strictObject({
   default: z.json().optional(),
   required: z.literal(true).optional(),
 }));
+const scannerPlaceholder = /^([^{}]|\{(?:input:[a-z][a-zA-Z0-9_-]*|output_dir|output_file|report|opt:[a-z][a-zA-Z0-9_-]*|threads)\})+$/;
+const scannerArg = z.string().min(1).regex(scannerPlaceholder, 'Scanner argv tokens may only use closed placeholders {input:<role>}, {output_dir}, {output_file}, {report}, {opt:<name>}, or {threads}');
+
+const scannerBindingSchema = z.strictObject({
+  displayName: z.string().min(1),
+  description: z.string().min(1),
+  selfCheck: z.strictObject({
+    args: z.array(z.string().min(1)).min(1),
+    minFreeRamMiB: z.number().int().positive(),
+  }),
+  invocation: z.strictObject({
+    args: z.array(scannerArg).min(1),
+    optionalArgs: z.record(fieldName, z.array(scannerArg).min(1)).optional(),
+    optionArgs: z.record(fieldName, z.union([
+      z.array(scannerArg).min(1),
+      z.strictObject({
+        true: z.array(scannerArg).optional(),
+        false: z.array(scannerArg).optional(),
+      }),
+    ])).optional(),
+    timeoutSecs: z.number().int().positive().max(86400).default(1800),
+    capabilities: z.array(z.enum([
+      'input.3d-nifti',
+      'input.4d-dwi',
+      'input.bval',
+      'input.bvec',
+      'input.json-sidecar',
+      'output.nifti-grid',
+      'output.qc-report',
+    ])).default(['input.3d-nifti']),
+    reportFlag: z.string().regex(/^--[a-z][a-z0-9-]*$/).default('--report'),
+  }),
+  inputs: z.array(z.strictObject({
+    role: fieldName,
+    required: z.boolean().default(true),
+    kind: z.enum(['volume', 'sidecar']).optional(),
+    allowEnhancedMr: z.boolean().default(true),
+    minContrasts: z.number().int().positive().default(1),
+    modalityHint: z.string().min(1).optional(),
+  })).min(1),
+  optionOverrides: z.record(fieldName, z.strictObject({
+    default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    enum: z.array(z.union([z.string(), z.number(), z.boolean()])).min(1).optional(),
+    minimum: z.number().optional(),
+    maximum: z.number().optional(),
+  })).optional(),
+  outputs: z.array(z.strictObject({
+    role: fieldName,
+    encoding: z.enum(['intensity-image', 'label-map', 'quantitative-map', 'dwi-4d', 'qc-report']),
+    seriesDescription: z.string().min(1).max(64),
+    imageType: z.string().min(1).optional(),
+    derivationDescription: z.string().min(1),
+    ucumUnit: z.string().min(1).optional(),
+    gridMode: z.enum(['source-slices', 'nifti-grid', 'none']).default('source-slices'),
+    gridCheck: z.enum(['exact-input', 'none']).default('exact-input'),
+    minInBoundsPercent: z.number().min(0).max(100).default(50),
+    requireNonzeroVoxels: z.boolean().default(true),
+    allowEmptyMask: z.boolean().default(false),
+    required: z.boolean().default(true),
+  })).min(1),
+});
+
 const operationSchema = z.strictObject({
   title: z.string().min(1),
   description: z.string().min(1),
@@ -94,11 +156,39 @@ const operationSchema = z.strictObject({
   })),
   engines: z.array(z.enum(['browser', 'native'])).min(1),
   limits: operationLimitsSchema.optional(),
+  scanner: scannerBindingSchema.optional(),
 }).superRefine((operation, context) => {
   for (const role of Object.keys(operation.limits?.browser.inputs ?? {})) {
     const input = operation.inputs[role];
     if (!operation.engines.includes('browser') || input?.source !== 'files' || !input.formats?.includes('nifti')) {
       context.addIssue({ code: 'custom', path: ['limits', 'browser', 'inputs', role], message: 'Resource limits require a declared browser NIfTI file input' });
+    }
+  }
+  if (operation.scanner) {
+    const scannerInputRoles = new Set();
+    for (const [idx, entry] of operation.scanner.inputs.entries()) {
+      scannerInputRoles.add(entry.role);
+      if (!operation.inputs[entry.role]) {
+        context.addIssue({ code: 'custom', path: ['scanner', 'inputs', idx, 'role'], message: `Scanner input role "${entry.role}" is not declared in operation.inputs` });
+      }
+    }
+    for (const opt of Object.keys(operation.scanner.invocation.optionArgs ?? {})) {
+      if (!operation.parameters[opt]) {
+        context.addIssue({ code: 'custom', path: ['scanner', 'invocation', 'optionArgs', opt], message: `Scanner option "${opt}" is not declared in operation.parameters` });
+      }
+    }
+    for (const optRole of Object.keys(operation.scanner.invocation.optionalArgs ?? {})) {
+      if (!scannerInputRoles.has(optRole)) {
+        context.addIssue({ code: 'custom', path: ['scanner', 'invocation', 'optionalArgs', optRole], message: `Scanner optionalArgs role "${optRole}" is not declared in scanner.inputs` });
+      }
+    }
+    for (const [idx, out] of operation.scanner.outputs.entries()) {
+      if (out.encoding !== 'qc-report' && !operation.artifacts[out.role]) {
+        context.addIssue({ code: 'custom', path: ['scanner', 'outputs', idx, 'role'], message: `Scanner output role "${out.role}" is not declared in operation.artifacts` });
+      }
+      if (out.encoding === 'quantitative-map' && !out.ucumUnit) {
+        context.addIssue({ code: 'custom', path: ['scanner', 'outputs', idx, 'ucumUnit'], message: 'Quantitative map outputs must declare a UCUM unit' });
+      }
     }
   }
 });

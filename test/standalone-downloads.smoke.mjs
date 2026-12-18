@@ -85,15 +85,23 @@ async function verifyApp(browser, app) {
     } else if (catalog.apps[app.id].containers.length) {
       assert.equal(sections[0], 'Neurodesk containers');
     }
-    const openrecon = catalog.apps[app.id].openrecon;
-    const scanner = dialog.locator('section[aria-labelledby="standalone-openrecon"]');
-    await expect(scanner).toHaveCount(openrecon ? 1 : 0);
-    if (openrecon) {
-      if (downloads.length) assert.ok(sections.indexOf('OpenRecon · MRI scanner console') < sections.indexOf('Command line'));
-      await expect(scanner).toContainText(`Run the ${openrecon.label} container on the MRI scanner console`);
-      await expect(scanner.getByRole('link', { name: 'Siemens teamplay C2P exchange' })).toHaveAttribute('href', 'https://webclient.us.api.teamplay.siemens-healthineers.com/c2p');
-      await expect(scanner.getByRole('link', { name: 'neurodesk/openrecon', exact: true })).toHaveAttribute('href', 'https://github.com/neurodesk/openrecon/');
-      await expect(scanner.getByRole('link', { name: `${openrecon.label} recipe` })).toHaveAttribute('href', `https://github.com/neurodesk/openrecon/tree/main/recipes/${openrecon.recipe}`);
+    const appScanners = catalog.apps[app.id].scanners;
+    const scanner = dialog.locator('section[aria-labelledby="standalone-scanners"]');
+    await expect(scanner).toHaveCount(appScanners ? 1 : 0);
+    if (appScanners) {
+      if (downloads.length) assert.ok(sections.indexOf('MRI scanner console') < sections.indexOf('Command line'));
+      if (appScanners.openrecon) {
+        await expect(scanner).toContainText(`Run the ${appScanners.openrecon.label} container on the MRI scanner console`);
+        await expect(scanner.getByRole('link', { name: 'Siemens teamplay C2P exchange' })).toHaveAttribute('href', 'https://webclient.us.api.teamplay.siemens-healthineers.com/c2p');
+        await expect(scanner.getByRole('link', { name: 'neurodesk/openrecon', exact: true })).toHaveAttribute('href', 'https://github.com/neurodesk/openrecon/');
+        await expect(scanner.getByRole('link', { name: `${appScanners.openrecon.label} recipe` })).toHaveAttribute('href', `https://github.com/neurodesk/openrecon/tree/main/recipes/${appScanners.openrecon.recipe}`);
+      }
+      for (const platformId of ['pride', 'signaworks']) {
+        const entry = appScanners[platformId];
+        if (entry?.download?.url) {
+          await expect(scanner.locator(`a[href="${entry.download.url}"]`)).toHaveCount(1);
+        }
+      }
     }
     const links = await dialog.locator('a').evaluateAll(elements => elements.map(element => element.href));
     if (computeServer?.download) {

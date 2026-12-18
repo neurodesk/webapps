@@ -424,7 +424,12 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
         const catalog = await response.json();
         const { openStandalone } = await import(/* @vite-ignore */ new URL('ui/renderStandalone.js', metadata.componentsHref).href);
         await ensureWorkspaceStyles();
-        openStandalone({ title: metadata.title, app: catalog.apps[metadata.id], installed: document.documentElement.hasAttribute('data-neurodesk-offline') });
+        openStandalone({
+          title: metadata.title,
+          app: catalog.apps[metadata.id],
+          scanners: catalog.scanners,
+          installed: document.documentElement.hasAttribute('data-neurodesk-offline'),
+        });
       } catch (error) {
         console.error('Standalone information could not be loaded', error);
         window.alert('Standalone downloads could not be loaded. Please try again.');

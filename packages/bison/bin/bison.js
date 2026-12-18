@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 // ONNX Runtime otherwise writes telemetry state under the user's home directory.
@@ -43,6 +45,7 @@ try {
       'asset-dir': { type: 'string' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -73,6 +76,22 @@ try {
       offline: values.offline,
       onProgress,
     });
+    if (values.report) {
+      const artifacts = [];
+      for (const name of result.files) {
+        const path = join(result.output, name);
+        if (name.endsWith('_bison-labels.nii.gz')) artifacts.push({ role: 'labels', path });
+        else if (name.endsWith('_bison-mask.nii.gz')) artifacts.push({ role: 'mask', path });
+        else if (name.includes('_bison-prob-')) artifacts.push({ role: 'probabilities', path });
+      }
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'bison',
+        operation: 'segment',
+        artifacts,
+        metrics: { mode: result.mode, volumes: result.volumes },
+      }, null, 2)}\n`);
+    }
     console.log(JSON.stringify({ output: result.output, mode: result.mode, files: result.files, volumes: result.volumes }));
   }
 } catch (error) {

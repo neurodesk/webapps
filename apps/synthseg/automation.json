@@ -96,6 +96,40 @@
         "browser",
         "native"
       ],
+      "scanner": {
+        "displayName": "SynthSeg",
+        "description": "Whole-brain MRI segmentation (SynthSeg 2.0)",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 8192
+        },
+        "invocation": {
+          "args": ["{input:image}", "{output_dir}", "--offline", "--report", "{report}"],
+          "optionArgs": {
+            "mode": ["--mode", "{opt:mode}"],
+            "ct": { "true": ["--ct"], "false": ["--no-ct"] }
+          },
+          "timeoutSecs": 2400,
+          "capabilities": ["input.3d-nifti"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "labels",
+            "encoding": "label-map",
+            "seriesDescription": "SynthSeg labels",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SYNTHSEG_LABELS",
+            "derivationDescription": "Derived from SynthSeg 2.0 whole-brain segmentation; FreeSurfer integer labels",
+            "gridMode": "source-slices",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      },
       "limits": {
         "browser": {
           "inputs": {

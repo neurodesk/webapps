@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/lightsheet-atlas-native.yml'
       - 'packages/lightsheet-atlas/**'
+      - 'apps/lightsheet-atlas/automation.json'
       - 'apps/lightsheet-atlas/examples.json'
       - 'apps/lightsheet-atlas/package.json'
       - 'models/lightsheet-atlas.manifest.json'
@@ -20,6 +21,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/lightsheet-atlas/**'
+      - 'apps/lightsheet-atlas/automation.json'
       - 'apps/lightsheet-atlas/examples.json'
       - 'apps/lightsheet-atlas/package.json'
       - 'models/lightsheet-atlas.manifest.json'
@@ -70,6 +72,7 @@ jobs:
     with:
       package: packages/lightsheet-atlas
       allowed_app_paths: |
+        apps/lightsheet-atlas/automation.json
         apps/lightsheet-atlas/examples.json
         apps/lightsheet-atlas/package.json
       targets: >-

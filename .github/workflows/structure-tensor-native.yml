@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/structure-tensor-native.yml'
       - 'packages/structure-tensor/**'
+      - 'apps/structure-tensor/automation.json'
       - 'apps/structure-tensor/examples.json'
       - 'apps/structure-tensor/package.json'
       - 'apps/structure-tensor/validation/reference.json'
@@ -17,6 +18,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/structure-tensor/**'
+      - 'apps/structure-tensor/automation.json'
       - 'apps/structure-tensor/examples.json'
       - 'apps/structure-tensor/package.json'
       - 'apps/structure-tensor/validation/reference.json'
@@ -64,6 +66,7 @@ jobs:
     with:
       package: packages/structure-tensor
       allowed_app_paths: |
+        apps/structure-tensor/automation.json
         apps/structure-tensor/examples.json
         apps/structure-tensor/package.json
         apps/structure-tensor/validation/reference.json
