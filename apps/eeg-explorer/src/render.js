@@ -106,9 +106,9 @@ export function renderTracesView(canvas, locationEl, run, state) {
   for (let row = 0; row < visibleCh; row++) {
     const c = chStart + row;
     const midY = padT + (row + 0.5) * rowH;
-    const meta = run.channelsMeta[c];
-    const isBad = meta.qc.status === "bad";
-    const isFocus = c === state.focusChannelIdx;
+    const meta = run.channelsMeta?.[c];
+    const isBad = meta?.qc?.status === "bad";
+    const isFocus = !run.isPreview && c === state.focusChannelIdx;
 
     // Channel label
     ctx.fillStyle = isBad ? pal.bad : isFocus ? pal.accent : pal.text;
@@ -168,7 +168,9 @@ export function renderTracesView(canvas, locationEl, run, state) {
   ctx.textAlign = "right";
   ctx.fillText(`Ch ${chStart + 1}–${chEnd} / ${labels.length} · ±${uvScale} µV/ch`, padL + plotW, 14);
 
-  locationEl.textContent = `Traces · ${tAbsStart.toFixed(1)}–${(tAbsStart + winSec).toFixed(1)} s · ${run.recording.sampleRateHz} Hz`;
+  locationEl.textContent = run.isPreview
+    ? `Raw preview (DC-removed) · ${tAbsStart.toFixed(1)}–${(tAbsStart + winSec).toFixed(1)} s · ${run.recording.sampleRateHz} Hz`
+    : `Traces · ${tAbsStart.toFixed(1)}–${(tAbsStart + winSec).toFixed(1)} s · ${run.recording.sampleRateHz} Hz`;
 
   canvas.onpointermove = (event) => {
     const rect = canvas.getBoundingClientRect();

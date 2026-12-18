@@ -100,6 +100,10 @@ test("64-ch EDF and 32-ch 24-bit BDF examples run, switch all 5 views, export ve
     timeout: 60000,
   });
   await expect(page.locator("#fileInfo")).toContainText("64 EEG ch");
+  // Raw EEG traces must render immediately on load before clicking Analyze EEG
+  await expect(page.locator("#emptyState")).toBeHidden();
+  await expect(page.locator("#gl1")).toBeVisible();
+  await expect(page.locator("#location")).toContainText("Raw preview");
 
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 60000 });

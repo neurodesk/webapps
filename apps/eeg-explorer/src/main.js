@@ -107,6 +107,7 @@ $("recordingSlot").append(recordingField);
 
 let currentFile = null;
 let currentHeader = null;
+let currentPreview = null;
 let currentRun = null;
 let activeController = null;
 let activeMode = null; // "inspect" | "analyze" | null
@@ -219,6 +220,19 @@ function syncUi() {
   }
 }
 
+function syncTraceControls(source) {
+  const totalPages = Math.max(1, Math.ceil(source.traces.labels.length / viewState.channelsPerPage));
+  tracePageSelect.replaceChildren();
+  for (let p = 0; p < totalPages; p++) {
+    const a = p * viewState.channelsPerPage + 1;
+    const b = Math.min(source.traces.labels.length, (p + 1) * viewState.channelsPerPage);
+    tracePageSelect.add(new Option(`Ch ${a}–${b}`, String(p)));
+  }
+  const maxOffset = Math.max(0, source.recording.windowDurationSec - viewState.traceWindowSec);
+  traceScrub.max = String(maxOffset);
+  traceScrub.value = "0";
+}
+
 function clearResults() {
   currentRun = null;
   results.setActive(null);
@@ -226,6 +240,14 @@ function clearResults() {
   $("outputSection").open = false;
   $("report").hidden = true;
   $("report").replaceChildren();
+  if (currentPreview) {
+    viewState.activeView = "traces";
+    viewState.traceOffsetSec = 0;
+    viewState.channelPage = 0;
+    syncTraceControls(currentPreview);
+    renderActiveView();
+    return;
+  }
   $("gl1").hidden = true;
   $("emptyState").hidden = false;
   $("emptyState").textContent = currentFile ? "Recording ready · Analyze EEG" : "Choose an EDF or BDF recording or an example.";
@@ -247,21 +269,22 @@ function populateChannelSelector(eegChannels) {
 }
 
 function renderActiveView() {
-  if (!currentRun) return;
-  const view = viewState.activeView;
+  const source = currentRun || currentPreview;
+  if (!source) return;
+  const view = currentRun ? viewState.activeView : "traces";
   toolbar.setActive(view);
   const isTable = view === "metrics";
   $("gl1").hidden = isTable;
   $("report").hidden = !isTable;
   $("emptyState").hidden = true;
 
-  bandSelect.hidden = view !== "topomap" || !currentRun.topomaps;
+  bandSelect.hidden = view !== "topomap" || !currentRun?.topomaps;
   traceScaleSelect.hidden = view !== "traces";
-  tracePageSelect.hidden = view !== "traces" || currentRun.traces.labels.length <= viewState.channelsPerPage;
-  const maxOffset = Math.max(0, currentRun.recording.windowDurationSec - viewState.traceWindowSec);
+  tracePageSelect.hidden = view !== "traces" || source.traces.labels.length <= viewState.channelsPerPage;
+  const maxOffset = Math.max(0, source.recording.windowDurationSec - viewState.traceWindowSec);
   traceScrub.hidden = view !== "traces" || maxOffset <= 0;
 
-  if (view === "traces") renderTracesView($("gl1"), $("location"), currentRun, viewState);
+  if (view === "traces") renderTracesView($("gl1"), $("location"), source, viewState);
   else if (view === "psd") renderPsdView($("gl1"), $("location"), currentRun, viewState);
   else if (view === "spectrogram") renderSpectrogramView($("gl1"), $("location"), currentRun);
   else if (view === "topomap") renderTopomapView($("gl1"), $("location"), currentRun, viewState);
@@ -302,12 +325,12 @@ traceScrub.addEventListener("input", () => {
 });
 
 new ResizeObserver(() => {
-  if (currentRun && viewState.activeView !== "metrics") renderActiveView();
+  if ((currentRun || currentPreview) && viewState.activeView !== "metrics") renderActiveView();
 }).observe($("viewer"));
 
 // Re-render canvas when theme toggles between dark and light
 new MutationObserver(() => {
-  if (currentRun && viewState.activeView !== "metrics") renderActiveView();
+  if ((currentRun || currentPreview) && viewState.activeView !== "metrics") renderActiveView();
 }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-neurodesk-theme"] });
 
 async function loadRecording(file, { signal, fromExample = false } = {}) {
@@ -337,6 +360,7 @@ async function loadRecording(file, { signal, fromExample = false } = {}) {
 
     currentFile = file;
     currentHeader = header;
+    currentPreview = header.preview ?? null;
     populateChannelSelector(header.eegChannels);
     clearResults();
     // Always report the committed recording to pageDrop so replacing either a user file or a
@@ -477,17 +501,7 @@ async function runAnalysis(request = {}) {
     viewState.traceOffsetSec = 0;
     viewState.channelPage = 0;
 
-    // Populate channel page selector
-    const totalPages = Math.max(1, Math.ceil(result.traces.labels.length / viewState.channelsPerPage));
-    tracePageSelect.replaceChildren();
-    for (let p = 0; p < totalPages; p++) {
-      const a = p * viewState.channelsPerPage + 1;
-      const b = Math.min(result.traces.labels.length, (p + 1) * viewState.channelsPerPage);
-      tracePageSelect.add(new Option(`Ch ${a}–${b}`, String(p)));
-    }
-    const maxOffset = Math.max(0, result.recording.windowDurationSec - viewState.traceWindowSec);
-    traceScrub.max = String(maxOffset);
-    traceScrub.value = "0";
+    syncTraceControls(result);
 
     const filesMap = buildResultFiles(result);
     results.render(filesMap);

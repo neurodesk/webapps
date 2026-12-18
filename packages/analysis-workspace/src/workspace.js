@@ -9,7 +9,8 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { withTableHandoff } from "./tables.js";
-import { showReport, showSlices } from "./view.js";
+import { buildInputPreview } from "./preview.js";
+import { showImagePreview, showReport, showSlices } from "./view.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -60,6 +61,8 @@ export function createAnalysis({
   let stopView;
   let controller;
   let generation = 0;
+  let previewToken = 0;
+  const previewCache = new WeakMap();
   const imports = new Map();
   function cancelImports() {
     for (const pending of imports.values()) pending.abort();
@@ -110,6 +113,7 @@ export function createAnalysis({
     (message) => progress.setError(message)
   );
   function invalidate() {
+    previewToken++;
     transfers.render();
     stopView?.();
     stopView = null;
@@ -119,12 +123,47 @@ export function createAnalysis({
     $("report").hidden = true;
     $("report").replaceChildren();
     $("plane").hidden = true;
+    $("gl1").hidden = true;
     $("emptyState").hidden = false;
     $("gl1").width = 1;
     $("location").textContent = "";
     results.setActive(null);
     results.render();
     $("outputSection").open = false;
+  }
+  async function showInputPreview() {
+    if (output || controller || !Object.keys(inputs).length) return;
+    const token = ++previewToken;
+    const snapshot = { ...inputs };
+    let preview;
+    try {
+      preview = await buildInputPreview(operation.inputs, snapshot, previewCache);
+    } catch {
+      return;
+    }
+    if (token !== previewToken || output || controller || !preview) return;
+    stopView?.();
+    stopView = null;
+    if (preview.kind === "slices") {
+      $("report").hidden = true;
+      $("report").replaceChildren();
+      $("emptyState").hidden = true;
+      $("gl1").hidden = false;
+      stopView = showSlices($("gl1"), $("plane"), $("location"), preview);
+    } else if (preview.kind === "image") {
+      $("report").hidden = true;
+      $("report").replaceChildren();
+      $("plane").hidden = true;
+      $("emptyState").hidden = true;
+      $("gl1").hidden = false;
+      stopView = showImagePreview($("gl1"), $("location"), preview.file, preview.labelPrefix);
+    } else if (preview.kind === "table") {
+      $("gl1").hidden = true;
+      $("plane").hidden = true;
+      $("emptyState").hidden = true;
+      $("location").textContent = preview.title;
+      showReport($("report"), { title: preview.title, columns: preview.columns, rows: preview.rows }, preview.note, null);
+    }
   }
   function sync() {
     const busy = !!controller;
@@ -187,6 +226,7 @@ export function createAnalysis({
       beforeExample ??= Object.fromEntries(Object.keys(operation.parameters).map((key) => [key, $(key).value]));
       setParameters(example.automation?.parameters);
       sync();
+      void showInputPreview();
     },
   });
   for (const [role, spec] of Object.entries(operation.inputs)) {
@@ -246,6 +286,9 @@ export function createAnalysis({
       } finally {
         if (own === revision) imports.delete(role);
         sync();
+        if (own === revision && current === generation && !imports.size && !controller) {
+          void showInputPreview();
+        }
       }
     }
     field.onFiles(setFiles);
@@ -258,6 +301,7 @@ export function createAnalysis({
     invalidate();
     progress.reset("Settings changed");
     sync();
+    void showInputPreview();
   });
   async function run(request = {}) {
     if (controller) throw new Error("An analysis is in progress.");
@@ -313,6 +357,7 @@ export function createAnalysis({
     } finally {
       controller = null;
       sync();
+      if (!output && Object.keys(inputs).length) void showInputPreview();
     }
   }
   $("runButton").onclick = () => run().catch(() => {});
@@ -346,6 +391,7 @@ export function createAnalysis({
         inputs = incoming;
         sync();
         progress.reset(inputs.fixed ? "Transforms ready. Choose a moving image." : "Image loaded");
+        void showInputPreview();
       })
       .catch(failure);
   }
