@@ -382,7 +382,7 @@ function buildStudent(e, initial, run, send, read) {
 }
 
 import { trafficAdvice } from './venue.js';
-export function liveVoyage({ send, book, notebook }) {
+export function liveVoyage({ send, book, notebook, warmed }) {
   let state, paper, view, student, form, desk, privateKey, job, notice, pilotTest, bank;
   const read = () => state;
   function launch(kind, week, number, saved) {
@@ -498,7 +498,7 @@ export function liveVoyage({ send, book, notebook }) {
         () => (output.textContent = 'Running Python…'),
       );
       if (!abort.signal.aborted && output.isConnected) {
-        send({ type: 'ready', value: 'ready' });
+        warmed();
         if (!out.error) return out;
         output.textContent = out.error;
       }

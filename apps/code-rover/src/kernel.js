@@ -9,6 +9,7 @@ export class Notebook {
   worker = null;
   prepared = new Set();
   booted = false;
+  generation = 0;
 
   readyFor(imports = []) {
     return this.booted && !!this.worker && imports.every((name) => this.prepared.has(name));
@@ -18,6 +19,7 @@ export class Notebook {
   async prepare(imports = []) {
     // Reconnects share a pending cold start, including its failure. A Worker
     // handle alone tells us nothing about interpreter or package readiness.
+    const generation = this.generation;
     const failed = 'Start Python with Run when you’re ready.';
     while (this.warming || this.running) {
       if (this.warming) {
@@ -26,10 +28,11 @@ export class Notebook {
       } else {
         try {
           await this.running;
-        } catch {
-          return failed;
+        } catch (error) {
+          return error?.name === 'AbortError' ? 'Stopped' : failed;
         }
       }
+      if (generation !== this.generation) return 'Stopped';
     }
     if (this.readyFor(imports)) return 'Python ready';
     const controller = (this.preparer = new AbortController());
@@ -37,38 +40,44 @@ export class Notebook {
       .then(() => this.request({ imports, checks: [] }, '', controller.signal, null, '', true))
       .then(
         () => 'Python ready',
-        () => failed,
+        (error) => (controller.signal.aborted || error?.name === 'AbortError' ? 'Stopped' : failed),
       )
       .finally(() => {
-        this.preparer = this.warming = null;
+        if (this.preparer === controller) this.preparer = this.warming = null;
       });
     return this.warming;
   }
 
   async run(mission, code, signal, onRunning, stdin = mission.stdin || '', trace = false) {
     // Never replace the worker callbacks of a preload that is still in flight.
+    const generation = this.generation;
     while (this.warming) {
       signal.throwIfAborted();
-      const stop = () => this.preparer?.abort();
+      const controller = this.preparer;
+      const stop = () => controller?.abort();
       signal.addEventListener('abort', stop, { once: true });
       await this.warming;
       signal.removeEventListener('abort', stop);
+      if (generation !== this.generation) throw new DOMException('Stopped', 'AbortError');
     }
+    signal.throwIfAborted();
     if (this.running) throw new Error('Wait for the current Python run or stop it first.');
-    this.running = this.execute(mission, code, signal, onRunning, stdin, trace);
+    const request = (this.running = this.execute(mission, code, signal, onRunning, stdin, trace));
     try {
-      return await this.running;
+      return await request;
     } finally {
-      this.running = null;
+      if (this.running === request) this.running = null;
     }
   }
 
   async execute(mission, code, signal, onRunning, stdin, trace) {
+    const generation = this.generation;
     try {
       return await this.request(mission, code, signal, onRunning, stdin, false, trace);
     } catch (error) {
       // Only a confirmed package/interpreter failure before any cell began.
       // Never replay input after a timeout, user exception, stop or execution.
+      if (this.generation !== generation) throw new DOMException('Stopped', 'AbortError');
       if (!error.beforeExecution || signal.aborted) throw error;
       return this.request(mission, code, signal, onRunning, stdin, false, trace);
     }
@@ -85,12 +94,15 @@ export class Notebook {
       type: 'module',
     }));
     return new Promise((resolve, reject) => {
+      const cancel = (this.cancelActive = () => finish(null, new DOMException('Stopped', 'AbortError')));
       const finish = (result, error) => {
+        if (this.cancelActive !== cancel) return;
+        this.cancelActive = null;
         clearTimeout(timer);
         signal.removeEventListener('abort', abort);
         worker.onmessage = worker.onerror = null;
         if (error) {
-          this.dispose();
+          this.dropWorker();
           reject(error);
         } else {
           this.booted = true;
@@ -98,7 +110,12 @@ export class Notebook {
           resolve(result);
         }
       };
-      const abort = () => finish(null, signal.reason);
+      const abort = () => {
+        if (this.cancelActive !== cancel) return;
+        if (this.preparer?.signal === signal) this.preparer = this.warming = null;
+        if (!preload) this.running = null;
+        finish(null, signal.reason);
+      };
       let timer = setTimeout(
         () => finish(null, new Error('Python took too long to start. Try running again.')),
         90000,
@@ -107,6 +124,7 @@ export class Notebook {
       worker.onerror = (event) => finish(null, new Error(event.message || 'Python could not start.'));
       let began = false;
       worker.onmessage = ({ data }) => {
+        if (this.cancelActive !== cancel) return;
         if (data.type === 'startupError')
           finish(null, Object.assign(new Error(data.message), { beforeExecution: !began }));
         if (data.type === 'running') {
@@ -127,24 +145,35 @@ export class Notebook {
       const imports = ['numpy', 'matplotlib'].filter(
         (name) => code.includes(name) || mission.imports?.includes(name),
       );
-      worker.postMessage({
-        indexUrl: new URL('kernel/', document.baseURI).href,
-        preload,
-        trace,
-        code,
-        imports,
-        stdin,
-        cells: mission.cells,
-        setup: mission.setup,
-        position: mission.position,
-        telemetry: mission.telemetry,
-        checks: mission.checks.map(([, expression]) => expression),
-      });
+      try {
+        worker.postMessage({
+          indexUrl: new URL('kernel/', document.baseURI).href,
+          preload,
+          trace,
+          code,
+          imports,
+          stdin,
+          cells: mission.cells,
+          setup: mission.setup,
+          position: mission.position,
+          telemetry: mission.telemetry,
+          checks: mission.checks.map(([, expression]) => expression),
+        });
+      } catch (error) {
+        finish(null, error);
+      }
     });
   }
 
   dispose() {
+    this.generation++;
     this.preparer?.abort();
+    this.cancelActive?.();
+    this.preparer = this.warming = this.running = null;
+    this.dropWorker();
+  }
+
+  dropWorker() {
     this.booted = false;
     this.prepared.clear();
     this.worker?.terminate();

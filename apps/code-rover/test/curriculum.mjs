@@ -68,6 +68,22 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+import {testContract,testRunner} from '../src/test-bench.js';
+import {controlProgram,policyText,targets,forecast,worlds} from '../src/world.js';
+for(let w=1;w<=14;w++){
+ const spec=testContract(w);
+ const code='def reference(x):\n    '+spec.setup+'\n    return '+spec.expr[0];
+ const suite=Array.from({length:13},(_,x)=>'assert measure('+x+') == '+run(code,'reference('+x+')')[1]).join('\n');
+ assert.deepEqual(run(testRunner(w,suite),'samples')[1],[0,1,1,1],'test bank W'+w);
+ assert.deepEqual(run(testRunner(w,'assert measure(1) == -1000'),'samples')[1],[1,1,1,1]);
+ for(const [kind] of worlds)for(let stage=0;stage<3;stage++)for(let j=0;j<4;j++){
+  const rows=forecast(w,stage,kind),target=targets(rows,j);
+  const body=policyText(rows,j,w);
+  const answer=w<8?'plan = '+JSON.stringify(target):'plan = np.minimum(4, np.ceil(load / '+[2,4,2,2][j]+')).astype(int)';
+  assert.deepEqual(run(controlProgram(body+'\n'+answer),'[int(v) for v in samples]')[1],target);
+ }
+}
+console.log('14 Python assertion suites distinguish every fault and 672 controller runs match the Worker.');
 import {application as transferProblem} from '../src/field-revision.js';
 import {instruments as labs,scenarios,starter as fieldStarter,labProgram,assess} from '../src/field-models.js';
 import {labAnswer} from './field-answers.js';
@@ -214,11 +230,11 @@ for(let week=1;week<=14;week++) for(let stage=0;stage<3;stage++) for(let seed=0;
   }
 }
 console.log('252 World Cup cases · 42 repairs across all 14 weeks. Every starter misses and exactly one option passes.');
-for(const [kind] of crewGames)for(let w=1;w<=14;w++)for(let stage=0;stage<3;stage++){
+for(const [kind] of [...crewGames,...worlds])for(let w=1;w<=14;w++)for(let stage=0;stage<3;stage++){
  const q=stageExercise(kind,stage,w);
  assert.equal(run(q.code)[0],q.answer,kind+' '+w+' '+stage);
 }
-console.log(crewGames.length * 42, 'private catch-up and follow-up options verified in Python.');
+console.log((crewGames.length+worlds.length) * 42, 'private catch-up and follow-up options verified in Python.');
 import { paperStage,coaching } from '../src/campus-learning.js';
 import { campusPlan } from '../src/campus-lecture.js';
 import {studios} from '../src/studio-projects.js';

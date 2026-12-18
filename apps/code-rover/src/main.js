@@ -565,6 +565,8 @@ offlineControls();
 $('forget').onclick = () => { $('confirm').hidden = false; };
 $('keep').onclick = () => { $('confirm').hidden = true; };
 $('erase').onclick = () => {
+  attempt?.abort();
+  live.stop();
   clearTutor();
   player.clear();
   home.reset();
@@ -621,6 +623,7 @@ if (!games.active() && (initialParams.has('today') || !['room','live','week','hu
 }
 live.init();
 window.addEventListener('pagehide', () => {
+  live.stop();
   home.hide();
   launch.hide();
   flight.hide();

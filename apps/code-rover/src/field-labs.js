@@ -2,6 +2,8 @@ import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { node, box, note, field, disclose, codeBlock, group, action, status } from './study-tools.js';
 import { notebookCell } from './practice-studio.js';
 import { instruments, starter, labProgram, scenarios, assess } from './field-models.js';
+import {explainField,fieldLink,testBench} from './engineering-workshop.js';
+import {exportSchedule} from './test-bench.js';
 import { palette } from './voyage-art.js';
 
 function slider(id, title, [lo, hi, initial], change) {
@@ -140,7 +142,10 @@ export function fieldLabs(panel, { week, execute, stop, player, notebook, room }
         ),
       ].join('\n');
     }
+    const diagnosis=node('div'),bridge=node('div');
+    if(player.data[key]?.schedule)bridge.append(fieldLink(week,player.data[key].schedule));
     function invalidate() {
+      diagnosis.replaceChildren();
       ++serial;
       stop();
       run.disabled = false;
@@ -169,6 +174,7 @@ export function fieldLabs(panel, { week, execute, stop, player, notebook, room }
       const request = ++serial;
       run.disabled = true;
       feedback.textContent = '';
+      diagnosis.replaceChildren();
       student = [];
       paint();
       const result = await execute(labProgram(cell.value, cases), out);
@@ -185,6 +191,7 @@ export function fieldLabs(panel, { week, execute, stop, player, notebook, room }
       const miss = assess(id, cases[0], student),
         other = assess(id, cases[1], values.slice(24));
       if (miss || other) {
+        diagnosis.replaceChildren(explainField(cell.value,cases[miss?0:1],miss?student:values.slice(24),execute,stop));
         feedback.textContent = miss
           ? 'Current scenario · ' + miss
           : 'Changed data at setting ' + cases[1].setting + ' · ' + other;
@@ -192,6 +199,8 @@ export function fieldLabs(panel, { week, execute, stop, player, notebook, room }
       }
       const row = (player.data[key] ??= {});
       row.fieldCode = cell.value;
+      row.schedule=exportSchedule(student);
+      bridge.replaceChildren(fieldLink(week,row.schedule));
       row.fieldFlags = (row.fieldFlags || 0) | 1;
       player.save();
       feedback.textContent = 'Both scenarios passed. Change the setting to stress-test your function.';
@@ -247,6 +256,8 @@ export function fieldLabs(panel, { week, execute, stop, player, notebook, room }
           }),
         ),
         feedback,
+        diagnosis,
+        bridge,
         out,
       ),
     );
@@ -264,6 +275,7 @@ export function fieldLabs(panel, { week, execute, stop, player, notebook, room }
       'Synthetic data for practice. Slider changes run the model immediately. Python runs only when you choose to test it.',
     ),
     bench,
+    testBench(week,player,execute,stop),
   );
   show(index);
   return () => {

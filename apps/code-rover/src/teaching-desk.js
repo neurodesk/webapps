@@ -5,6 +5,7 @@ import { teachingNext } from './campus-lecture.js';
 import {examplePanel} from './feedback-path.js';
 import {stageExercise} from './crew-practice.js';
 import {flightBoard,tutorialTools} from './flight-director.js';
+import {classHeat} from './semester-board.js';
 import {allGames} from './constellation.js';
 import {instruments,priorities,prescription} from './room-insights.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
@@ -257,7 +258,7 @@ export function controlPad(read, startDemo) {
     const key = JSON.stringify([w,s.term,s.campaign?.id,s.campaign?.stage,s.campaignDesk?.cause,s.campaign?.closed,s.hold]);
     if (previous !== key && s.term) {
       previous = key;
-      heat.replaceChildren(liveSuggestion(reports,w),teachingNext(reports,w),instructorTools(reports,w,read),snapshotGuide(reports,w,s.campaign?.closed&&!s.hold?code=>startDemo(s,code):null),examplePanel(s,startDemo),evidencePanel(s.term));
+      heat.replaceChildren(liveSuggestion(reports,w),classHeat(reports,w),teachingNext(reports,w),instructorTools(reports,w,read),snapshotGuide(reports,w,s.campaign?.closed&&!s.hold?code=>startDemo(s,code):null),examplePanel(s,startDemo),evidencePanel(s.term));
     }
   }
   pad.ontoggle = refresh;

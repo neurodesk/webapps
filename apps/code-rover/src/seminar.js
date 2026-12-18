@@ -157,6 +157,10 @@ export function projectorPage(token) {
   blank();
   channel.onmessage = ({ data: s }) => {
     if (s === 'probe') { channel.postMessage('ready'); return; }
+    if(s?.networkFrame){
+      if(s.view===replay)root.querySelector('[data-world-replay]')?.showFrame?.(s.networkFrame);
+      return;
+    }
     clearTimeout(expiry);
     if (!s) return blank();
     expiry = setTimeout(blank, 75000);
@@ -328,6 +332,13 @@ export function seminar(send, joinField) {
   const projectorNote=note('');
   projectorNote.id='displayStatus';projectorNote.setAttribute('role','status');
   let suspended = false, pendingQuestion, readyTimer;
+  // Only the five public replay dials cross to the same-browser display.
+  $('campaignStage').addEventListener('network-frame',({detail:v})=>{
+    const e=state?.campaign;
+    if(!state?.host||!e?.closed||!e.world||state.hold||suspended||!channel)return;
+    if(!Array.isArray(v)||v.length!==5||!v.every((n,i)=>Number.isInteger(n)&&n>=0&&n<[e.world.history.length,8,4,5,8][i]))return;
+    channel.postMessage({view:[e.id,e.stage,true,e.version].join('/'),networkFrame:v.slice()});
+  });
   function questionError() {
     if (!pendingQuestion) return;
     pendingQuestion = null;

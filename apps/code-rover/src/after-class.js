@@ -1,3 +1,4 @@
+import {worlds} from './world.js';
 import { today } from './study-bank.js';
 import { allGames } from './constellation.js';
 import { joinGrid, validGrid, roleIndex, chapterStart } from './systems-lab.js';
@@ -87,6 +88,15 @@ export function recordLesson(player, s, day = today()) {
   if (!found || (task >= 0 && found[3].length < 24 && !found[3].some((x) => x[0] === task))) {
     row.reviews = mergeReviews(row.reviews, [[tag, day, 0, task >= 0 ? [[task, 0]] : []]]);
     changed = true;
+  }
+  if(e?.world?.history?.length){
+    const record=e.world.history.at(-1);
+    const hour=record.peak;
+    const next=[worlds.findIndex(([kind])=>kind===e.kind),hour,...record.rows[hour]];
+    if(next[0]>=0&&row.network?.join()!==next.join()){
+      row.network=next;
+      changed=true;
+    }
   }
   if (validGrid(e?.grid) && e.grid.some(Boolean)) {
     const shared = (player.data['lens-1'] ??= {});

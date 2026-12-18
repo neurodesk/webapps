@@ -1,4 +1,6 @@
 import {stageExercise} from './crew-practice.js';
+import {isWorld} from './world.js';
+import {worldEntry} from './world-panel.js';
 import {gameBoard,gameEntry} from './crew-stage.js';
 import {isCrewGame} from './constellation.js';
 import {cue} from './crew-audio.js';
@@ -164,6 +166,7 @@ export function catchUp(w, title = 'Need another example?', kind, stage) {
   return v;
 }
 export function enterFestival({ e, me, entry, area, output, run, stop, submit, contribute, player }) {
+  if(isWorld(e.kind))return worldEntry({e,me,entry,area,output,run,stop,submit,contribute,player});
   if(isCrewGame(e.kind))return gameEntry({e,me,entry,area,output,run,stop,submit,contribute});
   const { kind, prompt: q } = e;
   if (q.choices) {

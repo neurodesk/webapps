@@ -1,4 +1,5 @@
 import { node, action, status, box, group, disclose, codeBlock, note, printSheet } from './study-tools.js';
+import {revisionPlanner} from './revision-planner.js';
 import { topic } from './study-bank.js';
 import { notebookQueue, drill } from './learning-data.js';
 import { mockTopics } from './paper-partner.js';
@@ -45,6 +46,7 @@ export function practiceBook(panel, { week: w, player, open }) {
   panel.append(
     node('strong', 'My misconception notebook', 'rover-title'),
     note('Week ' + w + ' · ' + topic(w)),
+    revisionPlanner(player,w,open),
     area,
     history,
     paper,

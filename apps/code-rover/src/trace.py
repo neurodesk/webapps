@@ -33,6 +33,7 @@ def _rover_trace(source, initial, control=None):
     limit = 200
     clipped = False
     encoded = 0
+    last_write = {}
     previous = sys.gettrace()
     error = ""
     failed_line = None
@@ -239,6 +240,19 @@ def _rover_trace(source, initial, control=None):
         events.append(dict(event=event, line=line, stack=stack[::-1], detail=detail,
                            local=[] if top else snapshot(frame.f_locals),
                            names=snapshot(scope), output=out.text))
+        if "watch" in control and name == "solve":
+            # Trace callbacks precede lines. Credit the last line observed in this frame.
+            prev, value = last_write.get(id(frame), (None, None))
+            values = frame.f_locals.get("result")
+            slot = control["watch"]
+            if type(values) is list and type(slot) is int and 0 <= slot < min(len(values), 24):
+                current = values[slot]
+                if type(current) in (int, float) and -1e6 <= current <= 1e6 and current != value:
+                    if prev is not None:
+                        events[-1]["produced"] = [current]
+                        events[-1]["writeLine"] = prev
+                    value = current
+            last_write[id(frame)] = (line, value)
         if control.get("microscope"):
             try:
                 events[-1]["calls"], events[-1]["arrays"] = microscope(frame)

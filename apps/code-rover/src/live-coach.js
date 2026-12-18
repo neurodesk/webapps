@@ -159,7 +159,7 @@ export function planet(initial, join, finish) {
   }
   return { body, update, step: c.step };
 }
-export function classroomTools({ project,openPractice,player,awards, send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
+export function classroomTools({ warmed, project,openPractice,player,awards, send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
   let state,
     room,
     pending,
@@ -179,7 +179,7 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
   const book = semester(begin, current, active);
   const campaign = liveCampaign(send, book, notebook, refreshPlan,player,openPractice,awards);
   const tape=recorder();
-  const voyage = liveVoyage({send,book,notebook});
+  const voyage = liveVoyage({send,book,notebook,warmed});
   const twin=director(),resources=node('div','','rover-stack');
   let launchWeek,touch;
   $('liveWeek').addEventListener('change', () => touch?.refresh());

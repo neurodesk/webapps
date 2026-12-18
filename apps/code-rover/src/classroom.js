@@ -251,7 +251,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       target.click();
     }
   });
-  const tools = classroomTools({project:lecture.display,openPractice,player,awards,send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
+  const tools = classroomTools({warmed,project:lecture.display,openPractice,player,awards,send,view,joinFlight,endFlight,current,notebook,startRoom:()=>$('createRoom').click(),
     active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
   const matching = () => state?.week && current() === taskFor(state);
@@ -305,6 +305,12 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
   };
 
   const classroomImports=s=>(s.campaign?activity(s.campaign.week,false):taskFor(s))?.imports || [];
+  function warmed() {
+    if (connected && state?.me && notebook.readyFor(classroomImports(state))) {
+      announce('pythonReady','Python ready');
+      send({type:'ready',value:'ready'});
+    }
+  }
   function preheat(s) {
     clearTimeout(warmup);
     show('pythonReady', !s.host);
@@ -327,8 +333,9 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       const message = await notebook.prepare(imports);
       if (timer === warmup) {
         const ready=notebook.readyFor(imports);
-        announce('pythonReady',ready ? 'Python ready' : message);
-        send({type:'ready',value:ready?'ready':'failed'});
+        const cancelled = message === 'Stopped' || message === 'Python ready';
+        announce('pythonReady',ready ? 'Python ready' : 'Start Python with Run when you’re ready.');
+        send({type:'ready',value:ready?'ready':cancelled?'paper':'failed'});
       }
     }, delay);
   }
@@ -790,12 +797,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       missionView();
     },
     stop: tools.stop,
-    warmed() {
-      if (connected && state?.me && notebook.readyFor(classroomImports(state))) {
-        announce('pythonReady','Python ready');
-        send({type:'ready',value:'ready'});
-      }
-    },
+    warmed,
     capture() {
       return connected && !state?.hold && playing && state?.phase === 'code' && matching()
         ? { room, round: state.round, week: state.week, hunt: Boolean(state.hunt), custom: Boolean(state.custom) } : null;

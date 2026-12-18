@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { worldStages } from '../src/world.js';
 import { dispatchRounds } from '../src/dispatch.js';
 import { semesterKey } from '../src/save-keys.js';
 import { systemsRounds } from '../src/systems-lab.js';
@@ -204,6 +205,48 @@ try {
       await see(student, '#campaignStage', '10 semester spares engaged · 4 reserve systems.');
     }
     console.log(kind, 'verified in', Math.round((Date.now() - start) / 1000), 's');
+  }
+  for (const kind of ['floodWatch', 'designStorm']) {
+    await host.selectOption('#campaignGame', kind);
+    await host.click('#launchCampaign');
+    for (let i = 0; i < 3; i++) {
+      const title = worldStages[kind][i];
+      await Promise.all([see(student, '#campaignStage', title), see(display, 'body', title)]);
+      assert.equal(await display.locator('#networkEvent,#campaignPython,#approveStorm23').count(), 0);
+      if (kind === 'designStorm' && i < 2) {
+        if (!i) {
+          await student.selectOption('#stormChoice', '3');
+          await student.selectOption('#stormTraffic', { value: '2' });
+          await student.check('#consentStorm');
+        } else await see(student, '#campaignStage', 'Pump breakdown');
+      } else {
+        await student.fill(
+          '#campaignPython',
+          'import numpy as np\n# PRIVATE_LAB\nplan = np.array([1,2,3,4,4,3,2,1])',
+        );
+        await student.click('#runCampaign');
+        await see(student, '#controllerSummary', 'reliable hours');
+        if (kind === 'floodWatch') await host.selectOption('#networkEvent', String(i));
+      }
+      await student.click('#sendCampaign');
+      await see(host, '#campaignStage', '1 submitted');
+      if (kind === 'designStorm' && !i) {
+        await host.check('#approveStorm23');
+        await expect(student.locator('#approveStorm23')).toHaveCount(0);
+      }
+      await host.click('#sealCampaign');
+    }
+    await see(display, 'body', 'Network closed');
+    await see(student, '#campaignStage', 'Network closed');
+    await host.selectOption('#rewindHour', { value: '3' });
+    await see(display, 'body', 'Alternative · Hour 4');
+    await student.selectOption('#rewindHour', { value: '1' });
+    await see(student, '#campaignStage', 'Alternative · Hour 2');
+    assert(
+      await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      kind + ' overflow',
+    );
+    console.log(kind, 'verified with projector in', Math.round((Date.now() - start) / 1000), 's');
   }
   assert.deepEqual(errors, []);
 } finally {

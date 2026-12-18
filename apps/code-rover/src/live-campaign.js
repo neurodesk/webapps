@@ -1,3 +1,5 @@
+import {isWorld} from './world.js';
+import {worldControls} from './world-panel.js';
 import {plants,lessonTypes} from './dispatch.js';
 import {cities} from './systems-lab.js';
 import {rememberColony} from './freight.js';
@@ -285,6 +287,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     if (sealing()) return false;
     if(kind==='grandTour')setup.telemetry=1;
     if(inLecture(kind))setup.clubs=book.standings(week,eventIndex(kind));
+    if(kind==='marsWorks')setup.works=book.works(state.expires);
     if(kind==='universe')setup.road=book.horizon(state.expires);
     if(kind==='lifeline')setup.routes=book.routes();
     if(kind==='compare'){
@@ -426,6 +429,8 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       disable = () => {},
       dispose = () => {};
     if (host && !e.closed) {
+      const controls = isWorld(e.kind) ? worldControls(e,workspace) : null;
+      if(controls?.update)onUpdate=()=>controls.update(state.campaignDesk?.shortlist);
       const advance = action(
         'sealCampaign',
         festival(e.kind)?nextFestival(e):inStudio(e.kind)?studioButton(e):e.kind==='compare'&&!e.stage?'Send explanations and open second prediction':advanceControl(e)?(e.kind==='commons'?'Settle trades and advance':'Lock event and advance'):e.kind==='spaceport'&&e.week===14?'Launch spacecraft':e.kind==='disaster'&&e.stage<2?'Advance to next shift':e.kind==='makers'&&!e.stage?'Close without publishing':e.kind==='lecture'&&e.stage<2?(e.stage?'Open the next prediction':'Reveal and experiment'):more(e)?nextLabel(e):continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
@@ -442,7 +447,8 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
             if(!tutorial || !confirm('Close Week '+e.week+(e.kind==='football'?' football':e.kind==='districts'?' city connection':e.kind==='orbitalBuild'?' station build':e.kind==='fieldMeet'?' engineering relay':' championship')+' for '+tutorial+'? '+rule+' If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
           }
           const fault = e.kind==='operations' && e.stage<2 ? Number($('nextFault').value) : undefined;
-          if (!transmit('sealCampaign',finalMatch?{confirmGroup}:{fault})) return;
+          const payload=controls?controls.payload():finalMatch?{confirmGroup}:{fault};
+          if (!payload || !transmit('sealCampaign',payload)) return;
           // Only a changed stage or closed flag confirms this request. A tally
           // update can still describe the open activity while the reply travels.
           sealTimer = setTimeout(() => {

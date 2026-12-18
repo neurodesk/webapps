@@ -1,3 +1,5 @@
+import {isWorld} from '../src/world.js';
+import {openWorld,worldPrompt,permitWorld,closeWorld,orderWorld} from './world.js';
 import { dispatchGame } from '../src/dispatch.js';
 import { prepareDispatch, dispatchPrompt, inject, enterDispatch, settleDispatch } from './dispatch.js';
 import { isSystems } from '../src/systems-lab.js';
@@ -41,6 +43,7 @@ function prompt(e, roll) {
   e.hits = e.entries = 0;
   e.votes = [0, 0];
   e.roll = roll;
+  if(isWorld(e.kind))return worldPrompt(e);
   if(dispatchGame(e.kind))return dispatchPrompt(e,roll);
   if(isSystems(e.kind))return systemPrompt(e,roll);
   if(inOrbital(e.kind))return orbitPrompt(e,roll);
@@ -131,6 +134,7 @@ export function launchCrew(room, e, m, online, random) {
   e.rules=6;
   e.goal = Math.max(3, Math.ceil(online.size / 2));
   e.results = [];
+  if(isWorld(e.kind))openWorld(room,e,m);
   if(dispatchGame(e.kind))prepareDispatch(e,m);
   if(isSystems(e.kind))launchSystems(room,e,m);
   if(inOrbital(e.kind))startOrbit(room,e,m);
@@ -169,7 +173,7 @@ function playoffs(e) {
 function settle(room, e, random) {
   const i = e.stage;
   const outcome = e.entries >= 3 && e.hits * 2 >= e.entries;
-  const openVote = ['universe','sabotage'].includes(e.kind) && !i;
+  const openVote = (e.kind==='designStorm'&&i<2)||['universe','sabotage'].includes(e.kind) && !i;
   if (e.entries >= 3 && !openVote) {
     const signal = [e.week, allGames.findIndex(([id]) => id === e.kind), i, e.entries, e.hits];
     e.results.push(signal);
@@ -184,7 +188,8 @@ function settle(room, e, random) {
   const broad = e.lanes.every((l) => l.n >= 3);
   const end = i === 2;
   const ranks = () => e.points.map((points, club) => ({ club, points })).sort((a, b) => b.points - a.points);
-  if(dispatchGame(e.kind))settleDispatch(e);
+  if(isWorld(e.kind))closeWorld(room,e);
+  else if(dispatchGame(e.kind))settleDispatch(e);
   else if(isSystems(e.kind))closeSystem(room,e,broad);
   else if(inOrbital(e.kind))settleOrbit(room,e,broad);
   else if(inLecture(e.kind))settleLecture(room,e,broad);
@@ -326,6 +331,7 @@ export function crewAction(room, seat, m, random) {
     if (m.type !== 'sealCampaign' || m.extract !== undefined) return false;
     if(['decathlon','fieldMeet','orbitalBuild','districts'].includes(e.kind)&&e.stage===2&&e.group!==m.confirmGroup)return false;
     if(!inject(e,m))return false;
+    if(isWorld(e.kind)&&!permitWorld(e,m))return false;
     settle(room, e, random);
     return 'room';
   }
@@ -335,7 +341,10 @@ export function crewAction(room, seat, m, random) {
   const slot = crew(seat.id);
   const lane = e.lanes[e.kind === 'human' ? registersFor(e, seat.id).column : slot];
   let ok;
-  if(dispatchGame(e.kind)){
+  if(isWorld(e.kind)){
+    ok=orderWorld(e,m,lane,slot);
+    if(ok===null)return false;
+  }else if(dispatchGame(e.kind)){
     ok=enterDispatch(e,seat.id,m.values);
     if(ok===null)return false;
   }else if(isSystems(e.kind)){
@@ -378,7 +387,7 @@ export function crewAction(room, seat, m, random) {
     if (!number(m.x, -1000000, 1000000)) return false;
     ok = m.x === e.solution;
   }
-  if(!ok&&e.misreads&&!dispatchGame(e.kind)&&!inLecture(e.kind)&&!inOrbital(e.kind)&&!isSystems(e.kind)){
+  if(!ok&&e.misreads&&!isWorld(e.kind)&&!dispatchGame(e.kind)&&!inLecture(e.kind)&&!inOrbital(e.kind)&&!isSystems(e.kind)){
     const category=mistakeIndex(e,m,slot);
     if(category>=0)e.misreads[category]++;
   }

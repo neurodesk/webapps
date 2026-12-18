@@ -111,7 +111,7 @@ try {
   await respond(lectureProblem(1, 2).answer);
   await close();
   await expect(host.locator('#campaignDesk')).not.toContainText('matched follow-ups');
-  assert(await a.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v21'))['trail-1'].previewed));
+  assert(await a.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v22'))['trail-1'].previewed));
   for (const kind of ['industry', 'outbreak', 'finale']) {
     await start(kind);
     for (let stage = 0; stage < 3; stage++) {
@@ -186,7 +186,7 @@ try {
   await see(a, 'campaignStage', '50% best');
   await expect(display.locator('body')).toContainText('50% best', { timeout: 15000 });
   const sample = await host.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:19')).records)[0],
+    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:20')).records)[0],
   );
   assert.equal(sample.league[14][0], 300);
   assert.equal(sample.shields[0], 50);
@@ -214,7 +214,7 @@ try {
   await see(host, 'campaignStage', '3 submitted');
   await close();
   await see(a, 'campaignStage', 'Shared city');
-  const choices = await a.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v21'))['district-1']);
+  const choices = await a.evaluate(() => JSON.parse(localStorage.getItem('engg1001:rover:v22'))['district-1']);
   assert.equal(choices.solved, true);
   assert.deepEqual(choices.lecture.slice(3), [1, 1]);
   await start('labEscape');

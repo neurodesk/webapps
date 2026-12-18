@@ -1,6 +1,9 @@
 import {mergeReviews,validReviews} from './after-class.js';
 import {joinGrid,validGrid} from './systems-lab.js';
 import {faster,replayOf} from './telemetry.js';
+import {validSchedule,mergeSchedule} from './revision-plan.js';
+import {validControl} from './world.js';
+const missionKey = 'engg1001:rover:v20';
 const orbitKey = 'engg1001:rover:v19';
 import {validAttempts,combineAttempts} from './field-revision.js';
 const lecturesKey = 'engg1001:rover:v18';
@@ -29,7 +32,7 @@ import { progressKey as key, previousProgress } from './save-keys.js';
 const sourceStamp = key + ':previous';
 const flags = ['exam', 'explored', 'paired', 'boss', 'evacuated'];
 const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition','previewed','decoded','practised','retried'];
-const format = 'engg1001-progress-21';
+const format = 'engg1001-progress-22';
 
 function check(ok) {
   if (!ok) throw new Error('Invalid or incompatible progress file.');
@@ -62,6 +65,11 @@ export function validated(raw, strict = true) {
         if(['faults','badges'].includes(k)) row[k]=count(v,255);
         else if(k==='atlas'){check(validAtlas(v));row[k]=v;}
         else if(k==='practice'){check(validAttempts(v));row[k]=combineAttempts(v);}
+        else if(k==='study'){check(name==='lens-1'&&validSchedule(v));row[k]=v.slice();}
+        else if(k==='network'){check(Array.isArray(v)&&v.length===5);row[k]=v.map((n,i)=>count(n,[3,7,12,12,12][i]));}
+        else if(k==='tests'){check(typeof v==='string'&&v.length<=1600);row[k]=v;}
+        else if(k==='caught')row[k]=count(v,3);
+        else if(k==='schedule'){check(validControl(v));row[k]=v.slice();}
         else if(k==='fieldCode'){check(typeof v==='string'&&v.length<=3200);row[k]=v;}
         else if(k==='fieldFlags')row[k]=count(v,255);
         else if(k==='grid'){check(validGrid(v));row[k]=v.slice();}
@@ -214,7 +222,7 @@ export function exportProgress(data) {
 export function importProgress(text) {
   check(text.length <= 2000000);
   const payload = JSON.parse(text);
-  check([format,'engg1001-progress-20','engg1001-progress-19','engg1001-progress-18','engg1001-progress-17','engg1001-progress-16','engg1001-progress-15','engg1001-progress-14','engg1001-progress-13','engg1001-progress-12','engg1001-progress-11', 'engg1001-progress-10', 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
+  check([format,'engg1001-progress-21','engg1001-progress-20','engg1001-progress-19','engg1001-progress-18','engg1001-progress-17','engg1001-progress-16','engg1001-progress-15','engg1001-progress-14','engg1001-progress-13','engg1001-progress-12','engg1001-progress-11', 'engg1001-progress-10', 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
   const work = validated(payload.work);
   check(Object.keys(work).length > 0);
   return work;
@@ -244,6 +252,7 @@ export function merge(progress, incoming, baseline = {}, partial = false) {
       const row = progress[key] ??= {};
       for (const [k, v] of Object.entries(value)) {
         if(key.startsWith('lens-')&&k==='atlas')row[k]=combineAtlas(row[k],v);
+        else if(key==='lens-1'&&k==='study')row[k]=mergeSchedule(row[k],v,baseline[key]?.study);
         else if(key.startsWith('lens-')&&k==='practice')row[k]=combineAttempts(row[k],v);
         else if(key.startsWith('lens-')&&k==='grid')row[k]=joinGrid(row[k],v);
         else if(key.startsWith('lens-')&&k==='reviews')row[k]=mergeReviews(row[k],v);
@@ -296,7 +305,7 @@ export function merge(progress, incoming, baseline = {}, partial = false) {
         else if (k==='settlement'||k==='evidence'||k==='lastClass'){
           if(!row[k] || v[0]>row[k][0] || (v[0]===row[k][0] && JSON.stringify(row[k])===JSON.stringify(baseline[key]?.[k])))row[k]=[...v];
         }
-        else if (k === 'crew' || k === 'best' || /^(issue|retry)[0-9]$/.test(k)) row[k] = Math.max(row[k] || 0, v);
+        else if (k === 'caught' || k === 'crew' || k === 'best' || /^(issue|retry)[0-9]$/.test(k)) row[k] = Math.max(row[k] || 0, v);
         else if (k==='returnMask') row[k]=(row[k]||0)|v;
         else if (JSON.stringify(row[k]) === JSON.stringify(baseline[key]?.[k])) row[k] = v;
       }
@@ -331,7 +340,9 @@ function localWork(raw) {
 export function withRecall(backup,current){
   const next=structuredClone(backup);
   for(const [id,v] of Object.entries(current)){
-    if(id.startsWith('lens-')&&(v.reviews||v.grid))merge(next,{[id]:{...(v.reviews?{reviews:v.reviews}:{}),...(v.grid?{grid:v.grid}:{})}});
+    if(id.startsWith('lens-')&&(v.reviews||v.grid||v.study||v.network)){
+      merge(next,{[id]:{...(v.reviews?{reviews:v.reviews}:{}),...(v.grid?{grid:v.grid}:{}),...(v.study?{study:v.study}:{}),...(v.network?{network:v.network}:{})}});
+    }
     if(id.startsWith('flight-') && v.application?.[2])merge(next,{[id]:{application:v.application}});
     if(id.startsWith('trail-')&&(v.recall||v.previewed))merge(next,{[id]:{...(v.recall?{recall:v.recall}:{}),...(v.previewed?{previewed:true}:{})}});
   }
@@ -346,19 +357,19 @@ export function journal(remember, label) {
   }
   try {
     last = localStorage.getItem(key);
-    const v20 = localStorage.getItem(previousProgress);
-    const prior = v20 ?? localStorage.getItem(orbitKey) ?? localStorage.getItem(lecturesKey) ?? localStorage.getItem(campus7) ?? localStorage.getItem(cooperativeKey) ?? localStorage.getItem(constellationKey) ?? localStorage.getItem(grandTourKey) ?? localStorage.getItem(stationKey) ?? localStorage.getItem(odysseyKey) ?? localStorage.getItem(academy) ?? localStorage.getItem(campus) ?? localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
+    const v21 = localStorage.getItem(previousProgress);
+    const prior = v21 ?? localStorage.getItem(missionKey) ?? localStorage.getItem(orbitKey) ?? localStorage.getItem(lecturesKey) ?? localStorage.getItem(campus7) ?? localStorage.getItem(cooperativeKey) ?? localStorage.getItem(constellationKey) ?? localStorage.getItem(grandTourKey) ?? localStorage.getItem(stationKey) ?? localStorage.getItem(odysseyKey) ?? localStorage.getItem(academy) ?? localStorage.getItem(campus) ?? localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
     const raw = prior === 'off' ? prior : last ?? prior ?? localStorage.getItem(autopilot) ?? localStorage.getItem(launchpad) ?? localStorage.getItem(voyage) ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
     Object.assign(data, load(raw));
     if (remember.checked) {
       try {
         const saved = localStorage.getItem(sourceStamp);
-        // A v20 clear saves exactly {}. Only honour a transition from a known
-        // non-empty v20 record. A first visit to an older build also writes {}.
-        if (last !== null && v20 === '{}' && saved) {
+        // A v21 clear saves exactly {}. Only honour a transition from a known
+        // non-empty v21 record. A first visit to an older build also writes {}.
+        if (last !== null && v21 === '{}' && saved) {
           const priorFields = JSON.parse(saved);
-          if (priorFields && Object.hasOwn(priorFields, 'v20Populated') && priorFields.v20Populated === true) {
+          if (priorFields && Object.hasOwn(priorFields, 'v21Populated') && priorFields.v21Populated === true) {
             for (const id of Object.keys(data)) delete data[id];
           }
         }
@@ -366,7 +377,7 @@ export function journal(remember, label) {
         if (last !== null && prior !== null) merge(data, delta.edits, structuredClone(data), true);
         if (prior !== null || last === null || !saved) {
           const tracked = JSON.parse(delta.stamp);
-          if (v20 !== null && Object.keys(tracked).length) tracked.v20Populated = true;
+          if (v21 !== null && Object.keys(tracked).length) tracked.v21Populated = true;
           stamp = JSON.stringify(tracked);
         }
       } catch { /* An unreadable rollback copy cannot invalidate the current journal. */ }
@@ -412,6 +423,9 @@ export function journal(remember, label) {
         localStorage.removeItem(previousProgress+':previous');
         if (!remember.checked) localStorage.setItem(previousProgress,'off');
         else localStorage.removeItem(previousProgress);
+        localStorage.removeItem(missionKey+':previous');
+        if (!remember.checked) localStorage.setItem(missionKey,'off');
+        else localStorage.removeItem(missionKey);
         localStorage.removeItem(orbitKey+':previous');
         if (!remember.checked) localStorage.setItem(orbitKey,'off');
         else localStorage.removeItem(orbitKey);

@@ -24,7 +24,7 @@ try {
     await p.goto(origin + '/404.html');
     await p.evaluate(({ room, size, crews, rescue, total }) => {
       window.students = Array.from({ length: size }, (_, i) => {
-        const ws = new WebSocket('ws://127.0.0.1:49771/api/class/' + room, ['rover-v1', 'seat-' + crypto.randomUUID(), "course-11"]);
+        const ws = new WebSocket('ws://127.0.0.1:49771/api/class/' + room, ['rover-v1', 'seat-' + crypto.randomUUID(), "course-12"]);
         const info = { joined: false, voted: false, scored: false, lost: false, bytes: 0, patches: 0 };
         ws.onclose = () => { info.lost = true; };
         ws.onmessage = e => {

@@ -1,3 +1,4 @@
+import {validWorks} from '../src/world.js';
 import {validDispatch} from './dispatch.js';
 import {validGrid} from '../src/systems-lab.js';
 import {isCrewGame} from '../src/constellation.js';
@@ -62,7 +63,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
     if (
       !index(week - 1, 14) ||
       !Number.isInteger(week) ||
-      !titleOf(kind) || !validDispatch(m) || (m.grid!==undefined&&!validGrid(m.grid)) || !validOrbit(m) || (m.page!==undefined&&(kind!=='demo'||!usableDemo(m.page))) ||
+      !titleOf(kind) || (m.works!==undefined && (kind!=='marsWorks'||!validWorks(m.works))) || !validDispatch(m) || (m.grid!==undefined&&!validGrid(m.grid)) || !validOrbit(m) || (m.page!==undefined&&(kind!=='demo'||!usableDemo(m.page))) ||
       (kind==='universe' && m.road!==undefined && !(typeof m.road==='string' && /^[0-4]{14}$/.test(m.road))) || !validStudio(m) || !validGame(m) || !validControl(m) || (kind==='spaceport'&&m.modules!==undefined&&!validModules(m.modules)) || !validStart(m) || (m.season!==undefined&&!validTable(m.season)) ||
       step >= 500 ||
       !index(m.earlier, 16384)
@@ -191,13 +192,14 @@ export function ownCampaign(r, s) {
   return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...(isCrewGame(e.kind)?privateCrew(e,s):festivalSeat(e,s)),...gameSeat(e,s),...studioSeat(e,s), ...fleetSeat(e,s), ...ownLeague(e,s),...(isAcademy(e.kind)?academySeat(e,s,s.cadet?.id===e.id?s.cadet:null):inClass(e.kind)?campusSeat(e,s):{}) } : null };
 }
 export function campaignTerm(r) {
-  return { ...(r.grid?{grid:r.grid.slice()}:{}), ...(r.stars?{stars:r.stars}:{}),...(r.meet?.length?{meet:r.meet}:{}),...(r.stationBits?{stationBits:r.stationBits}:{}),...(r.raceTable?.length?{raceTable:r.raceTable}:{}), ...(r.championship?.length?{championship:r.championship}:{}), ...(r.horizon?{horizon:r.horizon}:{}), ...(r.signals?.length?{signals:r.signals}:{}), ...(r.sites?{sites:[...r.sites]}:{}),...(r.labReport?.length?{labReport:r.labReport}:{}),...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+  return { ...(r.works?{works:r.works}:{}), ...(r.grid?{grid:r.grid.slice()}:{}), ...(r.stars?{stars:r.stars}:{}),...(r.meet?.length?{meet:r.meet}:{}),...(r.stationBits?{stationBits:r.stationBits}:{}),...(r.raceTable?.length?{raceTable:r.raceTable}:{}), ...(r.championship?.length?{championship:r.championship}:{}), ...(r.horizon?{horizon:r.horizon}:{}), ...(r.signals?.length?{signals:r.signals}:{}), ...(r.sites?{sites:[...r.sites]}:{}),...(r.labReport?.length?{labReport:r.labReport}:{}),...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
   const e = current(room);
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};
+  if(e.kind==='designStorm'&&!e.stage&&!e.closed)desk.shortlist=e.proposals.flatMap((n,i)=>n?[i]:[]);
   if(isCrewGame(e.kind)&&e.results.length){
     desk.released=e.results;
     if(e.cause>=0)desk.cause=e.cause;
