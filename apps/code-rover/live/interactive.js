@@ -4,6 +4,7 @@ import {
   eventIndex,
   exchange,
   legalEntry,
+  matrixProgram,
   legWeeks,
   pipeline,
   stationTable,
@@ -76,23 +77,15 @@ export function lecturePrompt(e, roll) {
       column = 1 + (roll % (w - 1)),
       limit = 4 + (roll % 4),
       shift = 1 + (roll % 3);
-    const expr = ['a[:, ' + column + ']', 'a > ' + limit, 'a + np.arange(' + w + ') + ' + shift][i];
+    const demand = [w, column, limit, shift, e.extent];
     return {
       title: [
         'Send 1 if your cell is selected, otherwise 0.',
         'Send your mask value as 1 or 0.',
         'Send your new cell value. The row vector repeats on each row.',
       ][i],
-      code:
-        'import numpy as np\nrows = ' +
-        Math.ceil(e.extent / w) +
-        '\na = np.arange(rows * ' +
-        w +
-        ').reshape(rows, ' +
-        w +
-        ') % 10\n' +
-        expr,
-      demand: [w, column, limit, shift, e.extent],
+      code: matrixProgram(demand, i),
+      demand,
       starter: 'answer = -1  # replace with your prediction',
     };
   }

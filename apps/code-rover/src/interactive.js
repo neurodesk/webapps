@@ -247,6 +247,30 @@ export function legalEntry(kind, a) {
   return a.length === n && a.every((x) => Number.isInteger(x) && x >= min && x <= max);
 }
 
+export function matrixProgram([width, column, threshold, offset, extent], stage) {
+  const expression = ['a[:, ' + column + ']', 'a > ' + threshold, 'a + np.arange(' + width + ') + ' + offset][
+    stage
+  ];
+  return (
+    'import numpy as np\nrows = ' +
+    Math.ceil(extent / width) +
+    '\na = np.arange(rows * ' +
+    width +
+    ').reshape(rows, ' +
+    width +
+    ') % 10\n' +
+    expression
+  );
+}
+
+// New seats append rows without changing earlier panel coordinates or the public prompt.
+export function includePanel(e, seat) {
+  if (e.kind !== 'matrixLive' || e.closed || !seat || seat <= e.prompt.demand[4]) return e;
+  const demand = e.prompt.demand.slice();
+  demand[4] = seat;
+  return { ...e, prompt: { ...e.prompt, demand, code: matrixProgram(demand, e.stage) } };
+}
+
 export const eventIndex = (kind) => lectureGames.findIndex(([id]) => kind === id);
 export function validStandings(rows) {
   return (

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { campaignAction, campaignTerm, ownCampaign } from '../live/campaign.js';
 import { screenCampaign } from '../src/campaign.js';
 import { lectureGames, championship, stationTable, checkMarket, exchange } from '../src/interactive.js';
-import { systems } from '../live/interactive.js';
+import { includePanel } from '../src/interactive.js';
+import { systems, lecturePrompt } from '../live/interactive.js';
 import { journal, exportProgress, importProgress } from '../src/journal.js';
 import { readTerm } from '../src/semester.js';
 import { readMock, mockQuestion, recordMarks } from '../src/exam-lab.js';
@@ -30,6 +31,21 @@ function solve(e, id) {
     v = (id - 1) % 10;
   return [[Number(x === col), Number(v > min), v + x + k][e.stage]];
 }
+
+test('a late Human NumPy arrival can index their cell without changing anyone else’s board', () => {
+  for (let stage = 0; stage < 3; stage++) {
+    const e = { kind: 'matrixLive', width: 5, extent: 12, stage };
+    e.prompt = lecturePrompt(e, 17);
+    const late = includePanel(e, 21);
+    assert.match(late.prompt.code, /rows = 5\n/);
+    assert.equal(late.prompt.demand[4], 21);
+    assert.match(e.prompt.code, /rows = 3\n/);
+    assert.equal(e.prompt.demand[4], 12);
+    assert.equal(e.prompt.code.split('\n').at(-1), late.prompt.code.split('\n').at(-1));
+    assert.equal(includePanel(e, 2), e);
+    assert.equal(includePanel(e), e);
+  }
+});
 
 function exercise(kind, size, week, clubs, miss = false) {
   let room = { phase: 'lobby', weeks: [] };

@@ -1,4 +1,4 @@
-import {inLecture,eventIndex} from './interactive.js';
+import {inLecture,eventIndex,includePanel} from './interactive.js';
 import {theatre,predictDesk,stageDirections} from './theatre.js';
 import {festival,nextFestival} from './festival.js';
 import {festivalBoard,enterFestival,milestone,catchUp} from './festival-ui.js';
@@ -357,7 +357,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     const drafts=new Map();
     const base = { step: e.id, stage: e.stage };
     const transmit = (type, payload = {}) => send({ type, ...base, ...payload });
-    display = publicCampaign(e);
+    display = publicCampaign(includePanel(e, state.me?.id));
     const workspace = node('div', '', 'rover-stack'),
       output = status('campaignFeedback'),
       badge = status('campaignReceipt');

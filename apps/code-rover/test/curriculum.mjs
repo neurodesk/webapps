@@ -68,7 +68,23 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
-import {systems} from '../live/interactive.js';
+import {systems,lecturePrompt} from '../live/interactive.js';
+import {includePanel} from '../src/interactive.js';
+for (let stage=0; stage<3; stage++) {
+  const screen = {kind:'matrixLive', width:5, extent:12, stage};
+  screen.prompt = lecturePrompt(screen, 17);
+  for (const seat of [1,4,12,16,21,1200]) {
+    const {prompt} = includePanel(screen, seat);
+    const [width,column,limit,shift] = prompt.demand;
+    const row=Math.floor((seat-1)/width), col=(seat-1)%width, value=(seat-1)%10;
+    const at=row+', '+col;
+    assert.equal(run(prompt.code, 'int(a['+at+'])')[1],value);
+    const expr = prompt.code.split('\n').at(-1);
+    const selected = stage===0 ? 'int(np.shares_memory(a['+row+':'+(row+1)+', '+col+':'+(col+1)+'], '+expr+'))' : 'int(('+expr+')['+at+'])';
+    assert.equal(run(prompt.code, selected)[1],[Number(col===column),Number(value>limit),value+col+shift][stage]);
+  }
+}
+console.log('Human NumPy verified all three operations at initial, late and final seats.');
 import {interventions,sessionPlan} from '../src/session-bank.js';
 import {stationRule,stationTable} from '../src/interactive.js';
 for(let n=6;n<=14;n++)for(const [name,code,answer] of systems(n)){
