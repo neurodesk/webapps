@@ -613,6 +613,16 @@ const REQUIRED_METHODS = {
     '10.1093/neuonc/noaa141',
     '10.1038/s41597-022-01560-7',
   ],
+  'cest-mri': [
+    '10.1002/mrm.21873',
+    '10.1007/bf02162161',
+    '10.1016/j.jmr.2011.05.001',
+    '10.1002/nbm.3054',
+    '10.1002/mrm.29241',
+    '10.1002/mrm.28825',
+    '10.5281/zenodo.15053086',
+    '10.1126/sciadv.adz5324',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {
