@@ -22,11 +22,11 @@ SHT_GNU_VERNEED = 0x6FFFFFFE
 VER_FLG_WEAK = 0x2
 
 # Measured baselines:
-# - exes/node-cli portable bundles: launcher (Ubuntu 22.04/24.04) <= GLIBC_2.34,
-#   Node 22.22.0 <= GLIBC_2.28 / GLIBCXX_3.4.25, onnxruntime-node 1.29 <= GLIBC_2.27 / GLIBCXX_3.4.22.
+# - exes/node-cli portable bundles built on ubuntu-22.04 (Node 22.22.0 <= GLIBC_2.28 /
+#   GLIBCXX_3.4.25, Rust launcher <= GLIBC_2.34, native qsmxt <= GLIBC_2.35 / GLIBCXX_3.4.30).
 # - GE SIGNAWorks MR31.0 (SLES 15 SP6): GLIBC_2.38, GLIBCXX_3.4.33.
-NODE_CLI_MAX_GLIBC = (2, 34)
-NODE_CLI_MAX_GLIBCXX = (3, 4, 25)
+NODE_CLI_MAX_GLIBC = (2, 35)
+NODE_CLI_MAX_GLIBCXX = (3, 4, 30)
 NODE_CLI_MAX_CXXABI = (1, 3, 13)
 NODE_CLI_MAX_GCC = (12, 0, 0)
 MR31_MAX_GLIBC = (2, 38)
