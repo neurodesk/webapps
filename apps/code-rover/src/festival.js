@@ -23,7 +23,7 @@ export const stages = {
   ...rounds,
 };
 export const nextFestival = (e) =>
-  e.kind==='decathlon' && e.stage===2 ? 'Confirm tutorial on lecturer screen' :
+  ['decathlon','fieldMeet','orbitalBuild'].includes(e.kind) && e.stage===2 ? 'Confirm tutorial on lecturer screen' :
   stages[e.kind]?.[e.stage + 1] ? 'Open ' + stages[e.kind][e.stage + 1] : 'Finish and reveal';
 export const garages = ['Cobalt', 'Amber', 'Jade', 'Coral'];
 export const stageMinutes = {

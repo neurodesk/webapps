@@ -68,6 +68,18 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+import {traceProblem,scoringProgram} from '../src/trace-clinic.js';
+import {formulaResults,collectOrbit} from '../src/orbit-games.js';
+for(let w=1;w<=14;w++)for(let i=0;i<36;i++){
+ const seed=i*41+99;
+ const p=traceProblem(w,seed);
+ assert.deepEqual(run(p.code,'[int(a), int(b), int(result)]')[1],p.values,'trace '+w);
+ assert.deepEqual(run(scoringProgram(w,seed,p.body),'samples')[1],[1,1],'solution '+w);
+ if(i===0)for(const [code,v] of [['pass',[1,0]],['result =',[0,0]]])assert.deepEqual(run(scoringProgram(w,seed,code),'samples')[1],v)
+}
+for(const expr of ['x * x + 3','-(x+2) * 5','x % 3','x // -3'])assert.deepEqual(run('','['+expr+' for x in range(-8,10)]')[1],formulaResults(expr));
+assert.deepEqual(run(collectOrbit({kind:'orbitalBuild',prompt:{demand:[0,1,2,3,4,5]}},'class Module:\n    def process(self, x):\n        return x+2'),'samples')[1],[2,3,4,5,6,7]);
+console.log('Orbit · 504 trace tables and 1,512 marking examples across 14 topics, lecturer expressions and class interfaces verified.');
 import {systems,lecturePrompt} from '../live/interactive.js';
 import {includePanel} from '../src/interactive.js';
 for (let stage=0; stage<3; stage++) {

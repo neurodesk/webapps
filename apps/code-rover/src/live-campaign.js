@@ -1,3 +1,5 @@
+import {rememberColony} from './freight.js';
+import {defaultFormula,formulaResults,inOrbital} from './orbit-games.js';
 import {inLecture,eventIndex,includePanel} from './interactive.js';
 import {theatre,predictDesk,stageDirections} from './theatre.js';
 import {festival,nextFestival} from './festival.js';
@@ -287,7 +289,19 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       if(!confirm('Start the optional two-explanation comparison? Confirm local requirements for consent and use of results first. Students can watch without submitting.'))return false;
       setup.optIn=true;
     }
-    if(kind==='football'||kind==='decathlon'){
+    if(kind==='duelLive'){
+      setup.formula=$('duelFormula').value.trim();
+      if(!formulaResults(setup.formula)||$('campaignGame').value!==kind){
+        controls.open=true;
+        $('campaignGame').value=kind;
+        $('campaignGame').dispatchEvent(new Event('change'));
+        $('duelFormula').focus();
+        return false;
+      }
+    }
+    if(inOrbital(kind))setup.stars=book.stars();
+    if(kind==='orbitalBuild')setup.stationBits=book.orbital();
+    if(['football','decathlon','fieldMeet','orbitalBuild'].includes(kind)){
       const picker=$('tutorialGroup');
       if(!picker?.value){
         controls.open=true;
@@ -334,19 +348,28 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       const saved=JSON.parse(sessionStorage.getItem('engg1001:tutorial'));
       if(saved?.[0]===state.expires&&tutorials[saved[1]])chosen=saved[1];
     }catch{ /* Require a fresh selection when storage is unavailable. */ }
-    const tutorial=field('tutorialGroup','Tutorial for the cup',[['','Choose tutorial…'],...tutorials],chosen,v=>{
+    const formula=node('input','','nd-input');
+    formula.id='duelFormula';formula.value=defaultFormula;formula.maxLength=64;
+    const formulaLabel=node('label','Your Python return expression');
+    formulaLabel.htmlFor=formula.id;
+    const feedback=status('formulaFeedback');
+    formula.oninput=()=>{feedback.textContent=formulaResults(formula.value.trim())?'Ready · each range contains a counterexample.':'Include a failing input in each range. Check the arithmetic and avoid division by zero.';};
+    formula.oninput();
+    const formulaBox=box(note('Goal: 2 * x + 3. Write a faulty version using x, integers, parentheses and + − * // % for the class to break. Inputs range from −8 to −3, −2 to 3 and 4 to 9.'), formulaLabel,formula,feedback);
+    formulaBox.hidden=selected!=='duelLive';
+    const tutorial=field('tutorialGroup','Tutorial group',[['','Choose tutorial…'],...tutorials],chosen,v=>{
       $('cupNotice').textContent='';
       try{sessionStorage.setItem('engg1001:tutorial',JSON.stringify([state.expires,v]))}catch{ /* This screen still has the choice. */ }
     });
     tutorial.append(status('cupNotice'));
-    tutorial.hidden=!['football','decathlon'].includes(selected);
+    tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild'].includes(selected);
     settings.hidden=selected!=='duel';
     const go = action('launchCampaign', 'Launch activity', () => launch(selected, Number($('liveWeek').value),undefined,
       selected==='duel'?{edit:+$('duelEdit').value,rule:+$('duelRule').value,limit:+$('duelLimit').value}:{}));
     controls = disclose(
       'Classroom campaign',
-      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;tutorial.hidden=!['football','decathlon'].includes(v);settings.hidden=v!=='duel';}),
-      settings,tutorial,
+      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild'].includes(v);settings.hidden=v!=='duel';formulaBox.hidden=v!=='duelLive';}),
+      settings,formulaBox,tutorial,
       note('Uses Round mission for the week. Launch between rounds. Starting another activity replaces this one.'),
       go,
     );
@@ -400,10 +423,10 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         () => {
           if(sealing())return;
           const confirmGroup=state.cupGroup;
-          const finalMatch=e.kind==='football'||(e.kind==='decathlon'&&e.stage===2);
+          const finalMatch=e.kind==='football'||(['decathlon','fieldMeet','orbitalBuild'].includes(e.kind)&&e.stage===2);
           if(finalMatch){
             const tutorial=tutorials[confirmGroup]?.[1];
-            if(!tutorial || !confirm('Close Week '+e.week+(e.kind==='football'?' football':' championship')+' for '+tutorial+'? At least three entries will record the result permanently. If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
+            if(!tutorial || !confirm('Close Week '+e.week+(e.kind==='football'?' football':e.kind==='orbitalBuild'?' station build':e.kind==='fieldMeet'?' engineering relay':' championship')+' for '+tutorial+'? At least three entries will record the result permanently. If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
           }
           if (!transmit('sealCampaign',finalMatch?{confirmGroup}:{})) return;
           // Only a changed stage or closed flag confirms this request. A tally
@@ -818,6 +841,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     if (controls) controls.hidden = !!s.hold || !['lobby', 'results'].includes(s.phase);
     const e = s.campaign;
     holdRuns(!s.host && e && !e.closed && ['blackout','later'].includes(e.kind));
+    if(!s.host&&e&&(inOrbital(e.kind)||e.kind==='commons'))rememberColony(player,e);
     if(!s.host&&e&&inClass(e.kind))recordCampus(player,e,s.me.cadet,s.expires);
     if(!s.host&&e?.kind==='lifeline')recordRescue(e,s.me.cadet,s.expires,player,awards);
     if(!s.host&&e&&isLeague(e.kind))recordLeague(player,e,s.me.cadet);

@@ -114,9 +114,9 @@ test('Five real datasets run in the notebook, and all new solo pages fit a phone
   expect(errors).toEqual([]);
 });
 test('semester plans merge rollback changes only once and keep later edits', async ({ page }) => {
-  const v5 = 'engg1001:semester:15',
-    v6 = 'engg1001:semester:16';
-  const old = { schema: 15, goal: 7, records: {}, plans: { 1: { steps: ['vote'], discipline: 0, when: '' } } };
+  const v5 = 'engg1001:semester:16',
+    v6 = 'engg1001:semester:17';
+  const old = { schema: 16, goal: 7, records: {}, plans: { 1: { steps: ['vote'], discipline: 0, when: '' } } };
   const edit = async (value) => {
     await page.goto('./?today=home');
     await page.locator('[data-view="tutor"]').click();
@@ -126,7 +126,7 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   };
   await page.goto('./?today=home');
   await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v5, old]);
-  expect((await edit('matrixLive')).plans[1].steps[0]).toBe('matrixLive');
+  expect((await edit('cpuRelay')).plans[1].steps[0]).toBe('cpuRelay');
   old.goal = 12;
   old.plans[3] = { steps: ['race'], discipline: 1, when: '' };
   old.records['1800000000000'] = { units: [3, ...Array(13).fill(0)], lessons: [] };
@@ -134,7 +134,7 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   await page.reload();
   await page.locator('[data-view="tutor"]').click();
   await page.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
-  await expect(page.locator('#step0')).toHaveValue('matrixLive');
+  await expect(page.locator('#step0')).toHaveValue('cpuRelay');
   await expect(page.locator('#classTarget')).toHaveValue('12');
   const merged = await edit('pulse');
   expect(merged.plans[3].steps[0]).toBe('race');

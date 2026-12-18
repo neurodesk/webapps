@@ -1,4 +1,5 @@
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
+import {traceProblem} from './trace-clinic.js';
 import {paperCamera} from './paper-camera.js';
 import { notebookQueue, drill, writtenExample } from './learning-data.js';
 import { notebookCell } from './practice-studio.js';
@@ -187,9 +188,16 @@ export function mentor(panel, { player, week: w, open }) {
     group(
       action('askPip', 'Ask', () => ask(question.value)),
       action('whyPip', 'Review my mistakes', () => ask('Help with my mistakes')),
+      action('pipClinic','Trace and repair',()=>open('clinic',w)),
       action('pipTrace', 'Find the first difference', () => open('compare', w)),
     ),
   );
+  const wrong=player.data['lens-'+w]?.mistake;
+  if(wrong){
+    const [seed,index,v]=wrong;
+    const q=traceProblem(w,seed);
+    target.append(node('strong','Your last hand trace · '+['a','b','result'][index]),note('You wrote '+v+'. Which assignment first affects that value?'),disclose('Review the difference',codeBlock(q.code),note(q.why+' The value was '+q.values[index]+'.')));
+  }
   const prereq = requires[w - 1];
   const row = readinessRows(player.data)[prereq - 1];
   panel.append(

@@ -1,3 +1,5 @@
+import {inOrbital} from '../src/orbit-games.js';
+import {startOrbit,orbitPrompt,enterOrbit,settleOrbit} from './orbit-games.js';
 import { inLecture } from '../src/interactive.js';
 import { beginLecture,lecturePrompt,enterLecture,settleLecture,systemFor } from './interactive.js';
 import { inCampus } from '../src/campus-games.js';
@@ -35,6 +37,7 @@ function prompt(e, roll) {
   e.hits = e.entries = 0;
   e.votes = [0, 0];
   e.roll = roll;
+  if(inOrbital(e.kind))return orbitPrompt(e,roll);
   if(inLecture(e.kind))return lecturePrompt(e,roll);
   if(inCampus(e.kind))return campusPrompt(e,roll);
   if(incident(e.kind))return scenario(e,roll);
@@ -122,6 +125,7 @@ export function launchCrew(room, e, m, online, random) {
   e.rules=6;
   e.goal = Math.max(3, Math.ceil(online.size / 2));
   e.results = [];
+  if(inOrbital(e.kind))startOrbit(room,e,m);
   if(inLecture(e.kind))beginLecture(e,m,online);
   if(incident(e.kind))beginIncident(e,m);
   e.points = four();
@@ -172,7 +176,8 @@ function settle(room, e, random) {
   const broad = e.lanes.every((l) => l.n >= 3);
   const end = i === 2;
   const ranks = () => e.points.map((points, club) => ({ club, points })).sort((a, b) => b.points - a.points);
-  if(inLecture(e.kind))settleLecture(room,e,broad);
+  if(inOrbital(e.kind))settleOrbit(room,e,broad);
+  else if(inLecture(e.kind))settleLecture(room,e,broad);
   else if(inCampus(e.kind))settleCampus(e,broad);
   else if(incident(e.kind))closeIncident(room,e,broad);
   else if (e.kind === 'human') {
@@ -309,7 +314,7 @@ export function crewAction(room, seat, m, random) {
   const e = room.campaign;
   if (!seat) {
     if (m.type !== 'sealCampaign' || m.extract !== undefined) return false;
-    if(e.kind==='decathlon'&&e.stage===2&&e.group!==m.confirmGroup)return false;
+    if(['decathlon','fieldMeet','orbitalBuild'].includes(e.kind)&&e.stage===2&&e.group!==m.confirmGroup)return false;
     settle(room, e, random);
     return 'room';
   }
@@ -319,7 +324,10 @@ export function crewAction(room, seat, m, random) {
   const slot = crew(seat.id);
   const lane = e.lanes[e.kind === 'human' ? registersFor(e, seat.id).column : slot];
   let ok;
-  if(inLecture(e.kind)){
+  if(inOrbital(e.kind)){
+    ok=enterOrbit(e,lane,slot,m.values);
+    if(ok===null)return false;
+  }else if(inLecture(e.kind)){
     ok=enterLecture(e,lane,slot,seat.id,m.values);
     if(ok===null)return false;
   }else if(inCampus(e.kind)){
@@ -353,7 +361,7 @@ export function crewAction(room, seat, m, random) {
     if (!number(m.x, -1000000, 1000000)) return false;
     ok = m.x === e.solution;
   }
-  if(!ok&&e.misreads&&!inLecture(e.kind)){
+  if(!ok&&e.misreads&&!inLecture(e.kind)&&!inOrbital(e.kind)){
     const category=mistakeIndex(e,m,slot);
     if(category>=0)e.misreads[category]++;
   }

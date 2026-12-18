@@ -5,6 +5,7 @@ import {startFestival,playFestival,festivalSeat} from './festival.js';
 import {inStudio} from '../src/live-rescue.js';
 import {beginStudio,validStudio,playStudio,studioSeat,studioReport} from './studio.js';
 import {odysseyGame} from '../src/odyssey-live.js';
+import {validOrbit} from '../src/orbit-games.js';
 import {beginGame,validGame,playGame,gameSeat,gameReport} from './odyssey.js';
 import {controlKind} from '../src/mission-control.js';
 import {validControl,beginControl,playControl} from './mission-control.js';
@@ -59,7 +60,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
     if (
       !index(week - 1, 14) ||
       !Number.isInteger(week) ||
-      !titleOf(kind) || (m.page!==undefined&&(kind!=='demo'||!usableDemo(m.page))) ||
+      !titleOf(kind) || !validOrbit(m) || (m.page!==undefined&&(kind!=='demo'||!usableDemo(m.page))) ||
       (kind==='universe' && m.road!==undefined && !(typeof m.road==='string' && /^[0-4]{14}$/.test(m.road))) || !validStudio(m) || !validGame(m) || !validControl(m) || (kind==='spaceport'&&m.modules!==undefined&&!validModules(m.modules)) || !validStart(m) || (m.season!==undefined&&!validTable(m.season)) ||
       step >= 500 ||
       !index(m.earlier, 16384)
@@ -188,7 +189,7 @@ export function ownCampaign(r, s) {
   return { cadet: e ? { sent: played(s, e), contributed: s.cadet?.id === e.id, ...(isCrewGame(e.kind)?privateCrew(e,s):festivalSeat(e,s)),...gameSeat(e,s),...studioSeat(e,s), ...fleetSeat(e,s), ...ownLeague(e,s),...(isAcademy(e.kind)?academySeat(e,s,s.cadet?.id===e.id?s.cadet:null):inClass(e.kind)?campusSeat(e,s):{}) } : null };
 }
 export function campaignTerm(r) {
-  return { ...(r.raceTable?.length?{raceTable:r.raceTable}:{}), ...(r.championship?.length?{championship:r.championship}:{}), ...(r.horizon?{horizon:r.horizon}:{}), ...(r.signals?.length?{signals:r.signals}:{}), ...(r.sites?{sites:[...r.sites]}:{}),...(r.labReport?.length?{labReport:r.labReport}:{}),...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
+  return { ...(r.stars?{stars:r.stars}:{}),...(r.meet?.length?{meet:r.meet}:{}),...(r.stationBits?{stationBits:r.stationBits}:{}),...(r.raceTable?.length?{raceTable:r.raceTable}:{}), ...(r.championship?.length?{championship:r.championship}:{}), ...(r.horizon?{horizon:r.horizon}:{}), ...(r.signals?.length?{signals:r.signals}:{}), ...(r.sites?{sites:[...r.sites]}:{}),...(r.labReport?.length?{labReport:r.labReport}:{}),...(r.fixtures?.length?{fixtures:r.fixtures}:{}),...(r.trials?.length?{trials:r.trials}:{}),...(r.atlas?{atlas:r.atlas}:{}),...(r.branches?.length?{branches:r.branches}:{}), ...(r.modules?{modules:r.modules}:{}), ...(r.shields?{shields:r.shields}:{}),...(r.applications?.length?{applications:r.applications}:{}),...(r.league?{league:r.league}:{}), ...(r.trends?.length?{trends:r.trends}:{}), ...(r.pulses?.length ? {pulses:r.pulses}:{}), ...(r.relays ? { relays: r.relays } : {}), ...(r.surveys?.length ? { surveys: r.surveys } : {}) };
 }
 export function campaignReport(room, seats, online) {
   const e = current(room);
@@ -200,7 +201,7 @@ export function campaignReport(room, seats, online) {
     if(e.cause>=0)desk.cause=e.cause;
   }
   if(festival(e.kind)&&!isCrewGame(e.kind))desk.festival=e.results;
-  if(e.kind==='decathlon')desk.tutorial=e.group;
+  if(['decathlon','fieldMeet','orbitalBuild'].includes(e.kind))desk.tutorial=e.group;
   studioReport(e,view,desk);
   gameReport(e,view,desk);
   if(e.kind==='detour'&&e.closed&&e.summary)desk.branch=e.summary;

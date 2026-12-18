@@ -274,7 +274,7 @@ export class Classroom {
       if (id === 0) {
         const term = {...termReport(this.room,report.host.history),...termExtras(this.room),...campaignTerm(this.room)};
         report.host.term = report.stage.term = term;
-        if(['football','decathlon'].includes(lesson.campaign?.kind)){
+        if(['football','decathlon','fieldMeet','orbitalBuild'].includes(lesson.campaign?.kind)){
           // Only the authenticated host can confirm this tutorial, including after tab recovery.
           report.host.cupGroup=report.stage.cupGroup=this.room.campaign.group;
         }

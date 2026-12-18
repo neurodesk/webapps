@@ -45,7 +45,10 @@ import { fieldwork, sorting, matrix } from './engineering-ui.js';
 import { Notebook } from './kernel.js';
 import { watchRecording } from './studio.js';
 
+import {clinic} from './clinic-ui.js';
+import {freight} from './freight.js';
 const modes = [
+  ['clinic','Pip · repair lab and exam rescue'], ['freight','Mars · the supply line'],
   ['home', 'My day'], ['studio','Engineering notebooks'], ['mentor','Ask Pip'], ['papers','Written exam journey'], ['hands','Build visually'], ['proof','My independent record'],
   ['play','Play · choose a game'],['track','Python Grand Prix · test track'],
   ['mix','My revision playlist'],['compare','Compare Python programs'],
@@ -109,6 +112,7 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
+  clinic,freight,
   hands,proof,
   mix,play:games, track:trainingGrid, compare:pairedLab, confidence:calibration,
   circuit:garage, drill:exercisePanel, teach:teachPip, evidence:cockpit, debrief,
@@ -167,7 +171,7 @@ function overview(panel, ctx) {
   const current = solved ? nextWeek(data) : w;
   const cta = action(
     'startDay',
-    'Continue my adventure · '+(draft?'Resume my practice paper':(data['week-'+current]?.code?'Resume week ':'Start week ')+current),
+    'Learn · '+(draft?'Resume my practice paper':(data['week-'+current]?.code?'Resume week ':'Start week ')+current),
     () => draft?open('mock'):mission(current),
   );
   cta.className = 'nd-btn nd-btn-primary';
@@ -191,8 +195,8 @@ function overview(panel, ctx) {
   controls.append(
     cta,
     action('dayPlay', 'Play · Games and challenges', () => open('play')),
-    action('todayJoin', 'Live · '+ (live ? 'Rejoin '+live.code : 'Join your class'), () => view('live')),
-    action('prepare', 'Prepare · '+(draft?'Resume mock':'Exams and revision'), () => open(draft?'mock':'journey')),
+    action('prepare', 'Practise · '+(draft?'Resume mock':'Exams and revision'), () => open(draft?'mock':'journey')),
+    action('todayJoin', 'Join Class · '+ (live ? 'Rejoin '+live.code : 'Live classroom'), () => view('live')),
   );
 
   [...controls.children].forEach((button,i)=>{
@@ -212,7 +216,7 @@ function overview(panel, ctx) {
   const next = box(
     node('strong', 'Flight briefing'),
     note(live ? live.label : atHome(data, w)),
-    group(action('classClips','My live examples',()=>open('notes',w)),action('openChapter','Interactive textbook',()=>open('book')),action('compareToday','Compare two programs',()=>open('compare'))),
+    group(action('clinicToday','Trace and repair',()=>open('clinic',w)),action('classClips','My live examples',()=>open('notes',w)),action('openChapter','Interactive textbook',()=>open('book')),action('compareToday','Compare two programs',()=>open('compare'))),
     disclose('More practice',group(action('myMix','Revision playlist · '+playlist(data,w)[0].why,()=>open('mix'))),
     group(action('twinToday','3D engineering lab',()=>open('sandbox')),
       action('today-daily','Five-minute check-in · W'+focus.w,()=>open('daily',focus.w)),
@@ -236,7 +240,7 @@ function overview(panel, ctx) {
   next.append(personalCoach(ctx),flashcards(ctx),action('myRecord','My independent record',()=>open('proof',w)));
   now.append(featured,lecture);
   layout.append(now,box(dailyCard(ctx),next,practical));
-  panel.append(controls,group(toggle),layout,directory('Learn · all activities', 'studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
+  panel.append(controls,group(toggle),layout,directory('Learn · all activities', 'studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','clinic papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
   return ()=>{campus.stop();panorama.stop();};
 }
 function directory(title,ids,open){
@@ -248,7 +252,7 @@ function games(panel,ctx){
   const levels=personal(data);
   const art=settlementView(data['academy-1']?.world||freshWorld(),true);
   const story=box(node('strong','Mars Academy · '+levels.filter(Boolean).length+' / 14 flight systems'),art.canvas,
-    group(action('exploreMars','Build on Mars',()=>open('world')),action('playStory','Emergency response · '+ending(data).count+'/14',()=>open('story'))),
+    group(action('freightToday','Run the Mars supply line',()=>open('freight')),action('exploreMars','Build on Mars',()=>open('world')),action('playStory','Emergency response · '+ending(data).count+'/14',()=>open('story'))),
     note(chapterLine(w)),companion(ctx),
     disclose('My original settlement · '+completed+' / 14 districts'+(completed===14?' · Launch!':''),settlement(districts,w),note('Mission passes, repairs and live contributions build your districts. Flight systems are separate engineering contracts.')),
     group(action('tryCareer','Engineer a system',()=>open('career')),action('friends','Play with friends',()=>open('friends'))));
@@ -321,7 +325,7 @@ export function todayPanel(deps) {
     if (job) return;
     const run = (job = new AbortController());
     // Imported recordings get a disposable interpreter. Local exercises can reuse the warm kernel.
-    const isolated = mode === 'notes' || mode === 'recording' || mode === 'compare' || !!cells;
+    const isolated = mode === 'clinic' || mode === 'notes' || mode === 'recording' || mode === 'compare' || !!cells;
     const lab = isolated ? new Notebook() : deps.notebook;
     target.textContent = 'Preparing Python…';
     try {
@@ -384,8 +388,8 @@ export function todayPanel(deps) {
     for (const [heading, ids] of [
       ['Start here','home mentor studio papers beginner book hands'],
       ['Class and projects','slides review projects career datasets capstone notes recap library creator showcase ready'],
-      ['Play','play track circuit football critter world story friends race robots tycoon survey valley drill teach'],
-      ['Revision','proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
+      ['Play','play freight track circuit football critter world story friends race robots tycoon survey valley drill teach'],
+      ['Revision','clinic proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
       ['Explore',''],
     ]) {
       const group=node('optgroup');
@@ -398,7 +402,7 @@ export function todayPanel(deps) {
     const panel = node('div', '', 'rover-stack');
     host.append(tabs, panel);
     if(mode==='beginner') { const focus=action('beginnerFocus','Focus on this step',()=>{tabs.hidden=!tabs.hidden;focus.textContent=tabs.hidden?'Show course controls':'Focus on this step';$('inputSection').open=!tabs.hidden;$('viewer').scrollIntoView({block:'start'})}); host.prepend(group(focus,action('beginnerExit','Exit beginner mode',()=>open('home')))); }
-    if(mode==='journey')panel.append(group(action('mixNow','My revision playlist',()=>open('mix')),action('myConfidence','Confidence record',()=>open('confidence')),action('readinessNow','Exam readiness map',()=>open('evidence')),action('writeExam','Paper and Python',()=>open('written'))));
+    if(mode==='journey')panel.append(group(action('repairNow','Trace and repair · seven-day rescue',()=>open('clinic')),action('mixNow','My revision playlist',()=>open('mix')),action('myConfidence','Confidence record',()=>open('confidence')),action('readinessNow','Exam readiness map',()=>open('evidence')),action('writeExam','Paper and Python',()=>open('written'))));
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches)panel.animate?.([{opacity:.4,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:180});
     function selectStudio(i) {
       selectedStudio = i;
@@ -469,7 +473,7 @@ export function todayPanel(deps) {
     render,
     hide,
     stop,
-    canFollow:()=>!job && ['home','play','confidence','world','career','notes','creator','journey','readiness','friends','ready','mentor'].includes(mode),
+    canFollow:()=>!job && ['home','play','confidence','world','freight','career','notes','creator','journey','readiness','friends','ready','mentor'].includes(mode),
     reset(erase = false) {
       hide();
       if (erase) {clearMock();clearClips();}

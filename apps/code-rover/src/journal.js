@@ -1,4 +1,5 @@
 import {faster,replayOf} from './telemetry.js';
+const campus7='engg1001:rover:v17';
 const cooperativeKey='engg1001:rover:v16';
 const constellationKey='engg1001:rover:v15';
 const grandTourKey='engg1001:rover:v14';
@@ -6,6 +7,7 @@ const stationKey='engg1001:rover:v13';
 const odysseyKey='engg1001:rover:v12';
 import {validTrack} from './circuit.js';
 import { validWorld } from './outpost.js';
+import {combineAtlas,validAtlas} from './mission-control.js';
 import { previousEdits } from './upgrade.js';
 const oldKey = 'engg1001:rover:v1';
 const previous = 'engg1001:rover:v2';
@@ -22,7 +24,7 @@ import { progressKey as key, previousProgress } from './save-keys.js';
 const sourceStamp = key + ':previous';
 const flags = ['exam', 'explored', 'paired', 'boss', 'evacuated'];
 const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition','previewed','decoded','practised','retried'];
-const format = 'engg1001-progress-18';
+const format = 'engg1001-progress-19';
 
 function check(ok) {
   if (!ok) throw new Error('Invalid or incompatible progress file.');
@@ -48,6 +50,36 @@ export function validated(raw, strict = true) {
       check(typeof value === 'boolean');
       out[name] = value;
     } else if (/^quiz-([1-9]|10)$/.test(name)) out[name] = count(value, 5);
+    else if (/^lens-([1-9]|1[0-4])$/.test(name)) {
+      record(value);
+      const row = out[name] = {};
+      for(const [k,v] of Object.entries(value)){
+        if(['faults','badges'].includes(k)) row[k]=count(v,255);
+        else if(k==='atlas'){check(validAtlas(v));row[k]=v;}
+        else if(k==='stars')row[k]=count(v,16383);
+        else if(k==='systems')row[k]=count(v,63);
+        else if(k==='seed')row[k]=count(v,9999999);
+        else if(k==='part')row[k]=count(v,5);
+        else if(['robots','observation'].includes(k)){
+          check(typeof v==='string' && v.length<=3200);
+          row[k]=v;
+        }else if(k==='paper'){
+          check(Array.isArray(v)&&v.length===6);
+          row[k]=v.map((n,i)=>count(n,[9999999,3,2,1,1,1][i]));
+        }else if(k==='mistake'){
+          check(Array.isArray(v)&&v.length===3&&Number.isSafeInteger(v[2])&&Math.abs(v[2])<=1000000);
+          row[k]=[count(v[0],9999999),count(v[1],2),v[2]];
+        }else if(k==='draft'){
+          check(Array.isArray(v)&&v.length===5&&typeof v[1]==='string'&&v[1].length<=3200&&v.slice(2).every(s=>typeof s==='string'&&/^-?\d{0,7}$/.test(s)));
+          row[k]=[count(v[0],9999999),...v.slice(1)];
+        }else if(k==='style')row[k]=count(v,2);
+        else if(k==='moderation')row[k]=count(v,6);
+        else if(k==='route'){
+          check(Array.isArray(v)&&v.length===9);
+          row[k]=v.map((n,i)=>i<2?count(n,i===0?1000000:127):(check(Number.isInteger(n)),count(n-1,13)+1));
+        }else check(false);
+      }
+    }
     else if (/^studio-[1-7]$/.test(name)) {
       record(value);
       const row = out[name] = {};
@@ -174,7 +206,7 @@ export function exportProgress(data) {
 export function importProgress(text) {
   check(text.length <= 2000000);
   const payload = JSON.parse(text);
-  check([format,'engg1001-progress-17','engg1001-progress-16','engg1001-progress-15','engg1001-progress-14','engg1001-progress-13','engg1001-progress-12','engg1001-progress-11', 'engg1001-progress-10', 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
+  check([format,'engg1001-progress-18','engg1001-progress-17','engg1001-progress-16','engg1001-progress-15','engg1001-progress-14','engg1001-progress-13','engg1001-progress-12','engg1001-progress-11', 'engg1001-progress-10', 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
   const work = validated(payload.work);
   check(Object.keys(work).length > 0);
   return work;
@@ -203,7 +235,14 @@ export function merge(progress, incoming, baseline = {}, partial = false) {
       }
       const row = progress[key] ??= {};
       for (const [k, v] of Object.entries(value)) {
-        if(/^card[0-9]$/.test(k)&&key.startsWith('log-')){
+        if(key.startsWith('lens-')&&k==='atlas')row[k]=combineAtlas(row[k],v);
+        else if(key.startsWith('lens-') && ['faults','badges','stars','systems'].includes(k)) row[k]=(row[k]||0)|v;
+        else if(key.startsWith('lens-') && k==='route'){
+          const existing=row.route;
+          if(!existing||v[0]>existing[0])row.route=[...v];
+          else if(v[0]===existing[0]&&existing.slice(2).join()===v.slice(2).join())existing[1]|=v[1];
+        }
+        else if(/^card[0-9]$/.test(k)&&key.startsWith('log-')){
           const old=row[k];
           if(!old||v[0]>old[0]||(v[0]===old[0]&&(v[1]>old[1]||(v[1]===old[1]&&v[2]<old[2]))))row[k]=[...v];
         }else if(k==='record'&&key.startsWith('lap-'))row.record=faster(+key.slice(4),row.record,v);
@@ -257,7 +296,7 @@ function localWork(raw) {
   record(old);
   const data = {};
   for (const [name, value] of Object.entries(old)) {
-    if (/^(studio|orbit|lap|circuit|sortie|teaching|drill|soccer|fauna|odyssey|crossing|peer|academy|job[0-4]|maker|time|cup|assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|field|flight|week|bug|mars|log|lab|bridge|workshop|project|cadet)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
+    if (/^(lens|studio|orbit|lap|circuit|sortie|teaching|drill|soccer|fauna|odyssey|crossing|peer|academy|job[0-4]|maker|time|cup|assignment|ai|arena|memory|sim|district|base|casebook|paperlab|trail|book|field|flight|week|bug|mars|log|lab|bridge|workshop|project|cadet)-/.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
       const row = validated({ [name]: {} }, false)[name];
       if (!row) continue;
       for (const [field, item] of Object.entries(value)) {
@@ -291,19 +330,19 @@ export function journal(remember, label) {
   }
   try {
     last = localStorage.getItem(key);
-    const v17 = localStorage.getItem(previousProgress);
-    const prior = v17 ?? localStorage.getItem(cooperativeKey) ?? localStorage.getItem(constellationKey) ?? localStorage.getItem(grandTourKey) ?? localStorage.getItem(stationKey) ?? localStorage.getItem(odysseyKey) ?? localStorage.getItem(academy) ?? localStorage.getItem(campus) ?? localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
+    const v18 = localStorage.getItem(previousProgress);
+    const prior = v18 ?? localStorage.getItem(campus7) ?? localStorage.getItem(cooperativeKey) ?? localStorage.getItem(constellationKey) ?? localStorage.getItem(grandTourKey) ?? localStorage.getItem(stationKey) ?? localStorage.getItem(odysseyKey) ?? localStorage.getItem(academy) ?? localStorage.getItem(campus) ?? localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
     const raw = prior === 'off' ? prior : last ?? prior ?? localStorage.getItem(autopilot) ?? localStorage.getItem(launchpad) ?? localStorage.getItem(voyage) ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
     Object.assign(data, load(raw));
     if (remember.checked) {
       try {
         const saved = localStorage.getItem(sourceStamp);
-        // A v17 clear saves exactly {}. Only honour a transition from a known
-        // non-empty v17 record. A first visit to an older build also writes {}.
-        if (last !== null && v17 === '{}' && saved) {
+        // A v18 clear saves exactly {}. Only honour a transition from a known
+        // non-empty v18 record. A first visit to an older build also writes {}.
+        if (last !== null && v18 === '{}' && saved) {
           const priorFields = JSON.parse(saved);
-          if (priorFields && Object.hasOwn(priorFields, 'v17Populated') && priorFields.v17Populated === true) {
+          if (priorFields && Object.hasOwn(priorFields, 'v18Populated') && priorFields.v18Populated === true) {
             for (const id of Object.keys(data)) delete data[id];
           }
         }
@@ -311,7 +350,7 @@ export function journal(remember, label) {
         if (last !== null && prior !== null) merge(data, delta.edits, structuredClone(data), true);
         if (prior !== null || last === null || !saved) {
           const tracked = JSON.parse(delta.stamp);
-          if (v17 !== null && Object.keys(tracked).length) tracked.v17Populated = true;
+          if (v18 !== null && Object.keys(tracked).length) tracked.v18Populated = true;
           stamp = JSON.stringify(tracked);
         }
       } catch { /* An unreadable rollback copy cannot invalidate the current journal. */ }
@@ -357,6 +396,9 @@ export function journal(remember, label) {
         localStorage.removeItem(previousProgress+':previous');
         if (!remember.checked) localStorage.setItem(previousProgress,'off');
         else localStorage.removeItem(previousProgress);
+        localStorage.removeItem(campus7+':previous');
+        if (!remember.checked) localStorage.setItem(campus7,'off');
+        else localStorage.removeItem(campus7);
         localStorage.removeItem(cooperativeKey+':previous');
         if (!remember.checked) localStorage.setItem(cooperativeKey,'off');
         else localStorage.removeItem(cooperativeKey);

@@ -269,11 +269,12 @@ function pages(data, w) {
   if (personal.labCode) rows.push(['code', personal.labCode]);
   return rows;
 }
+import {mistakePages} from './trace-clinic.js';
 export function revisionNotebook(data, weeks) {
   // Personal text is kept in raw cells so markup and notebook commands
   // typed as notes remain plain text. All code is unexecuted on download.
   const cells = weeks
-    .flatMap((w) => pages(data, w))
+    .flatMap((w) => [...pages(data, w),...mistakePages(data,w)])
     .map(([kind, s]) => ({
       cell_type: kind === 'heading' ? 'markdown' : kind === 'text' ? 'raw' : 'code',
       metadata: {},

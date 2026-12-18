@@ -1,3 +1,4 @@
+import {instructorTools,emergencyView} from './orbit-reports.js';
 import {snapshotGuide} from './session-tools.js';
 import { teachingNext } from './campus-lecture.js';
 import {examplePanel} from './feedback-path.js';
@@ -186,6 +187,11 @@ export function controlPad(read, startDemo) {
     next,
     pause,
     paper,
+    big('localEmergency','Emergency lesson',()=>{
+      const s=read();
+      if(!s.hold)paper.click();
+      emergencyView(paperCopy(s.hold?.week||s.campaign?.week||s.voyage?.week||s.segment?.week||s.week||+$('liveWeek').value||1));
+    }),
     big('padDrill','Surprise drill',()=>$('flashEvent').click()),
     big('padQuiet', 'Low bandwidth', () => $('slowLive').click()),
     big('padScreen', 'Projector', () => $('openDisplay').click()),
@@ -234,7 +240,7 @@ export function controlPad(read, startDemo) {
     const key = JSON.stringify([w,s.term,s.campaign?.id,s.campaign?.stage,s.campaignDesk?.cause,s.campaign?.closed,s.hold]);
     if (previous !== key && s.term) {
       previous = key;
-      heat.replaceChildren(teachingNext(reports,w),snapshotGuide(reports,w,s.campaign?.closed&&!s.hold?code=>startDemo(s,code):null),examplePanel(s,startDemo),evidencePanel(s.term));
+      heat.replaceChildren(teachingNext(reports,w),instructorTools(reports,w,read),snapshotGuide(reports,w,s.campaign?.closed&&!s.hold?code=>startDemo(s,code):null),examplePanel(s,startDemo),evidencePanel(s.term));
     }
   }
   pad.ontoggle = refresh;

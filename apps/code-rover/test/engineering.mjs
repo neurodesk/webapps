@@ -1,3 +1,4 @@
+import {orbitalGames} from '../src/orbit-games.js';
 import {lectureGames,stationRule} from '../src/interactive.js';
 import {playbook} from '../src/football.js';
 import { campusGames } from '../src/campus-games.js';
@@ -45,7 +46,7 @@ const see = (p, q, t, timeout = 25000) => expect(p.locator(q)).toContainText(t, 
 const button = (p, id) => p.click('#' + id);
 async function start(kind) {
   await host.selectOption('#campaignGame', kind);
-  if (kind === 'decathlon') await host.selectOption('#tutorialGroup', '5');
+  if (['decathlon','orbitalBuild','fieldMeet'].includes(kind)) await host.selectOption('#tutorialGroup', '5');
   await button(host, 'launchCampaign');
   await see(host, '#campaignStage', stages[kind][0]);
 }
@@ -85,7 +86,53 @@ try {
   const d = await join();
   const racers = [a, c, d];
   await a.setViewportSize({ width: 320, height: 720 });
-  if (process.argv.includes('--interactive')) {
+  if (process.argv.includes('--orbital')) {
+    await see(projection,'body','3 online');
+    projection.on('pageerror',e=>problems.push(e.message));
+    await button(host,'localEmergency');
+    await see(host,'#paperRescue','No connection required');
+    await button(host,'closePaperRescue');
+    await see(host,'#pauseLive','Resume');
+    await button(host,'pauseLive');
+    await see(host,'#pauseLive','Pause');
+    for(const [kind] of orbitalGames){
+      await start(kind);
+      for(let i=0;i<3;i++){
+        await see(projection,'body',stages[kind][i]);
+        await expect(projection.locator('#touchDesk,#duelFormula,#campaignPython,#downloadClassRecap')).toHaveCount(0);
+        const all=['orbitalBuild','fieldMeet'].includes(kind);
+        await Promise.all((all?racers:[a]).map(async p=>{
+          await see(p,'#campaignStage',stages[kind][i]);
+          const {campaign:e,me}=latest.get(p);
+          const q=e.prompt;
+          const nums=q.code.split('\n')[0].match(/\d+/g)?.map(Number)||[];
+          let source;
+          if(kind==='duelLive')source='answer = '+[-8,-1,4][i];
+          if(kind==='orbitalBuild')source='class Module:\n    def process(self, x):\n        return '+['x + 5','x + 5 if x else 1','min(40, x + 5) if x else 1'][i];
+          if(kind==='cpuRelay')source='answer = '+e.registers[(me.id-1)%4]+[' + '+q.demand[0],' * 2',' - '+q.demand[0]][i];
+          if(kind==='fieldMeet')source='answer = '+[nums[0]/nums[1],nums[0]+nums[1]*nums[2],nums[0]*nums[1]][i];
+          if(kind==='blackBox'){
+            const v=Array.from(q.code.matchAll(/→ (\d+)/g),m=>+m[1]);
+            source='def machine(x):\n    return '+['x * '+(v[1]-v[0])+' + '+v[0],'x*x + '+v[0],'x % '+v.indexOf(v[0],1)+' + '+v[0]][i];
+          }
+          if(kind==='toolMarket')source='answer = '+[nums[0]*60,nums[0]*nums[1],nums[0]+nums[1]][i]+'\nbid = 4';
+          await p.fill('#campaignPython',source+'\n# PRIVATE_LAP');
+          await button(p,'runCampaign');
+          await expect(p.locator('#sendCampaign')).toBeEnabled({timeout:65000});
+          await button(p,'sendCampaign');
+          await see(p,'#campaignReceipt','recorded');
+        }));
+        await see(host,'#campaignStage',(all?3:1)+' submitted');
+        if(all&&i===2)host.once('dialog',d=>d.accept());
+        await seal(kind,i);
+        await see(a,'#campaignStage','Your last entry · Accepted');
+        assert(await a.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),kind+' overflow');
+      }
+      console.log('Orbit room passed',kind);
+    }
+    await host.waitForFunction(key=>Object.values(JSON.parse(localStorage.getItem(key)).records).some(r=>r.meet?.[0]?.[1]===5&&r.stationBits===32),semesterKey);
+    await expect(host.locator('#downloadClassRecap')).toBeVisible();
+  } else if (process.argv.includes('--interactive')) {
     await see(projection,'body','3 online');
     projection.on('pageerror',err=>problems.push(err.message));
     for(const [kind] of lectureGames){

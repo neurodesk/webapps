@@ -2,6 +2,39 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 9.0 · Orbit
+
+**Venue rehearsal pending.** First run the Week 8 room with 20–30 volunteers. Check cold Python startup, screen readability, keyboard and touch use, disconnection and rejoin, and switching to the local paper sheet. A synthetic classroom cannot measure venue Wi-Fi. Use these activities for ungraded practice. The service checks numeric answers and cannot establish authorship.
+
+### Student route
+
+**Learn**, **Play**, **Practise** and **Join Class** are the first choices on My day. Existing links still open their activity. Under **Trace and repair** students predict three values on paper, replay the first difference and practise a related prerequisite with Pip. Change the explanation style between a visual trace, substitution and a practical example. Optional AI uses an already installed local browser model only when requested. It receives a fixed course rule. No student input goes to the model. Generated text may be wrong. The course explanation works without it.
+
+The repair lab makes new practice versions for all 14 weeks, with separate printable sheets and tutor keys. Mark reasoning out of two and structure out of one using the rubric. A deliberate Python run checks syntax for one point and three examples for two. An optional tutor total supports a face-to-face moderation discussion. These are unofficial practice marks. Begin the seven-day plan to revisit difficult topics and their prerequisites. Days follow the local calendar. An uncompleted day remains available. A successful trace ticks one eligible day. The downloadable Jupyter notebook includes local work and new examples for recorded mistakes. Read it before sharing or running any cell.
+
+In **Play → Run the Mars supply line**, program a loader and courier with up to twelve integer orders. Budget energy, schedule the daily fault stop and meet at stop 4, 5 or 6 to pass the pod. The log gives every tick in text. Collected components change appearance only. The 3D view combines solo deliveries with public shared plots, station systems and weekly beacons seen on this device. Your lecturer carries the shared world between rooms using the semester record.
+
+### Six classroom activities
+
+Launch from **Live → Classroom campaign**. The lecturer controls three stages. One numeric response per student per stage counts. Room changes, duplicate entries and late results are checked on the server. Standings need at least three entries per crew in every stage. A unanimous result may still reveal individual choices. A weekly beacon requires three or more responses and at least half correct in all three stages.
+
+- **Students vs Lecturer** lets the lecturer write a faulty return expression for the displayed specification. Use integer literals, x, parentheses, +, -, *, // and %. The expression must work on the whole input range and have a counterexample in each interval. Students submit one counterexample per interval.
+- **Human Computer** rotates registers through the crews as variables, memory and function arguments. Rounding the crew mean transfers actual class inputs. Reference values keep the activity moving if a crew struggles or numbers are small.
+- **Build a Space Station** assigns one of six interfaces by tutorial. Write a Python class and test the prototype, cold start and bounded bus. Only the six numbers travel. A qualifying build activates the matching standard interface in the shared bus. Other systems run in bypass until commissioned.
+- **Engineering Olympics** combines materials, water and circuits. The animated relay shows crew accuracy. A tutorial gets up to 300 points from its three class percentages with at least three responses per event. Confirm the tutorial on the host computer at the finish. In the semester planner, download or merge tutorial files to carry the map, stations, beacons and best weekly scores across devices. These files are editable.
+- **Mystery Machine** asks students to infer linear, quadratic and periodic rules from examples. Run a Python function locally and send its three predictions.
+- **Code Auction · engineering toolkit** combines numeric engineering tasks with sealed crew bids on a converter, a sensor and a route planner. Winning crews pay their rounded mean bid and recover delivery points. Positive ties share the item. Unspent credits score at the finish.
+
+Use functions after Week 3 and the class project after introducing objects. Start with a low-stakes prediction before opening a timed exercise. For a classroom of fewer than twelve, expect friendly practice without crew standings.
+
+### Private teaching tools
+
+Open the dashboard's **Touch controls** for prerequisite paths, tutor dispatch suggestions and the local emergency lesson. Suggestions use completed checks with at least three responses. The map keeps the weakest task visible for each week. A low rate is a reason to ask another question. Each intervention remains the lecturer’s choice. The emergency lesson opens immediately on the lecturer's screen, requests low bandwidth and a paper pause when possible, and provides a student sheet without a key. Check the pause confirmation and resume the room after connectivity returns.
+
+Download the lecture recap before ending the room. It includes examples published in this tab, currently approved questions and completed group checks. Check for personal information before sharing. The semester comparison includes task responses, weak concepts and delayed checks at least seven days after an initial check. Groups can differ and the same student can answer many tasks. Do not infer individual improvement or an effect of teaching.
+
+Progress v19 and semester 17 read v18 and 16 while preserving their previous copies on ordinary upgrade. Older builds cannot read new exports. Export both backups before moving versions or devices. For a rollback, end active rooms first and have students reopen the page. The optional offline copy must be refreshed after an update. The local room, offline and load checks include the six activities and new practice routes.
+
 ## Code Rover 8.0 · Interactive lectures
 
 ### Try the Week 8 lesson
