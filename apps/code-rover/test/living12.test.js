@@ -246,3 +246,107 @@ test('semester rehearsal uses every saved step, honours branches and never write
     /PRIVATE|Output ·|Week 7/,
   );
 });
+
+import { deskOrder, worldPrompt, orderWorld, closeWorld } from '../live/world.js';
+import { options, publicWorld, stormProfile } from '../src/world.js';
+
+test('desk quantities are symmetric and only supporting traders set the safe limit', () => {
+  function decision(orders) {
+    const l = { n: 0 };
+    const e = { kind: 'smartCity', stage: 0, week: 8, lanes: [l] };
+    worldPrompt(e);
+    for (const order of orders) {
+      assert.equal(orderWorld(e, { values: [...targets(e.weather, 0), ...order] }, l, 0), true);
+      l.n++;
+    }
+    return deskOrder(l);
+  }
+  const buys = [
+    [2, 2],
+    [1, 3],
+    [2, 4],
+    [-2, 4],
+    [0, 1],
+    [0, 4],
+  ];
+  assert.deepEqual(decision(buys), [1, 2]);
+  assert.deepEqual(decision(buys.map(([n, p]) => [-n, 5 - p])), [-1, 3]);
+  assert.deepEqual(
+    decision([
+      [2, 1],
+      [2, 1],
+      [-1, 4],
+    ]),
+    [0, 1],
+  );
+  assert.deepEqual(
+    decision([
+      [1, 1],
+      [1, 1],
+      [1, 1],
+      [-1, 4],
+      [-1, 4],
+      [-1, 4],
+    ]),
+    [0, 1],
+  );
+  assert.deepEqual(
+    decision([
+      [1, 1],
+      [1, 1],
+      [1, 1],
+      [0, 4],
+    ]),
+    [1, 1],
+  );
+});
+test('all 30 storm trials use the released disruption, timing and traffic, never the private ballot', () => {
+  for (const [id] of options) {
+    const e = {
+      kind: 'designStorm',
+      week: 8,
+      stage: 1,
+      entries: 3,
+      approved: [id],
+      votes: [3],
+      credits: [8, 8, 8, 8],
+      lanes: jobs.map(() => ({ n: 0 })),
+      history: [],
+      start: [0, 6, 0],
+    };
+    assert(!('challenge' in publicWorld(e).world));
+    closeWorld({}, e);
+    e.stage++;
+    worldPrompt(e);
+    const view = publicWorld(e).world;
+    assert.equal(view.challenge, id);
+    const local = simulate({
+      rows: view.weather,
+      plans: jobs.map((_, j) => targets(view.weather, j)),
+      initial: view.start,
+      ...stormProfile(view.challenge),
+    });
+    closeWorld({}, e);
+    const saved = JSON.parse(JSON.stringify(publicWorld(e))).world.history[0];
+    assert.deepEqual(simulate(saved), local);
+    assert.equal(local.ticks.filter((t) => t.event !== 0).length, 3);
+    assert.equal(view.weather[0][2], 2 + Math.floor(id / 10));
+  }
+});
+test('practice ballots do not inflate rehearsal evidence and Mars uses the saved battery', () => {
+  const s = rehearse(
+    { week: 8, steps: ['opinion', 'designStorm', 'marsWorks'] },
+    30,
+    80,
+    0,
+    0,
+    '33300000000000',
+  );
+  assert.equal(s[0].rows[0].hits, null);
+  assert.deepEqual(
+    s[1].rows.slice(0, 2).map((r) => r.hits),
+    [null, null],
+  );
+  assert.match(s[1].rows[2].note, /Cloudburst/);
+  assert.match(s[2].rows[0].note, /Start 9 kWh/);
+});

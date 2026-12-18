@@ -1,3 +1,4 @@
+import { isWorld } from './world.js';
 import { classroomEdition, outdated } from './edition.js';
 import {rememberStage} from './class-reel.js';
 import {liveMap} from './teaching-kit.js';
@@ -304,7 +305,10 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     $('createRoom').disabled = $('joinRoom').disabled = $('lecturerKey').disabled = on;
   };
 
-  const classroomImports=s=>(s.campaign?activity(s.campaign.week,false):taskFor(s))?.imports || [];
+  const classroomImports = (s) =>
+    isWorld(s.campaign?.kind) && s.campaign.week >= 8
+      ? ['numpy']
+      : (s.campaign ? activity(s.campaign.week, false) : taskFor(s))?.imports || [];
   function warmed() {
     if (connected && state?.me && notebook.readyFor(classroomImports(state))) {
       announce('pythonReady','Python ready');
@@ -316,6 +320,10 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     show('pythonReady', !s.host);
     if (s.host) return;
     warmup=null;
+    if (!s.hold && s.campaign && isWorld(s.campaign.kind) && notebook.readyFor(classroomImports(s))) {
+      warmed();
+      return;
+    }
     if (lowData.checked || s.quiet || s.hold) {
       announce('pythonReady', s.hold?'Room paused · preparation on hold.':'Low bandwidth · Python loads on Run.');
       send({type:'ready',value:'paper'});
@@ -494,7 +502,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     if(s.me||s.host)rememberStage(s);
     if (s.me && !s.host) recordLesson(player,s);
     const reconnect = !connected;
-    const reheat = reconnect || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet || !!state?.hold!==!!s.hold;
+    const reheat = reconnect || isWorld(state?.campaign?.kind)!==isWorld(s.campaign?.kind) || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet || !!state?.hold!==!!s.hold;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;
     const justPassed = !state?.me?.passed && s.me?.passed;
     if (changed) custom = s.assignment ? customMission(s.assignment, s) : null;

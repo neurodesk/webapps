@@ -226,12 +226,19 @@ try {
         );
         await student.click('#runCampaign');
         await see(student, '#controllerSummary', 'reliable hours');
+        await see(student, '#pythonReady', 'Python ready');
+        if (kind === 'designStorm')
+          await see(student, '#controllerSummary', 'Pump breakdown · late peak · +2 arrivals/h');
         if (kind === 'floodWatch') await host.selectOption('#networkEvent', String(i));
       }
       await student.click('#sendCampaign');
       await see(host, '#campaignStage', '1 submitted');
       if (kind === 'designStorm' && !i) {
-        await host.check('#approveStorm23');
+        await host.check('#campaignDesk #approveStorm23');
+        await host.click('#deskLabel');
+        await expect(host.locator('#approveStorm23')).toHaveCount(0);
+        await host.click('#deskLabel');
+        await expect(host.locator('#campaignDesk #approveStorm23')).toBeChecked();
         await expect(student.locator('#approveStorm23')).toHaveCount(0);
       }
       await host.click('#sealCampaign');
@@ -240,6 +247,10 @@ try {
     await see(student, '#campaignStage', 'Network closed');
     await host.selectOption('#rewindHour', { value: '3' });
     await see(display, 'body', 'Alternative · Hour 4');
+    if (kind === 'designStorm') {
+      const [reopened] = await Promise.all([host.context().waitForEvent('page'), host.click('#openDisplay')]);
+      await see(reopened, 'body', 'Alternative · Hour 4');
+    }
     await student.selectOption('#rewindHour', { value: '1' });
     await see(student, '#campaignStage', 'Alternative · Hour 2');
     assert(

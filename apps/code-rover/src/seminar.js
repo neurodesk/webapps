@@ -333,12 +333,13 @@ export function seminar(send, joinField) {
   projectorNote.id='displayStatus';projectorNote.setAttribute('role','status');
   let suspended = false, pendingQuestion, readyTimer;
   // Only the five public replay dials cross to the same-browser display.
-  $('campaignStage').addEventListener('network-frame',({detail:v})=>{
+  $('campaignStage').addEventListener('network-frame', ({detail}) => projectFrame(detail));
+  function projectFrame(v) {
     const e=state?.campaign;
     if(!state?.host||!e?.closed||!e.world||state.hold||suspended||!channel)return;
     if(!Array.isArray(v)||v.length!==5||!v.every((n,i)=>Number.isInteger(n)&&n>=0&&n<[e.world.history.length,8,4,5,8][i]))return;
     channel.postMessage({view:[e.id,e.stage,true,e.version].join('/'),networkFrame:v.slice()});
-  });
+  }
   function questionError() {
     if (!pendingQuestion) return;
     pendingQuestion = null;
@@ -379,6 +380,7 @@ export function seminar(send, joinField) {
         clearTimeout(readyTimer);
         projectorNote.textContent = 'Projector connected';
         publish();
+        projectFrame($('campaignStage').querySelector('[data-world-replay]')?.currentFrame?.());
       }
     };
     window.open(location.pathname + '?display=1#' + token, '_blank', 'noopener,noreferrer');

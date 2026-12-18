@@ -195,7 +195,8 @@ function area(id, label) {
   return el;
 }
 
-export function liveCampaign(send, book, notebook, refreshPlan,player,openPractice,awards) {
+export function liveCampaign(send, book, notebook, refreshPlan, player, openPractice, awards, warmed) {
+  let stormPanel;
   let refreshOffer,state,
     sealTimer,
     selected = 'diagnose',
@@ -269,6 +270,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         () => (output.textContent = 'Running Python…'), '',trace,
       );
       if (ticket.signal.aborted || !output.isConnected) return;
+      if (!isolated) warmed();
       renderCellOutput(output, res);
       if (!res.error||trace) return res;
     } catch (error) {
@@ -339,7 +341,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     copies.hidden = true;
     copies.open = false;
     refreshOffer=null;
-    previous = recorder = toolbox = null;
+    stormPanel = previous = recorder = toolbox = null;
     signature = controls = card = cleanup = display = state = null;
     stage.replaceChildren();
     control.replaceChildren();
@@ -430,7 +432,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       dispose = () => {};
     if (host && !e.closed) {
       const controls = isWorld(e.kind) ? worldControls(e,workspace) : null;
-      if(controls?.update)onUpdate=()=>controls.update(state.campaignDesk?.shortlist);
+      stormPanel = controls?.review;
       const advance = action(
         'sealCampaign',
         festival(e.kind)?nextFestival(e):inStudio(e.kind)?studioButton(e):e.kind==='compare'&&!e.stage?'Send explanations and open second prediction':advanceControl(e)?(e.kind==='commons'?'Settle trades and advance':'Lock event and advance'):e.kind==='spaceport'&&e.week===14?'Launch spacecraft':e.kind==='disaster'&&e.stage<2?'Advance to next shift':e.kind==='makers'&&!e.stage?'Close without publishing':e.kind==='lecture'&&e.stage<2?(e.stage?'Open the next prediction':'Reveal and experiment'):more(e)?nextLabel(e):continuing(e)?({gallery:'Open vote on approved excerpts',signal:'Swap pilot and navigator',orbit:'Next wave'})[e.kind]:
@@ -619,7 +621,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
        workspace.append(note('Your last entry · '+(last.points!=null?last.points+' points':last.passed?'Accepted':'Review the last challenge')));
      }
      const settled=e.closed?e.stage:e.stage-1;
-     const ballot=(['sabotage','universe'].includes(e.kind)&&settled===0)||e.kind==='mayday'&&[0,3].includes(settled);
+     const ballot=(e.kind==='designStorm'&&settled<2)||(['sabotage','universe'].includes(e.kind)&&settled===0)||e.kind==='mayday'&&[0,3].includes(settled);
      if(settled>=0&&!ballot&&(last?.stage!==settled||!last.passed))
        workspace.append(catchUp(e.week,'Private catch-up · try one short practice case',e.kind,settled));
      if(e.closed&&state.me?.cadet?.pieces)workspace.append(note('Your team’s final key · '+state.me.cadet.pieces.key));
@@ -881,6 +883,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       stop();
       stage.replaceChildren();
       signature = key;
+      stormPanel = null;
       card = e ? build(e, s.host) : null;
     }
     stage.hidden = !e || !!s.hold;
@@ -892,6 +895,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     privateSig = next;
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
+    if (priv.shortlist && stormPanel) desk.append(stormPanel(priv.shortlist));
     if(e&&inStudio(e.kind))privateStudio(e,priv,desk,send);
     if(priv.tutorial!=null)desk.append(node('strong',(e?.kind==='districts'?'City connection · ':e?.kind==='orbitalBuild'?'Station module · ':'Cup entry · ')+tutorials[priv.tutorial][1]));
     if(priv.turnout)desk.append(note('Optional comparison · '+priv.turnout[0]+' started'+(e.stage?' · '+priv.turnout[1]+' completed':'')));

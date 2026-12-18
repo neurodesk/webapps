@@ -177,7 +177,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
     discipline = 0;
   const pilot=navigation(label, suggestion=>advance(suggestion));
   const book = semester(begin, current, active);
-  const campaign = liveCampaign(send, book, notebook, refreshPlan,player,openPractice,awards);
+  const campaign = liveCampaign(send, book, notebook, refreshPlan,player,openPractice,awards,warmed);
   const tape=recorder();
   const voyage = liveVoyage({send,book,notebook,warmed});
   const twin=director(),resources=node('div','','rover-stack');

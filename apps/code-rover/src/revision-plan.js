@@ -49,6 +49,7 @@ export function networkQuestion(w, seed, context) {
   const x = water + 1 + (seed % 9),
     y = sun + 1 + (Math.floor(seed / 9) % 5),
     z = cars + 1 + (Math.floor(seed / 45) % 4);
+  const capacity = x + z;
   const rows = [
     [
       'Power budget',
@@ -144,9 +145,9 @@ export function networkQuestion(w, seed, context) {
     ],
     [
       'Battery storage',
-      'Charge starts at ' + x + '. Add ' + y + ' and cap at ' + z + '. Then draw 1. Charge left?',
-      Math.min(x + y, z) - 1,
-      'min(' + z + ', ' + x + ' + ' + y + ') - 1',
+      'Charge starts at ' + x + '. Add ' + y + ' and cap at ' + capacity + '. Then draw 1. Charge left?',
+      Math.min(x + y, capacity) - 1,
+      'min(' + capacity + ', ' + x + ' + ' + y + ') - 1',
       'Clamp after charging, before the next draw.',
     ],
     [

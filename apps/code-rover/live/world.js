@@ -1,6 +1,7 @@
 import {
   options,
-  forecast,
+  stormProfile,
+  networkForecast,
   targets,
   evaluatePlan,
   validOrder,
@@ -30,9 +31,13 @@ export function worldPrompt(e) {
       choices: e.approved.map((n) => options[n][1]),
     };
   }
-  e.weather = forecast(e.week, e.stage, e.kind, !!(e.selected % 2));
-  if (e.kind === 'designStorm') for (const r of e.weather) r[2] += Math.floor(e.selected / 10);
-  for (const l of e.lanes) l.orders = Array(10).fill(0);
+  e.weather = networkForecast(e.week, e.stage, e.kind, e.selected);
+  for (const lane of e.lanes) {
+    lane.orders = Array(9).fill(0);
+    lane.buyers = lane.sellers = 0;
+    lane.bid = 4;
+    lane.ask = 1;
+  }
   return {
     title:
       'Keep water at or below 8 mm and the queue at or below 12 vehicles. Aim for six reliable hours out of eight.',
@@ -57,7 +62,15 @@ export function orderWorld(e, m, lane, j) {
     return true;
   }
   if (!validOrder(v)) return null;
-  v.forEach((x, i) => (lane.orders[i] += x));
+  v.slice(0, 9).forEach((x, i) => (lane.orders[i] += x));
+  if (v[8] > 0) {
+    lane.buyers++;
+    lane.bid = Math.min(lane.bid, v[9]);
+  }
+  if (v[8] < 0) {
+    lane.sellers++;
+    lane.ask = Math.max(lane.ask, v[9]);
+  }
   return evaluatePlan(v.slice(0, 8), e.weather, j).ok;
 }
 export function permitWorld(e, m) {
@@ -79,6 +92,15 @@ export function permitWorld(e, m) {
   }
   return true;
 }
+// Every submission counts toward quantity. Only the winning side sets
+// a limit, and every supporter on that side must be able to accept it.
+export function deskOrder(l) {
+  const net = l.orders[8];
+  const amount = Math.round(Math.abs(net) / l.n);
+  if (amount && net > 0 && l.buyers >= 3) return [amount, l.bid];
+  if (amount && net < 0 && l.sellers >= 3) return [-amount, l.ask];
+  return [0, 1];
+}
 export function closeWorld(room, e) {
   if (e.kind === 'designStorm') {
     if (!e.stage) {
@@ -89,13 +111,13 @@ export function closeWorld(room, e) {
     if (e.stage === 1) {
       e.selected = e.approved[e.entries < 3 ? 0 : e.votes.indexOf(Math.max(...e.votes))];
       e.reveal = 'Selected challenge · ' + options[e.selected][1];
-      e.incident = 1 + Math.floor((e.selected % 10) / 2);
+      e.incident = stormProfile(e.selected).fault;
       return;
     }
   }
   const automatic = [];
   const designs = e.lanes.map((l, j) => {
-    if (l.n >= 3) return l.orders.map((n) => Math.round(n / l.n));
+    if (l.n >= 3) return [...l.orders.slice(0, 8).map((n) => Math.round(n / l.n)), ...deskOrder(l)];
     automatic.push(j);
     return [...targets(e.weather, j), 0, 1];
   });
@@ -110,7 +132,7 @@ export function closeWorld(room, e) {
     delta: market.delta,
     initial: e.start,
     fault: e.incident,
-    peak: e.kind === 'designStorm' ? (e.selected % 2 ? 5 : 1) : 2 + e.stage,
+    peak: e.kind === 'designStorm' ? stormProfile(e.selected).peak : 2 + e.stage,
     works: e.kind === 'marsWorks' ? e.works : undefined,
     automatic,
     trades: market.trades,

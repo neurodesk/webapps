@@ -30,6 +30,7 @@ test('Network lab · trace a wrong result, transfer a design, try assertions and
   await p.fill('#myAssertions', 'assert measure(0) == 5\nassert measure(3) == 8');
   await p.click('#checkTests');
   await expect(p.locator('#testVerdict')).toContainText('3/3', { timeout: 50000 });
+  await expect(p.locator('summary').filter({ hasText: 'Test my code' })).toContainText('best 3/3');
   await p.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
   const violations = await p.evaluate(async () =>
     (

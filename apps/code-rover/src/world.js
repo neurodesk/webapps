@@ -13,6 +13,7 @@ export function publicWorld(e) {
   return {
     world: {
       works: w.works,
+      ...(e.kind === 'designStorm' && e.stage === 2 ? { challenge: e.selected ?? w.challenge } : {}),
       start: w.start.slice(),
       credits: w.credits.slice(),
       weather: w.weather?.map((r) => r.slice()),
@@ -59,6 +60,15 @@ export const options = [0, 1, 2].flatMap((n) =>
       ]),
     ),
 );
+export function stormProfile(id) {
+  return { fault: 1 + Math.floor((id % 10) / 2), peak: id % 2 ? 5 : 1, traffic: Math.floor(id / 10) };
+}
+export function networkForecast(week, stage, kind, choice) {
+  const storm = kind === 'designStorm' ? stormProfile(choice) : null;
+  const rows = forecast(week, stage, kind, storm?.peak === 5);
+  if (storm) for (const r of rows) r[2] += storm.traffic;
+  return rows;
+}
 export const validWorks = (s) => typeof s === 'string' && /^[0-3]{14}$/.test(s);
 export const united = (a = '0'.repeat(14), b = a) => [...a].map((c, i) => Math.max(+c, +b[i])).join('');
 export const settlement = (records, skip) =>

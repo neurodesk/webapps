@@ -217,6 +217,9 @@ export function pilot(read) {
     'Unblock and reopen the projector, then read the control room from the back row',
     'Inject a failure and confirm all three desks see the change in supply, loss or demand',
     'Switch to a paper lesson with Wi-Fi off and download the student copy',
+    'Read both network replays and the comparison table from the back row',
+    'Reconnect during a network shift and check that the desk order counts once',
+    'Approve a storm privately and confirm only shortlisted scenarios appear on the projector',
   ];
   const measures=['First NumPy run in seconds','Students attempting the first prediction','Correct first predictions','Students attempting the paper problem','Correct paper answers','Students who would play again','Students physically present'].map(label=>{
     const el=node('input');el.type='number';el.min='0';el.max=label.includes('seconds')?'3600':'1200';el.setAttribute('aria-label',label);

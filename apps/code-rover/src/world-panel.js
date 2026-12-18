@@ -6,6 +6,7 @@ import {
   options,
   worldStages,
   controlProgram,
+  stormProfile,
   policyText,
   targets,
   evaluatePlan,
@@ -258,6 +259,7 @@ export function replay(history) {
     group(slider, play),
     disclose('Read the comparison table', log),
   );
+  panel.currentFrame = () => [index, tick, job, value, hour];
   panel.dataset.worldReplay = '';
   panel.showFrame = (values) => {
     if (
@@ -306,7 +308,10 @@ export function worldBoard(e) {
     panel.append(
       note(
         last.trades
-          .map(([a, b, n, p]) => jobs[a] + ' → ' + jobs[b] + ' · ' + n + ' permits at ' + p)
+          .map(
+            ([a, b, n, p]) =>
+              jobs[a] + ' → ' + jobs[b] + ' · ' + n + (n === 1 ? ' permit at ' : ' permits at ') + p,
+          )
           .join(' / ') || 'No matched bids this shift.',
       ),
     );
@@ -326,15 +331,13 @@ export function worldBoard(e) {
 export function worldControls(e, parent) {
   if (e.kind === 'designStorm') {
     if (e.stage) return { payload: () => ({}) };
-    const panel = box(
-      note(
-        'Open the private lecturer desk to receive designs. Select up to four to approve, or use two stock scenarios.',
-      ),
+    parent.append(
+      note('Open the private lecturer desk to approve designs, or continue with two stock scenarios.'),
     );
+    const panel = box(node('strong', 'Storm proposals · select up to four for the vote'));
     const picks = new Map();
-    parent.append(panel);
     return {
-      update(ids) {
+      review(ids) {
         for (const id of ids || [])
           if (!picks.has(id)) {
             const c = node('input');
@@ -345,6 +348,7 @@ export function worldControls(e, parent) {
             panel.append(label);
             picks.set(id, c);
           }
+        return panel;
       },
       payload() {
         const approve = [...picks].filter(([, v]) => v.checked).map(([k]) => k);
@@ -434,7 +438,7 @@ export function worldEntry({ e, me, entry, area, output, run, stop, submit, cont
     ),
     field('orderPrice', 'Price per permit', items([0, 1, 2, 3, 4]).slice(1), 2, (v) => (price = +v)),
     note(
-      'The desk averages proposals and rounds to the nearest whole number. Highest bids meet lowest asks at the asking price. Ties rotate. Purchases stop at available credit.',
+      'The desk averages signed quantities, rounding exact halves away from zero. Trading needs three orders in the resulting direction. Buyers use the lowest buy limit and sellers the highest sell limit. Highest bids meet lowest asks at the asking price. Ties rotate. Purchases stop at available credit.',
     ),
   );
   const test = action('runCampaign', 'Test controller', async () => {
@@ -456,10 +460,13 @@ export function worldEntry({ e, me, entry, area, output, run, stop, submit, cont
       rows: w.weather,
       plans,
       initial: w.start,
+      ...(e.kind === 'designStorm' ? stormProfile(w.challenge) : {}),
       works: e.kind === 'marsWorks' ? w.works : undefined,
     });
     summary.textContent =
-      'Trial with reference partners · ' +
+      (e.kind === 'designStorm'
+        ? 'Trial · ' + options[w.challenge][1] + ' · '
+        : 'Trial with reference partners · ') +
       totals(trial) +
       ' · Total level error ' +
       check.deviation +

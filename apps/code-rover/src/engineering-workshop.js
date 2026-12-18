@@ -47,6 +47,7 @@ export function testBench(w, player, execute, stop) {
     const n = v.slice(1).reduce((a, b) => a + b, 0);
     const row = (player.data[key] ??= {});
     row.caught = Math.max(row.caught || 0, n);
+    panel.querySelector('summary').textContent = title();
     player.save();
     feedback.textContent =
       'Reference passed · ' +
@@ -65,8 +66,9 @@ export function testBench(w, player, execute, stop) {
     codeBlock('# For a different rule, y = 2*x\nassert measure(3) == 6'),
   );
   hint.open = support === 2;
-  return disclose(
-    'Test my code · Week ' + w + ' · best ' + (player.data[key]?.caught || 0) + '/3',
+  const title = () => 'Test my code · Week ' + w + ' · best ' + (player.data[key]?.caught || 0) + '/3';
+  const panel = disclose(
+    title(),
     node('strong', 'measure(x) · ' + q.task),
     note(
       'Write Python assertions for whole inputs 0–12. Pass the reference and detect three faulty versions.',
@@ -78,6 +80,7 @@ export function testBench(w, player, execute, stop) {
     out,
     hint,
   );
+  return panel;
 }
 export function explainField(code, t, values, execute, stop) {
   const d = difference(t, values);

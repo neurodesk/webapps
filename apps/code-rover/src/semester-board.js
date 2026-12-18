@@ -15,7 +15,7 @@ const options = (a) => a.map((n) => [n, n]);
 const weeks = Array.from({ length: 14 }, (_, i) => [i + 1, 'Week ' + (i + 1) + ' · ' + topic(i + 1)]);
 const save = (name, text) => downloadFile(new File([text], name + '.txt', { type: 'text/plain' }));
 
-export function semesterBoard(plans, current, choices, edit, commit) {
+export function semesterBoard(plans, current, choices, edit, commit, works) {
   const table = node('div', '', 'rover-stack'),
     result = box(),
     message = status('semesterMessage');
@@ -77,7 +77,7 @@ export function semesterBoard(plans, current, choices, edit, commit) {
     });
   });
   const run = action('simulateSession', 'Rehearse the whole lecture', () => {
-    const steps = rehearse(plans(current), n, accuracy, drop, fault);
+    const steps = rehearse(plans(current), n, accuracy, drop, fault, works);
     result.replaceChildren(
       node('strong', 'Simulation only · ' + n + ' seats · ' + steps.at(-1).end + ' min'),
       note(
@@ -119,7 +119,7 @@ export function semesterBoard(plans, current, choices, edit, commit) {
     note(simulationPlan(current).map(label).join(' → ')),
     node('strong', 'Rehearse Week ' + current),
     note(
-      'Simulated responses use your assumptions. Only network activities simulate the engineering model. Venue readiness requires real devices.',
+      'Simulated responses use your assumptions. Network activities use the engineering model and saved Mars battery upgrades. The storm vote rehearses an early disruption with standard traffic and defaults to a cloudburst. Venue readiness requires real devices.',
     ),
     group(
       field('simSize', 'Seats', options([1, 20, 23, 30, 100, 300, 800, 1200]), n, (v) => (n = +v)),

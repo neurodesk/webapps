@@ -1,4 +1,14 @@
-import { isWorld, forecast, targets, simulate, exchange, settlement } from './world.js';
+import {
+  isWorld,
+  networkForecast,
+  bonus,
+  stormProfile,
+  faults,
+  targets,
+  simulate,
+  exchange,
+  settlement,
+} from './world.js';
 import { minutes } from './autopilot.js';
 import { stages } from './festival.js';
 import { topic, traceCard } from './study-bank.js';
@@ -11,7 +21,7 @@ export function simulationPlan(week) {
     week === 8 ? 'floodWatch' : week % 4 === 0 ? 'designStorm' : week % 2 === 0 ? 'smartCity' : 'marsWorks';
   return ['intro', 'check', 'demo', mode, 'explain', 'retry', 'paper', 'exit'];
 }
-export function rehearse(plan, n, accuracy, disruption, incident = 1) {
+export function rehearse(plan, n, accuracy, disruption, incident = 1, works) {
   let random = (plan.week * 713 + n) >>> 0;
   const draw = () => (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 4294967296;
   const seats = Array.from({ length: n }, (_, i) => ({ desk: i % 4, absent: draw() * 100 < disruption }));
@@ -26,12 +36,17 @@ export function rehearse(plan, n, accuracy, disruption, incident = 1) {
     const interrupted = disruption > 0 && i === Math.floor(plan.steps.length / 2);
     const present = seats.filter((s) => !(interrupted && s.absent));
     const count = present.length;
-    const checks = !['intro', 'demo', 'brief', 'paper', 'example', 'explain', 'exit'].includes(id);
+    const evaluated = !['intro', 'demo', 'brief', 'paper', 'example', 'explain', 'exit', 'opinion'].includes(
+      id,
+    );
     const phases = stages[id]?.length || 1;
     const rows = [];
-    let initial = [0, 6, 0],
+    const mars = id === 'marsWorks' ? works : undefined;
+    let initial = [0, 6 + Math.floor(bonus(mars) / 3), 0],
       money = [8, 8, 8, 8];
     for (let j = 0; j < phases; j++) {
+      const checks =
+        evaluated && !(id === 'designStorm' && j < 2) && !(j === 0 && ['universe', 'sabotage'].includes(id));
       const perDesk = [0, 0, 0, 0],
         votes = [0, 0, 0, 0];
       for (const s of present) {
@@ -42,7 +57,9 @@ export function rehearse(plan, n, accuracy, disruption, incident = 1) {
       if (checks && count >= 3) last = (100 * hits) / count;
       let note = '';
       if (isWorld(id) && !(id === 'designStorm' && j < 2)) {
-        const rows = forecast(plan.week, j, id);
+        // Rehearse an early, standard-traffic storm. With no override the first stock scenario wins.
+        const choice = id === 'designStorm' ? Math.max(0, incident - 1) * 2 : undefined;
+        const rows = networkForecast(plan.week, j, id, choice);
         const plans = perDesk.map((members, k) =>
           targets(rows, k).map((x) => (members < 3 ? x : Math.round((x * votes[k]) / members))),
         );
@@ -56,12 +73,16 @@ export function rehearse(plan, n, accuracy, disruption, incident = 1) {
           plans,
           initial,
           delta: trade.delta,
-          fault: j === 0 ? 0 : incident,
-          peak: 2 + j,
+          works: mars,
+          ...(id === 'designStorm' ? stormProfile(choice) : { fault: j === 0 ? 0 : incident, peak: 2 + j }),
         };
+        const initialCharge = initial[1];
         const r = simulate(forecastState);
         initial = r.end;
         note =
+          faults[forecastState.fault] +
+          ' · ' +
+          (mars ? 'Start ' + initialCharge + ' kWh · ' : '') +
           r.reliable +
           '/8 reliable hours · ' +
           perDesk.filter((x) => x < 3).length +
