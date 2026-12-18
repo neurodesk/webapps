@@ -169,6 +169,16 @@ const checks = {
     near(rows[0].r1_median_s1, 0.9241, 0.001);
     near(rows[0].mtr_median_pct, 46.5553, 0.01);
   },
+  "myelin-water": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "foreground");
+    near(rows[0].eligible_voxels, 5080, 1);
+    near(rows[0].valid_voxels, 5080, 1);
+    near(rows[0].mwf_median_pct, 8.085, 0.02);
+    near(rows[0].ie_gmt2_median_ms, 78.192, 0.05);
+    near(rows[0].alpha_median_deg, 164.99, 0.1);
+    near(rows[0].chi2_median, 1.02, 0.005);
+  },
   "msk-measures": (rows) => {
     assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
     near(rows[0].volume_ml, 127.099419);
@@ -313,6 +323,13 @@ const imageReferences = {
     r1_s1: [[0, 0], [794688, 0.549201], [793678, 0.655665]],
     mtr: [[0, 0], [794688, 50.54945], [793678, 54.054054]],
     valid_mask: [[0, 0], [794688, 1], [793678, 1]],
+  },
+  "myelin-water": {
+    dims: [80, 80, 2],
+    mwf_pct: [[0, 0], [3380, 8.622705], [9157, 17.736841]],
+    ie_gmt2_ms: [[0, 0], [3380, 97.260658], [9157, 78.121803]],
+    alpha_deg: [[0, 0], [3380, 130.470795], [9157, 175.610962]],
+    valid_mask: [[0, 0], [3380, 1], [9157, 1]],
   },
 };
 
