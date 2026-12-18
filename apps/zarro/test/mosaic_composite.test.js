@@ -88,3 +88,61 @@ test('selects the three-row overlap for real DANDI chunk 9 at L6', () => {
     },
   )
 })
+
+test('does not read the next native chunk for an aligned tile or the last slice of a slab', () => {
+  const window = mosaicSamplingWindow(
+    [128, 0, 0],
+    [512, 512, 256],
+    [256, 128, 127],
+    [128, 128, 1],
+  )
+  assert.deepEqual(window.sourceOrigin, [128, 128, 127])
+  assert.deepEqual(window.sourceDims, [128, 128, 1])
+})
+
+test('keeps the second interpolation sample only on translated axes', () => {
+  const block = { voxelOrigin: [0, 0.25, 0], shape: [5, 4, 3] }
+  const origin = [1, 1, 1]
+  const dims = [2, 2, 1]
+  const window = mosaicSamplingWindow(block.voxelOrigin, block.shape, origin, dims)
+  assert.deepEqual(window.sourceOrigin, [1, 0, 1])
+  assert.deepEqual(window.sourceDims, [2, 3, 1])
+  const result = compositeMosaicBlocks(origin, dims, 1, [{
+    ...block,
+    ...window,
+    bytes: Uint8Array.from([0, 4, 40, 44, 80, 84]),
+  }])
+  assert.deepEqual([...result], [30, 34, 70, 74])
+})
+
+test('uint16 tiles preserve a trilinear ramp across a strip overlap and native chunk seams', () => {
+  const shape = [130, 8, 4]
+  const origins = [[0, 0, 0], [0.25, 3.5, 0.5]]
+  const ramp = (store, x, y, z) => 1000 + 200 * store + 8 * x + 16 * y + 32 * z
+  const row = []
+  for (let left = 0; left < shape[0]; left += 64) {
+    const origin = [left, 5, 2]
+    const dims = [Math.min(64, shape[0] - left), 1, 1]
+    const blocks = origins.map((voxelOrigin, store) => {
+      const window = mosaicSamplingWindow(voxelOrigin, shape, origin, dims)
+      const [x, y, z] = window.sourceOrigin
+      const [width, height, depth] = window.sourceDims
+      const samples = new Uint16Array(width * height * depth)
+      let index = 0
+      for (let k = 0; k < depth; k++) {
+        for (let j = 0; j < height; j++) {
+          for (let i = 0; i < width; i++) {
+            samples[index++] = ramp(store, x + i, y + j, z + k)
+          }
+        }
+      }
+      return { ...window, shape, voxelOrigin, bytes: new Uint8Array(samples.buffer) }
+    })
+    const output = compositeMosaicBlocks(origin, dims, 2, blocks)
+    row.push(...new Uint16Array(output.buffer))
+  }
+  const expected = Array.from({ length: shape[0] }, (_, x) =>
+    (ramp(0, x, 5, 2) + ramp(1, Math.max(0, x - 0.25), 1.5, 1.5)) / 2,
+  )
+  assert.deepEqual(row, expected)
+})

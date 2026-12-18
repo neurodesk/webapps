@@ -3,7 +3,6 @@
 "@neurodesk/runtime-support": patch
 "@neurodesk/agent-server": patch
 "@neurodesk/desktop": patch
-"zarro": minor
 ---
 
 Upgrade `@niivue/niivue` to `1.0.0-rc.300` across all NiiVue 1.0 apps and `@neurodesk/runtime-support` (and `@niivue/nv-mcp` to `1.0.0-rc.301`), and integrate NiiVue's new tiled-volume, electron microscopy, and multi-format slide capabilities into ZARRo:

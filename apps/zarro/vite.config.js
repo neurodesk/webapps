@@ -55,5 +55,19 @@ export default neurodeskViteConfig({
   // Production gets this palette from theme-app-dist.mjs. Inject the same
   // shared tokens in Vite so the live-development entrypoint is not blue.
   plugins: [fixRolldownNamespaceDynamicImports(), neurodeskDevTheme()],
-  build: { target: "es2022", outDir: "dist", assetsInlineLimit: 0 },
+  build: {
+    target: "es2022",
+    outDir: "dist",
+    assetsInlineLimit: 0,
+    // Download both scripts in parallel. The small share-link reader can
+    // start the active layer's metadata before the viewer finishes loading.
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          startup: ["./src/startup.ts", "vite/modulepreload-polyfill"],
+          viewer: ["./src/viewer.ts"],
+        },
+      },
+    },
+  },
 });

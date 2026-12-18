@@ -6,6 +6,7 @@ import {
   type RangeQuery,
   withMaybeConsolidatedMetadata,
 } from 'zarrita'
+import { chunkScheduler } from './region_reads.ts'
 
 type ReadResult = Promise<Uint8Array | undefined>
 
@@ -121,7 +122,12 @@ export const withInflightReadDeduplication = defineStoreExtension(
       if (!entry || entry.controller.signal.aborted) {
         const controller = new AbortController()
         const promise = new Promise<Uint8Array | undefined>((resolve) => {
-          resolve(read(controller.signal))
+          const schedule = chunkScheduler(signal)
+          const start = () => {
+            controller.signal.throwIfAborted()
+            return read(controller.signal)
+          }
+          resolve(schedule ? schedule(controller.signal, start) : start())
         })
         const created: SharedInflight<Uint8Array | undefined> = {
           controller,
