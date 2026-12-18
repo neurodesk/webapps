@@ -10,6 +10,7 @@ on:
       - 'apps/cryo-em/**'
       - 'packages/cryo-em/**'
       - 'scripts/package-compute-server.mjs'
+      - 'scripts/verify-compute-release.mjs'
       - 'test/remote-compute-protocol.test.mjs'
       - 'test/remote-compute-hpc.test.mjs'
       - 'test-utils/compute-reference-server.mjs'
@@ -26,6 +27,7 @@ on:
       - 'apps/cryo-em/**'
       - 'packages/cryo-em/**'
       - 'scripts/package-compute-server.mjs'
+      - 'scripts/verify-compute-release.mjs'
       - 'test/remote-compute-protocol.test.mjs'
       - 'test/remote-compute-hpc.test.mjs'
       - 'test-utils/compute-reference-server.mjs'
@@ -40,6 +42,10 @@ on:
     inputs:
       draft_release:
         description: Create a draft release with the verified Linux NVIDIA backend archive
+        type: boolean
+        default: false
+      publish_release:
+        description: Publish the verified Linux compute server release and announce it to the Standalone catalog
         type: boolean
         default: false
 
@@ -120,7 +126,7 @@ jobs:
           retention-days: 7
 
   draft-release:
-    if: github.event_name == 'workflow_dispatch' && inputs.draft_release
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release && !inputs.publish_release
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -150,3 +156,74 @@ jobs:
           Cryo-EM: on a Slurm cluster with Apptainer, run `./neurodesk-compute cryo-em` on a named login host. It writes slurm.json from sinfo, downloads the pinned RELION image and tutorial, checks the compute nodes and prints the SSH tunnel command and pairing code. The webapp's Standalone dialog lists the steps.
           NOTES
           gh release create "$tag" release-assets/* --draft --target "$GITHUB_SHA" --title "Neurodesk Compute $version (Linux)" --notes-file release-notes.md
+
+  release:
+    if: needs.build.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: neurodesk-compute-linux-x64-archive
+          path: release-assets
+      - name: Check whether this version is already released
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' exes/compute-server/Cargo.toml)
+          tag="neurodesk-compute-v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release=neurodesk-compute@$version" >> "$GITHUB_OUTPUT"
+          if is_draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::Release $tag already exists (draft=$is_draft); publish/delete it or bump exes/compute-server/Cargo.toml."
+              exit 1
+            fi
+            if [ "$is_draft" = "true" ]; then
+              echo "::warning::Draft release $tag already exists; publish or delete it manually (publishing triggers standalone-catalog)."
+            else
+              echo "Release $tag is already published; bump exes/compute-server/Cargo.toml to publish a new release."
+            fi
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::Git tag $tag exists without a GitHub release; refusing to publish under a tag pointing at another commit."
+            exit 1
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify and publish release
+        if: steps.target.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.target.outputs.version }}
+          RELEASE_TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          node scripts/verify-compute-release.mjs release-assets "$VERSION"
+          cat > release-notes.md <<'NOTES'
+          Linux x86-64 compute server with the production NeSVoR and Cryo-EM frontends, plus the `histo2mri` (`register`, `preprocess-mri`), `nesvor`, and `sct` tools.
+
+          Histology to MRI (`histo2mri`): requires Docker (NVIDIA GPU optional; runs on CPU or GPU). Pull the pinned `vnmd/histo2mri_0.2.0` container, run `./start.sh --runner docker --allow-origin <origin>`, and connect from the Histology to MRI webapp's Compute server panel.
+
+          NeSVoR: requires an NVIDIA GPU, compatible driver, Docker and NVIDIA Container Toolkit. The archive does not bundle the scientific container or model weights. Run doctor and pull before reconstruction. See INSTALL.md and runtime.json inside the archive.
+
+          Cryo-EM: on a Slurm cluster with Apptainer, run `./neurodesk-compute cryo-em` on a named login host. It writes slurm.json from sinfo, downloads the pinned RELION image and tutorial, checks the compute nodes and prints the SSH tunnel command and pairing code. The webapp's Standalone dialog lists the steps.
+          NOTES
+          gh release create "$RELEASE_TAG" release-assets/* --target "$GITHUB_SHA" --latest=false --title "Neurodesk Compute $VERSION (Linux)" --notes-file release-notes.md
+      - name: Publish to the Standalone catalog
+        if: steps.target.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ steps.target.outputs.release }}
+        run: gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=standalone-catalog -f "client_payload[releases]=$RELEASE"
