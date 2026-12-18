@@ -1,5 +1,11 @@
 import { isLayoutId } from './viewer_layout.ts'
 import {
+  isBudgetPlanPresetId,
+  isRenderModeId,
+  type BudgetPlanPresetId,
+  type RenderModeId,
+} from './budget_plan.ts'
+import {
   parseNvSlideShareSnapshot,
   stringifyNvSlideShareSnapshot,
   type NvSlideShareSnapshotV1,
@@ -22,6 +28,8 @@ export interface ShareableViewState {
   showScaleBar: boolean
   showStats: boolean
   nvSlideNavigation: NvSlideShareSnapshotV1 | null
+  budgetPlan?: BudgetPlanPresetId
+  renderMode?: RenderModeId
 }
 
 function finiteNumber(value: string | null): number | null {
@@ -66,6 +74,16 @@ export function writeShareState(url: URL, state: ShareableViewState): URL {
   } else {
     url.searchParams.delete('nvslide')
   }
+  if (state.budgetPlan) {
+    url.searchParams.set('plan', state.budgetPlan)
+  } else {
+    url.searchParams.delete('plan')
+  }
+  if (state.renderMode) {
+    url.searchParams.set('render', state.renderMode)
+  } else {
+    url.searchParams.delete('render')
+  }
   return url
 }
 
@@ -80,6 +98,16 @@ export function readShareState(
   const renderPan = numberList(params.get('renderPan'), 2)
   const scrollZoomSpeed = finiteNumber(params.get('scrollZoomSpeed'))
   const detailBudgetGiB = finiteNumber(params.get('detailBudget'))
+  const planParam = params.get('plan')
+  const renderParam = params.get('render')
+  const resolvedBudgetPlan = isBudgetPlanPresetId(planParam)
+    ? planParam
+    : defaults.budgetPlan
+  const resolvedRenderMode = isRenderModeId(renderParam)
+    ? renderParam
+    : renderParam === 'cinematic'
+      ? 'cinematic-better'
+      : defaults.renderMode
   const legacyEqualViews = params.get('equalViews')
   const resolvedLayout =
     layout === 3 || (layout === null && legacyEqualViews !== null)
@@ -89,7 +117,7 @@ export function readShareState(
       : layout !== null && isLayoutId(layout)
         ? layout
         : defaults.layout
-  return {
+  const result: ShareableViewState = {
     ...defaults,
     layout: resolvedLayout,
     azimuth: finiteNumber(params.get('azimuth')) ?? defaults.azimuth,
@@ -130,4 +158,7 @@ export function readShareState(
       params.get('stats') === null ? defaults.showStats : params.get('stats') !== '0',
     nvSlideNavigation: parseNvSlideShareSnapshot(params.get('nvslide')),
   }
+  if (resolvedBudgetPlan !== undefined) result.budgetPlan = resolvedBudgetPlan
+  if (resolvedRenderMode !== undefined) result.renderMode = resolvedRenderMode
+  return result
 }

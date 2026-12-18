@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
-    "@niivue/nv-mcp": "1.0.0-rc.296",
+    "@niivue/nv-mcp": "1.0.0-rc.301",
     "ws": "8.18.0"
   },
   "devDependencies": {

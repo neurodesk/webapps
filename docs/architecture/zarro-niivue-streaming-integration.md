@@ -12,9 +12,31 @@ and streamed volume construction.
 those workarounds upstream. All of them landed on `main` and ship in
 `1.0.0-rc.14`, so Zarro now uses the registry package without a patch.
 
-Zarro now pins `1.0.0-rc.186`, the first release with GPU windowing of scalar
-slide tiles ([niivue/mono#159](https://github.com/niivue/mono/issues/159),
-closed by niivue/mono#740 and #748).
+Zarro now pins `@niivue/niivue@1.0.0-rc.300` alongside `@niivue/nv-ext-tile@1.0.0-rc.213`
+and `@niivue/nv-ext-em@1.0.0-rc.300`. In addition to the upstream streaming APIs
+that landed in `1.0.0-rc.14` and GPU scalar slide windowing (`1.0.0-rc.186`),
+Zarro now uses:
+
+- **Budget plans & cinematic tiled rendering** (`BUDGET_PLANS`, `slicesFloorLevel`,
+  `NVChunkedVolume.setBudgetPlan`, `VOLUME_RENDER_MODE.CINEMATIC`,
+  `nv.volumeCinematic`): `slices-256` / `slices-384` / `slices-512` keep a steady
+  whole-volume 3D coarse floor while streaming 2D slice bricks, enabling
+  path-traced cinematic rendering (`cinematic-faster` / `cinematic-better`) on
+  tiled scalar volumes without flicker (`apps/zarro/src/budget_plan.ts`).
+- **Electron microscopy support** (`@niivue/nv-ext-em`: `registerEmLoaders`,
+  `stackSlices`, `naturalOrder`; plus NiiVue `rulerUnits: 'nm'` and
+  `annotationCalibration`): loads MRC/CCP4/REC/MRCS/ST/ALI (gzipped or raw),
+  Gatan DM3/DM4, and multi-slice EM stacks with automatic nanometre-scale
+  rulers and measurements (`apps/zarro/src/em_support.ts`).
+- **Multi-format tiled & streaming loaders** (`@niivue/nv-ext-tile/zarr` and
+  `@niivue/nv-ext-tile/open`, rendered through `createSlideView` / `NVSlide`):
+  adapts N5 and Neuroglancer Precomputed (`precomputed://`) 3D stores directly
+  into Zarro's multiscale streaming pipeline, and opens OpenSlide/pyramidal
+  TIFF/SVS, DICOM-WSI, DICOMweb, IIIF, Deep Zoom, and FITS slides lazily
+  (`apps/zarro/src/multiformat_source.ts`, `apps/zarro/src/external_slide_view.ts`).
+  `apps/zarro/vite.config.js` includes a small pre-transform plugin to keep
+  Vite 6's `build-import-analysis` from stripping Rolldown's `.then(e => e.ns)`
+  namespace accessor on `@niivue/nv-ext-tile/dist/` dynamic imports.
 
 ## What NiiVue owns
 

@@ -14,6 +14,39 @@ import NiiVue, {
   type VectorAnnotation,
   type VolumeChunkSource,
 } from '@niivue/niivue'
+import { naturalOrder, registerEmLoaders, stackSlices } from '@niivue/nv-ext-em'
+import {
+  budgetPlanSpec,
+  cinematicRenderSupport,
+  DEFAULT_BUDGET_PLAN_ID,
+  DEFAULT_RENDER_MODE_ID,
+  evaluateSlicesPlanEligibility,
+  isBudgetPlanPresetId,
+  isCinematicRenderMode,
+  isDeferredCinematicLighting,
+  isRenderModeId,
+  isSlicesBudgetPlan,
+  resolveEffectiveBudgetPlan,
+  volumeRenderModeFor,
+  type BudgetPlanPresetId,
+  type RenderModeId,
+} from './budget_plan.ts'
+import {
+  isEmVolumeName,
+  shouldStackEmFiles,
+  volumeScaleCalibration,
+} from './em_support.ts'
+import {
+  createExternalSlideController,
+  slideKindLabel,
+  type ExternalSlideController,
+} from './external_slide_view.ts'
+import {
+  classifyRemoteUrl,
+  isPrecomputedUrl,
+  stripPrecomputedPrefix,
+  wrapMultiscaleStore,
+} from './multiformat_source.ts'
 import '@neurodesk/webapp-components/styles/imaging-workspace.css'
 import {
   bindInfoTooltips,
@@ -439,6 +472,7 @@ const els = {
   zarrLevel: el<HTMLSelectElement>('zarrLevel'),
   scrollZoomSpeed: el<HTMLInputElement>('scrollZoomSpeed'),
   scrollZoomSpeedValue: el<HTMLOutputElement>('scrollZoomSpeedValue'),
+  budgetPlan: el<HTMLSelectElement>('budgetPlan'),
   detailBudget: el<HTMLInputElement>('detailBudget'),
   detailBudgetValue: el<HTMLOutputElement>('detailBudgetValue'),
   pan: [
@@ -454,6 +488,7 @@ const els = {
   axialSlice: el<HTMLInputElement>('axialSlice'),
   axialSliceValue: el<HTMLOutputElement>('axialSliceValue'),
   colormap: el<HTMLSelectElement>('colormap'),
+  renderMode: el<HTMLSelectElement>('renderMode'),
   autoContrast: el<HTMLButtonElement>('autoContrast'),
   windowLevel: el<HTMLInputElement>('windowLevel'),
   windowLevelValue: el<HTMLOutputElement>('windowLevelValue'),
@@ -482,6 +517,15 @@ const els = {
   pickLocalZarr: el<HTMLButtonElement>('pickLocalZarr'),
   scanLocalZarr: el<HTMLButtonElement>('scanLocalZarr'),
   localStoreSelect: el<HTMLSelectElement>('localStoreSelect'),
+  localFilesControl: el<HTMLDivElement>('localFilesControl'),
+  localImageFiles: el<HTMLInputElement>('localImageFiles'),
+  emStackOptions: el<HTMLDivElement>('emStackOptions'),
+  emStackSpacingX: el<HTMLInputElement>('emStackSpacingX'),
+  emStackSpacingY: el<HTMLInputElement>('emStackSpacingY'),
+  emStackSpacingZ: el<HTMLInputElement>('emStackSpacingZ'),
+  emStackReverse: el<HTMLInputElement>('emStackReverse'),
+  externalSlideControl: el<HTMLDivElement>('externalSlideControl'),
+  externalSlideSelect: el<HTMLSelectElement>('externalSlideSelect'),
   zarrUrlControl: el<HTMLDivElement>('zarrUrlControl'),
   dandisetId: el<HTMLInputElement>('dandisetId'),
   dandiVersion: el<HTMLInputElement>('dandiVersion'),
@@ -501,6 +545,7 @@ const els = {
   createShareLink: el<HTMLButtonElement>('createShareLink'),
   shareLink: el<HTMLInputElement>('shareLink'),
   canvas: el<HTMLCanvasElement>('nv-canvas'),
+  externalSlideCanvas: el<HTMLCanvasElement>('externalSlideCanvas'),
   nvslideView: el<HTMLElement>('nvslideView'),
   viewer: el<HTMLElement>('viewer'),
   hud: el<HTMLDivElement>('hud'),
@@ -602,6 +647,9 @@ function emptySourceMessage(): string {
   if (els.source.value === 'local') {
     return 'Mount or scan a local OME-Zarr folder, then press Load volume'
   }
+  if (els.source.value === 'files') {
+    return 'Choose EM, TIFF/SVS, DICOM-WSI, or FITS files to open'
+  }
   return 'Add an OME-Zarr store URL, then press Load volume'
 }
 
@@ -620,6 +668,13 @@ let activeChunkSource: RgbaPlaneChunkSource | null = null
 let chunkPlan: ChunkPlan | null = null
 let chunkedVolume: NVChunkedVolume | null = null
 let nvSlideView: NvSlideViewHandle | null = null
+let externalSlideController: ExternalSlideController | null = null
+let externalSlideActive = false
+let activeEmVolumeName: string | null = null
+let pendingLocalFiles: File[] = []
+let wantedBudgetPlan: BudgetPlanPresetId = DEFAULT_BUDGET_PLAN_ID
+let effectiveBudgetPlan: BudgetPlanPresetId = DEFAULT_BUDGET_PLAN_ID
+let wantedRenderMode: RenderModeId = DEFAULT_RENDER_MODE_ID
 let stats: RangeStats = freshStats()
 let pollHandle = 0
 let displayedLoadingTiles = -1
@@ -734,6 +789,12 @@ function defaultShareState(): ShareableViewState {
     showScaleBar: els.showScaleBar.checked,
     showStats: els.showStats.checked,
     nvSlideNavigation: null,
+    budgetPlan: isBudgetPlanPresetId(els.budgetPlan.value)
+      ? els.budgetPlan.value
+      : DEFAULT_BUDGET_PLAN_ID,
+    renderMode: isRenderModeId(els.renderMode.value)
+      ? els.renderMode.value
+      : DEFAULT_RENDER_MODE_ID,
   }
 }
 
@@ -755,6 +816,14 @@ function applySharedControlSettings(
     )
   ) {
     els.colormap.value = settings.colormap
+  }
+  if (settings.budgetPlan && isBudgetPlanPresetId(settings.budgetPlan)) {
+    wantedBudgetPlan = settings.budgetPlan
+    els.budgetPlan.value = settings.budgetPlan
+  }
+  if (settings.renderMode && isRenderModeId(settings.renderMode)) {
+    wantedRenderMode = settings.renderMode
+    els.renderMode.value = settings.renderMode
   }
   if (applyWindow) {
     els.windowLevel.value = String(settings.windowLevel)
@@ -2465,19 +2534,22 @@ function normalizeZarrStoreUrl(rawUrl: string): string {
   if (!rawUrl) {
     throw new Error('Paste an S3 OME-Zarr store URL before loading')
   }
-  const parsed = new URL(rawUrl)
+  const precomputed = isPrecomputedUrl(rawUrl)
+  const targetUrl = precomputed ? stripPrecomputedPrefix(rawUrl) : rawUrl
+  const parsed = new URL(targetUrl)
   if (parsed.protocol === 's3:') {
     if (!parsed.hostname) throw new Error('The S3 URL is missing a bucket name')
     parsed.protocol = 'https:'
     parsed.hostname = `${parsed.hostname}.s3.amazonaws.com`
   } else if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('The Zarr URL must use https://, http://, or s3://')
+    throw new Error('The Zarr URL must use https://, http://, s3://, or precomputed://')
   }
   parsed.pathname = parsed.pathname.replace(
     /\/(?:\.zattrs|\.zgroup|\.zmetadata|zarr\.json)$/,
     '',
   )
-  return parsed.toString().replace(/\/$/, '')
+  const normalized = parsed.toString().replace(/\/$/, '')
+  return precomputed ? `precomputed://${normalized}` : normalized
 }
 
 function customStoreName(rawUrl: string): string {
@@ -2506,6 +2578,7 @@ function syncSourceControls(): void {
   els.dandiArchiveControl.hidden = !isDandi
   els.nextbrainControl.hidden = !isNextbrain
   els.localZarrControl.hidden = els.source.value !== 'local'
+  els.localFilesControl.hidden = els.source.value !== 'files'
   els.zarrUrlControl.hidden = els.source.value !== 'custom'
   els.clearDandiSelection.hidden = !isDandi && !isNextbrain
   els.clearDandiSelection.disabled = stainLayers.length === 0
@@ -2917,15 +2990,25 @@ function multiscalesFromAttrs(attrs: OmezarrRootAttributes): NgffMultiscale[] {
 function unitToMm(unit: string | undefined): number {
   switch (unit?.toLowerCase()) {
     case 'angstrom':
+    case 'å':
       return 1e-7
     case 'nanometer':
+    case 'nm':
       return 1e-6
     case 'micrometer':
     case 'micron':
+    case 'µm':
+    case 'μm':
+    case 'um':
       return 1e-3
+    case 'millimeter':
+    case 'mm':
+      return 1
     case 'centimeter':
+    case 'cm':
       return 10
     case 'meter':
+    case 'm':
       return 1000
     default:
       return 1
@@ -2997,20 +3080,29 @@ async function openOmezarrSource(
 ): Promise<OmezarrSource> {
   const isInitialCustomLoad = initializeWindow
   const storeUrl = profile.storeUrl()
+  const precomputed = isPrecomputedUrl(storeUrl)
+  const fetchUrl = precomputed ? stripPrecomputedPrefix(storeUrl) : storeUrl
   const localEntry = localStoreRegistry.get(storeUrl)
   const baseStore: zarr.AsyncReadable = localEntry
     ? localEntry.store
-    : new zarr.FetchStore(storeUrl, {
-        fetch: createTrackedZarrFetch(confineTo === storeUrl ? storeUrl : undefined),
+    : new zarr.FetchStore(fetchUrl, {
+        fetch: createTrackedZarrFetch(confineTo === storeUrl ? fetchUrl : undefined),
       })
   const cachedStore = zarr.withByteCaching(
     withInflightReadDeduplication(baseStore),
     { cache: new ByteLruCache(ZARR_BYTE_CACHE_BYTES) },
   )
-  const store = await withOptionalConsolidatedMetadata(
-    cachedStore,
-    readSession.signal,
-  )
+  const wrapped = await wrapMultiscaleStore(cachedStore, {
+    forcePrecomputed: precomputed,
+    signal: readSession.signal,
+  })
+  const store =
+    wrapped.format === 'ome-zarr'
+      ? await withOptionalConsolidatedMetadata(
+          wrapped.store,
+          readSession.signal,
+        )
+      : wrapped.store
   const root = zarr.root(store)
   const group = await zarr.open(root, {
     kind: 'group',
@@ -3132,7 +3224,12 @@ async function openOmezarrSource(
     chunkCount:
       selected.chunkGrid[0] * selected.chunkGrid[1] * selected.chunkGrid[2],
     sourceUrl: storeUrl,
-    transportLabel: profile.transportLabel,
+    transportLabel:
+      wrapped.format === 'n5'
+        ? 'N5 multiscale'
+        : wrapped.format === 'precomputed'
+          ? 'Neuroglancer Precomputed'
+          : profile.transportLabel,
     baseLevel: level,
     levels,
     decodedCache,
@@ -4415,11 +4512,270 @@ function syncScaleBarVisibility(): void {
     nv.isRulerVisible = els.showScaleBar.checked
     nv.drawScene()
   }
+  externalSlideController?.setScaleBarVisible(els.showScaleBar.checked)
   els.visibleLevel.hidden =
     !els.showScaleBar.checked || els.visibleLevel.value.length === 0
   syncScaleIndicatorVisibility()
   syncTileLoadingIndicator()
   syncNvSlideView()
+}
+
+function activePyramidShapes(
+  source: LoadedSource | null = activeSource,
+): readonly Shape3[] {
+  if (source?.kind === 'omezarr' || source?.kind === 'omezarr-mosaic') {
+    return source.levels.map((level) => level.shape)
+  }
+  return []
+}
+
+function syncBudgetPlanOptions(
+  source: LoadedSource | null = activeSource,
+): void {
+  const shapes = activePyramidShapes(source)
+  for (const option of els.budgetPlan.options) {
+    if (!isSlicesBudgetPlan(option.value)) continue
+    const check = evaluateSlicesPlanEligibility(option.value, shapes)
+    option.disabled = shapes.length > 0 && !check.eligible
+    option.title = check.reason
+  }
+  const resolved = resolveEffectiveBudgetPlan(wantedBudgetPlan, shapes)
+  effectiveBudgetPlan = resolved.planId
+  els.budgetPlan.value = effectiveBudgetPlan
+  els.budgetPlan.title = resolved.refusal
+}
+
+function applyRenderModeToNv(): void {
+  const shapes = activePyramidShapes()
+  const isScalar = !isDirectColorModel(activeSource?.colorModel)
+  const isWholeVolume =
+    Boolean(renderCropGeometry) ||
+    Boolean(activeEmVolumeName) ||
+    activeSource?.kind === 'synthetic' ||
+    (activeSource === null && (nv?.volumes.length ?? 0) > 0)
+  const support = cinematicRenderSupport({
+    isScalar,
+    isWholeVolume,
+    effectivePlanId: effectiveBudgetPlan,
+    levelShapes: shapes,
+  })
+  for (const option of els.renderMode.options) {
+    if (isRenderModeId(option.value) && isCinematicRenderMode(option.value)) {
+      option.disabled = !support.supported
+      option.title = support.reason
+    }
+  }
+  const chosenMode: RenderModeId =
+    isCinematicRenderMode(wantedRenderMode) && !support.supported
+      ? 'volume'
+      : wantedRenderMode
+  els.renderMode.value = chosenMode
+  els.renderMode.title = support.reason
+  if (!nv) return
+  const targetMode = volumeRenderModeFor(chosenMode)
+  if (isCinematicRenderMode(chosenMode)) {
+    const deferred = isDeferredCinematicLighting(chosenMode)
+    if (nv.volumeCinematic.isDeferredLighting !== deferred) {
+      nv.volumeCinematic = { isDeferredLighting: deferred }
+    }
+  }
+  nv.volumeRenderMode = targetMode
+  els.canvas.dataset.renderMode = chosenMode
+  els.canvas.dataset.budgetPlan = effectiveBudgetPlan
+}
+
+async function applyBudgetPlanControl(): Promise<void> {
+  const selected = els.budgetPlan.value
+  wantedBudgetPlan = isBudgetPlanPresetId(selected)
+    ? selected
+    : DEFAULT_BUDGET_PLAN_ID
+  syncBudgetPlanOptions()
+  const spec = budgetPlanSpec(effectiveBudgetPlan, currentDetailBudgetBytes())
+  const runtimes = [...stainLayerRuntimes.values()]
+  if (runtimes.length > 0) {
+    for (const runtime of runtimes) {
+      await runtime.chunkedVolume.setBudgetPlan(spec)
+    }
+    const active = activeStainRuntime()
+    if (active) {
+      chunkPlan = active.chunkedVolume.currentPlan
+      syncActiveLodIndicator(chunkPlan)
+    }
+  } else if (chunkedVolume) {
+    await chunkedVolume.setBudgetPlan(spec)
+    chunkPlan = chunkedVolume.currentPlan
+    syncActiveLodIndicator(chunkPlan)
+  }
+  applyRenderModeToNv()
+  if (isSlicesBudgetPlan(effectiveBudgetPlan) && nvSlideLayoutActive()) {
+    els.layout.value = String(LAYOUT_PRESET.EQUAL_SLICES_RENDER)
+    applyLayout()
+  }
+  nv?.drawScene()
+}
+
+async function applyRenderModeControl(): Promise<void> {
+  const selected = els.renderMode.value
+  wantedRenderMode = isRenderModeId(selected)
+    ? selected
+    : DEFAULT_RENDER_MODE_ID
+  if (isCinematicRenderMode(wantedRenderMode)) {
+    const support = cinematicRenderSupport({
+      isScalar: !isDirectColorModel(activeSource?.colorModel),
+      isWholeVolume: Boolean(renderCropGeometry) || Boolean(activeEmVolumeName),
+      effectivePlanId: effectiveBudgetPlan,
+      levelShapes: activePyramidShapes(),
+    })
+    if (support.supported && support.autoUpgradePlan) {
+      wantedBudgetPlan = support.autoUpgradePlan
+      els.budgetPlan.value = support.autoUpgradePlan
+      await applyBudgetPlanControl()
+      return
+    }
+  }
+  applyRenderModeToNv()
+  if (
+    isCinematicRenderMode(wantedRenderMode) &&
+    nvSlideLayoutActive() &&
+    (activeSource || activeEmVolumeName)
+  ) {
+    els.layout.value = String(LAYOUT_PRESET.EQUAL_SLICES_RENDER)
+    applyLayout()
+  }
+  nv?.drawScene()
+}
+
+function syncVolumeScaleCalibration(
+  volume: NVImage | null,
+  fileName = '',
+): void {
+  if (!nv) return
+  const cal = volumeScaleCalibration(volume?.hdr, fileName)
+  nv.rulerUnits = cal.rulerUnits
+  nv.annotationCalibration = cal.annotationCalibration
+  nv.isRulerVisible = els.showScaleBar.checked && cal.isCalibrated
+}
+
+function clearExternalSlide(): void {
+  if (!externalSlideActive && els.externalSlideCanvas.hidden) return
+  externalSlideActive = false
+  externalSlideController?.clear()
+  els.externalSlideCanvas.hidden = true
+  els.externalSlideControl.hidden = true
+  els.externalSlideSelect.replaceChildren()
+  els.canvas.hidden = false
+}
+
+function syncExternalSlideSelector(
+  candidates: readonly { label: string }[],
+  activeIndex: number,
+): void {
+  els.externalSlideSelect.replaceChildren()
+  for (const [index, candidate] of candidates.entries()) {
+    els.externalSlideSelect.append(
+      new Option(candidate.label || `Slide ${index + 1}`, String(index)),
+    )
+  }
+  els.externalSlideSelect.value = String(activeIndex)
+  els.externalSlideControl.hidden = candidates.length <= 1
+}
+
+async function openExternalSlideSource(
+  input: string | File[],
+  label: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!externalSlideController) {
+    externalSlideController = createExternalSlideController(
+      els.externalSlideCanvas,
+      {
+        backend: BACKEND,
+        scaleBarVisible: els.showScaleBar.checked,
+      },
+    )
+  }
+  status(`Opening ${label}…`, { progress: null })
+  await disposeChunkedVolume()
+  activeSource = null
+  activeEmVolumeName = null
+  chunkPlan = null
+  nvSlideView?.update({ kind: 'hidden' })
+  els.viewer.classList.remove('nvslide-layout-active')
+  els.canvas.hidden = true
+  els.externalSlideCanvas.hidden = false
+  externalSlideActive = true
+  els.emptyState.hidden = true
+  try {
+    const session = await externalSlideController.open(input, {
+      signal,
+      onProgress(done, total) {
+        status(`Indexing ${label} (${done}/${total})…`, {
+          progress: total > 0 ? done / total : null,
+        })
+      },
+    })
+    syncExternalSlideSelector(session.candidates, session.activeIndex)
+    syncDownloadControl()
+    status(
+      `${slideKindLabel(session.kind)} loaded · ${session.activeLabel} · ${session.width} × ${session.height} · ${session.levelCount} ${session.levelCount === 1 ? 'level' : 'levels'}`,
+    )
+  } catch (error) {
+    clearExternalSlide()
+    throw error
+  }
+}
+
+async function openEmVolumeFromSource(
+  input: string | File | File[],
+  label: string,
+): Promise<void> {
+  if (!nv) return
+  clearExternalSlide()
+  resetRenderCropForSourceChange()
+  status(`Loading EM volume ${label}…`, { progress: null })
+  await disposeChunkedVolume()
+  activeSource = null
+  chunkPlan = null
+  let loadTarget: string | File
+  if (Array.isArray(input) && shouldStackEmFiles(input)) {
+    const sorted = naturalOrder(input)
+    if (els.emStackReverse.checked) sorted.reverse()
+    const xNm = Number(els.emStackSpacingX.value) || 5
+    const yNm = Number(els.emStackSpacingY.value) || 5
+    const zNm = Number(els.emStackSpacingZ.value) || 8
+    loadTarget = await stackSlices(sorted, {
+      spacingUm: [xNm / 1000, yNm / 1000, zNm / 1000],
+      name: `${label.replace(/\.[^.]+$/, '')}-stack.nii`,
+      onSlice(done, total) {
+        status(`Stacking EM slices (${done}/${total})…`, {
+          progress: total > 0 ? done / total : null,
+        })
+      },
+    })
+  } else {
+    loadTarget = Array.isArray(input) ? input[0]! : input
+  }
+  await nv.loadVolumes([{ url: loadTarget }])
+  const loaded = nv.volumes[0] ?? null
+  if (!loaded) throw new Error(`${label} holds no readable image data`)
+  activeEmVolumeName = label
+  syncVolumeScaleCalibration(loaded, label)
+  if (nvSlideLayoutActive()) {
+    els.layout.value = String(LAYOUT_PRESET.EQUAL_SLICES_RENDER)
+  }
+  applyLayout()
+  applyRenderModeToNv()
+  for (const panel of document.querySelectorAll<HTMLDetailsElement>(
+    '#navigationPanel, #displayPanel',
+  )) {
+    panel.open = true
+  }
+  els.emptyState.hidden = true
+  syncViewControls()
+  syncDownloadControl()
+  const dims = loaded.hdr?.dims
+  const dimsText = dims ? `${dims[1]} × ${dims[2]} × ${dims[3]}` : ''
+  status(`EM volume loaded · ${label}${dimsText ? ` · ${dimsText}` : ''}`)
 }
 
 function syncCrosshairVisibility(): void {
@@ -4598,6 +4954,24 @@ function loadCustomSourceFromInput(): void {
   resetRenderCropForSourceChange()
   shouldInitializeCustomSource = true
   els.source.value = 'custom'
+  const rawUrls = customStoreUrls()
+  if (rawUrls.length === 1) {
+    const kind = classifyRemoteUrl(rawUrls[0]!)
+    if (kind === 'em-file') {
+      openEmVolumeFromSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
+        reportViewerActionError,
+      )
+      return
+    }
+    if (kind === 'slide') {
+      openExternalSlideSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
+        reportViewerActionError,
+      )
+      return
+    }
+  }
+  clearExternalSlide()
+  activeEmVolumeName = null
   let layer: StainLayer
   try {
     layer = commitCustomLayer()
@@ -4716,6 +5090,7 @@ async function enterOmezarrRenderCrop(source: OmezarrSource): Promise<void> {
     nv.renderPivotMM = null
     nv.renderPan = [0, 0]
     nv.scaleMultiplier = 1
+    applyRenderModeToNv()
     nv.drawScene()
     syncViewControls()
     syncInteractionTool()
@@ -4802,6 +5177,10 @@ function currentShareState(): ShareableViewState {
     showScaleBar: els.showScaleBar.checked,
     showStats: els.showStats.checked,
     nvSlideNavigation: nvSlideView?.navigationSnapshot() ?? null,
+    budgetPlan:
+      wantedBudgetPlan !== DEFAULT_BUDGET_PLAN_ID ? wantedBudgetPlan : undefined,
+    renderMode:
+      wantedRenderMode !== DEFAULT_RENDER_MODE_ID ? wantedRenderMode : undefined,
   }
 }
 
@@ -5558,6 +5937,7 @@ async function drainAdaptiveLodRequests(): Promise<void> {
 
 async function applyAdaptiveLodRequest(): Promise<void> {
   if (!nv) return
+  if (isSlicesBudgetPlan(effectiveBudgetPlan)) return
   const runtimes = [...stainLayerRuntimes.values()]
   const primary = runtimes.find((runtime) => volumeIndexForRuntime(runtime) === 0)
   if (!primary) return
@@ -5700,36 +6080,57 @@ async function loadOmezarrVolume(
     zoom,
   )
   currentDetailLevel = minLevel
+  syncBudgetPlanOptions(source)
+  const useSlicesPlan = isSlicesBudgetPlan(effectiveBudgetPlan)
+  const customPlan =
+    effectiveBudgetPlan !== DEFAULT_BUDGET_PLAN_ID
+      ? budgetPlanSpec(effectiveBudgetPlan, currentDetailBudgetBytes())
+      : null
   const volumeId = `${layer?.id ?? source.id}-render-${++streamedVolumeRevision}`
   activeChunkSource = createOmezarrPyramidSource(source, readSession)
   const created = await nv.loadChunkedVolume(
     activeChunkSource,
-    {
-      // NiiVue keys its streamed texture cache by volume URL, which defaults
-      // to the id. A controller rebuilt with a disposed id can otherwise reuse
-      // an empty manager and report zero pending work with nothing resident.
-      id: volumeId,
-      name: layer?.name ?? source.name,
-      calMin: win.min,
-      calMax: win.max,
-      colormap: els.colormap.value,
-      opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
-      focus: focusFraction,
-      radius: fineLodRadiusForShape(source.shape, ADAPTIVE_FINE_RADIUS),
-      minLevel,
-      budgetBytes: currentDetailBudgetBytes(),
-      maxBricks: ADAPTIVE_MAX_BRICKS,
-      cellEdge: ADAPTIVE_CELL_EDGE,
-      halo: STREAMING_CHUNK_HALO,
-      detail: 0.1,
-      debounceMs: LOD_DEBOUNCE_MS,
-      // Let requests reach the abort-aware pool immediately. The pool preserves
-      // the measured-optimal six-wide network/decode concurrency.
-      maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
-    },
+    useSlicesPlan && customPlan
+      ? {
+          id: volumeId,
+          name: layer?.name ?? source.name,
+          calMin: win.min,
+          calMax: win.max,
+          colormap: els.colormap.value,
+          opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
+          budgetPlan: customPlan,
+          minLevel,
+          cellEdge: ADAPTIVE_CELL_EDGE,
+          halo: STREAMING_CHUNK_HALO,
+          maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
+        }
+      : {
+          // NiiVue keys its streamed texture cache by volume URL, which defaults
+          // to the id. A controller rebuilt with a disposed id can otherwise reuse
+          // an empty manager and report zero pending work with nothing resident.
+          id: volumeId,
+          name: layer?.name ?? source.name,
+          calMin: win.min,
+          calMax: win.max,
+          colormap: els.colormap.value,
+          opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
+          ...(customPlan ? { budgetPlan: customPlan } : {}),
+          focus: focusFraction,
+          radius: fineLodRadiusForShape(source.shape, ADAPTIVE_FINE_RADIUS),
+          minLevel,
+          budgetBytes: currentDetailBudgetBytes(),
+          maxBricks: ADAPTIVE_MAX_BRICKS,
+          cellEdge: ADAPTIVE_CELL_EDGE,
+          halo: STREAMING_CHUNK_HALO,
+          detail: 0.1,
+          debounceMs: LOD_DEBOUNCE_MS,
+          // Let requests reach the abort-aware pool immediately. The pool preserves
+          // the measured-optimal six-wide network/decode concurrency.
+          maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
+        },
   )
   chunkedVolume = created
-  if (focusBounds.length > 0) {
+  if (!useSlicesPlan && focusBounds.length > 0) {
     await created.setFocus(focusFraction, focusBounds)
     if (chunkedVolume !== created || readSession.lifetimeSignal.aborted) return
   }
@@ -5740,6 +6141,8 @@ async function loadOmezarrVolume(
     focusFraction,
     focusBounds,
   )
+  syncVolumeScaleCalibration(created.volume, source.name)
+  applyRenderModeToNv()
   syncActiveLodIndicator(chunkPlan)
   syncCrosshairAppearance()
   nv.drawScene()
@@ -5767,31 +6170,52 @@ async function loadMosaicVolume(
     zoom,
   )
   currentDetailLevel = minLevel
+  syncBudgetPlanOptions(source)
+  const useSlicesPlan = isSlicesBudgetPlan(effectiveBudgetPlan)
+  const customPlan =
+    effectiveBudgetPlan !== DEFAULT_BUDGET_PLAN_ID
+      ? budgetPlanSpec(effectiveBudgetPlan, currentDetailBudgetBytes())
+      : null
   const volumeId = `${layer?.id ?? source.id}-render-${++streamedVolumeRevision}`
   activeChunkSource = createMosaicPyramidSource(source, readSession)
   const created = await nv.loadChunkedVolume(
     activeChunkSource,
-    {
-      id: volumeId,
-      name: layer?.name ?? source.name,
-      calMin: win.min,
-      calMax: win.max,
-      colormap: els.colormap.value,
-      opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
-      focus: focusFraction,
-      radius: fineLodRadiusForShape(source.shape, ADAPTIVE_FINE_RADIUS),
-      minLevel,
-      budgetBytes: currentDetailBudgetBytes(),
-      maxBricks: ADAPTIVE_MAX_BRICKS,
-      cellEdge: ADAPTIVE_CELL_EDGE,
-      halo: STREAMING_CHUNK_HALO,
-      detail: 0.1,
-      debounceMs: LOD_DEBOUNCE_MS,
-      maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
-    },
+    useSlicesPlan && customPlan
+      ? {
+          id: volumeId,
+          name: layer?.name ?? source.name,
+          calMin: win.min,
+          calMax: win.max,
+          colormap: els.colormap.value,
+          opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
+          budgetPlan: customPlan,
+          minLevel,
+          cellEdge: ADAPTIVE_CELL_EDGE,
+          halo: STREAMING_CHUNK_HALO,
+          maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
+        }
+      : {
+          id: volumeId,
+          name: layer?.name ?? source.name,
+          calMin: win.min,
+          calMax: win.max,
+          colormap: els.colormap.value,
+          opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
+          ...(customPlan ? { budgetPlan: customPlan } : {}),
+          focus: focusFraction,
+          radius: fineLodRadiusForShape(source.shape, ADAPTIVE_FINE_RADIUS),
+          minLevel,
+          budgetBytes: currentDetailBudgetBytes(),
+          maxBricks: ADAPTIVE_MAX_BRICKS,
+          cellEdge: ADAPTIVE_CELL_EDGE,
+          halo: STREAMING_CHUNK_HALO,
+          detail: 0.1,
+          debounceMs: LOD_DEBOUNCE_MS,
+          maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
+        },
   )
   chunkedVolume = created
-  if (focusBounds.length > 0) {
+  if (!useSlicesPlan && focusBounds.length > 0) {
     await created.setFocus(focusFraction, focusBounds)
     if (chunkedVolume !== created || readSession.lifetimeSignal.aborted) return
   }
@@ -5802,6 +6226,8 @@ async function loadMosaicVolume(
     focusFraction,
     focusBounds,
   )
+  syncVolumeScaleCalibration(created.volume, source.name)
+  applyRenderModeToNv()
   syncActiveLodIndicator(chunkPlan)
   syncCrosshairAppearance()
   nv.drawScene()
@@ -5901,6 +6327,8 @@ async function performReloadVolume(
     (targetLayerId !== null &&
       !stainLayers.some((layer) => layer.id === targetLayerId))
   if (isSuperseded()) return
+  clearExternalSlide()
+  activeEmVolumeName = null
   stats = freshStats()
   let view = options.view !== undefined ? options.view : null
   const cropGeometry = renderCropGeometry
@@ -6126,6 +6554,7 @@ async function main(): Promise<void> {
     maxTextureDimension3D: STREAMING_CHUNK_EDGE,
     maxChunkResidencyBytes: DEFAULT_RESIDENCY_BYTES,
   })
+  registerEmLoaders(nv)
   await nv.attachToCanvas(els.canvas)
   automation.registerViewer('main', createNiivueAdapter(nv, {
     tabs: {
@@ -6492,6 +6921,9 @@ async function main(): Promise<void> {
     applyZarrLevelControl().catch(reportViewerActionError)
   })
   els.scrollZoomSpeed.addEventListener('input', syncScrollZoomSpeed)
+  els.budgetPlan.addEventListener('change', () => {
+    applyBudgetPlanControl().catch(reportViewerActionError)
+  })
   els.detailBudget.addEventListener('input', syncDetailBudget)
   els.detailBudget.addEventListener('change', () => {
     applyDetailBudget().catch(reportViewerActionError)
@@ -6509,6 +6941,52 @@ async function main(): Promise<void> {
   }
   els.colormap.addEventListener('change', () => {
     applyColormap().catch(reportViewerActionError)
+  })
+  els.renderMode.addEventListener('change', () => {
+    applyRenderModeControl().catch(reportViewerActionError)
+  })
+  els.externalSlideSelect.addEventListener('change', () => {
+    const index = Number(els.externalSlideSelect.value)
+    if (!externalSlideController || !Number.isInteger(index)) return
+    status(`Switching to slide ${index + 1}…`, { progress: null })
+    externalSlideController
+      .selectCandidate(index)
+      .then((session) => {
+        syncExternalSlideSelector(session.candidates, session.activeIndex)
+        status(
+          `${slideKindLabel(session.kind)} loaded · ${session.activeLabel} · ${session.width} × ${session.height} · ${session.levelCount} ${session.levelCount === 1 ? 'level' : 'levels'}`,
+        )
+      })
+      .catch(reportViewerActionError)
+  })
+  async function loadPendingLocalFiles(files: File[]): Promise<void> {
+    if (files.length === 0) {
+      status('Choose at least one local file before loading', { error: true })
+      return
+    }
+    const label =
+      files.length === 1
+        ? files[0]!.name
+        : `${files[0]!.name} (+${files.length - 1} more)`
+    if (
+      shouldStackEmFiles(files) ||
+      (files.length === 1 && isEmVolumeName(files[0]!.name))
+    ) {
+      await openEmVolumeFromSource(files, label)
+      return
+    }
+    await openExternalSlideSource(files, label)
+  }
+  els.localImageFiles.addEventListener('change', () => {
+    exampleSelector.cancel()
+    pendingLocalFiles = Array.from(els.localImageFiles.files ?? [])
+    els.emStackOptions.hidden = !shouldStackEmFiles(pendingLocalFiles)
+    if (pendingLocalFiles.length === 0) return
+    if (els.source.value !== 'files') {
+      els.source.value = 'files'
+      syncSourceControls()
+    }
+    loadPendingLocalFiles(pendingLocalFiles).catch(reportViewerActionError)
   })
   els.autoContrast.addEventListener('click', applyAutoContrast)
   els.windowLevel.addEventListener('input', handleWindowInput)
@@ -6650,11 +7128,33 @@ async function main(): Promise<void> {
 
   els.reload.addEventListener('click', () => {
     exampleSelector.cancel()
+    if (els.source.value === 'files') {
+      loadPendingLocalFiles(pendingLocalFiles).catch(reportViewerActionError)
+      return
+    }
     if (els.source.value === 'nextbrain') {
       loadNextbrainSubject(els.nextbrainSubject.value).catch(
         reportViewerActionError,
       )
       return
+    }
+    if (els.source.value === 'custom') {
+      const rawUrls = customStoreUrls()
+      if (rawUrls.length === 1) {
+        const kind = classifyRemoteUrl(rawUrls[0]!)
+        if (kind === 'em-file') {
+          openEmVolumeFromSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
+            reportViewerActionError,
+          )
+          return
+        }
+        if (kind === 'slide') {
+          openExternalSlideSource(rawUrls[0]!, customStoreName(rawUrls[0]!)).catch(
+            reportViewerActionError,
+          )
+          return
+        }
+      }
     }
     let customLayer: StainLayer | null = null
     if (els.source.value === 'custom') {
@@ -6678,11 +7178,35 @@ async function main(): Promise<void> {
     createShareLink().catch(reportViewerActionError)
   })
 
-  if (currentSourceKind() === 'omezarr' && currentStoreUrls().length === 0) {
+  window.addEventListener(
+    'pagehide',
+    () => {
+      externalSlideController?.dispose()
+      externalSlideController = null
+    },
+    { once: true },
+  )
+
+  const initialUrls = currentStoreUrls()
+  if (
+    els.source.value === 'custom' &&
+    initialUrls.length === 1 &&
+    classifyRemoteUrl(initialUrls[0]!) === 'em-file'
+  ) {
+    await openEmVolumeFromSource(initialUrls[0]!, customStoreName(initialUrls[0]!))
+  } else if (
+    els.source.value === 'custom' &&
+    initialUrls.length === 1 &&
+    classifyRemoteUrl(initialUrls[0]!) === 'slide'
+  ) {
+    await openExternalSlideSource(initialUrls[0]!, customStoreName(initialUrls[0]!))
+  } else if (currentSourceKind() === 'omezarr' && initialUrls.length === 0) {
     // The page's own copy names DANDI, the default source.
     if (els.source.value !== 'dandi') showEmptyState(emptySourceMessage())
     syncDownloadControl()
     syncZarrLevelControl()
+    syncBudgetPlanOptions(null)
+    applyRenderModeToNv()
   } else {
     await reloadVolume({ reloadSource: true, view: initialSharedView })
   }

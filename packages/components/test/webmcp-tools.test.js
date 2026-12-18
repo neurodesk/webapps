@@ -638,7 +638,7 @@ test('every nv-mcp method is classified, so a method nv-mcp adds stays out of We
 
 // What each method viewers_niivue offers does, read from nv-mcp's dist/browser.js at the version below.
 // A bump of nv-mcp fails this test until each entry is checked again against the new source.
-const AUDITED_NV_MCP = '1.0.0-rc.296';
+const AUDITED_NV_MCP = '1.0.0-rc.301';
 const NIIVUE_AUDIT = {
   capabilities: ['read', 'Lists features, settings, colormaps, shaders and data sources.'],
   describe_volume: ['read', 'Returns a volume\'s header, statistics (getDescriptives) and, on request, its affine.'],

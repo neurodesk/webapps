@@ -22,10 +22,12 @@ minimumReleaseAgeExclude:
   - '@fideus-labs/ngff-zarr@0.38.0'
   - '@fideus-labs/fiff@0.8.2'
   - '@niivue/niimath@1.4.20261016'
-  - '@niivue/niivue@1.0.0-rc.295'
+  - '@niivue/niivue@1.0.0-rc.300'
+  - '@niivue/nv-ext-em@1.0.0-rc.300'
+  - '@niivue/nv-ext-tile@1.0.0-rc.213'
   - '@niivue/uikit@1.0.0-rc.258'
   - '@niivue/meica@0.1.20261021'
-  - '@niivue/nv-mcp@1.0.0-rc.296'
+  - '@niivue/nv-mcp@1.0.0-rc.301'
 overrides:
   '@playwright/test': 1.64.0
   playwright: 1.64.0
@@ -33,7 +35,7 @@ overrides:
   '@itk-wasm/dam>decompress': npm:@xhmikosr/decompress@11.1.4
   '@itk-wasm/dam>tar': 7.5.22
   'e2e>@modelcontextprotocol/server': '2.3.1'
-  'freebrowse>@niivue/niivue': '1.0.0-rc.295'
+  'freebrowse>@niivue/niivue': '1.0.0-rc.300'
 
 patchedDependencies:
   '@itk-wasm/dam@1.1.1': patches/@itk-wasm__dam@1.1.1.patch

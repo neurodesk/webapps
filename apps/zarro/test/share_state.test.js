@@ -104,3 +104,22 @@ test('restores the vertical equal-slices preset', () => {
 test('restores the permanent NVSlide layout', () => {
   assert.equal(readShareState(new URLSearchParams('layout=34'), state).layout, 34)
 })
+
+test('round-trips budget plan and 3D render mode through share links', () => {
+  const withCinematic = {
+    ...state,
+    budgetPlan: 'slices-384',
+    renderMode: 'cinematic-faster',
+  }
+  const url = writeShareState(
+    new URL('https://webapps.neurodesk.org/zarro/?url=https://example.test/a'),
+    withCinematic,
+  )
+  assert.equal(url.searchParams.get('plan'), 'slices-384')
+  assert.equal(url.searchParams.get('render'), 'cinematic-faster')
+  assert.deepEqual(readShareState(url.searchParams, state), withCinematic)
+  assert.equal(
+    readShareState(new URLSearchParams('render=cinematic'), state).renderMode,
+    'cinematic-better',
+  )
+})
