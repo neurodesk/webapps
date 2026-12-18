@@ -60,10 +60,17 @@ function practiceCache(files, version) {
   })()));
   self.addEventListener('message', e => {
     const action = e.data?.practice;
-    if (!['info', 'save', 'remove'].includes(action) || !e.ports[0]) return;
+    if (!['info', 'save', 'remove', 'verify'].includes(action) || !e.ports[0]) return;
     const reply = data => e.ports[0].postMessage(data);
     e.waitUntil((async () => {
       try {
+        if (action === 'verify' && await complete(name)) {
+          const cache = await caches.open(name);
+          for (const [path, expected] of Object.entries(files)) {
+            await digest(await cache.match(path), expected);
+          }
+          return reply({ verified: true, done: true });
+        }
         if (action === 'save') await save(reply);
         if (action === 'remove') {
           await downloading?.catch(() => {});

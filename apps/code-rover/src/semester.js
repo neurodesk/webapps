@@ -1,5 +1,7 @@
 import {presentation} from './flight-director.js';
 import {validSites} from './mission-control.js';
+import {validGrid,joinGrid} from './systems-lab.js';
+import {teachingReview} from './teaching-review.js';
 import {portfolio,validPortfolio,tournamentTools,semesterComparison} from './orbit-reports.js';
 import {findings,evidencePanel,emergencyKit} from './teaching-desk.js';
 import {pair,dragStep,forkEditor,validForks,teachingGuide} from './lesson-flow.js';
@@ -56,6 +58,7 @@ import {allGames} from './constellation.js';
 import {garages} from './festival.js';
 import {championship,validStandings} from './interactive.js';
 const campus7Term='engg1001:semester:15';
+const lecturesTerm='engg1001:semester:16';
 const cooperativeTerm='engg1001:semester:14';
 const constellationTerm='engg1001:semester:13';
 const twelfthTerm='engg1001:semester:12';
@@ -87,14 +90,14 @@ const check = (ok) => {
 export function readTerm(text) {
   check(text.length <= 1000000);
   const input = JSON.parse(text);
-  check((input?.schema === 1 || input?.schema === 14 || input?.schema === 15 || input?.schema === 16 || input?.schema === 17) && valid(input.goal, 1, 1200) && input.plans && input.records);
+  check((input?.schema === 1 || input?.schema === 14 || input?.schema === 15 || input?.schema === 16 || input?.schema === 17 || input?.schema === 18) && valid(input.goal, 1, 1200) && input.plans && input.records);
   const data = empty();
   data.goal = input.goal;
   if(input.coop!==undefined){check(validPortfolio(input.coop));data.coop=portfolio([input.coop]);}
   if(input.champs!==undefined){check(validCup(input.champs));data.champs=input.champs;}
   if(input.imported!==undefined){check(validCup(input.imported));data.imported=input.imported;}
   check(Object.keys(input.records).length <= 500);
-  for (const [id, { stars, meet, stationBits, raceTable,championship,horizon,signals,sites,sequence,labReport,fixtures,trials,atlas,branches,modules, units, lessons, cups, decisions, insights,covered,relays,surveys,pulses,league,trends,shields,applications }] of Object.entries(input.records)) {
+  for (const [id, { grid, stars, meet, stationBits, raceTable,championship,horizon,signals,sites,sequence,labReport,fixtures,trials,atlas,branches,modules, units, lessons, cups, decisions, insights,covered,relays,surveys,pulses,league,trends,shields,applications }] of Object.entries(input.records)) {
     check(
       /^\d{13}$/.test(id) && Array.isArray(units) && units.length === 14 && units.every((v) => valid(v, 0, 1200)),
     );
@@ -109,6 +112,7 @@ export function readTerm(text) {
     if(league!==undefined)check(validTable(league));
     if(sequence!==undefined)check(typeof sequence==='string'&&/^[SIVB]{0,154}$/.test(sequence));
     if(stationBits!==undefined)check(valid(stationBits,0,63));
+    if(grid!==undefined)check(validGrid(grid));
     if(stars!==undefined)check(valid(stars,0,16383));
     if(meet!==undefined)check(Array.isArray(meet)&&meet.length<=48&&meet.every(r=>Array.isArray(r)&&r.length===5&&valid(r[0],1,14)&&valid(r[1],0,23)&&r.slice(2).every(v=>valid(v,0,100))));
     if(raceTable!==undefined)check(validStandings(raceTable));
@@ -126,7 +130,7 @@ export function readTerm(text) {
     if(trends!==undefined)check(Array.isArray(trends)&&trends.length<=42&&trends.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],3,1200)&&row.slice(2).every((v,i)=>valid(v,i===2?-1:0,row[1]))));
     if(labReport!==undefined) check(Array.isArray(labReport)&&labReport.length<=30&&labReport.every(row=>Array.isArray(row)&&row.length===5&&valid(row[0],1,14)&&valid(row[1],0,4)&&valid(row[2],0,row[1]===4?4:2)&&valid(row[3],3,1200)&&valid(row[4],0,row[3])));
     data.records[id] = {
-      ...(stars?{stars}:{}),...(meet?{meet}:{}),...(stationBits?{stationBits}:{}),
+      ...(grid?{grid:grid.slice()}:{}),...(stars?{stars}:{}),...(meet?{meet}:{}),...(stationBits?{stationBits}:{}),
       ...(raceTable?{raceTable}:{}), ...(horizon?{horizon}:{}),
       ...(signals?{signals}:{}),...(championship?{championship}:{}),
       ...(sites?{sites:[...sites]}:{}),
@@ -216,7 +220,7 @@ export function semester(start, current, active) {
   let stamp;
   function readStored() {
     const stored = localStorage.getItem(key);
-    const prior = localStorage.getItem(previousSemester) ?? localStorage.getItem(campus7Term) ?? localStorage.getItem(cooperativeTerm) ?? localStorage.getItem(constellationTerm) ?? localStorage.getItem(twelfthTerm) ?? localStorage.getItem(eleventhTerm) ?? localStorage.getItem(tenthTerm) ?? localStorage.getItem(ninthTerm) ?? localStorage.getItem(odysseyTerm) ?? localStorage.getItem(academyTerm) ?? localStorage.getItem(previousTerm) ?? localStorage.getItem(campusTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
+    const prior = localStorage.getItem(previousSemester) ?? localStorage.getItem(lecturesTerm) ?? localStorage.getItem(campus7Term) ?? localStorage.getItem(cooperativeTerm) ?? localStorage.getItem(constellationTerm) ?? localStorage.getItem(twelfthTerm) ?? localStorage.getItem(eleventhTerm) ?? localStorage.getItem(tenthTerm) ?? localStorage.getItem(ninthTerm) ?? localStorage.getItem(odysseyTerm) ?? localStorage.getItem(academyTerm) ?? localStorage.getItem(previousTerm) ?? localStorage.getItem(campusTerm) ?? localStorage.getItem(frontierTerm) ?? localStorage.getItem(rescueTerm) ?? localStorage.getItem(oldTerm) ?? localStorage.getItem(legacyTerm);
     const current = stored === null ? empty() : readTerm(stored);
     stamp = undefined;
     try {
@@ -262,7 +266,7 @@ export function semester(start, current, active) {
       const serialized = JSON.stringify(data);
       check(new Blob([serialized]).size < 1000000);
       localStorage.setItem(key, serialized);
-      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(previousSemester);localStorage.removeItem(campus7Term);localStorage.removeItem(campus7Term+':previous');localStorage.removeItem(cooperativeTerm);localStorage.removeItem(cooperativeTerm+':previous');localStorage.removeItem(constellationTerm);localStorage.removeItem(constellationTerm+':previous');localStorage.removeItem(twelfthTerm);localStorage.removeItem(twelfthTerm+':previous');localStorage.removeItem(eleventhTerm);localStorage.removeItem(eleventhTerm+':previous');localStorage.removeItem(previousSemester+':previous');localStorage.removeItem(tenthTerm);localStorage.removeItem(tenthTerm+':previous');localStorage.removeItem(ninthTerm);localStorage.removeItem(ninthTerm+':previous');localStorage.removeItem(odysseyTerm);localStorage.removeItem(odysseyTerm+':previous');localStorage.removeItem(academyTerm);localStorage.removeItem(academyTerm+':previous');localStorage.removeItem(campusTerm);localStorage.removeItem(campusTerm+':previous');localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(frontierTerm);localStorage.removeItem(frontierTerm+':previous');localStorage.removeItem(rescueTerm);localStorage.removeItem(rescueTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
+      if(!change){localStorage.removeItem(sourceStamp);localStorage.removeItem(previousSemester);localStorage.removeItem(lecturesTerm);localStorage.removeItem(lecturesTerm+':previous');localStorage.removeItem(campus7Term);localStorage.removeItem(campus7Term+':previous');localStorage.removeItem(cooperativeTerm);localStorage.removeItem(cooperativeTerm+':previous');localStorage.removeItem(constellationTerm);localStorage.removeItem(constellationTerm+':previous');localStorage.removeItem(twelfthTerm);localStorage.removeItem(twelfthTerm+':previous');localStorage.removeItem(eleventhTerm);localStorage.removeItem(eleventhTerm+':previous');localStorage.removeItem(previousSemester+':previous');localStorage.removeItem(tenthTerm);localStorage.removeItem(tenthTerm+':previous');localStorage.removeItem(ninthTerm);localStorage.removeItem(ninthTerm+':previous');localStorage.removeItem(odysseyTerm);localStorage.removeItem(odysseyTerm+':previous');localStorage.removeItem(academyTerm);localStorage.removeItem(academyTerm+':previous');localStorage.removeItem(campusTerm);localStorage.removeItem(campusTerm+':previous');localStorage.removeItem(previousTerm);localStorage.removeItem(previousTerm+':previous');localStorage.removeItem(frontierTerm);localStorage.removeItem(frontierTerm+':previous');localStorage.removeItem(rescueTerm);localStorage.removeItem(rescueTerm+':previous');localStorage.removeItem(oldTerm);localStorage.removeItem(legacyTerm);}
       else if (stamp !== undefined) localStorage.setItem(sourceStamp, stamp);
     } catch {
       available = false;
@@ -334,14 +338,15 @@ export function semester(start, current, active) {
       note('The best score per crew, week and interactive game counts once. Crew membership is assigned by seat in each room. A match needs three entries in every crew at every stage.')));
     summary.append(tournamentPanel(data,active,rows=>{save({champs:rows});report();},feedback));
     summary.append(download,cupPanel(resultsFor(data),()=>downloadFile(new File([JSON.stringify({format:'ENGG1001-friendly-cup-1',rooms:resultsFor(data)})],'ENGG1001-cup.json',{type:'application/json'})),input));
-    summary.append(trendPanel(data.records,({week,label,advice})=>{
+    const planRepair=({week,label,advice,game,stage})=>{
       if(active()){feedback.textContent='Finish teaching before replacing a plan.';return;}
       if(data.plans[week]&&!window.confirm('Replace the planned activities for Week '+week+' with a targeted tutorial?'))return;
-      const kind=Object.keys(rounds).find(k=>rounds[k].includes(label));
-      const q=kind?stageExercise(kind,rounds[kind].indexOf(label),week):traceCard(week,9);
+      const kind=game||Object.keys(rounds).find(k=>rounds[k].includes(label));
+      const q=kind?stageExercise(kind,stage??rounds[kind].indexOf(label),week):traceCard(week,9);
       data.plans[week]={steps:['brief','demo','opinion','fork','paper','exit'],forks:[null,null,null,pair(),null,null],pages:[advice,q.code,starterPage('opinion'),null,null,null],discipline:data.plans[week]?.discipline??0,when:data.plans[week]?.when??''};
       save({week});configure(week);feedback.textContent='Follow-up saved. Preview the sequence in Lecture authoring.';
-    }));
+    };
+    summary.append(teachingReview(data,findings,retention(data),planRepair),trendPanel(data.records,planRepair));
     const trials=Object.values(data.records).flatMap(r=>r.trials||[]);
     if(trials.length)summary.append(disclose('Explanation comparisons · matched volunteers',note('Each group needs five completers. Participation and drop-out can affect results. No causal conclusions.'),...trials.slice(-42).map(r=>box(node('strong','Week '+r[0]),...trialLines(r).map(note)))));
     const atlas=savedMap();
@@ -675,7 +680,7 @@ export function semester(start, current, active) {
     }
   };
   const saveFile = action('exportTerm', 'Export semester', () =>
-    downloadFile(new File([JSON.stringify({...data,schema:17})], 'ENGG1001-semester.json', { type: 'application/json' })),
+    downloadFile(new File([JSON.stringify({...data,schema:18})], 'ENGG1001-semester.json', { type: 'application/json' })),
   );
   const reset = action('clearTerm', 'New semester', () => {
     ticket++;
@@ -711,7 +716,7 @@ export function semester(start, current, active) {
     if(sequence)sample.sequence=sequence;
     // A lecturer can rehearse a plan alone. Do not make that empty room the latest class.
     if ((!covered.size || !s.joined) && !sample.lessons.length && !sample.units.some(Boolean) &&
-      !sample.stars && !sample.meet?.length && !sample.stationBits && !sample.raceTable?.length && !sample.championship?.length && !sample.horizon && !sample.signals?.length && !sample.labReport?.length && !sample.fixtures?.length && !sample.trials?.length && !sample.atlas && !sample.branches?.length && !sample.shields && !sample.applications?.length && !sample.league && !sample.trends?.length && !sample.relays && !sample.surveys?.length && !sample.pulses?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
+      !sample.grid && !sample.stars && !sample.meet?.length && !sample.stationBits && !sample.raceTable?.length && !sample.championship?.length && !sample.horizon && !sample.signals?.length && !sample.labReport?.length && !sample.fixtures?.length && !sample.trials?.length && !sample.atlas && !sample.branches?.length && !sample.shields && !sample.applications?.length && !sample.league && !sample.trends?.length && !sample.relays && !sample.surveys?.length && !sample.pulses?.length && !sample.decisions && !sample.insights?.length && !data.records[id]) return;
     const signature = id + JSON.stringify(sample);
     if (signature === last) return;
     last = signature;
@@ -726,6 +731,7 @@ export function semester(start, current, active) {
     nearest,
     plan,
     league,
+    grid:()=>Object.values(data.records).reduce((carry,r)=>joinGrid(carry,r.grid),joinGrid(data.coop?.grid)),
     stars:()=>Object.values(data.records).reduce((bits,r)=>bits|(r.stars||0),data.coop?.stars||0),
     orbital:()=>Object.values(data.records).reduce((bits,r)=>bits|(r.stationBits||0),data.coop?.stationBits||0),
     standings:(week,game)=>championship(data.records,week,game),

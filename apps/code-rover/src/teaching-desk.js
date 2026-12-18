@@ -18,8 +18,8 @@ const save = (name, body) => downloadFile(new File([body], name + '.txt', { type
 export function findings(r) {
   // Use only completed, released records. The same person may contribute at several stages.
   const list = [];
-  function add(week, label, n, hits, advice) {
-    if (n >= 3) list.push({ week, label, n, hits, advice });
+  function add(week, label, n, hits, advice, task={}) {
+    if (n >= 3) list.push({ week, label, n, hits, advice, ...task });
   }
   for (const [week, n, ...scores] of r.surveys || [])
     add(week, 'Weakest initial item', n, Math.min(...scores), corrections[week - 1]);
@@ -37,7 +37,7 @@ export function findings(r) {
     add(week, 'New application', n, after, twin(week).prompt);
   for(const [week,g,i,n,hits] of r.signals||[]){
     const kind=allGames[g][0];
-    add(week,stages[kind][i],n,hits,stageExercise(kind,i,week).why);
+    add(week,stages[kind][i],n,hits,stageExercise(kind,i,week).why,{game:kind,stage:i});
   }
   for (const [week, g, i, n, hits] of r.labReport || []) {
     const kind = festivalGames[g][0];

@@ -535,6 +535,7 @@ export function classroomTools({ project,openPractice,player,awards, send, view,
       try {
         sessionStorage.removeItem('engg1001:plan:' + state.expires);
         sessionStorage.removeItem('engg1001:pilot:'+state.expires);
+        sessionStorage.removeItem('engg1001:observations:'+state.expires);
       } catch {
         /* optional */
       }

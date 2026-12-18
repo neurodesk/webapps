@@ -3,12 +3,14 @@ import { action, box, disclose, group, node, note, status, codeBlock, printSheet
 import { requires, combineAtlas, validAtlas, emptyAtlas } from './mission-control.js';
 import { topic } from './study-bank.js';
 import { classClips } from './class-reel.js';
+import {validGrid,joinGrid,cityTotals} from './systems-lab.js';
 import { subsystem } from './orbit-games.js';
 const integer = (x, hi) => Number.isInteger(x) && x >= 0 && x <= hi;
 const total = (r) => r.slice(2).reduce((a, b) => a + b, 0);
 export function validPortfolio(v) {
   return (
-    v?.format === 'ENGG1001-orbit-1' &&
+    (v?.format === 'ENGG1001-orbit-1' || v?.format === 'ENGG1001-orbit-2') &&
+    (v.format === 'ENGG1001-orbit-1' ? v.grid === undefined : validGrid(v.grid)) &&
     integer(v.stationBits, 63) &&
     integer(v.stars, 16383) &&
     validAtlas(v.atlas) &&
@@ -28,6 +30,10 @@ export function portfolio(records) {
     best = new Map();
   for (const r of records) {
     if (!r) continue;
+    if (r.grid) {
+      out.format = 'ENGG1001-orbit-2';
+      out.grid = joinGrid(out.grid,r.grid);
+    }
     out.stationBits |= r.stationBits || 0;
     out.stars |= r.stars || 0;
     out.atlas = combineAtlas(out.atlas, r.atlas);
@@ -72,7 +78,7 @@ export function tournamentTools(data, merge, active) {
       const next = portfolio([book, raw]);
       if (
         confirm(
-          'Merge the shared map, systems and ' +
+          'Merge city links, the shared map, systems and ' +
             raw.meet.length +
             ' results? The combined book will hold ' +
             next.meet.length +
@@ -89,6 +95,8 @@ export function tournamentTools(data, merge, active) {
   };
   return disclose(
     'Engineering Olympics and space station',
+    node('strong','Tutorial network · '+cityTotals(joinGrid(book.grid))),
+    note('Power feeds water, water feeds food, food feeds parts, and parts feed power. Import a tutorial file before starting a class.'),
     note(
       'Three disciplines · best full relay per week and tutorial. Entries are practice only and files are editable. Group size does not multiply points.',
     ),

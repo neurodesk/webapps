@@ -37,6 +37,7 @@ export function admit(buckets, network, now) {
   return true;
 }
 
+import { classroomEdition, outdated } from '../src/edition.js';
 export default {
   async scheduled(event,env) {
     await monitor(env);
@@ -44,6 +45,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (url.pathname === '/api/edition' && request.method === 'GET' && !url.search) return json({edition:classroomEdition});
     if (url.pathname === '/api/health' && request.method === 'GET' && !url.search)
       return env.CLASSROOMS.get(env.CLASSROOMS.idFromName('service:health')).fetch('https://internal/health');
     if (request.headers.get('Origin') !== url.origin || url.search) return new Response(null, { status: 403 });
@@ -151,7 +153,7 @@ export class Classroom {
     }
     if (!this.room || this.closed || now >= this.room.expires) return this.reject('Room closed or code not found.');
     const protocols = req.headers.get('Sec-WebSocket-Protocol') || '';
-    const [, role, key] = /^rover-v1,\s*(seat|host|tutor)-([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/.exec(protocols) || [];
+    const [, role, key, edition] = /^rover-v1,\s*(seat|host|tutor)-([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})(?:,\s*(course-\d+))?$/.exec(protocols) || [];
     if (!key) return this.reject('Invalid session.');
     if ((role === 'host') !== (key === this.room.host)) return this.reject('Invalid lecturer key.');
     if(role==='tutor'){
@@ -167,6 +169,7 @@ export class Classroom {
     }
     let id = role === 'host' ? 0 : this.keys.get(key);
     if (id === undefined) {
+      if (edition !== classroomEdition) return this.reject(outdated, 4410);
       if (this.room.locked) return this.reject('Joining is locked. Ask your lecturer to unlock the room.');
       if (!admit(this.joins, networkGroup(req.headers.get('CF-Connecting-IP')), now)) {
         return this.reject('Many students are joining. Retrying shortly.', 4013);
@@ -274,7 +277,7 @@ export class Classroom {
       if (id === 0) {
         const term = {...termReport(this.room,report.host.history),...termExtras(this.room),...campaignTerm(this.room)};
         report.host.term = report.stage.term = term;
-        if(['football','decathlon','fieldMeet','orbitalBuild'].includes(lesson.campaign?.kind)){
+        if(['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(lesson.campaign?.kind)){
           // Only the authenticated host can confirm this tutorial, including after tab recovery.
           report.host.cupGroup=report.stage.cupGroup=this.room.campaign.group;
         }

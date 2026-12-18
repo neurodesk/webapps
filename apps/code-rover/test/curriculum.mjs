@@ -68,6 +68,59 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+import {samplesFor,roleIndex,transferCase} from '../src/systems-lab.js';
+import {systemPrompt,enterSystem,launchSystems} from '../live/systems-lab.js';
+// Independent Python calculations for the data shown on screen. Check every
+// admissible test input against both implementations in Prove Me Wrong.
+for(const seed of [0,1,57,1001,2147483648,4294967295]){
+ for(const kind of ['inquiry','refute','autoRover','relayLab','allSystems','examCrew','gridOps','districts']){
+ const e={week:8,kind,seed};launchSystems({},e,{group:1,grid:[3,0,0,0]});
+ for(let i=0;i<3;i++){
+ e.stage=i;
+ e.prompt=systemPrompt(e,seed);
+ if(kind==='refute'){
+ const [correct,suspect]=e.prompt.code.split('\n').slice(1).map(s=>s.split(': ')[1]);
+ const inputs=run('','[x for x in range(-12,13) if '+correct+' != '+suspect+']')[1];
+ assert.ok(inputs.length>0&&inputs.length<25);
+ assert.deepEqual(e.solution,inputs);
+ continue;
+ }
+ if(kind==='allSystems')continue;
+ let source;
+ if(kind==='autoRover')source=e.prompt.starter.replace('return None','return max(0, 2-(surface+offset)%3-low)');
+ if(kind==='relayLab'){
+ for(let seat=1;seat<=3;seat++){
+ const expr=e.prompt.choices[roleIndex(seat,i,3)].split(' · ')[1];
+ assert.equal(enterSystem(e,{},seat,run(samplesFor(kind,'answer = '+expr),'samples')[1]),true);
+ }
+ e.baton=e.solution.reduce((t,x)=>t+x,0);
+ continue;
+ }
+ if(kind==='inquiry')source=e.prompt.starter+'\nerrors = [v-(start+step*j) for j,v in enumerate(readings)]\nfault = next(j for j,d in enumerate(errors) if d)\nanswer = '+['fault','errors[fault]',(e.prompt.code.match(/now reads (\d+)/)?.[1]||0)+' - errors[fault]'][i];
+ if(kind==='examCrew'){
+ const [a,b,c]=e.prompt.code.match(/\d+/g).map(Number);
+ source='area = '+a+' * '+b+'\ncapacity = '+c+'\nanswer = '+['area','(area-3)//capacity','-(-(area-3)//capacity)'][i];
+ }
+ if(kind==='gridOps'){
+ const [s,b,a]=e.prompt.code.match(/\d+/g).map(Number);
+ source='answer = '+[s+'-'+b,s+'*'+b+'-'+a,s+'//'+b][i];e.baton=e.solution;
+ }
+ if(kind==='districts'){
+ const [links,a,b,c]=e.prompt.code.match(/\d+/g).map(Number);
+ source='n = '+links+' + '+a+'\nanswer = '+['n','n*'+c+'-'+b,'n*'+b+'//'+c][i];
+ }
+ const samples=run(samplesFor(kind,source),'samples')[1];
+ assert.equal(enterSystem(e,{total:0},1,samples),true,kind+' '+e.prompt.code+' · '+source);
+ }
+ }
+}
+for(let variant=0;variant<120;variant++){
+ const a=3+variant%8,b=2+Math.floor(variant/8)%5,delta=b+variant%7;
+ const inputs='a,b,d,v='+[a,b,delta,variant]+'\nimport numpy as np\nr=[a,b,a*b]\nspare=r\nspare[1]=b+1\npanel=np.array([[a,b],[a*b,b+1]])\nseq=['+transferCase(14,variant).prompt.split('[')[1].split(']')[0]+']\n';
+ const answers=run(inputs,'[a*b+2,(a*b+1)//b,(lambda x:b*x-1)(a),int(a<=(a if v%2 else a+b)<a+b),r[1],a+sum(range(1,b+1)),dict(A=a).get("B",b)+a,int(panel[:,1].sum()),[a,a*b,b][1],abs(10*a-(10*a+(-d if v%2 else d))),(a+d*b-a)//b,a+b+b,max(0,a-(a+b))+b,next(j for j,x in enumerate(seq) if x<b)]')[1];
+ assert.deepEqual(answers,Array.from({length:14},(_,i)=>transferCase(i+1,variant).answer));
+}
+console.log('Eight live engineering challenges and 1,680 field predictions verified against Python.');
 import {traceProblem,scoringProgram} from '../src/trace-clinic.js';
 import {formulaResults,collectOrbit} from '../src/orbit-games.js';
 import {enterOrbit,orbitPrompt} from '../live/orbit-games.js';

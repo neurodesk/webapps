@@ -2,6 +2,41 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 10.0 · Engineering teamwork
+
+**Venue rehearsal pending.** Before a full lecture, rehearse in the venue with 20–30 people. Use Week 8, a phone starting Python for the first time, keyboard and touch controls, the back-row display, a disconnect and rejoin, and the offline paper fallback. Simulated rooms cannot establish campus Wi-Fi coverage. Everything here is ungraded. The service checks numbers and cannot verify Python authorship.
+
+### Before class
+
+Open **Live**, create a room and select **Check classroom** on the lecturer screen. Allow the projector window and move it to the second screen. The check confirms a display reply, room service status, hashes of an installed offline copy and a small Python and NumPy calculation. It can download the runtime. The copy is optional. Install it online under **My files and device**. Rehearse a cold start offline as well.
+
+A new participant on an incompatible release gets a reload message before taking a seat. Save drafts and reopen the course online. Use the same tab to resume a lecture. The current activity returns from the room. The teaching plan and the **Lecture theatre pilot** checklist, counts and timings resume from tab storage if available. Download observations before leaving. On a disconnect use **Emergency lesson** for a local student sheet. A disconnected tab cannot pause the room. The teaching desk suggests a text poll at 10% and paper at 25% when either startup failures or slow connections reach that share of online seats. Only the lecturer can change the activity.
+
+### Eight classroom activities
+
+Choose a week and open **Classroom campaign** or add a step in **Tutor → Lecture authoring**. Each activity has three lecturer-paced stages. Students test in Python on their device and submit a number or six speeds. A crew table needs at least three entries per crew in every stage. A class signal needs three replies. Unanimous results can identify answers in small classes. Students can receive their own result after each stage.
+
+- **Engineering Forensics** compares simulated bridge, satellite or power-station readings with a reference. Find the faulty sensor, measure the signed bias and correct a new reading.
+- **Prove Me Wrong** asks for an integer that makes a proposed rule disagree with its specification. Try equality, a signed difference and a partial load.
+- **Mission Control Live** transfers solar power into water and then oxygen. A stage needs at least three entries and half correct for full supply. Otherwise a reduced reserve keeps the next stage playable.
+- **Python Olympics Relay** rotates three channels. Each successful channel contributes to the next calculation. A channel below three entries or half correct hands on one reserve unit.
+- **The Impossible Exam** breaks one engineering brief into area, capacity and trips. Students can reveal three private hints per stage. Results can include assisted work.
+- **Autonomous Rover Cup** asks for a Python controller for six sensor states. Test a function locally, then send its six speeds. The server scores the table again. Each heat adds a crew's rounded mean distance. Aim for at least 54 of 60 individually.
+- **Mars cities** runs a semester engineering project. Select and confirm the tutorial. Tutorials 1–4 supply power, water, food and parts in a cycle, repeated through Tutorial 24. Each city can earn one link per teaching week by passing all three heats as a class. Links add crates to the next city. Under **Semester analytics and backup → Engineering Olympics and space station**, download tutorial results and merge them between classes. Repeated files cannot add the same link twice. Shared progress depends on the lecturer carrying the file forward. Students can revisit the combined network in **Mars · the supply line**.
+- **Home port** divides 14 systems into groups of five, five and four. Each student takes a different assigned task each stage. Backup systems cover missing or under-strength groups, so even a small tutorial reaches the ending.
+
+### After class
+
+**My day → After class** lists missed coding rallies and settled crew tasks and opens a fresh engineering problem after seven local calendar days. A classroom activity schedules a check even when the student makes no mistakes. The list keeps up to 12 lectures per topic and 24 distinct repair tasks per lecture. It stores exercise references and first outcomes locally, without room credentials, submitted answers or external reminders. Additional exam practice is always available. Under **Ask Pip**, predict three values, explain which line matters, compare the trace and try changed inputs. Pip checks the numbers. The explanation stays in that view.
+
+Under **My engineering portfolio**, choose projects and optional lecture examples from this tab. Preview the cells before downloading the Jupyter notebook. An untouched step includes its starter. Outputs and execution counts are cleared. Private mock papers are excluded. Check code and notes for personal details before sharing.
+
+Under **Tutor → Semester analytics and backup → Semester misconception map**, inspect the latest eligible check for each task. A result below 70% flags it until an eligible recheck. Repeated misses take priority. Plan a follow-up explicitly or save separate student sheets and tutor guides for up to four topics. The private evaluation distinguishes task responses, confidence ratings, group checks at least seven days apart and matched volunteers. People may answer repeatedly and groups can differ. Use the results to guide discussion. They cannot establish learning gains.
+
+### Upgrades
+
+Export student progress and semester backups first. Progress v20 and semester 18 read the v19 and semester 17 records and retain the earlier copies on normal upgrade. Older builds cannot read new exports. New tutorial files with city links use the second format and accept first-format imports. End active rooms before deploying or rolling back. Ask all participants to reopen the course online and update any offline copy.
+
 ## Code Rover 9.0 · Orbit
 
 **Venue rehearsal pending.** First run the Week 8 room with 20–30 volunteers. Check cold Python startup, screen readability, keyboard and touch use, disconnection and rejoin, and switching to the local paper sheet. A synthetic classroom cannot measure venue Wi-Fi. Use these activities for ungraded practice. The service checks numeric answers and cannot establish authorship.

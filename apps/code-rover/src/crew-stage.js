@@ -1,5 +1,7 @@
 import { node, action, box, note, codeBlock, group } from './study-tools.js';
 import {lectureBoard,lectureEntry} from './interactive-stage.js';
+import { isSystems } from './systems-lab.js';
+import { systemsBoard, systemsEntry } from './systems-stage.js';
 import {inOrbital} from './orbit-games.js';
 import {orbitBoard,orbitEntry} from './orbit-stage.js';
 import {inLecture} from './interactive.js';
@@ -144,6 +146,7 @@ function screen(e) {
   );
 }
 export function gameBoard(e) {
+  if(isSystems(e.kind))return systemsBoard(e);
   if(inOrbital(e.kind))return orbitBoard(e);
   if(inLecture(e.kind))return lectureBoard(e);
   if(inCampus(e.kind))return campusBoard(e);
@@ -192,6 +195,7 @@ export function gameBoard(e) {
 export function gameEntry({ e, me, entry, area, output, run, stop, submit, contribute }) {
   const q = e.prompt;
   const club = (me.id - 1) % 4;
+  if(isSystems(e.kind))return systemsEntry({e,me,entry,area,output,run,stop,submit,contribute});
   entry.append(difficulty(e));
   if(inOrbital(e.kind))return orbitEntry({e,me,entry,area,output,run,stop,submit,contribute});
   if(inLecture(e.kind))return lectureEntry({e,me,entry,area,output,run,stop,submit,contribute});

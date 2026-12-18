@@ -114,6 +114,7 @@ export function insights(stats, week, intervene) {
 
 // Independent, one-way projection. A new random channel is issued per
 // display and is never a classroom credential. No participant socket.
+import { classroomCheck } from './venue.js';
 export function projection(s, room) {
   const out = { room, online: s.online, phase: s.phase, voted: s.voted, solved: s.solved, hp: s.hp,
     field: s.field?.map(({ name, score }) => ({ name, score })),
@@ -155,6 +156,7 @@ export function projectorPage(token) {
   }
   blank();
   channel.onmessage = ({ data: s }) => {
+    if (s === 'probe') { channel.postMessage('ready'); return; }
     clearTimeout(expiry);
     if (!s) return blank();
     expiry = setTimeout(blank, 75000);
@@ -298,6 +300,17 @@ export function projectorPage(token) {
 
 export function seminar(send, joinField) {
   let state, channel, timer, room, slideKey, wallKey, deskKey;
+  const device = classroomCheck(async () => {
+    if (!channel) display();
+    const link=channel;
+    return new Promise(resolve=>{
+      const done=msg=>{clearTimeout(timeout);link.removeEventListener('message',receive);resolve(msg)};
+      const receive=({data})=>{if(data==='ready')done('Display connected. Check visibility from the back row.')};
+      const timeout=setTimeout(()=>done('No display reply. Allow pop-ups and reopen the projector.'),8000);
+      link.addEventListener('message',receive);
+      link.postMessage('probe');
+    });
+  });
   const projectorNote=note('');
   projectorNote.id='displayStatus';projectorNote.setAttribute('role','status');
   let suspended = false, pendingQuestion, readyTimer;
@@ -346,7 +359,7 @@ export function seminar(send, joinField) {
     for (const w of contests) select.add(new Option('Week ' + w + ' · ' + fieldwork[w - 1].title, w));
     buttons.append(select, action('openField', 'Start optimisation challenge', () => present('field', Number(select.value))));
     buttons.id = 'slideControls';
-    $('teaching').replaceChildren(group(action('openDisplay', 'Open projector window', display), close),projectorNote,
+    $('teaching').replaceChildren(group(action('openDisplay', 'Open projector window', display), close),projectorNote,device.panel,
       buttons, note('Slides use Round mission below. During scored rounds the projector follows the vote and coding task.'));
   }
   function buildStudent() {
@@ -442,6 +455,7 @@ export function seminar(send, joinField) {
     }
   }
   function clear() {
+    device.clear();
     revoke();
     state = room = slideKey = wallKey = deskKey = pendingQuestion = null;
     for (const id of ['askField', 'questionWall', 'currentSlide', 'privateLesson', 'teaching']) $(id).replaceChildren();

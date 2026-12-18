@@ -1,3 +1,4 @@
+import {curate} from './review-lab.js';
 import {annotated,memoryDiagram} from './clinic.js';
 import { lensFor, lensPanel } from './lenses.js';
 import { tutorHints } from './paired-lab.js';
@@ -279,6 +280,7 @@ export function showcase(panel, { player, open }) {
   panel.append(
     node('strong', 'My engineering portfolio', 'rover-title'),
     summary,
+    curate(player),
     note(
       'A private notebook with practice milestones, projects and unexecuted Python drafts. Check the code for personal details before sharing.',
     ),

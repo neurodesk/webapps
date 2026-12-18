@@ -313,13 +313,13 @@ test('An explicit clear of a populated rollback record sticks. First use of an e
   again.save();
   assert.deepEqual(journal({}, {}).data, { 'week-6': { code: 'after clear' } });
 });
-test('8.0 → orbit → 8.0 → orbit preserves both notebooks and later work',t=>{
-  const k='engg1001:rover:v18';
+test('9.0 → 10.0 → 9.0 → 10.0 preserves both notebooks and later work',t=>{
+  const k='engg1001:rover:v19';
   const original={'week-3':{code:'x = 4'}};
   const snapshot=JSON.stringify(original);
   const {stored}=storageFixture(t,{[k]:snapshot});
   const player=journal({},{});
-  player.data['lens-9']={route:[1000,7,1,3,5,6,7,8,9], faults:2, paper:[11,3,1,1,1,1]};
+  player.data['lens-9']={route:[1000,7,1,3,5,6,7,8,9], faults:2, paper:[11,3,1,1,1,1],reviews:[[42,20111,0,[[1,0]]]],grid:[1,7,2,1]};
   player.data['studio-7']={cell2:'print(89)',medals:6};
   player.data['cadet-9']={ink0:'work',inkPass:5};
   player.save();

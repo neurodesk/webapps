@@ -45,9 +45,12 @@ import { fieldwork, sorting, matrix } from './engineering-ui.js';
 import { Notebook } from './kernel.js';
 import { watchRecording } from './studio.js';
 
+import {reviewList} from './after-class.js';
+import {reviewLabel,reviewLab} from './review-lab.js';
 import {clinic} from './clinic-ui.js';
 import {freight} from './freight.js';
 const modes = [
+  ['after','After class · personal revision'],
   ['clinic','Pip · repair lab and exam rescue'], ['freight','Mars · the supply line'],
   ['home', 'My day'], ['studio','Engineering notebooks'], ['mentor','Ask Pip'], ['papers','Written exam journey'], ['hands','Build visually'], ['proof','My independent record'],
   ['play','Play · choose a game'],['track','Python Grand Prix · test track'],
@@ -112,7 +115,7 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
-  clinic,freight,
+  after:reviewLab,clinic,freight,
   hands,proof,
   mix,play:games, track:trainingGrid, compare:pairedLab, confidence:calibration,
   circuit:garage, drill:exercisePanel, teach:teachPip, evidence:cockpit, debrief,
@@ -181,8 +184,9 @@ function overview(panel, ctx) {
     player.save();open('home',w);
     $('simpleHome')?.focus();
   });
+  const review=reviewList(data)[0];
   if(simplified){
-    const route=dailyRoute(data,w);
+    const route=review&&review.rank<2?{w:review.w,mode:'after',time:3,why:reviewLabel(review)}:dailyRoute(data,w);
     const go=action('startDay',draft?'Resume practice paper':live?'Return to class':'Start · '+route.time+' min',()=>draft?open('mock'):live?view('live'):open(route.mode,route.w));
     go.className='nd-btn nd-btn-primary';
     const card=box(node('strong',draft?'Finish your paper':live?'Class in progress':names[route.w-1][1],'rover-title'),note(draft?'Your original timer is still running.':live?live.label:route.why),go);
@@ -222,6 +226,8 @@ function overview(panel, ctx) {
       action('today-daily','Five-minute check-in · W'+focus.w,()=>open('daily',focus.w)),
       action('startSmall','Beginner mode',()=>open('beginner')))),
   );
+  if(review)next.prepend(action('classReview',reviewLabel(review),()=>open('after',review.w)));
+  next.append(group(action('afterPractice','After class · new exam case',()=>open('after',w)),action('portfolioHome','My engineering portfolio',()=>open('showcase',w))));
   if(later)next.prepend(action('dueFollow','Seven-day check due · Week '+later,()=>open('follow',later)));
   if(draft)next.prepend(action('resumeMock','Resume unfinished mock',()=>open('mock')));
   if(live)next.prepend(action('returnClass','Return to room '+live.code,()=>view('live')));
@@ -240,7 +246,7 @@ function overview(panel, ctx) {
   next.append(personalCoach(ctx),flashcards(ctx),action('myRecord','My independent record',()=>open('proof',w)));
   now.append(featured,lecture);
   layout.append(now,box(dailyCard(ctx),next,practical));
-  panel.append(controls,group(toggle),layout,directory('Learn · all activities', 'studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','clinic papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
+  panel.append(controls,group(toggle),layout,directory('Learn · all activities', 'studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','after clinic papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
   return ()=>{campus.stop();panorama.stop();};
 }
 function directory(title,ids,open){
@@ -389,7 +395,7 @@ export function todayPanel(deps) {
       ['Start here','home mentor studio papers beginner book hands'],
       ['Class and projects','slides review projects career datasets capstone notes recap library creator showcase ready'],
       ['Play','play freight track circuit football critter world story friends race robots tycoon survey valley drill teach'],
-      ['Revision','clinic proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
+      ['Revision','after clinic proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
       ['Explore',''],
     ]) {
       const group=node('optgroup');

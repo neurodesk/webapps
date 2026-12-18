@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 42
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,7 +52,7 @@ jobs:
           # Start the textbook kernel in a fresh browser. Keep each group
           # sequential and require every original scenario to pass.
           export CODE_ROVER_STAGED=1
-          pnpm --filter code-rover exec playwright test e2e/pathways.spec.js e2e/voyage.spec.js e2e/engineering.spec.js e2e/campus.spec.js e2e/lecture8.spec.js e2e/orbit9.spec.js --workers=1
+          pnpm --filter code-rover exec playwright test e2e/pathways.spec.js e2e/voyage.spec.js e2e/engineering.spec.js e2e/campus.spec.js e2e/lecture8.spec.js e2e/orbit9.spec.js e2e/mission10.spec.js --workers=1
           pnpm --filter code-rover exec playwright test e2e/arcade.spec.js e2e/expedition.spec.js e2e/mars.spec.js e2e/launchpad.spec.js e2e/autopilot.spec.js --workers=1
           pnpm --filter code-rover exec playwright test e2e/frontier.spec.js --workers=1
           node apps/code-rover/test/offline-practice.mjs
@@ -62,6 +62,7 @@ jobs:
           node apps/code-rover/test/engineering.mjs --campus
           node apps/code-rover/test/engineering.mjs --interactive
           node apps/code-rover/test/engineering.mjs --orbital
+          node apps/code-rover/test/mission10.mjs
           node apps/code-rover/test/homeward.mjs
           node apps/code-rover/test/campaign.mjs
           node apps/code-rover/test/autopilot.mjs
@@ -127,7 +128,7 @@ jobs:
   verify-classroom:
     needs: publish
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 34
     steps:
       - uses: actions/checkout@v7
         with:
@@ -138,7 +139,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - name: Verify temporary rooms, Python, QR joining, revotes and boss battles
-        timeout-minutes: 23
+        timeout-minutes: 26
         env:
           COURSE_TEST_URL: https://engg1001.sciget.org/
           ONNXRUNTIME_NODE_INSTALL: skip
@@ -163,7 +164,7 @@ jobs:
           }
           verify_rooms fleet frontier colony live crew station engineering interactive &
           first=$!
-          verify_rooms homeward campaign autopilot seminar rescue festival campus orbital &
+          verify_rooms homeward campaign autopilot seminar rescue festival campus orbital mission10 &
           second=$!
           failed=0
           wait "$first" || failed=1

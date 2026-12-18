@@ -227,6 +227,35 @@ export function pilot(read) {
     tasks.append(label);
     return input;
   });
+  const journalKey = 'engg1001:observations:' + read().expires;
+  const numbers = [target,...measures.map(m=>m.el)];
+  const storageNote = note('Observations resume in this tab until you leave the room. Download before ending.');
+  let priorText='';
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(journalKey));
+    if (saved && saved.schema === 1) {
+      numbers.forEach((el,i)=>{
+        const value = saved.values?.[i];
+        if (Number.isInteger(value) && value >= Number(el.min) && value <= Number(el.max)) el.value=value;
+      });
+      list.forEach((el,i)=>{el.checked=saved.checked?.[i]===true});
+      const valid=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
+      peak=valid(saved.peak,1200)?saved.peak:0;
+      worst=valid(saved.worst,1200)?saved.worst:0;
+      if(valid(saved.start,Date.now())&&saved.start>Date.now()-10800000)start=saved.start;
+      if(start&&valid(saved.firstReady,10800))firstReady=saved.firstReady;
+      if(start&&Array.isArray(saved.times))for(const item of saved.times.slice(-10)){
+        if(Array.isArray(item)&&/^\d{1,4}-0\.[59]$/.test(item[0])&&valid(item[1],10800))crossings.set(item[0],item[1]);
+      }
+    }
+  } catch { /* Keep the paper report available even with blocked storage. */ }
+  function persist(){
+    const text=JSON.stringify({schema:1,values:numbers.map(el=>el.valueAsNumber),checked:list.map(el=>el.checked),peak,worst,start,firstReady,times:[...crossings].slice(-10)});
+    if(text===priorText)return;
+    try{sessionStorage.setItem(journalKey,text);priorText=text}
+    catch{storageNote.textContent='Tab recovery unavailable. Download observations before leaving.'}
+  }
+  list.forEach(el=>{el.onchange=persist});
   async function check() {
     previous=Date.now();
     message.textContent = 'Checking service…';
@@ -262,6 +291,7 @@ export function pilot(read) {
        return Math.round(t*100)+'% of '+head+' Python ready · '+(crossings.has(tag)?crossings.get(tag)+' s':'waiting');
       }).join(' · ');
     }else ratios.textContent='Enter at least three expected seats to track Python readiness.';
+    persist();
     evaluation.textContent=comparison(...measures.slice(1,5).map(m=>m.el.valueAsNumber));
     metric.textContent =
       s.online +
@@ -284,6 +314,7 @@ export function pilot(read) {
       note(
         'Enter the expected headcount. Tick only checks observed on the actual devices. No names or room keys are recorded.',
       ),
+      storageNote,
       target,
       metric,
       history,ratios,

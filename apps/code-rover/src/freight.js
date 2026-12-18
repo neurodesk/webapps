@@ -3,6 +3,7 @@ import { today } from './study-bank.js';
 import { emptyAtlas, validAtlas, combineAtlas, terrain } from './mission-control.js';
 import { renderer } from './red-planet.js';
 import { palette } from './voyage-art.js';
+import {dispatchMap} from './systems-stage.js';
 import { subsystem } from './orbit-games.js';
 export function rememberColony(player, e) {
   const prior = player.data['lens-1'] || {};
@@ -80,6 +81,9 @@ export function dispatchPair(plan, event) {
 export function freight(panel, { week: w, player, execute, stop }) {
   const shared = player.data['lens-1'] || {},
     atlas = terrain(shared.atlas || emptyAtlas).slice(4);
+  if(shared.grid)panel.append(disclose('Our four cities · weekly connections',
+      note('A successful tutorial project adds a supply link for its week. Each city receives crates from the previous city. This is your last combined classroom map on this device.'),
+      dispatchMap(shared.grid)));
   const sky = incident(w, today()),
     saved = () => (player.data['lens-' + w] ??= {});
   const canvas = node('canvas', '', 'nd-plot-canvas rover-plot');

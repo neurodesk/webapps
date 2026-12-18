@@ -1,3 +1,4 @@
+import {systemsGames,systemsRounds,isSystems} from './systems-lab.js';
 import {orbitalGames,orbitalRounds,inOrbital} from './orbit-games.js';
 import {lectureGames, lectureRounds, lectureView, inLecture} from './interactive.js';
 import {campusGames,phases} from './campus-games.js';
@@ -10,13 +11,14 @@ export const crewGames = [
   ['worldCup', 'Debugging World Cup'],
   ['universe', 'Class vs the Universe'],
 ];
-export const allGames = [...crewGames,...incidents,...campusGames,...lectureGames,...orbitalGames];
+export const allGames = [...crewGames,...incidents,...campusGames,...lectureGames,...orbitalGames,...systemsGames];
 export const isCrewGame = (k) => allGames.some(([id]) => id === k);
 export const rounds = {
   ...incidentRounds,
   ...phases,
   ...lectureRounds,
   ...orbitalRounds,
+  ...systemsRounds,
   human: ['Load the registers', 'Process the signals', 'Reduce the registers'],
   metropolis: ['Build the first district', 'Connect the water grid', 'Power the night shift'],
   energyBid: ['Choose a search', 'Buy a route', 'Secure the fastest link'],
@@ -112,6 +114,7 @@ export function crewView(e) {
     city: city?.map((v) => v.slice()),
     registers: registers?.slice(),
     ...(inLecture(kind)?lectureView(e):{}),
+    ...(isSystems(kind)&&e.grid?{grid:e.grid.slice()}:{}),
     ...(inOrbital(kind)?{stars:e.stars,bits:e.bits,heats:e.board?e.heats?.slice():undefined,kit:e.kit?.slice()}:{}),
     ...(incident(kind)?incidentView(e):{}),
     board: e.board?.map(({ club, points }) => ({ club, points })),

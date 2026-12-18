@@ -27,6 +27,11 @@ try {
   assert.ok(!paths.some(p => p.startsWith('/api/') || p.includes('room=')));
   assert.ok(paths.includes('/') && paths.some(p => p.includes('pyodide.asm.wasm')));
   await context.setOffline(true);
+  assert(await page.evaluate(()=>new Promise(resolve=>{
+    const ch=new MessageChannel();
+    ch.port1.onmessage=e=>resolve(e.data.verified===true);
+    navigator.serviceWorker.controller.postMessage({practice:'verify'},[ch.port2]);
+  })));
   const cold = await context.newPage();
   cold.on('pageerror', e => errors.push(e.message));
   await cold.goto(url + '?learn=play&week=9');
@@ -34,7 +39,7 @@ try {
   await expect(cold.locator('#labResult')).toContainText('Alarms', { timeout: 100000 });
   await expect(cold.locator('#studyPanel img')).toBeVisible();
   console.log('Cold offline page executed NumPy and plotted a Matplotlib chart.');
-  for(const mode of ['home','mentor','clinic','freight','studio','papers','book','proof','confidence','compare','play','track','datasets','story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
+  for(const mode of ['home','mentor','after','showcase','clinic','freight','studio','papers','book','proof','confidence','compare','play','track','datasets','story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
     await cold.goto(url+'?today='+mode+'&week=8');
     await expect(cold.locator('#todayMode')).toHaveValue(mode);
     if(mode==='home'){
@@ -42,6 +47,7 @@ try {
       await cold.click('#rideRover');
       await expect(cold.locator('#campusLocation')).toContainText('Driving');
     }
+    if(mode==='after')await expect(cold.locator('#freshApplication')).toBeVisible();
     if(mode==='papers')await expect(cold.locator('#paperPhoto')).toHaveAttribute('capture','environment');
     if(mode==='mentor'){
       await cold.fill('#askLocal','Why do both lists change?');

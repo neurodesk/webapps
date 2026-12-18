@@ -1,6 +1,7 @@
 import {festival} from './festival.js';
 // One short-lived seat per tab. No identity or credentials in shared links.
 const slot = 'engg1001:rally:v1';
+import { classroomEdition } from './edition.js';
 export const validCode = (s) => /^[A-HJ-NP-Z2-9]{8}$/.test(s);
 export const validKey = (s) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(s);
 
@@ -67,7 +68,7 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press, 
     const url = new URL('/api/class/' + session.code, location.origin);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     status(failures ? 'Reconnecting to the rally…' : 'Connecting to the rally…');
-    const socket = new WebSocket(url, ['rover-v1', (session.tutor?'tutor-':session.host ? 'host-' : 'seat-') + session.key]);
+    const socket = new WebSocket(url, ['rover-v1', (session.tutor?'tutor-':session.host ? 'host-' : 'seat-') + session.key, classroomEdition]);
     ws = socket;
     let since = Date.now(),
       snapshot;

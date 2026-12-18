@@ -381,6 +381,7 @@ function buildStudent(e, initial, run, send, read) {
   return { body, update };
 }
 
+import { trafficAdvice } from './venue.js';
 export function liveVoyage({ send, book, notebook }) {
   let state, paper, view, student, form, desk, privateKey, job, notice, pilotTest, bank;
   const read = () => state;
@@ -532,7 +533,7 @@ export function liveVoyage({ send, book, notebook }) {
           r.failed +
           ' need help';
       const connections=s.slowLinks||0;
-      const alert = r?.failed||connections ? 'Technical alert · '+(r?.failed||0)+' Python startup failures · '+connections+' slow or recently reconnected. Consider low bandwidth or a paper pause.' : '';
+      const alert = r?.failed||connections ? 'Technical alert · '+(r?.failed||0)+' Python startup failures · '+connections+' slow or recently reconnected. '+trafficAdvice(s) : '';
       if($('techWarning').textContent!==alert)$('techWarning').textContent=alert;
       $('flashEvent').disabled = !!s.hold;
       $('pauseLive').textContent = s.hold ? 'Resume class' : 'Pause class';

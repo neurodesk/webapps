@@ -1,4 +1,5 @@
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
+import {debugTalk} from './review-lab.js';
 import {traceProblem} from './trace-clinic.js';
 import {paperCamera} from './paper-camera.js';
 import { notebookQueue, drill, writtenExample } from './learning-data.js';
@@ -203,6 +204,7 @@ export function mentor(panel, { player, week: w, open }) {
   panel.append(
     target,
     answer,
+    debugTalk(w,player.data['lens-'+w]?.mistake,open),
     box(
       node('strong', 'Foundation  /  ' + aim(prereq)),
       note(row.state),

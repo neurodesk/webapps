@@ -44,7 +44,7 @@ export function worldRoute(w) {
  return ['diagnose','demo',w%2?'lecture':'vote',event,'commons','paper','exit'];
 }
 export const minutes = (id) =>
-  ({duelLive:8,cpuRelay:9,orbitalBuild:15,fieldMeet:12,blackBox:12,toolMarket:12,matrixLive:9,stockBots:15,pitchLeague:15,factoryLine:12,detectiveLab:9,earthLift:14,pulse:2,commandDeck:12,heist:9,defenceGrid:12,expo:15,breakLab:12,distortion:9, brief:2,opinion:2,intro:2,cascade:12,bots:12,exchange:12,sabotage:9,inspector:6,decathlon:9,human:9,metropolis:12,energyBid:9,worldCup:9,universe:10,mayday:40, grandTour:12,survival:12,cipher:10,faculty:8,lifeline:13,grandprix:12,fork:5,diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
+  ({inquiry:12,refute:9,gridOps:12,relayLab:12,examCrew:14,autoRover:15,districts:12,allSystems:18,duelLive:8,cpuRelay:9,orbitalBuild:15,fieldMeet:12,blackBox:12,toolMarket:12,matrixLive:9,stockBots:15,pitchLeague:15,factoryLine:12,detectiveLab:9,earthLift:14,pulse:2,commandDeck:12,heist:9,defenceGrid:12,expo:15,breakLab:12,distortion:9, brief:2,opinion:2,intro:2,cascade:12,bots:12,exchange:12,sabotage:9,inspector:6,decathlon:9,human:9,metropolis:12,energyBid:9,worldCup:9,universe:10,mayday:40, grandTour:12,survival:12,cipher:10,faculty:8,lifeline:13,grandprix:12,fork:5,diagnose: 4, demo: 6, vote: 10, paper: 6, exit: 3, example: 3, explain: 3, check: 2, retry: 2 }[id] || 8);
 export function advise(s, plan, cursor, left, used) {
   const next = plan.steps[cursor],
     end = plan.steps.indexOf('exit', cursor),

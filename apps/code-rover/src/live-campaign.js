@@ -299,9 +299,10 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         return false;
       }
     }
+    if(['districts','gridOps','allSystems'].includes(kind)) setup.grid=book.grid();
     if(inOrbital(kind))setup.stars=book.stars();
     if(kind==='orbitalBuild')setup.stationBits=book.orbital();
-    if(['football','decathlon','fieldMeet','orbitalBuild'].includes(kind)){
+    if(['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(kind)){
       const picker=$('tutorialGroup');
       if(!picker?.value){
         controls.open=true;
@@ -362,13 +363,13 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       try{sessionStorage.setItem('engg1001:tutorial',JSON.stringify([state.expires,v]))}catch{ /* This screen still has the choice. */ }
     });
     tutorial.append(status('cupNotice'));
-    tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild'].includes(selected);
+    tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(selected);
     settings.hidden=selected!=='duel';
     const go = action('launchCampaign', 'Launch activity', () => launch(selected, Number($('liveWeek').value),undefined,
       selected==='duel'?{edit:+$('duelEdit').value,rule:+$('duelRule').value,limit:+$('duelLimit').value}:{}));
     controls = disclose(
       'Classroom campaign',
-      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild'].includes(v);settings.hidden=v!=='duel';formulaBox.hidden=v!=='duelLive';}),
+      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(v);settings.hidden=v!=='duel';formulaBox.hidden=v!=='duelLive';}),
       settings,formulaBox,tutorial,
       note('Uses Round mission for the week. Launch between rounds. Starting another activity replaces this one.'),
       go,
@@ -423,10 +424,10 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         () => {
           if(sealing())return;
           const confirmGroup=state.cupGroup;
-          const finalMatch=e.kind==='football'||(['decathlon','fieldMeet','orbitalBuild'].includes(e.kind)&&e.stage===2);
+          const finalMatch=e.kind==='football'||(['decathlon','fieldMeet','orbitalBuild','districts'].includes(e.kind)&&e.stage===2);
           if(finalMatch){
             const tutorial=tutorials[confirmGroup]?.[1];
-            if(!tutorial || !confirm('Close Week '+e.week+(e.kind==='football'?' football':e.kind==='orbitalBuild'?' station build':e.kind==='fieldMeet'?' engineering relay':' championship')+' for '+tutorial+'? At least three entries will record the result permanently. If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
+            if(!tutorial || !confirm('Close Week '+e.week+(e.kind==='football'?' football':e.kind==='districts'?' city connection':e.kind==='orbitalBuild'?' station build':e.kind==='fieldMeet'?' engineering relay':' championship')+' for '+tutorial+'? At least three entries will record the result permanently. If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
           }
           if (!transmit('sealCampaign',finalMatch?{confirmGroup}:{})) return;
           // Only a changed stage or closed flag confirms this request. A tally
@@ -869,7 +870,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
     if(e&&inStudio(e.kind))privateStudio(e,priv,desk,send);
-    if(priv.tutorial!=null)desk.append(node('strong',(e?.kind==='orbitalBuild'?'Station module · ':'Cup entry · ')+tutorials[priv.tutorial][1]));
+    if(priv.tutorial!=null)desk.append(node('strong',(e?.kind==='districts'?'City connection · ':e?.kind==='orbitalBuild'?'Station module · ':'Cup entry · ')+tutorials[priv.tutorial][1]));
     if(priv.turnout)desk.append(note('Optional comparison · '+priv.turnout[0]+' started'+(e.stage?' · '+priv.turnout[1]+' completed':'')));
     if(priv.trial)desk.append(compareDesk(priv.trial));
     else if(e?.kind==='compare'&&e.closed)desk.append(note('Matched comparison withheld. Each explanation needs five complete pairs.'));

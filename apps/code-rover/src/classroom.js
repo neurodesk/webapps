@@ -1,3 +1,4 @@
+import { classroomEdition, outdated } from './edition.js';
 import {rememberStage} from './class-reel.js';
 import {liveMap} from './teaching-kit.js';
 import {focusMode} from './focus-mode.js';
@@ -220,6 +221,7 @@ function poll(s, send, changed) {
   announce('classReason', s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message);
 }
 
+import {recordLesson} from './after-class.js';
 export function classroom({ player,awards,canFollow,openPractice,view, select, current, notebook, earn, lesson, joinField, joinFlight, endFlight }) {
   let state, room, playing, pending, custom, offset = 0, connected = false, runNumber = 0;
   let warmup, finishGuard, guarded = false;
@@ -473,6 +475,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
 
   function update(s, id) {
     if(s.me||s.host)rememberStage(s);
+    if (s.me && !s.host) recordLesson(player,s);
     const reconnect = !connected;
     const reheat = reconnect || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;
@@ -606,7 +609,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     if (justPassed && !$('finishMission').hidden) $('finishQuestion').scrollIntoView({ block: 'nearest' });
   }
 
-  $('joinClass').onsubmit = e => {
+  $('joinClass').onsubmit = async e => {
     e.preventDefault();
     const code = $('roomCode').value.toUpperCase().replace(/[\s-]/g, '');
     if (!validCode(code)) {
@@ -615,6 +618,15 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       return;
     }
     busy(true);
+    try {
+      const res = await fetch('/api/edition',{cache:'no-store',signal:AbortSignal.timeout(3500)});
+      if(res.ok && (await res.json()).edition !== classroomEdition) {
+        busy(false);
+        announce('connection',outdated);
+        show('connection',true);
+        return;
+      }
+    } catch { /* The room handshake checks this as well. */ }
     client.join(code);
   };
 
