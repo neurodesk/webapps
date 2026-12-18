@@ -2,12 +2,12 @@
   "schemaVersion": 2,
   "app": "histo2mri",
   "title": "Histology to MRI",
-  "description": "Set up one histology section for histo2mri curved-surface registration: check the section mounting against the MRI slice, check the pixel size, and export the histo2mri register command. The registration itself runs outside the browser.",
+  "description": "Set up one histology section for histo2mri curved-surface registration: check the section mounting against the MRI slice, check the pixel size, and export the histo2mri register command.",
   "defaultOperation": "export-command",
   "operations": {
     "export-command": {
       "title": "Export command",
-      "description": "Validate the inputs, pixel size and mounting and return the histo2mri register command. Nothing is registered in the browser.",
+      "description": "Validate the inputs, pixel size and mounting and return the histo2mri register command.",
       "mode": "batch",
       "inputs": {
         "mri": {

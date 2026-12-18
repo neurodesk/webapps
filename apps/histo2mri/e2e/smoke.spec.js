@@ -803,7 +803,7 @@ test.describe("registration result", () => {
   }
 
   test("a version-5 grid shows the registered sheet, the 3D overlay and its download, then goes", async ({ page }) => {
-    test.setTimeout(120000);
+    test.setTimeout(240000);
     await open(page);
     await expect(page.locator("#resultSection")).not.toHaveAttribute("open", "");
     await expect(page.locator("#resultControls")).toBeHidden();

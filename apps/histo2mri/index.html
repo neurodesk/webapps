@@ -19,6 +19,7 @@
               <option value="bids">BIDS folder</option>
             </select>
           </div>
+          <div id="exampleControl"></div>
           <div id="bidsControls" class="nd-field" hidden>
             <div id="bidsFolderField"></div>
             <p id="bidsSummary" class="nd-file-info" aria-live="polite" hidden></p>
@@ -30,7 +31,6 @@
             </div>
             <p id="bidsIssue" class="nd-hint" hidden></p>
           </div>
-          <div id="exampleControl"></div>
           <div class="nd-field" id="mriGroup">
             <label>MRI volume <small>NIfTI</small>
               <span class="nd-info-icon" tabindex="0" aria-label="About the MRI volume">i<span class="nd-info-tooltip">The T1-weighted MRI whose geometry header places the brain; histo2mri reorients it to LPS.</span></span>
@@ -290,7 +290,7 @@
 
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
-        <div id="panelGrid" class="nd-viewer-panel-grid">
+        <div id="panelGrid" class="nd-viewer-panel-grid histo2mri-panel-grid">
           <section id="mriPanel" class="nd-viewer-panel" aria-label="MRI cutting plane">
             <span id="mriPanelTitle" class="nd-viewer-panel-title">MRI slice</span>
             <canvas id="mriSlice" class="nd-raster-slice" aria-label="MRI slice in the cutting plane"></canvas>
@@ -301,8 +301,8 @@
           </section>
           <section id="mohPanel" class="nd-viewer-panel" aria-label="MRI on histology" hidden>
             <span id="mohPanelTitle" class="nd-viewer-panel-title">MRI on histology</span>
-            <canvas id="mohCanvas" tabindex="0" aria-label="MRI on the full-resolution histology slide; drag to pan, scroll to zoom, click to place the crosshair"></canvas>
-            <canvas id="mohOverlay" aria-hidden="true"></canvas>
+            <canvas id="mohCanvas" class="histo2mri-moh-canvas" tabindex="0" aria-label="MRI on the full-resolution histology slide; drag to pan, scroll to zoom, click to place the crosshair"></canvas>
+            <canvas id="mohOverlay" class="histo2mri-moh-overlay" aria-hidden="true"></canvas>
           </section>
           <section class="nd-viewer-panel" aria-label="MRI volume">
             <span class="nd-viewer-panel-title">MRI volume</span>

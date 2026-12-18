@@ -92,7 +92,7 @@ test("Clear all closes the Input section, starts disabled and resets the whole c
   const handler = main.slice(main.indexOf('$("clearAll").addEventListener'), main.indexOf("// The run settings an example states"));
   assert.match(handler, /if \(busy \|\| pendingLoads\) return;/);
   assert.match(handler, /exampleControl\.reset\(\);/);
-  assert.match(handler, /await resetCase\(\);/);
+  assert.match(handler, /await resetCase\(\{ cancelPending: true \}\);/);
   assert.match(handler, /status\("Cleared"\)/);
 });
 

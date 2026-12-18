@@ -212,6 +212,12 @@ test("direct BIDS export requires the original mask, mounting and CLI-readable c
       for (const edit of [{ orientation: "axial" }, { rotation: "0" }, { flip: "x" }, { pixelSize: { text: "7" } }]) {
         assert.match(exported(edit), staged);
       }
+      if (cleanslide || units === "um") {
+        assert.match(exported({ rotation: "-350" }), /^histo2mri bids Study out participant/, "equivalent normalized rotation keeps direct BIDS export");
+      }
+      const stagedRot = exported({ rotation: "-270" });
+      assert.match(stagedRot, staged);
+      assert.match(stagedRot, /"SectionRotation":90/);
       assert.match(exported({}, { name: "replacement.nii.gz" }), staged);
     }
   }

@@ -106,12 +106,12 @@ test("the compute server section is closed, secondary, and says what blocks it",
   await expect(panel.locator(".nd-message")).toContainText("histo2mri 0.2.0");
   await expect(page.locator("#remoteRunButton")).toBeEnabled();
   await expect(page.locator("#remoteRunMessage")).toBeHidden();
-  // Connected to a server offering histo2mri, the compute route is primary beside Run in browser.
-  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#remoteRunButton")).not.toHaveClass(/nd-btn-secondary/);
+  // Connected to a server offering histo2mri, Run in browser remains the sidebar's single primary button.
+  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator("#remoteRunButton")).not.toHaveClass(/nd-btn-primary/);
   await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
   await expect(page.locator("#browserRunButton")).not.toHaveClass(/nd-btn-secondary/);
-  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(2);
+  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
   await expect(page.locator("#technicalLog")).toContainText(`histo2mri 0.2.0 (register, preprocess-mri) in ${HISTO2MRI_IMAGE}`);
   await expect(page.locator("#technicalLog")).toContainText("CPU, no GPU visible");
   // The form's own errors are listed above the run buttons, not repeated under this one.
@@ -356,8 +356,8 @@ test("BIDS compute run submits the selected section and current mounting through
   await page.locator("#pixelSize").fill("4");
   await connect(page);
   await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#remoteRunButton")).not.toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator("#remoteRunButton")).not.toHaveClass(/nd-btn-primary/);
   await page.locator("#remoteRunButton").click();
   await expect(page.locator("#resultInfo")).toContainText("sub-02_sample-A_stain-HE_transform_grid.npz", { timeout: 60000 });
   const log = await download(page, "log");
@@ -382,6 +382,7 @@ test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result
   await expect(page.locator("#browserRunButton")).toBeDisabled();
   await connect(page);
   await expect(page.locator("#preprocessMriButton")).toBeEnabled();
+  await expect(page.locator("#preprocessMriButton")).toHaveText("Preprocess MRI on local computer");
   await expect(page.locator("#preprocessMriButton")).toHaveClass(/nd-btn-secondary/);
   await expect(page.locator("#preprocessMriHint")).toBeHidden();
   await expect(page.locator("#technicalLog")).toContainText("register, preprocess-mri");

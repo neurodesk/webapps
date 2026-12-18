@@ -1,6 +1,6 @@
 // The BIDS CLI reads calibrated pixels and mounting from disk and accepts no overrides.
 // For edits or noncanonical layouts, stage only the selected inputs in a temporary BIDS tree.
-import { commandText, parsePixelSize, shellQuote } from "./spec.js";
+import { commandText, parsePixelSize, parseRotation, shellQuote } from "./spec.js";
 
 const relativePath = file => file?.webkitRelativePath || file?._webkitRelativePath || file?.name;
 
@@ -48,7 +48,7 @@ export function stageBidsCommand(run, form, dataset, section, brainMask) {
   }
   const [x, y = x] = parsePixelSize(form.pixelSize.text).values;
   const calibration = { PixelSize: [x, y], PixelSizeUnits: "um" };
-  const mounting = { SectionOrientation: form.orientation, SectionRotation: Number(form.rotation), SectionFlip: form.flip };
+  const mounting = { SectionOrientation: form.orientation, SectionRotation: parseRotation(form.rotation).value, SectionFlip: form.flip };
   const expected = path => dataset.name === "." ? path : dataset.name + "/" + path;
   const nativeLayout = (prepares || brainMask === section.brainMask)
     && images.every(([file, path]) => relativePath(file) === expected(path))

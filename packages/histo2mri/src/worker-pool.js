@@ -82,13 +82,24 @@ export class WorkerPool {
    * @returns {Promise<{ parts: ArrayBuffer[], seconds: number[] }>}
    */
   async runShards(jobId, nShards, makeShard, { signal, onShard } = {}) {
+    const abortError = () => signal?.reason ?? Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+    if (signal?.aborted) throw abortError();
     const parts = [];
     const seconds = [];
     let next = 0;
     let done = 0;
+    const onAbort = () => {
+      const error = abortError();
+      for (const s of this.workers) {
+        for (const p of s.pending.values()) p.reject(error);
+        s.pending.clear();
+      }
+      this.terminate();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     const runOne = async (s) => {
       while (next < nShards) {
-        if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+        if (signal?.aborted) throw abortError();
         const i = next++;
         const sh = makeShard(i);
         const id = this.nextId++;
@@ -103,8 +114,12 @@ export class WorkerPool {
         onShard?.(done, nShards);
       }
     };
-    await Promise.all(this.workers.map(runOne));
-    return { parts, seconds };
+    try {
+      await Promise.all(this.workers.map(runOne));
+      return { parts, seconds };
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
   }
 
   terminate() {

@@ -9,6 +9,7 @@ import {
   ArrayRgbSlideSource, ArraySlideSource, HmmWasm, RegistrationEngine, bufferByteSource, cleanslideOptions, compileHmmModule, exportMetaOf,
   shardRanges, validateRequest,
 } from '../src/index.js';
+import { WorkerPool } from '../src/worker-pool.js';
 
 const WASM = fileURLToPath(new URL('../wasm/histo2mri.wasm', import.meta.url));
 const noWasm = existsSync(WASM) ? false : 'module not built (pnpm build:wasm)';
@@ -195,4 +196,34 @@ test('the module cleans a raw RGB slide (synthetic tissue disc, 100 µm pixels)'
   } finally {
     w.x.hmm_free_engine(h);
   }
+});
+
+test('WorkerPool.runShards rejects and terminates workers immediately when aborted mid-shard', async () => {
+  let terminated = 0;
+  let onScan;
+  const scanStarted = new Promise((resolve) => { onScan = resolve; });
+  const pool = await WorkerPool.create({}, 1, async () => {
+    let listener;
+    return {
+      post(msg) {
+        if (msg.type === 'init') queueMicrotask(() => listener({ type: 'ready' }));
+        else if (msg.type === 'scan') onScan();
+      },
+      onMessage(fn) { listener = fn; },
+      onError() {},
+      terminate() { terminated++; },
+    };
+  });
+  const controller = new AbortController();
+  const pending = pool.runShards(
+    1,
+    1,
+    () => ({ z0: 0, nz: 1, ny: 1, nx: 1, image: new ArrayBuffer(1), mask: new ArrayBuffer(1) }),
+    { signal: controller.signal },
+  );
+  await scanStarted;
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(terminated, 1);
+  assert.equal(pool.workers.length, 0);
 });

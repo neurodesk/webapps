@@ -90,7 +90,7 @@ flip, in the viewer frame) cannot be recovered from the images. They are therefo
 never defaulted.
 
 - A wrong flip registers plausibly onto the wrong side.
-- Only `SectionRotation` 0 is supported so far.
+- Arbitrary `SectionRotation` angles are supported (nonzero rotations buffer the slide in memory before downsampling).
 - `--ransac-sample-size` defaults to 5, as in histo2mri.
 
 ## Licence

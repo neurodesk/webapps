@@ -10,10 +10,10 @@ export async function verifyOffline(page, { fixture, download }) {
   const bytes = await readFile(fixture);
   const data = new Uint8Array(40 * 30).map((_, i) => (i % 40) * 6);
   const slide = Buffer.from(writeTiffStack({ width: 40, height: 30, data }));
-  await page.locator('#fixedInput').setInputFiles(fixture);
-  await expect(page.locator('#fixedInfo')).toContainText(basename(fixture), { timeout: 60000 });
-  await page.locator('#movingInput').setInputFiles({ name: 'section.tif', mimeType: 'image/tiff', buffer: slide });
-  await expect(page.locator('#movingInfo')).toContainText('section.tif', { timeout: 60000 });
+  await page.locator('#mriInput').setInputFiles(fixture);
+  await expect(page.locator('#mriInfo')).toContainText(basename(fixture), { timeout: 60000 });
+  await page.locator('#histologyInput').setInputFiles({ name: 'section.tif', mimeType: 'image/tiff', buffer: slide });
+  await expect(page.locator('#histologyInfo')).toContainText('section.tif', { timeout: 60000 });
   await page.locator('#brainMaskInput').setInputFiles({ name: 'brain_mask.nii.gz', mimeType: 'application/octet-stream', buffer: bytes });
   await page.locator('#tissueMaskInput').setInputFiles({ name: 'section_mask.tif', mimeType: 'image/tiff', buffer: slide });
   await page.locator('#orientation').selectOption('axial');

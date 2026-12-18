@@ -314,12 +314,12 @@ const formatMm = (value) => String(Number(value.toFixed(3)));
 
 // Show what a field holds, and tell the page drop which fields are filled so a dropped scan
 // goes to an empty one.
-function showField(key, file, text) {
+function showField(key, file, text, options) {
   showInfo(`${key}Info`, file ? text : null);
   $(key === "mri" ? "clearMri" : "clearHistology").hidden = !file;
   fields[key].setHasFiles(Boolean(file));
   fields[key].setText(file ? file.name : FIELD_TEXT[key]);
-  reportFiles(fields[key].input, file);
+  reportFiles(fields[key].input, file, options);
 }
 
 // A failed read keeps the previous image: state changes only once the new one is read.
@@ -364,7 +364,7 @@ function clearInput(key) {
     applyPixelMetadata();
     void updateStain();
   }
-  showField(key, null);
+  showField(key, null, null, { cancelPending: true });
   status(key === "mri" ? "MRI removed" : "Histology removed");
   changed();
 }
@@ -596,8 +596,10 @@ function showInfo(id, text) {
   $(id).textContent = text ?? "";
 }
 
-function reportFiles(input, file) {
-  input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: file ? [file] : [] } }));
+function reportFiles(input, file, { cancelPending = false } = {}) {
+  const detail = { files: file ? [file] : [] };
+  if (cancelPending) detail.cancelPending = true;
+  input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail }));
 }
 
 // The header alone: it is checked against the MRI grid and named in the command, never drawn.
@@ -620,7 +622,7 @@ $("clearBrainMask").addEventListener("click", () => {
   state.brainMask = null;
   showInfo("brainMaskInfo", null);
   $("clearBrainMask").hidden = true;
-  reportFiles($("brainMaskInput"), null);
+  reportFiles($("brainMaskInput"), null, { cancelPending: true });
   status("Brain mask removed");
   changed();
 });
@@ -655,7 +657,7 @@ $("clearTissueMask").addEventListener("click", () => {
   state.tissueMask = null;
   showInfo("tissueMaskInfo", null);
   $("clearTissueMask").hidden = true;
-  reportFiles($("tissueMaskInput"), null);
+  reportFiles($("tissueMaskInput"), null, { cancelPending: true });
   status(state.histology ? "Tissue mask removed: load another, or turn on --cleanslide to make one" : "Tissue mask removed");
   changed();
 });
@@ -695,7 +697,7 @@ for (const [id, { drop }] of Object.entries(LOADERS)) {
 // Forget the whole case, as before anything was loaded: every input, the registration result,
 // the export, and the mounting, pixel size and run settings. The example menu is left alone,
 // since an example that is loading calls this.
-async function resetCase({ keepPrepared = false } = {}) {
+async function resetCase({ keepPrepared = false, cancelPending = false } = {}) {
   cleanRgb = null;
   // Another section of the same BIDS subject keeps the prepared MRIs; anything else forgets them.
   if (!keepPrepared) prepared.clear();
@@ -703,10 +705,10 @@ async function resetCase({ keepPrepared = false } = {}) {
   result.overlay = null;
   $("mountingSource").hidden = true;
   for (const key of Object.keys(state)) state[key] = null;
-  for (const key of Object.keys(fields)) showField(key, null);
+  for (const key of Object.keys(fields)) showField(key, null, null, { cancelPending });
   for (const [id, { key }] of Object.entries(LOADERS)) {
     showInfo(`${key}Info`, null);
-    reportFiles($(id), null);
+    reportFiles($(id), null, { cancelPending });
   }
   $("clearBrainMask").hidden = true;
   $("clearTissueMask").hidden = true;
@@ -715,7 +717,7 @@ async function resetCase({ keepPrepared = false } = {}) {
   $("clearResult").hidden = true;
   resultField.setHasFiles(false);
   resultField.setText(RESULT_TEXT);
-  reportFiles(resultField.input, null);
+  reportFiles(resultField.input, null, { cancelPending });
   $("resultControls").hidden = true;
   $("panelView").value = "sheet";
   $("sheetMode").value = DEFAULT_SHEET_MODE;
@@ -772,7 +774,7 @@ $("clearAll").addEventListener("click", () => {
     bids.clear();
     bids.showMode();
     bids.setBusy(false);
-    await resetCase();
+    await resetCase({ cancelPending: true });
     $("resultSection").open = false;
     $("outputSection").open = false;
     // An empty bar and no elapsed time, as on a fresh page.
@@ -1140,10 +1142,6 @@ function updateRemoteRun() {
   $("remoteRunMessage").hidden = !anything || !readiness.blocker;
   $("remoteRunMessage").textContent = readiness.blocker ? readiness.reason : "";
   connection.disabled = busy;
-  // Primary, beside Run in browser, while a connected server offers histo2mri register.
-  const offered = Boolean(connection.client && remoteTool(connection.info));
-  $("remoteRunButton").classList.toggle("nd-btn-primary", offered);
-  $("remoteRunButton").classList.toggle("nd-btn-secondary", !offered);
 }
 
 const results = createResultList({
@@ -1622,10 +1620,18 @@ function preprocessHint() {
 function updatePreprocess() {
   const on = preprocessOn();
   const readiness = preprocessRoute();
+  const entry = on ? preparedFor() : null;
   $("preprocessMriButton").hidden = !on;
   $("preprocessMriButton").disabled = busy || pendingLoads > 0 || !on || !readiness.ready;
-  $("preprocessMriButton").title = readiness.route === "browser" ? "Runs in this browser: N4 (WebAssembly) and SynthSeg 2.0 (WebGPU; its 53 MB model is downloaded on first use)" : "";
+  $("preprocessMriButton").textContent = readiness.route === "server" ? "Preprocess MRI on local computer" : "Preprocess MRI";
+  $("preprocessMriButton").title = readiness.route === "browser"
+    ? "Runs in this browser: N4 (WebAssembly) and SynthSeg 2.0 (WebGPU; its 53 MB model is downloaded on first use)"
+    : readiness.route === "server"
+      ? "Uploads the raw MRI to the connected compute server for N4 and SynthSeg 2.0"
+      : "";
   const hint = preprocessHint();
+  const warning = Boolean(hint && !entry);
+  $("preprocessMriHint").className = warning ? "nd-message warning" : "nd-hint";
   $("preprocessMriHint").hidden = !hint;
   $("preprocessMriHint").textContent = hint;
   const section = bids.enabled() ? bids.section : null;
@@ -2269,7 +2275,7 @@ async function clearResult() {
   $("clearResult").hidden = true;
   resultField.setHasFiles(false);
   resultField.setText(RESULT_TEXT);
-  reportFiles(resultField.input, null);
+  reportFiles(resultField.input, null, { cancelPending: true });
   $("resultControls").hidden = true;
   $("sheetMode").value = DEFAULT_SHEET_MODE;
   $("mohMode").value = DEFAULT_MOH_MODE;
@@ -2853,7 +2859,7 @@ registerAppAutomation({
         bids.clear();
         bids.showMode();
         await resetCase();
-        await readBrainMask(inputs.brainMask[0]);
+        if (inputs.brainMask?.[0]) await readBrainMask(inputs.brainMask[0]);
         await openMri(inputs.mri[0], signal);
         await openHistology(inputs.section[0], signal);
       });

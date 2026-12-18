@@ -1,9 +1,9 @@
 /* MRI on histology: the slide panel takes two thirds of the row, beside the 3D MRI panel. */
-#panelGrid[data-layout="mri-on-histo"] { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-#mohCanvas { cursor: grab; touch-action: none; }
-#mohCanvas[data-dragging] { cursor: grabbing; }
-#mohOverlay { pointer-events: none; }
+.histo2mri-panel-grid[data-layout="mri-on-histo"] { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.histo2mri-moh-canvas { cursor: grab; touch-action: none; }
+.histo2mri-moh-canvas[data-dragging] { cursor: grabbing; }
+.histo2mri-moh-overlay { pointer-events: none; }
 
 @media (max-width: 780px) and (orientation: portrait) {
-  #panelGrid[data-layout="mri-on-histo"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 1fr); }
+  .histo2mri-panel-grid[data-layout="mri-on-histo"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 1fr); }
 }

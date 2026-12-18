@@ -19,6 +19,8 @@ function dom(html = '<!doctype html><body></body>') {
 test('sidebar grids let long result labels shrink within their available width', async () => {
   const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   assert.match(css, /\.nd-imaging-controls \.nd-section-content\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(css, /\.nd-field\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(css, /\.nd-file > span\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere/);
   assert.match(css, /\.nd-result-handoff \.nd-label\s*\{[^}]*overflow-wrap: anywhere/);
   assert.match(css, /\.nd-result-handoff > \.nd-section-title\s*\{[^}]*color: var\(--nd-color-primary\)/);
 });

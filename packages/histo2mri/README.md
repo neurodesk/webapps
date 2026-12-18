@@ -49,7 +49,8 @@ out.dispose();
   be recovered from the images, so the request must give them. The mounting follows the BIDS
   sidecar fields `SectionOrientation`, `SectionRotation` and `SectionFlip`: rotate, then flip, in
   the viewer frame. A wrong flip registers plausibly onto the wrong side. A wrong pixel size
-  rescales the whole matching. Only `rotationDeg: 0` is supported so far.
+  rescales the whole matching. Arbitrary `rotationDeg` angles are supported (nonzero rotations
+  buffer the slide before downsampling).
 - **Histology** is read in horizontal bands through a `SlideTileSource`. A slide is never held
   whole in memory. `TiffSlideSource` reads classic TIFF and BigTIFF (strips or tiles,
   uncompressed or Deflate, with or without a horizontal predictor) from any random-access byte

@@ -64,9 +64,7 @@ function safeRelative(rel) {
 
 async function sha256OfFile(path) {
   const hash = createHash('sha256');
-  await pipeline(createReadStream(path), async function* (source) {
-    for await (const chunk of source) hash.update(chunk);
-  });
+  await pipeline(createReadStream(path), hash);
   return hash.digest('hex');
 }
 
