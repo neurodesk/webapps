@@ -6974,7 +6974,9 @@ async function main(): Promise<void> {
       list: () => LAYOUT_IDS.map(id => ({ id: `layout-${id}`, label: `Layout ${id}`, active: Number(els.layout.value) === id })),
       select: id => {
         els.layout.value = id.slice('layout-'.length)
-        void applyLayoutControl().then(() => syncViewControls())
+        void applyLayoutControl()
+          .then(() => syncViewControls())
+          .catch(reportViewerActionError)
       },
     },
     regions: { list: () => currentMeasurements() },
