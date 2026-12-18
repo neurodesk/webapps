@@ -2320,11 +2320,11 @@
       "containers": [
         {
           "id": "synthseg",
-          "label": "synthseg 8.2.0 (20261025)",
+          "label": "synthseg 8.2.0 (20261216)",
           "url": "https://hub.docker.com/r/vnmd/synthseg_8.2.0",
-          "dockerImage": "vnmd/synthseg_8.2.0:20261025",
-          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/synthseg_8.2.0_20261025.simg",
-          "apptainerName": "synthseg_8.2.0_20261025"
+          "dockerImage": "vnmd/synthseg_8.2.0:20261216",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/synthseg_8.2.0_20261216.simg",
+          "apptainerName": "synthseg_8.2.0_20261216"
         }
       ],
       "openrecon": {
