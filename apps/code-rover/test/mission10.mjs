@@ -2,7 +2,9 @@
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { systemsGames, systemsRounds } from '../src/systems-lab.js';
+import { classroomEdition } from '../src/edition.js';
 import { progressKey } from '../src/save-keys.js';
+const differentEdition = (route) => route.fulfill({ json: { edition: classroomEdition + '-next' } });
 const base = process.env.COURSE_TEST_URL || 'http://127.0.0.1:49771/';
 const started = Date.now(),
   errors = [],
@@ -52,7 +54,7 @@ try {
         ).status,
     );
     assert.equal(code, 409);
-    await host.route('**/api/edition', (route) => route.fulfill({ json: { edition: 'course-12' } }));
+    await host.route('**/api/edition', differentEdition);
     await host.click('#createRoom');
     await see(host, '#connection', 'reload');
     await host.unroute('**/api/edition');
@@ -83,7 +85,7 @@ try {
     assert.equal(status, 4410, 'a stale ' + role + ' should get the reload prompt');
   }
   const a = await visit('?room=' + room);
-  await a.route('**/api/edition', (route) => route.fulfill({ json: { edition: 'course-12' } }));
+  await a.route('**/api/edition', differentEdition);
   await a.click('#joinRoom');
   await see(a, '#connection', 'reload');
   await a.unroute('**/api/edition');

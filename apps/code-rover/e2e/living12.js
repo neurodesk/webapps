@@ -69,7 +69,7 @@ test('Semester swap preserves dates, survives return, and rehearses without writ
   page: p,
 }) => {
   const prior = JSON.stringify({
-    schema: 19,
+    schema: Number(previousSemester.split(':').at(-1)),
     records: {},
     plans: {
       1: { steps: ['check', 'demo'], when: '', discipline: 0 },

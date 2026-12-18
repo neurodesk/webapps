@@ -320,7 +320,8 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     show('pythonReady', !s.host);
     if (s.host) return;
     warmup=null;
-    if (!s.hold && s.campaign && isWorld(s.campaign.kind) && notebook.readyFor(classroomImports(s))) {
+    const imports = classroomImports(s);
+    if (!s.hold && notebook.readyFor(imports)) {
       warmed();
       return;
     }
@@ -328,10 +329,6 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       announce('pythonReady', s.hold?'Room paused · preparation on hold.':'Low bandwidth · Python loads on Run.');
       send({type:'ready',value:'paper'});
       return;
-    }
-    const imports = classroomImports(s);
-    if(notebook.readyFor(imports)){
-      announce('pythonReady','Python ready');send({type:'ready',value:'ready'});return;
     }
     send({type:'ready',value:'waiting'});
     announce('pythonReady', 'Preparing Python on this device…');

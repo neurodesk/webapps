@@ -15,7 +15,7 @@ const options = (a) => a.map((n) => [n, n]);
 const weeks = Array.from({ length: 14 }, (_, i) => [i + 1, 'Week ' + (i + 1) + ' · ' + topic(i + 1)]);
 const save = (name, text) => downloadFile(new File([text], name + '.txt', { type: 'text/plain' }));
 
-export function semesterBoard(plans, current, choices, edit, commit, works) {
+export function semesterBoard(plans, current, choices, edit, commit, readWorks) {
   const table = node('div', '', 'rover-stack'),
     result = box(),
     message = status('semesterMessage');
@@ -77,7 +77,7 @@ export function semesterBoard(plans, current, choices, edit, commit, works) {
     });
   });
   const run = action('simulateSession', 'Rehearse the whole lecture', () => {
-    const steps = rehearse(plans(current), n, accuracy, drop, fault, works);
+    const steps = rehearse(plans(current), n, accuracy, drop, fault, readWorks());
     result.replaceChildren(
       node('strong', 'Simulation only · ' + n + ' seats · ' + steps.at(-1).end + ' min'),
       note(

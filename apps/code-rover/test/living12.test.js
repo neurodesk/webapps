@@ -349,4 +349,9 @@ test('practice ballots do not inflate rehearsal evidence and Mars uses the saved
   );
   assert.match(s[1].rows[2].note, /Cloudburst/);
   assert.match(s[2].rows[0].note, /Start 9 kWh/);
+  const rescue = rehearse({ week: 8, steps: ['mayday'] }, 30, 80, 0)[0];
+  assert.deepEqual(
+    rescue.rows.map((r) => r.hits === null),
+    [true, false, false, true, false],
+  );
 });

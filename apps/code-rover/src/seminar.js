@@ -354,6 +354,9 @@ export function seminar(send, joinField) {
   const publish = () => {
     if (channel && !suspended && state?.host) channel.postMessage(projection(state, room));
   };
+  function syncReplay() {
+    projectFrame($('campaignStage').querySelector('[data-world-replay]')?.currentFrame?.());
+  }
   function revoke() {
     clearInterval(timer);
     clearTimeout(readyTimer);projectorNote.textContent='';
@@ -380,7 +383,7 @@ export function seminar(send, joinField) {
         clearTimeout(readyTimer);
         projectorNote.textContent = 'Projector connected';
         publish();
-        projectFrame($('campaignStage').querySelector('[data-world-replay]')?.currentFrame?.());
+        syncReplay();
       }
     };
     window.open(location.pathname + '?display=1#' + token, '_blank', 'noopener,noreferrer');
@@ -419,6 +422,7 @@ export function seminar(send, joinField) {
       }), notice);
   }
   function update(s, id) {
+    const resuming = (suspended || state?.hold) && !s.hold && state?.campaign?.id === s.campaign?.id;
     suspended = false;
     room = id;
     if (!state) {
@@ -435,6 +439,7 @@ export function seminar(send, joinField) {
     if (s.host) {
       $('slideControls').hidden = !['lobby', 'results'].includes(s.phase);
       publish();
+      if (resuming) syncReplay();
     }
     const key = (active ? s.segment.id : 'off') + '-' + Boolean(s.me?.answered) + JSON.stringify(s.field);
     if (key !== slideKey) {

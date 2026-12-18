@@ -46,7 +46,10 @@ export function rehearse(plan, n, accuracy, disruption, incident = 1, works) {
       money = [8, 8, 8, 8];
     for (let j = 0; j < phases; j++) {
       const checks =
-        evaluated && !(id === 'designStorm' && j < 2) && !(j === 0 && ['universe', 'sabotage'].includes(id));
+        evaluated &&
+        !(id === 'designStorm' && j < 2) &&
+        !(id === 'mayday' && (j === 0 || j === 3)) &&
+        !(j === 0 && ['universe', 'sabotage'].includes(id));
       const perDesk = [0, 0, 0, 0],
         votes = [0, 0, 0, 0];
       for (const s of present) {

@@ -611,7 +611,7 @@ export function semester(start, current, active) {
         save({swap});
         configure(week);
         report();
-      },settlement(data.records)),
+      },()=>settlement(data.records)),
       presentation(week,choices,steps=>{
         if(active()){feedback.textContent='Finish the current class first.';return}
         start({week,steps,discipline:dataForWeek.discipline,when:''},true);

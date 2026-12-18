@@ -247,6 +247,14 @@ try {
     await see(student, '#campaignStage', 'Network closed');
     await host.selectOption('#rewindHour', { value: '3' });
     await see(display, 'body', 'Alternative · Hour 4');
+    if (kind === 'floodWatch') {
+      await host.click('#pauseLive');
+      await see(display, 'body', 'Class paused');
+      await see(student, '#pythonReady', 'Room paused');
+      await host.click('#pauseLive');
+      await see(display, 'body', 'Alternative · Hour 4');
+      await see(student, '#pythonReady', 'Python ready');
+    }
     if (kind === 'designStorm') {
       const [reopened] = await Promise.all([host.context().waitForEvent('page'), host.click('#openDisplay')]);
       await see(reopened, 'body', 'Alternative · Hour 4');
@@ -259,6 +267,15 @@ try {
     );
     console.log(kind, 'verified with projector in', Math.round((Date.now() - start) / 1000), 's');
   }
+  // A warm NumPy kernel remains usable on demand after leaving a network game.
+  await student.evaluate(() => {
+    const low = document.getElementById('lowData');
+    if (!low.checked) low.click();
+  });
+  await host.selectOption('#campaignGame', 'operations');
+  await host.click('#launchCampaign');
+  await see(student, '#campaignStage', dispatchRounds.operations[0]);
+  await see(student, '#pythonReady', 'Python ready');
   assert.deepEqual(errors, []);
 } finally {
   host.once('dialog', (d) => d.accept());

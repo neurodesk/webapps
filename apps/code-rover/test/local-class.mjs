@@ -1,6 +1,7 @@
 // Exercise the real Worker locally with several cohorts. Never target the public site.
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
+import { classroomEdition } from '../src/edition.js';
 
 const origin = 'http://127.0.0.1:49771';
 const groups = 4, size = 90, total = groups * size;
@@ -22,9 +23,9 @@ try {
   const cohorts = await Promise.all(Array.from({ length: groups }, async () => {
     const p = await browser.newPage();
     await p.goto(origin + '/404.html');
-    await p.evaluate(({ room, size, crews, rescue, total }) => {
+    await p.evaluate(({ room, size, crews, rescue, total, classroomEdition }) => {
       window.students = Array.from({ length: size }, (_, i) => {
-        const ws = new WebSocket('ws://127.0.0.1:49771/api/class/' + room, ['rover-v1', 'seat-' + crypto.randomUUID(), "course-12"]);
+        const ws = new WebSocket('ws://127.0.0.1:49771/api/class/' + room, ['rover-v1', 'seat-' + crypto.randomUUID(), classroomEdition]);
         const info = { joined: false, voted: false, scored: false, lost: false, bytes: 0, patches: 0 };
         ws.onclose = () => { info.lost = true; };
         ws.onmessage = e => {
@@ -69,7 +70,7 @@ try {
         };
         return { ws, info };
       });
-    }, { room, size, crews, rescue, total });
+    }, { room, size, crews, rescue, total, classroomEdition });
     return p;
   }));
   const all = field => Promise.all(cohorts.map(p => p.waitForFunction(
