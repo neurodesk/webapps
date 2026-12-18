@@ -123,3 +123,25 @@ test('dtiFit checks the image against the gradient table', () => {
   assert.throws(() => noddi.dtiFit(new Float32Array(10), 1, g.bvals, g.bvecs), /gradient table has 32/);
   assert.throws(() => noddi.dtiFit(new Float32Array(32), 1, g.bvals, g.bvecs, { mask: new Uint8Array(2) }), /not on the image grid/);
 });
+
+test('noddiModel supports directionFit ols and rejects invalid directionFit', () => {
+  const g = scheme([1000, 2000]);
+  assert.throws(() => noddi.noddiModel(g.bvals, g.bvecs, { directionFit: 'invalid' }), /wls or ols/);
+  const values = signal(g, 1000, [1.7e-3, 0.3e-3, 0.3e-3]);
+  const wls = noddi.noddiModel(g.bvals, g.bvecs, { directionFit: 'wls' });
+  const ols = noddi.noddiModel(g.bvals, g.bvecs, { directionFit: 'ols' });
+  try {
+    const cleanWls = wls.fit(Float32Array.from(values), 1);
+    const cleanOls = ols.fit(Float32Array.from(values), 1);
+    assert.ok(Math.abs(cleanWls.OD[0] - cleanOls.OD[0]) < 1e-6);
+
+    const noisy = Float32Array.from(values.map((s, i) => (g.bvals[i] === 2000 && Math.abs(g.bvecs[0][i]) > 0.7 ? 0 : s)));
+    const noisyWls = wls.fit(noisy, 1);
+    const noisyOls = ols.fit(noisy, 1);
+    const dot = Math.abs(noisyWls.dirx[0] * noisyOls.dirx[0] + noisyWls.diry[0] * noisyOls.diry[0] + noisyWls.dirz[0] * noisyOls.dirz[0]);
+    assert.ok(dot < 0.999, `expected clamped b=2000 sample to separate OLS and WLS, dot=${dot}`);
+  } finally {
+    wls.free();
+    ols.free();
+  }
+});

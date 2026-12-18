@@ -108,14 +108,12 @@ impl Design {
         Some(Self::decompose(beta))
     }
 
-    /// Fits one voxel as dipy 1.7 `TensorModel(fit_method="WLS")` does, which AMICO uses for the
-    /// fibre direction: samples below 1e-4 are raised to 1e-4, an OLS fit of the log signal gives
-    /// the prediction p, and a second fit weights each row by exp(p)², i.e. the predicted signal
-    /// squared (dipy `wls_fit_tensor`).
+    /// Fits one voxel as dipy 1.7 `TensorModel(fit_method="WLS")` does, which AMICO 1.5.4 uses
+    /// for the fibre direction: samples below 1e-4 are raised to 1e-4, an OLS fit of the log
+    /// signal gives the prediction p, and a second fit weights each row by exp(p)², i.e. the
+    /// predicted signal squared (dipy `wls_fit_tensor`).
     pub fn fit_dipy_wls(&self, signal: &[f64]) -> Option<TensorFit> {
-        assert_eq!(signal.len(), self.rows.len());
-        let logs: Vec<f64> = signal.iter().map(|&s| s.max(1e-4).ln()).collect();
-        let ols = self.solve(&logs, &vec![1.0; logs.len()])?;
+        let (logs, ols) = self.fit_dipy_ols_raw(signal)?;
         let weights: Vec<f64> = self
             .rows
             .iter()
@@ -126,6 +124,21 @@ impl Design {
             .collect();
         let beta = self.solve(&logs, &weights)?;
         Some(Self::decompose(beta))
+    }
+
+    /// Fits one voxel as dipy `TensorModel(fit_method="OLS")` does, which AMICO 2.x uses for
+    /// the fibre direction: samples below 1e-4 are raised to 1e-4 and the log signal is fitted
+    /// by ordinary least squares (dipy `ols_fit_tensor`, BSD-3-Clause).
+    pub fn fit_dipy_ols(&self, signal: &[f64]) -> Option<TensorFit> {
+        let (_, ols) = self.fit_dipy_ols_raw(signal)?;
+        Some(Self::decompose(ols))
+    }
+
+    fn fit_dipy_ols_raw(&self, signal: &[f64]) -> Option<(Vec<f64>, [f64; 7])> {
+        assert_eq!(signal.len(), self.rows.len());
+        let logs: Vec<f64> = signal.iter().map(|&s| s.max(1e-4).ln()).collect();
+        let ols = self.solve(&logs, &vec![1.0; logs.len()])?;
+        Some((logs, ols))
     }
 
     fn decompose(beta: [f64; 7]) -> TensorFit {
@@ -479,5 +492,32 @@ mod tests {
         assert!((maps.md[0] - 0.833_333e-3).abs() < 1e-8);
         assert_eq!(maps.md[1], 0.0);
         assert_eq!(maps.v1[3..6], [0.0; 3]);
+    }
+
+    #[test]
+    fn dipy_ols_recovers_tensor_and_clamps_nonpositive_samples() {
+        let g = scheme();
+        let design = Design::new(&g);
+        let evals = [1.7e-3, 0.4e-3, 0.3e-3];
+        let r = rotation(0.6);
+        let signal = synthesize(&g, 1200.0, evals, r);
+        let fit = design.fit_dipy_ols(&signal).unwrap();
+        assert!((fit.s0 - 1200.0).abs() < 1e-6);
+        for (a, b) in fit.evals.iter().zip(evals) {
+            assert!((a - b).abs() < 1e-12, "{a} {b}");
+        }
+        let expected = [r[0][0], r[1][0], r[2][0]];
+        let dot: f64 = fit.evecs[0].iter().zip(expected).map(|(a, b)| a * b).sum();
+        assert!((dot.abs() - 1.0).abs() < 1e-9);
+
+        // Non-positive / tiny samples clamp to 1e-4 like dipy_wls (unlike fit(), which floors at min positive).
+        let mut with_neg = signal.clone();
+        with_neg[5] = -5.0;
+        let mut with_clamp = signal;
+        with_clamp[5] = 1e-4;
+        let fit_neg = design.fit_dipy_ols(&with_neg).unwrap();
+        let fit_clamp = design.fit_dipy_ols(&with_clamp).unwrap();
+        assert_eq!(fit_neg.evals, fit_clamp.evals);
+        assert_eq!(fit_neg.evecs, fit_clamp.evecs);
     }
 }

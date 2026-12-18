@@ -40,7 +40,7 @@ impl Files for FileSystem {
 pub const USAGE: &str = "usage: shoreline --imain=DWI --mask=MASK --acqp=FILE --index=FILE --bvecs=FILE --bvals=FILE --out=BASE
   [--topup=BASE | --field=HZ.nii.gz [--field_mat=FLIRT.mat]] [--niter=5] [--fwhm=0[,..]] [--flm=quadratic|linear|movement]
   [--slm=linear|quadratic|none] [--repol] [--ol_nstd=4] [--ol_nvox=250] [--ol_type=sw|gw|both [--mb=N]] [--ol_pos] [--ol_sqr] [--ol_standardise=slice|shell] [--dont_sep_offs_move]
-  [--dont_peas] [--dont_anchor_shells] [--dont_detrend_offset] [--linear_iterations=1] [--coarse_fwhm=8,4|none] [--model=auto|shore|gp] [--resamp=jac|lsr] [--mporder=N --slspec=FILE|--json=FILE [--s2v_niter=5] [--s2v_lambda=1]] [--estimate_move_by_susceptibility [--mbs_lambda=100] [--mbs_ksp=10]] [--lsr_lambda=0.01] [--ff=N] [--interp=spline|trilinear] [--gn_steps=2] [--gn_tol=0.05] [--dont_mask_output] [--nthr=N]";
+  [--dont_peas] [--peas_pe] [--dont_anchor_shells] [--dont_detrend_offset] [--linear_iterations=1] [--coarse_fwhm=8,4|none] [--model=auto|shore|gp] [--resamp=jac|lsr] [--mporder=N --slspec=FILE|--json=FILE [--s2v_niter=5] [--s2v_lambda=1]] [--estimate_move_by_susceptibility [--mbs_lambda=100] [--mbs_ksp=10]] [--lsr_lambda=0.01] [--ff=N] [--interp=spline|trilinear] [--gn_steps=2] [--gn_tol=0.05] [--dont_mask_output] [--nthr=N]";
 
 /// Runs the command line on `argv` (without the program name). Each progress line goes to
 /// `sink` and, with the others, to `<out>.log` (also when the run fails, once `--out` is
@@ -320,6 +320,7 @@ fn correct(
     options.mask_output = !args.contains_key("dont_mask_output");
     options.separate_offset = !args.contains_key("dont_sep_offs_move");
     options.peas = !args.contains_key("dont_peas");
+    options.peas_pe_only = args.contains_key("peas_pe");
     options.robust = args.contains_key("robust");
     options.initial_repol = !args.contains_key("dont_initial_repol");
     options.coarse_repol = !args.contains_key("dont_coarse_repol");
@@ -649,6 +650,7 @@ fn check_flags(args: &HashMap<String, String>) -> Result<Vec<String>, String> {
         "mb_offs",
         "dont_sep_offs_move",
         "dont_peas",
+        "peas_pe",
         "dont_anchor_shells",
         "dont_detrend_offset",
         "linear_iterations",
