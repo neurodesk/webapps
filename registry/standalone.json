@@ -3896,7 +3896,15 @@
         "name": "neurodesk-compute",
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
         "tool": "histo2mri",
-        "gpu": "optional"
+        "gpu": "optional",
+        "download": {
+          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "version": "0.4.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
+          "bytes": 14696272,
+          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
+        }
       }
     },
     "deconvolution": {
