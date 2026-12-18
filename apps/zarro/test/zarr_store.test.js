@@ -68,29 +68,59 @@ test('cancels an obsolete consolidated metadata request', async () => {
   await assert.rejects(opening, { name: 'AbortError' })
 })
 
-test('coalesces reads only when their abort signal is shared', async () => {
+test('coalesces concurrent reads across distinct abort signals and aborts underlying read only when every waiter aborts', async () => {
   let reads = 0
+  let underlyingSignal = null
   let release
   const gate = new Promise((resolve) => {
     release = resolve
   })
   const store = {
-    async get() {
+    async get(_path, options) {
       reads++
+      underlyingSignal = options?.signal ?? null
       await gate
       return new Uint8Array([reads])
     },
   }
   const deduplicated = withInflightReadDeduplication(store)
-  const firstSession = new AbortController()
-  const secondSession = new AbortController()
+  const firstCaller = new AbortController()
+  const secondCaller = new AbortController()
 
-  const first = deduplicated.get('/0', { signal: firstSession.signal })
-  const duplicate = deduplicated.get('/0', { signal: firstSession.signal })
-  const newer = deduplicated.get('/0', { signal: secondSession.signal })
+  const first = deduplicated.get('/0', { signal: firstCaller.signal })
+  const second = deduplicated.get('/0', { signal: secondCaller.signal })
+
+  // Cancelling one tile must not cancel the shared fetch needed by the other.
+  firstCaller.abort(new DOMException('tile 1 cancelled', 'AbortError'))
+  await assert.rejects(first, { name: 'AbortError' })
+  assert.equal(underlyingSignal?.aborted, false)
+
   release()
+  assert.deepEqual(await second, new Uint8Array([1]))
+  assert.equal(reads, 1)
 
-  assert.strictEqual(await first, await duplicate)
-  assert.notStrictEqual(await first, await newer)
-  assert.equal(reads, 2)
+  // Cancelling every waiter aborts the underlying store read.
+  const cancelA = new AbortController()
+  const cancelB = new AbortController()
+  let abortedReadSignal = null
+  const cancellable = withInflightReadDeduplication({
+    get(_path, options) {
+      abortedReadSignal = options?.signal ?? null
+      return new Promise((_, reject) => {
+        options?.signal?.addEventListener(
+          'abort',
+          () => reject(options.signal.reason),
+          { once: true },
+        )
+      })
+    },
+  })
+  const readA = cancellable.get('/1', { signal: cancelA.signal })
+  const readB = cancellable.get('/1', { signal: cancelB.signal })
+  cancelA.abort(new DOMException('a cancelled', 'AbortError'))
+  assert.equal(abortedReadSignal?.aborted, false)
+  cancelB.abort(new DOMException('b cancelled', 'AbortError'))
+  assert.equal(abortedReadSignal?.aborted, true)
+  await assert.rejects(readA, { name: 'AbortError' })
+  await assert.rejects(readB, { name: 'AbortError' })
 })
