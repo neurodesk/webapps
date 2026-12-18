@@ -1,0 +1,269 @@
+{
+  "schemaVersion": 2,
+  "app": "myelin-water",
+  "title": "Myelin Water Imaging",
+  "description": "Map myelin water fraction (MWF) from multi-echo T2 MRI.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute MWF maps",
+      "description": "Estimate voxelwise Myelin Water Fraction (MWF, %), intra/extracellular water fraction (%), pool geometric mean T2 (ms), refocusing flip angle (alpha, deg), SNR, FNR, and regularization diagnostics from a 4D multi-echo T2-weighted MRI series using Extended Phase Graph (EPG) stimulated-echo correction and Tikhonov-regularized NNLS (DECAES v0.7.1).",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D multi-echo spin-echo / GRASE MRI series (NIfTI-1, >= 4 echoes)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "b1map": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D transmit B1+ map on the same voxel grid (NIfTI-1; required when flipAngleMode is b1map)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D ROI label mask on the same voxel grid (NIfTI-1)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "model": {
+          "type": "string",
+          "enum": [
+            "epg",
+            "exponential"
+          ],
+          "default": "epg",
+          "description": "Signal model: Extended Phase Graph stimulated-echo correction (DECAES) or pure multi-exponential decay"
+        },
+        "flipAngleMode": {
+          "type": "string",
+          "enum": [
+            "optimize",
+            "fixed",
+            "b1map"
+          ],
+          "default": "optimize",
+          "description": "EPG refocusing flip-angle handling: voxelwise optimization, fixed angle, or external B1+ map"
+        },
+        "echoSpacingMs": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0.5,
+          "maximum": 500,
+          "description": "Inter-echo spacing Delta TE (ms); assumes TE_k = k * Delta TE"
+        },
+        "regularization": {
+          "type": "string",
+          "enum": [
+            "chi2",
+            "lcurve",
+            "none"
+          ],
+          "default": "chi2",
+          "description": "Tikhonov NNLS regularization: chi-squared target, Cultrera-Callegaro L-curve corner, or unregularized"
+        },
+        "chi2Factor": {
+          "type": "number",
+          "default": 1.02,
+          "minimum": 1.001,
+          "maximum": 2,
+          "description": "Target residual inflation factor chi^2(mu)/chi^2(0) for chi-squared regularization (> 1)"
+        },
+        "t1Ms": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 100,
+          "maximum": 5000,
+          "description": "Assumed longitudinal relaxation time T1 (ms) for EPG stimulated-echo modeling"
+        },
+        "fixedFlipAngleDeg": {
+          "type": "number",
+          "default": 180,
+          "minimum": 1,
+          "maximum": 359,
+          "description": "Fixed refocusing flip angle alpha (degrees) when flipAngleMode is fixed"
+        },
+        "minRefAngleDeg": {
+          "type": "number",
+          "default": 90,
+          "minimum": 1,
+          "maximum": 179,
+          "description": "Lower search bound for voxelwise refocusing flip-angle optimization (degrees)"
+        },
+        "refConAngleDeg": {
+          "type": "number",
+          "default": 180,
+          "minimum": 1,
+          "maximum": 180,
+          "description": "Refocusing control angle beta (degrees) for echoes 2..ETL"
+        },
+        "b1Units": {
+          "type": "string",
+          "enum": [
+            "relative",
+            "degrees",
+            "percent"
+          ],
+          "default": "relative",
+          "description": "Units of external B1+ map: relative (1 = 180 deg), degrees (0..360), or percent (100 = 180 deg)"
+        },
+        "t2MinMs": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Minimum T2 basis grid time (ms)"
+        },
+        "t2MaxMs": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 50,
+          "maximum": 10000,
+          "description": "Maximum T2 basis grid time (ms)"
+        },
+        "nT2": {
+          "type": "integer",
+          "default": 40,
+          "minimum": 10,
+          "maximum": 120,
+          "description": "Number of logarithmically spaced T2 basis components"
+        },
+        "spMinMs": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Myelin water (short-T2 pool) lower cutoff (ms)"
+        },
+        "spMaxMs": {
+          "type": "number",
+          "default": 40,
+          "minimum": 5,
+          "maximum": 200,
+          "description": "Myelin water (short-T2 pool) upper cutoff (ms)"
+        },
+        "mpMinMs": {
+          "type": "number",
+          "default": 40,
+          "minimum": 10,
+          "maximum": 500,
+          "description": "Intra/extracellular water (medium-T2 pool) lower cutoff (ms)"
+        },
+        "mpMaxMs": {
+          "type": "number",
+          "default": 200,
+          "minimum": 20,
+          "maximum": 2000,
+          "description": "Intra/extracellular water (medium-T2 pool) upper cutoff (ms)"
+        },
+        "sigmoidWidthMs": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 50,
+          "description": "Optional smooth sigmoid transition width at spMaxMs (ms; 0 = hard window)"
+        },
+        "maskThresholdPct": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 95,
+          "description": "First-echo signal threshold (% of first-echo maximum) used when no ROI mask is provided"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "spectrum": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mwf_pct": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "ie_fraction_pct": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mw_gmt2_ms": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "ie_gmt2_ms": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "alpha_deg": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "snr": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "fnr": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "chi2_ratio": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "valid_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

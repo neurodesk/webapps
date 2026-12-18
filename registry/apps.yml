@@ -5946,3 +5946,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: myelin-water
+    path: myelin-water
+    catalog: neuro
+    also_in: [preclinical]
+    title: Myelin Water Imaging
+    description: Map myelin water fraction (MWF) from multi-echo T2 MRI.
+    categories: [quantitative-mri]
+    keywords: [MWF, myelin water, MWI, T2, EPG, DECAES, NNLS, multi-echo, GRASE, CALIPR, qMRLab, MRI]
+    anatomy: [brain, spinal-cord, any]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

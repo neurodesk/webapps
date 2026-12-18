@@ -6717,3 +6717,40 @@ apps:
         title: qMRI-BIDS OSF archive (ds-mtsat and ds-mpm)
         reference: "Karakuzu A, et al. qMRI-BIDS example datasets [Data set]. Open Science Framework (OSF). 2022."
         doi: 10.17605/OSF.IO/K4BS5
+  myelin-water:
+    about:
+      - "Myelin Water Imaging estimates voxelwise Myelin Water Fraction (MWF, %), intra/extracellular water fraction (%), pool geometric mean T2 (ms), refocusing flip angle (α, °), SNR, and fit-to-noise ratio (FNR) directly in this browser from 4D multi-echo spin-echo or GRASE MRI series. It implements Extended Phase Graph (EPG) stimulated-echo modeling, Tikhonov-regularized non-negative least squares (χ² inflation, Cultrera–Callegaro L-curve corner certification, or unregularized NNLS), and T2 spectrum partitioning matched to DECAES.jl v0.7.1, plus an optional pure multi-exponential model. Outputs are exported as Float32 NIfTI volumes alongside an explicit validity mask, mean T2 spectrum, and per-ROI summary CSV tables. Results depend on echo spacing, T2 window bounds, and regularization choices; outputs are for research and educational use and are not clinically validated."
+    packages:
+      - { name: "@neurodesk/myelin-water", url: "https://github.com/neurodesk/webapps/tree/main/packages/myelin-water", role: "browser EPG, Gram/Householder-QR NNLS, χ²/L-curve regularization, and T2 spectrum engine" }
+      - { name: Neurodesk analysis workspace, url: "https://github.com/neurodesk/webapps", role: "worker orchestration, CSV tables, provenance, and WebMCP contract" }
+      - { name: Canvas 2D, url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "slice viewer and T2 spectrum plots" }
+      - { name: dcm2niix (WebAssembly), url: "https://github.com/rordenlab/dcm2niix", role: "DICOM to NIfTI conversion when a DICOM study is supplied" }
+    citations:
+      - group: Multi-echo T2 myelin water imaging
+        title: Regularized NNLS analysis of multi-exponential NMR relaxation
+        reference: "Whittall KP, MacKay AL. Quantitative interpretation of NMR relaxation data. Journal of Magnetic Resonance. 1989;84(1):134–152."
+        doi: 10.1016/0022-2364(89)90011-5
+      - group: Multi-echo T2 myelin water imaging
+        title: In vivo visualization of myelin water in brain by MRI
+        reference: "MacKay A, Whittall K, Adler J, Li D, Paty D, Graeb D. In vivo visualization of myelin water in brain by magnetic resonance. Magnetic Resonance in Medicine. 1994;31(6):673–677."
+        doi: 10.1002/mrm.1910310614
+      - group: Stimulated-echo correction & regularization
+        title: Stimulated-echo correction via Extended Phase Graph (EPG)
+        reference: "Prasloski T, Mädler B, Xiang QS, MacKay A, Jones C. Applications of stimulated echo correction to multicomponent T2 analysis. Magnetic Resonance in Medicine. 2012;67(6):1803–1814."
+        doi: 10.1002/mrm.23157
+      - group: Stimulated-echo correction & regularization
+        title: DECAES reference implementation for EPG T2 mapping and myelin water imaging
+        reference: "Doucette J, Kames C, Rauscher A. DECAES – DEcomposition and Component Analysis of Exponential Signals. Zeitschrift für Medizinische Physik. 2020;30(4):271–278."
+        doi: 10.1016/j.zemedi.2020.04.001
+      - group: Stimulated-echo correction & regularization
+        title: L-curve corner regularization algorithm
+        reference: "Cultrera A, Callegaro L. A simple algorithm to find the L-curve corner in the regularisation of ill-posed inverse problems. IOP SciNotes. 2020;1(2):025004."
+        doi: 10.1088/2633-1357/abad0d
+      - group: Example datasets
+        title: 3T human brain 56-echo CALIPR dataset (Zenodo 8049179, CC BY 4.0)
+        reference: "Dvorak AV, Kumar D, Zhang J, Gilbert G, Balaji S, Wiley N, Laule C, Moore GW, MacKay AL, Kolind SH. The CALIPR framework for highly accelerated myelin water imaging with improved precision and sensitivity. Science Advances. 2023;9(44):eadh9853."
+        doi: 10.1126/sciadv.adh9853
+      - group: Example datasets
+        title: qMRLab 32-echo MWF software demo (OSF bes6f / tmdfu, CC BY 4.0)
+        reference: "Karakuzu A, Boudreau M, Duval T, Boshkovski T, Leppert IR, Cabana JF, Gagnon I, Beliveau P, Pike GB, Cohen-Adad J, Stikov N. qMRLab: Quantitative MRI analysis, under one umbrella. Journal of Open Source Software. 2020;5(53):2343."
+        doi: 10.21105/joss.02343

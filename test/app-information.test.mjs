@@ -596,6 +596,15 @@ const REQUIRED_METHODS = {
     '10.1038/s41597-022-01571-4',
     '10.17605/OSF.IO/K4BS5',
   ],
+  'myelin-water': [
+    '10.1016/0022-2364(89)90011-5',
+    '10.1002/mrm.1910310614',
+    '10.1002/mrm.23157',
+    '10.1016/j.zemedi.2020.04.001',
+    '10.1088/2633-1357/abad0d',
+    '10.1126/sciadv.adh9853',
+    '10.21105/joss.02343',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

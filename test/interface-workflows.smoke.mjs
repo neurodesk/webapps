@@ -1779,6 +1779,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#mtTrMs')).toHaveValue('25');
   });
+  await check('myelin-water', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#chi2Factor')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#chi2Factor').fill('1.05');
+    await advanced.tap();
+    await expect(page.locator('#chi2Factor')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#chi2Factor')).toHaveValue('1.05');
+    await page.locator('#echoSpacingMs').fill('8');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#echoSpacingMs')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#echoSpacingMs')).toHaveValue('8');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

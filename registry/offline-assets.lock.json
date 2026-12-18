@@ -4991,6 +4991,34 @@
       "kind": "example",
       "dependencies": []
     },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f74535f82173edbc0a48ae19090083cf2d71285/myelin-water/examples/calipr_3t_brain_mese.nii.gz": {
+      "sha256": "a60b75f28c362104526e2e12e242526d1967c5b36333fd4bfd3ee3375033b133",
+      "bytes": 788799,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f74535f82173edbc0a48ae19090083cf2d71285/myelin-water/examples/qmrlab_32echo_mask.nii.gz": {
+      "sha256": "303fdb74c8982f9399c37643b509064ddb9e4b83f5158250e1db7aa823b1a1fb",
+      "bytes": 259,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f74535f82173edbc0a48ae19090083cf2d71285/myelin-water/examples/qmrlab_32echo_mwf.nii.gz": {
+      "sha256": "e36ce0010b586447cc3ddb000af0bdbb45c4569b38ecef846ce7fa7f971b668e",
+      "bytes": 481871,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f74535f82173edbc0a48ae19090083cf2d71285/myelin-water/examples/README.md": {
+      "sha256": "ef3b3798f26373a2f8f2c31abc69e55bf1bcb967a31f417233de0f7d3c236fe9",
+      "bytes": 2041,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
+    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/702c48a3204d546abc28f0da625fd9672c8e3b1f/samsrf/example-full/lh_uBars1.gii": {
       "sha256": "5def0707a842514ea060d925d768b0f234bbd32cef429fd1cd5141118f94c3b3",
       "bytes": 128881573,
@@ -7419,6 +7447,34 @@
       "bytes": 144252,
       "contentType": "application/gzip",
       "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/calipr_3t_brain_mese.nii.gz": {
+      "sha256": "d6f9b2d905ce004819b37126ff9dff4c512e9c54b46e541b8c9857c09b0e5676",
+      "bytes": 722316,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/qmrlab_32echo_mask.nii.gz": {
+      "sha256": "303fdb74c8982f9399c37643b509064ddb9e4b83f5158250e1db7aa823b1a1fb",
+      "bytes": 259,
+      "contentType": null,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/qmrlab_32echo_mwf.nii.gz": {
+      "sha256": "e36ce0010b586447cc3ddb000af0bdbb45c4569b38ecef846ce7fa7f971b668e",
+      "bytes": 481871,
+      "contentType": null,
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/README.md": {
+      "sha256": "0f37c6a8dcd28e22e6813a70c3d9ef3fe4327b873df6aaadc4bebbaec61f82b7",
+      "bytes": 2050,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
       "dependencies": []
     },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/fc661cbc3b5937c7f1b60b8fc54404315c01bb28/simcortex/LICENSE": {
@@ -11388,6 +11444,12 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mtsat_pdw.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mtsat_t1w.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/415cbe385f64599db5bac5f99f493da29c0553f7/mt-mri/examples/README.md"
+    ],
+    "myelin-water": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/README.md",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/calipr_3t_brain_mese.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/qmrlab_32echo_mask.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/qmrlab_32echo_mwf.nii.gz"
     ]
   }
 }

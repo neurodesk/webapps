@@ -5645,6 +5645,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "myelin-water": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }
