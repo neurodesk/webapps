@@ -6,6 +6,7 @@ import {
 } from '@niivue/niivue'
 import './nvslide_view.css'
 import type { ColorModel } from './rgb_omezarr.ts'
+import { formatPhysicalLengthMM } from './em_support.ts'
 import {
   PLANE_DEFINITIONS,
   VolumePlaneSource,
@@ -160,13 +161,7 @@ const niceScaleLength = (targetMM: number): number => {
   return factor * magnitude
 }
 
-const formatScaleLength = (millimetres: number): string => {
-  if (millimetres < 1) {
-    const micrometres = millimetres * 1000
-    return `${Number(micrometres.toPrecision(3))} µm`
-  }
-  return `${Number(millimetres.toPrecision(3))} mm`
-}
+const formatScaleLength = formatPhysicalLengthMM
 
 const screenFor = (canvas: HTMLCanvasElement): NVSlideScreen => {
   const rect = canvas.getBoundingClientRect()

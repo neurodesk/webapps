@@ -30,10 +30,30 @@ function neurodeskDevTheme() {
   };
 }
 
+// Vite 6's build-import-analysis hoists `const { X } = await import(m).then(e => e.ns)`
+// into `__vitePreload(async () => { const { X } = await import(m); return { X }; }).then(e => e.ns)`,
+// which drops Rolldown's namespace accessor `.ns` and returns `undefined`.
+// Wrapping the dynamic import in `Promise.resolve(...)` preserves code-splitting
+// and preloading while keeping `.then(e => e.ns)` intact.
+function fixRolldownNamespaceDynamicImports() {
+  return {
+    name: "fix-rolldown-namespace-dynamic-imports",
+    enforce: "pre",
+    transform(code, id) {
+      if (!id.includes("@niivue/nv-ext-tile/dist/")) return null;
+      const rewritten = code.replace(
+        /\bimport\((["'][^"']+["'])\)\.then\(\((\w+)\)\s*=>\s*\2\.(\w+)\)/g,
+        "Promise.resolve(import($1)).then(($2) => $2.$3)",
+      );
+      return rewritten === code ? null : { code: rewritten, map: null };
+    },
+  };
+}
+
 export default neurodeskViteConfig({
   appId: "zarro",
   // Production gets this palette from theme-app-dist.mjs. Inject the same
   // shared tokens in Vite so the live-development entrypoint is not blue.
-  plugins: [neurodeskDevTheme()],
+  plugins: [fixRolldownNamespaceDynamicImports(), neurodeskDevTheme()],
   build: { target: "es2022", outDir: "dist", assetsInlineLimit: 0 },
 });

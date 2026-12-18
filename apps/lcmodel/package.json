@@ -17,7 +17,7 @@
     "@neurodesk/lcmodel": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.295",
+    "@niivue/niivue": "1.0.0-rc.300",
     "fflate": "^0.8.2"
   },
   "devDependencies": {
