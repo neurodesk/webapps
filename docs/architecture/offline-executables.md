@@ -31,6 +31,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
 | `cest-mri` | No separate command line | CEST-MRI runs through the browser analysis workspace and its automation contract. |
+| `lung-ct-densitometry` | No separate command line | Lung CT Densitometry runs through the browser analysis workspace and its automation contract. |
 | `histo2mri` | One histology section registered to its MRI (histo2mri v0.2.0), or its `histo2mri register` command | The browser engine is `@neurodesk/histo2mri` (`packages/histo2mri`), histo2mri v0.2.0 ported to Rust and WebAssembly in `exes/histo2mri` and run in Web Workers, with cleanslide v0.2.0 at a working resolution of at most 20 µm; `packages/histo2mri/test/parity.test.js` checks it against histo2mri container fixtures kept outside the repository. Mounting geometry (`src/section-geometry.js`) is tested against histo2mri.io fixtures, the command lives in `src/spec.js`, and `apps/histo2mri/test/offline.mjs` verifies the offline export. The standalone command line is the histo2mri Neurodesk container; no separate CLI of the browser engine is packaged. |
 | `t1-mapping` | No separate command line | T1 Mapping runs through the browser analysis workspace and its automation contract. |
 | `mt-mri` | No separate command line | Magnetization Transfer MRI runs through the browser analysis workspace and its automation contract. |

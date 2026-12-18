@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lung CT Densitometry — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="imageInput">Lung CT volume (HU)</label>
+            <div id="imageSlot"></div>
+            <p class="nd-file-info" id="imageFiles" hidden></p>
+            <button id="imageClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear volume</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional lung or lobe label mask</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="aerationPreset">Aeration preset</label>
+            <select id="aerationPreset">
+              <option value="clinical_gattinoni" selected>Clinical / Gattinoni (-900 / -500 / -100 HU)</option>
+              <option value="preclinical_murine">Preclinical murine / Mecozzi (-860 / -435 / -121 HU)</option>
+              <option value="custom">Custom HU cutoffs</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="hyperHu">Hyperinflated cutoff (HU)</label>
+            <input id="hyperHu" type="number" min="-1024" max="-200" step="any" value="-900" />
+          </div>
+          <div class="nd-field">
+            <label for="normUpperHu">Normally aerated upper cutoff (HU)</label>
+            <input id="normUpperHu" type="number" min="-950" max="0" step="any" value="-500" />
+          </div>
+          <div class="nd-field">
+            <label for="nonAeratedHu">Non-aerated cutoff (HU)</label>
+            <input id="nonAeratedHu" type="number" min="-700" max="200" step="any" value="-100" />
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Auto-segmentation settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="autoUpperHu">Upper lung air cutoff (HU)</label>
+                <input id="autoUpperHu" type="number" min="-700" max="0" step="any" value="-200" />
+              </div>
+              <div class="nd-field">
+                <label for="autoLowerHu">Lower lung air cutoff (HU)</label>
+                <input id="autoLowerHu" type="number" min="-2000" max="-800" step="any" value="-1050" />
+              </div>
+              <div class="nd-field">
+                <label for="fillHoles2d">Fill internal vessel holes (2D)</label>
+                <select id="fillHoles2d">
+                  <option value="yes" selected>Yes</option>
+                  <option value="no">No</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="minSecondComponentRatio">Second lung component ratio</label>
+                <input id="minSecondComponentRatio" type="number" min="0.05" max="1" step="any" value="0.35" />
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute lung densitometry</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All lung CT Hounsfield Unit densitometry, QIBA/CIP phenotype calculations, Schneider lung mass estimation,
+        Gattinoni/Mecozzi aeration mapping, and optional automatic lung segmentation run locally in your browser
+        inside a Web Worker. No CT volumes or masks leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 2,
+  "app": "lung-ct-densitometry",
+  "title": "Lung CT Densitometry",
+  "description": "Quantify lung CT and micro-CT HU densitometry (LAA-950, LAA-856, Perc15, PD15, HAA-700/600/500/250, Schneider mass, and 4-compartment aeration).",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute lung densitometry",
+      "description": "Compute QIBA/CIP lung CT densitometry phenotypes, Schneider lung mass, Gattinoni air/tissue volumes, 4-compartment aeration maps, and 10-HU density histograms from a 3D HU-calibrated CT volume and optional lung or lobe mask.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "3D HU-calibrated lung CT or micro-CT volume (NIfTI)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D integer lung or lobe label mask on the same voxel grid (omit for preliminary automatic air-threshold segmentation)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "aerationPreset": {
+          "type": "string",
+          "enum": [
+            "clinical_gattinoni",
+            "preclinical_murine",
+            "custom"
+          ],
+          "default": "clinical_gattinoni",
+          "description": "Published 4-compartment aeration HU preset (Gattinoni 2001 clinical, Mecozzi 2020 murine, or custom)"
+        },
+        "hyperHu": {
+          "type": "number",
+          "default": -900,
+          "minimum": -1024,
+          "maximum": -200,
+          "description": "Custom hyperinflated upper cutoff (HU)"
+        },
+        "normUpperHu": {
+          "type": "number",
+          "default": -500,
+          "minimum": -950,
+          "maximum": 0,
+          "description": "Custom normally aerated upper cutoff (HU)"
+        },
+        "nonAeratedHu": {
+          "type": "number",
+          "default": -100,
+          "minimum": -700,
+          "maximum": 200,
+          "description": "Custom non-aerated lower cutoff (HU)"
+        },
+        "autoUpperHu": {
+          "type": "number",
+          "default": -200,
+          "minimum": -700,
+          "maximum": 0,
+          "description": "Upper HU cutoff for preliminary automatic lung segmentation when no mask is supplied"
+        },
+        "autoLowerHu": {
+          "type": "number",
+          "default": -1050,
+          "minimum": -2000,
+          "maximum": -800,
+          "description": "Lower HU cutoff for automatic lung segmentation (excludes scanner FOV padding)"
+        },
+        "fillHoles2d": {
+          "type": "string",
+          "enum": [
+            "yes",
+            "no"
+          ],
+          "default": "yes",
+          "description": "Fill enclosed 2D axial holes (internal vessels and bronchial walls) during automatic segmentation"
+        },
+        "minSecondComponentRatio": {
+          "type": "number",
+          "default": 0.35,
+          "minimum": 0.05,
+          "maximum": 1,
+          "description": "Minimum volume ratio relative to the largest 3D air component to retain a second separated lung"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "histogram": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "aeration_map": {
+          "type": "neuro:label-map",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "air_fraction_map": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "lung_mask": {
+          "type": "neuro:label-map",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

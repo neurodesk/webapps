@@ -6025,3 +6025,28 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: lung-ct-densitometry
+    path: lung-ct-densitometry
+    catalog: preclinical
+    title: Lung CT Densitometry
+    description: Quantify lung aeration, emphysema, and density on CT.
+    categories: [morphometry]
+    keywords: [lung CT, micro-CT, densitometry, LAA-950, PD15, Perc15, Gattinoni, Mecozzi, CIP, emphysema, fibrosis, preclinical]
+    anatomy: [any]
+    modalities: [ct]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

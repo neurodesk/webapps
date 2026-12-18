@@ -14223,6 +14223,32 @@
         "bytes": 3752,
         "kind": "attribution"
       }
+    ],
+    "lung-ct-densitometry": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_ct140.nii.gz",
+        "sha256": "6bd404161f7ada9eb075989de0ab6571dc64227fb04629b507884a0ae7dc7872",
+        "bytes": 2507749,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_lung_mask.nii.gz",
+        "sha256": "fe7e3986c581348bd00893e68169aff6b0fb87db79d582514deef2af27d8d0da",
+        "bytes": 37878,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m02_ct140.nii.gz",
+        "sha256": "82f34add5ab80a3007692e4da5eb0b66fdecdf41c06fc9476f166a6dc9bcc223",
+        "bytes": 2641419,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/README.md",
+        "sha256": "11ef14c68c7df20af287c7fc81621d8ff395afb3d5b6275acf57fb64be092992",
+        "bytes": 2177,
+        "kind": "attribution"
+      }
     ]
   },
   "exclusions": [],

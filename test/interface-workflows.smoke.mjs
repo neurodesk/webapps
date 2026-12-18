@@ -1833,6 +1833,25 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#targetOffsetPpm')).toHaveValue('2.0');
   });
+  await check('lung-ct-densitometry', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#autoUpperHu')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#autoUpperHu').fill('-250');
+    await advanced.tap();
+    await expect(page.locator('#autoUpperHu')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#autoUpperHu')).toHaveValue('-250');
+    await page.locator('#aerationPreset').selectOption('custom');
+    await page.locator('#hyperHu').fill('-850');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#hyperHu')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#hyperHu')).toHaveValue('-850');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

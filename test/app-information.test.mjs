@@ -623,6 +623,15 @@ const REQUIRED_METHODS = {
     '10.5281/zenodo.15053086',
     '10.1126/sciadv.adz5324',
   ],
+  'lung-ct-densitometry': [
+    '10.1164/ajrccm.164.9.2103121',
+    '10.1164/ajrccm.154.1.8680679',
+    '10.1088/0031-9155/45/2/314',
+    '10.1038/s41598-020-71293-3',
+    '10.1109/42.929615',
+    '10.1038/sdata.2018.294',
+    '10.1038/s41598-022-05868-7',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

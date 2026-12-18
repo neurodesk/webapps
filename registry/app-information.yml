@@ -6829,3 +6829,39 @@ apps:
         title: 11.7T Mouse Glioblastoma CEST-MRI (Science Advances, Zenodo 21827753, CC BY 4.0)
         reference: "Ghaemi G, Lopez-Bertoni H, Duddannaya S, Sall S, Laterra J, Liu G, Bulte JWM. High mannose content of mesenchymal glioblastoma correlates with hydroxyl proton transfer-weighted (HPTw) MRI as noninvasive biomarker of tumor aggressiveness. Science Advances. 2026."
         doi: 10.1126/sciadv.adz5324
+
+  lung-ct-densitometry:
+    packages:
+      - { name: "@neurodesk/lung-ct-densitometry", url: https://github.com/neurodesk/webapps/tree/main/packages/lung-ct-densitometry, role: QIBA/CIP lung CT densitometry, Schneider mass, Gattinoni/Mecozzi aeration, and automatic lung segmentation engine }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local NIfTI/DICOM processing, interactive charts, and reports }
+      - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: slice and mask previews }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: shared DICOM/NIfTI reader }
+    citations:
+      - group: Clinical lung aeration and CT densitometry
+        title: Four-compartment CT lung aeration and gas/tissue model
+        reference: "Gattinoni L, Caironi P, Pelosi P, Goodman LR. What has computed tomography taught us about the acute respiratory distress syndrome? American Journal of Respiratory and Critical Care Medicine. 2001;164(9):1701–1711."
+        doi: 10.1164/ajrccm.164.9.2103121
+      - group: Clinical lung aeration and CT densitometry
+        title: Low-attenuation area (LAA-950) CT quantification of pulmonary emphysema
+        reference: "Gevenois PA, De Vuyst P, de Maertelaer V, Zanen J, Jacobovitz D, Cosio MG, Yernault JC. Comparison of computed density and microscopic morphometry in pulmonary emphysema. American Journal of Respiratory and Critical Care Medicine. 1996;154(1):187–192."
+        doi: 10.1164/ajrccm.154.1.8680679
+      - group: Clinical lung aeration and CT densitometry
+        title: CT lung density mass calibration (Schneider piecewise-linear model)
+        reference: "Schneider W, Bortfeld T, Schlegel W. Correlation between CT numbers and tissue parameters needed for Monte Carlo simulations of clinical dose distributions. Physics in Medicine and Biology. 2000;45(2):459–478."
+        doi: 10.1088/0031-9155/45/2/314
+      - group: Preclinical micro-CT lung densitometry
+        title: Murine micro-CT 4-compartment aeration thresholds (-860 / -435 / -121 HU)
+        reference: "Mecozzi L, Mambrini M, Ruscitti F, Ferrini E, Ciccimarra R, Ravanetti F, Sverzellati N, Silva M, Ruffini L, Belenkov S, Civelli M, Villetti G, Stellari FF. In-vivo lung fibrosis staging in a bleomycin-mouse model: a new micro-CT guided densitometric approach. Scientific Reports. 2020;10:18735."
+        doi: 10.1038/s41598-020-71293-3
+      - group: Automatic lung segmentation
+        title: Automatic CT lung segmentation via exterior-air removal and connected components
+        reference: "Hu S, Hoffman EA, Reinhardt JM. Automatic lung segmentation for accurate quantitation of volumetric X-ray CT images. IEEE Transactions on Medical Imaging. 2001;20(6):490–498."
+        doi: 10.1109/42.929615
+      - group: Example datasets
+        title: Preclinical whole-body mouse micro-CT database (Figshare 7058615, CC0)
+        reference: "Rosenhain S, Magnuska ZA, Yamoah GG, Rawashdeh WA, Kiessling F, Gremse F. A preclinical micro-computed tomography database including 3D whole body organ segmentations. Scientific Data. 2018;5:180294."
+        doi: 10.1038/sdata.2018.294
+      - group: Example datasets
+        title: Mouse thorax bilateral lung annotations (Zenodo 5121272, CC BY 4.0)
+        reference: "Malimban J, Lathouwers D, Qian H, Verhaegen F, Wiedemann J, Brandenberg O, et al. Deep learning-based segmentation of the thorax in mouse micro-CT scans. Scientific Reports. 2022;12:1822."
+        doi: 10.1038/s41598-022-05868-7
