@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { exampleWorkflow } from "../../../test-utils/analysis-workflows.mjs";
 
-const res = spawnSync(process.execPath, ["--test", "test/config.test.js"], { stdio: "inherit" });
-process.exit(res.status ?? 1);
+export async function verifyOffline(page, { download }) {
+  return exampleWorkflow(page, "dsc-mri", download);
+}
