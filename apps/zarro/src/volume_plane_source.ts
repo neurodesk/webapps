@@ -1,5 +1,4 @@
 import type {
-  ChunkedVolumeFetch,
   ChunkedVolumeSource,
   NVSlideLevelManifest,
   NVSlideManifest,
@@ -8,6 +7,7 @@ import type {
   SlideSourceHost,
   SlideTileSource,
 } from '@niivue/niivue'
+import type { RegionRequest, ScheduleChunk } from './region_reads.ts'
 
 export type Shape3 = [number, number, number]
 export type VolumeAxis = 0 | 1 | 2
@@ -46,7 +46,11 @@ export const PLANE_DEFINITIONS = {
 } as const satisfies Record<VolumePlane, PlaneDefinition>
 
 export interface RgbaPlaneChunkSource extends ChunkedVolumeSource {
-  fetchRgbaChunk?(request: ChunkedVolumeFetch): Promise<Uint8Array>
+  /** Preferred display tiles derived from storage chunks, in viewer X/Y/Z order. */
+  readonly tileShapes?: readonly Shape3[]
+  /** Levels where a full axial view already reads the entire volume into cache. */
+  readonly sharedOverviewLevels?: readonly boolean[]
+  fetchRgbaChunk?(request: RegionRequest): Promise<Uint8Array>
 }
 
 export interface VolumePlaneSourceOptions {
@@ -56,6 +60,9 @@ export interface VolumePlaneSourceOptions {
   index: number
   window: readonly [number, number]
   tileSize?: number
+  /** Last complete axial overview, whose native chunks also span this slice. */
+  cachedLevel?: number | null
+  scheduleForLevel?: (level: number) => ScheduleChunk
 }
 
 export interface PlaneViewportExportLevel {
@@ -195,7 +202,7 @@ export function planeChunkRequest(
   tile: NVSlideTileManifest,
   normalIndex: number,
   bytesPerVoxel: number,
-): ChunkedVolumeFetch {
+): RegionRequest {
   const texOrigin: Shape3 = [0, 0, 0]
   const texDims: Shape3 = [1, 1, 1]
   texOrigin[definition.uAxis] = tile.x * (level.tileWidth ?? tile.width)
@@ -237,20 +244,82 @@ export function planeTileSamples(
   }
 }
 
+// A 256 px tile can span dozens of native chunks and is unpaintable until
+// the last one arrives. Follow the storage grid on each in-plane axis, while
+// grouping tiny chunks to bound the number of manifest entries and GPU tiles.
+function tileExtent(size: number, chunk?: number): number {
+  if (!chunk) return 256
+  const minimum = Math.max(32, Math.ceil(size / 512))
+  return Math.min(256, Math.ceil(minimum / chunk) * chunk)
+}
+
+function planeLevels(
+  volume: RgbaPlaneChunkSource,
+  { uAxis, vAxis }: PlaneDefinition,
+  options: VolumePlaneSourceOptions,
+  codec: 'raw-gray' | 'raw-rgba',
+  bitsStored: number,
+): NVSlideLevelManifest[] {
+  const levels: NVSlideLevelManifest[] = []
+  const base = volume.levels[0]
+  for (const [index, level] of volume.levels.entries()) {
+    const width = level.shape[uAxis]
+    const height = level.shape[vAxis]
+    const tileShape = volume.tileShapes?.[index]
+    const nativeWidth = options.tileSize ?? tileExtent(width, tileShape?.[uAxis])
+    const nativeHeight = options.tileSize ?? tileExtent(height, tileShape?.[vAxis])
+    // Batch GPU uploads of a cached slice without changing the pyramid
+    // available for subsequent zooms.
+    const batch = options.cachedLevel === index && options.tileSize === undefined
+    const tileWidth = batch ? 256 : nativeWidth
+    const tileHeight = batch ? 256 : nativeHeight
+    const columns = Math.ceil(width / tileWidth)
+    const rows = Math.ceil(height / tileHeight)
+    const tiles: NVSlideTileManifest[] = []
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < columns; x++) {
+        tiles.push({
+          x,
+          y,
+          width: Math.min(tileWidth, width - x * tileWidth),
+          height: Math.min(tileHeight, height - y * tileHeight),
+        })
+      }
+    }
+    levels.push({
+      index,
+      width,
+      height,
+      downsample: Math.max(base.shape[uAxis] / width, base.shape[vAxis] / height),
+      tileWidth,
+      tileHeight,
+      columns,
+      rows,
+      codec,
+      bitsStored,
+      tiles,
+    })
+    if (width <= nativeWidth && height <= nativeHeight) break
+  }
+  return levels
+}
+
 export class VolumePlaneSource implements SlideTileSource {
   readonly manifest: NVSlideManifest
 
   private readonly bytesPerVoxel: number
   private readonly definition: PlaneDefinition
-  private readonly planeForLevel: number[] = []
+  private readonly planeForLevel: number[]
   private readonly volume: ChunkedVolumeSource
+  private readonly scheduleForLevel?: VolumePlaneSourceOptions['scheduleForLevel']
   private host: SlideSourceHost | null = null
 
   constructor(
-    volume: ChunkedVolumeSource,
+    volume: RgbaPlaneChunkSource,
     options: VolumePlaneSourceOptions,
   ) {
     this.volume = volume
+    this.scheduleForLevel = options.scheduleForLevel
     const base = volume.levels[0]
     if (!base) throw new Error('The volume source has no pyramid levels')
     this.definition = PLANE_DEFINITIONS[options.plane]
@@ -274,48 +343,20 @@ export class VolumePlaneSource implements SlideTileSource {
     const manifestHeight =
       base.shape[this.definition.vAxis] * inPlaneSpacing[1] / spacingUnit
 
-    const levels: NVSlideLevelManifest[] = []
-    for (const [levelIndex, level] of volume.levels.entries()) {
-      const width = level.shape[this.definition.uAxis]
-      const height = level.shape[this.definition.vAxis]
-      const columns = Math.ceil(width / tileSize)
-      const rows = Math.ceil(height / tileSize)
-      const tiles: NVSlideTileManifest[] = []
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < columns; x++) {
-          tiles.push({
-            x,
-            y,
-            width: Math.min(tileSize, width - x * tileSize),
-            height: Math.min(tileSize, height - y * tileSize),
-          })
-        }
-      }
-      levels.push({
-        index: levelIndex,
-        width,
-        height,
-        downsample: Math.max(
-          base.shape[this.definition.uAxis] / width,
-          base.shape[this.definition.vAxis] / height,
-        ),
-        tileWidth: tileSize,
-        tileHeight: tileSize,
-        columns,
-        rows,
-        codec: 'raw-gray',
-        bitsStored,
-        tiles,
-      })
-      this.planeForLevel.push(
-        planeSliceIndex(
-          options.index,
-          baseCount,
-          level.shape[this.definition.normalAxis],
-        ),
-      )
-      if (columns <= 1 && rows <= 1) break
-    }
+    const levels = planeLevels(
+      volume,
+      this.definition,
+      options,
+      'raw-gray',
+      bitsStored,
+    )
+    this.planeForLevel = levels.map(({ index }) =>
+      planeSliceIndex(
+        options.index,
+        baseCount,
+        volume.levels[index].shape[this.definition.normalAxis],
+      ),
+    )
 
     this.manifest = {
       id: options.id,
@@ -374,6 +415,7 @@ export class VolumePlaneSource implements SlideTileSource {
       this.bytesPerVoxel,
     )
     request.signal = signal
+    if (signal && this.scheduleForLevel) request.scheduleChunk = this.scheduleForLevel(level.index)
     const label = `L${level.index}/${tile.x}/${tile.y}`
     this.host?.pushRangeEvent({ label, status: 'pending' })
     let voxels: Uint8Array
@@ -408,8 +450,9 @@ export class VolumeRgbPlaneSource implements SlideTileSource {
   readonly manifest: NVSlideManifest
 
   private readonly definition: PlaneDefinition
-  private readonly planeForLevel: number[] = []
+  private readonly planeForLevel: number[]
   private readonly volume: RgbaPlaneChunkSource
+  private readonly scheduleForLevel?: VolumePlaneSourceOptions['scheduleForLevel']
   private host: SlideSourceHost | null = null
 
   constructor(
@@ -420,6 +463,7 @@ export class VolumeRgbPlaneSource implements SlideTileSource {
       throw new Error('VolumeRgbPlaneSource requires fetchRgbaChunk')
     }
     this.volume = volume
+    this.scheduleForLevel = options.scheduleForLevel
     const base = volume.levels[0]
     if (!base) throw new Error('The volume source has no pyramid levels')
     this.definition = PLANE_DEFINITIONS[options.plane]
@@ -441,48 +485,20 @@ export class VolumeRgbPlaneSource implements SlideTileSource {
     const manifestHeight =
       (base.shape[this.definition.vAxis] * inPlaneSpacing[1]) / spacingUnit
 
-    const levels: NVSlideLevelManifest[] = []
-    for (const [levelIndex, level] of volume.levels.entries()) {
-      const width = level.shape[this.definition.uAxis]
-      const height = level.shape[this.definition.vAxis]
-      const columns = Math.ceil(width / tileSize)
-      const rows = Math.ceil(height / tileSize)
-      const tiles: NVSlideTileManifest[] = []
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < columns; x++) {
-          tiles.push({
-            x,
-            y,
-            width: Math.min(tileSize, width - x * tileSize),
-            height: Math.min(tileSize, height - y * tileSize),
-          })
-        }
-      }
-      levels.push({
-        index: levelIndex,
-        width,
-        height,
-        downsample: Math.max(
-          base.shape[this.definition.uAxis] / width,
-          base.shape[this.definition.vAxis] / height,
-        ),
-        tileWidth: tileSize,
-        tileHeight: tileSize,
-        columns,
-        rows,
-        codec: 'raw-rgba',
-        bitsStored: 8,
-        tiles,
-      })
-      this.planeForLevel.push(
-        planeSliceIndex(
-          options.index,
-          baseCount,
-          level.shape[this.definition.normalAxis],
-        ),
-      )
-      if (columns <= 1 && rows <= 1) break
-    }
+    const levels = planeLevels(
+      volume,
+      this.definition,
+      options,
+      'raw-rgba',
+      8,
+    )
+    this.planeForLevel = levels.map(({ index }) =>
+      planeSliceIndex(
+        options.index,
+        baseCount,
+        volume.levels[index].shape[this.definition.normalAxis],
+      ),
+    )
 
     this.manifest = {
       id: options.id,
@@ -520,6 +536,7 @@ export class VolumeRgbPlaneSource implements SlideTileSource {
       1,
     )
     request.signal = signal
+    if (signal && this.scheduleForLevel) request.scheduleChunk = this.scheduleForLevel(level.index)
     const eventLabel = label || `L${level.index}/${tile.x}/${tile.y}`
     this.host?.pushRangeEvent({ label: eventLabel, status: 'pending' })
     let rgba: Uint8Array

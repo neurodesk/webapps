@@ -94,6 +94,63 @@ test('maps one anatomical plane consistently across pyramid levels', async () =>
   assert.equal(level.downsample, 2)
 })
 
+test('a DANDI overview tile reads a single native column at the requested level and slice', async () => {
+  const calls = []
+  const volume = {
+    ...mockVolume(calls),
+    levels: [
+      { level: 0, shape: [1325, 581, 64], spacing: [1, 1.414, 1] },
+      { level: 1, shape: [663, 291, 32], spacing: [2, 2.828, 2] },
+    ],
+    tileShapes: [[64, 64, 64], [32, 32, 32]],
+  }
+  const source = new VolumePlaneSource(volume, {
+    id: 'overview',
+    name: 'overview',
+    plane: 'axial',
+    index: 32,
+    window: [0, 255],
+  })
+  for (const level of source.manifest.levels) {
+    const center = level.tiles[4 * level.columns + 10]
+    await source.fetchTileSamples(level, center, [0])
+    const edge = level.tiles.at(-1)
+    await source.fetchTileSamples(level, edge, [0])
+  }
+  assert.deepEqual(calls.map(({ texOrigin, texDims }) => [texOrigin, texDims]), [
+    [[640, 256, 32], [64, 64, 1]],
+    [[1280, 576, 32], [45, 5, 1]],
+    [[320, 128, 16], [32, 32, 1]],
+    [[640, 288, 16], [23, 3, 1]],
+  ])
+})
+
+test('batching a cached slice preserves the other levels and its normal coordinate', async () => {
+  const calls = []
+  const volume = {
+    ...mockVolume(calls),
+    levels: [512, 256, 128].map((n, level) => ({
+      level,
+      shape: [n, n, 32 / 2 ** level],
+      spacing: [2 ** level, 2 ** level, 2 ** level],
+    })),
+    tileShapes: [[128, 128, 32], [64, 64, 16], [32, 32, 8]],
+  }
+  const source = new VolumePlaneSource(volume, {
+    id: 'next-slice',
+    name: 'next slice',
+    plane: 'axial',
+    index: 31,
+    window: [0, 255],
+    cachedLevel: 1,
+  })
+  const pyramid = source.manifest.levels
+  assert.deepEqual(pyramid.map((level) => level.tiles.length), [16, 1, 16])
+  await source.fetchTileSamples(pyramid[1], pyramid[1].tiles[0], [0])
+  assert.deepEqual(calls[0].texOrigin, [0, 0, 15])
+  assert.deepEqual(calls[0].texDims, [256, 256, 1])
+})
+
 test('serves uint16 voxels unwindowed as raw-gray samples', () => {
   const values = new Uint16Array([0, 100, 4095, 65535])
   const bytes = new Uint8Array(values.buffer)

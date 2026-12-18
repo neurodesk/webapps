@@ -8,6 +8,7 @@ import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
 import { analysisApps } from '../test-utils/analysis-workflows.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
+import { openMobileZarro } from '../test-utils/mobile-imaging.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 import { bidsTree, dropFolder } from '../test-utils/bids-folder-drop.mjs';
@@ -1210,6 +1211,27 @@ try {
     await expect(page.locator('#fileInfo')).toHaveText('fork.swc');
     await expect(page.locator('#resultList .nd-volume-toggle')).toHaveCount(0);
     await expect(page.locator('#neuronField')).toBeHidden();
+  });
+  await check('zarro', async page => {
+    // These three panes and all slices share one native chunk.
+    let reads = 0;
+    page.on('request', request => {
+      if (request.url().endsWith('/mobile-fixture/0/0.0.0')) reads++;
+    });
+    await openMobileZarro(page, site.origin);
+    const axial = page.locator('[data-plane="axial"]');
+    const slice = page.locator('#axialSlice');
+    const navigate = page.locator('#navigationPanel > summary');
+    await expect(page.locator('.nvslide-pane[data-level="0"][data-pending="0"]')).toHaveCount(3);
+    await slice.fill('3');
+    await expect(axial).toHaveAttribute('data-slice', '3');
+    await navigate.tap();
+    await expect(slice).toBeHidden();
+    await navigate.tap();
+    await expect(slice).toHaveValue('3');
+    await expect(axial).toHaveAttribute('data-pending', '0');
+    await expect(axial).toHaveAttribute('data-cache-bytes', /^[1-9]\d*$/);
+    expect(reads).toBe(1);
   });
   await check('omezarr-convert', async page => {
     await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });

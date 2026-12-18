@@ -1,0 +1,304 @@
+import { expect, test } from '@playwright/test'
+
+// A scaled-down LEC stack with the real strip overlap, chunk edges and aspect
+// ratio. Keep the Z extent small so the test can serve uncompressed chunks.
+const widths = [5297, 2649, 1325, 663]
+const edges = [128, 128, 64, 32]
+const stripPitch = 229.5
+const stores = Array.from({ length: 10 }, (_, i) =>
+  `https://dandiarchive.s3.amazonaws.com/zarr/00000000-0000-4000-8000-${String(i).padStart(12, '0')}/`,
+)
+
+function metadataFor(strip, slabs) {
+  const datasets = widths.map((_, level) => {
+    const scale = 2 ** level
+    return {
+      path: String(level),
+      coordinateTransformations: [
+        { type: 'scale', scale: [scale, 1.414 * scale, scale] },
+        { type: 'translation', translation: [0, 1.414 * stripPitch * strip, 0] },
+      ],
+    }
+  })
+  const metadata = {
+    '.zgroup': { zarr_format: 2 },
+    '.zattrs': {
+      multiscales: [{
+        version: '0.4',
+        axes: ['z', 'y', 'x'].map((name) => ({ name, unit: 'micrometer' })),
+        datasets,
+      }],
+    },
+  }
+  widths.forEach((width, level) => {
+    const depth = 16 / 2 ** level
+    metadata[`${level}/.zarray`] = {
+      zarr_format: 2,
+      shape: [depth, 256 / 2 ** level, width],
+      chunks: [depth / slabs, edges[level], edges[level]],
+      dtype: '|u1',
+      compressor: null,
+      fill_value: 0,
+      order: 'C',
+      filters: null,
+      dimension_separator: '/',
+    }
+    metadata[`${level}/.zattrs`] = {}
+  })
+  return { zarr_consolidated_format: 1, metadata }
+}
+
+function centerPixel(canvas) {
+  return canvas.evaluate((element) => {
+    const gl = element.getContext('webgl2')
+    const pixel = new Uint8Array(4)
+    gl.readPixels(element.width >> 1, element.height >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+    return pixel[0]
+  })
+}
+
+async function routeStack(page, { slabs = 1, opening, hold }) {
+  const metadata = []
+  const chunks = []
+  const headers = {
+    'access-control-allow-origin': '*',
+    'cross-origin-resource-policy': 'cross-origin',
+  }
+  await page.context().route('**/zarr/**', async (route) => {
+    const url = route.request().url()
+    const strip = stores.findIndex((root) => url.startsWith(root))
+    if (strip < 0) return route.abort()
+    const key = url.slice(stores[strip].length)
+    if (key === '.zmetadata') {
+      metadata.push(strip)
+      await opening
+      return route.fulfill({ headers, json: metadataFor(strip, slabs) })
+    }
+    if (!/^\d+\/\d+\/\d+\/\d+$/.test(key)) {
+      metadata.push(key)
+      return route.fulfill({ headers, status: 404 })
+    }
+    const [level, z, y, x] = key.split('/').map(Number)
+    chunks.push({ strip, level, z, y, x })
+    await hold({ strip, level, z, y, x })
+    const pixels = edges[level] ** 2
+    const depth = 16 / 2 ** level / slabs
+    const body = Buffer.alloc(pixels * depth)
+    for (let slice = 0; slice < depth; slice++) {
+      const intensity = 40 + strip * 14 + (z * depth + slice) * 2 ** level
+      body.fill(intensity, slice * pixels, (slice + 1) * pixels)
+    }
+    return route.fulfill({ headers, contentType: 'application/octet-stream', body })
+  })
+  const query = new URLSearchParams({ source: 'dandi', layout: '34', level: '3', wl: '100', ww: '200' })
+  query.set('layers', JSON.stringify([{ id: 'stain-lec', name: 'LEC', source: 'dandi', storeUrls: stores }]))
+  return { metadata, chunks, url: `/?${query}` }
+}
+
+test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 })
+
+test('a first-visit isolation reload only opens the DANDI layer on the lasting page', async ({ page }) => {
+  const opening = Promise.withResolvers()
+  const { url, metadata } = await routeStack(page, { opening: opening.promise, hold: () => {} })
+  // GitHub Pages relies on the isolation worker instead of server headers.
+  await page.route('**/zarro/?**', async (route) => {
+    const response = await route.fetch()
+    const headers = response.headers()
+    delete headers['cross-origin-opener-policy']
+    delete headers['cross-origin-embedder-policy']
+    await route.fulfill({ response, headers })
+  }, { times: 1 })
+  await page.addInitScript(() => {
+    if (!window.crossOriginIsolated) sessionStorage.setItem('unisolatedVisit', 'yes')
+  })
+  try {
+    await page.goto('/zarro' + url, { waitUntil: 'commit' })
+    await page.waitForFunction(() => window.crossOriginIsolated)
+    expect(await page.evaluate(() => sessionStorage.getItem('unisolatedVisit'))).toBe('yes')
+    await expect.poll(() => metadata.length).toBe(stores.length)
+    opening.resolve()
+    await expect(page.locator('[data-plane="axial"]')).toHaveAttribute('data-level', '2')
+    expect(metadata.slice().sort()).toEqual(stores.map((_, i) => i))
+  } finally {
+    opening.resolve()
+  }
+})
+
+test('NVSlide paints the centre of a translated DANDI stack first and follows the zoomed region', async ({ page }) => {
+  test.setTimeout(60_000)
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const opening = Promise.withResolvers()
+  const viewer = Promise.withResolvers()
+  // Delay the large module. All metadata should be in flight before the
+  // viewer can run, and its eventual reads should use those same responses.
+  await page.context().route('**/assets/viewer-*.js', async (route) => {
+    await viewer.promise
+    await route.continue()
+  })
+  const outer = Promise.withResolvers()
+  const { metadata, chunks, url } = await routeStack(page, {
+    opening: opening.promise,
+    // Only the two overlapping chunks needed at the initial centre can finish.
+    hold: ({ level, x, strip }) =>
+      level === 2 && x === 10 && [4, 5].includes(strip) ? undefined : outer.promise,
+  })
+  const axial = page.locator('[data-plane="axial"]')
+  const canvas = axial.locator('canvas')
+  try {
+    const loadingViewer = page.waitForRequest('**/assets/viewer-*.js')
+    // An invalid compact state must fall back to the explicit outer layer.
+    await page.goto(url + '&state=gz.invalid', { waitUntil: 'commit' })
+    await loadingViewer
+    await expect.poll(() => metadata.length).toBe(stores.length)
+    expect(metadata.slice().sort()).toEqual(stores.map((_, i) => i))
+    expect(chunks).toHaveLength(0)
+    viewer.resolve()
+    await page.waitForLoadState('domcontentloaded')
+    opening.resolve()
+    await expect(axial).toHaveAttribute('data-level', '2')
+    await expect.poll(() => centerPixel(canvas)).toBeGreaterThan(80)
+    expect(chunks.length).toBeLessThanOrEqual(16)
+    const centre = chunks.slice(0, 8).filter(({ level, x }) => level === 2 && x === 10)
+    expect(centre.map(({ strip }) => strip)).toEqual(expect.arrayContaining([4, 5]))
+    await expect(page.locator('#niftiEstimate')).toHaveAttribute('data-level', '2')
+  } finally {
+    viewer.resolve()
+    opening.resolve()
+    outer.resolve()
+  }
+  await expect(page.locator('.nvslide-pane[data-pending="0"]')).toHaveCount(3, { timeout: 25_000 })
+  // The overview's native chunks cover all Z, including the two side views.
+  await expect(page.locator('.nvslide-pane[data-level="2"]')).toHaveCount(3)
+  expect(metadata).toHaveLength(stores.length)
+  expect(errors).toEqual([])
+  expect(chunks).toHaveLength(stores.length * Math.ceil(widths[2] / edges[2]))
+  expect(new Set(chunks.map((chunk) => JSON.stringify(chunk))).size).toBe(chunks.length)
+
+  const before = chunks.length
+  const estimate = page.locator('#niftiEstimate')
+  const coronal = page.locator('[data-plane="coronal"]')
+
+  // The side pane remains fitted while its overlay tracks the selected Z.
+  // Different intensities at each Z rule out displaying the old GPU texture.
+  const crosshairY = () => coronal.locator('.nvslide-crosshair').evaluate(
+    (element) => parseFloat(element.style.getPropertyValue('--crosshair-y')),
+  )
+  const initialY = await crosshairY()
+  const initialPixel = await centerPixel(canvas)
+  const sideFraming = await coronal.getAttribute('data-framing')
+  await page.locator('#axialSlice').fill('0')
+  await expect.poll(() => centerPixel(canvas)).toBeLessThan(initialPixel)
+  await expect.poll(crosshairY).toBeGreaterThan(initialY)
+  await expect(coronal).toHaveAttribute('data-framing', sideFraming)
+  await page.locator('#axialSlice').fill('1')
+  await expect.poll(() => centerPixel(canvas)).toBeGreaterThan(initialPixel)
+  await expect.poll(crosshairY).toBeLessThan(initialY)
+  await expect(axial).toHaveAttribute('data-pending', '0')
+  expect(chunks).toHaveLength(before)
+
+  await coronal.locator('canvas').focus()
+  await expect(estimate).toHaveAttribute('data-level', '2')
+  await expect(coronal).toHaveAttribute('data-active', 'true')
+  await canvas.focus()
+  await expect(estimate).toHaveAttribute('data-level', '2')
+  await canvas.evaluate(async (element) => {
+    const rect = element.getBoundingClientRect()
+    for (let step = 0; step < 4; step++) {
+      element.dispatchEvent(new WheelEvent('wheel', {
+        clientX: rect.left + rect.width * 0.7,
+        clientY: rect.top + rect.height * 0.35,
+        deltaY: -260,
+        cancelable: true,
+      }))
+      await new Promise(requestAnimationFrame)
+    }
+  })
+  await expect(axial).toHaveAttribute('data-level', '0')
+  await expect(axial).toHaveAttribute('data-pending', '0', { timeout: 15_000 })
+  const framing = await axial.getAttribute('data-framing')
+  const [u, v] = framing.split(',').map(Number)
+  expect(u).toBeGreaterThan(0.65)
+  expect(v).toBeGreaterThan(0.55)
+  const centerX = u * widths[0]
+  const centerY = v * Math.ceil(9 * stripPitch + 256)
+  const detail = chunks.slice(before).filter(({ level }) => level === 0)
+  const centerColumn = Math.floor(centerX / edges[0])
+  expect(detail.slice(0, 6).some(({ strip, x, y }) =>
+    x === centerColumn && y === Math.floor((centerY - strip * stripPitch) / edges[0]),
+  )).toBe(true)
+  await expect(estimate).toHaveAttribute('data-level', '0')
+  const [width, height] = (await estimate.getAttribute('data-shape')).split(',').map(Number)
+  for (const { strip, x, y } of detail) {
+    // A tile crossing a screen edge can include a second translated strip.
+    const xDistance = Math.abs((x + 0.5) * edges[0] - centerX)
+    const yDistance = Math.abs(strip * stripPitch + (y + 0.5) * edges[0] - centerY)
+    expect(xDistance).toBeLessThan(width / 2 + edges[0])
+    expect(yDistance).toBeLessThan(height / 2 + 2 * edges[0])
+  }
+  // Every Z slice of a strip is in the same native slab. Changing only Z
+  // should reuse it, even though NVSlide creates a new plane source.
+  const beforeStep = chunks.length
+  await page.locator('#axialSlice').fill('0')
+  await expect(axial).toHaveAttribute('data-slice', '0')
+  await expect(axial).toHaveAttribute('data-framing', framing)
+  await expect(axial).toHaveAttribute('data-pending', '0')
+  await expect.poll(() => centerPixel(canvas)).toBeGreaterThan(80)
+  expect(chunks.slice(beforeStep)).toEqual([])
+
+  // Pan left by half a viewport. Only the newly exposed columns need data.
+  const box = await canvas.boundingBox()
+  const middle = box.y + box.height / 2
+  await page.mouse.move(box.x + box.width * 0.25, middle)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.75, middle, { steps: 5 })
+  await page.mouse.up()
+  await expect(axial).not.toHaveAttribute('data-framing', framing)
+  await expect(axial).toHaveAttribute('data-pending', '0', { timeout: 15_000 })
+  const leftmost = Math.min(...detail.map(({ x }) => x))
+  const pan = chunks.slice(beforeStep).filter(({ level }) => level === 0)
+  expect(pan.length).toBeGreaterThan(0)
+  expect(pan.every(({ x }) => x < leftmost)).toBe(true)
+
+  const beforeReset = chunks.length
+  await canvas.dispatchEvent('dblclick')
+  await expect(axial).toHaveAttribute('data-level', '2')
+  await expect(axial).toHaveAttribute('data-pending', '0')
+  expect(chunks.slice(beforeReset)).toEqual([])
+
+  // The shared overview must give way to independent zoom in the side pane.
+  await coronal.locator('canvas').dispatchEvent('wheel', { deltaY: -1100 })
+  await expect(coronal).toHaveAttribute('data-level', '0')
+  await expect(coronal).toHaveAttribute('data-pending', '0', { timeout: 15_000 })
+  await expect(estimate).toHaveAttribute('data-level', '0')
+  await expect(axial).toHaveAttribute('data-level', '2')
+})
+
+test('an off-centre zoom can replace in-flight overview reads across multiple depth slabs', async ({ page }) => {
+  const overview = Promise.withResolvers()
+  const { chunks, url } = await routeStack(page, {
+    slabs: 2,
+    hold: ({ level }) => level === 0 ? undefined : overview.promise,
+  })
+  const axial = page.locator('[data-plane="axial"]')
+  const canvas = axial.locator('canvas')
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded' })
+    await expect(axial).toHaveAttribute('data-level', '2')
+    await expect(page.locator('[data-plane="coronal"]')).toHaveAttribute('data-level', '3')
+    await expect.poll(() => chunks.length).toBe(8)
+    const box = await canvas.boundingBox()
+    await canvas.dispatchEvent('wheel', {
+      clientX: box.x + box.width * 0.7,
+      clientY: box.y + box.height * 0.35,
+      deltaY: -1040,
+    })
+    await expect(axial).toHaveAttribute('data-level', '0')
+    // No overview response has been released. Stale reads must relinquish
+    // their slots for the new centre to become visible.
+    await expect.poll(() => centerPixel(canvas)).toBeGreaterThan(80)
+    expect(chunks.slice(8).some(({ level, z }) => level === 0 && z === 1)).toBe(true)
+  } finally {
+    overview.resolve()
+  }
+})

@@ -1,6 +1,9 @@
+type TaskPriority = 'active' | 'visible' | 'fallback'
+
 interface QueuedTask {
   signal: AbortSignal
   task: () => Promise<unknown>
+  priority?: () => TaskPriority
   resolve: (result: unknown) => void
   reject: (error: unknown) => void
   onAbort: () => void
@@ -11,6 +14,9 @@ export class AbortableTaskPool {
   private active = 0
   private readonly pending: QueuedTask[] = []
   private readonly concurrency: number
+  private resumeTimer?: ReturnType<typeof setTimeout>
+  private deadlineTimer?: ReturnType<typeof setTimeout>
+  private activeStarts = 0
 
   constructor(concurrency: number) {
     this.concurrency = Math.max(1, Math.floor(concurrency))
@@ -19,12 +25,14 @@ export class AbortableTaskPool {
   run<Result>(
     signal: AbortSignal,
     task: () => Promise<Result>,
+    priority?: () => TaskPriority,
   ): Promise<Result> {
     if (signal.aborted) return Promise.reject(signal.reason)
     return new Promise<Result>((resolve, reject) => {
       const queued: QueuedTask = {
         signal,
         task,
+        priority,
         resolve: (result) => resolve(result as Result),
         reject,
         onAbort: () => {
@@ -40,10 +48,39 @@ export class AbortableTaskPool {
     })
   }
 
+  /** Hold new work during a gesture. Superseded tasks still abort immediately. */
+  deferStarts(ms: number, maxWait: number): void {
+    clearTimeout(this.resumeTimer)
+    this.resumeTimer = setTimeout(() => this.resumeStarts(), ms)
+    this.deadlineTimer ??= setTimeout(() => this.resumeStarts(), maxWait)
+  }
+
+  resumeStarts(): void {
+    clearTimeout(this.resumeTimer)
+    clearTimeout(this.deadlineTimer)
+    this.resumeTimer = undefined
+    this.deadlineTimer = undefined
+    this.pump()
+  }
+
+  private nextIndex(): number {
+    if (!this.pending[0].priority) return 0
+    // Recheck focus on dispatch. Under contention give every third start
+    // to another visible pane. Coarse fallback uses otherwise idle slots.
+    const active = this.pending.findIndex((item) => item.priority?.() === 'active')
+    if (active >= 0 && this.activeStarts < 2) {
+      this.activeStarts++
+      return active
+    }
+    this.activeStarts = 0
+    const visible = this.pending.findIndex((item) => item.priority?.() === 'visible')
+    return visible >= 0 ? visible : Math.max(0, active)
+  }
+
   private pump(): void {
-    while (this.active < this.concurrency) {
-      const queued = this.pending.shift()
-      if (!queued) return
+    if (this.resumeTimer !== undefined) return
+    while (this.active < this.concurrency && this.pending.length) {
+      const [queued] = this.pending.splice(this.nextIndex(), 1)
       queued.signal.removeEventListener('abort', queued.onAbort)
       if (queued.signal.aborted) {
         queued.reject(queued.signal.reason)
