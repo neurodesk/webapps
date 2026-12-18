@@ -59,6 +59,10 @@ test("VFA + B1+ 3D brain example, hidden-mode parameter isolation, IR switch, pa
   await expect(page.locator("#b1mapFiles")).toContainText("brain_vfa_b1_pct.nii.gz");
   await expect(page.locator("#flipAnglesDeg")).toBeVisible();
   await expect(page.locator("#inversionTimesMs")).toBeHidden();
+  // Input volume slice preview must appear immediately on example load before clicking Fit T1 map
+  await expect(page.locator("#emptyState")).toBeHidden({ timeout: 15000 });
+  await expect(page.locator("#gl1")).toBeVisible();
+  await expect(page.locator("#location")).toContainText("Input: brain_vfa_spgr.nii.gz");
 
   // Clear hidden MOLLI apparent T1* bound before running VFA -> must NOT block VFA run
   await page.locator("#mode").selectOption("molli");

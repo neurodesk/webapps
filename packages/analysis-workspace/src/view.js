@@ -128,7 +128,7 @@ export function showSlices(
   canvas,
   slider,
   location,
-  { dims: [width, height, depth], data, labels, initial, background }
+  { dims: [width, height, depth], data, labels, initial, background, displayMin, displayMax, overlayAlpha = 0.6, labelPrefix }
 ) {
   slider.max = depth - 1;
   slider.value = initial ?? Math.floor(depth / 2);
@@ -139,24 +139,36 @@ export function showSlices(
   const buffer = off.getContext("2d");
   const pixels = buffer.createImageData(width, height);
   const plane = width * height;
-  let min = Infinity;
-  let max = -Infinity;
-  for (const n of data) {
-    min = Math.min(min, n);
-    max = Math.max(max, n);
+  let min = Number.isFinite(displayMin) ? displayMin : Infinity;
+  let max = Number.isFinite(displayMax) ? displayMax : -Infinity;
+  if (!Number.isFinite(displayMin) || !Number.isFinite(displayMax)) {
+    for (const n of data) {
+      if (!Number.isFinite(n)) continue;
+      if (n < min) min = n;
+      if (n > max) max = n;
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max)) {
+      min = 0;
+      max = 1;
+    }
   }
+  const span = max - min || 1;
+  const alpha = Math.max(0, Math.min(1, overlayAlpha));
+  const prefix = labelPrefix ? `${labelPrefix} · ` : "";
   function render() {
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
     const z = slider.valueAsNumber;
-    location.textContent = "Plane " + (z + 1) + " / " + depth + " · " + width + " × " + height;
+    location.textContent = prefix + "Plane " + (z + 1) + " / " + depth + " · " + width + " × " + height;
     for (let i = 0; i < plane; i++) {
       const v = data[z * plane + i];
-      const shade = (255 * (v - min)) / (max - min || 1);
+      const clamped = Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : min;
+      const shade = (255 * (clamped - min)) / span;
       for (let c = 0; c < 3; c++)
         pixels.data[4 * i + c] = labels && v ? 64 + ((v * [97, 53, 149][c]) % 192) : labels ? 0 : shade;
       if (background) {
         const gray = background[z * plane + i];
         for (let c = 0; c < 3; c++)
-          pixels.data[4 * i + c] = v ? 0.6 * pixels.data[4 * i + c] + 0.4 * gray : gray;
+          pixels.data[4 * i + c] = v ? alpha * pixels.data[4 * i + c] + (1 - alpha) * gray : gray;
       }
       pixels.data[4 * i + 3] = 255;
     }
@@ -173,7 +185,7 @@ export function showSlices(
       const a = Math.floor((event.offsetX * devicePixelRatio - x) / scale);
       const b = Math.floor((event.offsetY * devicePixelRatio - y) / scale);
       if (a >= 0 && b >= 0 && a < width && b < height)
-        location.textContent = [a, b, z].join(", ") + " · " + format(data[z * plane + b * width + a]);
+        location.textContent = prefix + [a, b, z].join(", ") + " · " + format(data[z * plane + b * width + a]);
     };
   }
   slider.oninput = render;
@@ -184,5 +196,41 @@ export function showSlices(
     observer.disconnect();
     slider.oninput = null;
     canvas.onpointermove = null;
+  };
+}
+
+export function showImagePreview(canvas, location, file, labelPrefix) {
+  let cancelled = false;
+  let bitmap = null;
+  let observer = null;
+  const draw = () => {
+    if (cancelled || !bitmap || !canvas.clientWidth || !canvas.clientHeight) return;
+    canvas.width = canvas.clientWidth * devicePixelRatio;
+    canvas.height = canvas.clientHeight * devicePixelRatio;
+    const scale = Math.min(canvas.width / bitmap.width, canvas.height / bitmap.height);
+    const x = (canvas.width - bitmap.width * scale) / 2;
+    const y = (canvas.height - bitmap.height * scale) / 2;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, x, y, bitmap.width * scale, bitmap.height * scale);
+    location.textContent = `${labelPrefix || file.name} · ${bitmap.width} × ${bitmap.height}`;
+  };
+  createImageBitmap(file)
+    .then((img) => {
+      if (cancelled) {
+        img.close?.();
+        return;
+      }
+      bitmap = img;
+      observer = new ResizeObserver(draw);
+      observer.observe(canvas);
+      draw();
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+    observer?.disconnect();
+    bitmap?.close?.();
+    bitmap = null;
   };
 }
