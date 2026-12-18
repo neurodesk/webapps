@@ -2396,3 +2396,94 @@ test('loads local electron microscopy MRC volume and remote Neuroglancer Precomp
   await expect(page.locator('#externalSlideCanvas')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('#status')).toContainText(/IIIF Image loaded.*256 × 256/i, { timeout: 30_000 });
 });
+
+test('NVSlide layout does not stream hidden 3D bricks or duplicate concurrent chunk reads, and lazily mounts 3D on layout switch', async ({ page }) => {
+  const shape = [32, 32, 32]; // z, y, x
+  const chunks = [16, 16, 16]; // 2x2x2 = 8 chunks; middle axial/sagittal/coronal panes touch only the slices intersecting them
+  const chunkBytes = Buffer.alloc(16 * 16 * 16, 120);
+  const chunkHits = new Map();
+
+  await page.context().route('**/test-nvslide-culling/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/.zgroup')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ zarr_format: 2 }) });
+    }
+    if (path.endsWith('/.zattrs') && !/\/\d+\/\.zattrs$/.test(path)) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          multiscales: [{
+            version: '0.4',
+            axes: [
+              { name: 'z', type: 'space', unit: 'micrometer' },
+              { name: 'y', type: 'space', unit: 'micrometer' },
+              { name: 'x', type: 'space', unit: 'micrometer' },
+            ],
+            datasets: [{
+              path: '0',
+              coordinateTransformations: [{ type: 'scale', scale: [10, 10, 10] }],
+            }],
+          }],
+        }),
+      });
+    }
+    if (/\/\d+\/\.zattrs$/.test(path)) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    }
+    if (path.endsWith('/0/.zarray')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          zarr_format: 2,
+          shape,
+          chunks,
+          dtype: '|u1',
+          compressor: null,
+          fill_value: 0,
+          order: 'C',
+          filters: null,
+        }),
+      });
+    }
+    const chunkMatch = path.match(/\/0\/(\d+\.\d+\.\d+)$/);
+    if (chunkMatch) {
+      const key = chunkMatch[1];
+      chunkHits.set(key, (chunkHits.get(key) ?? 0) + 1);
+      // Small delay forces concurrent axial/sagittal/coronal tile reads to overlap in flight.
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: chunkBytes });
+    }
+    return route.fulfill({ status: 404, body: 'not found' });
+  });
+
+  await page.goto('/?source=custom&layout=34');
+  await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/test-nvslide-culling/store');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#nvslideView')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-plane="axial"]')).toHaveAttribute('data-pending', '0', { timeout: 30_000 });
+  await expect(page.locator('[data-plane="sagittal"]')).toHaveAttribute('data-pending', '0', { timeout: 30_000 });
+  await expect(page.locator('[data-plane="coronal"]')).toHaveAttribute('data-pending', '0', { timeout: 30_000 });
+  await page.waitForTimeout(300);
+
+  // Hidden #nv-canvas must not stream 3D octree bricks while NVSlide is active.
+  await expect(page.locator('#nv-canvas')).toHaveAttribute('data-stream-resident', '0');
+  // Every chunk requested across the three concurrent NVSlide panes must be fetched at most once.
+  expect(chunkHits.size).toBeGreaterThan(0);
+  for (const [key, count] of chunkHits) {
+    expect(count, `chunk ${key} should be deduplicated across concurrent tile reads`).toBe(1);
+  }
+
+  // Switching to Equal slices + 3D lazily mounts the NiiVue 3D streamer.
+  await page.locator('#layout').selectOption('32');
+  await expect(page.locator('#nvslideView')).toBeHidden();
+  await expect.poll(async () => Number(await page.locator('#nv-canvas').getAttribute('data-stream-resident') ?? '0'), {
+    timeout: 30_000,
+  }).toBeGreaterThan(0);
+
+  // Switching back to NVSlide unmounts the hidden 3D streamer again.
+  await page.locator('#layout').selectOption('34');
+  await expect(page.locator('#nvslideView')).toBeVisible();
+  await expect(page.locator('#nv-canvas')).toHaveAttribute('data-stream-resident', '0');
+});

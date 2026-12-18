@@ -1,9 +1,7 @@
 import * as zarr from 'zarrita'
+import { attachAbortableWaiter, type SharedInflight } from './zarr_store.ts'
 
-interface CacheEntry {
-  promise: Promise<unknown>
-  signal: AbortSignal | undefined
-  settled: boolean
+interface CacheEntry extends SharedInflight<unknown> {
   bytes: number
 }
 
@@ -47,24 +45,43 @@ export class DecodedChunkCache {
   getOrLoad<Value>(
     key: string,
     signal: AbortSignal | undefined,
-    load: () => Promise<Value>,
+    load: (sharedSignal: AbortSignal) => Promise<Value>,
   ): Promise<Value> {
+    if (signal?.aborted) {
+      return Promise.reject(
+        signal.reason ??
+          new DOMException('The operation was aborted.', 'AbortError'),
+      )
+    }
+
     const existing = this.entries.get(key)
-    if (existing && (existing.settled || existing.signal === signal)) {
+    if (existing && (existing.settled || !existing.controller.signal.aborted)) {
       this.hits++
       this.touch(key, existing)
-      return existing.promise as Promise<Value>
+      if (existing.settled) return existing.promise as Promise<Value>
+      return attachAbortableWaiter(
+        existing as SharedInflight<Value>,
+        signal,
+        () => {
+          if (this.entries.get(key) === existing) this.entries.delete(key)
+        },
+      )
     }
 
     this.misses++
+    const controller = new AbortController()
+    const promise = new Promise<Value>((resolve) => {
+      resolve(load(controller.signal))
+    })
     const entry: CacheEntry = {
-      promise: Promise.resolve().then(load),
-      signal,
+      controller,
+      promise,
+      waiters: 0,
       settled: false,
       bytes: 0,
     }
     this.entries.set(key, entry)
-    entry.promise.then(
+    promise.then(
       (value) => {
         if (this.entries.get(key) !== entry) return
         entry.settled = true
@@ -74,10 +91,13 @@ export class DecodedChunkCache {
         this.evict()
       },
       () => {
+        entry.settled = true
         if (this.entries.get(key) === entry) this.entries.delete(key)
       },
     )
-    return entry.promise as Promise<Value>
+    return attachAbortableWaiter(entry as SharedInflight<Value>, signal, () => {
+      if (this.entries.get(key) === entry) this.entries.delete(key)
+    })
   }
 
   private touch(key: string, entry: CacheEntry): void {
@@ -105,8 +125,15 @@ export const withDecodedChunkCaching = zarr.defineArrayExtension(
     ) {
       const memory = chunkOptions?.useSharedArrayBuffer ? 'shared' : 'local'
       const key = `${options.namespace}\0${coords.join(',')}\0${memory}`
-      return options.cache.getOrLoad(key, readOptions?.signal, () =>
-        array.getChunk(coords, readOptions, chunkOptions),
+      return options.cache.getOrLoad(
+        key,
+        readOptions?.signal,
+        (sharedSignal) =>
+          array.getChunk(
+            coords,
+            { ...readOptions, signal: sharedSignal },
+            chunkOptions,
+          ),
       )
     },
   }),
