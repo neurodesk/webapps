@@ -2,13 +2,15 @@ import { METHODS } from '@neurodesk/deface';
 import { createLedger, idVariants, matchesPaddedId } from './ledger.js';
 import { identityMatch, normalizeDob, seriesMatches } from './mapping.js';
 import { isSequenceToken } from './metadata.js';
-import { GENERIC_FOLDERS } from './study.js';
+import { GENERIC_FOLDERS, supportsDefacing } from './study.js';
 
-const datatypes = { T1w: 'anat', T2w: 'anat', FLAIR: 'anat', dwi: 'dwi', bold: 'func', epi: 'fmap' };
+const datatypes = { T1w: 'anat', T2w: 'anat', FLAIR: 'anat', CT: 'anat', dwi: 'dwi', bold: 'func', epi: 'fmap', pet: 'pet', nm: 'other' };
 const reserved = ['dataset_description.json', 'participants.tsv', 'deidentification_report.json', 'deidentification_report.tsv'];
 const windows = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const fold = value => String(value ?? '').normalize('NFC').toLowerCase();
+const foldAscii = value => fold(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
 const compact = value => fold(value).replace(/[^\p{L}\p{N}]/gu, '');
+const compactAscii = value => foldAscii(value).replace(/[^\p{L}\p{N}]/gu, '');
 const has = value => value !== undefined && value !== null && value !== '';
 
 export function sanitizeLabel(value) {
@@ -65,7 +67,8 @@ function collectRules(rows, items, warnings) {
       else if (match) candidates.push({ item, match });
     }
     const exact = candidates.filter(c => c.match === 'exact');
-    const matches = exact.length ? exact : candidates;
+    const normalized = candidates.filter(c => c.match === 'normalized');
+    const matches = exact.length ? exact : normalized.length ? normalized : candidates;
     const ambiguous = new Set(matches.map(c => c.item.source)).size > 1;
     for (const { item, match } of matches) {
       if (ambiguous) item.errors.push(mappingError([row], 'Ambiguous mapping matches multiple source participants.'));
@@ -74,7 +77,7 @@ function collectRules(rows, items, warnings) {
         names.add(row.source_name);
         sourceNames.set(item.source, names);
       }
-      if (match === 'normalized') {
+      if (match === 'normalized' || match === 'fuzzy') {
         warnings.add('A patient name or UR number matched after normalization. Verify the mapping.');
         normalizedSources.add(item.source);
         item.normalizedMatch = true;
@@ -152,6 +155,7 @@ function checkTargets(item, forbidden, layout, checkLedger, autoRuns, exactAllow
     || item.filename.endsWith('.'))) throw new Error('Invalid filename. Use a safe stem without an extension.');
   if (!['none', 'default', ...Object.keys(METHODS)].includes(item.deface)) throw new Error('Unknown deface method.');
   if (!item.participant || !item.include) return;
+  if (item.series?.isUnsupportedModality) return;
   if (!item.filename && !item.suffix) throw new Error('Select a suffix or filename.');
   const { participant, session, acq, run, suffix, filename } = item;
   const rawPid = item.series?.patientId == null ? '' : String(item.series.patientId).trim();
@@ -230,7 +234,21 @@ export function buildPlan(study, mappingResult, options = {}) {
       rawSeeds.push({ key: 'PatientName', value: name });
       extraSeeds.push({ key: 'PatientName', value: name });
       forbidden.add(compact(name));
-      for (const token of name.split(/[\s^,]+/)) if (token.length >= 3) forbidden.add(compact(token));
+      forbidden.add(compactAscii(name));
+      for (const token of name.split(/[\s^,]+/)) {
+        if (token.length >= 3) {
+          forbidden.add(compact(token));
+          forbidden.add(compactAscii(token));
+        }
+        if (!/\d/.test(token)) {
+          for (const part of token.split(/['\u2019\u2018`-]+/)) {
+            if (part.length >= 3) {
+              forbidden.add(compact(part));
+              forbidden.add(compactAscii(part));
+            }
+          }
+        }
+      }
     }
     for (const value of normalizeDob(dob).displayVariants) {
       rawSeeds.push({ key: 'PatientBirthDate', value });
@@ -348,6 +366,12 @@ export function buildPlan(study, mappingResult, options = {}) {
     }
     if (item.include && item.series.isBurnedIn) item.errors.push('Burned-in annotation.');
     if (item.include && item.series.incompleteHeader) item.errors.push('Incomplete DICOM header.');
+    if (item.include && item.series.isUnsupportedModality) {
+      item.errors.push(mappingError(item.rules, item.series.holdReason || 'Unsupported modality.'));
+    }
+    if (item.include && item.deface !== 'none' && !item.series.isUnsupportedModality && !supportsDefacing(item.series)) {
+      item.errors.push(mappingError(item.rules.filter(rule => has(rule.deface)), 'Defacing supports MRI only; set deface=none for CT, PET and NM series.'));
+    }
     if (!item.participant) continue;
     const target = fold(item.participant);
     const others = targets.get(target) ?? [];

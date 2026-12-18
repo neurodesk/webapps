@@ -68,7 +68,7 @@ export const CONTROL_DEFAULTS = Object.freeze({
   descriptionNames: false,
   allowPatientIdAsCode: false,
   allowUndefaced: false,
-  datasetName: "De-identified MRI study",
+  datasetName: "De-identified imaging study",
   scrubExtra: "",
   keepExtra: "",
 });
@@ -143,12 +143,17 @@ export function showsHead(series) {
   return !timeSeries && series.sliceCount >= HEAD_SLICES;
 }
 
+/** Whether a series can be defaced by `@neurodesk/deface` (MRI only). */
+export function supportsDefacing(series) {
+  return String(series?.modality ?? "MR").trim().toUpperCase() === "MR";
+}
+
 /**
  * Whether a series is saved and defaced before the naming CSV and the table rows have their say.
  * The pipeline's classification gives the base; the Advanced settings widen it.
  */
 export function seriesDefaults(series, { method, defaceAnatOnly = true, skipDerived = true, includeNonAnat = false } = {}) {
-  const unsafe = Boolean(series.isBurnedIn || series.incompleteHeader || series.errors?.length);
+  const unsafe = Boolean(series.isBurnedIn || series.incompleteHeader || series.isUnsupportedModality || series.errors?.length);
   let include = Boolean(series.defaultInclude) && !unsafe;
   if (!unsafe && series.suffix) {
     if (!skipDerived && series.isDerivedOrScout) include = true;
@@ -157,7 +162,10 @@ export function seriesDefaults(series, { method, defaceAnatOnly = true, skipDeri
       : !series.isNonMagnitude;
     if (includeNonAnat && !series.isDerivedOrScout && !series.isAnatomical3D && magnitude) include = true;
   }
-  return { defaultInclude: include, defaultDeface: method !== "none" && (showsHead(series) || !defaceAnatOnly) ? "default" : "none" };
+  return {
+    defaultInclude: include,
+    defaultDeface: supportsDefacing(series) && method !== "none" && (showsHead(series) || !defaceAnatOnly) ? "default" : "none",
+  };
 }
 
 /** The study handed to buildPlan: the Advanced settings and the user's row choices as series defaults. */
@@ -203,9 +211,18 @@ export function undefacedCount(plan, method) {
  */
 export function runBlockers(plan, { method = "allineate", allowUndefaced = false, policyError = "" } = {}) {
   const reasons = plan ? blockingErrors(plan) : [];
-  const undefaced = plan && !allowUndefaced ? undefacedCount(plan, method) : 0;
-  if (undefaced) {
-    reasons.push(`${undefaced} included series would be saved without defacing. Choose a defacing method, or tick "Allow exporting without defacing" in Advanced settings.`);
+  if (plan && plan.items.length > 0 && plan.items.every(item => item.series?.isUnsupportedModality)) {
+    reasons.push("No supported NIfTI imaging series found. Study De-identify converts volumetric MRI, CT, PET and NM series to NIfTI; 2D/projection modalities such as XA are not supported.");
+  }
+  const undefacedItems = plan && !allowUndefaced
+    ? plan.items.filter(item => item.include && (item.deface === "default" ? method : item.deface) === "none")
+    : [];
+  if (undefacedItems.length) {
+    if (undefacedItems.some(item => !supportsDefacing(item.series))) {
+      reasons.push(`${undefacedItems.length} included series would be saved without defacing (defacing supports MRI only). Tick "Allow exporting without defacing" in Advanced settings to export CT, PET, NM or undefaced MRI.`);
+    } else {
+      reasons.push(`${undefacedItems.length} included series would be saved without defacing. Choose a defacing method, or tick "Allow exporting without defacing" in Advanced settings.`);
+    }
   }
   if (policyError) reasons.push(`Fields to scrub, Always keep: ${policyError}`);
   return reasons;
@@ -226,7 +243,7 @@ export const REASON_LABELS = Object.freeze({
   "defacing-geometry": "defacing changed the image grid unexpectedly",
   "undefaced-not-allowed": "it has no defacing and undefaced export is not allowed",
   "residual-identifier": "an original identifier remained in the output",
-  "unsafe-source": "the source has burned-in text or an incomplete header",
+  "unsafe-source": "burned-in text, incomplete header or unsupported modality",
   "unsupported-suffix": "the converter made an image type that has no output name",
   "invalid-sidecar": "its metadata could not be scrubbed",
 });
@@ -268,6 +285,7 @@ export function planRows(plan, { results = new Map(), live = new Map(), method =
     const errors = distinct(item.errors ?? []);
     const csv = field => (item.rules ?? []).some(rule => rule[field] !== undefined && rule[field] !== "");
     const unsafe = Boolean(series.isBurnedIn || series.incompleteHeader);
+    const unconvertible = Boolean(series.isUnsupportedModality);
     let status = "Ready";
     let flag = "";
     const review = result?.status === "completed" && Boolean(result.reviewRequired || result.keptFreeTextTokens?.length);
@@ -298,7 +316,7 @@ export function planRows(plan, { results = new Map(), live = new Map(), method =
       id: item.id,
       number: index + 1,
       include: Boolean(item.include),
-      includeLocked: unsafe || csv("include"),
+      includeLocked: unsafe || unconvertible || csv("include"),
       original: {
         participant: distinct([series.patientName, series.patientId]).join(" · ") || series.sourceFolder || "",
         source: item.source ?? "",
@@ -306,12 +324,14 @@ export function planRows(plan, { results = new Map(), live = new Map(), method =
         seriesNumber: series.seriesNumber ?? "",
         description: series.description ?? "",
       },
-      type: distinct([item.datatype, item.suffix]).join(" · ") || "unknown",
+      type: unconvertible && series.displayModality
+        ? series.displayModality
+        : (distinct([item.datatype, item.suffix]).join(" · ") || "unknown"),
       path: item.include ? item.path ?? item.outputPath ?? "" : "",
       outputs: result?.outputs ?? [],
       images,
       deface: item.deface,
-      defaceLocked: unsafe || csv("deface"),
+      defaceLocked: unsafe || unconvertible || !supportsDefacing(series) || csv("deface"),
       undefaced: Boolean(item.include) && resolved === "none",
       scrubbed: result?.status === "completed" ? scrubSummary(result) : "",
       review,

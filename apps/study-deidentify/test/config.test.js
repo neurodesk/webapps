@@ -31,6 +31,7 @@ import {
   skipLabel,
   studyForPlan,
   summaryLine,
+  supportsDefacing,
   undefacedCount,
   unusedRows,
 } from "../src/config.js";
@@ -401,4 +402,45 @@ test("browser converter passes raw sidecar text so malformed echo-1 JSON still h
     }),
     /residual identifier/i,
   );
+});
+
+test("CT, PET and NM default to included without defacing while XA is locked out with clear blockers", () => {
+  assert.equal(supportsDefacing({ modality: "MR" }), true);
+  assert.equal(supportsDefacing({ modality: "CT" }), false);
+  assert.equal(supportsDefacing({ modality: "PT" }), false);
+  assert.equal(supportsDefacing({ modality: "NM" }), false);
+
+  const ct = { id: "s1", modality: "CT", suffix: "CT", datatype: "anat", isAnatomical3D: true, defaultInclude: true, volumes: 1, sliceCount: 30 };
+  const pt = { id: "s2", modality: "PT", suffix: "pet", datatype: "pet", isAnatomical3D: true, defaultInclude: true, volumes: 1, sliceCount: 47 };
+  const nm = { id: "s3", modality: "NM", suffix: "nm", datatype: "other", isAnatomical3D: true, defaultInclude: true, volumes: 1, sliceCount: 64 };
+  const xa = { id: "s4", modality: "XA", suffix: "", datatype: "other", isUnsupportedModality: true, displayModality: "XA", isDerivedOrScout: true, defaultInclude: false, volumes: 1, sliceCount: 10, holdReason: "Unsupported modality (XA; NIfTI supports MR, CT, PET, NM)" };
+
+  for (const s of [ct, pt, nm]) {
+    assert.deepEqual(seriesDefaults(s, { method: "allineate" }), { defaultInclude: true, defaultDeface: "none" });
+    assert.deepEqual(seriesDefaults(s, { method: "allineate", defaceAnatOnly: false }), { defaultInclude: true, defaultDeface: "none" });
+  }
+  assert.deepEqual(seriesDefaults(xa, { method: "allineate", skipDerived: false, includeNonAnat: true }), { defaultInclude: false, defaultDeface: "none" });
+
+  const mixedPlan = {
+    errors: [],
+    items: [
+      { id: "s1", series: ct, source: "p1", include: true, deface: "none", datatype: "anat", suffix: "CT", path: "sub-01/anat/sub-01_CT.nii.gz", errors: [], rules: [] },
+      { id: "s4", series: xa, source: "p1", include: false, deface: "none", datatype: "other", suffix: "", errors: [], rules: [] },
+    ],
+  };
+  const rows = planRows(mixedPlan, { method: "allineate" });
+  assert.equal(rows[0].defaceLocked, true);
+  assert.equal(rows[0].includeLocked, false);
+  assert.equal(rows[0].type, "anat · CT");
+  assert.equal(rows[1].includeLocked, true);
+  assert.equal(rows[1].defaceLocked, true);
+  assert.equal(rows[1].type, "XA");
+  assert.equal(rows[1].status, "Left out: Unsupported modality (XA; NIfTI supports MR, CT, PET, NM)");
+
+  const ctBlockers = runBlockers(mixedPlan, { method: "allineate" });
+  assert.match(ctBlockers[0], /defacing supports MRI only/);
+  assert.deepEqual(runBlockers(mixedPlan, { method: "allineate", allowUndefaced: true }), []);
+
+  const xaOnlyPlan = { errors: [], items: [mixedPlan.items[1]] };
+  assert.match(runBlockers(xaOnlyPlan, { method: "allineate" })[0], /No supported NIfTI imaging series found/);
 });

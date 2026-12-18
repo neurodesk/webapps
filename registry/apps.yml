@@ -504,12 +504,12 @@ apps:
     former_paths: [study-deface]
     catalog: neuro
     title: Study De-identify
-    description: De-identify, deface and rename an MRI study for sharing.
+    description: De-identify, deface and rename MRI, CT and PET studies.
     local_mounts: disabled
     categories: [privacy]
     keywords: [defacing, de-identification, anonymisation, anonymization, PHI, DICOM, BIDS, batch, renaming, data sharing, MindGrab]
     anatomy: [brain]
-    modalities: [mri]
+    modalities: [mri, ct, pet]
     inputs: [dicom, nifti, csv]
     hardware: webgpu-optional
     legacy_domain: null

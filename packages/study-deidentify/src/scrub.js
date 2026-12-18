@@ -74,6 +74,14 @@ export const NON_IDENTIFIER_TECHNICAL_FIELDS = Object.freeze(new Set([
   ...ALLOWED_EXTRA_FIELDS, 'ShimSetting', 'TablePosition', 'PartialFourierDirection',
   'ImageOrientationText', 'PercentPhaseFieldOfView', 'PhotometricInterpretation',
   'BitsAllocated', 'BitsStored', 'RawImage',
+  'ConvolutionKernel', 'FilterType', 'RotationDirection', 'ExposureModulationType',
+  'RescaleType', 'Units', 'DecayCorrection', 'WindowCenter', 'WindowWidth', 'BodyPartExamined',
+  'RadionuclideTotalDose', 'RadionuclideHalfLife', 'RadionuclidePositronFraction',
+  'InjectedRadioactivity', 'InjectedRadioactivityUnits', 'FrameDuration', 'FrameTimesStart',
+  'ImageDecayCorrected', 'ImageDecayCorrectionTime', 'TracerName', 'TracerRadionuclide',
+  'SpecificRadioactivity', 'ModeOfAdministration', 'ReconFilterType', 'ReconFilterSize',
+  'ReconMethodName', 'ReconMethodParameterLabels', 'ReconMethodParameterUnits',
+  'ReconMethodParameterValues', 'ReconMethodImplementationVersion',
 ]));
 
 export function defaultPolicy(input = 'strict') {

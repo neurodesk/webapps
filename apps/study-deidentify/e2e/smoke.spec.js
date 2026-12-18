@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { gunzipSync, unzipSync } from "fflate";
 import { exampleCachePath, fillExampleCache } from "../../../scripts/lib/example-asset-cache.mjs";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
-import { PATIENTS, canaries, clinicalCsv, installFakeDirectoryPicker, phantomSeries } from "./phantom.mjs";
+import { PATIENTS, canaries, clinicalCsv, ctPhantomSeries, installFakeDirectoryPicker, phantomSeries, xaPhantomSeries } from "./phantom.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -722,7 +722,7 @@ test("an automation run starts from the documented defaults and never leaves a f
   expect(allowed.report.provenance).toMatchObject({ method: "none", preset: "strict", layout: "bids", seriesSaved: 1, seriesNotSaved: 0 });
   await expect(page.locator("#preset")).toHaveValue("strict");
   await expect(page.locator("#descriptionNames")).not.toBeChecked();
-  await expect(page.locator("#datasetName")).toHaveValue("De-identified MRI study");
+  await expect(page.locator("#datasetName")).toHaveValue("De-identified imaging study");
   await expect(page.locator("#scrubExtra")).toHaveValue("");
   const download = page.waitForEvent("download");
   await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("download", { artifactId: "archive" }));
@@ -824,4 +824,69 @@ test("dropping a study and naming CSV together loads both, and replacing a wrong
   await page.locator("#scrubSettings > summary").click();
   await expect(page.locator("#scrubNiftiHeader")).toBeChecked();
   await expect(page.locator("#scrubNiftiHeader")).toBeDisabled();
+});
+
+test("brain CT exports cleanly with FN SN + DOB CSV matching while XA is clearly excluded", async ({ page }) => {
+  test.setTimeout(RUN_TIMEOUT);
+  const patient = { ...PATIENTS.first, name: "Quillfeather^Zenobia^Marie" };
+  const words = [...canaries(patient, [1, 2]), "17-Sep-1963"];
+  await page.goto("/");
+  await page.locator("#imageInput").setInputFiles([
+    ...ctPhantomSeries(patient, { series: 1 }),
+    ...xaPhantomSeries(patient, { series: 2 }),
+  ]);
+  await expect(page.locator("#fileInfo")).toHaveText("1 participant · 2 series · 28 files");
+
+  // Collaborator CSV: FN SN (no middle name) + DOB without UR number matches SN^FN^Middle cleanly.
+  await page.locator("#mappingInput").setInputFiles({
+    name: "names.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("patient name,DOB,UR number,research ID\nZenobia Quillfeather,17-Sep-1963,,RES-101\n"),
+  });
+  await expect(page.locator("#planWarnings")).toContainText(/normalization/i);
+  const rows = page.locator("#studyRows tr");
+  await expect(rows).toHaveCount(2);
+
+  // CT series is planned as anat · CT with Defacing locked to None and triggers the MRI-only defacing blocker.
+  const ctRow = rows.nth(0);
+  await expect(ctRow).toContainText("anat · CT");
+  await expect(ctRow).toContainText("sub-RES101/anat/sub-RES101_CT.nii.gz");
+  await expect(ctRow).toContainText("Ready · verify normalized match");
+  await expect(ctRow.locator('select[data-control="deface"]')).toHaveValue("none");
+  await expect(ctRow.locator('select[data-control="deface"]')).toBeDisabled();
+
+  // XA series is clearly left out and locked against accidental inclusion.
+  const xaRow = rows.nth(1);
+  await expect(xaRow).toContainText("XA");
+  await expect(xaRow).toContainText("Left out: Unsupported modality (XA; NIfTI supports MR, CT, PET, NM)");
+  await expect(xaRow.locator('input[data-control="include"]')).not.toBeChecked();
+  await expect(xaRow.locator('input[data-control="include"]')).toBeDisabled();
+
+  await expect(page.locator("#planMessage")).toContainText("defacing supports MRI only");
+  await expect(page.locator("#runButton")).toBeDisabled();
+  await expectCleanChrome(page, words, "CT + XA plan");
+
+  await page.locator("#allowUndefaced").check();
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Study saved · 1 series", { timeout: RUN_TIMEOUT });
+  await expect(ctRow).toContainText("Saved · review before sharing");
+  await expectCleanChrome(page, words, "CT saved");
+
+  const archive = await downloadArchive(page);
+  const entries = unzipSync(archive);
+  expect(Object.keys(entries)).toContain("sub-RES101/anat/sub-RES101_CT.nii.gz");
+  expect(Object.keys(entries)).toContain("sub-RES101/anat/sub-RES101_CT.json");
+  expectNoIdentifier(Buffer.from(archive).toString("latin1"), words, "CT archive");
+  for (const [name, bytes] of Object.entries(entries)) {
+    const content = name.endsWith(".nii.gz") ? gunzipSync(bytes) : bytes;
+    expectNoIdentifier(Buffer.from(content).toString("latin1"), words, name);
+  }
+  const sidecar = JSON.parse(Buffer.from(entries["sub-RES101/anat/sub-RES101_CT.json"]).toString("utf8"));
+  expect(sidecar.Modality).toBe("CT");
+  expect(sidecar.PatientName).toBeUndefined();
+  const report = JSON.parse(Buffer.from(entries["deidentification_report.json"]).toString("utf8"));
+  expect(report.completed).toBe(1);
+  expect(report.series[0].defaced).toBe(false);
+  expect(report.series[0].reviewRequired).toBe(true);
 });
