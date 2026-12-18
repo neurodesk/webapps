@@ -6787,3 +6787,45 @@ apps:
         title: University of Pennsylvania Glioblastoma (UPenn-GBM) TCIA cohort (CC BY 4.0)
         reference: "Bakas S, Sako C, Akbari H, Bilello M, Sotiras A, Shukla G, Rudie JD, Santamaría NF, Kazerooni AF, Pati S, Rathore S, Mamourian E, Ha SM, Parker W, Doshi J, Baid U, Bergman M, Binder ZA, Verma R, Lustig RA, Desai AS, Bagley SJ, Mourelatos Z, Morrissette J, Watt CD, Brem S, Wolf RL, Melhem ER, Nasrallah MP, Mohan S, O'Rourke DM, Davatzikos C. The University of Pennsylvania glioblastoma (UPenn-GBM) cohort: advanced MRI, clinical, genomics, & radiomics. Scientific Data. 2022;9:453."
         doi: 10.1038/s41597-022-01560-7
+
+  cest-mri:
+    about:
+      - "CEST-MRI computes B0-corrected Chemical Exchange Saturation Transfer (CEST) Z-spectra, magnetization transfer ratio asymmetry (MTRasym, %), spillover-corrected inverse Z-spectrum contrast (MTRrex, %), and multi-pool Lorentzian decomposition maps (Water, Amide +3.5 ppm, rNOE −3.5 ppm, and broad Semisolid MT −2.5 ppm) directly in this browser from 4D Z-spectrum series. It supports unsaturated M0 reference normalization in arbitrary frame ordering, voxelwise B0 shift correction via Reinsch cubic smoothing splines (csaps), 1-pool WASSR-style water Lorentzian fitting, or an uploaded 3D external B0 map in ppm, strict shifted-domain coverage guards, and bounded Levenberg–Marquardt multi-pool Lorentzian fitting with analytical Jacobians. Kernels are verified against pinned Python (csaps 1.3.3, SciPy 1.18.1) and GNU Octave 8.4 + CEST_EVAL references; outputs are for research and educational use and are not clinically validated."
+    packages:
+      - { name: "@neurodesk/cest-mri", url: "https://github.com/neurodesk/webapps/tree/main/packages/cest-mri", role: "browser CEST-MRI engine (Reinsch csaps smoothing spline, WASSR-style water Lorentzian, MTRasym/MTRrex, 3-pool/4-pool Lorentzian fitting)" }
+      - { name: Neurodesk analysis workspace, url: "https://github.com/neurodesk/webapps", role: "worker orchestration, CSV tables, provenance, and WebMCP contract" }
+      - { name: Canvas 2D, url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "slice viewer and Z-spectrum / MTRasym plots" }
+      - { name: dcm2niix (WebAssembly), url: "https://github.com/rordenlab/dcm2niix", role: "DICOM to NIfTI conversion when a DICOM study is supplied" }
+    citations:
+      - group: B0 correction and smoothing splines
+        title: Water saturation shift referencing (WASSR) for CEST B0 correction
+        reference: "Kim M, Gillen J, Landman BA, Zhou J, van Zijl PCM. Water saturation shift referencing (WASSR) for chemical exchange saturation transfer (CEST) experiments. Magnetic Resonance in Medicine. 2009;61(6):1441–1450."
+        doi: 10.1002/mrm.21873
+      - group: B0 correction and smoothing splines
+        title: Smoothing by spline functions
+        reference: "Reinsch CH. Smoothing by spline functions. Numerische Mathematik. 1967;10(3):177–183."
+        doi: 10.1007/bf02162161
+      - group: Multi-pool Lorentzian fitting and inverse Z-spectrum analysis
+        title: Multi-pool Lorentzian separation of CEST, MT, and direct water spillover
+        reference: "Zaiss M, Schmitt B, Bachert P. Quantitative separation of CEST effect from magnetization transfer and spillover effects by Lorentzian-line-fit analysis of z-spectra. Journal of Magnetic Resonance. 2011;211(2):149–155."
+        doi: 10.1016/j.jmr.2011.05.001
+      - group: Multi-pool Lorentzian fitting and inverse Z-spectrum analysis
+        title: Inverse Z-spectrum analysis (MTRrex) for spillover-corrected CEST contrast
+        reference: "Zaiss M, Xu J, Goerke S, Khan IS, Singer RJ, Gore JC, Gochberg DF, Bachert P. Inverse Z-spectrum analysis for spillover-, MT-, and T1-corrected steady-state pulsed CEST-MRI — application to pH-weighted MRI of acute stroke. NMR in Biomedicine. 2014;27(3):240–252."
+        doi: 10.1002/nbm.3054
+      - group: Clinical APTw and Pulseq-CEST standards
+        title: Consensus recommendations on clinical APT-weighted imaging at 3T
+        reference: "Zhou J, Zaiss M, Knutsson L, Sun PZ, Ahn SS, Aime S, Bachert P, Blakeley JO, Cai K, Chappell MA, Chen M, Gochberg DF, Goerke S, Heo HY, Jiang S, Jin T, Kim SG, Laterra J, Paech D, Pagel MD, Park JE, Reddy R, Sakata A, Sartoretti-Schefer S, Sherry AD, Smith SA, Stanisz GJ, Sundgren PC, Togao O, Vandsburger M, Wen Z, Wu Y, Zhang Y, Zhu W, Zu Z, van Zijl PCM. Review and consensus recommendations on clinical APT-weighted imaging approaches at 3T: Application to brain tumors. Magnetic Resonance in Medicine. 2022;88(2):546–574."
+        doi: 10.1002/mrm.29241
+      - group: Clinical APTw and Pulseq-CEST standards
+        title: Pulseq-CEST open sequence and evaluation standard
+        reference: "Herz K, Mueller S, Perlman O, Zaitsev M, Knutsson L, Sun PZ, Zhou J, van Zijl P, Heinecke K, Schuenke P, Farrar CT, Zaiss M. Pulseq-CEST: Towards multi-site multi-vendor compatibility and reproducibility of CEST experiments using an open-source sequence standard. Magnetic Resonance in Medicine. 2021;86(4):1845–1858."
+        doi: 10.1002/mrm.28825
+      - group: Example datasets
+        title: MAGMA 2025 3T Pulseq-CEST Phantom Data (Zenodo 15053086, CC BY 4.0)
+        reference: "Liebeskind A. MAGMA_2025 Phantom Data [Dataset]. Zenodo. 2025."
+        doi: 10.5281/zenodo.15053086
+      - group: Example datasets
+        title: 11.7T Mouse Glioblastoma CEST-MRI (Science Advances, Zenodo 21827753, CC BY 4.0)
+        reference: "Ghaemi G, Lopez-Bertoni H, Duddannaya S, Sall S, Laterra J, Liu G, Bulte JWM. High mannose content of mesenchymal glioblastoma correlates with hydroxyl proton transfer-weighted (HPTw) MRI as noninvasive biomarker of tumor aggressiveness. Science Advances. 2026."
+        doi: 10.1126/sciadv.adz5324

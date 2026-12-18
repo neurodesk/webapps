@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import { parseTable } from "../packages/analysis-workspace/src/tables.js";
 import { readNiftiVolume } from "../packages/components/src/file-io/nifti-volume.js";
+import { readNiftiFrames } from "../packages/components/src/file-io/NiftiUtils.js";
 
 // Measurements from the pinned studies in docs/quality/analysis-examples.md.
 const near = (value, target, tolerance = 0.001) =>
@@ -227,6 +228,18 @@ const checks = {
     near(rows[0].last, 31);
     near(rows[0].change, 5);
   },
+  "cest-mri": (rows) => {
+    assert.equal(rows.length, 5);
+    assert.equal(rows[0].region, "Whole Mask");
+    near(rows[0].valid_voxels, 1059, 1);
+    near(rows[0].rex_valid_voxels, 1059, 1);
+    near(rows[0].mtr_asym_median_pct, 0.626, 0.01);
+    near(rows[0].b0_median_ppm, -0.02, 0.005);
+    const roi1 = rows.find((r) => r.region === "ROI 1");
+    const roi3 = rows.find((r) => r.region === "ROI 3");
+    near(roi1.mtr_asym_mean_pct, 2.322, 0.02);
+    near(roi3.mtr_asym_mean_pct, -1.272, 0.02);
+  },
 };
 
 export const analysisApps = Object.keys(checks);
@@ -352,6 +365,13 @@ const imageReferences = {
     k2: [[0, 0], [20703, -0.038226], [31672, 0.004207]],
     valid_mask: [[0, 0], [20703, 1], [31672, 1]],
   },
+  "cest-mri": {
+    dims: [64, 64, 1],
+    mtr_asym_pct: [[0, 0], [2014, 2.235766], [984, -1.054706]],
+    mtr_rex_pct: [[0, 0], [2014, 11.210068], [984, -6.671993]],
+    b0_ppm: [[0, 0], [2014, -0.039316], [984, -0.175122]],
+    z_target: [[0, 0], [2014, 0.435551], [984, 0.402901]],
+  },
 };
 
 async function checkExports(id, rows, download) {
@@ -363,7 +383,8 @@ async function checkExports(id, rows, download) {
   if (imageReferences[id]) {
     const { dims, ...maps } = imageReferences[id];
     for (const [role, samples] of Object.entries(maps)) {
-      const image = readNiftiVolume(await read(role, "nii"));
+      const raw = await read(role, "nii");
+      const image = dims.some((d) => d < 2) ? readNiftiFrames(raw) : readNiftiVolume(raw);
       assert.deepEqual(image.dims, dims, role);
       for (const [index, expected] of samples) near(image.data[index], expected);
     }

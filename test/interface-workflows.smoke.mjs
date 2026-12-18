@@ -1815,6 +1815,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#teMs')).toHaveValue('35');
   });
+  await check('cest-mri', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#smoothingParam')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#smoothingParam').fill('0.99');
+    await advanced.tap();
+    await expect(page.locator('#smoothingParam')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#smoothingParam')).toHaveValue('0.99');
+    await page.locator('#targetOffsetPpm').fill('2.0');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#targetOffsetPpm')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#targetOffsetPpm')).toHaveValue('2.0');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

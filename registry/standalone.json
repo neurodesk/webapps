@@ -6058,6 +6058,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "cest-mri": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {
