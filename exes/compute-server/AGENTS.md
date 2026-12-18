@@ -19,3 +19,9 @@
 - An app whose processing is not in the browser overrides `execution` in `registry/app-information.yml`
   and states the data flow in its own Privacy template. The desktop suite reaches a compute server only
   through `NEURODESK_COMPUTE_ORIGINS`.
+- Release automation: to publish a new `neurodesk-compute` Linux x64 archive, bump `version` in
+  `exes/compute-server/Cargo.toml` (and `Cargo.lock`) to `MAJOR.MINOR.YYYYMMDD`. On push to `main`,
+  `.github/workflows/compute-server-native.yml` builds, verifies (`scripts/verify-compute-release.mjs`),
+  publishes `neurodesk-compute-v<version>` when that tag does not yet exist, and dispatches
+  `standalone-catalog` so `registry/standalone.json` updates every `neurodesk-compute` app and redeploys
+  the site automatically. Keep `scripts/verify-compute-release.mjs` free of external packages.

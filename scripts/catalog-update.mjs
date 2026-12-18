@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util';
 import { nativeReleases, portableSpecs, portableSpecsAt } from './lib/native-releases.mjs';
 import { loadAppsRegistry } from './lib/apps-registry.mjs';
 import { validateStandalone } from './lib/standalone.mjs';
-import { applyCatalogUpdate, catalogUpdate, inheritHistoricalModelMetadata, parseReleases, releaseFromTag, releaseSources, suiteReleases, unlistedReleases } from './lib/standalone-import.mjs';
+import { applyCatalogUpdate, catalogUpdate, COMPUTE_SERVER_ID, inheritHistoricalModelMetadata, parseReleases, releaseFromTag, releaseSources, suiteReleases, unlistedReleases } from './lib/standalone-import.mjs';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, tag: { type: 'string' }, missing: { type: 'boolean' }, 'partial-ok': { type: 'boolean' } } });
 if (!values.out) throw new Error('--out is required');
@@ -35,7 +35,7 @@ async function fetchText(url) {
 const currentSpecs = await portableSpecs();
 const nativeAt = (tag) => nativeReleases(inheritHistoricalModelMetadata(portableSpecsAt(`refs/tags/${tag}`), currentSpecs));
 let releases = parseReleases(positionals);
-if (values.tag && suites.has(releaseFromTag(values.tag)?.id)) {
+if (values.tag && (suites.has(releaseFromTag(values.tag)?.id) || releaseFromTag(values.tag)?.id === COMPUTE_SERVER_ID)) {
   releases = [releaseFromTag(values.tag)];
 } else if (values.tag) {
   const release = releaseFromTag(values.tag);
@@ -97,5 +97,8 @@ if (values.missing) {
 } else {
   update = await catalogUpdate(catalog, releases, { fetchRelease, fetchText, nativeAt, suites });
 }
-for (const { id, version, downloads, suite } of update) console.log(`${id}@${version}: ${(downloads ?? suite.downloads).length} verified downloads`);
+for (const { id, version, downloads, suite, computeServer } of update) {
+  const count = downloads ? downloads.length : suite ? suite.downloads.length : computeServer ? 1 : 0;
+  console.log(`${id}@${version}: ${count} verified downloads`);
+}
 await writeFile(values.out, `${JSON.stringify(update, null, 2)}\n`);

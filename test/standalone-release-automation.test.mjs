@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,8 @@ import { openStandalone } from '../packages/components/src/ui/renderStandalone.j
 import { loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
 import { EMBEDDED_VERSION_SITES } from '../scripts/lib/app-versions.mjs';
 import { nativeReleases, portableSpecs, portableSpecsAt } from '../scripts/lib/native-releases.mjs';
-import { applyCatalogUpdate, catalogReleases, catalogUpdate, checkReceipt, checkUpdateAssets, filterVerifiedUpdate, inheritHistoricalModelMetadata, parseReleases, releaseFromTag, suiteReleases as registrySuiteReleases, unlistedReleases } from '../scripts/lib/standalone-import.mjs';
+import { applyCatalogUpdate, catalogReleases, catalogUpdate, checkReceipt, checkUpdateAssets, COMPUTE_SERVER_ID, computeServerArchiveName, computeServerMetadataName, filterVerifiedUpdate, inheritHistoricalModelMetadata, parseReleases, releaseFromTag, suiteReleases as registrySuiteReleases, unlistedReleases } from '../scripts/lib/standalone-import.mjs';
+import { verifyComputeReleaseDir } from '../scripts/verify-compute-release.mjs';
 
 const CATALOG_DISPATCH = 'gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=standalone-catalog -f "client_payload[releases]=$RELEASE"';
 
@@ -578,7 +580,7 @@ test('the catalog workflow computes without write access and publishes without r
 });
 
 test('the scripts release jobs run without installing dependencies import only Node built-ins', async () => {
-  const pending = ['../scripts/dispatch-native-release.mjs', '../scripts/apply-catalog-update.mjs', '../scripts/verify-catalog-update.mjs', '../scripts/check-native-receipts.mjs'].map((path) => new URL(path, import.meta.url));
+  const pending = ['../scripts/dispatch-native-release.mjs', '../scripts/apply-catalog-update.mjs', '../scripts/verify-catalog-update.mjs', '../scripts/check-native-receipts.mjs', '../scripts/verify-compute-release.mjs'].map((path) => new URL(path, import.meta.url));
   const seen = new Set();
   while (pending.length) {
     const url = pending.pop();
@@ -602,4 +604,170 @@ test('an external release is linked from its pins, never imported or dispatched 
   await assert.rejects(update(catalog, verifiedRelease(['tool-1.0.20261030-linux-x64.tar.gz'], 'tool-v1.0.20261030'), natives, 'tool@1.0.20261030'), /ships no native command line built here/);
   const greedy = new Map([['greedy', { packageDir: 'packages/tool', spec: { ...external, app: 'greedy' } }]]);
   assert.throws(() => nativeReleases(greedy), /linux-x64 claimed by both greedy-native\.yml and owner\/tool/);
+});
+
+function computeRelease(version, { digit = 'd', size = 12345, draft = false, prerelease = false } = {}) {
+  const archive = computeServerArchiveName(version);
+  const checksum = `${archive}.sha256`;
+  const metadata = computeServerMetadataName(version);
+  const tag = `${COMPUTE_SERVER_ID}-v${version}`;
+  const url = (name) => `https://github.com/neurodesk/webapps/releases/download/${tag}/${name}`;
+  const sha256 = digit.repeat(64);
+  return {
+    tag,
+    sha256,
+    release: {
+      tag_name: tag,
+      draft,
+      prerelease,
+      assets: [
+        { name: archive, digest: `sha256:${sha256}`, size, browser_download_url: url(archive) },
+        { name: checksum, digest: `sha256:${'e'.repeat(64)}`, size: 114, browser_download_url: url(checksum) },
+        { name: metadata, digest: `sha256:${'f'.repeat(64)}`, size: 400, browser_download_url: url(metadata) },
+      ],
+    },
+    fetchText: async (targetUrl) => {
+      if (targetUrl.endsWith('.sha256')) return `${sha256}  ${archive}\n`;
+      if (targetUrl.endsWith('.json')) return JSON.stringify({ schemaVersion: 1, version, platform: 'linux-x64', archive, bytes: size, sha256 });
+      throw new Error(`Unexpected URL ${targetUrl}`);
+    },
+  };
+}
+
+test('a verified neurodesk-compute release updates every neurodesk-compute app, preserves preview/newer entries, and rejects tampered assets', async () => {
+  const v4 = computeRelease('0.4.20261218');
+  const catalog = {
+    apps: {
+      nesvor: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server', download: { version: '0.1.20260930', url: 'https://github.com/neurodesk/webapps/releases/download/nesvor-v0.3.20260930/neurodesk-compute-0.1.20260930-linux-x64.tar.gz' } } },
+      'cryo-em': { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, runner: 'slurm', documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server' } },
+      histo2mri: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, tool: 'histo2mri', gpu: 'optional', documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server', download: { version: '0.5.20261220', url: 'https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.5.20261220/neurodesk-compute-0.5.20261220-linux-x64.tar.gz' } } },
+      previewApp: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server', download: { preview: true, filename: 'neurodesk-compute-0.1.20260921-linux-x64.tar.gz', url: '/previewApp/downloads/neurodesk-compute-0.1.20260921-linux-x64.tar.gz', checksumUrl: '/previewApp/downloads/neurodesk-compute-0.1.20260921-linux-x64.tar.gz.sha256', bytes: 100, sha256: 'a'.repeat(64) } } },
+    },
+  };
+  const changes = await catalogUpdate(catalog, parseReleases(['neurodesk-compute@0.4.20261218']), {
+    fetchRelease: async () => v4.release,
+    fetchText: v4.fetchText,
+    nativeAt: () => new Map(),
+  });
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].computeServer.filename, 'neurodesk-compute-0.4.20261218-linux-x64.tar.gz');
+  await checkUpdateAssets(changes, async () => v4.release);
+  applyCatalogUpdate(catalog, changes);
+  assert.equal(catalog.apps.nesvor.computeServer.download.version, '0.4.20261218');
+  assert.equal(catalog.apps['cryo-em'].computeServer.download.sha256, v4.sha256);
+  assert.equal(catalog.apps.histo2mri.computeServer.download.version, '0.5.20261220', 'a newer listed compute server is kept over an older update');
+  assert.equal(catalog.apps.previewApp.computeServer.download.preview, true, 'a preview compute download is untouched');
+
+  await assert.rejects(
+    checkUpdateAssets(changes, async () => computeRelease('0.4.20261218', { digit: '9' }).release),
+    /no longer serves the bytes/,
+  );
+  await assert.rejects(
+    catalogUpdate(catalog, parseReleases(['neurodesk-compute@0.4.20261218']), {
+      fetchRelease: async () => computeRelease('0.4.20261218', { draft: true }).release,
+      fetchText: v4.fetchText,
+      nativeAt: () => new Map(),
+    }),
+    /not released yet/,
+  );
+  await assert.rejects(
+    catalogUpdate(catalog, parseReleases(['neurodesk-compute@0.4.20261218']), {
+      fetchRelease: async () => v4.release,
+      fetchText: async (targetUrl) => (targetUrl.endsWith('.sha256') ? `${'0'.repeat(64)}  ${computeServerArchiveName('0.4.20261218')}\n` : v4.fetchText(targetUrl)),
+      nativeAt: () => new Map(),
+    }),
+    /does not match GitHub's archive digest/,
+  );
+  await assert.rejects(
+    catalogUpdate(catalog, parseReleases(['neurodesk-compute@0.4.20261218']), {
+      fetchRelease: async () => v4.release,
+      fetchText: async (targetUrl) => (targetUrl.endsWith('.json') ? JSON.stringify({ version: '0.4.20261218', platform: 'linux-x64', archive: computeServerArchiveName('0.4.20261218'), bytes: 999, sha256: v4.sha256 }) : v4.fetchText(targetUrl)),
+      nativeAt: () => new Map(),
+    }),
+    /does not match the released archive/,
+  );
+  assert.throws(
+    () => applyCatalogUpdate({ apps: { plain: { downloads: [] } } }, changes),
+    /no app in the Standalone catalog uses neurodesk-compute/,
+  );
+  await assert.rejects(
+    catalogUpdate({ apps: { previewOnly: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, download: { preview: true } } } } }, parseReleases(['neurodesk-compute@0.4.20261218']), {
+      fetchRelease: async () => v4.release,
+      fetchText: v4.fetchText,
+      nativeAt: () => new Map(),
+    }),
+    /no app in the Standalone catalog uses neurodesk-compute/,
+  );
+});
+
+test('unlistedReleases discovers newer or missing neurodesk-compute releases once published', () => {
+  const older = computeRelease('0.3.20261111').release;
+  const newer = computeRelease('0.4.20261218').release;
+  const draft = computeRelease('0.5.20261220', { draft: true }).release;
+  const missingJson = { ...computeRelease('0.6.20261221').release, assets: computeRelease('0.6.20261221').release.assets.filter((item) => !item.name.endsWith('.json')) };
+  const missingSha = { ...computeRelease('0.6.20261222').release, assets: computeRelease('0.6.20261222').release.assets.filter((item) => !item.name.endsWith('.sha256')) };
+  const archiveUrl = newer.assets[0].browser_download_url;
+  const staleCatalog = {
+    apps: {
+      nesvor: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, download: { version: '0.3.20261111', url: older.assets[0].browser_download_url } } },
+      histo2mri: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, download: { version: '0.4.20261218', url: archiveUrl } } },
+    },
+  };
+  assert.deepEqual(unlistedReleases(staleCatalog, [draft, missingJson, missingSha, newer, older], new Map()), [{ id: COMPUTE_SERVER_ID, version: '0.4.20261218' }]);
+  const relinkCatalog = {
+    apps: {
+      nesvor: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, download: { version: '0.4.20261218', url: 'https://github.com/neurodesk/webapps/releases/download/nesvor-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz' } } },
+    },
+  };
+  assert.deepEqual(unlistedReleases(relinkCatalog, [newer], new Map()), [{ id: COMPUTE_SERVER_ID, version: '0.4.20261218' }]);
+  assert.deepEqual(unlistedReleases({ apps: { plain: { downloads: [] } } }, [newer], new Map()), []);
+  const currentCatalog = {
+    apps: {
+      nesvor: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, download: { version: '0.4.20261218', url: archiveUrl } } },
+      histo2mri: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, download: { version: '0.4.20261218', url: archiveUrl } } },
+    },
+  };
+  assert.deepEqual(unlistedReleases(currentCatalog, [draft, missingJson, missingSha, newer, older], new Map()), []);
+});
+
+test('verifyComputeReleaseDir checks archive bytes against .sha256 and .json before release creation', async () => {
+  const dir = await mkdtemp(join(process.env.TMPDIR || tmpdir(), 'verify-compute-'));
+  try {
+    const version = '0.4.20261218';
+    const archive = computeServerArchiveName(version);
+    const content = Buffer.from('synthetic-compute-tarball');
+    const sha256 = createHash('sha256').update(content).digest('hex');
+    await writeFile(join(dir, archive), content);
+    await writeFile(join(dir, `${archive}.sha256`), `${sha256}  ${archive}\n`);
+    await writeFile(join(dir, computeServerMetadataName(version)), JSON.stringify({ schemaVersion: 1, version, platform: 'linux-x64', archive, bytes: content.length, sha256 }));
+    const verified = await verifyComputeReleaseDir(dir, version);
+    assert.deepEqual(verified, { archiveName: archive, checksumName: `${archive}.sha256`, metadataName: computeServerMetadataName(version), bytes: content.length, sha256 });
+    await writeFile(join(dir, `${archive}.sha256`), `${'0'.repeat(64)}  ${archive}\n`);
+    await assert.rejects(verifyComputeReleaseDir(dir, version), /checksum does not match/);
+    await writeFile(join(dir, `${archive}.sha256`), `${sha256}  ${archive}\n`);
+    await writeFile(join(dir, computeServerMetadataName(version)), JSON.stringify({ schemaVersion: 1, version, platform: 'linux-x64', archive, bytes: content.length + 1, sha256 }));
+    await assert.rejects(verifyComputeReleaseDir(dir, version), /metadata does not match/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('compute-server-native publishes new versions automatically on main and announces them to standalone-catalog', async () => {
+  const flow = await workflow('compute-server-native.yml');
+  assert.equal(flow.on.workflow_dispatch.inputs.publish_release.type, 'boolean');
+  assert.equal(flow.jobs['draft-release'].if, "github.event_name == 'workflow_dispatch' && inputs.draft_release && !inputs.publish_release");
+  const release = flow.jobs.release;
+  assert.equal(release.if, "needs.build.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish_release))");
+  assert.deepEqual(release.permissions, { contents: 'write' });
+  assert.equal(release.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
+  assert.ok(!release.steps.some((step) => step.uses?.startsWith('pnpm/') || /\b(pnpm|npm) (install|ci)\b/.test(step.run || '')), 'no dependency code runs with the write token');
+  const targetStep = release.steps.find((step) => step.id === 'target');
+  assert.ok(targetStep.run.includes('git/ref/tags/$tag'), 'refuses to publish over an orphan git tag');
+  assert.ok(targetStep.run.includes('Draft release $tag already exists'), 'warns when a leftover draft blocks auto-publish');
+  const publishStep = release.steps.find((step) => step.name === 'Verify and publish release');
+  assert.ok(publishStep.run.includes('node scripts/verify-compute-release.mjs release-assets "$VERSION"'));
+  assert.ok(publishStep.run.includes('--latest=false'));
+  assert.equal(release.steps.at(-1).run, CATALOG_DISPATCH);
+  const catalogUpdateSource = await readFile(new URL('../scripts/catalog-update.mjs', import.meta.url), 'utf8');
+  assert.match(catalogUpdateSource, /releaseFromTag\(values\.tag\)\?\.id === COMPUTE_SERVER_ID/, 'catalog-update --tag accepts neurodesk-compute release events');
 });
