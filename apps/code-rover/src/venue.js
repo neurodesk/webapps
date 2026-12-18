@@ -113,8 +113,7 @@ export function classroomCheck(probe, connected) {
     ...lines.map(([, el]) => el),
   );
   function clear() {
-    if (!job) return;
-    job.abort();
+    job?.abort();
     job = null;
     for (const [, el] of lines) el.textContent = '';
     run.disabled = false;

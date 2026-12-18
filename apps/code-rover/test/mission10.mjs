@@ -206,6 +206,16 @@ try {
     [1, 7, 13],
   );
   assert(!JSON.stringify(work).includes('LOCAL_CONTROLLER'));
+  if (!process.env.COURSE_TEST_URL) {
+    await see(host, '#venueCheck3', 'NumPy ran correctly');
+    await host.evaluate(() => document.getElementById('endClass').click());
+    await host.locator('#lounge:visible').waitFor();
+    await host.click('#createRoom');
+    await host.locator('#testVenue:visible').waitFor();
+    await expect(host.locator('#classCode')).not.toContainText(room);
+    for (let i = 0; i < 4; i++) await expect(host.locator('#venueCheck' + i)).toBeEmpty();
+    console.log('New room starts with all four previous classroom results cleared.');
+  }
   assert.deepEqual(errors, []);
 } finally {
   host.once('dialog', (d) => d.accept());
