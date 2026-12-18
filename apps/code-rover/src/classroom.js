@@ -304,6 +304,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     $('createRoom').disabled = $('joinRoom').disabled = $('lecturerKey').disabled = on;
   };
 
+  const classroomImports=s=>(s.campaign?activity(s.campaign.week,false):taskFor(s))?.imports || [];
   function preheat(s) {
     clearTimeout(warmup);
     show('pythonReady', !s.host);
@@ -314,7 +315,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       send({type:'ready',value:'paper'});
       return;
     }
-    const imports = (s.campaign?activity(s.campaign.week,false):taskFor(s))?.imports || [];
+    const imports = classroomImports(s);
     if(notebook.readyFor(imports)){
       announce('pythonReady','Python ready');send({type:'ready',value:'ready'});return;
     }
@@ -325,8 +326,9 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     const timer = warmup = setTimeout(async () => {
       const message = await notebook.prepare(imports);
       if (timer === warmup) {
-        announce('pythonReady', message);
-        send({type:'ready',value:message.startsWith('Python')?'ready':'failed'});
+        const ready=notebook.readyFor(imports);
+        announce('pythonReady',ready ? 'Python ready' : message);
+        send({type:'ready',value:ready?'ready':'failed'});
       }
     }, delay);
   }
@@ -789,7 +791,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     },
     stop: tools.stop,
     warmed() {
-      if (connected && state?.me) {
+      if (connected && state?.me && notebook.readyFor(classroomImports(state))) {
         announce('pythonReady','Python ready');
         send({type:'ready',value:'ready'});
       }

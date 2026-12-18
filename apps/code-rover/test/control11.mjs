@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dispatchRounds } from '../src/dispatch.js';
+import { semesterKey } from '../src/save-keys.js';
 import { systemsRounds } from '../src/systems-lab.js';
 const url = process.env.COURSE_TEST_URL || 'http://127.0.0.1:49771/';
 const start = Date.now(),
@@ -16,6 +17,20 @@ async function visit(path, host = false) {
     reducedMotion: 'reduce',
   });
   p.setDefaultTimeout(18000);
+  if (host)
+    await p.addInitScript(
+      (key) =>
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            schema: 19,
+            goal: 14,
+            plans: {},
+            records: { 1800000000000: { lessons: [], units: Array(14).fill(0), relays: 1023 } },
+          }),
+        ),
+      semesterKey,
+    );
   p.on('pageerror', (e) => {
     console.error(e.message);
     errors.push(e.message);
@@ -50,6 +65,46 @@ try {
   await student.check('#lowData');
   await student.click('#joinRoom');
   await see(student, '#pythonReady', 'Low bandwidth');
+  if (!process.env.COURSE_TEST_URL) {
+    // Hold the first preload before the interpreter responds. Returning from
+    // low bandwidth while that worker exists must not imply a successful boot.
+    const statuses = [];
+    await student.evaluate(() => {
+      const original = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...args) {
+        if (!message?.preload) return original.call(this, message, ...args);
+        const fail = () =>
+          this.dispatchEvent(
+            new MessageEvent('message', { data: { type: 'startupError', message: 'Test offline' } }),
+          );
+        if (window.failLoads) queueMicrotask(fail);
+        else window.breakColdStart = fail;
+      };
+      const send = WebSocket.prototype.send;
+      window.preparationReports = [];
+      WebSocket.prototype.send = function (value) {
+        if (String(value).includes('"type":"ready"')) window.preparationReports.push(JSON.parse(value).value);
+        return send.call(this, value);
+      };
+      document.getElementById('lowData').click();
+    });
+    await student.waitForFunction(() => !!window.breakColdStart);
+    await student.evaluate(() => {
+      const input = document.getElementById('lowData');
+      input.click();
+      input.click();
+    });
+    await see(student, '#pythonReady', 'Preparing Python');
+    await student.evaluate(() => {
+      window.failLoads = true;
+      window.breakColdStart();
+    });
+    await see(student, '#pythonReady', 'Start Python with Run');
+    statuses.push(...(await student.evaluate(() => window.preparationReports)));
+    assert(statuses.includes('waiting') && statuses.includes('failed') && !statuses.includes('ready'));
+    await student.evaluate(() => document.getElementById('lowData').click());
+    await see(student, '#pythonReady', 'Low bandwidth');
+  }
   const [display] = await Promise.all([host.context().waitForEvent('page'), host.click('#openDisplay')]);
   display.on('pageerror', (e) => errors.push(e.message));
   await host.click('#deskLabel');
@@ -141,8 +196,13 @@ try {
         kind + ' overflow',
       );
     }
-    if (kind === 'operations') await see(display, 'body', '3 shifts fully supplied');
-    if (kind === 'allSystems') await see(display, 'body', 'Reserve-assisted docking');
+    if (kind === 'operations')
+      await see(display, 'body', 'Operations complete · 0 of 3 shifts fully supplied.');
+    if (kind === 'allSystems') {
+      await see(display, 'body', 'Reserve-assisted docking');
+      await see(display, 'body', '0 live repairs · 10 semester spares · 4 reserve systems.');
+      await see(student, '#campaignStage', '10 semester spares engaged · 4 reserve systems.');
+    }
     console.log(kind, 'verified in', Math.round((Date.now() - start) / 1000), 's');
   }
   assert.deepEqual(errors, []);

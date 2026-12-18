@@ -423,8 +423,6 @@ export function todayPanel(deps) {
       url.searchParams.set('project', i + 1);
       history.replaceState(null, '', url);
     }
-    // On entering a Python lab overlap reading time with the cold interpreter start.
-    if (mode==='fieldwork'&&!deps.room()&&!$('lowData').checked)void deps.notebook.prepare([]);
     cleanup = start[mode](panel, { ...deps, week, index, mode, execute, open, stop, selectedStudio, selectStudio });
     if(mode==='home'&&deps.player.data.simpleHome===1){
       tabs.hidden=true;

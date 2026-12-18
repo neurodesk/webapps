@@ -20,8 +20,8 @@ function delivery(rows, levels, capacity) {
   for (const [i, [g, d]] of rows.entries()) {
     const change = levels[i] - before;
     if (
-      levels[i] < 0 ||
-      levels[i] > capacity ||
+      levels[i] < -1e-7 ||
+      levels[i] > capacity + 1e-7 ||
       change < Math.min(0, g - d) - 1e-7 ||
       change > Math.max(0, g - d) + 1e-7
     )

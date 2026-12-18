@@ -66,7 +66,18 @@ function graph(canvas, t, student, cursor, unit) {
     c.fill();
   });
 }
-export function fieldLabs(panel, { week, execute, stop, player }) {
+export function fieldLabs(panel, { week, execute, stop, player, notebook, room }) {
+  const lowData = document.getElementById('lowData');
+  const saver = node('input');
+  saver.id = 'fieldLowData';
+  saver.type = 'checkbox';
+  saver.checked = lowData.checked;
+  saver.onchange = () => {
+    lowData.checked = saver.checked;
+    lowData.dispatchEvent(new Event('change'));
+  };
+  const label = node('label', 'Low bandwidth · load Python only when testing');
+  label.prepend(saver);
   const bench = node('div', '', 'rover-stack');
   const index = Math.floor((week - 1) / 2);
   let serial = 0;
@@ -151,6 +162,9 @@ export function fieldLabs(panel, { week, execute, stop, player }) {
       10,
     );
     cell.maxLength = 3200;
+    cell.onfocus = () => {
+      if (!room() && !lowData.checked) void notebook.prepare([]);
+    };
     const run = action('runField', 'Test both scenarios', async () => {
       const request = ++serial;
       run.disabled = true;
@@ -219,6 +233,7 @@ export function fieldLabs(panel, { week, execute, stop, player }) {
             '. Return 24 numbers. Your function also runs on a second series with a different setting.' +
             (m.score ? '' : ' Absolute tolerance 0.00001.'),
         ),
+        label,
         badge,
         cell,
         group(

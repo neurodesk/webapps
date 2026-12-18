@@ -112,6 +112,95 @@ test('method comparisons use one eligible observation from the same task for eac
   }
   for (let n = 1; n <= 4; n++) assert.match(schedule(Array(n).fill({ week: 3 }), false), /–45 min/);
 });
+test('a worker handle is not evidence of a successful boot on reconnect or a failed startup', async (t) => {
+  const before = globalThis.Worker,
+    doc = globalThis.document;
+  t.after(() => {
+    globalThis.Worker = before;
+    globalThis.document = doc;
+  });
+  globalThis.document = { baseURI: 'http://localhost/' };
+  const requests = [];
+  globalThis.Worker = class {
+    postMessage({ imports }) {
+      requests.push({ imports, send: (type) => this.onmessage({ data: { type, message: 'unavailable' } }) });
+    }
+    terminate() {}
+  };
+  const k = new Notebook();
+  const first = k.prepare([]),
+    again = k.prepare([]);
+  await Promise.resolve();
+  assert.equal(requests.length, 1);
+  assert(!k.readyFor([]));
+  assert(!k.readyFor(['numpy']));
+  requests[0].send('startupError');
+  assert.match(await first, /Start Python/);
+  assert.match(await again, /Start Python/);
+  assert(!k.readyFor([]));
+  assert.equal(requests.length, 1);
+  const newRoom = k.prepare([]);
+  await Promise.resolve();
+  assert(!k.readyFor([]));
+  requests[1].send('result');
+  assert.equal(await newRoom, 'Python ready');
+  assert(k.readyFor([]));
+  assert(!k.readyFor(['numpy']));
+  const extra = k.prepare(['numpy']);
+  await Promise.resolve();
+  assert.deepEqual(requests[2].imports, ['numpy']);
+  assert(!k.readyFor(['numpy']));
+  requests[2].send('result');
+  await extra;
+  assert(k.readyFor(['numpy']));
+  k.dispose();
+  assert(!k.readyFor([]));
+  const run = k.run({ checks: [] }, 'print(1)', new AbortController().signal, () => {});
+  const joined = k.prepare([]);
+  assert(!k.readyFor([]));
+  requests[3].send('running');
+  assert(!k.readyFor([]));
+  requests[3].send('result');
+  await run;
+  assert.equal(await joined, 'Python ready');
+  assert.equal(requests.length, 4);
+  k.dispose();
+});
+test('semester spares and live repairs are counted once even when they overlap', () => {
+  for (const [prior, total] of [
+    [0, 0],
+    [1023, 10],
+    [16383, 14],
+  ]) {
+    const room = { phase: 'lobby', weeks: [] };
+    const seats = Array.from({ length: 20 }, (_, i) => ({ id: i + 1 }));
+    const online = new Set(seats.map((s) => s.id));
+    const send = (s, m) =>
+      campaignAction(
+        room,
+        s,
+        { round: 0, step: room.segment?.id || 0, stage: room.campaign?.stage ?? 0, phase: 'lobby', ...m },
+        seats,
+        online,
+        () => 645,
+      );
+    assert(send(null, { type: 'campaign', kind: 'allSystems', week: 14, earlier: 0, heritage: prior }));
+    for (let i = 0; i < 3; i++) {
+      if (i === 0)
+        for (const s of seats) {
+          assert(send(s, { type: 'contribute', values: [room.campaign.solution[roleIndex(s.id, 0, 5)]] }));
+        }
+      assert(send(null, { type: 'sealCampaign' }));
+    }
+    const spares = Math.max(0, total - 5);
+    assert(
+      room.campaign.ending.includes(
+        '5 live repairs · ' + spares + ' semester spares · ' + (9 - spares) + ' reserve systems.',
+      ),
+      room.campaign.ending,
+    );
+  }
+});
 test('bandwidth choices defer downloads and a prepared interpreter avoids redundant requests', async () => {
   assert(metered({ saveData: true }));
   assert(metered({ effectiveType: '2g' }));
@@ -121,6 +210,7 @@ test('bandwidth choices defer downloads and a prepared interpreter avoids redund
   k.request = async ({ imports }) => {
     calls++;
     k.worker = { terminate() {} };
+    k.booted = true;
     imports.forEach((p) => k.prepared.add(p));
   };
   await Promise.all([k.prepare(['numpy']), k.prepare(['numpy'])]);

@@ -276,14 +276,13 @@ export function closeSystem(room, e, broad) {
           if(e.dispatch)e.dispatch.repairs|=1<<(chapterStart(i)+j-1);
         }else e.reserve++;
       });
-      e.reveal += ' ' + e.restored + ' restored · ' + e.reserve + ' on backup.';
-      if (end)
-        e.ending =
-          'Home port reached · all 14 systems covered. ' +
-          e.restored +
-          ' restored by the class, ' +
-          e.reserve +
-          ' on backup.';
+      // Count semester spares only for systems already checked this flight.
+      const completed=(1 << (chapterStart(i)-1+ok.length))-1;
+      const mask=completed & (e.dispatch?.prior || 0) & ~(e.dispatch?.repairs || 0);
+      const spares=mask.toString(2).split('1').length-1;
+      const report=e.restored+' live repairs · '+spares+' semester spares · '+(e.reserve-spares)+' reserve systems.';
+      if (end) e.ending='Home port reached · all 14 systems covered. '+report;
+      else e.reveal+=' '+report;
     }
     delete e.roles;
   }

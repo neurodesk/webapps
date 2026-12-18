@@ -38,7 +38,7 @@ export function portability(player, refresh) {
       const work = importProgress(await file.text());
       if (ticket !== generation) return;
       const rows = Object.values(work).filter((x) => typeof x === 'object');
-      const drafts = rows.filter((x) => x.code || x.labCode || x.notes).length;
+      const drafts = rows.filter((x) => x.code || x.labCode || x.fieldCode || x.notes).length;
       label.textContent =
         rows.filter((x) => x.solved).length + ' completed activities · ' + drafts + ' records with code or notes.';
       const keep = node('input'),

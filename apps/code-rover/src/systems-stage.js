@@ -142,7 +142,9 @@ const guidance = [
 export function systemsEntry({ e, me, entry, area, output, run, stop, submit, contribute }) {
   const p = e.prompt;
   const role = p.choices?.[roleIndex(me.id, e.stage, p.choices.length)];
-  entry.append(node('strong', garages[(me.id - 1) % 4] + ' crew' + (role ? ' · Your task · ' + role : '')));
+  if(dispatchGame(e.kind)) {
+    if(role)entry.append(node('strong','Your task · '+role));
+  } else entry.append(node('strong', garages[(me.id - 1) % 4] + ' crew' + (role ? ' · Your task · ' + role : '')));
   if (e.kind === 'examCrew') {
     const prompt = note('Sketch a solution on paper first.');
     let index = 0;
@@ -162,7 +164,9 @@ export function systemsEntry({ e, me, entry, area, output, run, stop, submit, co
       auto
         ? 'Only six speed choices travel. Crew totals add each heat’s mean distance rounded to the nearest unit.'
         : proving?'Send two integers, x and expected. The class wins a round with three or more entries and at least half valid tests. Win two rounds to take the match.'
-        : dispatchGame(e.kind)?'Set answer to one integer. Each stage needs three replies and half correct. No code travels.':'Send one whole number as answer. Each heat earns the rounded crew percentage correct.',
+        : e.kind==='operations'?'Set answer to one integer. Full service needs three replies per desk and at least half correct on each. Only your number travels.'
+        : e.kind==='tribunal'?'Set answer to one integer. Only your number travels. Discuss your conclusion after the reveal.'
+        : 'Send one whole number as answer. Each heat earns the rounded crew percentage correct.',
     ),
   );
   if(dispatchGame(e.kind))entry.append(note('Practice only. With three or more replies, a unanimous group can reveal individual results.'));

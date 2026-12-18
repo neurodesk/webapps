@@ -30,7 +30,14 @@ test('visual regression for responsive instruments, changed inputs and two feasi
   await p.setViewportSize({ width: 320, height: 780 });
   await p.goto('./?today=home&week=1');
   await expect(p.locator('#dayChoices strong')).toHaveText(['Learn', 'Practise', 'Live', 'Exam']);
+  let kernels=0;
+  p.on('request',req=>{if(req.url().includes('/kernel/'))kernels++});
   await p.click('#fieldToday');
+  await p.check('#fieldLowData');
+  await p.focus('#fieldPython');
+  await expect(p.locator('#lowData')).toBeChecked();
+  await expect(p.locator('#fieldGraph')).toBeVisible();
+  expect(kernels).toBe(0);
   const plot = p.locator('#fieldGraph');
   await expect(plot).toBeVisible();
   await narrow(p);

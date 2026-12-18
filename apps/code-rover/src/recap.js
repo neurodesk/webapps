@@ -215,7 +215,7 @@ export function pilot(read) {
     'Disconnect and recover without losing a vote',
     'Cold start an installed offline copy',
     'Unblock and reopen the projector, then read the control room from the back row',
-    'Inject a failure and confirm all three desks see the changed service demand',
+    'Inject a failure and confirm all three desks see the change in supply, loss or demand',
     'Switch to a paper lesson with Wi-Fi off and download the student copy',
   ];
   const measures=['First NumPy run in seconds','Students attempting the first prediction','Correct first predictions','Students attempting the paper problem','Correct paper answers','Students who would play again','Students physically present'].map(label=>{
