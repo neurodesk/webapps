@@ -1,0 +1,96 @@
+[
+  {
+    "id": "qmrlab-ds-mtsat",
+    "label": "3T human brain MTsat (qMRLab ds-mtsat, OSF k4bs5)",
+    "description": "Whole-brain 3T 3D FLASH MTw, PDw, and T1w volumes (128 × 128 × 96, 1.5 mm isotropic; MTw/PDw 6° / 28 ms, T1w 20° / 18 ms) from qMRI-BIDS ds-mtsat (OSF k4bs5 / qMRLab mt_sat demo, CC BY 4.0).",
+    "expectedResult": "Produces 886,334 valid MTsat voxels (886,808 valid T1 voxels) with foreground median MTsat = 2.60 p.u., T1 = 1.082 s, R1 = 0.924 s⁻¹, and MTR = 46.6%.",
+    "files": [
+      {
+        "role": "mtw",
+        "name": "mtsat_mtw.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mtsat_mtw.nii.gz",
+        "sha256": "9979acecfed936d8fb6d8a4ab896bf57ecc591b5618a99e9ae0be9d616968a93",
+        "bytes": 1662257
+      },
+      {
+        "role": "pdw",
+        "name": "mtsat_pdw.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mtsat_pdw.nii.gz",
+        "sha256": "b198f6f4d81e5a6599118e30ac2200f6297516f53d69157cfd09898c1164c3a2",
+        "bytes": 1782476
+      },
+      {
+        "role": "t1w",
+        "name": "mtsat_t1w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mtsat_t1w.nii.gz",
+        "sha256": "6f7203c520da4b1afb332e9db55f7c1d4dbdf4d38742a0941bb839e66b4f11fe",
+        "bytes": 1879773
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "mode": "mtsat",
+        "mtFlipDeg": 6,
+        "mtTrMs": 28,
+        "pdFlipDeg": 6,
+        "pdTrMs": 28,
+        "t1FlipDeg": 20,
+        "t1TrMs": 18,
+        "angleApprox": "tangent"
+      }
+    }
+  },
+  {
+    "id": "qmri-bids-ds-mpm-b1",
+    "label": "3T human brain MPM + B1+ (qMRI-BIDS ds-mpm, OSF k4bs5)",
+    "description": "Siemens Prisma_fit 3T coregistered MTw, PDw, and T1w axial slab (112 × 140 × 24, 1.6 × 1.6 × 0.8 mm; MTw/PDw 6° / 25 ms, T1w 21° / 25 ms) with resampled TB1EPI B1+ map (percent units) from Callaghan et al. (2019) / qMRI-BIDS ds-mpm (OSF k4bs5, CC BY 4.0).",
+    "expectedResult": "Produces 327,436 valid B1+-corrected MTsat voxels (329,198 valid T1 voxels) with foreground median MTsat = 0.67 p.u., T1 = 1.386 s, R1 = 0.722 s⁻¹, and MTR = 23.1%.",
+    "files": [
+      {
+        "role": "mtw",
+        "name": "mpm_b1_mtw.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mpm_b1_mtw.nii.gz",
+        "sha256": "9b6a54a6c23b969b873c968cd9866bc9c2cc01fe953856c2434c6a6ddabaa1a0",
+        "bytes": 1294030
+      },
+      {
+        "role": "pdw",
+        "name": "mpm_b1_pdw.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mpm_b1_pdw.nii.gz",
+        "sha256": "e75691d042acedae60224a1b06c66686fb54305b3522a6093f0bf2f4b385e46f",
+        "bytes": 697649
+      },
+      {
+        "role": "t1w",
+        "name": "mpm_b1_t1w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mpm_b1_t1w.nii.gz",
+        "sha256": "efa2f1b646f27744d9d010b83cd1be7662144ae6c1a4d3067f2995ba7807b566",
+        "bytes": 1310171
+      },
+      {
+        "role": "b1map",
+        "name": "mpm_b1_map_pct.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mpm_b1_map_pct.nii.gz",
+        "sha256": "98a888486aed5e9b82b2fedffbcdd7bdfb2a4b00e537e0fb0ceaf4e747fc08b8",
+        "bytes": 1267479
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "mode": "mtsat",
+        "mtFlipDeg": 6,
+        "mtTrMs": 25,
+        "pdFlipDeg": 6,
+        "pdTrMs": 25,
+        "t1FlipDeg": 21,
+        "t1TrMs": 25,
+        "angleApprox": "tangent",
+        "b1Units": "percent",
+        "b1CorrectionModel": "helms",
+        "b1Factor": 0.4
+      }
+    }
+  }
+]

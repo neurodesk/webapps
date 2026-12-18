@@ -582,6 +582,20 @@ const REQUIRED_METHODS = {
     '10.1002/ana.24507',
     '10.1016/j.nicl.2013.07.013',
   ],
+  'mt-mri': [
+    '10.1002/mrm.21732',
+    '10.1002/mrm.22567',
+    '10.1002/mrm.21542',
+    '10.1002/mrm.70174',
+    '10.3389/fnins.2013.00095',
+    '10.48550/arXiv.2104.14878',
+    '10.1002/mrm.29524',
+    '10.1016/j.neuroimage.2019.01.029',
+    '10.21105/joss.02343',
+    '10.1016/j.dib.2019.104132',
+    '10.1038/s41597-022-01571-4',
+    '10.17605/OSF.IO/K4BS5',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

@@ -43,6 +43,7 @@ export function createAnalysis({
   receive,
   readImageFiles,
   makeWorker,
+  inputRequirements,
   toolbar,
   info,
   log,
@@ -131,10 +132,35 @@ export function createAnalysis({
     results.render();
     $("outputSection").open = false;
   }
+  function currentParameters() {
+    return Object.fromEntries(
+      Object.entries(operation.parameters).map(([key, spec]) => [
+        key,
+        spec.type === "string" ? $(key).value : $(key).valueAsNumber,
+      ])
+    );
+  }
+  function activeInputRules(params = currentParameters()) {
+    const custom = inputRequirements?.(params);
+    const activeRoles = custom?.activeRoles ? new Set(custom.activeRoles) : null;
+    const requiredRoles = custom?.requiredRoles ? new Set(custom.requiredRoles) : null;
+    const activeParameters = custom?.activeParameters ? new Set(custom.activeParameters) : null;
+    return { activeRoles, requiredRoles, activeParameters };
+  }
+  function filterActiveInputs(sourceInputs, activeRoles) {
+    if (!activeRoles) return { ...sourceInputs };
+    return Object.fromEntries(Object.entries(sourceInputs).filter(([role]) => activeRoles.has(role)));
+  }
+  function filterActiveParameters(sourceParams, activeParameters) {
+    if (!activeParameters) return { ...sourceParams };
+    return Object.fromEntries(Object.entries(sourceParams).filter(([key]) => activeParameters.has(key)));
+  }
   async function showInputPreview({ allowTable = true } = {}) {
     if (output || controller || !Object.keys(inputs).length) return;
     const token = ++previewToken;
-    const snapshot = { ...inputs };
+    const { activeRoles } = activeInputRules();
+    const snapshot = filterActiveInputs(inputs, activeRoles);
+    if (!Object.keys(snapshot).length) return;
     let preview;
     try {
       preview = await buildInputPreview(operation.inputs, snapshot, previewCache);
@@ -168,10 +194,17 @@ export function createAnalysis({
   }
   function sync() {
     const busy = !!controller;
+    const { activeRoles, requiredRoles } = activeInputRules();
     const missing = [];
     for (const [role, spec] of Object.entries(operation.inputs)) {
+      const active = !activeRoles || activeRoles.has(role);
       const selected = inputs[role] ?? [];
       const field = fields[role];
+      const host = $(role + "Slot")?.closest(".nd-field");
+      if (host && activeRoles) {
+        host.hidden = !active;
+        host.inert = !active;
+      }
       field.disabled = busy;
       field.setHasFiles(selected.length > 0);
       const info = $(role + "Files");
@@ -180,7 +213,8 @@ export function createAnalysis({
           ? selected.length + " files · " + selected[0].name + " …"
           : selected.map((f) => f.name).join(", ");
       info.hidden = !selected.length;
-      if (selected.length < spec.minimum) missing.push(spec.description);
+      const minRequired = !active ? 0 : requiredRoles ? (requiredRoles.has(role) ? Math.max(1, spec.minimum) : spec.minimum) : spec.minimum;
+      if (selected.length < minRequired) missing.push(spec.description);
       const clear = $(role + "Clear");
       if (clear) clear.hidden = !selected.length || busy;
     }
@@ -190,8 +224,9 @@ export function createAnalysis({
     $("emptyState").textContent = missing.length
       ? "Choose " + missing[0]
       : "Inputs ready · " + operation.title;
-    $("fileInfo").hidden = !Object.keys(inputs).length;
-    const count = Object.values(inputs).flat().length;
+    const visibleInputs = filterActiveInputs(inputs, activeRoles);
+    const count = Object.values(visibleInputs).flat().length;
+    $("fileInfo").hidden = !count;
     $("fileInfo").textContent = count + (count === 1 ? " file selected" : " files selected");
   }
   function failure(error) {
@@ -321,13 +356,18 @@ export function createAnalysis({
     sync();
     progress.begin("Analysing…");
     try {
-      const parameters = Object.fromEntries(
-        Object.entries(operation.parameters).map(([key, spec]) => [
-          key,
-          spec.type === "string" ? $(key).value : $(key).valueAsNumber,
-        ])
-      );
-      const result = await compute(makeWorker, inputs, parameters, signal);
+      const rawParameters = currentParameters();
+      const { activeRoles, requiredRoles, activeParameters } = activeInputRules(rawParameters);
+      const runInputs = filterActiveInputs(inputs, activeRoles);
+      const runParameters = filterActiveParameters(rawParameters, activeParameters);
+      if (requiredRoles) {
+        for (const role of requiredRoles) {
+          if (!runInputs[role]?.length) {
+            throw new Error("Choose " + operation.inputs[role].description + " before running.");
+          }
+        }
+      }
+      const result = await compute(makeWorker, runInputs, runParameters, signal);
       signal.throwIfAborted();
       output = result;
       results.render(Object.fromEntries(Object.entries(result.results).map(([role, item]) => [role, withTableHandoff(item)])));
