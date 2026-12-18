@@ -1973,3 +1973,82 @@ test('standard DICOM instance and procedure dates repeating StudyDate allow clin
   assert.equal(privateRes.report.completed, 0);
   assert.equal(privateRes.report.series[0].reasonCode, 'residual-identifier');
 });
+
+test('CT series with SN^FN^Middle DICOM name matches FN SN + DOB CSV and exports safely when undefaced export is allowed', async () => {
+  const { indexStudy, filesToEntries, readMapping, parseDelimited } = await import('../src/index.js');
+  const ctSop = '1.2.840.10008.5.1.4.1.1.2';
+  const explicitTag = (tag, vr, value) => {
+    const raw = Buffer.from(value);
+    const len = raw.length + (raw.length % 2);
+    const bytes = Buffer.alloc(8 + len, vr === 'UI' ? 0 : 32);
+    bytes.writeUInt16LE(tag >>> 16, 0);
+    bytes.writeUInt16LE(tag & 0xffff, 2);
+    bytes.write(vr, 4);
+    bytes.writeUInt16LE(len, 6);
+    raw.copy(bytes, 8);
+    return bytes;
+  };
+  const files = Array.from({ length: 16 }, (_, i) => new File([
+    Buffer.alloc(128), 'DICM',
+    explicitTag(0x00020002, 'UI', ctSop),
+    explicitTag(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+    explicitTag(0x00080016, 'UI', ctSop),
+    explicitTag(0x00080018, 'UI', `1.2.3.50.${i}`),
+    explicitTag(0x00080060, 'CS', 'CT'),
+    explicitTag(0x0008103e, 'LO', 'Head 5.0'),
+    explicitTag(0x00100010, 'PN', 'Quillfeather^Zenobia^Marie'),
+    explicitTag(0x00100030, 'DA', '19630917'),
+    explicitTag(0x00180060, 'DS', '120'),
+    explicitTag(0x00181110, 'DS', '1085.6'),
+    explicitTag(0x00181150, 'IS', '1000'),
+    explicitTag(0x00181151, 'IS', '250'),
+    explicitTag(0x00181210, 'SH', 'H31s'),
+    explicitTag(0x0020000d, 'UI', '1.2.3.50'),
+    explicitTag(0x0020000e, 'UI', '1.2.3.50.1'),
+    explicitTag(0x00281052, 'DS', '-1024'),
+    explicitTag(0x00281053, 'DS', '1'),
+    Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+  ], `ct_${i}.dcm`));
+  const study = await indexStudy(filesToEntries(files));
+  const ledger = createLedger(study.ledgerSeeds);
+  const mapping = readMapping(parseDelimited('patient name,DOB,UR number,research ID\nZenobia Quillfeather,17-Sep-1963,,RES-101\n'));
+  const plan = buildPlan(study, mapping, { ledger });
+  assert.deepEqual(plan.errors, []);
+  assert.equal(plan.items[0].path, 'sub-RES101/anat/sub-RES101_CT.nii.gz');
+
+  const convertCt = async () => ({
+    nifti: image(),
+    json: {
+      Modality: 'CT',
+      Manufacturer: 'Siemens',
+      ManufacturerModelName: 'SOMATOM Definition AS',
+      KVP: 120,
+      XRayTubeCurrent: 250,
+      ExposureTime: 1000,
+      DistanceSourceToDetector: 1085.6,
+      ConvolutionKernel: 'H31s',
+      RescaleIntercept: -1024,
+      RescaleSlope: 1,
+      PatientName: 'Quillfeather^Zenobia^Marie',
+      PatientBirthDate: '19630917',
+    },
+  });
+  const blocked = await runStudy({ plan, ledger, convert: convertCt });
+  assert.equal(blocked.report.completed, 0);
+  assert.equal(blocked.report.series[0].reasonCode, 'undefaced-not-allowed');
+
+  const res = await runStudy({ plan, ledger, allowUndefaced: true, convert: convertCt });
+  assert.equal(res.report.completed, 1);
+  assert.equal(res.report.series[0].defaced, false);
+  assert.equal(res.report.series[0].reviewRequired, true);
+  assert.ok(res.report.series[0].removedFields.includes('ConvolutionKernel'));
+  const entries = unzipSync(new Uint8Array(await res.output.arrayBuffer()));
+  const sidecar = JSON.parse(decode(entries['sub-RES101/anat/sub-RES101_CT.json']));
+  assert.equal(sidecar.Modality, 'CT');
+  assert.equal(sidecar.KVP, 120);
+  assert.equal(sidecar.ConvolutionKernel, undefined);
+  for (const [path, bytes] of Object.entries(entries)) {
+    const content = path.endsWith('.nii.gz') ? decode(gunzipSync(bytes)) : decode(bytes);
+    assert.doesNotMatch(path + content, /Quillfeather|Zenobia|Marie|19630917|1963-09-17/);
+  }
+});

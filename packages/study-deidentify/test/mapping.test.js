@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  readMapping, normalizeDob, parseDelimited, toCsv, studyCsv, templateCsv, buildPlan, createLedger,
+  readMapping, normalizeDob, matchPatientName, parseDelimited, toCsv, studyCsv, templateCsv, buildPlan, createLedger,
   buildPrivateNamingKeyCsv, detectCollisions, sanitizePath, CANONICAL_COLUMNS,
 } from '../src/index.js';
 
@@ -467,4 +467,103 @@ test('indexed StudyID variants, array OtherPatientIDs, unmatched CSV source_id u
     assert.equal(paddedAuto.items[0].errors.length, 0, pid);
     assert.equal(paddedAuto.items[0].participant, '02', pid);
   }
+});
+
+test('name matching handles DICOM PN formats, middle names, punctuation, diacritics, and DOB-corroborated variations while rejecting twins', () => {
+  // Month-name DOBs work alongside numeric dates, while invalid calendar dates are rejected.
+  for (const dob of ['06-May-1980', '6 May 1980', 'May 6, 1980', '1980-May-06']) {
+    assert.equal(normalizeDob(dob).iso, '1980-05-06', dob);
+  }
+  assert.equal(normalizeDob('31-Feb-1980').iso, null);
+
+  // Level 1 & Level 2 normalized matches work without requiring DOB or UR.
+  for (const [csvName, dicomName] of [
+    ['Joan Smith', 'Smith^Joan^Marie'],
+    ['Joan Smith', 'Smith^Joan^Marie^Dr^Jr'],
+    ['Dr Joan Smith Jr', 'Smith^Joan^Marie'],
+    ['Joan M Smith', 'Smith^Joan^Marie'],
+    ['Joan Marie Smith', 'Smith^Joan^M'],
+    ['Rene Muller', 'Müller^René'],
+    ['John OBrien', "O'Brien^John"],
+    ['John O Brien', "O'Brien^John"],
+    ['Mary Smith Jones', 'Smith-Jones^Mary'],
+    ['Mary Smith', 'Smith-Jones^Mary'],
+    ['John William Smith', 'Smith^John'],
+  ]) {
+    assert.equal(matchPatientName(csvName, dicomName, { dobMatched: false }), 'normalized', `${csvName} vs ${dicomName}`);
+  }
+
+  // Level 3 fuzzy variations require DOB corroboration and reject without DOB.
+  for (const [csvName, dicomName] of [
+    ['J Smith', 'Smith^John^William'],
+    ['Rob Smith', 'Smith^Robert^Alan'],
+    ['Jonathon Smith', 'Smith^Jonathan^Lee'],
+    ['Micheal Brown', 'Brown^Michael'],
+    ['John Smyth', 'Smith^John'],
+    ['John David Smith', 'Smith^John^William'],
+    ['Christina Lee', 'Lee^Kristina'],
+  ]) {
+    assert.equal(matchPatientName(csvName, dicomName, { dobMatched: false }), null, `${csvName} must not match without DOB`);
+    assert.equal(matchPatientName(csvName, dicomName, { dobMatched: true }), 'fuzzy', `${csvName} should fuzzy-match with DOB`);
+  }
+
+  // Twins and distinct people are rejected even when DOB matches.
+  for (const [csvName, dicomName] of [
+    ['Jones^Jim', 'Smith^Joan'],
+    ['Other', 'Smith^Joan'],
+    ['Smith^Bob', 'Smith^Joan'],
+    ['Smith^John', 'Smith^Joan'],
+    ['Smith^Mary', 'Smith^Mark'],
+    ['J S', 'Smith^John'],
+  ]) {
+    assert.equal(matchPatientName(csvName, dicomName, { dobMatched: true }), null, `${csvName} must reject ${dicomName}`);
+  }
+
+  // Collaborator scenario: SN^FN^Middle in DICOM vs FN SN + DOB in CSV without UR match.
+  const midSeries = {
+    ...first,
+    id: 's1',
+    patientId: '',
+    patientName: 'Quillfeather^Zenobia^Marie',
+    patientBirthDate: '1963-09-17',
+  };
+  const collabCsv = readMapping(header + 'Zenobia Quillfeather,17-Sep-1963,,RES-101\n');
+  const collabPlan = buildPlan({ series: [midSeries] }, collabCsv);
+  assert.deepEqual(collabPlan.errors, []);
+  assert.equal(collabPlan.items[0].participant, 'RES101');
+  assert.equal(collabPlan.items[0].normalizedMatch, true);
+  assert.match(collabPlan.warnings.join(' '), /normalization/);
+
+  // DOB-corroborated spelling variation seeds both CSV and DICOM tokens into the ledger and blocks leaked targets.
+  const typoSeries = { ...first, id: 's1', patientId: '', patientName: 'Smith^John^William', patientBirthDate: '1980-05-06' };
+  const typoLedger = createLedger();
+  const typoPlan = buildPlan({ series: [typoSeries] }, readMapping(header + 'John Smyth,06-May-1980,,R01\n'), { ledger: typoLedger });
+  assert.deepEqual(typoPlan.errors, []);
+  assert.equal(typoPlan.items[0].normalizedMatch, true);
+  assert.ok(typoLedger.contains('William'));
+  assert.ok(typoLedger.contains('Smyth'));
+  assert.ok(buildPlan({ series: [midSeries] }, readMapping(header + 'Zenobia Quillfeather,17-Sep-1963,,Marie\n')).errors.length > 0);
+  assert.ok(buildPlan({ series: [typoSeries] }, readMapping(header + 'John Smyth,06-May-1980,,Smyth\n')).errors.length > 0);
+
+  // Tier precedence: exact/normalized match on one twin wins cleanly over fuzzy match on another twin.
+  const twinStudy = {
+    series: [
+      { ...first, id: 's1', participantId: 'p1', patientId: '', patientName: 'Smith^Joan', patientBirthDate: '1980-05-06' },
+      { ...first, id: 's2', participantId: 'p2', patientId: '', patientName: 'Smith^Joanna', patientBirthDate: '1980-05-06', seriesUid: '1.20.32' },
+    ],
+  };
+  const twinPlan = buildPlan(twinStudy, readMapping('source_name,source_dob,participant\nJoan Smith,1980-05-06,R01\n'), { unmapped: 'skip' });
+  assert.deepEqual(twinPlan.errors, []);
+  assert.equal(twinPlan.items[0].participant, 'R01');
+  assert.equal(twinPlan.items[1].include, false);
+
+  // Truly ambiguous fuzzy match across two twins with same DOB blocks with ambiguity error.
+  const ambigTwins = {
+    series: [
+      { ...first, id: 's1', participantId: 'p1', patientId: '', patientName: 'Smith^Jane', patientBirthDate: '1980-05-06' },
+      { ...first, id: 's2', participantId: 'p2', patientId: '', patientName: 'Smith^Joan', patientBirthDate: '1980-05-06', seriesUid: '1.20.32' },
+    ],
+  };
+  const ambigPlan = buildPlan(ambigTwins, readMapping('source_name,source_dob,participant\nJ Smith,1980-05-06,R01\n'));
+  assert.match(ambigPlan.errors.join(' '), /Ambiguous/);
 });

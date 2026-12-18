@@ -4,7 +4,7 @@ import { identityMatch, normalizeDob, seriesMatches } from './mapping.js';
 import { isSequenceToken } from './metadata.js';
 import { GENERIC_FOLDERS } from './study.js';
 
-const datatypes = { T1w: 'anat', T2w: 'anat', FLAIR: 'anat', dwi: 'dwi', bold: 'func', epi: 'fmap' };
+const datatypes = { T1w: 'anat', T2w: 'anat', FLAIR: 'anat', CT: 'anat', dwi: 'dwi', bold: 'func', epi: 'fmap', pet: 'pet', nm: 'other' };
 const reserved = ['dataset_description.json', 'participants.tsv', 'deidentification_report.json', 'deidentification_report.tsv'];
 const windows = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const fold = value => String(value ?? '').normalize('NFC').toLowerCase();
@@ -65,7 +65,8 @@ function collectRules(rows, items, warnings) {
       else if (match) candidates.push({ item, match });
     }
     const exact = candidates.filter(c => c.match === 'exact');
-    const matches = exact.length ? exact : candidates;
+    const normalized = candidates.filter(c => c.match === 'normalized');
+    const matches = exact.length ? exact : normalized.length ? normalized : candidates;
     const ambiguous = new Set(matches.map(c => c.item.source)).size > 1;
     for (const { item, match } of matches) {
       if (ambiguous) item.errors.push(mappingError([row], 'Ambiguous mapping matches multiple source participants.'));
@@ -74,7 +75,7 @@ function collectRules(rows, items, warnings) {
         names.add(row.source_name);
         sourceNames.set(item.source, names);
       }
-      if (match === 'normalized') {
+      if (match === 'normalized' || match === 'fuzzy') {
         warnings.add('A patient name or UR number matched after normalization. Verify the mapping.');
         normalizedSources.add(item.source);
         item.normalizedMatch = true;
@@ -231,6 +232,7 @@ export function buildPlan(study, mappingResult, options = {}) {
       extraSeeds.push({ key: 'PatientName', value: name });
       forbidden.add(compact(name));
       for (const token of name.split(/[\s^,]+/)) if (token.length >= 3) forbidden.add(compact(token));
+      for (const token of name.split(/[\s^,-]+/)) if (token.length >= 3) forbidden.add(compact(token));
     }
     for (const value of normalizeDob(dob).displayVariants) {
       rawSeeds.push({ key: 'PatientBirthDate', value });

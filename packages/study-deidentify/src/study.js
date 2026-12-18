@@ -16,7 +16,7 @@ export function filesToEntries(files) {
   }));
 }
 
-// Only MR Image Storage (standard, Enhanced MR, Legacy Converted Enhanced MR) can default-include as structural MR.
+// Volumetric MR, CT, PET and NM Image Storage SOP classes that convert cleanly to NIfTI.
 // Permit DICOM UI trailing NUL/whitespace padding, while keeping leading/internal NULs and non-UID text invalid.
 function normalizeSopUid(uid) {
   const s = String(uid ?? '');
@@ -26,22 +26,40 @@ function normalizeSopUid(uid) {
   while (end > start && (s[end - 1] === '\0' || s[end - 1] === ' ' || s[end - 1] === '\t' || s[end - 1] === '\r' || s[end - 1] === '\n')) end--;
   return s.slice(start, end);
 }
-const isMrImageSop = uid => /^1\.2\.840\.10008\.5\.1\.4\.1\.1\.4(?:\.[14])?$/.test(normalizeSopUid(uid));
-const isNonMrSop = uid => {
+const VOLUMETRIC_SOP_MODALITY = new Map([
+  ['1.2.840.10008.5.1.4.1.1.4', 'MR'],     // MR Image Storage
+  ['1.2.840.10008.5.1.4.1.1.4.1', 'MR'],   // Enhanced MR Image Storage
+  ['1.2.840.10008.5.1.4.1.1.4.4', 'MR'],   // Legacy Converted Enhanced MR Image Storage
+  ['1.2.840.10008.5.1.4.1.1.2', 'CT'],     // CT Image Storage
+  ['1.2.840.10008.5.1.4.1.1.2.1', 'CT'],   // Enhanced CT Image Storage
+  ['1.2.840.10008.5.1.4.1.1.2.2', 'CT'],   // Legacy Converted Enhanced CT Image Storage
+  ['1.2.840.10008.5.1.4.1.1.128', 'PT'],   // Positron Emission Tomography Image Storage
+  ['1.2.840.10008.5.1.4.1.1.128.1', 'PT'], // Enhanced PET Image Storage
+  ['1.2.840.10008.5.1.4.1.1.130', 'PT'],   // Legacy Converted Enhanced PET Image Storage
+  ['1.2.840.10008.5.1.4.1.1.20', 'NM'],    // Nuclear Medicine Image Storage
+]);
+export const SUPPORTED_MODALITIES = Object.freeze(new Set(['MR', 'CT', 'PT', 'NM']));
+const KNOWN_UNSUPPORTED_MODALITIES = new Set([
+  'XA', 'XRF', 'RF', 'CR', 'DX', 'US', 'MG', 'OT', 'SR', 'PR', 'KO', 'ECG',
+  'RTSTRUCT', 'RTDOSE', 'RTPLAN', 'RTIMAGE', 'SEG', 'SC', 'DOC', 'IO', 'PX',
+  'OP', 'OPT', 'SM', 'ES', 'XC', 'GM', 'VL', 'BMD', 'IVUS', 'OCT', 'REG',
+]);
+const sopModality = uid => VOLUMETRIC_SOP_MODALITY.get(normalizeSopUid(uid)) ?? null;
+const isUnsupportedSop = uid => {
   const norm = normalizeSopUid(uid);
-  return Boolean(norm) && !isMrImageSop(norm);
+  return Boolean(norm) && !sopModality(norm);
 };
 const isSopClassKey = key => {
   const keyword = resolveDicomTag(key)?.keyword;
   return keyword === 'SOPClassUID' || keyword === 'MediaStorageSOPClassUID';
 };
 const isWrapperMetaKey = (key, value) => key === 'vr' && typeof value === 'string' && /^[A-Z]{2}$/.test(value);
-function containsNonMrSop(node) {
-  if (typeof node === 'string') return isNonMrSop(node) || (node.includes('\u0000') && !normalizeSopUid(node));
+function containsUnsupportedSop(node) {
+  if (typeof node === 'string') return isUnsupportedSop(node) || (node.includes('\u0000') && !normalizeSopUid(node));
   if (typeof node === 'number' || typeof node === 'boolean') return true;
   if (!node || typeof node !== 'object') return false;
-  if (Array.isArray(node)) return node.some(containsNonMrSop);
-  return Object.entries(node).some(([k, v]) => !isWrapperMetaKey(k, v) && containsNonMrSop(v));
+  if (Array.isArray(node)) return node.some(containsUnsupportedSop);
+  return Object.entries(node).some(([k, v]) => !isWrapperMetaKey(k, v) && containsUnsupportedSop(v));
 }
 function collectSopUidValues(node, out) {
   if (typeof node === 'string') {
@@ -76,7 +94,7 @@ export function collectSopClasses(value, out = new Set()) {
 }
 export function hasSecondaryCaptureSop(value) {
   for (const uid of collectSopClasses(value)) {
-    if (isNonMrSop(uid)) return true;
+    if (isUnsupportedSop(uid)) return true;
   }
   return false;
 }
@@ -86,21 +104,79 @@ export function classifyStudySeries(series) {
     .join(' ').replace(/[_\\,./-]+/g, ' ');
   const physics = series.physics ?? series;
   const sliceCount = series.sliceCount ?? series.slices ?? series.files?.length ?? 0;
-  const { label, confidence } = classifySeries({ ...series, sliceCount, physics, seriesDescription: description });
   const isBurnedIn = /^YES$/i.test(String(series.burnedInAnnotation ?? series.BurnedInAnnotation ?? '').trim()) || series.isBurnedIn === true;
-  const sidecarSops = collectSopClasses(series.sidecar);
-  const isNonMrOrInvalidSop = series.isSecondaryCapture === true
+  const modality = typeof series.modality === 'string' ? series.modality.trim().toUpperCase() : (series.modality == null ? 'MR' : '');
+  const isUnsupportedModality = !SUPPORTED_MODALITIES.has(modality);
+  const displayModality = SUPPORTED_MODALITIES.has(modality) || KNOWN_UNSUPPORTED_MODALITIES.has(modality) ? modality : '';
+  const allSops = collectSopClasses(series.sidecar);
+  for (const raw of [series.sopClassUid, series.SOPClassUID, series.MediaStorageSOPClassUID]) {
+    if (raw !== undefined && raw !== null && raw !== '') collectSopUidValues(raw, allSops);
+  }
+  const sopModalityMismatch = !isUnsupportedModality && [...allSops].some(uid => {
+    const expected = sopModality(uid);
+    return expected && expected !== modality;
+  });
+  const isSecondaryCaptureOrInvalidSop = series.isSecondaryCapture === true
+    || [...allSops].some(isUnsupportedSop)
+    || containsUnsupportedSop(series.sopClassUid)
+    || containsUnsupportedSop(series.SOPClassUID)
+    || containsUnsupportedSop(series.MediaStorageSOPClassUID);
+  const hasMetadataConflict = Boolean(
+    sopModalityMismatch
     || series.conflictingSopClass === true
     || series.unsupportedClassification === true
-    || sidecarSops.size > 1
-    || [...sidecarSops].some(isNonMrSop)
-    || containsNonMrSop(series.sopClassUid)
-    || containsNonMrSop(series.SOPClassUID)
-    || containsNonMrSop(series.MediaStorageSOPClassUID);
-  const modality = typeof series.modality === 'string' ? series.modality.trim() : (series.modality == null ? 'MR' : '');
-  const isDerivedOrScout = isBurnedIn || isNonMrOrInvalidSop || modality.toUpperCase() !== 'MR'
-    || ['localizer', 'color'].includes(label) || series.samplesPerPixel > 1
-    || /\b(derived|adc|trace\w*|fa|screen\s*(?:save|shot|cap(?:ture)?)|snapshot|secondary|scout|locali[sz]er|survey)\b/i.test(description);
+    || allSops.size > 1,
+  );
+  const isDerivedDescription = /\b(derived|adc|trace\w*|fa|screen\s*(?:save|shot|cap(?:ture)?)|snapshot|secondary|scout|locali[sz]er|survey|topogram|surview|dose\s*(?:report|info|sheet)|patient\s*protocol)\b/i.test(description);
+  if (isUnsupportedModality) {
+    const holdReason = isBurnedIn
+      ? 'Burned-in annotation'
+      : displayModality
+        ? `Unsupported modality (${displayModality}; NIfTI supports MR, CT, PET, NM)`
+        : 'Unsupported modality (NIfTI supports MR, CT, PET, NM)';
+    return {
+      datatype: 'other',
+      suffix: '',
+      isAnatomical3D: false,
+      isDerivedOrScout: true,
+      isUnsupportedModality: true,
+      displayModality,
+      isBurnedIn,
+      isNonMagnitude: false,
+      holdReason,
+      defaultInclude: false,
+      defaultDeface: 'none',
+    };
+  }
+  if (modality !== 'MR') {
+    const isDerivedOrScout = isBurnedIn || isSecondaryCaptureOrInvalidSop || hasMetadataConflict
+      || series.samplesPerPixel > 1 || isDerivedDescription || (sliceCount > 0 && sliceCount <= 3);
+    const suffix = modality === 'CT' ? 'CT' : modality === 'PT' ? 'pet' : 'nm';
+    const datatype = modality === 'CT' ? 'anat' : modality === 'PT' ? 'pet' : 'other';
+    const isAnatomical3D = !isDerivedOrScout && sliceCount >= 10;
+    const holdReason = isBurnedIn ? 'Burned-in annotation'
+      : hasMetadataConflict ? 'Conflicting or invalid DICOM metadata'
+      : isSecondaryCaptureOrInvalidSop ? 'Secondary capture or screenshot'
+      : isDerivedOrScout ? 'Derived or scout'
+      : series.incompleteHeader ? 'Incomplete header'
+      : !isAnatomical3D ? 'Short stack' : '';
+    return {
+      datatype,
+      suffix,
+      isAnatomical3D,
+      isDerivedOrScout,
+      isUnsupportedModality: false,
+      displayModality,
+      isBurnedIn,
+      isNonMagnitude: false,
+      holdReason,
+      defaultInclude: !holdReason,
+      defaultDeface: 'none',
+    };
+  }
+  const { label, confidence } = classifySeries({ ...series, sliceCount, physics, seriesDescription: description });
+  const isDerivedOrScout = isBurnedIn || isSecondaryCaptureOrInvalidSop || hasMetadataConflict
+    || ['localizer', 'color'].includes(label) || series.samplesPerPixel > 1 || isDerivedDescription;
   const phase = /\b(phase|p|real|imaginary|imag|r|i)\b/i.test([series.complexImageComponent, series.imageType].join(' '))
     || /\bphase\b/i.test(description);
   const dwi = label === 'dwi' || /\b(dwi|dti|diffusion|diff)\b/i.test(description);
@@ -110,13 +186,27 @@ export function classifyStudySeries(series) {
   const datatype = dwi ? 'dwi' : suffix === 'bold' ? 'func' : suffix === 'epi' ? 'fmap' : 'anat';
   const isAnatomical3D = datatype === 'anat' && !!suffix && confidence >= 0.7 && sliceCount >= 32
     && !/2D/i.test(physics.mrAcquisitionType) && !isDerivedOrScout && !phase;
-  const holdReason = isBurnedIn ? 'Burned-in annotation' : isDerivedOrScout ? 'Derived, scout or non-MR'
-    : series.incompleteHeader ? 'Incomplete header' : phase ? 'Non-magnitude image'
-    : dwi || epi ? 'Diffusion or time series' : !suffix || confidence < 0.7 ? 'Unknown contrast'
+  const holdReason = isBurnedIn ? 'Burned-in annotation'
+    : hasMetadataConflict ? 'Conflicting or invalid DICOM metadata'
+    : isSecondaryCaptureOrInvalidSop ? 'Secondary capture or screenshot'
+    : isDerivedOrScout ? 'Derived or scout'
+    : series.incompleteHeader ? 'Incomplete header'
+    : phase ? 'Non-magnitude image'
+    : dwi || epi ? 'Diffusion or time series'
+    : !suffix || confidence < 0.7 ? 'Unknown contrast'
     : !isAnatomical3D ? 'Short stack or 2D acquisition' : '';
   return {
-    datatype, suffix, isAnatomical3D, isDerivedOrScout, isBurnedIn, isNonMagnitude: phase, holdReason,
-    defaultInclude: !holdReason, defaultDeface: isAnatomical3D ? 'default' : 'none',
+    datatype,
+    suffix,
+    isAnatomical3D,
+    isDerivedOrScout,
+    isUnsupportedModality: false,
+    displayModality,
+    isBurnedIn,
+    isNonMagnitude: phase,
+    holdReason,
+    defaultInclude: !holdReason,
+    defaultDeface: isAnatomical3D ? 'default' : 'none',
   };
 }
 
@@ -134,9 +224,9 @@ function extract(fields) {
   const sopClasses = collectSopClasses(fields);
   const isSecondaryCapture = Boolean(
     fields._isSecondaryCapture
-    || [...sopClasses].some(isNonMrSop),
+    || [...sopClasses].some(isUnsupportedSop),
   );
-  const sopClassUid = [...sopClasses].find(isNonMrSop) ?? [...sopClasses][0] ?? '';
+  const sopClassUid = [...sopClasses].find(isUnsupportedSop) ?? [...sopClasses][0] ?? '';
   const conflictingSopClass = Boolean(fields._conflictingSopClass || sopClasses.size > 1);
   return {
     patientId: str(fields.PatientID),
@@ -219,12 +309,12 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
       if (spec && (spec.keyword === 'SOPClassUID' || spec.keyword === 'MediaStorageSOPClassUID')) {
         const uid = normalizeSopUid(text);
         if (seenSopClass) seenSopClass.add(uid || '<invalid-sop-uid>');
-        if (!uid || isNonMrSop(uid)) fields._isSecondaryCapture = true;
+        if (!uid || isUnsupportedSop(uid)) fields._isSecondaryCapture = true;
       }
       const keepExisting = spec && (
         (spec.keyword === 'BurnedInAnnotation' && /^YES$/i.test(fields.BurnedInAnnotation ?? ''))
         || ((spec.keyword === 'SOPClassUID' || spec.keyword === 'MediaStorageSOPClassUID')
-          && Object.hasOwn(fields, spec.keyword) && (!normalizeSopUid(fields[spec.keyword]) || isNonMrSop(fields[spec.keyword])))
+          && Object.hasOwn(fields, spec.keyword) && (!normalizeSopUid(fields[spec.keyword]) || isUnsupportedSop(fields[spec.keyword])))
       );
       if (spec && !keepExisting) {
         fields[spec.keyword] = text.trim();
@@ -274,12 +364,12 @@ async function readDicom(entry, parse, seed, warnings, signal) {
     const metaFields = meta ? harvest(meta, seed, warnings) : null;
     const fields = harvest(map, seed, warnings);
     if (metaFields?.MediaStorageSOPClassUID) {
-      if (!fields.MediaStorageSOPClassUID || isNonMrSop(metaFields.MediaStorageSOPClassUID)) {
+      if (!fields.MediaStorageSOPClassUID || isUnsupportedSop(metaFields.MediaStorageSOPClassUID)) {
         fields.MediaStorageSOPClassUID = metaFields.MediaStorageSOPClassUID;
       }
     }
-    if (metaFields?._isSecondaryCapture || containsNonMrSop(metaFields?.MediaStorageSOPClassUID)
-        || containsNonMrSop(metaFields?.SOPClassUID)) {
+    if (metaFields?._isSecondaryCapture || containsUnsupportedSop(metaFields?.MediaStorageSOPClassUID)
+        || containsUnsupportedSop(metaFields?.SOPClassUID)) {
       fields._isSecondaryCapture = true;
     }
     if (metaFields?._conflictingSopClass
@@ -454,7 +544,7 @@ function harvestParsedSidecar(info, seed) {
     if (hasBurnedInAnnotation(info.value)) burnedIn = true;
     collectSopClasses(info.value, sopClasses);
   }
-  if ([...sopClasses].some(isNonMrSop)) secondaryCapture = true;
+  if ([...sopClasses].some(isUnsupportedSop)) secondaryCapture = true;
   return { burnedIn, secondaryCapture, sopClasses };
 }
 
@@ -511,7 +601,7 @@ async function readNifti(entry, lookup, seed) {
   if (extracted.sopClassUid) seenSopClasses.add(extracted.sopClassUid);
   return {
     ...extracted,
-    sopClassUid: [...seenSopClasses].find(isNonMrSop) ?? [...seenSopClasses][0] ?? extracted.sopClassUid,
+    sopClassUid: [...seenSopClasses].find(isUnsupportedSop) ?? [...seenSopClasses][0] ?? extracted.sopClassUid,
     burnedInAnnotation: ambiguousBurnedIn ? 'YES' : extracted.burnedInAnnotation,
     isSecondaryCapture: ambiguousSecondaryCapture || extracted.isSecondaryCapture,
     conflictingSopClass: seenSopClasses.size > 1 || extracted.conflictingSopClass,
@@ -541,7 +631,7 @@ function participantKey(record, groupBy, index) {
   return JSON.stringify(choices[groupBy] || ['anonymous', record.seriesUid || index]);
 }
 
-export const GENERIC_FOLDERS = new Set(`anat dwi func fmap other dicom dicoms dcm nifti nii mri mr t1 t1w t2 t2w flair bold epi
+export const GENERIC_FOLDERS = new Set(`anat dwi func fmap other dicom dicoms dcm nifti nii mri mr ct pet nm t1 t1w t2 t2w flair bold epi
   raw rawdata sourcedata derivatives phenotype deidentified data study studies scan scans series image images export exports
   input inputs output outputs subject subjects participant participants session sessions patient patients deface study-deface study-deidentify
   dataset bids localizer scout mprage space sag cor tra ax axial coronal sagittal sub ses`.split(/\s+/));
@@ -577,7 +667,7 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
         || (key === 'Path' && /^\d{1,4}$/.test(value))) return;
     if (value) seeds.set(key + '\0' + value, { key, value });
   }
-  const genericFilenameToken = /^(?:im|img|image|slice|dcm|ima|mr|ct|scan|series|study|sub|ses|run|echo|acq|part|mag|phase|orig|raw|vol|file|data|brain|head|anat|dwi|func|fmap|localizer|scout|derived|i)\d*$/i;
+  const genericFilenameToken = /^(?:im|img|image|slice|dcm|ima|mr|ct|pet|nm|scan|series|study|sub|ses|run|echo|acq|part|mag|phase|orig|raw|vol|file|data|brain|head|anat|dwi|func|fmap|localizer|scout|derived|i)\d*$/i;
   const participants = new Map();
   const series = new Map();
   const instances = new Map();
@@ -682,7 +772,7 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
     if (existing && !s.isMosaic) s.sliceCount += record.sliceCount;
     s.incompleteHeader ||= record.incompleteHeader;
     if (/^YES$/i.test(String(record.burnedInAnnotation ?? '').trim())) s.burnedInAnnotation = 'YES';
-    if (record.isSecondaryCapture || isNonMrSop(record.sopClassUid)) {
+    if (record.isSecondaryCapture || isUnsupportedSop(record.sopClassUid)) {
       s.isSecondaryCapture = true;
     }
     if (record.conflictingSopClass) {
@@ -691,7 +781,7 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
     if (record.sopClassUid) {
       if (!s.sopClassUid) s.sopClassUid = record.sopClassUid;
       else if (s.sopClassUid !== record.sopClassUid) s.conflictingSopClass = true;
-      if (isNonMrSop(record.sopClassUid)) s.sopClassUid = record.sopClassUid;
+      if (isUnsupportedSop(record.sopClassUid)) s.sopClassUid = record.sopClassUid;
     }
     for (const [k, v] of Object.entries(record.dicomDates ?? {})) s.dicomDates[k] ||= v;
     if (existing && classifyStudySeries({ ...record, sliceCount: Math.max(4, s.sliceCount) }).isDerivedOrScout) {
