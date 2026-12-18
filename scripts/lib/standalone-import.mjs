@@ -7,6 +7,15 @@ import { portableCommand, releasePlatform } from './portable-command.mjs';
 
 export const RELEASE_ARGUMENT = /^([a-z0-9][a-z0-9-]*)@(\d+\.\d+\.\d{8})$/;
 const RELEASE_TAG = /^([a-z0-9][a-z0-9-]*)-v(\d+\.\d+\.\d{8})$/;
+export const COMPUTE_SERVER_ID = 'neurodesk-compute';
+export const computeServerArchiveName = (version) => `${COMPUTE_SERVER_ID}-${version}-linux-x64.tar.gz`;
+export const computeServerMetadataName = (version) => `${COMPUTE_SERVER_ID}-${version}-linux-x64.json`;
+
+function managedComputeServerApps(catalog) {
+  return Object.entries(catalog.apps).filter(
+    ([, app]) => app.computeServer?.name === COMPUTE_SERVER_ID && app.computeServer.download?.preview !== true,
+  );
+}
 // Each catalogue's nightly desktop suite releases as <release>-vVERSION (`desktop.release` in registry/apps.yml)
 // with its own catalog, standalone-catalog.json, which scripts/desktop/publish.mjs writes after checking every
 // archive. `suiteReleases` maps each suite's release id to its catalogue.
@@ -55,12 +64,28 @@ export function catalogReleases(catalog, natives) {
 // run catches it up. Older releases need nothing: the catalog only ever moves to
 // the newest.
 export function unlistedReleases(catalog, releases, natives, suites = new Map()) {
-  const linked = new Set(Object.values(catalog.apps).flatMap((app) => app.downloads.map((download) => download.url)));
+  const linked = new Set(Object.values(catalog.apps).flatMap((app) => (app.downloads ?? []).map((download) => download.url)));
+  const computeApps = managedComputeServerApps(catalog).map(([, app]) => app);
   const newest = new Map();
   const newestSuites = new Map();
+  let newestCompute = null;
   for (const release of releases) {
     const parsed = releaseFromTag(release.tag_name);
     if (!parsed || release.draft || release.prerelease) continue;
+    if (parsed.id === COMPUTE_SERVER_ID) {
+      if (!computeApps.length) continue;
+      const archive = computeServerArchiveName(parsed.version);
+      const hasAll = [archive, `${archive}.sha256`, computeServerMetadataName(parsed.version)]
+        .every((name) => release.assets.some((asset) => asset.name === name));
+      if (!hasAll) continue;
+      if (!newestCompute || compareVersions(parsed.version, newestCompute.release.version) > 0) {
+        newestCompute = {
+          release: parsed,
+          archiveUrl: release.assets.find((asset) => asset.name === archive).browser_download_url,
+        };
+      }
+      continue;
+    }
     if (suites.has(parsed.id)) {
       if (!release.assets.some((asset) => asset.name === 'standalone-catalog.json')) continue;
       const seen = newestSuites.get(parsed.id);
@@ -85,7 +110,13 @@ export function unlistedReleases(catalog, releases, natives, suites = new Map())
       const current = catalog.suites?.[suites.get(release.id)]?.version;
       return !current || compareVersions(release.version, current) > 0;
     });
-  return [...unlistedApps, ...unlistedSuites];
+  const unlistedCompute = newestCompute && computeApps.some((app) => {
+    const current = app.computeServer.download;
+    if (!current?.version) return true;
+    const order = compareVersions(newestCompute.release.version, current.version);
+    return order > 0 || (order === 0 && current.url !== newestCompute.archiveUrl);
+  }) ? [newestCompute.release] : [];
+  return [...unlistedApps, ...unlistedSuites, ...unlistedCompute];
 }
 
 // The sources whose archives a release carries. Sources can attach to one shared tag or to their own.
@@ -194,12 +225,62 @@ export async function releaseDownloads({ id, version, release, native, previous 
   return downloads;
 }
 
+export async function computeServerUpdate({ version }, { fetchRelease, fetchText }) {
+  const tag = `${COMPUTE_SERVER_ID}-v${version}`;
+  const release = await fetchRelease(tag);
+  if (release.draft || release.prerelease) throw new Error(`${COMPUTE_SERVER_ID}: release ${tag} is not released yet`);
+  const archiveName = computeServerArchiveName(version);
+  const checksumName = `${archiveName}.sha256`;
+  const metadataName = computeServerMetadataName(version);
+  const archive = release.assets.find((item) => item.name === archiveName);
+  if (!archive) throw new Error(`${COMPUTE_SERVER_ID}: release ${tag} lacks ${archiveName}`);
+  if (!/^sha256:[a-f0-9]{64}$/.test(archive.digest || '')) throw new Error(`${archiveName}: GitHub has no asset digest`);
+  if (!Number.isSafeInteger(archive.size) || archive.size <= 0) throw new Error(`${archiveName}: invalid asset size`);
+  const checksum = release.assets.find((item) => item.name === checksumName);
+  if (!checksum) throw new Error(`${COMPUTE_SERVER_ID}: release ${tag} lacks ${checksumName}`);
+  const metadata = release.assets.find((item) => item.name === metadataName);
+  if (!metadata) throw new Error(`${COMPUTE_SERVER_ID}: release ${tag} lacks ${metadataName}`);
+  const digest = archive.digest.slice(7);
+  const checksumText = (await fetchText(checksum.browser_download_url)).replace(/\r\n/g, '\n');
+  const recorded = recordedDigests(checksumText, archiveName);
+  if (!recorded.length || recorded.some((value) => value !== digest)) {
+    throw new Error(`${archiveName}: ${checksumName} does not match GitHub's archive digest`);
+  }
+  const meta = JSON.parse(await fetchText(metadata.browser_download_url));
+  if (
+    meta?.version !== version
+    || meta?.platform !== 'linux-x64'
+    || meta?.archive !== archiveName
+    || meta?.sha256 !== digest
+    || meta?.bytes !== archive.size
+  ) {
+    throw new Error(`${archiveName}: ${metadataName} does not match the released archive`);
+  }
+  return {
+    id: COMPUTE_SERVER_ID,
+    version,
+    computeServer: {
+      filename: archiveName,
+      version,
+      url: archive.browser_download_url,
+      checksumUrl: checksum.browser_download_url,
+      bytes: archive.size,
+      sha256: digest,
+    },
+  };
+}
+
 // The catalog changes for a set of releases, as [{ id, version, downloads }], one entry per source whose
 // archives a release carries; each such source must have every one of its targets verified. A one-source
 // app is held to its targets even before any archive is attached. Nothing is written here.
 export async function catalogUpdate(catalog, releases, { fetchRelease, fetchText, nativeAt, suites = new Map() }) {
   const update = [];
   for (const { id, version } of releases) {
+    if (id === COMPUTE_SERVER_ID) {
+      if (!managedComputeServerApps(catalog).length) throw new Error(`${COMPUTE_SERVER_ID}: no app in the Standalone catalog uses ${COMPUTE_SERVER_ID}`);
+      update.push(await computeServerUpdate({ version }, { fetchRelease, fetchText }));
+      continue;
+    }
     if (suites.has(id)) {
       update.push(await suiteUpdate({ release: id, catalog: suites.get(id), version }, { fetchRelease, fetchText }));
       continue;
@@ -256,9 +337,25 @@ export async function suiteUpdate({ release: id, catalog, version }, { fetchRele
 // longer serves. The publish job calls this just before each commit; a changed asset stops the commit, and
 // the run that re-uploaded it publishes its own update.
 export async function checkUpdateAssets(update, fetchRelease) {
-  for (const { id, version, downloads, suite } of update) {
+  for (const { id, version, downloads, suite, computeServer } of update) {
     if (suite) {
       await checkSuiteFiles(suite, fetchRelease);
+      continue;
+    }
+    if (computeServer) {
+      const tag = `${COMPUTE_SERVER_ID}-v${version}`;
+      const release = await fetchRelease(tag);
+      if (release.draft || release.prerelease) throw new Error(`${computeServer.filename}: release ${tag} is not released yet`);
+      const archive = release.assets.find((item) => item.name === computeServer.filename);
+      const sameArchive = archive
+        && archive.browser_download_url === computeServer.url
+        && archive.digest === `sha256:${computeServer.sha256}`
+        && archive.size === computeServer.bytes;
+      if (!sameArchive) throw new Error(`${computeServer.filename}: release ${tag} no longer serves the bytes this update verified`);
+      const checksum = release.assets.find((item) => item.name === `${computeServer.filename}.sha256`);
+      if (!checksum || checksum.browser_download_url !== computeServer.checksumUrl) {
+        throw new Error(`${computeServer.filename}.sha256: release ${tag} no longer serves the checksum file this update verified`);
+      }
       continue;
     }
     const tag = `${id}-v${version}`;
@@ -313,7 +410,20 @@ export function compareVersions(a, b) {
 // same source. Another source's version is never compared: the sources number their releases independently.
 export function applyCatalogUpdate(catalog, update) {
   if (!Array.isArray(update)) throw new Error('A catalog update is a list of { id, version, downloads } releases');
-  for (const { id, version, downloads, suite, catalog: suiteCatalog } of update) {
+  for (const { id, version, downloads, suite, catalog: suiteCatalog, computeServer } of update) {
+    if (computeServer) {
+      const targets = managedComputeServerApps(catalog);
+      if (!targets.length) throw new Error(`${COMPUTE_SERVER_ID}: no app in the Standalone catalog uses ${COMPUTE_SERVER_ID}`);
+      for (const [appId, app] of targets) {
+        const current = app.computeServer.download?.version;
+        if (current && compareVersions(version, current) < 0) {
+          console.log(`${appId}: catalog already lists ${COMPUTE_SERVER_ID} ${current}; keeping it over ${version}`);
+          continue;
+        }
+        app.computeServer.download = { ...computeServer };
+      }
+      continue;
+    }
     if (suite) {
       const current = catalog.suites?.[suiteCatalog];
       if (current && compareVersions(version, current.version) < 0) {
