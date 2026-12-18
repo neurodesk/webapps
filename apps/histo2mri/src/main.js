@@ -465,11 +465,18 @@ fields.mri.onFiles(receive);
 fields.histology.onFiles(receive);
 resultField.onFiles(receive);
 
+function syncPrimaryFileReports() {
+  reportFiles(fields.mri.input, state.mri?.file ?? null);
+  reportFiles(fields.histology.input, state.histology?.file ?? null);
+  reportFiles(resultField.input, result.file ?? null);
+}
+
 async function importFiles(batch) {
   let files;
   try {
     files = (await Promise.all(batch)).flat();
   } catch (error) {
+    syncPrimaryFileReports();
     status(`Could not read the files: ${error.message}`, true);
     return;
   }
@@ -477,6 +484,7 @@ async function importFiles(batch) {
   const slide = !bids.enabled() && files.find((file) => SLIDE.test(file.name));
   const grid = files.find((file) => NPZ.test(file.name));
   if (!mri && !slide && !grid) {
+    syncPrimaryFileReports();
     if (files.length) status(`${files[0].name}: choose the MRI as a NIfTI file, the histology as a TIFF, PNG or JPEG file, or a result .npz.`, true);
     return;
   }
@@ -494,6 +502,8 @@ async function importFiles(batch) {
     else status(`${names.join(" and ")} loaded`);
   } catch (error) {
     loadFailed(error);
+  } finally {
+    syncPrimaryFileReports();
   }
 }
 
@@ -668,7 +678,7 @@ const LOADERS = {
 };
 
 async function loadSecondary(id, file) {
-  const { load } = LOADERS[id];
+  const { load, key } = LOADERS[id];
   pendingLoads += 1;
   changed();
   try {
@@ -676,6 +686,7 @@ async function loadSecondary(id, file) {
     await load(file);
     status(cleanslide && !$("cleanslide").checked ? `${file.name} loaded · --cleanslide turned off, so this tissue mask is used` : `${file.name} loaded`);
   } catch (error) {
+    reportFiles($(id), state[key]?.file ?? null);
     status(error.message, true);
   } finally {
     pendingLoads -= 1;
