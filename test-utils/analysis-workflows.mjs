@@ -179,6 +179,18 @@ const checks = {
     near(rows[0].alpha_median_deg, 164.99, 0.1);
     near(rows[0].chi2_median, 1.02, 0.005);
   },
+  "dsc-mri": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "Whole slab mask");
+    near(rows[0].masked_voxels, 19348, 1);
+    near(rows[0].valid_voxels, 17304, 1);
+    near(rows[0].rcbv_norm_median, 1.039, 0.01);
+    near(rows[0].rcbv_median_ml_100g_rel, 34.78, 0.15);
+    near(rows[0].rcbf_median_ml_100g_min_rel, 210.0, 0.5);
+    near(rows[0].mtt_median_s, 9.8, 0.05);
+    near(rows[0].tmax_median_s, 2.0, 0.05);
+    near(rows[0].ttp_median_s, 38.0, 0.05);
+  },
   "msk-measures": (rows) => {
     assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
     near(rows[0].volume_ml, 127.099419);
@@ -330,6 +342,15 @@ const imageReferences = {
     ie_gmt2_ms: [[0, 0], [3380, 97.260658], [9157, 78.121803]],
     alpha_deg: [[0, 0], [3380, 130.470795], [9157, 175.610962]],
     valid_mask: [[0, 0], [3380, 1], [9157, 1]],
+  },
+  "dsc-mri": {
+    dims: [128, 128, 3],
+    rcbv: [[0, 0], [20703, 16.038429], [31672, 31.576193]],
+    rcbv_norm: [[0, 0], [20703, 0.479152], [31672, 0.943346]],
+    rcbf: [[0, 0], [20703, 141.754028], [31672, 217.483246]],
+    mtt: [[0, 0], [20703, 6.78856], [31672, 8.711345]],
+    k2: [[0, 0], [20703, -0.038226], [31672, 0.004207]],
+    valid_mask: [[0, 0], [20703, 1], [31672, 1]],
   },
 };
 

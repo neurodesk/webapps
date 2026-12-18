@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DSC-MRI Brain Perfusion — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="imageInput">DSC-MRI series (4D)</label>
+            <div id="imageSlot"></div>
+            <p class="nd-file-info" id="imageFiles" hidden></p>
+            <button id="imageClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear series</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional ROI label mask</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <div class="nd-field">
+            <label for="aifMaskInput">Optional AIF mask</label>
+            <div id="aifMaskSlot"></div>
+            <p class="nd-file-info" id="aifMaskFiles" hidden></p>
+            <button id="aifMaskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear AIF mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="deconvolutionMethod">Deconvolution method</label>
+            <select id="deconvolutionMethod">
+              <option value="oSVD" selected>oSVD (block-circulant, adaptive OI)</option>
+              <option value="cSVD">cSVD (block-circulant, fixed cutoff)</option>
+              <option value="sSVD">sSVD (causal Toeplitz)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="leakageCorrection">Leakage correction</label>
+            <select id="leakageCorrection">
+              <option value="bsw" selected>BSW (Boxerman 2006, rCBV)</option>
+              <option value="none">None (uncorrected)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="teMs">Echo time TE (ms)</label>
+            <input id="teMs" type="number" min="1" max="500" step="any" value="45" />
+          </div>
+          <div class="nd-field">
+            <label for="trSec">Repetition time TR (s)</label>
+            <input id="trSec" type="number" min="0.05" max="30" step="any" value="2" />
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="oiThreshold">oSVD oscillation index (OI)</label>
+                <input id="oiThreshold" type="number" min="0.01" max="0.5" step="any" value="0.065" />
+              </div>
+              <div class="nd-field">
+                <label for="svdThreshold">SVD truncation threshold</label>
+                <input id="svdThreshold" type="number" min="0.01" max="0.8" step="any" value="0.15" />
+              </div>
+              <div class="nd-field">
+                <label for="baselineMode">Baseline window</label>
+                <select id="baselineMode">
+                  <option value="auto" selected>Automatic (motion-filtered)</option>
+                  <option value="manual">Manual frame range</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="baselineStart">Baseline start frame (0-based)</label>
+                <input id="baselineStart" type="number" min="0" max="500" step="1" value="1" />
+              </div>
+              <div class="nd-field">
+                <label for="baselineEnd">Baseline end frame (inclusive)</label>
+                <input id="baselineEnd" type="number" min="2" max="500" step="1" value="10" />
+              </div>
+              <div class="nd-field">
+                <label for="maskThresholdPct">Baseline mask threshold (%)</label>
+                <input id="maskThresholdPct" type="number" min="0" max="95" step="any" value="20" />
+              </div>
+              <div class="nd-field">
+                <label for="aifVoxelCount">Auto-AIF voxel count</label>
+                <input id="aifVoxelCount" type="number" min="1" max="50" step="1" value="8" />
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute perfusion maps</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All DSC-MRI baseline detection, automatic arterial input function extraction, Boxerman-Schmainda-Weisskoff
+        leakage correction, and SVD deconvolution calculations run locally in your browser inside a Web Worker.
+        No MRI volumes, masks, or perfusion maps leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

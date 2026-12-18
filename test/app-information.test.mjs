@@ -605,6 +605,14 @@ const REQUIRED_METHODS = {
     '10.1126/sciadv.adh9853',
     '10.21105/joss.02343',
   ],
+  'dsc-mri': [
+    '10.1002/mrm.1910360510',
+    '10.1002/mrm.10522',
+    '10.1002/mrm.20759',
+    'pubmed.ncbi.nlm.nih.gov/16611779',
+    '10.1093/neuonc/noaa141',
+    '10.1038/s41597-022-01560-7',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

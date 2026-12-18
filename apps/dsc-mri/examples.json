@@ -1,0 +1,58 @@
+[
+  {
+    "id": "upenn-gbm-00006-dsc",
+    "label": "3T Brain Glioblastoma DSC-MRI (preload unspecified)",
+    "license": "CC-BY-4.0",
+    "description": "TCIA UPENN-GBM (UPENN-GBM-00006, Bakas et al. 2022, CC BY 4.0, doi:10.7937/TCIA.709X-DN49): 3-slice axial 3T Siemens TrioTim GRE-EPI DSC-MRI slab (128 × 128 × 3 × 45, 1.72 × 1.72 × 3.0 mm, TR 2.0 s, TE 45 ms, FA 90°, SeriesDescription 'ep2d_perf 12 CC BOLUS', preload status unspecified). Covers the right frontotemporal glioblastoma ring and bilateral MCA branches; frames 6–7 contain minor pre-bolus motion automatically excluded from S0.",
+    "expectedResult": "Across 17,304 valid perfused voxels (oSVD OI 0.065, Boxerman 2006 BSW), slab-normalized rCBV_norm has median 1.04 (nominal rCBV 34.8 vs uncorrected 31.3 mL/100 g, reflecting both leakage correction and BSW's known transit-time confound), median rCBF 210.0 mL/100 g/min (nominal, from raw ΔR2*), median MTT 9.80 s (60·rCBV/rCBF), median Tmax 2.0 s, and median TTP 38.0 s. In the 235 raw T1-overshoot voxels (enhancing tumor margin), BSW restores signed rCBV from −10.5 to +40.6 (median K2 = +0.0275 s^-1).",
+    "files": [
+      {
+        "role": "image",
+        "name": "upenn_gbm_00006_dsc_3t.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00006_dsc_3t.nii.gz",
+        "sha256": "0a529ce77c69a77dd1480276d79499edccd7290c8f84e7acecb0669b68a880c6",
+        "bytes": 2786315
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "deconvolutionMethod": "oSVD",
+        "leakageCorrection": "bsw",
+        "teMs": 45,
+        "trSec": 2,
+        "oiThreshold": 0.065,
+        "baselineMode": "auto",
+        "maskThresholdPct": 20,
+        "aifVoxelCount": 8
+      }
+    }
+  },
+  {
+    "id": "upenn-gbm-00007-dsc",
+    "label": "3T Brain Glioblastoma DSC-MRI (3 cc preload)",
+    "license": "CC-BY-4.0",
+    "description": "TCIA UPENN-GBM (UPENN-GBM-00007, Bakas et al. 2022, CC BY 4.0, doi:10.7937/TCIA.709X-DN49): 3-slice axial 3T Siemens TrioTim GRE-EPI DSC-MRI slab (128 × 128 × 3 × 45, 1.72 × 1.72 × 3.0 mm, TR 2.0 s, TE 45 ms, FA 90°, SeriesDescription 'ep2d_perf 3cc pre 12bolus', 3 cc contrast preload). Covers the posterior-left glioblastoma lesion and bilateral Sylvian fissure MCA branches with a flat pre-bolus baseline.",
+    "expectedResult": "Across 15,572 valid perfused voxels (oSVD OI 0.065, Boxerman 2006 BSW), slab-normalized rCBV_norm has median 1.00 (nominal rCBV 40.5 vs uncorrected 36.3 mL/100 g, reflecting both leakage correction and BSW's known transit-time confound), median rCBF 267.3 mL/100 g/min (nominal, from raw ΔR2*), median MTT 9.12 s (60·rCBV/rCBF), median Tmax 2.0 s, and median TTP 38.0 s (auto-AIF peak 27.1 s^-1 at 36 s, baseline SD 0.20 s^-1).",
+    "files": [
+      {
+        "role": "image",
+        "name": "upenn_gbm_00007_dsc_3t_preload.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00007_dsc_3t_preload.nii.gz",
+        "sha256": "5c016babc2a141c1a695f78de5629ceec6d38b597a9e97865ba587e65a8ac2dc",
+        "bytes": 2566612
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "deconvolutionMethod": "oSVD",
+        "leakageCorrection": "bsw",
+        "teMs": 45,
+        "trSec": 2,
+        "oiThreshold": 0.065,
+        "baselineMode": "auto",
+        "maskThresholdPct": 20,
+        "aifVoxelCount": 8
+      }
+    }
+  }
+]

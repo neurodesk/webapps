@@ -6051,6 +6051,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "dsc-mri": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

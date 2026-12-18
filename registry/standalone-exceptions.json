@@ -145,5 +145,6 @@
   "t1-mapping": "T1 Mapping runs through the browser analysis workspace and its automation contract",
   "eeg-explorer": "EEG Explorer runs through the browser EEG workspace and its automation contract",
   "mt-mri": "Magnetization Transfer MRI runs through the browser analysis workspace and its automation contract",
-  "myelin-water": "Myelin Water Imaging runs through the browser analysis workspace and its automation contract"
+  "myelin-water": "Myelin Water Imaging runs through the browser analysis workspace and its automation contract",
+  "dsc-mri": "DSC-MRI Brain Perfusion runs through the browser analysis workspace and its automation contract"
 }

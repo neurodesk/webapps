@@ -1797,6 +1797,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#echoSpacingMs')).toHaveValue('8');
   });
+  await check('dsc-mri', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#oiThreshold')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#oiThreshold').fill('0.08');
+    await advanced.tap();
+    await expect(page.locator('#oiThreshold')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#oiThreshold')).toHaveValue('0.08');
+    await page.locator('#teMs').fill('35');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#teMs')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#teMs')).toHaveValue('35');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

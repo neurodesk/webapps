@@ -34,6 +34,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `t1-mapping` | No separate command line | T1 Mapping runs through the browser analysis workspace and its automation contract. |
 | `mt-mri` | No separate command line | Magnetization Transfer MRI runs through the browser analysis workspace and its automation contract. |
 | `myelin-water` | No separate command line | Myelin Water Imaging runs through the browser analysis workspace and its automation contract. |
+| `dsc-mri` | No separate command line | DSC-MRI Brain Perfusion runs through the browser analysis workspace and its automation contract. |
 | `eeg-explorer` | No separate command line | EEG Explorer runs through the browser EEG workspace and its automation contract. |
 | `ivim-dki` | No separate command line | IVIM & DKI runs through the browser analysis workspace and its automation contract. |
 | `synthetic-data` | No separate command line | Synthetic Data Generator runs through the browser table workspace and its automation contract. |

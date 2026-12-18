@@ -5973,3 +5973,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: dsc-mri
+    path: dsc-mri
+    catalog: neuro
+    also_in: [preclinical]
+    title: DSC-MRI Brain Perfusion
+    description: Map brain rCBV, rCBF, MTT, Tmax, and BBB K2 from DSC-MRI.
+    categories: [functional-imaging]
+    keywords: [DSC, perfusion, rCBV, rCBF, MTT, Tmax, TTP, BSW, Boxerman, oSVD, cSVD, sSVD, AIF, glioma, MRI]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
