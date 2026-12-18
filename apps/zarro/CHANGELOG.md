@@ -1,5 +1,23 @@
 # zarro
 
+## 0.5.20261218
+
+### Minor Changes
+
+- bbc78ef: Browse local OME-Zarr folders and stream chunks directly from a folder selected in the browser.
+- b2016ac: Rehost the complete published NextBrain / BUNGEE-TOOLS atlas archive on Hugging Face (`neurodeskorg/nextbrain-omezarr`) in OME-Zarr v3 (0.2 mm 3D probabilistic atlas + argmax labels, five 0.4 mm ex vivo T2w MRI scans, all 215 microscopic ~8 µm tissue blocks across Cases 1–5, and 212 3D RGB block-face photograph volumes) and add a two-level Collection → Specimen selector in ZARRo.
+- b6a8147: Add the microscopic ~7.94 µm NextBrain Case 1 Block 33 (Hippocampus & Thalamus, 36 slices × `8576 × 7104` across 7 sharded OME-Zarr v3 levels for H&E, LFB, MRI, and NGFF 0.5 anatomical labels) to `neurodeskorg/nextbrain-omezarr` and ZARRo's NextBrain selector, replace the blurry 1.6 mm overview example with both a crisp 0.2 mm H&E ROI example (`nextbrain-he-roi-02mm`) and a microscopic ~8 µm hippocampal LFB example (`nextbrain-hippocampus-8um`), and fix NVSlide anisotropic `downsample` selection on 2D-in-plane pyramids.
+- 364b9bf: Rehost all five NextBrain (BUNGEE-TOOLS) human brain hemispheres from OpenNeuro `ds007677` on Hugging Face (`neurodeskorg/nextbrain-omezarr`) as sharded OME-Zarr v3 (NGFF 0.5) volumes (H&E, LFB, histology-aligned and full-extent PD MRI, and registered `labels/aparc` segmentations), wire a curated NextBrain human hemisphere source and an offline RGB H&E overview example into ZARRo, add true-colour RGB and LUT-coloured `image-label` rendering in NVSlide with RGB24 and calibrated NIfTI export, and restore ZARRo to the `webapps.neurodesk.org` (`neuro`) catalogue alongside `microscopy` and `preclinical`.
+- bbc78ef: Upgrade NiiVue to `1.0.0-rc.300` and add slice budget presets and 3D rendering modes, including cinematic rendering. Open calibrated electron microscopy volumes and stacks with nanometre rulers. Stream N5 and Neuroglancer Precomputed volumes and open OpenSlide, TIFF, SVS, DICOM-WSI, DICOMweb, IIIF, Deep Zoom and FITS slides.
+
+### Patch Changes
+
+- ed15bf4: Avoid streaming hidden 3D octree bricks while NVSlide 2D layout is active by mounting a 1-voxel geometry proxy until switching to a NiiVue layout, and coalesce concurrent Zarr chunk reads across distinct per-tile abort signals via ref-counted shared abort controllers.
+- bbc78ef: Include ZARRo's licence and notices in the app and stage dependency licences and notices in hosted and standalone distributions.
+- bbc78ef: Use NiiVue's `VectorAnnotation` for measurements and track active reads. Improve tile coverage in zoomed vertical views and mosaic planning with a 2 GiB budget.
+- be43a80: Show the centre of OME-Zarr slices sooner by matching tiles to storage chunks and prioritising visible reads. Start loading the selected DANDI layer's metadata while the viewer opens and reuse overview data across panes. Group incoming tiles into fewer redraws while keeping navigation responsive. Skip obsolete downloads and keep the zoomed region in view when stepping through slices.
+- bbc78ef: Reserve the viewer, sidebar, app bar and status bar space from the first paint so the sidebar stays in place while the viewer loads.
+
 ## 0.4.20261124
 
 ### Patch Changes
