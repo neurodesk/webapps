@@ -371,7 +371,10 @@ export async function segmentFlair({ volume, brainMask, runPatch, folds, onPatch
 
 // The brain mask of an image that is already skull-stripped.
 export function nonzeroMask(volume) {
-  return Uint8Array.from(volume.data, (v) => (v !== 0 ? 1 : 0));
+  const { data } = volume;
+  const out = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i++) out[i] = data[i] !== 0 ? 1 : 0;
+  return out;
 }
 
 // Inputs up to this size are read; finer ones are downsampled straight away (toNetworkResolution).
@@ -462,7 +465,9 @@ export async function runFolds({ volume, brainMask, folds, loadModel, createSess
 }
 
 export function threshold(probability, cutoff = 0.5) {
-  return Uint8Array.from(probability, (p) => (p > cutoff ? 1 : 0));
+  const out = new Uint8Array(probability.length);
+  for (let i = 0; i < probability.length; i++) out[i] = probability[i] > cutoff ? 1 : 0;
+  return out;
 }
 
 // 26-connected lesions with voxel counts and centroids (voxel coordinates, x fastest).

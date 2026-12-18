@@ -51,7 +51,6 @@
 "totalsegmentator": minor
 "tumour-report": minor
 "vesselcharter": minor
-"white-matter-lesions": minor
 ---
 
 Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
