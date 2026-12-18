@@ -793,3 +793,22 @@ export function sheetWindow(mapper, { limit = 50000 } = {}) {
   const hi = values[Math.ceil(0.99 * (values.length - 1))];
   return hi > lo ? [lo, hi] : [lo, lo + 1];
 }
+
+/** The stored byte of an MRI value under the window: 1–255 on the sheet, 0 off it. */
+export function windowByte(value, [lo, hi]) {
+  if (!Number.isFinite(value)) return 0;
+  const span = hi - lo;
+  const t = span > 0 ? (value - lo) / span : value >= hi ? 1 : 0;
+  return 1 + Math.round((t < 0 ? 0 : t > 1 ? 1 : t) * 254);
+}
+
+/**
+ * Rows y0 … y0 + rows − 1 of the MRI on the loaded slide, as bytes (`width` per row), every
+ * slide pixel sampled at its centre. `signal` is checked before each row.
+ */
+export function renderStrip(mapper, { y0, rows, width = mapper.frame.slide.width, window, signal }) {
+  const tile = mriTile(mapper, { x: 0, y: y0, width, height: rows, step: 1, frame: "slide" }, { signal }).rows();
+  const out = new Uint8Array(width * rows);
+  for (let i = 0; i < out.length; i++) out[i] = tile.valid[i] ? windowByte(tile.values[i], window) : 0;
+  return out;
+}

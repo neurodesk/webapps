@@ -1,29 +1,15 @@
-// A small pool of shortlist workers (browser module Workers or Node worker_threads), each with
-// its own instance of the WebAssembly module. Shards are handed out from one queue, so a fast
-// worker takes more of them; results are merged exactly, in any order.
+// A small pool of shortlist workers (browser module Workers by default; Node callers pass
+// `nodeWorkerFactory` from `@neurodesk/histo2mri/node`), each with its own instance of the
+// WebAssembly module. Shards are handed out from one queue, so a fast worker takes more of them;
+// results are merged exactly, in any order.
 
-// Node resolves the worker from this name; browsers use the literal `new Worker(new URL(...))`
-// below, the form bundlers (Vite, webpack, esbuild) recognise and bundle as a module worker.
-const NODE_WORKER = './shortlist-worker.js';
-
-/** Default worker factory: Node worker_threads in Node, a module Worker in browsers. */
+/** Default browser worker factory (literal `new Worker(new URL(...))` for bundlers). */
 export async function defaultWorkerFactory() {
-  const isNode = typeof process !== 'undefined' && !!process.versions?.node;
-  if (!isNode) {
-    const w = new Worker(new URL('./shortlist-worker.js', import.meta.url), { type: 'module' });
-    return {
-      post: (m, t) => w.postMessage(m, t),
-      onMessage: (fn) => w.addEventListener('message', (e) => fn(e.data)),
-      onError: (fn) => w.addEventListener('error', (e) => fn(e.error ?? new Error(e.message))),
-      terminate: () => w.terminate(),
-    };
-  }
-  const { Worker: NodeWorker } = await import('node:worker_threads');
-  const w = new NodeWorker(new URL(NODE_WORKER, import.meta.url));
+  const w = new Worker(new URL('./shortlist-worker.js', import.meta.url), { type: 'module' });
   return {
     post: (m, t) => w.postMessage(m, t),
-    onMessage: (fn) => w.on('message', fn),
-    onError: (fn) => w.on('error', fn),
+    onMessage: (fn) => w.addEventListener('message', (e) => fn(e.data)),
+    onError: (fn) => w.addEventListener('error', (e) => fn(e.error ?? new Error(e.message))),
     terminate: () => w.terminate(),
   };
 }

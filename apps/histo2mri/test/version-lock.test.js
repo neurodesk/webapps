@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { HmmWasm, compileHmmModule } from "@neurodesk/histo2mri";
+import { HmmWasm } from "@neurodesk/histo2mri";
+import { compileHmmModule } from "@neurodesk/histo2mri/node";
 import { createComputeClient } from "@neurodesk/webapp-components/compute";
 import { CLEANSLIDE_VERSION, REFERENCE_VERSION, cleanslideRecord } from "../src/browser-run.js";
 import { HISTO2MRI_IMAGE, HISTO2MRI_VERSION } from "../src/remote-spec.js";

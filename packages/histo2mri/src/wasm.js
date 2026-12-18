@@ -9,10 +9,6 @@ const encoder = new TextEncoder();
 export const DEFAULT_WASM_URL = new URL('../wasm/histo2mri.wasm', import.meta.url);
 
 async function fetchBytes(url) {
-  if (url.protocol === 'file:') {
-    const { readFile } = await import('node:fs/promises');
-    return readFile(url);
-  }
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Cannot load ${url}: HTTP ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());

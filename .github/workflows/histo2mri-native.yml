@@ -14,7 +14,7 @@ on:
       - 'exes/histo2mri/**'
       - 'packages/histo2mri/**'
       - 'packages/synthseg/src/input-memory.js'
-      - 'packages/n4/**'
+      - 'packages/n4/wasm/**'
   push:
     branches: [main]
     paths:
@@ -22,7 +22,7 @@ on:
       - 'exes/histo2mri/**'
       - 'packages/histo2mri/**'
       - 'packages/synthseg/src/input-memory.js'
-      - 'packages/n4/**'
+      - 'packages/n4/wasm/**'
   workflow_dispatch:
 
 permissions:

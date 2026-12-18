@@ -6,8 +6,7 @@
 //   { type: "strip", id, y0, rows }  → { type: "strip", id, bytes }  (compressed, transferred)
 //   any failure → { type: "error", id?, message }
 // A cancel terminates the worker (createStripPool's dispose).
-import { createMriOnHisto, mriVolume } from "./mri-on-histo.js";
-import { renderStrip } from "./mri-on-histo-export.js";
+import { createMriOnHisto, mriVolume, renderStrip } from "./mri-on-histo.js";
 import { deflate } from "./striped-tiff.js";
 
 let state = null;

@@ -6,9 +6,10 @@ import { existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {
-  ArrayRgbSlideSource, ArraySlideSource, HmmWasm, RegistrationEngine, bufferByteSource, cleanslideOptions, compileHmmModule, exportMetaOf,
+  ArrayRgbSlideSource, ArraySlideSource, HmmWasm, bufferByteSource, cleanslideOptions, exportMetaOf,
   shardRanges, validateRequest,
 } from '../src/index.js';
+import { compileHmmModule, createNodeEngine } from '../src/node.js';
 import { WorkerPool } from '../src/worker-pool.js';
 
 const WASM = fileURLToPath(new URL('../wasm/histo2mri.wasm', import.meta.url));
@@ -134,7 +135,7 @@ function makeTiff(w, h, pixels, samples = 1) {
 }
 
 test('TiffSlideSource decodes Deflate + predictor strips band by band', { skip: noWasm }, async () => {
-  const engine = await RegistrationEngine.create();
+  const engine = await createNodeEngine();
   const w = 37;
   const h = 23;
   const px = Uint8Array.from({ length: w * h }, (_, i) => (i * 7 + (i >> 3)) & 255);
@@ -147,7 +148,7 @@ test('TiffSlideSource decodes Deflate + predictor strips band by band', { skip: 
 });
 
 test('TiffSlideSource reads RGB bands (and replicates a grey file)', { skip: noWasm }, async () => {
-  const engine = await RegistrationEngine.create();
+  const engine = await createNodeEngine();
   const w = 19;
   const h = 11;
   const rgb = Uint8Array.from({ length: w * h * 3 }, (_, i) => (i * 13 + (i >> 4)) & 255);
