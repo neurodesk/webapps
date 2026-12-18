@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "app": "bad-path",
+  "version": "0.1.20261218",
+  "target": "linux-x64",
+  "executable": "../escape/bin",
+  "archiveLayout": "single-top-dir",
+  "displayName": "Bad Path",
+  "description": "Bad path traversal fixture",
+  "notices": ["LICENSE"],
+  "selfCheck": { "args": ["self-check"], "minFreeRamMiB": 512 },
+  "invocation": {
+    "args": ["{input:image}", "{output_dir}", "--report", "{report}"],
+    "timeoutSecs": 60,
+    "capabilities": ["input.3d-nifti"],
+    "reportFlag": "--report"
+  },
+  "inputs": [{ "role": "image", "required": true }],
+  "outputs": [{
+    "role": "out",
+    "encoding": "intensity-image",
+    "seriesDescription": "Bad",
+    "derivationDescription": "Bad",
+    "gridMode": "source-slices",
+    "gridCheck": "exact-input"
+  }]
+}

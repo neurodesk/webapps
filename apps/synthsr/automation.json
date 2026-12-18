@@ -75,7 +75,42 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "SynthSR",
+        "description": "1 mm isotropic synthetic T1w super-resolution",
+        "selfCheck": {
+          "args": ["--self-check"],
+          "minFreeRamMiB": 12288
+        },
+        "invocation": {
+          "args": ["{input:image}", "{output_file}", "--device", "cpu", "--quiet", "--report", "{report}"],
+          "optionArgs": {
+            "ct": { "true": ["--ct"] },
+            "flip": { "false": ["--no-flip"] },
+            "sharpen": { "false": ["--no-sharpen"] }
+          },
+          "timeoutSecs": 2400,
+          "capabilities": ["input.3d-nifti", "output.nifti-grid"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "synthetic",
+            "encoding": "intensity-image",
+            "seriesDescription": "SynthSR 1mm T1w",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SYNTHSR_T1W",
+            "derivationDescription": "Derived from SynthSR v2 1 mm isotropic T1w synthesis; resampled 1 mm grid",
+            "gridMode": "nifti-grid",
+            "gridCheck": "none",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

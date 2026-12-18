@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const HELP = `Usage: brainchop INPUT.nii[.gz] OUTPUT_DIR [options]
@@ -73,6 +75,7 @@ try {
       overwrite: { type: 'boolean' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
 
@@ -113,7 +116,7 @@ try {
     }
     assertAllowedOptions(
       values,
-      ['model', 'save-conform', 'no-turbo', 'legacy-cleanup', 'threads', 'overwrite', 'offline'],
+      ['model', 'save-conform', 'no-turbo', 'legacy-cleanup', 'threads', 'overwrite', 'offline', 'report'],
       'brainchop',
     );
     const input = requireNonEmptyOption(positionals[0], 'input');
@@ -136,6 +139,19 @@ try {
       ...(values.overwrite ? { overwrite: true } : {}),
       onProgress: (text) => console.error(text),
     });
+    if (values.report) {
+      const artifacts = report.files.map((name) => ({
+        role: report.kind === 'labels' ? 'segmentation' : name.replace(/.*_([^_.]+)\.nii(?:\.gz)?$/, '$1'),
+        path: join(report.output, name),
+      }));
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'brainchop',
+        operation: report.kind === 'labels' ? 'segment' : 'tissue-fractions',
+        artifacts,
+        metrics: { model: report.model, dims: report.dims, nonZeroVoxels: report.nonZeroVoxels },
+      }, null, 2)}\n`);
+    }
   }
 
   console.log(JSON.stringify(report));

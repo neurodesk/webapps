@@ -9,7 +9,7 @@ const HELP = `Usage: qsmbly COMMAND [ARGS...]
 QSMbly's command line is QSMxT ${QSMXT.version} (qsm-core ${QSMXT.qsmCore}), the native
 build of the pipeline the web app runs. For processing commands, replace
 "qsmxt" with "qsmbly" in the command QSMbly exports, for example
-  qsmbly run BIDS_DIR OUTPUT_DIR --qsm-algorithm rts
+  qsmbly run BIDS_DIR OUTPUT_DIR --qsm-algorithm rts [--classical-only] [--report FILE]
 Run "qsmbly help" for the QSMxT commands.
 
 Browser inversion assumes B0 along image +z; native QSMxT derives B0 from

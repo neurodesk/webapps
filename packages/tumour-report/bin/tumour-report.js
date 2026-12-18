@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 // Always disable ONNX Runtime telemetry so an inherited ORT_DISABLE_TELEMETRY=0
@@ -76,6 +78,7 @@ try {
       'skull-stripped': { type: 'boolean' },
       'no-mni': { type: 'boolean' },
       'deformable-mni': { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
 
@@ -127,6 +130,7 @@ try {
         'cache-dir',
         'offline',
         'overwrite',
+        'report',
       ],
       'tumour-report',
     );
@@ -160,6 +164,31 @@ try {
       },
       onProgress: (text) => console.error(text),
     });
+    if (values.report) {
+      const artifacts = [];
+      for (const name of report.files) {
+        const path = join(report.output, name);
+        if (name.endsWith('_tumour-mask.nii.gz')) artifacts.push({ role: 'tumourMask', path });
+        else if (name.endsWith('_brain-mask.nii.gz')) artifacts.push({ role: 'brainMask', path });
+        else if (name.endsWith('_tumour-mask-mni.nii.gz')) artifacts.push({ role: 'tumourMaskMni', path });
+        else if (name.endsWith('_report.json')) artifacts.push({ role: 'reportJson', path });
+        else if (name.endsWith('_lesions.tsv')) artifacts.push({ role: 'lesionsTsv', path });
+        else if (name.endsWith('_summary.tsv')) artifacts.push({ role: 'summaryTsv', path });
+      }
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'tumour-report',
+        operation: 'analyze',
+        artifacts,
+        metrics: {
+          lesionCount: report.lesionCount,
+          totalVolumeMl: report.totalVolumeMl,
+          brainVolumeMl: report.brainVolumeMl,
+          laterality: report.laterality,
+          resectability: report.resectability,
+        },
+      }, null, 2)}\n`);
+    }
   }
 
   console.log(JSON.stringify(report));

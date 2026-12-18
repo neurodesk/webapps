@@ -46,6 +46,7 @@ no skull stripping or spatial normalization is performed.
 struct Args {
     input: PathBuf,
     output: Option<PathBuf>,
+    report_path: Option<PathBuf>,
     threads: usize,
     ct: bool,
     flip: bool,
@@ -67,6 +68,7 @@ fn parse_args() -> Result<Args, String> {
     let mut a = Args {
         input: PathBuf::new(),
         output: None,
+        report_path: None,
         threads: default_threads(),
         ct: false,
         flip: true,
@@ -111,6 +113,11 @@ fn parse_args() -> Result<Args, String> {
                     Some(d) if DEVICES.contains(&d) => d.into(),
                     _ => return Err(format!("Device must be one of {}.", DEVICES.join(", "))),
                 }
+            }
+            "--report" => {
+                a.report_path = Some(PathBuf::from(
+                    it.next().ok_or("--report requires a file path.")?,
+                ));
             }
             s if s.starts_with('-') => return Err(format!("Unknown option {s}. See --help.")),
             _ => positional.push(PathBuf::from(arg)),
@@ -310,6 +317,23 @@ fn run(a: &Args) -> Result<(), String> {
         ],
         a.force,
     )?;
+    if let Some(ref scanner_report) = a.report_path {
+        let abs_output = fs::canonicalize(&output).unwrap_or_else(|_| output.clone());
+        let payload = serde_json::json!({
+            "schemaVersion": 1,
+            "app": "synthsr",
+            "operation": "synthesize",
+            "artifacts": [
+                { "role": "synthetic", "path": abs_output }
+            ],
+            "metrics": provenance,
+        });
+        fs::write(
+            scanner_report,
+            serde_json::to_string_pretty(&payload).unwrap() + "\n",
+        )
+        .map_err(|e| format!("failed to write --report {}: {e}", scanner_report.display()))?;
+    }
     progress(&format!("Wrote {}", output.display()));
     Ok(())
 }

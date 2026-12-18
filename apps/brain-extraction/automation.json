@@ -75,7 +75,53 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "BrainExtraction",
+        "description": "Skull stripping & brain mask (SynthStrip / BET / MindGrab)",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": ["{input:image}", "{output_dir}", "--offline", "--report", "{report}"],
+          "optionArgs": {
+            "method": ["--method", "{opt:method}"],
+            "threshold": ["--fractional-intensity", "{opt:threshold}"],
+            "noCsf": { "true": ["--no-csf"] }
+          },
+          "timeoutSecs": 1800,
+          "capabilities": ["input.3d-nifti"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "brain",
+            "encoding": "intensity-image",
+            "seriesDescription": "Brain extracted",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\BRAIN_EXTRACTED",
+            "derivationDescription": "Derived from brain extraction; skull-stripped intensity volume",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "mask",
+            "encoding": "label-map",
+            "seriesDescription": "Brain mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\BRAIN_MASK",
+            "derivationDescription": "Derived from brain extraction; binary brain mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

@@ -8,6 +8,34 @@ const platforms = {
   'linux-x64': 'Linux · x64',
 };
 
+const SCANNER_ORDER = ['openrecon', 'pride', 'signaworks'];
+
+const DEFAULT_SCANNERS = {
+  openrecon: {
+    vendor: 'Siemens Healthineers',
+    platform: 'OpenRecon',
+    repository: 'neurodesk/openrecon',
+    exchangeUrl: 'https://webclient.us.api.teamplay.siemens-healthineers.com/c2p',
+    guideUrl: 'https://github.com/neurodesk/openrecon/',
+  },
+  pride: {
+    vendor: 'Philips',
+    platform: 'PRIDE',
+    repository: 'neurodesk/pride',
+    guideUrl: 'https://github.com/neurodesk/pride#readme',
+  },
+  signaworks: {
+    vendor: 'GE HealthCare',
+    platform: 'SIGNAWorks',
+    repository: 'neurodesk/gedataapps',
+    guideUrl: 'https://github.com/neurodesk/gedataapps#readme',
+  },
+};
+
+function filterUserCommands(text) {
+  return text?.split('\n').filter(line => !/sha256|sha-256|shasum|get-filehash/i.test(line)).join('\n');
+}
+
 // Bunya requires a GPU QoS and a typed GPU request. The server's automatic
 // slurm.json cannot set these, so supply them before the first node checks.
 const bunyaSetup = `if [ ! -e ../data/slurm.json ]; then
@@ -41,7 +69,7 @@ const bunyaSetup = `if [ ! -e ../data/slurm.json ]; then
 EOF
 fi && ls -l ../data/slurm.json`;
 
-export function openStandalone({ title, app, installed = false }, doc = globalThis.document) {
+export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, installed = false }, doc = globalThis.document) {
   const content = doc.createElement('div');
   const element = (tag, text, attributes = {}) => createElement(tag, { text, ...attributes, ownerDocument: doc });
   const section = (id, heading, description) => {
@@ -59,7 +87,7 @@ export function openStandalone({ title, app, installed = false }, doc = globalTh
     row.append(element('h4', `${label}${size}`));
     row.append(element('a', 'Download', { href: download.url }));
     // Integrity metadata stays in the release catalog, outside the user flow.
-    const instructions = download.command?.split('\n').filter(line => !/sha256|sha-256|shasum|get-filehash/i.test(line)).join('\n');
+    const instructions = filterUserCommands(download.command);
     if (instructions) {
       const details = element('details');
       details.append(element('summary', download.url.endsWith('.pkg') ? 'Install and run' : 'Extract and run'));
@@ -235,20 +263,60 @@ export function openStandalone({ title, app, installed = false }, doc = globalTh
       }
     }
   }
-  if (app.openrecon) {
-    const root = section('standalone-openrecon', 'OpenRecon · MRI scanner console',
-      `Run the ${app.openrecon.label} container on the MRI scanner console with OpenRecon.`);
-    const download = element('p');
-    download.append(doc.createTextNode('Download the official OpenRecon package from the '),
-      element('a', 'Siemens teamplay C2P exchange', { href: 'https://webclient.us.api.teamplay.siemens-healthineers.com/c2p' }),
-      doc.createTextNode('.'));
-    const build = element('p');
-    build.append(doc.createTextNode('Or build it using '),
-      element('a', 'neurodesk/openrecon', { href: 'https://github.com/neurodesk/openrecon/' }),
-      doc.createTextNode(' with the '),
-      element('a', `${app.openrecon.label} recipe`, { href: `https://github.com/neurodesk/openrecon/tree/main/recipes/${app.openrecon.recipe}` }),
-      doc.createTextNode('.'));
-    root.append(download, build);
+  const appScanners = app.scanners ?? null;
+  const activeScanners = appScanners ? SCANNER_ORDER.filter(id => Boolean(appScanners[id])) : [];
+  if (activeScanners.length) {
+    const root = section('standalone-scanners', 'MRI scanner console',
+      'Run directly on supported MRI scanner consoles.');
+    for (const id of activeScanners) {
+      const entry = appScanners[id];
+      const meta = { ...DEFAULT_SCANNERS[id], ...(scanners?.[id] ?? {}) };
+      const row = element('div', undefined, { className: 'nd-download-option' });
+      if (id === 'openrecon') {
+        row.append(element('h4', `${meta.vendor} · ${meta.platform}`));
+        const related = entry.relationship === 'related' ? ' Related scanner implementation.' : '';
+        row.append(element('p', `Run the ${entry.label} container on the MRI scanner console with OpenRecon.${related}`));
+        const download = element('p');
+        download.append(doc.createTextNode('Download the official OpenRecon package from the '),
+          element('a', 'Siemens teamplay C2P exchange', { href: meta.exchangeUrl }),
+          doc.createTextNode('.'));
+        const build = element('p');
+        build.append(doc.createTextNode('Or build it using '),
+          element('a', meta.repository, { href: meta.guideUrl }),
+          doc.createTextNode(' with the '),
+          element('a', `${entry.label} recipe`, { href: `https://github.com/${meta.repository}/tree/main/recipes/${entry.recipe}` }),
+          doc.createTextNode('.'));
+        row.append(download, build);
+      } else {
+        const download = entry.download;
+        const platformText = download?.platform ? ` · ${platforms[download.platform] || download.platform}` : '';
+        const size = download?.bytes ? ` · ${(download.bytes / 1e6).toFixed(0)} MB` : '';
+        row.append(element('h4', `${meta.vendor} · ${meta.platform}${platformText}${size}`));
+        if (entry.relationship === 'related') {
+          row.append(element('p', `Related scanner implementation (${entry.label}) for ${meta.vendor} ${meta.platform}.`));
+        } else if (entry.distribution === 'adapter-and-cli') {
+          row.append(element('p', `Install the ${meta.vendor} ${meta.platform} adapter and load this app’s command-line archive.`));
+        }
+        const links = element('p');
+        const linkParts = [];
+        if (download?.url) linkParts.push(element('a', 'Download', { href: download.url }));
+        if (meta.releaseUrl) linkParts.push(element('a', `${meta.platform}${meta.tag ? ` ${meta.tag}` : ''} release`, { href: meta.releaseUrl }));
+        if (meta.guideUrl) linkParts.push(element('a', 'Installation guide', { href: meta.guideUrl }));
+        for (const [index, node] of linkParts.entries()) {
+          if (index) links.append(doc.createTextNode(' · '));
+          links.append(node);
+        }
+        row.append(links);
+        const instructions = filterUserCommands(download?.command);
+        if (instructions) {
+          const details = element('details');
+          details.append(element('summary', 'Extract and install'));
+          command(details, `scanner-${id}`, instructions);
+          row.append(details);
+        }
+      }
+      root.append(row);
+    }
   }
   // Only this app's own command line: the all-apps desktop suite is linked from the catalog page.
   const downloads = app.downloads;
@@ -272,7 +340,9 @@ export function openStandalone({ title, app, installed = false }, doc = globalTh
     }
     for (const [index, download] of downloads.entries()) addDownload(root, download, `platform-${index}`);
   }
-  if (!downloads.length && !app.computeServer && !installed) content.append(element('p', 'Standalone downloads have not been published yet.'));
+  if (!downloads.length && !app.computeServer && !activeScanners.length && !installed) {
+    content.append(element('p', 'Standalone downloads have not been published yet.'));
+  }
   doc.getElementById('neurodeskStandaloneDialog')?.remove();
   const dialog = createInfoDialog({ id: 'neurodeskStandaloneDialog' }, doc);
   dialog.open(`${title} · Standalone`, content, { wide: true });

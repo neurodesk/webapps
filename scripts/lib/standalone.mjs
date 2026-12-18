@@ -22,10 +22,10 @@ export function validateStandalone(value, registry) {
     validateDownloads(app.downloads, id);
     if (app.commandLine && (!Array.isArray(app.commandLine.notes) || !app.commandLine.links?.every(link => link.label && /^https:\/\//.test(link.url)))) throw new Error(`${id}: commandLine needs notes and https links`);
     if (app.computeServer) validateComputeServer(app.computeServer, id);
-    if (app.openrecon && (typeof app.openrecon.label !== 'string' || !app.openrecon.label.trim() || typeof app.openrecon.recipe !== 'string' || !/^[a-z0-9][a-z0-9_-]*$/.test(app.openrecon.recipe))) {
-      throw new Error(`${id}: OpenRecon requires a package label and recipe name`);
-    }
+    if (Object.hasOwn(app, 'openrecon')) throw new Error(`${id}: list OpenRecon under scanners.openrecon`);
+    if (app.scanners) validateAppScanners(app.scanners, value.scanners, id);
   }
+  if (value.scanners) validateScannerPlatforms(value.scanners);
   // Each catalogue's desktop suite, once it has been published; a catalogue without one shows no download.
   if (Object.hasOwn(value, 'suite')) throw new Error('List desktop suites under suites, keyed by catalogue id');
   const catalogs = new Set(registry.site.catalogs.map(catalog => catalog.id));
@@ -86,5 +86,61 @@ export function validateComputeServer(server, id) {
     if (file.url !== previewPath || file.checksumUrl !== `${previewPath}.sha256`) throw new Error(`${id}: preview compute download must use its own app path`);
   } else if (!/^https:\/\/github\.com\/neurodesk\/webapps\/releases\/download\//.test(file.url)) {
     throw new Error(`${id}: compute server release must use the verified release catalog`);
+  }
+}
+
+const SCANNER_PLATFORMS = new Set(['openrecon', 'pride', 'signaworks']);
+const GITHUB_RELEASE_ASSET = /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/[^/]+\/[^/]+$/;
+
+export function validateScannerPlatforms(scanners) {
+  if (!scanners || typeof scanners !== 'object' || Array.isArray(scanners)) {
+    throw new Error('scanners: must be an object keyed by scanner platform id');
+  }
+  for (const [id, platform] of Object.entries(scanners)) {
+    if (!SCANNER_PLATFORMS.has(id)) throw new Error(`scanners.${id}: unsupported scanner platform`);
+    if (typeof platform?.vendor !== 'string' || !platform.vendor.trim()) throw new Error(`scanners.${id}: missing vendor`);
+    if (typeof platform?.platform !== 'string' || !platform.platform.trim()) throw new Error(`scanners.${id}: missing platform`);
+    if (typeof platform?.repository !== 'string' || !/^[^/]+\/[^/]+$/.test(platform.repository)) throw new Error(`scanners.${id}: invalid repository`);
+    if (typeof platform?.guideUrl !== 'string' || !/^https:\/\//.test(platform.guideUrl)) throw new Error(`scanners.${id}: invalid guideUrl`);
+    if (id === 'openrecon') {
+      if (typeof platform?.exchangeUrl !== 'string' || !/^https:\/\//.test(platform.exchangeUrl)) throw new Error(`scanners.${id}: invalid exchangeUrl`);
+    } else {
+      if (typeof platform?.tag !== 'string' || !platform.tag.trim()) throw new Error(`scanners.${id}: missing tag`);
+      if (typeof platform?.releaseUrl !== 'string' || !/^https:\/\//.test(platform.releaseUrl)) throw new Error(`scanners.${id}: invalid releaseUrl`);
+    }
+  }
+}
+
+export function validateAppScanners(scanners, platforms, id) {
+  if (!scanners || typeof scanners !== 'object' || Array.isArray(scanners) || !Object.keys(scanners).length) {
+    throw new Error(`${id}: scanners must be a non-empty object`);
+  }
+  for (const [platformId, entry] of Object.entries(scanners)) {
+    if (!SCANNER_PLATFORMS.has(platformId)) throw new Error(`${id}: unsupported scanner platform ${platformId}`);
+    if (platforms && !platforms[platformId]) throw new Error(`${id}: scanner platform ${platformId} is not declared in top-level scanners`);
+    if (typeof entry?.label !== 'string' || !entry.label.trim()) throw new Error(`${id}: scanners.${platformId} requires a label`);
+    if (entry.relationship !== undefined && !['direct', 'related'].includes(entry.relationship)) {
+      throw new Error(`${id}: scanners.${platformId} relationship must be direct or related`);
+    }
+    if (platformId === 'openrecon') {
+      if (typeof entry.recipe !== 'string' || !/^[a-z0-9][a-z0-9_-]*$/.test(entry.recipe)) {
+        throw new Error(`${id}: OpenRecon requires a package label and recipe name`);
+      }
+      continue;
+    }
+    if (typeof entry.packageId !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(entry.packageId)) {
+      throw new Error(`${id}: scanners.${platformId} requires a valid packageId`);
+    }
+    if (!['bundle', 'adapter-and-cli'].includes(entry.distribution)) {
+      throw new Error(`${id}: scanners.${platformId} distribution must be bundle or adapter-and-cli`);
+    }
+    if (entry.distribution === 'bundle') {
+      const download = entry.download;
+      if (!download || typeof download !== 'object') throw new Error(`${id}: scanners.${platformId} bundle requires download metadata`);
+      if (!GITHUB_RELEASE_ASSET.test(download.url || '')) throw new Error(`${id}: scanners.${platformId} has invalid download URL`);
+      if (!/^[a-f0-9]{64}$/.test(download.sha256 || '')) throw new Error(`${id}: scanners.${platformId} download must have a checksum`);
+      if (!Number.isSafeInteger(download.bytes) || download.bytes <= 0) throw new Error(`${id}: scanners.${platformId} download must have positive bytes`);
+      if (!download.platform || !download.version) throw new Error(`${id}: scanners.${platformId} download requires platform and version`);
+    }
   }
 }

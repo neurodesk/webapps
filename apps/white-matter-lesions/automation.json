@@ -73,7 +73,42 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "FLAMeS",
+        "description": "White-matter lesion segmentation from FLAIR",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": ["{input:image}", "{output_dir}", "--offline", "--report", "{report}"],
+          "optionArgs": {
+            "folds": ["--folds", "{opt:folds}"],
+            "skullStripped": { "true": ["--skull-stripped"] }
+          },
+          "timeoutSecs": 2400,
+          "capabilities": ["input.3d-nifti"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1, "modalityHint": "FLAIR" }
+        ],
+        "outputs": [
+          {
+            "role": "mask",
+            "encoding": "label-map",
+            "seriesDescription": "FLAMeS lesion mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\FLAMES_LESIONS",
+            "derivationDescription": "Derived from FLAMeS white-matter lesion segmentation; binary mask (empty mask valid when no lesions detected)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true
+          }
+        ]
+      }
     }
   }
 }

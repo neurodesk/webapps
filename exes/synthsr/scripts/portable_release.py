@@ -20,6 +20,8 @@ import zipfile
 NATIVE_ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY_ROOT = NATIVE_ROOT.parent.parent
 sys.path.insert(0, str(REPOSITORY_ROOT / "scripts/lib"))
+import linux_abi
+import scanner_descriptor
 import windows_signing
 
 DOCUMENTS = ("README.md", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md")
@@ -108,14 +110,26 @@ def build_archive(platform, version, target_dir, documents_dir, dist_dir):
     dist_dir.mkdir(parents=True, exist_ok=True)
     archive = dist_dir / archive_name(platform, version)
     files = _payload(platform, target_dir, documents_dir)
-    if spec["extension"] == ".tar.gz":
-        _tar_archive(archive, files, spec["executable"])
-    else:
-        with package_directory() as stage:
-            for name, source in files:
-                shutil.copy2(source, stage / name)
+    descriptor = scanner_descriptor.build_scanner_descriptor_from_repo(
+        REPOSITORY_ROOT,
+        app_id="synthsr",
+        version=version,
+        target=platform,
+        executable=spec["executable"],
+        archive_layout="flat",
+        notices=["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"],
+    )
+    with package_directory() as stage:
+        for name, source in files:
+            shutil.copy2(source, stage / name)
+        if descriptor is not None:
+            (stage / "scanner.json").write_text(json.dumps(descriptor, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if spec["extension"] == ".tar.gz":
+            staged = sorted((path.name, path) for path in stage.iterdir())
+            _tar_archive(archive, staged, spec["executable"])
+        else:
             windows_signing.sign_tree(stage, (spec["executable"], spec["library"]))
-            staged = [(path.name, path) for path in stage.iterdir()]
+            staged = sorted((path.name, path) for path in stage.iterdir())
             _zip_archive(archive, staged, spec["executable"])
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     archive.with_name(archive.name + ".sha256").write_bytes(
@@ -132,11 +146,12 @@ def _extract_checked(platform, archive, destination):
         PLATFORMS[platform]["library"],
         *DOCUMENTS,
     }
+    optional = {"scanner.json"}
     if platform == "linux-x64":
         with tarfile.open(archive, "r:gz") as bundle:
             members = bundle.getmembers()
             names = {member.name for member in members}
-            if names != expected or any(not member.isfile() for member in members):
+            if not expected.issubset(names) or not names.issubset(expected | optional) or any(not member.isfile() for member in members):
                 raise ValueError(f"unexpected archive contents: {sorted(names)}")
             for member in members:
                 source = bundle.extractfile(member)
@@ -149,11 +164,16 @@ def _extract_checked(platform, archive, destination):
             names = set(bundle.namelist())
             if windows_signing.EVIDENCE in names:
                 expected.add(windows_signing.EVIDENCE)
-            if names != expected or any(name.endswith("/") for name in names):
+            if not expected.issubset(names) or not names.issubset(expected | optional) or any(name.endswith("/") for name in names):
                 raise ValueError(f"unexpected archive contents: {sorted(names)}")
             for name in names:
                 with bundle.open(name) as source, (destination / name).open("wb") as output:
                     shutil.copyfileobj(source, output)
+    descriptor_path = destination / "scanner.json"
+    if descriptor_path.is_file():
+        descriptor = scanner_descriptor.validate_scanner_descriptor(json.loads(descriptor_path.read_text(encoding="utf-8")))
+        if descriptor["app"] != "synthsr" or descriptor["target"] != platform or descriptor["executable"] != PLATFORMS[platform]["executable"]:
+            raise ValueError("scanner.json identity mismatch for synthsr archive")
 
 
 @contextmanager
@@ -190,6 +210,14 @@ def verify_archive(platform, archive, fixture=REPOSITORY_ROOT / "apps/synthsr/te
         _extract_checked(platform, archive, extracted)
         if platform == "windows-x64":
             windows_signing.verify_tree(extracted, (spec["executable"], spec["library"]), native=True)
+        if platform == "linux-x64":
+            problems = linux_abi.linux_abi_problems(
+                extracted,
+                max_glibc=linux_abi.MR31_MAX_GLIBC,
+                max_glibcxx=linux_abi.MR31_MAX_GLIBCXX,
+            )
+            if problems:
+                raise ValueError("portable Linux archive exceeds the glibc/libstdc++ ABI baseline:\n" + "\n".join(problems))
         executable = extracted / spec["executable"]
         executable.chmod(0o755)
         environment = os.environ.copy()

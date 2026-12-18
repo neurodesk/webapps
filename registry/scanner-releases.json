@@ -1,0 +1,379 @@
+{
+  "schema_version": 1,
+  "platforms": {
+    "openrecon": {
+      "vendor": "Siemens Healthineers",
+      "platform": "OpenRecon",
+      "repository": "neurodesk/openrecon",
+      "exchangeUrl": "https://webclient.us.api.teamplay.siemens-healthineers.com/c2p",
+      "guideUrl": "https://github.com/neurodesk/openrecon/",
+      "recipes": {
+        "easy-mp2rage": {
+          "recipe": "mp2ragedenoise",
+          "label": "MP2RAGE UNI denoising"
+        },
+        "musclemap": {
+          "recipe": "musclemap",
+          "label": "MuscleMap"
+        },
+        "qsmbly": {
+          "recipe": "qsmxt",
+          "label": "QSMxT",
+          "relationship": "related"
+        },
+        "spinalcordtoolbox": {
+          "recipe": "spinalcordtoolbox",
+          "label": "Spinal Cord Toolbox"
+        },
+        "synthseg": {
+          "recipe": "synthseg",
+          "label": "SynthSeg"
+        },
+        "topofit": {
+          "recipe": "topofit",
+          "label": "TopoFit"
+        },
+        "vesselboost": {
+          "recipe": "vesselboost",
+          "label": "VesselBoost"
+        }
+      }
+    },
+    "pride": {
+      "vendor": "Philips",
+      "platform": "PRIDE",
+      "repository": "neurodesk/pride",
+      "tag": "v0.1.0",
+      "guideUrl": "https://github.com/neurodesk/pride#readme",
+      "aliases": {
+        "flames": {
+          "app": "white-matter-lesions",
+          "label": "FLAMeS",
+          "relationship": "direct"
+        },
+        "qsmxt": {
+          "app": "qsmbly",
+          "label": "QSMxT",
+          "relationship": "related"
+        }
+      },
+      "skip": {
+        "probe": "Scanner DICOM commissioning diagnostic owned by the scanner wrapper",
+        "qiba-msk": "Not yet published as a webapps catalog app"
+      },
+      "packages": {
+        "bison": {
+          "app": "bison",
+          "label": "BISON tissue segmentation",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-bison-v0.1.0-windows-x64.zip",
+          "sha256": "0eb8973a33084085157d2ca0d3459c03f9792c1a93f81fa65b4274cf43405b26",
+          "bytes": 160732467,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-bison-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "brain-extraction": {
+          "app": "brain-extraction",
+          "label": "Brain extraction",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-brain-extraction-v0.1.0-windows-x64.zip",
+          "sha256": "4c0a9c1705a1ce6b71350492edafdc53dcc2e6559d405616498915bfa3276828",
+          "bytes": 102717677,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-brain-extraction-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "brainchop": {
+          "app": "brainchop",
+          "label": "Brainchop",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-brainchop-v0.1.0-windows-x64.zip",
+          "sha256": "ba918c6c25e9924d981c117d691c2eb6c00f9a9247f968151e1fb0207c726010",
+          "bytes": 61528157,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-brainchop-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "degibbs": {
+          "app": "degibbs",
+          "label": "Degibbs",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-degibbs-v0.1.0-windows-x64.zip",
+          "sha256": "a37e91aebf1fc4d5b29baddc9bbb517ced325b2f9481ab9b2c4f07f9955cc649",
+          "bytes": 50301918,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-degibbs-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "dwidenoise": {
+          "app": "dwidenoise",
+          "label": "Dwidenoise",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-dwidenoise-v0.1.0-windows-x64.zip",
+          "sha256": "1f170b1d0b430040df5a6346142265337e9deb05a13a0e196876709dd3491084",
+          "bytes": 50261463,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-dwidenoise-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "flames": {
+          "app": "white-matter-lesions",
+          "label": "FLAMeS",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-flames-v0.1.0-windows-x64.zip",
+          "sha256": "b0d4fe69f7864a4f28794fc08b3cb9355b052ee38115754f2b32595b0c138275",
+          "bytes": 262231499,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-flames-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "musclemap": {
+          "app": "musclemap",
+          "label": "MuscleMap",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-musclemap-v0.1.0-windows-x64.zip",
+          "sha256": "9bddcbdbf02e402a20ebce0fae667139ae469040f412b6dc4a890f0ecb85808f",
+          "bytes": 663620014,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-musclemap-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "n4": {
+          "app": "n4",
+          "label": "N4",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-n4-v0.1.0-windows-x64.zip",
+          "sha256": "726d9a67ea931305746cbe13ea1f812e4de2d76d00dbfc50b1c826af95a4ea77",
+          "bytes": 60851924,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-n4-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "qsmxt": {
+          "app": "qsmbly",
+          "label": "QSMxT",
+          "relationship": "related",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-qsmxt-v0.1.0-windows-x64.zip",
+          "sha256": "452c86a33a07b8b1f24b87f68fb57af44b097c9bdfb5d341a4379fd2f91526ab",
+          "bytes": 25445210,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "synthseg": {
+          "app": "synthseg",
+          "label": "SynthSeg",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-synthseg-v0.1.0-windows-x64.zip",
+          "sha256": "e86bf21dfda2652351be73f1002ce811edc37799d609cd57cd667b2d910b1f40",
+          "bytes": 129868151,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-synthseg-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "synthsr": {
+          "app": "synthsr",
+          "label": "SynthSR",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-synthsr-v0.1.0-windows-x64.zip",
+          "sha256": "428f8b2104665c00685244c1f203f0de6750bd645e5dbbbe386dc7c25d11e6e7",
+          "bytes": 70225285,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-synthsr-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "totalsegmentator": {
+          "app": "totalsegmentator",
+          "label": "TotalSegmentator",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-totalsegmentator-v0.1.0-windows-x64.zip",
+          "sha256": "38cea20b68e74c0fd2379463b08c04da41a87a20555cc2bfd04a360ce596fda9",
+          "bytes": 663690562,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-totalsegmentator-v0.1.0-windows-x64.zip -DestinationPath ."
+        },
+        "tumour-report": {
+          "app": "tumour-report",
+          "label": "Brain Tumour Report",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "windows-x64",
+          "asset": "neurodesk-pride-tumour-report-v0.1.0-windows-x64.zip",
+          "sha256": "063f6193eaba5c60cedf606cb1d508aabf5f30a4536a270ef8a7b43731460cf9",
+          "bytes": 179674679,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-tumour-report-v0.1.0-windows-x64.zip -DestinationPath ."
+        }
+      }
+    },
+    "signaworks": {
+      "vendor": "GE HealthCare",
+      "platform": "SIGNAWorks",
+      "repository": "neurodesk/gedataapps",
+      "tag": "v0.1.6",
+      "guideUrl": "https://github.com/neurodesk/gedataapps#readme",
+      "aliases": {
+        "flames": {
+          "app": "white-matter-lesions",
+          "label": "FLAMeS",
+          "relationship": "direct"
+        },
+        "qsmxt": {
+          "app": "qsmbly",
+          "label": "QSMxT",
+          "relationship": "related"
+        }
+      },
+      "skip": {
+        "probe": "Scanner DICOM commissioning diagnostic owned by the scanner wrapper",
+        "qiba-msk": "Not yet published as a webapps catalog app"
+      },
+      "packages": {
+        "bison": {
+          "app": "bison",
+          "label": "BISON tissue segmentation",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-bison-v0.1.6-linux-x64.tar.gz",
+          "sha256": "bb3fc87d80035e211305153fe35f1f7a8a33bd7140ef688aa25e7092faead951",
+          "bytes": 145437943,
+          "command": "tar -xzf neurodesk-gedataapps-bison-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-bison-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "brain-extraction": {
+          "app": "brain-extraction",
+          "label": "Brain extraction",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-brain-extraction-v0.1.6-linux-x64.tar.gz",
+          "sha256": "be6f808d9452d8d9adb85b882149273a9f55ffe4ba73769352b307f235f746e3",
+          "bytes": 89693625,
+          "command": "tar -xzf neurodesk-gedataapps-brain-extraction-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-brain-extraction-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "brainchop": {
+          "app": "brainchop",
+          "label": "Brainchop",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-brainchop-v0.1.6-linux-x64.tar.gz",
+          "sha256": "20d9c5d0faefdd1ae2a5fe0c6f2051cffe30c51270f97b7e5d874ddbecae9233",
+          "bytes": 60260910,
+          "command": "tar -xzf neurodesk-gedataapps-brainchop-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-brainchop-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "degibbs": {
+          "app": "degibbs",
+          "label": "Degibbs",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-degibbs-v0.1.6-linux-x64.tar.gz",
+          "sha256": "e1607c6a26e3c8347689c2c2428c6312fa419f5f4b0d2be1b064b596e8601cc8",
+          "bytes": 49084276,
+          "command": "tar -xzf neurodesk-gedataapps-degibbs-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-degibbs-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "dwidenoise": {
+          "app": "dwidenoise",
+          "label": "Dwidenoise",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-dwidenoise-v0.1.6-linux-x64.tar.gz",
+          "sha256": "0a15beabb20df330e2b315b0f47638468dc9ca0c186ba8184b7a5e678d881e25",
+          "bytes": 49019508,
+          "command": "tar -xzf neurodesk-gedataapps-dwidenoise-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-dwidenoise-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "flames": {
+          "app": "white-matter-lesions",
+          "label": "FLAMeS",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-flames-v0.1.6-linux-x64.tar.gz",
+          "sha256": "0fdbb30424466880f8392b7db1522e2f5a4492a4acf5324f6ace0b7dd8ab8db7",
+          "bytes": 249262821,
+          "command": "tar -xzf neurodesk-gedataapps-flames-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-flames-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "musclemap": {
+          "app": "musclemap",
+          "label": "MuscleMap",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-musclemap-v0.1.6-linux-x64.tar.gz",
+          "sha256": "75df816429fae8e7615f80569616f54683d2ebe6b5b5313e08619c77f1082053",
+          "bytes": 650060571,
+          "command": "tar -xzf neurodesk-gedataapps-musclemap-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-musclemap-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "n4": {
+          "app": "n4",
+          "label": "N4",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-n4-v0.1.6-linux-x64.tar.gz",
+          "sha256": "996f922b876deb98e01757da4468ba1533662059af2c6ce315a03ba0ce632691",
+          "bytes": 59618182,
+          "command": "tar -xzf neurodesk-gedataapps-n4-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-n4-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "qsmxt": {
+          "app": "qsmbly",
+          "label": "QSMxT",
+          "relationship": "related",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-qsmxt-v0.1.6-linux-x64.tar.gz",
+          "sha256": "1866425f92f9c122c51df4a632c588da426e0726d014b01cad5b03cfd627a30b",
+          "bytes": 24896568,
+          "command": "tar -xzf neurodesk-gedataapps-qsmxt-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-qsmxt-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "synthseg": {
+          "app": "synthseg",
+          "label": "SynthSeg",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-synthseg-v0.1.6-linux-x64.tar.gz",
+          "sha256": "9b897fa29ef7e1217c45db3e51121270244a116b8646d9beff3e1b167d306c39",
+          "bytes": 115802054,
+          "command": "tar -xzf neurodesk-gedataapps-synthseg-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-synthseg-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "synthsr": {
+          "app": "synthsr",
+          "label": "SynthSR",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-synthsr-v0.1.6-linux-x64.tar.gz",
+          "sha256": "3e0a62465cf2a87a446c09bf7437df4e54843c7a20cb9d70da75e9536ec80b3c",
+          "bytes": 64721994,
+          "command": "tar -xzf neurodesk-gedataapps-synthsr-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-synthsr-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "totalsegmentator": {
+          "app": "totalsegmentator",
+          "label": "TotalSegmentator",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-totalsegmentator-v0.1.6-linux-x64.tar.gz",
+          "sha256": "87cbbde33129f63c8fba31d4ffaed5e07b7c925cd94f4eaaae1e89e9fbde0cd2",
+          "bytes": 650077802,
+          "command": "tar -xzf neurodesk-gedataapps-totalsegmentator-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-totalsegmentator-v0.1.6-linux-x64\nsudo ./install.sh"
+        },
+        "tumour-report": {
+          "app": "tumour-report",
+          "label": "Brain Tumour Report",
+          "relationship": "direct",
+          "distribution": "bundle",
+          "platform": "linux-x64",
+          "asset": "neurodesk-gedataapps-tumour-report-v0.1.6-linux-x64.tar.gz",
+          "sha256": "52b8e381698a90787dffd25cd765bfb3aa386ccccdca681529087173731e9943",
+          "bytes": 165309688,
+          "command": "tar -xzf neurodesk-gedataapps-tumour-report-v0.1.6-linux-x64.tar.gz\ncd neurodesk-gedataapps-tumour-report-v0.1.6-linux-x64\nsudo ./install.sh"
+        }
+      }
+    }
+  }
+}

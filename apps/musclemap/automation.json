@@ -95,7 +95,42 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "MuscleMap",
+        "description": "Whole-body & regional MRI muscle segmentation",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 6144
+        },
+        "invocation": {
+          "args": ["{input:images}", "{output_dir}", "--offline", "--report", "{report}"],
+          "optionArgs": {
+            "model": ["--model", "{opt:model}"],
+            "overlap": ["--overlap", "{opt:overlap}"],
+            "sourceChunkSize": ["--source-chunk-size", "{opt:sourceChunkSize}"]
+          },
+          "timeoutSecs": 3600,
+          "capabilities": ["input.3d-nifti"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "images", "required": true, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "segmentation",
+            "encoding": "label-map",
+            "seriesDescription": "MuscleMap labels",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\MUSCLEMAP_LABELS",
+            "derivationDescription": "Derived from MuscleMap MRI muscle segmentation; integer class labels",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

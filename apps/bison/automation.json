@@ -59,7 +59,64 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "BISON",
+        "description": "Brain tissue & WMH segmentation (T1w or T1w+FLAIR)",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": ["--t1", "{input:t1}", "--output", "{output_dir}", "--offline", "--report", "{report}"],
+          "optionalArgs": {
+            "flair": ["--flair", "{input:flair}"]
+          },
+          "timeoutSecs": 2400,
+          "capabilities": ["input.3d-nifti", "output.qc-report"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "t1", "required": true, "allowEnhancedMr": true, "minContrasts": 1, "modalityHint": "T1w" },
+          { "role": "flair", "required": false, "allowEnhancedMr": true, "minContrasts": 1, "modalityHint": "FLAIR" }
+        ],
+        "outputs": [
+          {
+            "role": "labels",
+            "encoding": "label-map",
+            "seriesDescription": "BISON tissue labels",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\BISON_LABELS",
+            "derivationDescription": "Derived from BISON brain tissue & WMH segmentation; discrete integer class labels",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "mask",
+            "encoding": "label-map",
+            "seriesDescription": "BISON brain mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\BISON_MASK",
+            "derivationDescription": "Derived from BISON brain classification mask; binary integer mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "qcReport",
+            "encoding": "qc-report",
+            "seriesDescription": "BISON QC summary",
+            "derivationDescription": "Derived BISON tissue volume QC report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

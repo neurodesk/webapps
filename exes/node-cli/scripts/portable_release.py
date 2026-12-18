@@ -31,6 +31,8 @@ from dataclasses import dataclass
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts/lib"))
+import linux_abi
+import scanner_descriptor
 import windows_signing
 
 HERE = ROOT / "exes/node-cli"
@@ -49,6 +51,7 @@ UNIVERSAL_MACHO_MAGICS = (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
 @dataclass(frozen=True)
 class ReleaseTarget:
     id: str
+    app: str
     tool: str
     package: str
     package_dir: pathlib.Path
@@ -174,6 +177,7 @@ def load_target(repo: pathlib.Path, package_dir: str, target_id: str) -> Release
         raise ValueError("release target produced an unsafe archive name")
     return ReleaseTarget(
         id=target_id,
+        app=release["app"],
         tool=tool,
         package=package["name"],
         package_dir=directory,
@@ -798,6 +802,17 @@ def package_target(target: ReleaseTarget) -> pathlib.Path:
             _deploy_vc_runtime(stage)
         if target.id.startswith("windows-"):
             windows_signing.sign_tree(stage, target.executables)
+        descriptor = scanner_descriptor.build_scanner_descriptor_from_repo(
+            ROOT,
+            app_id=target.app,
+            version=target.version,
+            target=target.id,
+            executable=target.executable,
+            archive_layout="single-top-dir",
+            notices=["LICENSE", "NOTICE"],
+        )
+        if descriptor is not None:
+            (stage / "scanner.json").write_text(json.dumps(descriptor, indent=2, sort_keys=True) + "\n", encoding="utf8")
         manifest = create_manifest(stage, target.version, target.id)
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf8")
         if target.installer:
@@ -876,6 +891,16 @@ def check_home_untouched(home: pathlib.Path, target: ReleaseTarget) -> None:
 
 def _exercise(repo: pathlib.Path, target: ReleaseTarget, root: pathlib.Path, executable: pathlib.Path) -> tuple[dict, str]:
     _verify_manifest(root, target)
+    descriptor_path = root / "scanner.json"
+    if descriptor_path.is_file():
+        descriptor = scanner_descriptor.validate_scanner_descriptor(_read_json(descriptor_path))
+        if (
+            descriptor["app"] != target.app
+            or descriptor["version"] != target.version
+            or descriptor["target"] != target.id
+            or descriptor["executable"] != target.executable
+        ):
+            raise ValueError("scanner.json identity mismatch against release target")
     with tempfile.TemporaryDirectory(prefix=f"{target.tool}-home-") as temporary:
         home = pathlib.Path(temporary)
         report, validation = _exercise_in(repo, target, root, executable, isolated_home_environment(home))
@@ -1009,6 +1034,10 @@ def verify_target(repo: pathlib.Path, target: ReleaseTarget) -> pathlib.Path:
                 problems = vc_runtime_problems(root)
                 if problems:
                     raise ValueError("portable archive lacks a usable Visual C++ runtime:\n" + "\n".join(problems))
+            if target.id.startswith("linux-"):
+                problems = linux_abi.linux_abi_problems(root)
+                if problems:
+                    raise ValueError("portable Linux archive exceeds the glibc/libstdc++ ABI baseline:\n" + "\n".join(problems))
             report, validation = _exercise(repo, target, root, root / target.executable)
     receipt.write_text(
         f"PASS {target.id}\narchive_sha256={expected}\nself_check={json.dumps(report, sort_keys=True)}\n{validation}{evidence}",

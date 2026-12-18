@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 process.env.ORT_DISABLE_TELEMETRY ??= '1';
 const { checkInstallation, downloadModels, segment, MODEL_KEYS } = await import('../src/node.js');
@@ -43,7 +45,7 @@ try {
     'source-chunk-size': { type: 'string' }, 'batch-size': { type: 'string' },
     imf: { type: 'string' }, 'imf-components': { type: 'string' },
     fat: { type: 'string' }, water: { type: 'string' },
-    threads: { type: 'string' }, 'cache-dir': { type: 'string' }, offline: { type: 'boolean' }
+    threads: { type: 'string' }, 'cache-dir': { type: 'string' }, offline: { type: 'boolean' }, report: { type: 'string' }
   } });
   const seen = new Set();
   for (const token of tokens) {
@@ -65,11 +67,25 @@ try {
       onProgress: message => report(undefined, message) })));
   } else {
     if (positionals.length !== 2) throw new Error('Provide an input image and a new output directory; use --help for options');
-    console.log(JSON.stringify(await segment({ input: positionals[0], output: positionals[1],
+    const result = await segment({ input: positionals[0], output: positionals[1],
       model: values.model, overlap: values.overlap, sourceChunkSize: values['source-chunk-size'],
       batchSize: values['batch-size'], imfMethod: values.imf, imfComponents: values['imf-components'],
       fat: values.fat, water: values.water, threads: values.threads,
-      cacheDir: values['cache-dir'], offline: values.offline, onProgress: progressReporter() })));
+      cacheDir: values['cache-dir'], offline: values.offline, onProgress: progressReporter() });
+    if (values.report) {
+      const [segFile, , metricsFile] = result.files;
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'musclemap',
+        operation: 'segment',
+        artifacts: [
+          { role: 'segmentation', path: join(result.output, segFile) },
+          { role: 'metrics', path: join(result.output, metricsFile) },
+        ],
+        metrics: { model: result.model, labelSpaceId: result.labelSpaceId },
+      }, null, 2)}\n`);
+    }
+    console.log(JSON.stringify(result));
   }
 } catch (error) {
   console.error(error.message);

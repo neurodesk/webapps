@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import appManifest from '../../../models/qsmbly.manifest.json' with { type: 'json' };
-import { EXAMPLE_ASSETS, MODEL_ASSETS, QSMXT, ensureModels, ensureNativeModelDirectory, nativeModelAssets, qsmxtEnvironment, qsmxtFailure, parseQsmxtVersion, runQsmxt } from '../src/node.js';
+import { EXAMPLE_ASSETS, MODEL_ASSETS, QSMXT, ensureModels, ensureNativeModelDirectory, nativeModelAssets, qsmxtEnvironment, qsmxtFailure, parseQsmxtVersion, runQsmxt, validateClassicalOnlyArgs, writeQsmblyReport } from '../src/node.js';
 import { verifyNativeExamples, verifyNativeWeights } from '../src/native-registry.js';
 
 const bin = fileURLToPath(new URL('../bin/qsmbly.js', import.meta.url));
@@ -290,4 +290,27 @@ test('a failed QSMxT version check reports how the process ended', () => {
   assert.equal(qsmxtFailure({ status: 3221225781, signal: null, stderr: '' }), 'QSMxT --version failed (exit 3221225781 (0xC0000135)): no output');
   assert.equal(qsmxtFailure({ status: 2, signal: null, stderr: 'bad flag\n' }), 'QSMxT --version failed (exit 2 (0x00000002)): bad flag');
   assert.equal(qsmxtFailure({ status: null, signal: 'SIGKILL', stderr: '' }), 'QSMxT --version failed (signal SIGKILL): no output');
+});
+
+test('--classical-only validates classical QSM invocations and rejects deep-learning options without touching the network', async (t) => {
+  validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm', 'rts', '--masking-algorithm', 'threshold']);
+  validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm=tv', '--bfr-algorithm=vsharp']);
+  assert.throws(() => validateClassicalOnlyArgs(['qsmart', 'field.nii']), /only supported with the "run" command/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm', 'xqsm']), /forbids deep-learning/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--masking-algorithm', 'bet']), /forbids deep-learning/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--do-segmentation']), /forbids deep-learning flag/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out'], '[pipeline]\ndo_segmentation = true\n'), /forbids "do_segmentation = true"/);
+
+  const root = await mkdtemp(join(tmpdir(), 'qsmbly-classical-report-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const outDir = join(root, 'out', 'qsm');
+  await mkdir(outDir, { recursive: true });
+  await writeFile(join(outDir, 'sub-01_Chimap.nii.gz'), 'qsm');
+  await writeFile(join(outDir, 'sub-01_T2starmap.nii.gz'), 't2star');
+  await writeFile(join(outDir, 'sub-01_swi.nii.gz'), 'swi');
+  const reportPath = join(root, 'report.json');
+  const report = await writeQsmblyReport(join(root, 'out'), reportPath);
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.app, 'qsmbly');
+  assert.deepEqual(report.artifacts.map((a) => a.role).sort(), ['qsm', 'swi', 't2star']);
 });

@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
+import { buildScannerDescriptor, expandScannerCommand } from "../../../scripts/lib/scanner-descriptor.mjs";
+import { loadAppContract } from "../../../packages/desktop/src/contracts.js";
 import { compareOutputs, inputChecksums, pinnedExamples, readReference, sharedProvenance, summarize } from "./reference.mjs";
 
 const { values } = parseArgs({ options: { executable: { type: "string" } } });
@@ -47,13 +49,32 @@ const self = spawnSync(command[0], [...command.slice(1), "self-check"], { encodi
 check(self.status === 0, `self-check passes: ${(self.stdout || self.stderr).trim().slice(0, 300)}`);
 
 const work = await mkdtemp(join(process.env.TMPDIR || tmpdir(), "n4-cli-check-"));
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+const pkg = JSON.parse(await readFile(join(repoRoot, "apps/n4/package.json"), "utf8"));
+const contract = await loadAppContract({ id: "n4" }, pkg.version);
+const scannerDescriptor = buildScannerDescriptor({
+  contract,
+  version: pkg.version,
+  target: process.platform === "win32" ? "windows-x64" : "linux-x64",
+  executable: process.platform === "win32" ? "n4.exe" : "n4",
+});
 try {
   for (const example of examples) {
     const was = reference.browser.cases[example.id];
-    // The example's .bval, .bvec and .json share the image's stem, so the command line pairs them itself.
+    // Drive the CLI through its scanner.json descriptor + --report contract so any drift fails validation.
     const output = join(work, example.id);
-    const cli = run([example.files.image.path, output]);
+    const reportPath = join(work, `${example.id}-report.json`);
+    const descriptorArgs = expandScannerCommand(scannerDescriptor, {
+      inputs: { image: example.files.image.path },
+      outputDir: output,
+      reportPath,
+      options: {},
+    });
+    const cli = run(descriptorArgs);
     check(cli.stdout.trim() === output, `${example.id}: prints the output directory (${cli.seconds.toFixed(1)} s)`);
+    const report = JSON.parse(await readFile(reportPath, "utf8"));
+    const reportByRole = Object.fromEntries((report.artifacts ?? []).map((a) => [a.role, a.path]));
+    check(Boolean(reportByRole.image), `${example.id}: --report emits image artifact path (${reportByRole.image ?? "missing"})`);
     check(
       JSON.stringify(sharedProvenance(cli.provenance)) === JSON.stringify(sharedProvenance(was.provenance)),
       `${example.id}: ${cli.provenance.method}, ${cli.provenance.procedure}, -s ${cli.provenance.shrink} -b [${cli.provenance.bspline}] -c [${cli.provenance.convergence}], as the web app corrected`,
