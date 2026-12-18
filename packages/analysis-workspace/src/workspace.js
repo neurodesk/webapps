@@ -131,7 +131,7 @@ export function createAnalysis({
     results.render();
     $("outputSection").open = false;
   }
-  async function showInputPreview() {
+  async function showInputPreview({ allowTable = true } = {}) {
     if (output || controller || !Object.keys(inputs).length) return;
     const token = ++previewToken;
     const snapshot = { ...inputs };
@@ -142,6 +142,7 @@ export function createAnalysis({
       return;
     }
     if (token !== previewToken || output || controller || !preview) return;
+    if (preview.kind === "table" && !allowTable) return;
     stopView?.();
     stopView = null;
     if (preview.kind === "slices") {
@@ -301,7 +302,7 @@ export function createAnalysis({
     invalidate();
     progress.reset("Settings changed");
     sync();
-    void showInputPreview();
+    void showInputPreview({ allowTable: false });
   });
   async function run(request = {}) {
     if (controller) throw new Error("An analysis is in progress.");
