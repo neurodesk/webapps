@@ -78,18 +78,36 @@ struct TimingsInput {
     t1rho_times_ms: Vec<f64>,
     #[serde(default)]
     t2_times_ms: Option<Vec<f64>>,
-    #[serde(default = "default_for_uid")]
-    dess_for_uid: String,
-    #[serde(default = "default_for_uid")]
-    t1rho_for_uid: String,
-    #[serde(default = "default_for_uid")]
-    t2_for_uid: String,
+    #[serde(default)]
+    dess_for_uid: Option<String>,
+    #[serde(default)]
+    t1rho_for_uid: Option<String>,
+    #[serde(default)]
+    t2_for_uid: Option<String>,
     #[serde(default = "default_echo_count")]
     dess_echo_count: usize,
 }
 
-fn default_for_uid() -> String {
-    "shared".to_string()
+fn require_for_uid(opt: &Option<String>, role: &str, mode: AlignmentMode) -> Result<String> {
+    match opt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(uid) => Ok(uid.to_string()),
+        None if mode == AlignmentMode::ForIdentity => {
+            bail!(
+                "missing FrameOfReferenceUID for {role} (required for --registration for-identity)"
+            )
+        }
+        None => Ok(format!("unknown-{role}")),
+    }
+}
+
+fn abs_path_string(path: &PathBuf) -> String {
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .unwrap_or_else(|_| path.clone())
+    });
+    let s = resolved.to_string_lossy();
+    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
 }
 
 const fn default_echo_count() -> usize {
@@ -149,9 +167,11 @@ fn main() -> Result<()> {
                 .with_context(|| format!("reading ONNX model {}", model.display()))?;
             validate_onnx_model(&model_bytes)?;
 
-            let dess_vol = load_nifti_3d(&dess, timings_cfg.dess_for_uid.clone())
+            let dess_uid = require_for_uid(&timings_cfg.dess_for_uid, "dess", align_mode)?;
+            let t1rho_uid = require_for_uid(&timings_cfg.t1rho_for_uid, "mapss_t1rho", align_mode)?;
+            let dess_vol = load_nifti_3d(&dess, dess_uid)
                 .with_context(|| format!("loading DESS volume {}", dess.display()))?;
-            let t1rho_4d = load_nifti_4d(&mapss_t1rho, timings_cfg.t1rho_for_uid.clone())
+            let t1rho_4d = load_nifti_4d(&mapss_t1rho, t1rho_uid)
                 .with_context(|| format!("loading MAPSS T1rho volume {}", mapss_t1rho.display()))?;
             let t1rho_vols = split_4d_volumes(&t1rho_4d.data);
             if t1rho_vols.is_empty() {
@@ -213,8 +233,8 @@ fn main() -> Result<()> {
             write_nifti_f32(&t1rho_path, &t1rho_fit.t_map_ms, &t1rho_4d.geometry)?;
 
             let mut artifacts = vec![
-                serde_json::json!({ "role": "cartilage_labels", "path": labels_path.to_string_lossy() }),
-                serde_json::json!({ "role": "t1rho_map", "path": t1rho_path.to_string_lossy() }),
+                serde_json::json!({ "role": "cartilage_labels", "path": abs_path_string(&labels_path) }),
+                serde_json::json!({ "role": "t1rho_map", "path": abs_path_string(&t1rho_path) }),
             ];
 
             let mut t2_times_out = None;
@@ -225,9 +245,13 @@ fn main() -> Result<()> {
                 let t2_times = timings_cfg.t2_times_ms.as_ref().ok_or_else(|| {
                     anyhow::anyhow!("--mapss-t2 requires `t2_times_ms` in timings JSON")
                 })?;
-                let t2_4d = load_nifti_4d(t2_input, timings_cfg.t2_for_uid.clone())
+                let t2_uid = require_for_uid(&timings_cfg.t2_for_uid, "mapss_t2", align_mode)?;
+                let t2_4d = load_nifti_4d(t2_input, t2_uid)
                     .with_context(|| format!("loading MAPSS T2 volume {}", t2_input.display()))?;
                 let t2_vols = split_4d_volumes(&t2_4d.data);
+                if t2_vols.is_empty() {
+                    bail!("MAPSS T2 4D volume has 0 contrasts");
+                }
                 let (t2_proj, t2_reg) = match align_mode {
                     AlignmentMode::ForIdentity => (
                         project_labels_for_identity(
@@ -267,7 +291,7 @@ fn main() -> Result<()> {
                 let t2_path = output_dir.join("t2_map.nii.gz");
                 write_nifti_f32(&t2_path, &t2_fit.t_map_ms, &t2_4d.geometry)?;
                 artifacts.push(
-                    serde_json::json!({ "role": "t2_map", "path": t2_path.to_string_lossy() }),
+                    serde_json::json!({ "role": "t2_map", "path": abs_path_string(&t2_path) }),
                 );
                 t2_times_out = Some(t2_times.clone());
                 t2_cfg_out = Some(t2_fit_cfg);
@@ -296,7 +320,7 @@ fn main() -> Result<()> {
                 format!("{}\n", serde_json::to_string_pretty(&metrics)?),
             )?;
             artifacts.push(
-                serde_json::json!({ "role": "metrics", "path": metrics_path.to_string_lossy() }),
+                serde_json::json!({ "role": "metrics", "path": abs_path_string(&metrics_path) }),
             );
 
             if let Some(report_path) = report {

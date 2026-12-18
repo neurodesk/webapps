@@ -1706,11 +1706,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-musclemap-v0.1.0-windows-x64.zip",
-            "sha256": "9bddcbdbf02e402a20ebce0fae667139ae469040f412b6dc4a890f0ecb85808f",
-            "bytes": 663620014,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-musclemap-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-musclemap-v0.2.0-windows-x64.zip",
+            "sha256": "7dfa521b52c062012e90192bb3bb917655c651197bed824b4b01811a66537f04",
+            "bytes": 663633434,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-musclemap-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -1944,11 +1944,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-qsmxt-v0.1.0-windows-x64.zip",
-            "sha256": "452c86a33a07b8b1f24b87f68fb57af44b097c9bdfb5d341a4379fd2f91526ab",
-            "bytes": 25445210,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-qsmxt-v0.2.0-windows-x64.zip",
+            "sha256": "c7560bd0da3d9ccb3c80efc7f60c4e473906f045cd71ad4cf322429fffd725b1",
+            "bytes": 25458713,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -2353,11 +2353,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-synthsr-v0.1.0-windows-x64.zip",
-            "sha256": "428f8b2104665c00685244c1f203f0de6750bd645e5dbbbe386dc7c25d11e6e7",
-            "bytes": 70225285,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-synthsr-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-synthsr-v0.2.0-windows-x64.zip",
+            "sha256": "90491e286e568fce4df0a3463eb2041f14b5c12db70dc6a9ac27af82e8473ea1",
+            "bytes": 70238787,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-synthsr-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -2436,11 +2436,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-synthseg-v0.1.0-windows-x64.zip",
-            "sha256": "e86bf21dfda2652351be73f1002ce811edc37799d609cd57cd667b2d910b1f40",
-            "bytes": 129868151,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-synthseg-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-synthseg-v0.2.0-windows-x64.zip",
+            "sha256": "4c644f2b8e1d36f643eddbcd2d9ef207b8c7244a2e6fe6344cefd974e1467018",
+            "bytes": 129881654,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-synthseg-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -2878,11 +2878,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-brain-extraction-v0.1.0-windows-x64.zip",
-            "sha256": "4c0a9c1705a1ce6b71350492edafdc53dcc2e6559d405616498915bfa3276828",
-            "bytes": 102717677,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-brain-extraction-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-brain-extraction-v0.2.0-windows-x64.zip",
+            "sha256": "b0b6136662c827ecc31b191b485eb6afb0b516366018ad39d865e0edf335b184",
+            "bytes": 102731181,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-brain-extraction-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -3031,11 +3031,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-flames-v0.1.0-windows-x64.zip",
-            "sha256": "b0d4fe69f7864a4f28794fc08b3cb9355b052ee38115754f2b32595b0c138275",
-            "bytes": 262231499,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-flames-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-flames-v0.2.0-windows-x64.zip",
+            "sha256": "47744edbd922337ff3664ae60d1d0d7a6ba590a674116f7dbd17438c477d555d",
+            "bytes": 262244998,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-flames-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -3267,11 +3267,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-degibbs-v0.1.0-windows-x64.zip",
-            "sha256": "a37e91aebf1fc4d5b29baddc9bbb517ced325b2f9481ab9b2c4f07f9955cc649",
-            "bytes": 50301918,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-degibbs-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-degibbs-v0.2.0-windows-x64.zip",
+            "sha256": "7f8679d704a834bc52b8c804027f3b8a05fbeb493cde587098831766472ecc0f",
+            "bytes": 50315427,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-degibbs-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -3338,11 +3338,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-n4-v0.1.0-windows-x64.zip",
-            "sha256": "726d9a67ea931305746cbe13ea1f812e4de2d76d00dbfc50b1c826af95a4ea77",
-            "bytes": 60851924,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-n4-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-n4-v0.2.0-windows-x64.zip",
+            "sha256": "86c71d12e4f9d2d6e9b3de50cbbbe70fe1f30cc569dc30ea74f111c883b9b290",
+            "bytes": 60865427,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-n4-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -3416,11 +3416,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-dwidenoise-v0.1.0-windows-x64.zip",
-            "sha256": "1f170b1d0b430040df5a6346142265337e9deb05a13a0e196876709dd3491084",
-            "bytes": 50261463,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-dwidenoise-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-dwidenoise-v0.2.0-windows-x64.zip",
+            "sha256": "ada3f45201b178b25a3d6fd85bee1ff5f0c3523df3496224528083bc7d52ac5e",
+            "bytes": 50274963,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-dwidenoise-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -3549,11 +3549,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-bison-v0.1.0-windows-x64.zip",
-            "sha256": "0eb8973a33084085157d2ca0d3459c03f9792c1a93f81fa65b4274cf43405b26",
-            "bytes": 160732467,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-bison-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-bison-v0.2.0-windows-x64.zip",
+            "sha256": "5bce75d3ee3a540612b3d565f16ff0ea50519a1e31d3cc6ca8d39dd4cb7b1100",
+            "bytes": 160745977,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-bison-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -3793,11 +3793,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-brainchop-v0.1.0-windows-x64.zip",
-            "sha256": "ba918c6c25e9924d981c117d691c2eb6c00f9a9247f968151e1fb0207c726010",
-            "bytes": 61528157,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-brainchop-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-brainchop-v0.2.0-windows-x64.zip",
+            "sha256": "961e1ab61f66fe92941597d4ff4484685fa070f3c0fe70473ed3daa1299132f3",
+            "bytes": 61541663,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-brainchop-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -4340,11 +4340,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-tumour-report-v0.1.0-windows-x64.zip",
-            "sha256": "063f6193eaba5c60cedf606cb1d508aabf5f30a4536a270ef8a7b43731460cf9",
-            "bytes": 179674679,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-tumour-report-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-tumour-report-v0.2.0-windows-x64.zip",
+            "sha256": "4fc12af91bee49bf77a6567794d28197e9779a77d00d9c36745ab3d3af0f7323",
+            "bytes": 179688192,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-tumour-report-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -4427,11 +4427,11 @@
           "distribution": "bundle",
           "download": {
             "platform": "windows-x64",
-            "version": "v0.1.0",
-            "url": "https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-totalsegmentator-v0.1.0-windows-x64.zip",
-            "sha256": "38cea20b68e74c0fd2379463b08c04da41a87a20555cc2bfd04a360ce596fda9",
-            "bytes": 663690562,
-            "command": "Expand-Archive -Path .\\neurodesk-pride-totalsegmentator-v0.1.0-windows-x64.zip -DestinationPath ."
+            "version": "v0.2.0",
+            "url": "https://github.com/neurodesk/pride/releases/download/v0.2.0/neurodesk-pride-totalsegmentator-v0.2.0-windows-x64.zip",
+            "sha256": "b726d8e6568ea440a0fc97edcf610605dd7967eb843aa179588e48d13534df2a",
+            "bytes": 663704074,
+            "command": "Expand-Archive -Path .\\neurodesk-pride-totalsegmentator-v0.2.0-windows-x64.zip -DestinationPath ."
           }
         },
         "signaworks": {
@@ -6059,8 +6059,8 @@
       "vendor": "Philips",
       "platform": "PRIDE",
       "repository": "neurodesk/pride",
-      "tag": "v0.1.0",
-      "releaseUrl": "https://github.com/neurodesk/pride/releases/tag/v0.1.0",
+      "tag": "v0.2.0",
+      "releaseUrl": "https://github.com/neurodesk/pride/releases/tag/v0.2.0",
       "guideUrl": "https://github.com/neurodesk/pride#readme"
     },
     "signaworks": {

@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/neuromorph-native.yml'
       - 'packages/neuromorph/**'
+      - 'apps/neuromorph/automation.json'
       - 'apps/neuromorph/examples.json'
       - 'apps/neuromorph/package.json'
   push:
@@ -15,6 +16,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/neuromorph/**'
+      - 'apps/neuromorph/automation.json'
       - 'apps/neuromorph/examples.json'
       - 'apps/neuromorph/package.json'
   workflow_dispatch:
@@ -54,6 +56,7 @@ jobs:
     with:
       package: packages/neuromorph
       allowed_app_paths: |
+        apps/neuromorph/automation.json
         apps/neuromorph/examples.json
         apps/neuromorph/package.json
       targets: >-

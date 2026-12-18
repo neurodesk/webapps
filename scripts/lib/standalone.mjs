@@ -138,6 +138,13 @@ export function validateAppScanners(scanners, platforms, id) {
       const download = entry.download;
       if (!download || typeof download !== 'object') throw new Error(`${id}: scanners.${platformId} bundle requires download metadata`);
       if (!GITHUB_RELEASE_ASSET.test(download.url || '')) throw new Error(`${id}: scanners.${platformId} has invalid download URL`);
+      const platform = platforms?.[platformId];
+      if (platform?.repository && platform?.tag) {
+        const expectedPrefix = `https://github.com/${platform.repository}/releases/download/${platform.tag}/`;
+        if (!download.url.startsWith(expectedPrefix)) {
+          throw new Error(`${id}: scanners.${platformId} download URL must belong to ${platform.repository}@${platform.tag}`);
+        }
+      }
       if (!/^[a-f0-9]{64}$/.test(download.sha256 || '')) throw new Error(`${id}: scanners.${platformId} download must have a checksum`);
       if (!Number.isSafeInteger(download.bytes) || download.bytes <= 0) throw new Error(`${id}: scanners.${platformId} download must have positive bytes`);
       if (!download.platform || !download.version) throw new Error(`${id}: scanners.${platformId} download requires platform and version`);

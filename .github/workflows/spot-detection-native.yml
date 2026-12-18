@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/spot-detection-native.yml'
       - 'packages/spot-detection/**'
+      - 'apps/spot-detection/automation.json'
       - 'apps/spot-detection/examples.json'
       - 'apps/spot-detection/package.json'
       - 'apps/spot-detection/validation/reference.json'
@@ -17,6 +18,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/spot-detection/**'
+      - 'apps/spot-detection/automation.json'
       - 'apps/spot-detection/examples.json'
       - 'apps/spot-detection/package.json'
       - 'apps/spot-detection/validation/reference.json'
@@ -64,6 +66,7 @@ jobs:
     with:
       package: packages/spot-detection
       allowed_app_paths: |
+        apps/spot-detection/automation.json
         apps/spot-detection/examples.json
         apps/spot-detection/package.json
         apps/spot-detection/validation/reference.json

@@ -54,6 +54,7 @@ jobs:
     with:
       workflow: white-matter-lesions-native
       portable_app_paths: |
+        apps/white-matter-lesions/automation.json
         apps/white-matter-lesions/examples.json
         apps/white-matter-lesions/package.json
         apps/white-matter-lesions/validation/browser-reference.json
@@ -71,6 +72,7 @@ jobs:
     with:
       package: packages/white-matter-lesions
       allowed_app_paths: |
+        apps/white-matter-lesions/automation.json
         apps/white-matter-lesions/examples.json
         apps/white-matter-lesions/package.json
         apps/white-matter-lesions/validation/browser-reference.json

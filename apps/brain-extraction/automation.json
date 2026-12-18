@@ -86,9 +86,7 @@
         "invocation": {
           "args": ["{input:image}", "{output_dir}", "--offline", "--report", "{report}"],
           "optionArgs": {
-            "method": ["--method", "{opt:method}"],
-            "threshold": ["--fractional-intensity", "{opt:threshold}"],
-            "noCsf": { "true": ["--no-csf"] }
+            "method": ["--method", "{opt:method}"]
           },
           "timeoutSecs": 1800,
           "capabilities": ["input.3d-nifti"],

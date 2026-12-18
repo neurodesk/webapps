@@ -55,6 +55,7 @@ jobs:
     with:
       workflow: hmc-native
       portable_app_paths: |
+        apps/hmc/automation.json
         apps/hmc/package.json
         apps/noddi/examples.json
       shared_paths: |
@@ -111,6 +112,7 @@ jobs:
     with:
       package: packages/hmc
       allowed_app_paths: |
+        apps/hmc/automation.json
         apps/hmc/package.json
         apps/noddi/examples.json
       targets: >-

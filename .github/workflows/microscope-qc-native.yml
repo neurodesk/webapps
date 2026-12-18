@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/microscope-qc-native.yml'
       - 'packages/microscope-qc/**'
+      - 'apps/microscope-qc/automation.json'
       - 'apps/microscope-qc/examples.json'
       - 'apps/microscope-qc/package.json'
   push:
@@ -15,6 +16,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/microscope-qc/**'
+      - 'apps/microscope-qc/automation.json'
       - 'apps/microscope-qc/examples.json'
       - 'apps/microscope-qc/package.json'
   # A pull request that changes only paths in the gate's shared_paths starts native.yml instead,
@@ -60,6 +62,7 @@ jobs:
     with:
       package: packages/microscope-qc
       allowed_app_paths: |
+        apps/microscope-qc/automation.json
         apps/microscope-qc/examples.json
         apps/microscope-qc/package.json
       targets: >-

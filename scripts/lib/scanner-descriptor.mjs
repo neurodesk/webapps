@@ -49,9 +49,20 @@ function assertSafeArgToken(token, where, inputRoles, optionNames) {
   }
 }
 
+const ALLOWED_TOP_LEVEL_KEYS = new Set([
+  'schemaVersion', 'app', 'operation', 'version', 'target', 'executable',
+  'archiveLayout', 'displayName', 'description', 'notices', 'selfCheck',
+  'invocation', 'inputs', 'options', 'outputs',
+]);
+
 export function validateScannerDescriptor(descriptor) {
   if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
     throw new Error('scanner.json: must be a JSON object');
+  }
+  for (const key of Object.keys(descriptor)) {
+    if (!ALLOWED_TOP_LEVEL_KEYS.has(key)) {
+      throw new Error(`scanner.json: unexpected top-level field "${key}"`);
+    }
   }
   if (descriptor.schemaVersion !== SCANNER_DESCRIPTOR_SCHEMA_VERSION) {
     throw new Error(`scanner.json: unsupported schemaVersion ${descriptor.schemaVersion}`);
@@ -186,8 +197,10 @@ export function buildScannerDescriptor({
 
   const inputs = s.inputs.map((entry) => {
     const def = op.inputs[entry.role];
+    const kind = entry.kind ?? (def.type === 'neuro:volume' ? 'volume' : 'sidecar');
     return {
       role: entry.role,
+      kind,
       required: entry.required ?? true,
       type: def.type,
       formats: def.formats ?? ['nifti'],
@@ -199,17 +212,21 @@ export function buildScannerDescriptor({
   });
 
   const optionArgNames = new Set(Object.keys(s.invocation.optionArgs ?? {}));
+  const overrides = s.optionOverrides ?? {};
   const options = Object.entries(op.parameters ?? {})
     .filter(([name]) => optionArgNames.has(name))
-    .map(([name, param]) => ({
-      name,
-      type: param.type,
-      description: param.description,
-      ...(param.enum ? { enum: param.enum } : {}),
-      ...(param.minimum !== undefined ? { minimum: param.minimum } : {}),
-      ...(param.maximum !== undefined ? { maximum: param.maximum } : {}),
-      ...(param.default !== undefined ? { default: param.default } : {}),
-    }));
+    .map(([name, param]) => {
+      const merged = { ...param, ...(overrides[name] ?? {}) };
+      return {
+        name,
+        type: merged.type,
+        description: merged.description,
+        ...(merged.enum ? { enum: merged.enum } : {}),
+        ...(merged.minimum !== undefined ? { minimum: merged.minimum } : {}),
+        ...(merged.maximum !== undefined ? { maximum: merged.maximum } : {}),
+        ...(merged.default !== undefined ? { default: merged.default } : {}),
+      };
+    });
 
   const outputs = s.outputs.map((out) => {
     const art = op.artifacts[out.role];

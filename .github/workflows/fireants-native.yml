@@ -42,6 +42,7 @@ jobs:
     with:
       workflow: fireants-native
       portable_app_paths: |
+        apps/fireants/automation.json
         apps/fireants/examples.json
         apps/fireants/package.json
 
@@ -84,6 +85,7 @@ jobs:
     with:
       package: packages/fireants
       allowed_app_paths: |
+        apps/fireants/automation.json
         apps/fireants/examples.json
         apps/fireants/package.json
       targets: >-

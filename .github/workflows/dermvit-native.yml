@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/dermvit-native.yml'
       - 'packages/dermvit/**'
+      - 'apps/dermvit/automation.json'
       - 'apps/dermvit/examples.json'
       - 'apps/dermvit/package.json'
       - 'models/dermvit.manifest.json'
@@ -16,6 +17,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/dermvit/**'
+      - 'apps/dermvit/automation.json'
       - 'apps/dermvit/examples.json'
       - 'apps/dermvit/package.json'
       - 'models/dermvit.manifest.json'
@@ -62,6 +64,7 @@ jobs:
     with:
       package: packages/dermvit
       allowed_app_paths: |
+        apps/dermvit/automation.json
         apps/dermvit/examples.json
         apps/dermvit/package.json
       targets: >-

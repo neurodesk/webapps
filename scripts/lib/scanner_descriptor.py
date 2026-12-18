@@ -55,19 +55,33 @@ def _assert_safe_token(token: str, where: str, input_roles: set[str], option_nam
         raise ValueError(f"{where}: unbalanced braces in token {token!r}")
 
 
+_ALLOWED_TOP_LEVEL_KEYS = frozenset({
+    "schemaVersion", "app", "operation", "version", "target", "executable",
+    "archiveLayout", "displayName", "description", "notices", "selfCheck",
+    "invocation", "inputs", "options", "outputs",
+})
+_VALID_OPTION_TYPES = frozenset({"string", "number", "integer", "boolean"})
+_REPORT_FLAG_RE = re.compile(r"^--[a-z][a-z0-9-]*\Z")
+
+
 def validate_scanner_descriptor(descriptor: dict) -> dict:
     if not isinstance(descriptor, dict):
         raise ValueError("scanner.json: must be a JSON object")
-    if descriptor.get("schemaVersion") != SCHEMA_VERSION:
+    for key in descriptor:
+        if key not in _ALLOWED_TOP_LEVEL_KEYS:
+            raise ValueError(f"scanner.json: unexpected top-level field {key!r}")
+    if descriptor.get("schemaVersion") != SCHEMA_VERSION or isinstance(descriptor.get("schemaVersion"), bool):
         raise ValueError(f"scanner.json: unsupported schemaVersion {descriptor.get('schemaVersion')}")
-    if not _SAFE_ID.fullmatch(descriptor.get("app", "")):
-        raise ValueError(f"scanner.json: invalid app id {descriptor.get('app')!r}")
-    if not re.fullmatch(r"\d+\.\d+\.\d+", descriptor.get("version", "")):
-        raise ValueError(f"scanner.json: invalid version {descriptor.get('version')!r}")
+    app = descriptor.get("app")
+    if not isinstance(app, str) or not _SAFE_ID.fullmatch(app):
+        raise ValueError(f"scanner.json: invalid app id {app!r}")
+    version = descriptor.get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError(f"scanner.json: invalid version {version!r}")
     if descriptor.get("target") not in {"linux-x64", "windows-x64", "macos-arm64"}:
         raise ValueError(f"scanner.json: unsupported target {descriptor.get('target')!r}")
-    exe = descriptor.get("executable", "")
-    if not _SAFE_REL_PATH.fullmatch(exe) or "\\" in exe:
+    exe = descriptor.get("executable")
+    if not isinstance(exe, str) or not _SAFE_REL_PATH.fullmatch(exe) or "\\" in exe:
         raise ValueError(f"scanner.json: unsafe executable path {exe!r}")
     if descriptor.get("archiveLayout") not in _VALID_LAYOUTS:
         raise ValueError(f"scanner.json: invalid archiveLayout {descriptor.get('archiveLayout')!r}")
@@ -81,9 +95,15 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
         raise ValueError("scanner.json: notices must be safe relative paths")
 
     sc = descriptor.get("selfCheck")
-    if not isinstance(sc, dict) or not isinstance(sc.get("args"), list) or not sc["args"]:
-        raise ValueError("scanner.json: selfCheck.args must be a non-empty list")
-    if not isinstance(sc.get("minFreeRamMiB"), int) or sc["minFreeRamMiB"] <= 0:
+    if (
+        not isinstance(sc, dict)
+        or not isinstance(sc.get("args"), list)
+        or not sc["args"]
+        or not all(isinstance(a, str) and bool(a) for a in sc["args"])
+    ):
+        raise ValueError("scanner.json: selfCheck.args must be a non-empty string list")
+    min_ram = sc.get("minFreeRamMiB")
+    if isinstance(min_ram, bool) or not isinstance(min_ram, int) or min_ram <= 0:
         raise ValueError("scanner.json: selfCheck.minFreeRamMiB must be a positive int")
 
     inputs = descriptor.get("inputs")
@@ -92,8 +112,10 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
     input_roles: set[str] = set()
     for item in inputs:
         role = item.get("role", "") if isinstance(item, dict) else ""
-        if not _SAFE_FIELD.fullmatch(role) or role in input_roles:
+        if not isinstance(role, str) or not _SAFE_FIELD.fullmatch(role) or role in input_roles:
             raise ValueError(f"scanner.json: invalid or duplicate input role {role!r}")
+        if not isinstance(item.get("required"), bool):
+            raise ValueError(f"scanner.json: input {role} requires boolean required")
         input_roles.add(role)
 
     options = descriptor.get("options", [])
@@ -102,8 +124,10 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
     option_names: set[str] = set()
     for opt in options:
         name = opt.get("name", "") if isinstance(opt, dict) else ""
-        if not _SAFE_FIELD.fullmatch(name) or name in option_names:
+        if not isinstance(name, str) or not _SAFE_FIELD.fullmatch(name) or name in option_names:
             raise ValueError(f"scanner.json: invalid or duplicate option {name!r}")
+        if opt.get("type") not in _VALID_OPTION_TYPES:
+            raise ValueError(f"scanner.json: option {name} has unsupported type {opt.get('type')!r}")
         option_names.add(name)
 
     outputs = descriptor.get("outputs")
@@ -112,7 +136,7 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
     output_roles: set[str] = set()
     for out in outputs:
         role = out.get("role", "") if isinstance(out, dict) else ""
-        if not _SAFE_FIELD.fullmatch(role) or role in output_roles:
+        if not isinstance(role, str) or not _SAFE_FIELD.fullmatch(role) or role in output_roles:
             raise ValueError(f"scanner.json: invalid or duplicate output role {role!r}")
         output_roles.add(role)
         if out.get("encoding") not in _VALID_ENCODINGS:
@@ -121,6 +145,16 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
             raise ValueError(f"scanner.json: invalid gridMode {out.get('gridMode')!r}")
         if out.get("gridCheck") not in _VALID_GRID_CHECKS:
             raise ValueError(f"scanner.json: invalid gridCheck {out.get('gridCheck')!r}")
+        series_desc = out.get("seriesDescription")
+        if not isinstance(series_desc, str) or not series_desc.strip() or len(series_desc) > 64:
+            raise ValueError(f"scanner.json: output {role} requires seriesDescription (1..64 chars)")
+        deriv_desc = out.get("derivationDescription")
+        if not isinstance(deriv_desc, str) or not deriv_desc.strip():
+            raise ValueError(f"scanner.json: output {role} requires derivationDescription")
+        if out.get("encoding") == "quantitative-map":
+            ucum = out.get("ucumUnit")
+            if not isinstance(ucum, str) or not ucum.strip():
+                raise ValueError(f"scanner.json: quantitative output {role} requires ucumUnit")
 
     inv = descriptor.get("invocation")
     if not isinstance(inv, dict) or not isinstance(inv.get("args"), list) or not inv["args"]:
@@ -130,6 +164,8 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
     for role, tokens in (inv.get("optionalArgs") or {}).items():
         if role not in input_roles:
             raise ValueError(f"invocation.optionalArgs: unknown role {role!r}")
+        if not isinstance(tokens, list) or not tokens:
+            raise ValueError(f"invocation.optionalArgs.{role}: must be non-empty")
         for token in tokens:
             _assert_safe_token(token, f"invocation.optionalArgs.{role}", input_roles, option_names)
     for name, spec in (inv.get("optionArgs") or {}).items():
@@ -140,13 +176,23 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
                 _assert_safe_token(token, f"invocation.optionArgs.{name}", input_roles, option_names)
         elif isinstance(spec, dict):
             for branch in ("true", "false"):
-                for token in spec.get(branch) or []:
-                    _assert_safe_token(token, f"invocation.optionArgs.{name}.{branch}", input_roles, option_names)
+                val = spec.get(branch)
+                if val is not None:
+                    if not isinstance(val, list):
+                        raise ValueError(f"invocation.optionArgs.{name}.{branch}: must be a list")
+                    for token in val:
+                        _assert_safe_token(token, f"invocation.optionArgs.{name}.{branch}", input_roles, option_names)
         else:
             raise ValueError(f"invocation.optionArgs.{name}: invalid template")
+    timeout = inv.get("timeoutSecs")
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0 or timeout > 86400:
+        raise ValueError("scanner.json: invocation.timeoutSecs must be in 1..86400")
     caps = inv.get("capabilities")
     if not isinstance(caps, list) or not all(c in _VALID_CAPABILITIES for c in caps):
         raise ValueError("scanner.json: invalid invocation.capabilities")
+    report_flag = inv.get("reportFlag")
+    if not isinstance(report_flag, str) or not _REPORT_FLAG_RE.fullmatch(report_flag):
+        raise ValueError("scanner.json: invalid invocation.reportFlag")
     return descriptor
 
 
@@ -174,8 +220,10 @@ def build_scanner_descriptor_from_repo(
     inputs = []
     for entry in s["inputs"]:
         defn = op["inputs"][entry["role"]]
+        kind = entry.get("kind") or ("volume" if defn["type"] == "neuro:volume" else "sidecar")
         item = {
             "role": entry["role"],
+            "kind": kind,
             "required": entry.get("required", True),
             "type": defn["type"],
             "formats": defn.get("formats", ["nifti"]),
@@ -188,18 +236,22 @@ def build_scanner_descriptor_from_repo(
         inputs.append(item)
 
     option_arg_names = set((s["invocation"].get("optionArgs") or {}).keys())
+    overrides = s.get("optionOverrides") or {}
     options = []
     for name, param in (op.get("parameters") or {}).items():
         if name not in option_arg_names:
             continue
+        merged = dict(param)
+        if name in overrides and isinstance(overrides[name], dict):
+            merged.update(overrides[name])
         opt = {
             "name": name,
-            "type": param["type"],
-            "description": param["description"],
+            "type": merged["type"],
+            "description": merged["description"],
         }
         for field in ("enum", "minimum", "maximum", "default"):
-            if field in param:
-                opt[field] = param[field]
+            if field in merged:
+                opt[field] = merged[field]
         options.append(opt)
 
     outputs = []

@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/brainchomp-native.yml'
       - 'packages/brainchomp/**'
+      - 'apps/brainchomp/automation.json'
       - 'apps/brainchomp/examples.json'
       - 'apps/brainchomp/package.json'
       - 'apps/brainchomp/public/brainchomp/**'
@@ -16,6 +17,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/brainchomp/**'
+      - 'apps/brainchomp/automation.json'
       - 'apps/brainchomp/examples.json'
       - 'apps/brainchomp/package.json'
       - 'apps/brainchomp/public/brainchomp/**'
@@ -64,6 +66,7 @@ jobs:
     with:
       package: packages/brainchomp
       allowed_app_paths: |
+        apps/brainchomp/automation.json
         apps/brainchomp/examples.json
         apps/brainchomp/package.json
         apps/brainchomp/public/brainchomp/**

@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/read-mapper-native.yml'
       - 'packages/read-mapper/**'
+      - 'apps/read-mapper/automation.json'
       - 'apps/read-mapper/examples.json'
       - 'apps/read-mapper/package.json'
   push:
@@ -15,6 +16,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/read-mapper/**'
+      - 'apps/read-mapper/automation.json'
       - 'apps/read-mapper/examples.json'
       - 'apps/read-mapper/package.json'
   # A pull request that changes only paths in the gate's shared_paths starts native.yml instead,
@@ -57,6 +59,7 @@ jobs:
     with:
       package: packages/read-mapper
       allowed_app_paths: |
+        apps/read-mapper/automation.json
         apps/read-mapper/examples.json
         apps/read-mapper/package.json
       targets: >-

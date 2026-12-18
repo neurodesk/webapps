@@ -116,6 +116,14 @@ class LinuxAbiTests(unittest.TestCase):
                 [],
             )
 
+    def test_fails_closed_on_truncated_or_non_elf64_binaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "bad_elf").write_bytes(b"\x7fELF" + b"\x01\x01" + b"\x00" * 58)
+            problems = linux_abi.linux_abi_problems(root)
+            self.assertEqual(len(problems), 1)
+            self.assertIn("unparseable ELF binary", problems[0])
+
 
 if __name__ == "__main__":
     unittest.main()

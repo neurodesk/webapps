@@ -54,6 +54,7 @@ jobs:
     with:
       workflow: bison-native
       portable_app_paths: |
+        apps/bison/automation.json
         apps/bison/examples.json
         apps/bison/package.json
       shared_paths: |
@@ -107,6 +108,7 @@ jobs:
     with:
       package: packages/bison
       allowed_app_paths: |
+        apps/bison/automation.json
         apps/bison/examples.json
         apps/bison/package.json
       targets: >-

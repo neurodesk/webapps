@@ -812,9 +812,13 @@ def package_target(target: ReleaseTarget) -> pathlib.Path:
             notices=["LICENSE", "NOTICE"],
         )
         if descriptor is not None:
-            (stage / "scanner.json").write_text(json.dumps(descriptor, indent=2, sort_keys=True) + "\n", encoding="utf8")
+            (stage / "scanner.json").write_bytes(
+                (json.dumps(descriptor, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+            )
         manifest = create_manifest(stage, target.version, target.id)
-        (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf8")
+        (stage / "manifest.json").write_bytes(
+            (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+        )
         if target.installer:
             _write_pkg(stage, target, signing, archive)
         elif target.archive_kind == "zip":

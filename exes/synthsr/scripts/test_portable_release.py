@@ -55,7 +55,7 @@ class PortableReleaseTests(unittest.TestCase):
         with tarfile.open(first, "r:gz") as archive:
             self.assertEqual(
                 sorted(member.name for member in archive.getmembers()),
-                sorted(["synthsr", "libwebgpu_dawn.so", "scanner.json", *portable_release.DOCUMENTS]),
+                sorted(["synthsr", "libwebgpu_dawn.so", "manifest.json", "scanner.json", *portable_release.DOCUMENTS]),
             )
             self.assertTrue(all(member.isfile() for member in archive.getmembers()))
             self.assertEqual(archive.extractfile("libwebgpu_dawn.so").read(), b"dawn")
@@ -69,7 +69,7 @@ class PortableReleaseTests(unittest.TestCase):
         with zipfile.ZipFile(archive_path) as archive:
             self.assertEqual(
                 sorted(archive.namelist()),
-                sorted(["synthsr.exe", "webgpu_dawn.dll", "scanner.json", *portable_release.DOCUMENTS]),
+                sorted(["synthsr.exe", "webgpu_dawn.dll", "manifest.json", "scanner.json", *portable_release.DOCUMENTS]),
             )
 
     def test_windows_signing_precedes_zip_and_checksum(self):

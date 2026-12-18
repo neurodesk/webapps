@@ -194,20 +194,42 @@ export async function checkInstallation() {
   };
 }
 
-// Classical QSM algorithms that never require deep-learning ONNX weights.
+// Classical QSMxT v10 algorithms that never require deep-learning ONNX weights.
 export const CLASSICAL_QSM_ALGORITHMS = new Set([
-  'rts', 'ilsqr', 'tv', 'tkd', 'star', 'medi', 'tgv', 'fansi', 'ndi', 'nltv', 'l1qsm', 'whqsm', 'hdqsm', 'tsvd', 'tikhonov',
+  'rts', 'tv', 'tkd', 'tsvd', 'tgv', 'tikhonov', 'nltv', 'medi', 'tfi', 'ilsqr',
+  'star', 'lsqr', 'heidi', 'qsmart', 'ndi', 'fansi', 'fansi-tgv', 'l1qsm', 'whqsm', 'hdqsm', 'amp-pe',
 ]);
-const DISALLOWED_CLASSICAL_TOKENS = new Set([
-  'xqsm', 'qsmnet', 'qsmnet-plus', 'nextqsm', 'deepqsm', 'autoqsm', 'bfrnet', 'hdbet', 'hd-bet', 'bet', 'synthstrip', 'nnunet', 'dl',
+export const CLASSICAL_BF_ALGORITHMS = new Set([
+  'vsharp', 'pdf', 'lbv', 'ismv', 'sharp', 'resharp', 'harperella', 'iharperella',
+]);
+export const CLASSICAL_MASK_PRESETS = new Set([
+  'robust-threshold', 'bet', 'bet-and-phase',
+]);
+const DISALLOWED_DL_METHODS = new Set([
+  'xqsm', 'qsmnet', 'qsmnet-plus', 'qsmnetme', 'autoqsm', 'qsmgan', 'ir2qsm', 'lpcnn',
+  'modl-qsm', 'nextqsm', 'iqsm', 'iqsm-plus', 'bfrnet', 'iqfm', 'hd-bet', 'hdbet',
+  'rs2-net', 'mindgrab', 'synthseg', 'susep-net', 'r2primenet', 'chi-sepnet', 'nnunet',
 ]);
 const DISALLOWED_CLASSICAL_FLAGS = new Set([
-  '--do-segmentation', '--do-analysis', '--do-chi-separation', '--do-r2primemap', '--auto-qsip',
+  '--do-segmentation', '--do-analysis', '--do-chi-separation', '--do-chisep', '--do-r2primemap',
+]);
+// Known flags that consume a following value argument in QSMxT v10 `run`.
+const QSMXT_VALUE_FLAGS = new Set([
+  '--config', '-c', '--include', '--exclude', '--num-echoes', '--n-procs',
+  '--source-dicom', '--dicom-outputs', '--mem-limit-gb',
+  '--qsm-algorithm', '--bf-algorithm', '--unwrapping-algorithm', '--mask-preset',
+  '--masking-input', '--mask', '--mask-combine', '--mask-refine',
+  '--two-pass-mask', '--two-pass-mask-combine', '--phase-offset-removal',
+  '--b0-estimation', '--qsmart-inversion', '--qsmart-fit-threshold-mode',
+  '--qsmart-fit-percentile', '--qsmart-fit-threshold', '--qsm-reference',
+  '--output-space', '--crop-margin-mm', '--use-custom-masks', '--dismiss-recommendation',
+  '--orientation-group', '--orientation-reference', '--multi-orientation-algorithm',
+  '--multi-orientation-lambda', '--cosmos-tol', '--cosmos-max-iter',
 ]);
 
 /**
- * Validate that a `qsmbly run --classical-only` invocation only requests classical algorithms
- * (no deep-learning masking, background removal, inversion, or segmentation).
+ * Validate that a `qsmbly run --classical-only` invocation only requests classical QSMxT v10
+ * algorithms (no deep-learning masking, background removal, inversion, chi-sep, or SynthSeg).
  */
 export function validateClassicalOnlyArgs(args, configText = '') {
   if (args[0] !== 'run') {
@@ -216,30 +238,62 @@ export function validateClassicalOnlyArgs(args, configText = '') {
   const rest = args.slice(1);
   for (let i = 0; i < rest.length; i += 1) {
     const raw = rest[i];
+    if (raw === '--') break;
+    if (!raw.startsWith('-')) continue;
     const [flag, eqVal] = raw.includes('=') ? raw.split(/=(.*)/s) : [raw, null];
     if (DISALLOWED_CLASSICAL_FLAGS.has(flag)) {
       throw new Error(`--classical-only forbids deep-learning flag "${flag}".`);
     }
-    if (flag === '--qsm-algorithm' || flag === '--inversion' || flag === '--masking-algorithm' || flag === '--bfr-algorithm') {
-      const value = (eqVal ?? rest[i + 1] ?? '').trim().toLowerCase();
-      if (!value) throw new Error(`Missing value for ${flag}.`);
-      if (DISALLOWED_CLASSICAL_TOKENS.has(value)) {
-        throw new Error(`--classical-only forbids deep-learning method "${value}" on ${flag}.`);
-      }
-      if ((flag === '--qsm-algorithm' || flag === '--inversion') && !CLASSICAL_QSM_ALGORITHMS.has(value)) {
-        throw new Error(`--classical-only only allows classical QSM algorithms (${[...CLASSICAL_QSM_ALGORITHMS].join(', ')}), got "${value}".`);
-      }
+    const readVal = () => {
+      const val = (eqVal ?? rest[i + 1] ?? '').trim().toLowerCase();
+      if (!val) throw new Error(`Missing value for ${flag}.`);
       if (eqVal === null) i += 1;
+      return val;
+    };
+    if (flag === '--qsm-algorithm' || flag === '--qsmart-inversion') {
+      const value = readVal();
+      if (!CLASSICAL_QSM_ALGORITHMS.has(value)) {
+        throw new Error(`--classical-only forbids non-classical algorithm "${value}" on ${flag}.`);
+      }
+    } else if (flag === '--bf-algorithm') {
+      const value = readVal();
+      if (!CLASSICAL_BF_ALGORITHMS.has(value)) {
+        throw new Error(`--classical-only forbids non-classical background removal "${value}" on ${flag}.`);
+      }
+    } else if (flag === '--mask-preset') {
+      const value = readVal();
+      if (!CLASSICAL_MASK_PRESETS.has(value)) {
+        throw new Error(`--classical-only forbids deep-learning mask preset "${value}" on ${flag}.`);
+      }
+    } else if (flag === '--qsm-reference') {
+      const value = readVal();
+      if (value === 'csf' || value.includes('synthseg')) {
+        throw new Error(`--classical-only forbids deep-learning reference "${value}" on ${flag}.`);
+      }
+    } else if (flag === '--mask' || flag === '--two-pass-mask') {
+      const value = readVal();
+      for (const bad of DISALLOWED_DL_METHODS) {
+        if (value.includes(bad)) {
+          throw new Error(`--classical-only forbids deep-learning mask generator "${bad}" in ${flag}.`);
+        }
+      }
+    } else if (eqVal === null && QSMXT_VALUE_FLAGS.has(flag)) {
+      i += 1;
     }
   }
   if (configText) {
-    const lower = configText.toLowerCase();
-    for (const bad of ['do_segmentation = true', 'do_chi_separation = true', 'do_r2primemap = true']) {
-      if (lower.includes(bad)) {
-        throw new Error(`--classical-only forbids "${bad}" in --config.`);
+    // Strip TOML comments before inspecting key/value assignments.
+    const uncommented = configText.replace(/#[^\n]*/g, '');
+    const lower = uncommented.toLowerCase();
+    for (const badKey of ['do_segmentation', 'do_analysis', 'do_chi_separation', 'do_chisep', 'do_r2primemap']) {
+      if (new RegExp(`\\b${badKey}\\s*=\\s*true\\b`).test(lower)) {
+        throw new Error(`--classical-only forbids "${badKey} = true" in --config.`);
       }
     }
-    for (const tok of DISALLOWED_CLASSICAL_TOKENS) {
+    if (/\bqsm_reference\s*=\s*["']csf["']/.test(lower)) {
+      throw new Error('--classical-only forbids qsm_reference = "csf" in --config.');
+    }
+    for (const tok of DISALLOWED_DL_METHODS) {
       if (new RegExp(`["']${tok.replace('-', '\\-')}["']`).test(lower)) {
         throw new Error(`--classical-only forbids deep-learning method "${tok}" in --config.`);
       }
@@ -286,14 +340,20 @@ export async function writeQsmblyReport(outputDir, reportPath) {
       artifacts.push({ role, path: resolve(file) });
     }
   }
+  if (!artifacts.length) {
+    throw new Error(`qsmbly --report: no QSMxT NIfTI artifacts discovered in ${outputDir}`);
+  }
   const report = {
     schemaVersion: 1,
     app: 'qsmbly',
     operation: 'reconstruct',
     artifacts,
   };
-  await mkdir(dirname(resolve(reportPath)), { recursive: true });
-  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  const dest = resolve(reportPath);
+  await mkdir(dirname(dest), { recursive: true });
+  const partial = `${dest}.${randomUUID()}.tmp`;
+  await writeFile(partial, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  await rename(partial, dest);
   return report;
 }
 
@@ -328,11 +388,27 @@ function stripWrapperRunFlags(args) {
     }
     if (!afterSep && (arg === '--config' || arg === '-c')) {
       configPath = args[i + 1] ?? null;
-    } else if (!afterSep && arg.startsWith('--config=')) {
+      forwarded.push(arg);
+      if (i + 1 < args.length) {
+        forwarded.push(args[i + 1]);
+        i += 1;
+      }
+      continue;
+    }
+    if (!afterSep && arg.startsWith('--config=')) {
       configPath = arg.slice('--config='.length);
+      forwarded.push(arg);
+      continue;
     }
     forwarded.push(arg);
-    if (i > 0 && (afterSep || !arg.startsWith('-'))) {
+    if (!afterSep && arg.startsWith('-')) {
+      if (!arg.includes('=') && QSMXT_VALUE_FLAGS.has(arg) && i + 1 < args.length) {
+        forwarded.push(args[i + 1]);
+        i += 1;
+      }
+      continue;
+    }
+    if (i > 0) {
       positionals.push(arg);
     }
   }

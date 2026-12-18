@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/cellpose-native.yml'
       - 'packages/cellpose/**'
+      - 'apps/cellpose/automation.json'
       - 'apps/cellpose/examples.json'
       - 'apps/cellpose/package.json'
       - 'apps/cellpose/validation/reference.json'
@@ -17,6 +18,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/cellpose/**'
+      - 'apps/cellpose/automation.json'
       - 'apps/cellpose/examples.json'
       - 'apps/cellpose/package.json'
       - 'apps/cellpose/validation/reference.json'
@@ -64,6 +66,7 @@ jobs:
     with:
       package: packages/cellpose
       allowed_app_paths: |
+        apps/cellpose/automation.json
         apps/cellpose/examples.json
         apps/cellpose/package.json
         apps/cellpose/validation/reference.json

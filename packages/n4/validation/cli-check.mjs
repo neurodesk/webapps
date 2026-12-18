@@ -49,17 +49,23 @@ check(self.status === 0, `self-check passes: ${(self.stdout || self.stderr).trim
 const work = await mkdtemp(join(process.env.TMPDIR || tmpdir(), "n4-cli-check-"));
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const automation = JSON.parse(await readFile(join(repoRoot, "apps/n4/automation.json"), "utf8"));
-const invocation = automation.scanner?.invocation;
+const op = automation.operations?.[automation.defaultOperation];
+const invocation = op?.scanner?.invocation;
 if (!invocation?.args?.length || !invocation.reportFlag) {
-  throw new Error("apps/n4/automation.json is missing scanner.invocation.args or scanner.invocation.reportFlag");
+  throw new Error("apps/n4/automation.json is missing operations[defaultOperation].scanner.invocation");
 }
 function expandN4ScannerArgs({ imagePath, outputDir, reportPath }) {
+  let sawReport = false;
   const args = invocation.args.map((token) => {
     if (token === "{input:image}") return imagePath;
     if (token === "{output_dir}") return outputDir;
+    if (token === "{report}") {
+      sawReport = true;
+      return reportPath;
+    }
     return token;
   });
-  return [...args, invocation.reportFlag, reportPath];
+  return sawReport ? args : [...args, invocation.reportFlag, reportPath];
 }
 try {
   for (const example of examples) {

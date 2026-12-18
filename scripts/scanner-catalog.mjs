@@ -117,6 +117,9 @@ export function verifyScannerCatalog(catalog, signatureRecord, publicKeyPem) {
   if (!signatureRecord || signatureRecord.algorithm !== 'ed25519' || typeof signatureRecord.signature !== 'string') {
     throw new Error('Invalid scanner catalog signature envelope');
   }
+  if (catalog?.keyId && signatureRecord.keyId && signatureRecord.keyId !== catalog.keyId) {
+    throw new Error(`Signature keyId "${signatureRecord.keyId}" does not match catalog keyId "${catalog.keyId}"`);
+  }
   const payload = canonicalJsonBytes(catalog);
   const key = createPublicKey(publicKeyPem);
   const sigBytes = Buffer.from(signatureRecord.signature, 'base64');

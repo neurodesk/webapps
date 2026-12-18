@@ -78,11 +78,19 @@ test('scanner descriptor validator enforces closed placeholder grammar and safe 
     () => validateScannerDescriptor({ ...valid, invocation: { ...valid.invocation, args: ['{input:image', '{output_dir}'] } }),
     /unbalanced braces/,
   );
-  // Unknown option / quantitative output without UCUM unit
+  // Unknown option / quantitative output without UCUM unit / unexpected top-level field
   assert.throws(
     () => validateScannerDescriptor({ ...valid, outputs: [{ ...valid.outputs[0], encoding: 'quantitative-map' }] }),
     /ucumUnit/,
   );
+  assert.throws(
+    () => validateScannerDescriptor({ ...valid, unexpectedExtraKey: true }),
+    /unexpected top-level field/,
+  );
+  // Non-volume inputs carry kind="sidecar", volume inputs carry kind="volume"
+  assert.equal(valid.inputs.find((i) => i.role === 'image').kind, 'volume');
+  assert.equal(valid.inputs.find((i) => i.role === 'bval').kind, 'sidecar');
+  assert.equal(valid.inputs.find((i) => i.role === 'sidecar').kind, 'sidecar');
 });
 
 test('expandScannerCommand drives all 4 pilot descriptors into exact literal argv vectors', async () => {
@@ -127,6 +135,21 @@ test('expandScannerCommand drives all 4 pilot descriptors into exact literal arg
     }),
     ['/in/dwi.nii.gz', '/out', '--report', '/out/report.json', '--bval', '/in/dwi.bval'],
   );
+
+  // TotalSegmentator defaults to MRI task total_mr (never CT total)
+  const ts = await load('totalsegmentator', 'totalsegmentator');
+  const tsTaskOpt = ts.options.find((o) => o.name === 'task');
+  assert.equal(tsTaskOpt.default, 'total_mr');
+  assert.ok(!tsTaskOpt.enum.includes('total'), 'CT task must not be offered on MRI scanners');
+  const tsArgv = expandScannerCommand(ts, { inputs: { image: '/in/mr.nii.gz' }, outputDir: '/out', reportPath: '/out/report.json' });
+  assert.ok(tsArgv.includes('total_mr'));
+  assert.ok(!tsArgv.includes('total'));
+
+  // Brain extraction default expansion never passes BET-only --fractional-intensity to mindgrab
+  const be = await load('brain-extraction', 'brain-extraction');
+  const beArgv = expandScannerCommand(be, { inputs: { image: '/in/t1.nii.gz' }, outputDir: '/out', reportPath: '/out/report.json' });
+  assert.ok(!beArgv.includes('--fractional-intensity'));
+  assert.ok(!beArgv.includes('--no-csf'));
 });
 
 test('scanner-catalog.json binds all 12 apps and verifies Ed25519 signatures (rejecting tampering)', async () => {
@@ -140,10 +163,11 @@ test('scanner-catalog.json binds all 12 apps and verifies Ed25519 signatures (re
   const sig = signScannerCatalog(catalog, privateKeyPem);
   assert.equal(verifyScannerCatalog(catalog, sig, publicKeyPem), true);
 
-  // Tampering with an archive SHA-256 must fail signature verification.
+  // Tampering with an archive SHA-256 or mismatched keyId must fail signature verification.
   const tampered = structuredClone(catalog);
   tampered.apps.n4.archives[0].sha256 = '0'.repeat(64);
   assert.throws(() => verifyScannerCatalog(tampered, sig, publicKeyPem), /signature verification failed/);
+  assert.throws(() => verifyScannerCatalog(catalog, { ...sig, keyId: 'other-key' }, publicKeyPem), /does not match catalog keyId/);
 });
 
 test('n4 CLI driven via scanner.json writes a valid --report JSON on a real NIfTI phantom', async (t) => {

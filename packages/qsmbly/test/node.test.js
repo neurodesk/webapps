@@ -293,13 +293,21 @@ test('a failed QSMxT version check reports how the process ended', () => {
 });
 
 test('--classical-only validates classical QSM invocations and rejects deep-learning options without touching the network', async (t) => {
-  validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm', 'rts', '--masking-algorithm', 'threshold']);
-  validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm=tv', '--bfr-algorithm=vsharp']);
+  validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm', 'rts', '--mask-preset', 'robust-threshold']);
+  validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm=fansi-tgv', '--bf-algorithm=vsharp', '--mask-preset=bet']);
+  validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm', 'heidi', '--qsm-reference', 'mean']);
   assert.throws(() => validateClassicalOnlyArgs(['qsmart', 'field.nii']), /only supported with the "run" command/);
-  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm', 'xqsm']), /forbids deep-learning/);
-  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--masking-algorithm', 'bet']), /forbids deep-learning/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm', 'xqsm']), /forbids non-classical/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-algorithm', 'iqsm']), /forbids non-classical/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--bf-algorithm', 'bfrnet']), /forbids non-classical/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--bf-algorithm', 'iqfm']), /forbids non-classical/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--mask-preset', 'hd-bet']), /forbids deep-learning/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsmart-inversion', 'xqsm']), /forbids non-classical/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--qsm-reference', 'csf']), /forbids deep-learning/);
   assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--do-segmentation']), /forbids deep-learning flag/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out', '--do-chisep']), /forbids deep-learning flag/);
   assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out'], '[pipeline]\ndo_segmentation = true\n'), /forbids "do_segmentation = true"/);
+  assert.throws(() => validateClassicalOnlyArgs(['run', 'bids', 'out'], 'bf_algorithm = "iqfm"\n'), /forbids deep-learning method "iqfm"/);
 
   const root = await mkdtemp(join(tmpdir(), 'qsmbly-classical-report-'));
   t.after(() => rm(root, { recursive: true, force: true }));

@@ -123,13 +123,34 @@ def build_archive(platform, version, target_dir, documents_dir, dist_dir):
         for name, source in files:
             shutil.copy2(source, stage / name)
         if descriptor is not None:
-            (stage / "scanner.json").write_text(json.dumps(descriptor, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            (stage / "scanner.json").write_bytes(
+                (json.dumps(descriptor, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+            )
+        if spec["extension"] != ".tar.gz":
+            windows_signing.sign_tree(stage, (spec["executable"], spec["library"]))
+        manifest_entries = []
+        for path in sorted(stage.iterdir()):
+            if not path.is_file() or path.name == "manifest.json":
+                continue
+            raw = path.read_bytes()
+            manifest_entries.append({
+                "path": path.name,
+                "bytes": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+            })
+        manifest = {
+            "schema": 1,
+            "version": version,
+            "target": platform,
+            "files": manifest_entries,
+        }
+        (stage / "manifest.json").write_bytes(
+            (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+        )
+        staged = sorted((path.name, path) for path in stage.iterdir())
         if spec["extension"] == ".tar.gz":
-            staged = sorted((path.name, path) for path in stage.iterdir())
             _tar_archive(archive, staged, spec["executable"])
         else:
-            windows_signing.sign_tree(stage, (spec["executable"], spec["library"]))
-            staged = sorted((path.name, path) for path in stage.iterdir())
             _zip_archive(archive, staged, spec["executable"])
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     archive.with_name(archive.name + ".sha256").write_bytes(
@@ -146,7 +167,7 @@ def _extract_checked(platform, archive, destination):
         PLATFORMS[platform]["library"],
         *DOCUMENTS,
     }
-    optional = {"scanner.json"}
+    optional = {"scanner.json", "manifest.json"}
     if platform == "linux-x64":
         with tarfile.open(archive, "r:gz") as bundle:
             members = bundle.getmembers()

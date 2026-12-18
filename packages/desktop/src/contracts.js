@@ -103,10 +103,17 @@ const scannerBindingSchema = z.strictObject({
   inputs: z.array(z.strictObject({
     role: fieldName,
     required: z.boolean().default(true),
+    kind: z.enum(['volume', 'sidecar']).optional(),
     allowEnhancedMr: z.boolean().default(true),
     minContrasts: z.number().int().positive().default(1),
     modalityHint: z.string().min(1).optional(),
   })).min(1),
+  optionOverrides: z.record(fieldName, z.strictObject({
+    default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    enum: z.array(z.union([z.string(), z.number(), z.boolean()])).min(1).optional(),
+    minimum: z.number().optional(),
+    maximum: z.number().optional(),
+  })).optional(),
   outputs: z.array(z.strictObject({
     role: fieldName,
     encoding: z.enum(['intensity-image', 'label-map', 'quantitative-map', 'dwi-4d', 'qc-report']),

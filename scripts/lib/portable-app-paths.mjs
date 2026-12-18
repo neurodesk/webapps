@@ -102,9 +102,12 @@ export function portableAppPaths(root, packageDir) {
   const results = new Set();
   let computed = false;
 
-  // exes/node-cli/scripts/portable_release.py reads apps/<release.app>/package.json.
+  // exes/node-cli/scripts/portable_release.py reads apps/<release.app>/package.json and automation.json.
   if (app && existsSync(join(root, 'apps', app, 'package.json'))) {
     results.add(`apps/${app}/package.json`);
+  }
+  if (app && existsSync(join(root, 'apps', app, 'automation.json'))) {
+    results.add(`apps/${app}/automation.json`);
   }
 
   const seeds = packageSources(root, packageDir);

@@ -249,7 +249,17 @@ fn run(a: &Args) -> Result<(), String> {
     };
     let stem = strip_nii(&output).ok_or("Output must end with .nii or .nii.gz.")?;
     let report = PathBuf::from(stem + ".json");
-    check_output_paths([output.as_path(), report.as_path()], &input, a.force)?;
+    let mut check_targets = vec![output.as_path(), report.as_path()];
+    if let Some(ref scanner_report) = a.report_path {
+        if scanner_report == &report || scanner_report == &output {
+            return Err(format!(
+                "--report path {} must not collide with output or provenance sidecar",
+                scanner_report.display()
+            ));
+        }
+        check_targets.push(scanner_report.as_path());
+    }
+    check_output_paths(check_targets, &input, a.force)?;
     let progress = |m: &str| {
         if !a.quiet {
             eprintln!("{m}")
@@ -318,7 +328,16 @@ fn run(a: &Args) -> Result<(), String> {
         a.force,
     )?;
     if let Some(ref scanner_report) = a.report_path {
-        let abs_output = fs::canonicalize(&output).unwrap_or_else(|_| output.clone());
+        let abs_output = fs::canonicalize(&output)
+            .map(|p| {
+                let s = p.to_string_lossy();
+                if let Some(stripped) = s.strip_prefix(r"\\?\") {
+                    PathBuf::from(stripped)
+                } else {
+                    p
+                }
+            })
+            .unwrap_or_else(|_| output.clone());
         let payload = serde_json::json!({
             "schemaVersion": 1,
             "app": "synthsr",

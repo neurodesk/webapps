@@ -102,6 +102,16 @@
           "capabilities": ["input.3d-nifti"],
           "reportFlag": "--report"
         },
+        "optionOverrides": {
+          "task": {
+            "default": "total_mr",
+            "enum": ["total_mr", "vertebrae_mr"]
+          },
+          "subset": {
+            "default": "all",
+            "enum": ["all", "muscles", "organs"]
+          }
+        },
         "inputs": [
           { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1 }
         ],

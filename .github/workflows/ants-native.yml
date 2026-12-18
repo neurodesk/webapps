@@ -48,6 +48,7 @@ jobs:
     with:
       workflow: ants-native
       portable_app_paths: |
+        apps/ants/automation.json
         apps/ants/examples.json
         apps/ants/package.json
       shared_paths: |
@@ -94,6 +95,7 @@ jobs:
     with:
       package: packages/ants
       allowed_app_paths: |
+        apps/ants/automation.json
         apps/ants/examples.json
         apps/ants/package.json
       targets: >-
