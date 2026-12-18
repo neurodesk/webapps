@@ -9,8 +9,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
-import { buildScannerDescriptor, expandScannerCommand } from "../../../scripts/lib/scanner-descriptor.mjs";
-import { loadAppContract } from "../../../packages/desktop/src/contracts.js";
 import { compareOutputs, inputChecksums, pinnedExamples, readReference, sharedProvenance, summarize } from "./reference.mjs";
 
 const { values } = parseArgs({ options: { executable: { type: "string" } } });
@@ -50,25 +48,29 @@ check(self.status === 0, `self-check passes: ${(self.stdout || self.stderr).trim
 
 const work = await mkdtemp(join(process.env.TMPDIR || tmpdir(), "n4-cli-check-"));
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
-const pkg = JSON.parse(await readFile(join(repoRoot, "apps/n4/package.json"), "utf8"));
-const contract = await loadAppContract({ id: "n4" }, pkg.version);
-const scannerDescriptor = buildScannerDescriptor({
-  contract,
-  version: pkg.version,
-  target: process.platform === "win32" ? "windows-x64" : "linux-x64",
-  executable: process.platform === "win32" ? "n4.exe" : "n4",
-});
+const automation = JSON.parse(await readFile(join(repoRoot, "apps/n4/automation.json"), "utf8"));
+const invocation = automation.scanner?.invocation;
+if (!invocation?.args?.length || !invocation.reportFlag) {
+  throw new Error("apps/n4/automation.json is missing scanner.invocation.args or scanner.invocation.reportFlag");
+}
+function expandN4ScannerArgs({ imagePath, outputDir, reportPath }) {
+  const args = invocation.args.map((token) => {
+    if (token === "{input:image}") return imagePath;
+    if (token === "{output_dir}") return outputDir;
+    return token;
+  });
+  return [...args, invocation.reportFlag, reportPath];
+}
 try {
   for (const example of examples) {
     const was = reference.browser.cases[example.id];
-    // Drive the CLI through its scanner.json descriptor + --report contract so any drift fails validation.
+    // Drive the CLI through its automation.json scanner binding + --report contract so any drift fails validation.
     const output = join(work, example.id);
     const reportPath = join(work, `${example.id}-report.json`);
-    const descriptorArgs = expandScannerCommand(scannerDescriptor, {
-      inputs: { image: example.files.image.path },
+    const descriptorArgs = expandN4ScannerArgs({
+      imagePath: example.files.image.path,
       outputDir: output,
       reportPath,
-      options: {},
     });
     const cli = run(descriptorArgs);
     check(cli.stdout.trim() === output, `${example.id}: prints the output directory (${cli.seconds.toFixed(1)} s)`);
