@@ -19,6 +19,14 @@ const base = `${(process.env.BASE_URL || server.origin).replace(/\/$/, '')}/`;
 const STARTUP_TIMEOUT = 60000;
 const MAX_ATTEMPTS = process.env.BASE_URL ? 2 : 1;
 
+function expectedComputeHeading(server) {
+  if (server.runner === 'slurm') return 'Compute server · Slurm cluster';
+  if (!server.tool || server.tool === 'nesvor') return 'Compute server · Linux with NVIDIA GPU';
+  return server.gpu === 'optional'
+    ? 'Compute server · Linux with Docker (optional NVIDIA GPU)'
+    : 'Compute server · Linux with Docker';
+}
+
 async function waitForStableIsolation(page) {
   if (!process.env.BASE_URL) return;
   // Wait for coi-serviceworker's reload to settle before clicking the Standalone button;
@@ -80,7 +88,7 @@ async function verifyApp(browser, app) {
     assert.equal(sections.includes('Command line'), downloads.length > 0, `${app.id}: lists a command line exactly when it has released one`);
     const computeServer = catalog.apps[app.id].computeServer;
     if (computeServer) {
-      assert.equal(sections[0], computeServer.runner === 'slurm' ? 'Compute server · Slurm cluster' : 'Compute server · Linux with NVIDIA GPU');
+      assert.equal(sections[0], expectedComputeHeading(computeServer), `${app.id}: compute server setup must come first and match its requirements`);
       await expect(dialog.locator('#standalone-compute')).toBeVisible();
     } else if (catalog.apps[app.id].containers.length) {
       assert.equal(sections[0], 'Neurodesk containers');
