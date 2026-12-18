@@ -110,8 +110,7 @@ jobs:
         run: pnpm --filter @neurodesk/histo2mri test
 
   parity:
-    needs: [gate, wasm-check]
-    if: needs.gate.outputs.run == 'true'
+    needs: wasm-check
     name: parity with the histo2mri v0.2.0 container fixtures
     runs-on: ubuntu-24.04
     timeout-minutes: 45
