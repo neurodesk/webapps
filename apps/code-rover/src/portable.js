@@ -48,17 +48,22 @@ export function portability(player, refresh) {
       keep.checked = true;
       labelRecall.append(
         keep,
-        node('span', ' Keep the more complete seven-day record for each topic from this device or backup.'),
+        node('span', ' Combine seven-day checks, after-class reviews and city links from this device and the backup.'),
       );
       labelRecall.hidden = !Object.entries(player.data).some(
-        ([id, r]) => id.startsWith('trail-') && (r.recall || r.previewed),
+        ([id, r]) => (id.startsWith('trail-') && (r.recall || r.previewed))
+          || (id.startsWith('lens-') && (r.reviews?.length || r.grid))
+          || (id.startsWith('flight-') && r.application?.[2]),
       );
       confirmation.append(
         note('Replace current solo work? Download a copy first. Nothing will run.'),
         labelRecall,
         group(
           action('applyRestore', 'Replace my progress', () => {
-            player.restore(keep.checked && !labelRecall.hidden ? withRecall(work, player.data) : work);
+            const restored=keep.checked ? withRecall(work, player.data) : work;
+            try { exportProgress(restored); }
+            catch { label.textContent='The combined backup exceeds the progress limit. Export your current work first.'; return; }
+            player.restore(restored);
             clear();
             refresh();
             label.textContent = 'Restored. Review your code before running.';

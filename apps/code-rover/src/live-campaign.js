@@ -1,3 +1,4 @@
+import {cities} from './systems-lab.js';
 import {rememberColony} from './freight.js';
 import {defaultFormula,formulaResults,inOrbital} from './orbit-games.js';
 import {inLecture,eventIndex,includePanel} from './interactive.js';
@@ -427,7 +428,10 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
           const finalMatch=e.kind==='football'||(['decathlon','fieldMeet','orbitalBuild','districts'].includes(e.kind)&&e.stage===2);
           if(finalMatch){
             const tutorial=tutorials[confirmGroup]?.[1];
-            if(!tutorial || !confirm('Close Week '+e.week+(e.kind==='football'?' football':e.kind==='districts'?' city connection':e.kind==='orbitalBuild'?' station build':e.kind==='fieldMeet'?' engineering relay':' championship')+' for '+tutorial+'? At least three entries will record the result permanently. If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
+            const rule=e.kind==='districts'
+              ? 'Each heat needs at least three entries and at least half correct to connect '+cities[confirmGroup%4]+'.'
+              : 'At least three entries will record the result permanently.';
+            if(!tutorial || !confirm('Close Week '+e.week+(e.kind==='football'?' football':e.kind==='districts'?' city connection':e.kind==='orbitalBuild'?' station build':e.kind==='fieldMeet'?' engineering relay':' championship')+' for '+tutorial+'? '+rule+' If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
           }
           if (!transmit('sealCampaign',finalMatch?{confirmGroup}:{})) return;
           // Only a changed stage or closed flag confirms this request. A tally

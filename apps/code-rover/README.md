@@ -8,9 +8,11 @@ An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Stud
 
 ### Before class
 
-Open **Live**, create a room and select **Check classroom** on the lecturer screen. Allow the projector window and move it to the second screen. The check confirms a display reply, room service status, hashes of an installed offline copy and a small Python and NumPy calculation. It can download the runtime. The copy is optional. Install it online under **My files and device**. Rehearse a cold start offline as well.
+Open **Live**, create a room and select **Check classroom** on the lecturer screen. Allow the projector window and move it to the second screen. If the pop-up was blocked or you closed the display, allow pop-ups and select **Check classroom** again. **Stop check** cancels unfinished tests. The check confirms a display reply, room service status, hashes of an installed offline copy and a small Python and NumPy calculation. It can download the runtime. The copy is optional. Install it online under **My files and device**. Rehearse a cold start offline as well.
 
-A new participant on an incompatible release gets a reload message before taking a seat. Save drafts and reopen the course online. Use the same tab to resume a lecture. The current activity returns from the room. The teaching plan and the **Lecture theatre pilot** checklist, counts and timings resume from tab storage if available. Download observations before leaving. On a disconnect use **Emergency lesson** for a local student sheet. A disconnected tab cannot pause the room. The teaching desk suggests a text poll at 10% and paper at 25% when either startup failures or slow connections reach that share of online seats. Only the lecturer can change the activity.
+Creating, joining and resuming a room require the current classroom version, including tutor invitations and tablet remotes. Save drafts and reopen the course online. Use the same tab to resume a lecture. The current activity returns from the room. The teaching plan and the **Lecture theatre pilot** checklist, counts and timings resume from tab storage if available. Download observations before leaving. On a disconnect use **Emergency lesson** for a local student sheet. A disconnected tab cannot pause the room. The teaching desk suggests a text poll at 10% and paper at 25% when either startup failures or slow connections reach that share of online seats. Only the lecturer can change the activity.
+
+When restoring student progress, leave the option to combine seven-day checks, after-class reviews and city links selected to keep those records on this device. Other solo work is replaced by the backup. Export a copy first.
 
 ### Eight classroom activities
 

@@ -51,6 +51,7 @@ export default {
     if (request.headers.get('Origin') !== url.origin || url.search) return new Response(null, { status: 403 });
     const room = name => env.CLASSROOMS.get(env.CLASSROOMS.idFromName(name));
     if (url.pathname === '/api/class' && request.method === 'POST' && request.headers.get('X-Code-Rover') === 'create') {
+      if (request.headers.get('X-Classroom-Edition') !== classroomEdition) return json({ error: outdated }, 409);
       const bucket = room('hosts:' + networkGroup(request.headers.get('CF-Connecting-IP')));
       const allowed = await bucket.fetch('https://internal/limit');
       if (!allowed.ok) return json({ error: 'Please wait a minute before opening another class.' }, 429);
@@ -155,6 +156,8 @@ export class Classroom {
     const protocols = req.headers.get('Sec-WebSocket-Protocol') || '';
     const [, role, key, edition] = /^rover-v1,\s*(seat|host|tutor)-([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})(?:,\s*(course-\d+))?$/.exec(protocols) || [];
     if (!key) return this.reject('Invalid session.');
+    // Check every role, including a resumed seat, before replacing a working connection.
+    if (edition !== classroomEdition) return this.reject(outdated, 4410);
     if ((role === 'host') !== (key === this.room.host)) return this.reject('Invalid lecturer key.');
     if(role==='tutor'){
       const tutor=this.room.remote===key?'remote':this.room.tutors?.indexOf(key)+1;
@@ -169,7 +172,6 @@ export class Classroom {
     }
     let id = role === 'host' ? 0 : this.keys.get(key);
     if (id === undefined) {
-      if (edition !== classroomEdition) return this.reject(outdated, 4410);
       if (this.room.locked) return this.reject('Joining is locked. Ask your lecturer to unlock the room.');
       if (!admit(this.joins, networkGroup(req.headers.get('CF-Connecting-IP')), now)) {
         return this.reject('Many students are joining. Retrying shortly.', 4013);

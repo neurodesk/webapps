@@ -139,11 +139,13 @@ export function systemsExercise(kind, i, w) {
     code,
     answer: String(results[kind][i]),
     why:
-      early && kind === 'refute' && i === 1
-        ? 'Subtracting a larger reading gives a negative result.'
-        : early && kind === 'autoRover' && i === 0
-          ? 'Add the wind adjustment before checking the speed limit.'
-          : why,
+      early && boundary
+        ? 'Subtract the reference from the reading. Equal inputs give zero.'
+        : early && kind === 'refute' && i === 1
+          ? 'Subtracting a larger reading gives a negative result.'
+          : early && kind === 'autoRover' && i === 0
+            ? 'Add the wind adjustment before checking the speed limit.'
+            : why,
     follow: 'Change one input by a unit. Explain whether the result changes.',
   };
 }

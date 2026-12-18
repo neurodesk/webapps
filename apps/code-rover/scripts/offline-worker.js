@@ -62,14 +62,18 @@ function practiceCache(files, version) {
     const action = e.data?.practice;
     if (!['info', 'save', 'remove', 'verify'].includes(action) || !e.ports[0]) return;
     const reply = data => e.ports[0].postMessage(data);
+    let cancelled = false;
+    if (action === 'verify') e.ports[0].onmessage = event => { cancelled = event.data === 'cancel'; };
     e.waitUntil((async () => {
       try {
         if (action === 'verify' && await complete(name)) {
           const cache = await caches.open(name);
           for (const [path, expected] of Object.entries(files)) {
+            if (cancelled) return;
             await digest(await cache.match(path), expected);
           }
-          return reply({ verified: true, done: true });
+          if (!cancelled) reply({ verified: true, done: true });
+          return;
         }
         if (action === 'save') await save(reply);
         if (action === 'remove') {
@@ -77,7 +81,8 @@ function practiceCache(files, version) {
           for (const key of await ours()) await caches.delete(key);
         }
         reply({ size, ready: await complete(name), done: true });
-      } catch (error) { reply({ error: error.message, done: true }); }
+      } catch (error) { if (!cancelled) reply({ error: error.message, done: true }); }
+      finally { if (action === 'verify') e.ports[0].close(); }
     })());
   });
   return async function fallback(request, next) {

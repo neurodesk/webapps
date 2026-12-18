@@ -295,22 +295,36 @@ export function projectorPage(token) {
     }
   };
   channel.postMessage('ready');
-  window.addEventListener('pagehide', () => channel.close());
+  window.addEventListener('pagehide', () => {channel.postMessage('closed');channel.close();},{once:true});
 }
 
 export function seminar(send, joinField) {
   let state, channel, timer, room, slideKey, wallKey, deskKey;
-  const device = classroomCheck(async () => {
-    if (!channel) display();
-    const link=channel;
-    return new Promise(resolve=>{
-      const done=msg=>{clearTimeout(timeout);link.removeEventListener('message',receive);resolve(msg)};
-      const receive=({data})=>{if(data==='ready')done('Display connected. Check visibility from the back row.')};
-      const timeout=setTimeout(()=>done('No display reply. Allow pop-ups and reopen the projector.'),8000);
-      link.addEventListener('message',receive);
+  let displayReady = false;
+  const device = classroomCheck(signal => {
+    // Open synchronously during the click. A channel alone is no evidence
+    // that the browser actually opened a display.
+    if (!channel || !displayReady) display();
+    const link = channel;
+    return new Promise(resolve => {
+      function done(message, close) {
+        clearTimeout(timeout);
+        link.removeEventListener('message', receive);
+        signal.removeEventListener('abort', cancel);
+        if (close && channel === link) revoke();
+        resolve(message);
+      }
+      function cancel() { done('', !displayReady); }
+      function receive({data}) {
+        if (data === 'ready') done('Display connected. Check visibility from the back row.');
+        if (data === 'closed') done('Display closed. Check again to reopen it.', true);
+      }
+      const timeout = setTimeout(() => done('No display reply. Allow pop-ups and check again.', true), 8000);
+      signal.addEventListener('abort', cancel, {once:true});
+      link.addEventListener('message', receive);
       link.postMessage('probe');
     });
-  });
+  }, () => !!state?.host && !suspended);
   const projectorNote=note('');
   projectorNote.id='displayStatus';projectorNote.setAttribute('role','status');
   let suspended = false, pendingQuestion, readyTimer;
@@ -321,6 +335,7 @@ export function seminar(send, joinField) {
   }
   function suspend() {
     suspended = true;
+    device.clear();
     questionError();
     channel?.postMessage(null);
   }
@@ -333,6 +348,7 @@ export function seminar(send, joinField) {
     channel?.postMessage(null);
     channel?.close();
     channel = null;
+    displayReady = false;
     if ($('closeDisplay')) $('closeDisplay').hidden = true;
   }
   function display() {
@@ -341,7 +357,19 @@ export function seminar(send, joinField) {
     channel = new BroadcastChannel('rover-display-' + token);
     projectorNote.textContent='Waiting for the projector…';
     readyTimer=setTimeout(()=>{projectorNote.textContent='No projector detected. Allow pop-ups and use Open projector window.'},7000);
-    channel.onmessage=({data})=>{if(data==='ready'){clearTimeout(readyTimer);projectorNote.textContent='Projector connected';publish()}};
+    const link = channel;
+    channel.onmessage = ({data}) => {
+      if (channel !== link) return;
+      if (data === 'closed') {
+        revoke();
+        projectorNote.textContent = 'Display closed. Check again to reopen it.';
+      } else if (data === 'ready') {
+        displayReady = true;
+        clearTimeout(readyTimer);
+        projectorNote.textContent = 'Projector connected';
+        publish();
+      }
+    };
     window.open(location.pathname + '?display=1#' + token, '_blank', 'noopener,noreferrer');
     timer = setInterval(publish, 3000);
     if($('closeDisplay'))$('closeDisplay').hidden = false;

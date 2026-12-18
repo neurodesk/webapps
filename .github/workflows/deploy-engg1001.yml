@@ -146,7 +146,7 @@ jobs:
         run: |
           pnpm --filter neurodesk-webapps --filter code-rover... --filter @neurodesk/desktop... install --frozen-lockfile
           pnpm exec playwright install --with-deps --only-shell chromium
-          # Use separate temporary rooms. Wait for both groups before rollback.
+          # Use separate temporary rooms. Wait for all groups before rollback.
           verify_rooms() {
             local suite
             local -a test_script
@@ -162,13 +162,16 @@ jobs:
               fi
             done
           }
-          verify_rooms fleet frontier colony live crew station engineering interactive &
+          verify_rooms fleet frontier colony live station engineering &
           first=$!
-          verify_rooms homeward campaign autopilot seminar rescue festival campus orbital mission10 &
+          verify_rooms homeward campaign autopilot seminar festival interactive &
           second=$!
+          verify_rooms crew rescue campus orbital mission10 &
+          third=$!
           failed=0
           wait "$first" || failed=1
           wait "$second" || failed=1
+          wait "$third" || failed=1
           exit "$failed"
 
   rollback:

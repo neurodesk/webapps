@@ -107,7 +107,12 @@ test('teacher can review a flagged topic, save a private guide and plan a follow
       },
     },
   });
-  await p.addInitScript(([k, t]) => localStorage.setItem(k, t), [previousSemester, old]);
+  await p.addInitScript(
+    ([k, t]) => {
+      if (!localStorage.getItem(k)) localStorage.setItem(k, t);
+    },
+    [previousSemester, old],
+  );
   await p.goto('./?today=home');
   await p.locator('[data-view="tutor"]').click();
   await p.locator('#planner summary').filter({ hasText: 'Semester analytics and backup' }).click();
@@ -123,6 +128,50 @@ test('teacher can review a flagged topic, save a private guide and plan a follow
   const exported = await download(p, '#exportTerm');
   expect(JSON.parse(exported).schema).toBe(18);
   expect(readTerm(exported).plans[8]).toEqual(term.plans[8]);
+  // A group imported a separate archive while the previous release was active.
+  const prior = JSON.parse(old);
+  prior.coop = { format: 'ENGG1001-orbit-1', stationBits: 2, stars: 4, atlas: '0'.repeat(35), meet: [] };
+  prior.champs = { 1800000000001: [[8, 3, 8, 500]] };
+  prior.imported = { 1800000000002: [[9, 1, 4, 300]] };
+  term.coop = { ...prior.coop, format: 'ENGG1001-orbit-2', stationBits: 1, stars: 1, grid: [1, 0, 0, 0] };
+  term.champs = { 1800000000003: [[10, 4, 6, 400]] };
+  await p.evaluate(
+    ([key, previous, current, rollback]) => {
+      localStorage.setItem(key, JSON.stringify(current));
+      localStorage.setItem(previous, JSON.stringify(rollback));
+    },
+    [semesterKey, previousSemester, term, prior],
+  );
+  await p.reload();
+  await p.locator('[data-view="tutor"]').click();
+  await p.locator('#planner summary').filter({ hasText: 'Semester analytics and backup' }).click();
+  const combined = readTerm(await download(p, '#exportTerm'));
+  expect(combined.coop).toEqual({ ...term.coop, stationBits: 3, stars: 5 });
+  expect(combined.champs).toEqual({ ...prior.champs, ...term.champs });
+  expect(combined.imported).toEqual(prior.imported);
+  expect(combined.plans[8]).toEqual(term.plans[8]);
+});
+
+test('restoring 9.0 work offers to keep after-class repair and map data even without a trail record', async ({
+  page: p,
+}) => {
+  const work = { 'lens-8': { reviews: [[12, 20000, 1, [[1, 1]]]] }, 'lens-1': { grid: [2, 1, 0, 0] } };
+  await p.addInitScript(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [progressKey, work]);
+  await p.goto('./?today=home');
+  await expect(p.locator('#todayMode')).toHaveValue('home');
+  await p.locator('#deviceTools summary').first().click();
+  const restored = { 'week-3': { code: 'print(5)' } };
+  await p.locator('#restoreProgress').setInputFiles({
+    name: 'older.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'engg1001-progress-19', work: restored })),
+  });
+  await expect(p.locator('#retainRecall')).toBeVisible();
+  await expect(p.locator('#retainRecall')).toBeChecked();
+  await p.click('#applyRestore');
+  await expect(p.locator('#backupNote')).toContainText('Restored');
+  const saved = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)), progressKey);
+  for (const [key, item] of Object.entries({ ...work, ...restored })) expect(saved[key]).toMatchObject(item);
 });
 test('9.0 progress remains byte-identical and a newer tab can still read older work', async ({ page: p }) => {
   const old = JSON.stringify({ 'week-8': { code: 'print(8)' }, 'lens-1': { systems: 5 } });

@@ -325,6 +325,7 @@ function localWork(raw) {
 export function withRecall(backup,current){
   const next=structuredClone(backup);
   for(const [id,v] of Object.entries(current)){
+    if(id.startsWith('lens-')&&(v.reviews||v.grid))merge(next,{[id]:{...(v.reviews?{reviews:v.reviews}:{}),...(v.grid?{grid:v.grid}:{})}});
     if(id.startsWith('flight-') && v.application?.[2])merge(next,{[id]:{application:v.application}});
     if(id.startsWith('trail-')&&(v.recall||v.previewed))merge(next,{[id]:{...(v.recall?{recall:v.recall}:{}),...(v.previewed?{previewed:true}:{})}});
   }

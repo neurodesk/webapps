@@ -40,17 +40,35 @@ async function visit(path, lecturer = false) {
 const see = (p, id, text, timeout = 18000) => expect(p.locator(id)).toContainText(text, { timeout });
 const host = await visit('?live=1&week=8', true);
 try {
+  if (!process.env.COURSE_TEST_URL) {
+    // The stale client must not consume a room slot, even if preflight is bypassed.
+    const code = await host.evaluate(
+      async () =>
+        (
+          await fetch('/api/class', {
+            method: 'POST',
+            headers: { 'X-Code-Rover': 'create' },
+          })
+        ).status,
+    );
+    assert.equal(code, 409);
+    await host.route('**/api/edition', (route) => route.fulfill({ json: { edition: 'course-11' } }));
+    await host.click('#createRoom');
+    await see(host, '#connection', 'reload');
+    await host.unroute('**/api/edition');
+  }
   await host.click('#createRoom');
   await see(host, '#classCode', 'Room ');
   const room = (await host.innerText('#classCode')).split(' ')[1];
-  if (!process.env.COURSE_TEST_URL) {
+  // The tablet remote uses the tutor handshake too.
+  for (const role of ['seat', 'host', 'tutor']) {
     const status = await host.evaluate(
-      (code) =>
+      ([code, role]) =>
         new Promise((resolve) => {
-          const ws = new WebSocket('ws://' + location.host + '/api/class/' + code, [
-            'rover-v1',
-            'seat-' + crypto.randomUUID(),
-          ]);
+          const ws = new WebSocket(
+            (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/class/' + code,
+            ['rover-v1', role + '-' + crypto.randomUUID()],
+          );
           const timer = setTimeout(() => {
             ws.close();
             resolve(0);
@@ -60,9 +78,9 @@ try {
             resolve(e.code);
           };
         }),
-      room,
+      [room, role],
     );
-    assert.equal(status, 4410, 'a stale participant should get the reload prompt before receiving a seat');
+    assert.equal(status, 4410, 'a stale ' + role + ' should get the reload prompt');
   }
   const a = await visit('?room=' + room);
   await a.route('**/api/edition', (route) => route.fulfill({ json: { edition: 'course-11' } }));
@@ -72,7 +90,7 @@ try {
   await a.check('#lowData');
   await a.click('#joinRoom');
   await a.locator('#arena:visible').waitFor();
-  if (!process.env.COURSE_TEST_URL) {
+  {
     await host.click('#deskLabel');
     await host.locator('summary').filter({ hasText: 'Lecture theatre pilot' }).click();
     await host.getByLabel('Expected seats').fill('23');
@@ -81,6 +99,36 @@ try {
     await host.locator('#arena:visible').waitFor();
     await expect(host.getByLabel('Expected seats')).toHaveValue('23');
     await see(host, '#classCode', room);
+  }
+  if (!process.env.COURSE_TEST_URL) {
+    await host.evaluate(() => {
+      window.openDisplayForTest = window.open;
+      window.open = () => null;
+      const fetch = window.fetch;
+      window.fetch = (url, options) => {
+        if (url !== '/api/health') return fetch(url, options);
+        window.fetch = fetch;
+        return new Promise((resolve, reject) =>
+          options.signal.addEventListener('abort', () => {
+            window.probeCancelled = true;
+            reject(options.signal.reason);
+          }),
+        );
+      };
+    });
+    await host.click('#testVenue');
+    await host.click('#stopVenueCheck');
+    assert(await host.evaluate(() => window.probeCancelled));
+    await expect(host.locator('#venueCheck0')).toBeEmpty();
+    await host.click('#testVenue');
+    await see(host, '#venueCheck0', 'No display reply', 14000);
+    await host.evaluate(() => {
+      window.open = window.openDisplayForTest;
+    });
+    const [temporary] = await Promise.all([host.context().waitForEvent('page'), host.click('#testVenue')]);
+    await see(host, '#venueCheck0', 'Display connected');
+    await temporary.close();
+    await see(host, '#displayStatus', 'Display closed');
   }
   const [display] = await Promise.all([host.context().waitForEvent('page'), host.click('#testVenue')]);
   await see(host, '#venueCheck0', 'Display connected');
@@ -107,6 +155,11 @@ try {
       const e = frames.get(a).campaign;
       assert.equal(e.kind, kind);
       assert.equal(e.stage, stage);
+      if (kind === 'inquiry') await see(display, 'pre', e.prompt.code.split('\n')[2]);
+      if (kind === 'refute')
+        await expect(display.locator('pre').filter({ hasText: 'Candidate:' })).toBeVisible();
+      if (kind === 'relayLab')
+        await expect(display.locator('pre').filter({ hasText: 'Port ·' })).toBeVisible();
       if (kind === 'examCrew') {
         for (let k = 0; k < 3; k++) await a.click('#examClue');
         await expect(a.locator('#examClue')).toBeDisabled();
@@ -119,9 +172,11 @@ try {
           : kind === 'refute'
             ? 'answer = ' + [e.prompt.code.match(/>= (\d+)/)?.[1], -1, 1][stage]
             : 'answer = -999';
-      await a.fill('#campaignPython', code + '\n# LOCAL_CONTROLLER');
+      await a.fill('#campaignPython', code + '\nprint("LOCAL_CONTROLLER")');
       await a.click('#runCampaign');
       await expect(a.locator('#sendCampaign')).toBeEnabled({ timeout: 50000 });
+      await see(a, '#campaignFeedback', 'LOCAL_CONTROLLER');
+      await see(a, '#systemRunSummary', kind === 'autoRover' ? 'Trial distance' : 'Ready to send');
       await a.click('#sendCampaign');
       await see(a, '#campaignReceipt', 'recorded');
       await see(host, '#campaignStage', '1 submitted');

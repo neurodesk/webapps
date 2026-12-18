@@ -1,4 +1,4 @@
-import { node, note, group, action, box, codeBlock } from './study-tools.js';
+import { node, note, group, action, box, codeBlock, status } from './study-tools.js';
 import {
   systemsRounds,
   roleIndex,
@@ -97,8 +97,13 @@ export function systemsBoard(e) {
   );
   if (e.reveal) card.append(note(e.reveal));
   if (!e.closed) {
-    card.append(...e.prompt.code.split('\n').map((line) => node('p', line)));
-    for (const choice of e.prompt.choices || []) card.append(note(choice));
+    e.prompt.code.split('\n').forEach((line, i) => {
+      const example = (k === 'inquiry' && i === 2) || (k === 'refute' && i > 0);
+      card.append(example ? codeBlock(line) : node('p', line));
+    });
+    for (const choice of e.prompt.choices || []) {
+      card.append(k === 'relayLab' ? codeBlock(choice) : node('p', choice));
+    }
   }
   if (k === 'districts' || k === 'allSystems') card.append(dispatchMap(e.grid));
   if (e.ending) card.append(node('strong', e.ending));
@@ -158,6 +163,7 @@ export function systemsEntry({ e, me, entry, area, output, run, stop, submit, co
   );
   const cell = area('campaignPython', auto ? 'Your rover controller' : 'Your Python answer');
   cell.value = p.starter;
+  const summary = status('systemRunSummary');
   submit.disabled = true;
   let pending,
     serial = 0;
@@ -168,18 +174,20 @@ export function systemsEntry({ e, me, entry, area, output, run, stop, submit, co
     submit.disabled = true;
     test.disabled = false;
     output.textContent = '';
+    summary.textContent = '';
   }
   const test = action('runCampaign', auto ? 'Test rover' : 'Run my Python', async () => {
     const source = cell.value,
       ticket = ++serial;
     pending = null;
     test.disabled = submit.disabled = true;
+    summary.textContent = '';
     const out = await run(samplesFor(e.kind, source), output);
     if (ticket !== serial || !cell.isConnected || source !== cell.value) return;
     test.disabled = false;
     if (!out) return;
     if (!validEntry(e.kind, out.samples)) {
-      output.textContent = auto
+      summary.textContent = auto
         ? 'Return a whole speed between 0 and 2 in every state.'
         : e.kind === 'refute'
           ? 'Enter a whole input from −12 to 12.'
@@ -187,7 +195,7 @@ export function systemsEntry({ e, me, entry, area, output, run, stop, submit, co
       return;
     }
     pending = { source, values: out.samples };
-    output.textContent = auto
+    summary.textContent = auto
       ? 'Speed table · ' +
         out.samples.join(' / ') +
         ' · Trial distance ' +
@@ -201,5 +209,5 @@ export function systemsEntry({ e, me, entry, area, output, run, stop, submit, co
     if (pending?.source === cell.value) contribute({ values: pending.values });
   };
   cell.addEventListener('input', reset);
-  entry.append(cell, group(test, action('stopSystems', 'Stop', reset)));
+  entry.append(cell, group(test, action('stopSystems', 'Stop', reset)), summary);
 }

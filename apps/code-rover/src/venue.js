@@ -15,17 +15,23 @@ export function trafficAdvice(s) {
   return 'Keep a paper copy available and offer help with reconnecting.';
 }
 
-async function practice() {
+async function practice(signal) {
   const sw = navigator.serviceWorker?.controller;
   if (!sw) return 'No offline worker on this tab. Reload online and check My files and device.';
   return new Promise((resolve) => {
     const channel = new MessageChannel();
     const finish = (value) => {
       clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
       channel.port1.close();
       resolve(value);
     };
-    const timer = setTimeout(() => finish('No reply. Reopen online and check the offline copy.'), 18000);
+    function cancel() {
+      channel.port1.postMessage('cancel');
+      finish('No reply. Reopen online and check the offline copy.');
+    }
+    const timer = setTimeout(cancel, 18000);
+    signal.addEventListener('abort', cancel, { once: true });
     channel.port1.onmessage = ({ data }) => {
       if (data.done)
         finish(
@@ -39,11 +45,18 @@ async function practice() {
     sw.postMessage({ practice: 'verify' }, [channel.port2]);
   });
 }
-async function connectivity() {
+async function connectivity(signal, connected) {
   const start = performance.now();
-  const res = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(7500) });
+  const res = await fetch('/api/health', {
+    cache: 'no-store',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(7500)]),
+  });
   if (!res.ok || !(await res.json()).ok) return 'No recent healthy sample. Keep paper available.';
-  return 'Room service reachable · ' + Math.round(performance.now() - start) + ' ms. This tab has joined.';
+  return (
+    'Room service reachable · ' +
+    Math.round(performance.now() - start) +
+    (connected() ? ' ms. Lecturer connected.' : ' ms. Wait for the room to reconnect.')
+  );
 }
 async function testRuntime(signal) {
   const kernel = new Notebook();
@@ -62,7 +75,7 @@ async function testRuntime(signal) {
   }
 }
 
-export function classroomCheck(probe) {
+export function classroomCheck(probe, connected) {
   const run = action('testVenue', 'Check classroom', start),
     stop = action('stopVenueCheck', 'Stop check', () => clear());
   const lines = ['Projector', 'Connection', 'Offline practice', 'Python'].map((label, i) => [
@@ -76,12 +89,12 @@ export function classroomCheck(probe) {
     const controller = (job = new AbortController());
     run.disabled = true;
     stop.hidden = false;
-    const checks = [probe, connectivity, practice, () => testRuntime(controller.signal)];
+    const checks = [probe, (signal) => connectivity(signal, connected), practice, testRuntime];
     await Promise.all(
       lines.map(async ([label, out], i) => {
         out.textContent = label + ' · checking…';
         try {
-          const result = await checks[i]();
+          const result = await checks[i](controller.signal);
           if (controller === job) out.textContent = label + ' · ' + result;
         } catch {
           if (controller === job) out.textContent = label + ' · unavailable. Retry before teaching.';

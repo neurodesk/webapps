@@ -122,15 +122,19 @@ export function systemPrompt(e, r) {
     ][i];
   } else if (k === 'relayLab') {
     const x = i ? e.baton : a;
+    // Leave at least one payload unit even if every channel handed off a backup.
+    const cost = i === 2 ? Math.min(a, x + b - 1) : a;
     p.code =
       'Calculate your assigned channel. Each channel with at least three entries and half correct passes its result to the next leg. Otherwise it passes one backup unit.';
-    p.choices = ['Mass', 'Thrust', 'Time'].map(
+    p.choices = ['Port', 'Centre', 'Starboard'].map(
       (name, j) =>
         name +
         ' · ' +
-        [a + j + ' * ' + x + ' + ' + b, a + ' + ' + x + ' * ' + (b + j), x + ' + ' + (b + j) + ' - ' + a][i],
+        [a + j + ' * ' + x + ' + ' + b, a + ' + ' + x + ' * ' + (b + j), x + ' + ' + (b + j) + ' - ' + cost][
+          i
+        ],
     );
-    e.solution = [0, 1, 2].map((j) => equation(i, i === 0 ? a + j : a, i === 0 ? b : b + j, x));
+    e.solution = [0, 1, 2].map((j) => equation(i, i === 0 ? a + j : cost, i === 0 ? b : b + j, x));
     e.roles = [0, 0, 0].map(() => [0, 0]);
     e.reason = 'Compute each channel separately, then add the three handoffs.';
   } else if (k === 'examCrew') {
@@ -178,7 +182,7 @@ export function systemPrompt(e, r) {
       cities[source] +
       '.\n' +
       links +
-      ' existing connections and ' +
+      (links === 1 ? ' existing connection and ' : ' existing connections and ') +
       a +
       ' backup crates. ' +
       [

@@ -609,6 +609,16 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     if (justPassed && !$('finishMission').hidden) $('finishQuestion').scrollIntoView({ block: 'nearest' });
   }
 
+  async function matchesEdition(signal) {
+    try {
+      const timeout = AbortSignal.timeout(3500);
+      const res = await fetch('/api/edition', {
+        cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      if (res.ok) return (await res.json()).edition === classroomEdition;
+    } catch { /* Creation and the room handshake enforce the same check. */ }
+    return true;
+  }
   $('joinClass').onsubmit = async e => {
     e.preventDefault();
     const code = $('roomCode').value.toUpperCase().replace(/[\s-]/g, '');
@@ -618,15 +628,12 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       return;
     }
     busy(true);
-    try {
-      const res = await fetch('/api/edition',{cache:'no-store',signal:AbortSignal.timeout(3500)});
-      if(res.ok && (await res.json()).edition !== classroomEdition) {
-        busy(false);
-        announce('connection',outdated);
-        show('connection',true);
-        return;
-      }
-    } catch { /* The room handshake checks this as well. */ }
+    if (!await matchesEdition()) {
+      busy(false);
+      announce('connection', outdated);
+      show('connection', true);
+      return;
+    }
     client.join(code);
   };
 
@@ -636,9 +643,14 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     pending = new AbortController();
     const signal = pending.signal;
     try {
+      const compatible = await matchesEdition(signal);
+      if (signal.aborted) return;
+      if (!compatible) return exit(outdated);
       const response = await fetch('/api/class', {
-        method: 'POST', headers: { 'X-Code-Rover': 'create' }, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+        method: 'POST', headers: { 'X-Code-Rover': 'create', 'X-Classroom-Edition': classroomEdition }, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
       });
+      if (signal.aborted) return;
+      if (response.status === 409) return exit(outdated);
       if (!response.ok) throw new Error(response.status === 429 ? 'Too many new rooms. Wait one minute.' : '');
       const { code, key } = await response.json();
       if (!signal.aborted) client.join(code, key, true);

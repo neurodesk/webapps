@@ -49,7 +49,11 @@ export function recordLesson(player, s, day = today()) {
   const e = s.campaign;
   const segment = s.segment?.part !== 'off' && s.segment;
   const w =
-    e?.week || s.colony?.week || segment?.week || s.voyage?.week || (!s.assignment && s.round && s.week);
+    e?.week ||
+    s.colony?.week ||
+    segment?.week ||
+    s.voyage?.week ||
+    (!s.custom && !s.assignment && s.round && s.week);
   if (!Number.isInteger(w) || w < 1 || w > 14) return;
   const tag = Math.imul(s.expires ^ (s.expires / 4294967296), 2654435761) >>> 0;
   const row = (player.data['lens-' + w] ??= {});
@@ -72,6 +76,7 @@ export function recordLesson(player, s, day = today()) {
     !e &&
     !segment &&
     s.week === w &&
+    !s.custom &&
     !s.assignment &&
     ((s.answer != null && s.me.voted && s.me.choice !== s.answer) ||
       (s.phase === 'results' && s.me.runs && !s.me.passed))

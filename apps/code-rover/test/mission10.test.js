@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { campaignAction, campaignTerm, ownCampaign } from '../live/campaign.js';
-import { launchSystems } from '../live/systems-lab.js';
+import { launchSystems, systemPrompt } from '../live/systems-lab.js';
 import { screenCampaign } from '../src/campaign.js';
 import {
   systemsGames,
@@ -17,11 +17,86 @@ import { portfolio, validPortfolio } from '../src/orbit-reports.js';
 import { retention } from '../src/recap.js';
 import { findings } from '../src/teaching-desk.js';
 import { recordLesson, reviewList, recordReview, mergeReviews } from '../src/after-class.js';
-import { exportProgress, importProgress, merge } from '../src/journal.js';
+import { exportProgress, importProgress, merge, withRecall } from '../src/journal.js';
 import { allGames } from '../src/constellation.js';
 import { misconceptionMap, worksheetItems, worksheet, evaluation } from '../src/teaching-review.js';
 import { trafficAdvice } from '../src/venue.js';
 import { today } from '../src/study-bank.js';
+
+test('a relay running entirely on backup units still has a positive final payload', () => {
+  const combinations = new Set();
+  for (let r = 0; r < 256; r++) {
+    const e = { kind: 'relayLab', stage: 2, baton: 3 };
+    const p = systemPrompt(e, r);
+    combinations.add([r % 7, (r >>> 6) % 4].join());
+    p.choices.forEach((line, j) => {
+      const [, x, gain, cost] = / · (\d+) \+ (\d+) - (\d+)$/.exec(line);
+      assert.equal(e.solution[j], Number(x) + Number(gain) - Number(cost));
+      assert(e.solution[j] > 0);
+    });
+  }
+  assert.equal(combinations.size, 28);
+});
+
+test('backup restore keeps the first delayed result, repairs and city links without bringing back other work', () => {
+  const local = {
+    'lens-1': { grid: [2, 1, 0, 0], systems: 5 },
+    'lens-8': {
+      reviews: [
+        [2, 101, 0, []],
+        [1, 100, 1, [[1, 1]]],
+      ],
+    },
+    'week-3': { code: 'old' },
+  };
+  const old = importProgress(
+    JSON.stringify({ format: 'engg1001-progress-19', work: { 'week-3': { code: 'restored' } } }),
+  );
+  const kept = withRecall(old, local);
+  assert.deepEqual(kept['lens-8'].reviews, local['lens-8'].reviews);
+  assert.deepEqual(kept['lens-1'], { grid: [2, 1, 0, 0] });
+  assert.equal(kept['week-3'].code, 'restored');
+  const recent = {
+    'lens-1': { grid: [1, 1, 0, 0] },
+    'lens-8': {
+      reviews: [
+        [
+          1,
+          100,
+          0,
+          [
+            [1, 0],
+            [2, 0],
+          ],
+        ],
+      ],
+    },
+  };
+  const merged = withRecall(recent, local);
+  assert.deepEqual(merged['lens-8'].reviews, [
+    [2, 101, 0, []],
+    [
+      1,
+      100,
+      1,
+      [
+        [1, 1],
+        [2, 0],
+      ],
+    ],
+  ]);
+  assert.deepEqual(merged['lens-1'].grid, [3, 1, 0, 0]);
+  assert.deepEqual(importProgress(exportProgress(merged)), merged);
+  assert.equal(recent['lens-8'].reviews[0][2], 0);
+});
+
+test('custom lecturer ballots never schedule standard weekly reviews', () => {
+  const player = { data: {}, save() {} };
+  for (const phase of ['vote', 'pair', 'revote', 'code', 'results']) {
+    recordLesson(player, { phase, round: 1, custom: true, week: 4, me: { id: 1 }, expires: 1800000000000 });
+  }
+  assert.deepEqual(player.data, {});
+});
 
 test('every exam grid needs a final partial trip, including a grid with 60 replacements', () => {
   const seen = new Set();

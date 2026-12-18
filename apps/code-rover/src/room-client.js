@@ -54,12 +54,12 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press, 
     ws = null;
     old?.close();
   }
-  function leave(message) {
+  function leave(message, keepForReload = false) {
     const tutor=session?.tutor;
     pending.clear();
     disconnect();
     session = null;
-    if(!tutor) remember();
+    if (!tutor && !keepForReload) remember();
     exit(message);
   }
   function connect() {
@@ -131,7 +131,7 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press, 
       clearInterval(heartbeat);
       tick = null;
       if (event.code >= 4400 && event.code < 4500) {
-        leave(event.reason || 'The class has ended.');
+        leave(event.reason || 'The class has ended.', event.code === 4410);
         return;
       }
       ws = null;

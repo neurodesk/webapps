@@ -226,15 +226,28 @@ export function semester(start, current, active) {
     try {
       const before = prior === null ? empty() : readTerm(prior);
       const delta = previousEdits(before, current, localStorage.getItem(sourceStamp));
-      stamp = delta.stamp;
-      if (stored === null) return before;
-      if (delta.edits.goal !== undefined) current.goal = delta.edits.goal;
-      Object.assign(current.plans, delta.edits.plans);
-      for (const [id, row] of Object.entries(delta.edits.records || {})) {
-        current.records[id] = { ...current.records[id], ...row };
+      if (stored === null || !Object.keys(delta.edits).length) {
+        stamp = delta.stamp;
+        return stored === null ? before : current;
       }
+      const next = { ...current, records:{...current.records}, plans:{...current.plans, ...delta.edits.plans} };
+      if (delta.edits.goal !== undefined) next.goal = delta.edits.goal;
+      // The delta can contain just one field of a tutorial portfolio.
+      // Merge the validated previous book only when it actually changed.
+      if (delta.edits.coop) next.coop = portfolio([current.coop, before.coop]);
+      for (const name of ['champs','imported']) {
+        if (delta.edits[name]) next[name] = combineFixtures(current[name] || {}, delta.edits[name]);
+      }
+      for (const [id, row] of Object.entries(delta.edits.records || {})) {
+        next.records[id] = { ...current.records[id], ...row };
+      }
+      // Only mark the previous changes consumed once the combined file is valid.
+      const checked = readTerm(JSON.stringify(next));
+      stamp = delta.stamp;
+      return checked;
     } catch (error) {
       if (stored === null) throw error;
+      feedback.textContent = 'Could not combine the earlier semester with this one. Both copies remain on this device.';
     }
     return current;
   }
