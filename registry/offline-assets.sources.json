@@ -14095,6 +14095,56 @@
         "sha256": "1ecb01278266e6cb654819cc48e21dc989fe1af17fcd1438ad88e7e00c5f0d8d",
         "bytes": 3121
       }
+    ],
+    "mt-mri": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mtsat_mtw.nii.gz",
+        "kind": "example",
+        "sha256": "9979acecfed936d8fb6d8a4ab896bf57ecc591b5618a99e9ae0be9d616968a93",
+        "bytes": 1662257
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mtsat_pdw.nii.gz",
+        "kind": "example",
+        "sha256": "b198f6f4d81e5a6599118e30ac2200f6297516f53d69157cfd09898c1164c3a2",
+        "bytes": 1782476
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mtsat_t1w.nii.gz",
+        "kind": "example",
+        "sha256": "6f7203c520da4b1afb332e9db55f7c1d4dbdf4d38742a0941bb839e66b4f11fe",
+        "bytes": 1879773
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mpm_b1_mtw.nii.gz",
+        "kind": "example",
+        "sha256": "9b6a54a6c23b969b873c968cd9866bc9c2cc01fe953856c2434c6a6ddabaa1a0",
+        "bytes": 1294030
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mpm_b1_pdw.nii.gz",
+        "kind": "example",
+        "sha256": "e75691d042acedae60224a1b06c66686fb54305b3522a6093f0bf2f4b385e46f",
+        "bytes": 697649
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mpm_b1_t1w.nii.gz",
+        "kind": "example",
+        "sha256": "efa2f1b646f27744d9d010b83cd1be7662144ae6c1a4d3067f2995ba7807b566",
+        "bytes": 1310171
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/225e3e6529b6a62a8e5b5e9f596277a1a4705934/mt-mri/examples/mpm_b1_map_pct.nii.gz",
+        "kind": "example",
+        "sha256": "98a888486aed5e9b82b2fedffbcdd7bdfb2a4b00e537e0fb0ceaf4e747fc08b8",
+        "bytes": 1267479
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/415cbe385f64599db5bac5f99f493da29c0553f7/mt-mri/examples/README.md",
+        "kind": "attribution",
+        "sha256": "68ae298122dad1e1a67b51196b56c8efccb12ad467f1837cf3bc7a0a137bb85e",
+        "bytes": 2986
+      }
     ]
   },
   "exclusions": [],

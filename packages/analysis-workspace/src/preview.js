@@ -1,4 +1,5 @@
 import { decodeNiftiBuffer, readNiftiFrames } from "@neurodesk/webapp-components/file-io";
+import { parseNiftiVolumeHeader } from "@neurodesk/webapp-components/file-io/nifti-volume";
 
 const MAX_PREVIEW_NIFTI_BYTES = 256 * 1024 * 1024;
 const MAX_PREVIEW_SAMPLES = 128 * 1024 * 1024;
@@ -66,6 +67,7 @@ function bestNonEmptySlice(dims, data) {
 export async function decodeNiftiPreview(file, { labels = false } = {}) {
   const raw = await file.arrayBuffer();
   const bytes = await decodeNiftiBuffer(raw, { maxBytes: MAX_PREVIEW_NIFTI_BYTES });
+  const headerMeta = parseNiftiVolumeHeader(bytes);
   const { data: allFrames, dims, frames } = readNiftiFrames(bytes, Float32Array);
   const voxelCount = dims[0] * dims[1] * dims[2];
   if (voxelCount < 1 || voxelCount * frames > MAX_PREVIEW_SAMPLES) {
@@ -96,6 +98,7 @@ export async function decodeNiftiPreview(file, { labels = false } = {}) {
   return {
     kind: "slices",
     dims,
+    affine: headerMeta.affine,
     frames,
     data,
     labels,
@@ -175,7 +178,11 @@ export async function buildInputPreview(operationInputs, loadedInputs, cache = n
               cache.set(overlayFile, overlay);
             }
             const sameDims = primary.dims.every((n, i) => n === overlay.dims[i]);
-            if (sameDims) {
+            const sameAffine =
+              Array.isArray(primary.affine) &&
+              Array.isArray(overlay.affine) &&
+              primary.affine.every((row, r) => row.every((n, c) => Math.abs(n - overlay.affine[r][c]) < 1e-4));
+            if (sameDims && sameAffine) {
               return {
                 kind: "slices",
                 dims: primary.dims,

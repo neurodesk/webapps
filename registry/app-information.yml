@@ -6659,3 +6659,61 @@ apps:
         title: UC San Diego resting-state EEG beta coherence study
         reference: "George JS, Strunk J, Mak-McCully R, Houser M, Poizner H, Aron AR. Dopaminergic therapy in Parkinson's disease decreases cortical beta band coherence in the resting state and increases cortical beta band power during executive control. NeuroImage: Clinical. 2013;3:261–270."
         doi: 10.1016/j.nicl.2013.07.013
+
+  mt-mri:
+    about:
+      - "Magnetization Transfer MRI computes voxelwise Magnetization Transfer Saturation (MTsat, in percent units), apparent longitudinal relaxation time (T1 in s) and rate (R1 in s⁻¹), and Magnetization Transfer Ratio (MTR, %) directly in this browser from 3D multi-echo FLASH volumes (MTw, PDw, and T1w). It implements the hMRI-toolbox closed-form estimator using Edwards et al. (2026) 2·tan(b·α/2) (default) or Helms et al. (2008) small-angle b·α (qMRLab parity) together with optional transmit B1+ inhomogeneity correction using the Helms (2015/2021, 3T default C = 0.4) or Lipp (2023, 7T C = 1.2) residual correction models. Outputs are written as unclipped Float32 NIfTI volumes alongside an explicit validity mask and optional per-ROI summary statistics. Input volumes must be co-registered on the same voxel grid, and MTsat values remain protocol-dependent (MT pulse flip angle, duration, and frequency offset). Outputs are for research and educational use and are not clinically validated."
+    packages:
+      - { name: "@neurodesk/mt-mri", url: "https://github.com/neurodesk/webapps/tree/main/packages/mt-mri", role: "browser MTsat, T1/R1, MTR, and Helms/Lipp B1+ correction engine" }
+      - { name: Neurodesk analysis workspace, url: "https://github.com/neurodesk/webapps", role: "worker orchestration, CSV tables, provenance, and WebMCP contract" }
+      - { name: Canvas 2D, url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "slice viewer and distribution plots" }
+      - { name: dcm2niix (WebAssembly), url: "https://github.com/rordenlab/dcm2niix", role: "DICOM to NIfTI conversion when a DICOM study is supplied" }
+    citations:
+      - group: Magnetization Transfer Saturation (MTsat)
+        title: High-resolution MTsat from 3D FLASH MRI
+        reference: "Helms G, Dathe H, Kallenberg K, Dechent P. High-resolution maps of magnetization transfer with inherent correction for RF inhomogeneity and T1 relaxation obtained from 3D FLASH MRI. Magnetic Resonance in Medicine. 2008;60(6):1396–1407."
+        doi: 10.1002/mrm.21732
+      - group: Magnetization Transfer Saturation (MTsat)
+        title: Erratum to Helms et al. (2008) MTsat equations
+        reference: "Helms G, Dathe H, Kallenberg K, Dechent P. Erratum: High-resolution maps of magnetization transfer with inherent correction for RF inhomogeneity and T1 relaxation obtained from 3D FLASH MRI. Magnetic Resonance in Medicine. 2010;64(6):1856."
+        doi: 10.1002/mrm.22567
+      - group: Magnetization Transfer Saturation (MTsat)
+        title: Rational approximation of the Ernst equation for dual-flip-angle R1 and A
+        reference: "Helms G, Dathe H, Dechent P. Quantitative FLASH MRI at 3T using a rational approximation of the Ernst equation. Magnetic Resonance in Medicine. 2008;59(3):667–672."
+        doi: 10.1002/mrm.21542
+      - group: Magnetization Transfer Saturation (MTsat)
+        title: Analytical dual-flip-angle R1 outside the small-angle regime
+        reference: "Edwards LJ, Pine KJ, Lipp I, EBC consortium, Kirilina E, Helms G, Weiskopf N. Analytical Dual Flip Angle R1 Calculation Outside the Small-Angle Regime. Magnetic Resonance in Medicine. 2026;95(4):2420–2428."
+        doi: 10.1002/mrm.70174
+      - group: B1+ correction & reference implementations
+        title: Multi-center 3T MPM validation and empirical B1+ MTsat correction
+        reference: "Weiskopf N, Suckling J, Williams G, Correia MM, Inkster B, Tait R, Ooi C, Bullmore ET, Lutti A. Quantitative multi-parameter mapping of R1, PD*, MT, and R2* at 3T: a multi-center validation. Frontiers in Neuroscience. 2013;7:95."
+        doi: 10.3389/fnins.2013.00095
+      - group: B1+ correction & reference implementations
+        title: Residual B1+ inhomogeneity correction for MTsat at 3T
+        reference: "Helms G, Weiskopf N, Lutti A. Correction of FLASH-based MT saturation in human brain for residual bias of B1-inhomogeneity at 3T. arXiv preprint. 2021."
+        doi: 10.48550/arXiv.2104.14878
+      - group: B1+ correction & reference implementations
+        title: B1+ correction of MTsat maps at 7T
+        reference: "Lipp I, Kirilina E, Edwards LJ, Pine KJ, Jäger C, Gräßle T, EBC, Weiskopf N. B1+-correction of magnetization transfer saturation maps optimized for 7T postmortem MRI of the brain. Magnetic Resonance in Medicine. 2023;89(4):1385–1400."
+        doi: 10.1002/mrm.29524
+      - group: B1+ correction & reference implementations
+        title: hMRI-toolbox reference implementation
+        reference: "Tabelow K, Balteau E, Ashburner J, Callaghan MF, Draganski B, Helms G, Kherif F, Leutritz T, Lutti A, Phillips C, Reimer E, Ruthotto L, Seif M, Weiskopf N, Ziegler G, Mohammadi S. hMRI – A toolbox for quantitative MRI in neuroscience and clinical research. NeuroImage. 2019;194:191–210."
+        doi: 10.1016/j.neuroimage.2019.01.029
+      - group: B1+ correction & reference implementations
+        title: qMRLab reference implementation
+        reference: "Karakuzu A, Boudreau M, Duval T, Boshkovski T, Leppert IR, Cabana JF, Gagnon I, Beliveau P, Pike GB, Cohen-Adad J, Stikov N. qMRLab: Quantitative MRI analysis, under one umbrella. Journal of Open Source Software. 2020;5(53):2343."
+        doi: 10.21105/joss.02343
+      - group: Example datasets
+        title: Example dataset for the hMRI toolbox (ds-mpm source, CC BY 4.0)
+        reference: "Callaghan MF, Lutti A, Ashburner J, Balteau E, Corbin N, Draganski B, Helms G, Kherif F, Leutritz T, Mohammadi S, Phillips C, Reimer E, Ruthotto L, Seif M, Tabelow K, Ziegler G, Weiskopf N. Example dataset for the hMRI toolbox. Data in Brief. 2019;25:104132."
+        doi: 10.1016/j.dib.2019.104132
+      - group: Example datasets
+        title: qMRI-BIDS example datasets (ds-mtsat and ds-mpm, OSF k4bs5, CC BY 4.0)
+        reference: "Karakuzu A, Appelhoff S, Auer T, Boudreau M, Feingold F, Khan AR, Lazari A, Markiewicz C, Mulder M, Phillips C, Salo T, Stikov N, Whitaker K, de Hollander G. qMRI-BIDS: An extension to the brain imaging data structure for quantitative magnetic resonance imaging data. Scientific Data. 2022;9:517."
+        doi: 10.1038/s41597-022-01571-4
+      - group: Example datasets
+        title: qMRI-BIDS OSF archive (ds-mtsat and ds-mpm)
+        reference: "Karakuzu A, et al. qMRI-BIDS example datasets [Data set]. Open Science Framework (OSF). 2022."
+        doi: 10.17605/OSF.IO/K4BS5

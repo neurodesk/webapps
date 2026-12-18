@@ -5630,6 +5630,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "mt-mri": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   }
 }

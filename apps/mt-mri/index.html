@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Magnetization Transfer MRI — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="mtwInput">MT-weighted (MT-on) volume</label>
+            <div id="mtwSlot"></div>
+            <p class="nd-file-info" id="mtwFiles" hidden></p>
+            <button id="mtwClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear MTw</button>
+          </div>
+          <div class="nd-field">
+            <label for="pdwInput">PD-weighted (MT-off) volume</label>
+            <div id="pdwSlot"></div>
+            <p class="nd-file-info" id="pdwFiles" hidden></p>
+            <button id="pdwClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear PDw</button>
+          </div>
+          <div class="nd-field">
+            <label for="t1wInput">T1-weighted volume (MTsat)</label>
+            <div id="t1wSlot"></div>
+            <p class="nd-file-info" id="t1wFiles" hidden></p>
+            <button id="t1wClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear T1w</button>
+          </div>
+          <div class="nd-field">
+            <label for="b1mapInput">Optional transmit B1+ map</label>
+            <div id="b1mapSlot"></div>
+            <p class="nd-file-info" id="b1mapFiles" hidden></p>
+            <button id="b1mapClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear B1+ map</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional ROI label mask</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="mode">Analysis mode</label>
+            <select id="mode">
+              <option value="mtsat" selected>MTsat (MTw + PDw + T1w)</option>
+              <option value="mtr">MTR (MTw + PDw)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="mtFlipDeg">MTw flip angle (°)</label>
+            <input id="mtFlipDeg" type="number" min="0.5" max="170" step="any" value="6" />
+          </div>
+          <div class="nd-field">
+            <label for="mtTrMs">MTw TR (ms)</label>
+            <input id="mtTrMs" type="number" min="0.5" max="5000" step="any" value="28" />
+          </div>
+          <div class="nd-field">
+            <label for="pdFlipDeg">PDw flip angle (°)</label>
+            <input id="pdFlipDeg" type="number" min="0.5" max="170" step="any" value="6" />
+          </div>
+          <div class="nd-field">
+            <label for="pdTrMs">PDw TR (ms)</label>
+            <input id="pdTrMs" type="number" min="0.5" max="5000" step="any" value="28" />
+          </div>
+          <div class="nd-field">
+            <label for="t1FlipDeg">T1w flip angle (°)</label>
+            <input id="t1FlipDeg" type="number" min="0.5" max="170" step="any" value="20" />
+          </div>
+          <div class="nd-field">
+            <label for="t1TrMs">T1w TR (ms)</label>
+            <input id="t1TrMs" type="number" min="0.5" max="5000" step="any" value="18" />
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="angleApprox">Flip-angle equation</label>
+                <select id="angleApprox">
+                  <option value="tangent" selected>Edwards 2·tan(b·α/2) (hMRI default)</option>
+                  <option value="small_angle">Helms small-angle b·α (qMRLab parity)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="b1Units">B1+ map units</label>
+                <select id="b1Units">
+                  <option value="relative" selected>Relative scale (1 = nominal)</option>
+                  <option value="percent">Percentage (100 = nominal, BIDS)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="b1CorrectionModel">B1+ MTsat correction</label>
+                <select id="b1CorrectionModel">
+                  <option value="helms" selected>Helms (2015/2021, 3T)</option>
+                  <option value="lipp">Lipp (2023, 7T)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="b1Factor">B1+ correction factor C</label>
+                <input id="b1Factor" type="number" min="0" max="3" step="any" value="0.4" />
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute MT maps</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All MTsat, T1, R1, and MTR calculations run locally in your browser inside a Web Worker.
+        No MRI volumes, B1+ maps, masks, or parameter maps leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

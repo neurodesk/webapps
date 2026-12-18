@@ -39,6 +39,10 @@ function make4DNiftiFile(name, [nx, ny, nz, nt], frameData) {
   dv.setFloat32(108, 352, true);
   dv.setFloat32(112, 1, true);
   dv.setFloat32(116, 0, true);
+  dv.setInt16(254, 1, true); // sform_code = 1 (identity sform matching makeNiftiFile)
+  dv.setFloat32(280, 1, true);
+  dv.setFloat32(300, 1, true);
+  dv.setFloat32(320, 1, true);
   const magic = "n+1\0";
   for (let i = 0; i < 4; i++) dv.setUint8(344 + i, magic.charCodeAt(i));
   const voxels = new Float32Array(header, 352);
@@ -97,6 +101,25 @@ test("buildInputPreview decodes 4D NIfTI as mean magnitude and overlays matching
   assert.ok(overlaid.background instanceof Uint8Array);
   assert.equal(overlaid.background.length, vox);
   assert.match(overlaid.labelPrefix, /roi_mask\.nii/);
+
+  // Same dimensions but shifted affine must NOT overlay misaligned mask onto primary volume
+  const shiftedBytes = writeNiftiVolume(
+    {
+      dims: [nx, ny, nz],
+      affine: [
+        [1, 0, 0, 10],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+      ],
+      data: maskData,
+    },
+    "shifted_mask.nii"
+  );
+  const shiftedMask = new File([shiftedBytes], "shifted_mask.nii", { type: "application/octet-stream" });
+  const unaligned = await buildInputPreview(opInputs, { image: [scanFile], mask: [shiftedMask] });
+  assert.equal(unaligned.labels, false);
+  assert.equal(unaligned.background, undefined);
 });
 
 test("buildInputPreview previews CSV tables and returns null for unsupported TIFF files", async () => {

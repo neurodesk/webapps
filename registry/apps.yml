@@ -5919,3 +5919,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: mt-mri
+    path: mt-mri
+    catalog: neuro
+    also_in: [preclinical]
+    title: Magnetization Transfer MRI
+    description: Compute MTsat, T1, R1, and MTR maps from 3D FLASH MRI.
+    categories: [quantitative-mri]
+    keywords: [MTsat, MTR, magnetization transfer, MPM, FLASH, R1, T1, myelin, B1, hMRI, qMRLab, MRI]
+    anatomy: [brain, any]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
