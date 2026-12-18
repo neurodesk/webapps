@@ -202,16 +202,16 @@
     },
     {
       "id": "nv-mcp",
-      "version": "1.0.0-rc.296",
-      "target": "nv-mcp/1.0.0-rc.296",
+      "version": "1.0.0-rc.301",
+      "target": "nv-mcp/1.0.0-rc.301",
       "deduplicate": true,
       "reason": "Share the nv-mcp browser client that each app's NiiVue viewer automation imports into the page when an agent first drives it; no worker loads it, so it needs no service-worker scope.",
       "files": [
         {
           "name": "nv-mcp.js",
           "source_app": "brain-extraction",
-          "source": "assets/nv-mcp-B6XgF2t6.js",
-          "sha256": "3183a727ebe27f72c25a7b44324798592fc771b5a6e03a3aef2a471c23448143"
+          "source": "assets/nv-mcp-C39PaS_h.js",
+          "sha256": "18a95ea3f9fcf2bd409f3201cdb7ee4b5251819405d6cb8953a391e4f9df9f2f"
         }
       ]
     },

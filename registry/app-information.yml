@@ -834,10 +834,12 @@ apps:
 
   zarro:
     about:
-      - ZARRo streams multiscale OME-Zarr volumes from public archives such as DANDI and Hugging Face, including the five NextBrain human hemispheres (3D H&E and LFB histology with registered ex vivo MRI), rendering them at the resolution the view needs without downloading whole datasets.
+      - ZARRo streams multiscale OME-Zarr, N5, and Neuroglancer Precomputed volumes as well as OpenSlide/TIFF, DICOM-WSI, DICOMweb, IIIF, Deep Zoom, FITS, and electron microscopy (MRC/CCP4, Gatan DM3/DM4) datasets directly in the browser, rendering them at the resolution the view needs with optional path-traced cinematic 3D rendering.
     packages:
       - { name: zarrita, url: https://github.com/manzt/zarrita.js, role: Zarr v2 and v3 store access }
-      - { name: NiiVue, url: https://github.com/niivue/niivue, role: volume rendering }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: volume and tiled slide rendering }
+      - { name: "@niivue/nv-ext-tile", url: https://github.com/niivue/mono, role: N5, Neuroglancer Precomputed, OpenSlide/TIFF, DICOM-WSI, DICOMweb, IIIF, Deep Zoom, and FITS loaders }
+      - { name: "@niivue/nv-ext-em", url: https://github.com/niivue/mono, role: MRC/CCP4, Gatan DM3/DM4, and slice-stack EM loaders }
     citations:
       - group: Data format
         title: OME-NGFF

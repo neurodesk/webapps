@@ -15,7 +15,7 @@
     "@neurodesk/ants-denoise": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.295"
+    "@niivue/niivue": "1.0.0-rc.300"
   },
   "devDependencies": {
     "@playwright/test": "^1.44.0",

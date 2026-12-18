@@ -1,5 +1,11 @@
 # @neurodesk/white-matter-lesions
 
+## 0.6.20261218
+
+### Patch Changes
+
+- Avoid V8 JavaScript heap out-of-memory aborts on high-resolution 3D FLAIR scans by replacing `Uint8Array.from(typedArray, mapFn)` with direct typed-array loops in `nonzeroMask` and `threshold`.
+
 ## 0.5.20261124
 
 ### Patch Changes

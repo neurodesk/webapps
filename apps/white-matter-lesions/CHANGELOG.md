@@ -1,5 +1,18 @@
 # white-matter-lesions
 
+## 0.6.20261218
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement).
+
+### Patch Changes
+
+- Open a selected result directly in another app on the same site. The result picker lists apps that accept the file format, leaves original inputs out and keeps individual downloads available. Table transfers preserve the original cell text while downloaded CSV files keep their spreadsheet protection.
+- Avoid V8 JavaScript heap out-of-memory aborts on high-resolution 3D FLAIR scans by replacing `Uint8Array.from(typedArray, mapFn)` with direct typed-array loops in `nonzeroMask` and `threshold`.
+- Updated dependencies
+  - @neurodesk/white-matter-lesions@0.6.20261218
+
 ## 0.5.20261124
 
 ### Patch Changes

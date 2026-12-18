@@ -25,7 +25,6 @@
 "structure-tensor": patch
 "totalsegmentator": patch
 "tumour-report": patch
-"white-matter-lesions": patch
 ---
 
 Open a selected result directly in another app on the same site. The result picker lists apps that accept the file format, leaves original inputs out and keeps individual downloads available. Table transfers preserve the original cell text while downloaded CSV files keep their spreadsheet protection.

@@ -582,8 +582,8 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
         'licenses/niimath-package/LICENSE': 'packages/niimath/LICENSE',
         'licenses/niivue-niimath/LICENSE': 'apps/niimath/node_modules/@niivue/niimath/LICENSE',
         'licenses/niivue-niimath/LICENSE.GPL-2.0.txt': 'apps/niimath/node_modules/@niivue/niimath/LICENSE.GPL-2.0.txt',
-        'licenses/niivue-niivue-1.0.0-rc.295/LICENSE': 'packages/runtime-support/node_modules/@niivue/niivue/LICENSE',
-        'licenses/niivue-niivue-1.0.0-rc.295/LICENSE.fsleyes-plugin-mrs': 'packages/runtime-support/node_modules/@niivue/niivue/LICENSE.fsleyes-plugin-mrs',
+        'licenses/niivue-niivue-1.0.0-rc.300/LICENSE': 'packages/runtime-support/node_modules/@niivue/niivue/LICENSE',
+        'licenses/niivue-niivue-1.0.0-rc.300/LICENSE.fsleyes-plugin-mrs': 'packages/runtime-support/node_modules/@niivue/niivue/LICENSE.fsleyes-plugin-mrs',
       },
       generated: ['licenses/freebrowse/LICENSE', 'licenses/niivue-niivue/LICENSE'],
     },
@@ -606,6 +606,7 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
         'licenses/niivue-niivue/LICENSE.fsleyes-plugin-mrs': 'apps/zarro/node_modules/@niivue/niivue/LICENSE.fsleyes-plugin-mrs',
         'licenses/zarrita/LICENSE': 'apps/zarro/node_modules/zarrita/LICENSE',
       },
+      generated: ['licenses/niivue-nv-ext-em/LICENSE', 'licenses/niivue-nv-ext-tile/LICENSE'],
     },
     {
       id: 'disconnectome',

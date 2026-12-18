@@ -77,7 +77,8 @@ test('finds the nearest visible NVSlide measurement', () => {
   )
 })
 
-test('formats submillimetre and millimetre distances', () => {
+test('formats nanometre, micrometre, and millimetre distances', () => {
+  assert.equal(formatMeasuredDistance(0.00025), '250 nm')
   assert.equal(formatMeasuredDistance(0.025), '25 µm')
   assert.equal(formatMeasuredDistance(2.345), '2.35 mm')
 })

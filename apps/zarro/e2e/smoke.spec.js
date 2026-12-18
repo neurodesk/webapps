@@ -294,6 +294,7 @@ test("app boots", async ({ page }) => {
     "NextBrain human hemisphere",
     "OME-Zarr URL",
     "Local folder (OME-Zarr)",
+    "Local files (EM, TIFF, DICOM, FITS)",
   ]);
   await expect(page.getByText("DANDI LEC SPIM example", { exact: true })).toHaveCount(0);
   await expect(page.locator("#dandiArchiveControl")).toBeHidden();
@@ -983,7 +984,7 @@ test("translated OME-Zarr URLs load as one composite volume", async ({ page }) =
   await page.mouse.down();
   await page.mouse.move(measureEndX, measureEndY, { steps: 8 });
   await page.mouse.up();
-  await expect(page.locator("#measurementStatus")).toContainText("µm");
+  await expect(page.locator("#measurementStatus")).toContainText(/µm|nm/);
   await expect(page.locator("#measurementStatus")).toContainText("right-click to remove");
   await page.mouse.click(
     (startX + measureEndX) * 0.5,
@@ -1593,7 +1594,7 @@ test("generic uint16 share contrast is replaced from streamed signal", async ({ 
     ".nvslide-measurement-line.nvslide-measurement-draft",
   )).toHaveCount(1);
   await page.mouse.up();
-  await expect(page.locator("#measurementStatus")).toContainText("µm");
+  await expect(page.locator("#measurementStatus")).toContainText(/µm|nm/);
   await expect(page.locator(".nvslide-measurement-line")).toHaveCount(1);
   await expect(page.locator("#clearMeasurements")).toBeEnabled();
   // Right-click the line as drawn: its end is clamped to the image edge when
@@ -2196,4 +2197,202 @@ test('NextBrain rapid donor switch disposes superseded donor and RGB mosaics are
   await page.locator('#zarrUrls input[type="url"]').nth(1).fill(rgbUrlB);
   await page.getByRole('button', { name: 'Load volume' }).click();
   await expect(page.locator('#status')).toContainText(/grayscale OME-Zarr stores only/i, { timeout: 30_000 });
+});
+
+function buildTinyMrcBuffer(nx, ny, nz) {
+  const header = new ArrayBuffer(1024);
+  const view = new DataView(header);
+  // nx, ny, nz, mode=0 (int8/uint8) -> mode=6 (uint16) or mode=2 (float32)
+  view.setInt32(0, nx, true);
+  view.setInt32(4, ny, true);
+  view.setInt32(8, nz, true);
+  view.setInt32(12, 2, true); // float32
+  // mx, my, mz
+  view.setInt32(28, nx, true);
+  view.setInt32(32, ny, true);
+  view.setInt32(36, nz, true);
+  // cella in Angstroms: 100 Å = 10 nm per axis -> total 10 nm (< 2 µm -> nm calibration)
+  view.setFloat32(40, 100, true);
+  view.setFloat32(44, 100, true);
+  view.setFloat32(48, 100, true);
+  view.setFloat32(52, 90, true);
+  view.setFloat32(56, 90, true);
+  view.setFloat32(60, 90, true);
+  // mapc=1, mapr=2, maps=3
+  view.setInt32(64, 1, true);
+  view.setInt32(68, 2, true);
+  view.setInt32(72, 3, true);
+  // dmin, dmax, dmean
+  view.setFloat32(76, 0, true);
+  view.setFloat32(80, 1, true);
+  view.setFloat32(84, 0.25, true);
+  // MAP magic at 208
+  const bytes = new Uint8Array(header);
+  bytes.set([0x4d, 0x41, 0x50, 0x20], 208);
+  // Little-endian machine stamp at 212
+  bytes.set([0x44, 0x41, 0x00, 0x00], 212);
+
+  const voxels = new Float32Array(nx * ny * nz);
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const dx = x - nx / 2;
+        const dy = y - ny / 2;
+        const dz = z - nz / 2;
+        voxels[(z * ny + y) * nx + x] = dx * dx + dy * dy + dz * dz < (nx / 3) ** 2 ? 1 : 0;
+      }
+    }
+  }
+  const combined = new Uint8Array(1024 + voxels.byteLength);
+  combined.set(bytes, 0);
+  combined.set(new Uint8Array(voxels.buffer), 1024);
+  return Buffer.from(combined);
+}
+
+test('budget plan upgrades tiled OME-Zarr to slices floor for cinematic 3D rendering', async ({ page }) => {
+  const shape = [8, 16, 16]; // z, y, x
+  const chunk = new Uint8Array(shape[0] * shape[1] * shape[2]);
+  for (let i = 0; i < chunk.length; i++) chunk[i] = (i * 19) % 240;
+
+  await page.context().route('**/test-cinematic/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/.zgroup')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ zarr_format: 2 }) });
+    }
+    if (path.endsWith('/.zattrs') && !/\/\d+\/\.zattrs$/.test(path)) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          multiscales: [{
+            version: '0.4',
+            axes: [
+              { name: 'z', type: 'space', unit: 'micrometer' },
+              { name: 'y', type: 'space', unit: 'micrometer' },
+              { name: 'x', type: 'space', unit: 'micrometer' },
+            ],
+            datasets: [{
+              path: '0',
+              coordinateTransformations: [{ type: 'scale', scale: [10, 10, 10] }],
+            }],
+          }],
+        }),
+      });
+    }
+    if (/\/\d+\/\.zattrs$/.test(path)) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    }
+    if (path.endsWith('/0/.zarray')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          zarr_format: 2,
+          shape,
+          chunks: shape,
+          dtype: '|u1',
+          compressor: null,
+          fill_value: 0,
+          order: 'C',
+          filters: null,
+        }),
+      });
+    }
+    if (path.endsWith('/0/0.0.0')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from(chunk) });
+    }
+    return route.fulfill({ status: 404, body: 'not found' });
+  });
+
+  await page.goto('/?source=custom');
+  await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/test-cinematic/store');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#status')).toContainText(/loaded/i, { timeout: 30_000 });
+
+  await page.locator('#layout').selectOption('32'); // Equal slices + 3D
+  await page.locator('#renderMode').selectOption('cinematic-faster');
+  await expect(page.locator('#nv-canvas')).toHaveAttribute('data-render-mode', 'cinematic-faster');
+  await expect(page.locator('#nv-canvas')).toHaveAttribute('data-budget-plan', 'slices-384');
+  await expect(page.locator('#budgetPlan')).toHaveValue('slices-384');
+
+  await page.locator('#renderMode').selectOption('cinematic-better');
+  await expect(page.locator('#nv-canvas')).toHaveAttribute('data-render-mode', 'cinematic-better');
+});
+
+test('loads local electron microscopy MRC volume and remote Neuroglancer Precomputed and IIIF sources', async ({ page }) => {
+  // 1. Local EM MRC file upload
+  await page.goto('/?source=files');
+  await page.locator('#localImageFiles').setInputFiles({
+    name: 'nanoparticle.mrc',
+    mimeType: 'application/octet-stream',
+    buffer: buildTinyMrcBuffer(16, 16, 16),
+  });
+  await expect(page.locator('#status')).toContainText(/EM volume loaded · nanoparticle\.mrc · 16 × 16 × 16/, { timeout: 30_000 });
+  await expect(page.locator('#renderMode option[value="cinematic-faster"]')).toBeEnabled();
+
+  // 2. Neuroglancer Precomputed 3D volume via precomputed:// URL
+  const preChunk = new Uint8Array(8 * 8 * 8);
+  preChunk.fill(180);
+  await page.context().route('**/test-precomputed/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/info')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          type: 'image',
+          data_type: 'uint8',
+          num_channels: 1,
+          scales: [{
+            key: '8nm',
+            size: [8, 8, 8],
+            resolution: [8, 8, 8],
+            chunk_sizes: [[8, 8, 8]],
+            encoding: 'raw',
+          }],
+        }),
+      });
+    }
+    if (path.endsWith('/8nm/0-8_0-8_0-8')) {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from(preChunk) });
+    }
+    return route.fulfill({ status: 404, body: 'not found' });
+  });
+
+  await page.locator('#source').selectOption('custom');
+  await page.getByLabel('OME-Zarr store URL 1').fill('precomputed://http://localhost:4173/test-precomputed/em');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#status')).toContainText(/loaded · 8 × 8 × 8 uint8/i, { timeout: 30_000 });
+
+  // 3. IIIF Image API 2D slide via @niivue/nv-ext-tile/open
+  // Minimal 1x1 PNG tile for IIIF image requests
+  const tinyPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  await page.context().route('**/test-iiif/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/info.json')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          '@context': 'http://iiif.io/api/image/3/context.json',
+          id: 'http://localhost:4173/test-iiif/museum-plate',
+          type: 'ImageService3',
+          protocol: 'http://iiif.io/api/image',
+          profile: 'level1',
+          width: 256,
+          height: 256,
+          tiles: [{ width: 256, scaleFactors: [1] }],
+        }),
+      });
+    }
+    return route.fulfill({ status: 200, contentType: 'image/png', body: tinyPng });
+  });
+
+  await page.getByLabel('OME-Zarr store URL 1').fill('http://localhost:4173/test-iiif/museum-plate/info.json');
+  await page.getByRole('button', { name: 'Load volume' }).click();
+  await expect(page.locator('#externalSlideCanvas')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#status')).toContainText(/IIIF Image loaded.*256 × 256/i, { timeout: 30_000 });
 });
