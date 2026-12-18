@@ -458,31 +458,38 @@ function loadFailed(error) {
 // or a choice on the wrong field still lands where it belongs.
 // The page drop fills both fields in one turn; collecting them first loads them together.
 let incoming = [];
-function receive(files) {
-  incoming.push(files);
+function receive(files, { resultOnly = false } = {}) {
+  incoming.push({ files, resultOnly });
   if (incoming.length === 1) queueMicrotask(() => {
     const batch = incoming;
     incoming = [];
     void enqueue(() => importFiles(batch));
   });
 }
-fields.mri.onFiles(receive);
-fields.histology.onFiles(receive);
-resultField.onFiles(receive);
+fields.mri.onFiles((files) => receive(files));
+fields.histology.onFiles((files) => receive(files));
+resultField.onFiles((files) => receive(files, { resultOnly: true }));
 
 async function importFiles(batch) {
-  let files;
+  let entries;
   try {
-    files = (await Promise.all(batch)).flat();
+    entries = await Promise.all(batch.map(async ({ files, resultOnly }) => ({ files: await files, resultOnly })));
   } catch (error) {
     status(`Could not read the files: ${error.message}`, true);
     return;
   }
-  const mri = !bids.enabled() && files.find((file) => NIFTI.test(file.name));
-  const slide = !bids.enabled() && files.find((file) => SLIDE.test(file.name));
-  const grid = files.find((file) => NPZ.test(file.name));
+  const imageFiles = entries.filter((entry) => !entry.resultOnly).flatMap((entry) => entry.files);
+  const allFiles = entries.flatMap((entry) => entry.files);
+  const mri = !bids.enabled() && imageFiles.find((file) => NIFTI.test(file.name));
+  const slide = !bids.enabled() && imageFiles.find((file) => SLIDE.test(file.name));
+  const grid = allFiles.find((file) => NPZ.test(file.name));
   if (!mri && !slide && !grid) {
-    if (files.length) status(`${files[0].name}: choose the MRI as a NIfTI file, the histology as a TIFF, PNG or JPEG file, or a result .npz.`, true);
+    if (allFiles.length) {
+      const onlyResult = entries.every((entry) => entry.resultOnly);
+      status(onlyResult
+        ? `${allFiles[0].name}: choose a histo2mri transform grid (.npz).`
+        : `${allFiles[0].name}: choose the MRI as a NIfTI file, the histology as a TIFF, PNG or JPEG file, or a result .npz.`, true);
+    }
     return;
   }
   const names = [mri, slide, grid].filter(Boolean).map((file) => file.name);

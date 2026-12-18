@@ -1136,6 +1136,16 @@ test.describe("registration result", () => {
     await expect(page.locator("#checkerTile")).toBeDisabled();
   });
 
+  test("a non-npz chosen on the result field does not overwrite the loaded MRI", async ({ page }) => {
+    await open(page);
+    await page.locator("#mriInput").setInputFiles(runMri);
+    await expect(page.locator("#mriInfo")).toContainText(runMri.name, { timeout: 60000 });
+    await page.locator("#resultInput").setInputFiles(mri);
+    await expect(page.locator("#statusText")).toContainText(`${mri.name}: choose a histo2mri transform grid (.npz).`);
+    await expect(page.locator("#mriInfo")).toContainText(runMri.name);
+    await expect(page.locator("#resultInfo")).toBeHidden();
+  });
+
   test("MRI on histology: the slide with the run's MRI pulled back onto it, zoomed, windowed and linked", async ({ page }) => {
     test.setTimeout(180000);
     await open(page);

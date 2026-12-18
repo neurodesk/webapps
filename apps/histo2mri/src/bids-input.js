@@ -72,19 +72,22 @@ export function createBidsInput({ run, reset, load, maskFor }) {
     showMode();
     await reset();
   }));
-  folder.onFiles(files => run("Reading BIDS folder", async signal => {
-    clear();
-    showMode();
-    await reset();
-    dataset = await discoverBids(await files, { signal });
-    const subjects = dataset.subjects;
-    const count = subjects.reduce((total, item) => total + item.sections.length, 0);
-    $("bidsSubject").replaceChildren(...subjects.map(item => new Option(item.id, item.id)));
-    listSections();
-    $("bidsSummary").textContent = `${subjects.length} subject${subjects.length === 1 ? "" : "s"} · ${count} section${count === 1 ? "" : "s"}`;
-    $("bidsSummary").hidden = false;
-    $("bidsSelectors").hidden = !count;
-  }));
+  folder.onFiles(files => {
+    if (!enabled()) return;
+    return run("Reading BIDS folder", async signal => {
+      clear();
+      showMode();
+      await reset();
+      dataset = await discoverBids(await files, { signal });
+      const subjects = dataset.subjects;
+      const count = subjects.reduce((total, item) => total + item.sections.length, 0);
+      $("bidsSubject").replaceChildren(...subjects.map(item => new Option(item.id, item.id)));
+      listSections();
+      $("bidsSummary").textContent = `${subjects.length} subject${subjects.length === 1 ? "" : "s"} · ${count} section${count === 1 ? "" : "s"}`;
+      $("bidsSummary").hidden = false;
+      $("bidsSelectors").hidden = !count;
+    });
+  });
   $("bidsSubject").addEventListener("change", () => run("Changing subject", async () => {
     listSections();
     showMode();
