@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readVolume, writeVolume } from "@neurodesk/synthsr";
@@ -6,6 +7,7 @@ import {
   fromNetworkOrder,
   networkGrid,
   networkResolutionGrid,
+  nonzeroMask,
   brainBox,
   checkLogits,
   gaussianWeights,
@@ -217,4 +219,29 @@ test("blank or non-finite network output is rejected so WebGPU can fall back to 
   const brainMask = new Uint8Array(data.length).fill(1);
   const runPatch = async (tile) => new Float32Array(tile.length * 2);
   await assert.rejects(segmentFlair({ volume: { dims, affine, data }, brainMask, runPatch }), /same score for every voxel/);
+});
+
+test("nonzeroMask and threshold handle edge values without boxing typed arrays on the V8 heap", () => {
+  assert.deepEqual(nonzeroMask({ data: Float32Array.of(-2.5, 0, -0, 0.001, Number.NaN) }), Uint8Array.of(1, 0, 0, 1, 1));
+  assert.deepEqual(threshold(Float32Array.of(0, 0.5, 0.5001, 1, Number.NaN)), Uint8Array.of(0, 0, 1, 1, 0));
+  assert.deepEqual(threshold(Float32Array.of(0.125, 0.25, 0.375), 0.25), Uint8Array.of(0, 0, 1));
+
+  // A 32M-voxel Float32Array would OOM a 128 MB V8 heap via Uint8Array.from(typedArray, mapFn).
+  const pipelineUrl = new URL("../src/pipeline.js", import.meta.url).href;
+  const script = `
+    import { nonzeroMask, threshold } from ${JSON.stringify(pipelineUrl)};
+    const n = 32 * 1024 * 1024;
+    const data = new Float32Array(n);
+    for (let i = 0; i < n; i += 1024) data[i] = 0.75;
+    const mask = nonzeroMask({ data });
+    const bin = threshold(data);
+    let maskSum = 0;
+    let binSum = 0;
+    for (let i = 0; i < n; i++) { maskSum += mask[i]; binSum += bin[i]; }
+    console.log(JSON.stringify({ maskSum, binSum }));
+  `;
+  const output = execFileSync(process.execPath, ["--max-old-space-size=128", "--input-type=module", "-e", script], {
+    encoding: "utf8",
+  });
+  assert.deepEqual(JSON.parse(output.trim()), { maskSum: 32768, binSum: 32768 });
 });
