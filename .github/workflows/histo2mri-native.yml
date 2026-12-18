@@ -14,6 +14,10 @@ on:
       - 'exes/histo2mri/**'
       - 'packages/histo2mri/**'
       - 'packages/synthseg/src/input-memory.js'
+      # The N4 module and entry the package tests load (test/mri-preprocess.test.js).
+      - 'packages/n4/package.json'
+      - 'packages/n4/src/epi-reference.js'
+      - 'packages/n4/src/index.js'
       - 'packages/n4/wasm/**'
   push:
     branches: [main]
@@ -22,6 +26,10 @@ on:
       - 'exes/histo2mri/**'
       - 'packages/histo2mri/**'
       - 'packages/synthseg/src/input-memory.js'
+      # The N4 module and entry the package tests load (test/mri-preprocess.test.js).
+      - 'packages/n4/package.json'
+      - 'packages/n4/src/epi-reference.js'
+      - 'packages/n4/src/index.js'
       - 'packages/n4/wasm/**'
   workflow_dispatch:
 
