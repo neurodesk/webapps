@@ -1,15 +1,53 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { campaignAction, campaignTerm } from '../live/campaign.js';
+import { enterOrbit, orbitPrompt } from '../live/orbit-games.js';
 import { screenCampaign } from '../src/campaign.js';
 import { defaultFormula, formulaResults, orbitalGames, legalOrbit, toolYield } from '../src/orbit-games.js';
 import { readTerm } from '../src/semester.js';
-import { exportProgress, importProgress } from '../src/journal.js';
+import { exportProgress, importProgress, merge } from '../src/journal.js';
 import { portfolio, validPortfolio, dependencies, classSummary } from '../src/orbit-reports.js';
-import { replay, traceProblem, marks, rescuePlan } from '../src/trace-clinic.js';
+import { replay, traceProblem, marks, rescuePlan, lesson } from '../src/trace-clinic.js';
 import { dispatchPair, incident } from '../src/freight.js';
 import { revisionNotebook } from '../src/academy-paper.js';
 
+test('every tutorial needs the 40-unit limit in the station commissioning heat', () => {
+  for (let group = 0; group < 24; group++) {
+    const e = { kind: 'orbitalBuild', group, stage: 2 };
+    e.prompt = orbitPrompt(e, 0xffffffff);
+    const uncapped = e.prompt.demand.map((x) =>
+      x === 0 ? 1 : [x + 2, x * 2, x + 3, x * 3, x + 4, x + 5][group % 6],
+    );
+    assert.equal(enterOrbit(e, {}, 0, uncapped), false, 'uncapped tutorial ' + (group + 1));
+    assert.equal(
+      enterOrbit(
+        e,
+        {},
+        0,
+        uncapped.map((v) => Math.min(40, v)),
+      ),
+      true,
+    );
+  }
+});
+test('same-day rescue edits sync to unchanged tabs without attaching ticks to other schedules', () => {
+  const saved = { 'lens-1': { route: [19355, 3, 1, 2, 3, 4, 5, 6, 7] } };
+  const incoming = { 'lens-1': { route: [19355, 0, 8, 7, 6, 5, 4, 3, 2] } };
+  const data = structuredClone(saved);
+  merge(data, incoming, saved);
+  assert.deepEqual(data, incoming);
+  data['lens-1'].route[1] = 1;
+  merge(data, saved, incoming);
+  assert.deepEqual(data['lens-1'].route, [19355, 1, 8, 7, 6, 5, 4, 3, 2]);
+  merge(data, { 'lens-1': { route: [19355, 2, 8, 7, 6, 5, 4, 3, 2] } }, incoming);
+  assert.equal(data['lens-1'].route[1], 3);
+});
+test('the fuel explanation adds the updated left cart to the unchanged right cart', () => {
+  const q = traceProblem(12, 123);
+  const math = lesson(12, 123, 1);
+  assert(math.includes('left.fuel = ' + (q.x + q.y) + '.'));
+  assert(math.includes('left.fuel + b = ' + q.values[2] + '.'));
+});
 function exercise(kind, n, w, fail = false) {
   let room = { phase: 'lobby', weeks: [] };
   const seats = Array.from({ length: n }, (_, i) => ({ id: i + 1 })),
@@ -118,10 +156,10 @@ test('integer expressions match Python floor and remainder and need a counterexa
   assert.equal(formulaResults('-(x + 2) * 3')[7], -3);
 });
 test('a register stays in range through the relay and tools recover their own losses', () => {
-  assert(!legalOrbit({ kind:'cpuRelay', stage:0 }, 0, [101]));
-  assert(legalOrbit({ kind:'cpuRelay', stage:1 }, 0, [200]));
-  assert(legalOrbit({ kind:'cpuRelay', stage:2 }, 0, [-307]));
-  assert.equal(toolYield(5, [4,7,11]), 15);
+  assert(!legalOrbit({ kind: 'cpuRelay', stage: 0 }, 0, [101]));
+  assert(legalOrbit({ kind: 'cpuRelay', stage: 1 }, 0, [200]));
+  assert(legalOrbit({ kind: 'cpuRelay', stage: 2 }, 0, [-307]));
+  assert.equal(toolYield(5, [4, 7, 11]), 15);
 });
 
 test('tutorial results merge in either order and count a replay once', () => {

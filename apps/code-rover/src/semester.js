@@ -208,6 +208,7 @@ export function semester(start, current, active) {
     available = true,
     planWeek = 1,
     ready = false;
+  const savedMap = id => atlasFor({...data.records,...(data.coop?{combined:data.coop}:{})},id);
   const feedback = status('plannerNote');
   const summary = node('div', '', 'rover-stack');
   const editor = node('div', '', 'rover-stack');
@@ -325,7 +326,7 @@ export function semester(start, current, active) {
       }catch{feedback.textContent='Could not merge. End any active class and choose a valid cup file under 1 MB with consistent room results.'}
     };
     const latest=Object.keys(data.records).sort().at(-1);
-    summary.append(tournamentTools(data,coop=>{save({coop});report();}),semesterComparison(data,findings,retention(data)));
+    summary.append(tournamentTools(data,coop=>{save({coop});report();},active),semesterComparison(data,findings,retention(data)));
     if(latest)summary.append(disclose('Latest class · teaching report',evidencePanel(data.records[latest],'savePreviousNotes')));
     const clubs=championship(data.records).slice(0,4);
     summary.append(disclose('Semester crew championship',
@@ -343,7 +344,7 @@ export function semester(start, current, active) {
     }));
     const trials=Object.values(data.records).flatMap(r=>r.trials||[]);
     if(trials.length)summary.append(disclose('Explanation comparisons · matched volunteers',note('Each group needs five completers. Participation and drop-out can affect results. No causal conclusions.'),...trials.slice(-42).map(r=>box(node('strong','Week '+r[0]),...trialLines(r).map(note)))));
-    const atlas=atlasFor(data.records);
+    const atlas=savedMap();
     if(/[1-9a]/.test(atlas))summary.append(disclose('Shared Mars · saved class map',sharedMap(atlas),snapshotLink(atlas)));
     summary.append(reflection(data.records),matchedReview(data),conceptPanel(data),recoveryPanel(data,start,active,feedback),courseReport(data));
     const applied=Object.values(data.records).flatMap(r=>r.applications||[]);
@@ -730,7 +731,7 @@ export function semester(start, current, active) {
     standings:(week,game)=>championship(data.records,week,game),
     horizon:id=>universeHistory(data.records,id),
     sites:id=>Object.keys(data.records).filter(k=>k!==String(id)&&data.records[k].sites).sort().map(k=>data.records[k].sites).at(-1)??[14,14,14,14],
-    atlas:id=>atlasFor({...data.records,...(data.coop?{combined:data.coop}:{})},id),
+    atlas:savedMap,
     modules:id=>combineModules(data.records,id),
     shields:shieldHistory,
     relays: () => relaysCompleted(data),

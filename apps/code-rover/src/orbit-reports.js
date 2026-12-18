@@ -41,7 +41,7 @@ export function portfolio(records) {
   out.meet = [...best.values()].sort((a, b) => a[0] - b[0] || total(b) - total(a) || a[1] - b[1]);
   return out;
 }
-export function tournamentTools(data, merge) {
+export function tournamentTools(data, merge, active) {
   const book = portfolio([data.coop, ...Object.values(data.records)]);
   const rankings = book.meet.map(
     (r) =>
@@ -55,12 +55,19 @@ export function tournamentTools(data, merge) {
   const label = node('label', 'Combine another tutorial’s progress');
   label.htmlFor = input.id;
   const msg = status('tournamentStatus');
+  const busy = () => {
+    if (!active()) return false;
+    msg.textContent = 'Finish the current class before combining tutorial results.';
+    return true;
+  };
   input.onchange = async () => {
     try {
+      if (busy()) return;
       const f = input.files[0];
       if (!f) return;
       if (f.size > 30000) throw Error();
       const raw = JSON.parse(await f.text());
+      if (busy()) return;
       if (!validPortfolio(raw)) throw Error();
       const next = portfolio([book, raw]);
       if (
@@ -70,7 +77,8 @@ export function tournamentTools(data, merge) {
             ' results? The combined book will hold ' +
             next.meet.length +
             ' weekly results. Older and duplicate scores cannot lower a result.',
-        )
+        ) &&
+        !busy()
       )
         merge(portfolio([raw]));
     } catch {
@@ -179,6 +187,20 @@ export function semesterComparison(data, findings, recall) {
     ),
   );
 }
+export function recapButton(id, rows, read) {
+  return action(id, 'Download lecture recap', () => {
+    const s = read();
+    if (!s?.host) return;
+    txt(
+      'ENGG1001-lecture-recap',
+      classSummary(
+        rows,
+        classClips().filter((c) => c.expires === s.expires),
+        s.wall || [],
+      ),
+    );
+  });
+}
 export function instructorTools(rows, w, read) {
   const map = dependencies(rows),
     focus = map[w - 1],
@@ -211,18 +233,7 @@ export function instructorTools(rows, w, read) {
       note('Suggestions only. Use the private help queue to arrange a visit.'),
     ),
     disclose('Active prerequisite paths', ...map.filter((r) => r.attempts).map(desc)),
-    action('downloadClassRecap', 'Download lecture recap', () => {
-      const s = read();
-      if (!s?.host) return;
-      txt(
-        'ENGG1001-lecture-recap',
-        classSummary(
-          rows,
-          classClips().filter((c) => c.expires === s.expires),
-          s.wall || [],
-        ),
-      );
-    }),
+    recapButton('downloadClassRecap', rows, read),
     note(
       'Uses published examples from this tab, currently approved questions and aggregate results. Check for personal information before sharing.',
     ),
@@ -233,10 +244,13 @@ export function emergencyView(text) {
   dialog.id = 'paperRescue';
   dialog.setAttribute('aria-label', 'Offline paper activity');
   const close = action('closePaperRescue', 'Back to controls', () => dialog.close());
+  const message = status('paperPrintNotice');
   const print = action('printPaperRescue', 'Print student copy', () => {
     const sheet = node('article');
     sheet.append(node('h1', 'Paper activity'), node('pre', text));
-    printSheet(sheet);
+    message.textContent = printSheet(sheet)
+      ? ''
+      : 'Allow pop-ups to print, or use the student sheet on this screen.';
   });
   dialog.append(
     node('strong', 'Local paper mode'),
@@ -245,6 +259,7 @@ export function emergencyView(text) {
     ),
     codeBlock(text),
     group(print, close),
+    message,
   );
   dialog.onclose = () => dialog.remove();
   document.body.append(dialog);

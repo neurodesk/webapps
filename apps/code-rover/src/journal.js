@@ -58,9 +58,8 @@ export function validated(raw, strict = true) {
         else if(k==='atlas'){check(validAtlas(v));row[k]=v;}
         else if(k==='stars')row[k]=count(v,16383);
         else if(k==='systems')row[k]=count(v,63);
-        else if(k==='seed')row[k]=count(v,9999999);
         else if(k==='part')row[k]=count(v,5);
-        else if(['robots','observation'].includes(k)){
+        else if(k==='robots'){
           check(typeof v==='string' && v.length<=3200);
           row[k]=v;
         }else if(k==='paper'){
@@ -73,11 +72,10 @@ export function validated(raw, strict = true) {
           check(Array.isArray(v)&&v.length===5&&typeof v[1]==='string'&&v[1].length<=3200&&v.slice(2).every(s=>typeof s==='string'&&/^-?\d{0,7}$/.test(s)));
           row[k]=[count(v[0],9999999),...v.slice(1)];
         }else if(k==='style')row[k]=count(v,2);
-        else if(k==='moderation')row[k]=count(v,6);
         else if(k==='route'){
           check(Array.isArray(v)&&v.length===9);
           row[k]=v.map((n,i)=>i<2?count(n,i===0?1000000:127):(check(Number.isInteger(n)),count(n-1,13)+1));
-        }else check(false);
+        }else check(!strict);
       }
     }
     else if (/^studio-[1-7]$/.test(name)) {
@@ -240,7 +238,11 @@ export function merge(progress, incoming, baseline = {}, partial = false) {
         else if(key.startsWith('lens-') && k==='route'){
           const existing=row.route;
           if(!existing||v[0]>existing[0])row.route=[...v];
-          else if(v[0]===existing[0]&&existing.slice(2).join()===v.slice(2).join())existing[1]|=v[1];
+          else if(v[0]===existing[0]){
+            // Completion bits only refer to the seven topics they were earned on.
+            if(existing.slice(2).join()===v.slice(2).join())existing[1]|=v[1];
+            else if(JSON.stringify(existing)===JSON.stringify(baseline[key]?.route))row.route=[...v];
+          }
         }
         else if(/^card[0-9]$/.test(k)&&key.startsWith('log-')){
           const old=row[k];

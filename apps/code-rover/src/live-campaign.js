@@ -355,7 +355,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     const feedback=status('formulaFeedback');
     formula.oninput=()=>{feedback.textContent=formulaResults(formula.value.trim())?'Ready · each range contains a counterexample.':'Include a failing input in each range. Check the arithmetic and avoid division by zero.';};
     formula.oninput();
-    const formulaBox=box(note('Goal: 2 * x + 3. Write a faulty version using x, integers, parentheses and + − * // % for the class to break. Inputs range from −8 to −3, −2 to 3 and 4 to 9.'), formulaLabel,formula,feedback);
+    const formulaBox=box(note('Goal: 2 * x + 3. Write a faulty version using x, integers, parentheses and + − * // % for the class to break. Inputs range from −8 to −3, −2 to 3 and 4 to 9.'), formulaLabel,formula,feedback,note('For a planned duel, check the expression and press Next activity again.'));
     formulaBox.hidden=selected!=='duelLive';
     const tutorial=field('tutorialGroup','Tutorial group',[['','Choose tutorial…'],...tutorials],chosen,v=>{
       $('cupNotice').textContent='';
@@ -869,7 +869,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
     if(e&&inStudio(e.kind))privateStudio(e,priv,desk,send);
-    if(priv.tutorial!=null)desk.append(node('strong','Cup entry · '+tutorials[priv.tutorial][1]));
+    if(priv.tutorial!=null)desk.append(node('strong',(e?.kind==='orbitalBuild'?'Station module · ':'Cup entry · ')+tutorials[priv.tutorial][1]));
     if(priv.turnout)desk.append(note('Optional comparison · '+priv.turnout[0]+' started'+(e.stage?' · '+priv.turnout[1]+' completed':'')));
     if(priv.trial)desk.append(compareDesk(priv.trial));
     else if(e?.kind==='compare'&&e.closed)desk.append(note('Matched comparison withheld. Each explanation needs five complete pairs.'));

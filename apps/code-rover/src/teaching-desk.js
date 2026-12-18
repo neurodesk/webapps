@@ -1,4 +1,4 @@
-import {instructorTools,emergencyView} from './orbit-reports.js';
+import {instructorTools,emergencyView,recapButton} from './orbit-reports.js';
 import {snapshotGuide} from './session-tools.js';
 import { teachingNext } from './campus-lecture.js';
 import {examplePanel} from './feedback-path.js';
@@ -146,6 +146,25 @@ export function emergencyKit(w, suffix = '') {
     codeBlock(traceCard(w, 1).code),
   );
 }
+function teachingWeek(s) {
+  const slide = s.segment?.part !== 'off' && s.segment?.week;
+  const planning = s.phase === 'lobby' || s.phase === 'results';
+  return s.hold?.week || s.campaign?.week || s.voyage?.week || slide || (planning && Number($('liveWeek')?.value)) || s.week || 1;
+}
+
+export function offlineControls(s) {
+  const w = teachingWeek(s);
+  return box(
+    node('strong', 'Week ' + w + ' · lecturer tools'),
+    note('Use the last connected lesson. The room cannot be paused while disconnected.'),
+    group(
+      action('emergencyOffline', 'Emergency lesson', () => emergencyView(paperCopy(w))),
+      action('saveOfflineSheet', 'Save student sheet', () => save('ENGG1001-W' + w + '-paper', paperCopy(w))),
+      recapButton('downloadOfflineRecap', findings(s.term || {}), () => s),
+    ),
+  );
+}
+
 export function controlPad(read, startDemo) {
   const gauge=instruments(),flight=flightBoard();
   const pad = disclose('Touch controls · lecturer only'),
@@ -190,7 +209,7 @@ export function controlPad(read, startDemo) {
     big('localEmergency','Emergency lesson',()=>{
       const s=read();
       if(!s.hold)paper.click();
-      emergencyView(paperCopy(s.hold?.week||s.campaign?.week||s.voyage?.week||s.segment?.week||s.week||+$('liveWeek').value||1));
+      emergencyView(paperCopy(teachingWeek(s)));
     }),
     big('padDrill','Surprise drill',()=>$('flashEvent').click()),
     big('padQuiet', 'Low bandwidth', () => $('slowLive').click()),
@@ -226,10 +245,7 @@ export function controlPad(read, startDemo) {
       (s.quiet ? 'Low bandwidth on' : 'Normal bandwidth') +
       ' · ' +
       (s.hold ? 'Paused' : count ? 'Connection problems. Consider paper fallback.' : 'Class active');
-    const selected = Number($('liveWeek')?.value);
-    const activeSlide = s.segment?.part !== 'off' && s.segment?.week;
-    const planning = s.phase === 'lobby' || s.phase === 'results';
-    const w = s.campaign?.week || s.voyage?.week || activeSlide || (planning && selected) || s.week || 1;
+    const w = teachingWeek(s);
     if (w !== week) {
       week = w;
       local.replaceChildren(emergencyKit(w, 'Live'));

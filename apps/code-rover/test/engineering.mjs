@@ -5,6 +5,7 @@ import { campusGames } from '../src/campus-games.js';
 // Synthetic borrowers on separate browser profiles. Every room is temporary.
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import { semesterKey } from '../src/save-keys.js';
 import { stages } from '../src/festival.js';
 const site = process.env.COURSE_TEST_URL || 'http://127.0.0.1:49771/';
@@ -16,6 +17,14 @@ async function visit(path, privatePage = false) {
     serviceWorkers: 'block',
     reducedMotion: 'reduce',
     viewport: { width: 1000, height: 820 },
+  });
+  if (privatePage && process.argv.includes('--orbital')) await page.addInitScript(() => {
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        window.lectureSocket = this;
+      }
+    };
   });
   page.setDefaultTimeout(24000);
   page.on('pageerror', (err) => {
@@ -89,6 +98,32 @@ try {
   if (process.argv.includes('--orbital')) {
     await see(projection,'body','3 online');
     projection.on('pageerror',e=>problems.push(e.message));
+    await expect(a.locator('#emergencyOffline,#downloadOfflineRecap')).toHaveCount(0);
+    await host.context().setOffline(true);
+    try {
+      await host.evaluate(() => window.lectureSocket.close());
+      await host.locator('#arena[inert]').waitFor();
+      await host.locator('#emergencyOffline').press('Enter');
+      await see(host,'#paperRescue','Week 8');
+      await expect(host.locator('#paperRescue')).not.toContainText('Private practice guide');
+      await host.evaluate(() => { window.savedOpen = window.open; window.open = () => null; });
+      await button(host,'printPaperRescue');
+      await see(host,'#paperPrintNotice','Allow pop-ups');
+      await host.evaluate(() => { window.open = window.savedOpen; });
+      await button(host,'closePaperRescue');
+      for (const [id, expected] of [['saveOfflineSheet','Student sheet'], ['downloadOfflineRecap','lecturer recap']]) {
+        const [file] = await Promise.all([host.waitForEvent('download'), button(host,id)]);
+        const contents = await readFile(await file.path(),'utf8');
+        assert(contents.includes(expected) && !contents.includes('Private practice guide'));
+      }
+    } finally {
+      await host.context().setOffline(false);
+    }
+    await host.locator('#arena:not([inert])').waitFor();
+    await expect(host.locator('#emergencyOffline,#downloadOfflineRecap')).toHaveCount(0);
+    await see(host,'#pauseLive','Pause');
+    await see(projection,'body','3 online');
+    console.log('Lecturer disconnected, opened the paper lesson, downloaded both local files and reconnected.');
     await button(host,'localEmergency');
     await see(host,'#paperRescue','No connection required');
     await button(host,'closePaperRescue');
@@ -128,6 +163,7 @@ try {
         await see(a,'#campaignStage','Your last entry · Accepted');
         assert(await a.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),kind+' overflow');
       }
+      if (kind==='cpuRelay') await see(a,'#campaignStage','Final bus');
       console.log('Orbit room passed',kind);
     }
     await host.waitForFunction(key=>Object.values(JSON.parse(localStorage.getItem(key)).records).some(r=>r.meet?.[0]?.[1]===5&&r.stationBits===32),semesterKey);

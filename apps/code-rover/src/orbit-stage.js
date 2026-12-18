@@ -55,7 +55,12 @@ export function orbitBoard(e) {
   if (e.reveal) card.append(note(e.reveal));
   if (!e.closed) card.append(codeBlock(p.code));
   if (e.kind === 'cpuRelay')
-    card.append(note('Incoming bus · ' + e.registers.map((x, j) => garages[j] + ' ' + x).join(' / ')));
+    card.append(
+      note(
+        (e.closed ? 'Final bus · ' : 'Incoming bus · ') +
+          e.registers.map((x, j) => garages[j] + ' ' + x).join(' / '),
+      ),
+    );
   if (e.kind === 'orbitalBuild')
     card.append(note(subsystem.map((n, j) => n + (e.bits & (1 << j) ? ' ✓' : ' · bypass')).join(' / ')));
   if (e.closed)

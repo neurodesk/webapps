@@ -70,6 +70,17 @@ def evaluate(code, expr='None'):
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 import {traceProblem,scoringProgram} from '../src/trace-clinic.js';
 import {formulaResults,collectOrbit} from '../src/orbit-games.js';
+import {enterOrbit,orbitPrompt} from '../live/orbit-games.js';
+for(const [group,op] of ['+ 2','* 2','+ 3','* 3','+ 4','+ 5'].entries()){
+  const e={kind:'orbitalBuild',group,stage:2};
+  e.prompt=orbitPrompt(e,0xffffffff);
+  for(const cap of [false,true]){
+    const expr=cap?'min(40, x '+op+')':'x '+op;
+    const code='class Module:\n    def process(self, x):\n        return '+expr+' if x else 1';
+    const samples=run(collectOrbit(e,code),'samples')[1];
+    assert.equal(enterOrbit(e,{},0,samples),cap,'station '+group+' cap '+cap);
+  }
+}
 for(let w=1;w<=14;w++)for(let i=0;i<36;i++){
  const seed=i*41+99;
  const p=traceProblem(w,seed);

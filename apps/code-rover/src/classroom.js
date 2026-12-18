@@ -5,6 +5,7 @@ import {paceAdvice} from './academy-teaching.js';
 import {studentShare} from './consult.js';
 import {liveSupport} from './pathways.js';
 import {staffTools} from './tutors.js';
+import { offlineControls } from './teaching-desk.js';
 import { classroomTools } from './live-coach.js';
 import { classify } from './inference.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
@@ -340,6 +341,15 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     announce('connection', text);
     show('disconnectRoom', !online && Boolean(text));
     $('arena').inert = !online;
+    // Keep the last confirmed lesson available without re-enabling any room actions.
+    const fallback = $('offlineTeaching');
+    if (!online && state?.host) {
+      if (fallback.hidden) fallback.replaceChildren(offlineControls(state));
+      fallback.hidden = false;
+    } else if (!fallback.hidden) {
+      fallback.hidden = true;
+      fallback.replaceChildren();
+    }
     $('finishQuestion').inert = !online;
     $('askLive').disabled = !online;
     $('pace').inert = !online;
@@ -361,6 +371,8 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     pairs.clear();
     lecture.clear();
     project(false);
+    $('offlineTeaching').hidden = true;
+    $('offlineTeaching').replaceChildren();
     $('pace').open = false;
     show('missionPace', false);
     show('roomPace', false);

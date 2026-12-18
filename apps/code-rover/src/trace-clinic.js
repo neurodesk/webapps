@@ -225,24 +225,37 @@ export function lesson(w, seed, style) {
   const q = traceProblem(w, seed);
   return [
     q.values.map((v, i) => ['a', 'b', 'result'][i] + ' = ' + v).join('  →  '),
-    'For x = ' +
-      q.x +
-      ' and y = ' +
-      q.y +
-      ', substitute a = ' +
-      q.values[0] +
-      ' and b = ' +
-      q.values[1] +
-      ' into ' +
-      q.body
-        .split('\n')
-        .filter((line) => line.trim().startsWith('result ='))
-        .map((v) => v.trim().slice(9))
-        .join(' or ') +
-      '. The result is ' +
-      q.values[2] +
-      '. ' +
-      q.why,
+    w === 12
+      ? 'The initial fuel is a = ' +
+        q.x +
+        '. After adding ' +
+        q.y +
+        ', left.fuel = ' +
+        (q.x + q.y) +
+        '. The right cart keeps b = ' +
+        q.y +
+        '. So left.fuel + b = ' +
+        q.values[2] +
+        '. ' +
+        q.why
+      : 'For x = ' +
+        q.x +
+        ' and y = ' +
+        q.y +
+        ', substitute a = ' +
+        q.values[0] +
+        ' and b = ' +
+        q.values[1] +
+        ' into ' +
+        q.body
+          .split('\n')
+          .filter((line) => line.trim().startsWith('result ='))
+          .map((v) => v.trim().slice(9))
+          .join(' or ') +
+        '. The result is ' +
+        q.values[2] +
+        '. ' +
+        q.why,
     'Imagine ' + q.application + '. Track ' + q.unit + ' at each change. ' + q.why,
   ][style];
 }

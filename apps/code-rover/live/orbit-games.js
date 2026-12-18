@@ -53,7 +53,7 @@ export function orbitPrompt(e, r) {
   } else if (k === 'orbitalBuild') {
     const j = e.group % 6;
     p.title = subsystem[j] + ' · ' + p.title;
-    p.demand = [0, 1, a, 10, b + 11, 30 + i];
+    p.demand = [0, 1, a, 10, b + 11, i === 2 ? 40 : 30 + i];
     p.code =
       'Write class Module with process(self, x). Return x ' +
       operations[j] +
