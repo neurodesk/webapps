@@ -1,4 +1,5 @@
 import * as zarr from 'zarrita'
+import { chunkScheduler, withChunkScheduler } from './region_reads.ts'
 import { attachAbortableWaiter, type SharedInflight } from './zarr_store.ts'
 
 interface CacheEntry extends SharedInflight<unknown> {
@@ -129,10 +130,14 @@ export const withDecodedChunkCaching = zarr.defineArrayExtension(
         key,
         readOptions?.signal,
         (sharedSignal) =>
-          array.getChunk(
-            coords,
-            { ...readOptions, signal: sharedSignal },
-            chunkOptions,
+          withChunkScheduler(
+            sharedSignal,
+            chunkScheduler(readOptions?.signal),
+            () => array.getChunk(
+              coords,
+              { ...readOptions, signal: sharedSignal },
+              chunkOptions,
+            ),
           ),
       )
     },

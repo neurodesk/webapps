@@ -57,6 +57,18 @@ export function dandiZarrStoreUrl(zarrId: string): string {
   return `${DANDI_ZARR_BUCKET}/${zarrId}/`
 }
 
+export function isDandiZarrStore(url: string): boolean {
+  return url.startsWith(`${DANDI_ZARR_BUCKET}/`)
+}
+
+/** Only canonical public store roots are eligible for speculative reads. */
+export function dandiMetadataUrl(root: string): string | null {
+  if (!isDandiZarrStore(root)) return null
+  const id = root.slice(DANDI_ZARR_BUCKET.length + 1).replace(/\/$/, '')
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) return null
+  return `${dandiZarrStoreUrl(id)}.zmetadata`
+}
+
 export function dandiAssetSearchUrl(
   dandisetId: string,
   version: string,

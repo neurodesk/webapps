@@ -94,6 +94,24 @@ export function spatialTransformMm(
   }
 }
 
+/**
+ * A translated grid can straddle two native chunks at every tile boundary.
+ * Split large tiles along that axis so one half can paint as soon as its
+ * own chunk arrives. Single-chunk strips have no interior seam to split.
+ */
+export function mosaicTileShape(
+  chunkShape: Shape3,
+  blocks: readonly MosaicBlockLayout[],
+): Shape3 {
+  return chunkShape.map((size, axis) => {
+    if (size < 128 || size % 2 !== 0) return size
+    const shifted = blocks.some(({ shape, voxelOrigin }) =>
+      shape[axis] > size && voxelOrigin[axis] % size !== 0,
+    )
+    return shifted ? size / 2 : size
+  }) as Shape3
+}
+
 export function layoutTranslatedBlocks(
   inputs: MosaicBlockInput[],
 ): MosaicLayout {
@@ -115,9 +133,13 @@ export function layoutTranslatedBlocks(
     Math.min(...inputs.map((block) => block.translation[axis])),
   ) as Shape3
   const blocks = inputs.map((block): MosaicBlockLayout => {
-    const voxelOrigin = block.translation.map(
-      (translation, axis) => (translation - worldOrigin[axis]) / spacing[axis],
-    ) as Shape3
+    const voxelOrigin = block.translation.map((translation, axis) => {
+      const voxel = (translation - worldOrigin[axis]) / spacing[axis]
+      // Round off unit-conversion noise once, before both window selection
+      // and interpolation. Even a tiny remainder can cross a chunk boundary.
+      const nearest = Math.round(voxel)
+      return Math.abs(voxel - nearest) < 1e-9 ? nearest : voxel
+    }) as Shape3
     return { ...block, voxelOrigin }
   })
   const shape = [0, 1, 2].map((axis) =>

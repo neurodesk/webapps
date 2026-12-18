@@ -59,3 +59,65 @@ test('releases an active slot immediately when obsolete work is aborted', async 
   assert.equal(await replacement, 'ready')
   assert.deepEqual(started, ['obsolete', 'replacement'])
 })
+
+test('navigation holds starts, discards intermediate tiles and dispatches the newly active pane first', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const pool = new AbortableTaskPool(1)
+  const obsolete = new AbortController()
+  const live = new AbortController()
+  let focused = 'axial'
+  const started = []
+  const enqueue = (plane, tile, signal = live.signal) =>
+    pool.run(signal, async () => started.push(tile), () =>
+      focused === plane ? 'active' : 'visible',
+    )
+
+  pool.deferStarts(120, 450)
+  const axial = enqueue('axial', 'axial centre')
+  const outdated = enqueue('coronal', 'intermediate level', obsolete.signal)
+  const coronal = enqueue('coronal', 'coronal centre')
+  const edge = enqueue('coronal', 'coronal edge')
+  t.mock.timers.tick(100)
+  focused = 'coronal'
+  pool.deferStarts(120, 450)
+  obsolete.abort()
+  await assert.rejects(outdated, { name: 'AbortError' })
+  t.mock.timers.tick(119)
+  await Promise.resolve()
+  assert.deepEqual(started, [])
+  t.mock.timers.tick(1)
+  await Promise.all([axial, coronal, edge])
+  assert.deepEqual(started, ['coronal centre', 'coronal edge', 'axial centre'])
+})
+
+test('continued panning leaves room for other panes and releasing flushes immediately', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const pool = new AbortableTaskPool(1)
+  const signal = new AbortController().signal
+  const started = []
+  const enqueue = (tile, focused) =>
+    pool.run(signal, async () => started.push(tile), () => focused ? 'active' : 'visible')
+  pool.deferStarts(75, 200)
+  const pending = [
+    pool.run(signal, async () => started.push('coarse'), () => 'fallback'),
+    enqueue('sagittal', false),
+    enqueue('axial centre', true),
+    enqueue('axial neighbour', true),
+    enqueue('axial edge', true),
+  ]
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(60)
+    pool.deferStarts(75, 200)
+  }
+  await Promise.resolve()
+  assert.deepEqual(started, [])
+  t.mock.timers.tick(20)
+  await Promise.all(pending)
+  assert.deepEqual(started, ['axial centre', 'axial neighbour', 'sagittal', 'axial edge', 'coarse'])
+
+  pool.deferStarts(75, 200)
+  const last = enqueue('release', true)
+  pool.resumeStarts()
+  await last
+  assert.equal(started.at(-1), 'release')
+})

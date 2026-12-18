@@ -1,7 +1,6 @@
 import { registerAppAutomation, createNiivueAdapter, type OperationContext } from '@neurodesk/webapp-components/automation'
 import NiiVue, {
   type ChunkedVolumeFetch,
-  type ChunkedVolumeSource,
   type ChunkPlan,
   chunkVolumeGrid,
   createStreamingNVImage,
@@ -74,6 +73,7 @@ import {
   type PrototypeFovBounds,
 } from './adaptive_streaming_fov_prototype.ts'
 import { AbortableTaskPool } from './abortable_task_pool'
+import { readRegion } from './region_reads'
 import { getBackendFromUrl } from './backend'
 import { hostingCatalog, initialSource, type OmezarrSourceId } from './catalog'
 import {
@@ -98,10 +98,9 @@ import {
   type OmeroMetadata,
 } from './rgb_omezarr'
 import type { RgbaPlaneChunkSource } from './volume_plane_source'
-import {
-  decodeCompactShareState,
-  encodeCompactShareState,
-} from './compact_share_state.ts'
+import { encodeCompactShareState } from './compact_share_state.ts'
+import type { InitialShare } from './initial_share.ts'
+import { startupMetadata, takeInitialShare } from './startup.ts'
 import {
   DEFAULT_LAYOUT_ID,
   LAYOUT_PRESET,
@@ -119,6 +118,7 @@ import {
 import { formatMeasuredDistance } from './nvslide_measurement.ts'
 import {
   buildDandiZarrAssetHierarchy,
+  isDandiZarrStore,
   searchDandiZarrAssets,
   type DandiZarrAssetGroup,
   type DandiZarrAsset,
@@ -155,6 +155,7 @@ import {
 import { LatestTaskQueue } from './latest_task_queue'
 import {
   layoutTranslatedBlocks,
+  mosaicTileShape,
   spatialTransformMm,
   translatedMosaicId,
   type MosaicBlockLayout,
@@ -181,7 +182,6 @@ import {
 } from './share_state'
 import {
   addStainLayer,
-  parseStainLayers,
   serializeStainLayers,
   updateStainLayer,
   type StainLayer,
@@ -1232,8 +1232,8 @@ function syncDownloadControl(): void {
     delete els.niftiEstimate.dataset.bytes
     return
   }
-  const bytes = exportByteLength(source)
   const geometry = selectedExportGeometry(source)
+  const bytes = geometryByteLength(source, geometry)
   const fileBytes = niftiFileBytes(
     geometry.shape,
     exportNiftiFormat(source).numBitsPerVoxel,
@@ -2753,17 +2753,12 @@ function committedNextbrainSubjectFromLayers(): string | null {
   return null
 }
 
-function initControlsFromUrl(params: URLSearchParams): void {
+function initControlsFromUrl({ params, layers, active, storeUrls }: InitialShare): void {
   populateNextbrainCollections()
   populateNextbrainSubjects(els.nextbrainCollection.value || 'featured')
   const explicitSource = params.get('source')
-  const storeUrls = params.getAll('url').filter(Boolean)
-  const layerPayload = params.get('layers')
-  stainLayers = sanitizeParsedLayers(parseStainLayers(layerPayload))
-  activeStainLayerId = params.get('activeLayer')
-  if (!stainLayers.some(({ id }) => id === activeStainLayerId)) {
-    activeStainLayerId = stainLayers[0]?.id ?? null
-  }
+  stainLayers = sanitizeParsedLayers(layers)
+  activeStainLayerId = active?.id ?? null
   if (!explicitSource && stainLayers.length === 0 && storeUrls.length > 0) {
     // Legacy URL-only links (without ?source=) always open as Custom URL rather
     // than being classified as the catalogue's default curated source.
@@ -2989,6 +2984,9 @@ function createTrackedZarrFetch(confineTo?: string): (request: Request) => Promi
   const exampleAssets = examples.flatMap((example) => example.files)
   return async (request: Request): Promise<Response> => {
     const fetchAsset = createExampleAssetFetch(exampleAssets, {
+      fetch: confineTo === undefined && request.url.endsWith('/.zmetadata')
+        ? startupMetadata.fetch
+        : undefined,
       onRetry: ({ status }) => recordRequest(`${status} retry ${shortZarrPath(new URL(request.url).pathname)}`),
     })
     const sent = confineTo === undefined ? request : confinedRequest(confineTo, request)
@@ -3146,10 +3144,14 @@ async function openOmezarrSource(
     withInflightReadDeduplication(baseStore),
     { cache: new ByteLruCache(ZARR_BYTE_CACHE_BYTES) },
   )
-  const wrapped = await wrapMultiscaleStore(cachedStore, {
-    forcePrecomputed: precomputed,
-    signal: readSession.signal,
-  })
+  // DANDI archive roots are already known to be Zarr. Let Zarrita try
+  // consolidated metadata directly, retaining its v3 and unbundled fallbacks.
+  const wrapped = isDandiZarrStore(storeUrl)
+    ? { store: cachedStore, format: 'ome-zarr' as const }
+    : await wrapMultiscaleStore(cachedStore, {
+        forcePrecomputed: precomputed,
+        signal: readSession.signal,
+      })
   const store =
     wrapped.format === 'ome-zarr'
       ? await withOptionalConsolidatedMetadata(
@@ -3313,37 +3315,27 @@ async function loadOmezarrSource(
   const layerId =
     confineLayerId !== undefined ? confineLayerId : activeStainLayer()?.id ?? null
   const confineTo = layerId ? agentLayerRoots.get(layerId) : undefined
-  const first = await openOmezarrSource(
-    profiles[0] as OmezarrProfile,
-    requestedBaseLevel,
-    initializeWindow,
-    decodedCache,
-    readSession,
-    confineTo,
-  )
-  requestedBaseLevel = first.baseLevel
-  if (fixedZarrLevel !== null) fixedZarrLevel = first.baseLevel
-  updateUrlFromControls()
-  shouldInitializeCustomSource = false
-  if (profiles.length === 1) return first
-  if (first.colorModel !== 'gray') {
-    throw new Error(
-      'Translated multi-store mosaics currently support single-channel grayscale OME-Zarr stores only',
-    )
-  }
-  const rest = await Promise.all(
-    profiles.slice(1).map((profile) =>
+  // Every store supplies its entire pyramid. Open them together, preserving
+  // the input order for overlap blending and the first store's display window.
+  const sources = await Promise.all(
+    profiles.map((profile, index) =>
       openOmezarrSource(
         profile,
-        first.baseLevel,
-        false,
+        requestedBaseLevel,
+        initializeWindow && index === 0,
         decodedCache,
         readSession,
         confineTo,
       ),
     ),
   )
-  const sources = [first, ...rest]
+  readSession.signal.throwIfAborted()
+  const first = sources[0]!
+  requestedBaseLevel = first.baseLevel
+  if (fixedZarrLevel !== null) fixedZarrLevel = first.baseLevel
+  updateUrlFromControls()
+  shouldInitializeCustomSource = false
+  if (profiles.length === 1) return first
   for (const source of sources) {
     if (source.dtype !== first.dtype) {
       throw new Error(
@@ -3653,11 +3645,35 @@ async function fetchMosaicRegion(
   )
 }
 
+// startHudPolling publishes these counters once per frame. A cached slice can
+// complete hundreds of reads between frames without touching the DOM.
+async function trackRegionRead(
+  source: OmezarrSource | OmezarrMosaicSource,
+  key: string,
+  read: () => Promise<Uint8Array>,
+): Promise<Uint8Array> {
+  const currentStats = stats
+  currentStats.requested.add(key)
+  currentStats.activeReads++
+  try {
+    const bytes = await read()
+    observeChunkForAutoWindow(source, bytes)
+    currentStats.completed.add(key)
+    currentStats.decodedBytes += bytes.byteLength
+    return bytes
+  } catch (error) {
+    if (!isAbortError(error)) currentStats.failures++
+    throw error
+  } finally {
+    currentStats.activeReads--
+  }
+}
+
 function createMosaicPyramidSource(
   source: OmezarrMosaicSource,
   readSession: ZarrReadSession,
-): ChunkedVolumeSource {
-  return createMosaicChunkedVolumeSource({
+): RgbaPlaneChunkSource {
+  const pyramid = createMosaicChunkedVolumeSource({
     datatypeCode: source.datatypeCode,
     levels: source.levels,
     signal: (requestSignal) =>
@@ -3671,36 +3687,36 @@ function createMosaicPyramidSource(
         request.texOrigin,
         request.texDims,
       )
-      const currentStats = stats
-      currentStats.requested.add(key)
-      currentStats.activeReads++
-      syncTileLoadingIndicator()
-      renderHud()
-      try {
-        const bytes = await fetchMosaicRegion(
+      return trackRegionRead(source, key, () =>
+        fetchMosaicRegion(
           level,
           request.texOrigin,
           request.texDims,
           request.bytesPerVoxel,
           signal,
-        )
-        observeChunkForAutoWindow(source, bytes)
-        currentStats.completed.add(key)
-        currentStats.decodedBytes += bytes.byteLength
-        renderHud()
-        return bytes
-      } catch (error) {
-        if (!isAbortError(error)) {
-          currentStats.failures++
-          renderHud()
-        }
-        throw error
-      } finally {
-        currentStats.activeReads = Math.max(0, currentStats.activeReads - 1)
-        syncTileLoadingIndicator()
-      }
+        ),
+      )
     },
   })
+  return {
+    ...pyramid,
+    tileShapes: source.levels.map(({ blocks }) =>
+      mosaicTileShape(blocks[0].level.chunkShape, blocks),
+    ),
+    sharedOverviewLevels: source.levels.map(({ blocks, shape }) => {
+      // Every strip must span the same depth in a single native slab.
+      let bytes = 0
+      for (const { voxelOrigin, level } of blocks) {
+        if (voxelOrigin[2] !== 0 || level.shape[2] !== shape[2] || level.chunkGrid[2] !== 1) {
+          return false
+        }
+        const [nx, ny] = level.chunkGrid
+        const [x, y, z] = level.chunkShape
+        bytes += nx * ny * x * y * z * (source.numBitsPerVoxel / 8)
+      }
+      return bytes <= DECODED_CHUNK_CACHE_BYTES
+    }),
+  }
 }
 
 function createOmezarrPyramidSource(
@@ -3715,7 +3731,7 @@ function createOmezarrPyramidSource(
     const signal = request.signal
       ? readSession.signalFor(request.signal)
       : readSession.lifetimeSignal
-    return reads.run(signal, async () => {
+    return readRegion(reads, request, signal, async () => {
       const level = source.levels[request.levelIndex]
       if (!level) {
         throw new Error(
@@ -3727,32 +3743,12 @@ function createOmezarrPyramidSource(
         request.texOrigin,
         request.texDims,
       )
-      const currentStats = stats
-      currentStats.requested.add(key)
-      currentStats.activeReads++
-      syncTileLoadingIndicator()
-      renderHud()
-      try {
-        const bytes = await read(level, signal)
-        observeChunkForAutoWindow(source, bytes)
-        currentStats.completed.add(key)
-        currentStats.decodedBytes += bytes.byteLength
-        renderHud()
-        return bytes
-      } catch (err) {
-        if (!isAbortError(err)) {
-          currentStats.failures++
-          renderHud()
-        }
-        throw err
-      } finally {
-        currentStats.activeReads = Math.max(0, currentStats.activeReads - 1)
-        syncTileLoadingIndicator()
-      }
+      return trackRegionRead(source, key, () => read(level, signal))
     })
   }
   return {
     datatypeCode: source.datatypeCode,
+    tileShapes: source.levels.map((level) => level.chunkShape),
     levels: source.levels.map((level) => ({
       level: level.level,
       shape: level.shape,
@@ -6938,13 +6934,7 @@ async function performReloadVolume(
 }
 
 async function main(): Promise<void> {
-  const outerParams = new URLSearchParams(window.location.search)
-  const params =
-    (await decodeCompactShareState(outerParams.get('state'))) ?? outerParams
-  for (const [key, value] of outerParams) {
-    if (key !== 'state') params.set(key, value)
-  }
-  initControlsFromUrl(params)
+  initControlsFromUrl(await takeInitialShare())
   updateUrlFromControls()
   syncStatsVisibility()
 
@@ -7711,5 +7701,5 @@ const automation = registerAppAutomation({
   operations: { 'open-url': openAutomationStore, 'open-directory': openAutomationStore },
   sourceRoots: { store: normalizeZarrStoreUrl },
 })
-const initialized = main()
+const initialized = main().finally(() => startupMetadata.dispose())
 void initialized.catch((err: unknown) => { status(errorText(err), { error: true }) })

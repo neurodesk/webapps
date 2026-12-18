@@ -4,6 +4,7 @@ import type {
 } from '@niivue/niivue'
 import { AbortableTaskPool } from './abortable_task_pool.ts'
 import type { Shape3 } from './logical_volume.ts'
+import { readRegion } from './region_reads.ts'
 
 export interface MosaicChunkedLevel {
   level: number
@@ -41,7 +42,7 @@ export function createMosaicChunkedVolumeSource<
     })),
     fetchChunk: (request) => {
       const signal = options.signal(request.signal)
-      return reads.run(signal, async () => {
+      return readRegion(reads, request, signal, async () => {
         const level = options.levels[request.levelIndex]
         if (!level) {
           throw new Error(
