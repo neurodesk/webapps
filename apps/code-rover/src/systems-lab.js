@@ -43,11 +43,12 @@ export function samplesFor(kind, code) {
   return (
     code +
     '\nsamples = ' +
-    (kind === 'autoRover' ? '[drive(s, low) for s, low in ' + JSON.stringify(driverCalls) + ']' : '[answer]')
+    (kind === 'proveLab' ? '[x, expected]' : kind === 'autoRover' ? '[drive(s, low) for s, low in ' + JSON.stringify(driverCalls) + ']' : '[answer]')
   );
 }
 export function validEntry(kind, v) {
   if (!Array.isArray(v)) return false;
+  if(kind==='proveLab')return v.length===2 && v.every(n=>Number.isSafeInteger(n)&&Math.abs(n)<=1000000)&&Math.abs(v[0])<=12;
   if (kind === 'autoRover') return v.length === 6 && v.every((x) => Number.isInteger(x) && x >= 0 && x <= 2);
   return v.length === 1 && Number.isSafeInteger(v[0]) && Math.abs(v[0]) <= (kind === 'refute' ? 12 : 1000000);
 }

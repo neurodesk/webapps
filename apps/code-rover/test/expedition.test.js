@@ -313,8 +313,8 @@ test('An explicit clear of a populated rollback record sticks. First use of an e
   again.save();
   assert.deepEqual(journal({}, {}).data, { 'week-6': { code: 'after clear' } });
 });
-test('9.0 → 10.0 → 9.0 → 10.0 preserves both notebooks and later work',t=>{
-  const k='engg1001:rover:v19';
+test('10.0 → 11.0 → 10.0 → 11.0 preserves both notebooks and later work',t=>{
+  const k='engg1001:rover:v20';
   const original={'week-3':{code:'x = 4'}};
   const snapshot=JSON.stringify(original);
   const {stored}=storageFixture(t,{[k]:snapshot});

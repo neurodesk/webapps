@@ -175,6 +175,7 @@ export function examTask(w) {
   ][w - 1];
   return { ...question, example, edge, prefix: [8, 9].includes(w) ? 'import numpy as np\n' : '' };
 }
+import {revisionLevel} from './field-revision.js';
 export function examPro(panel, { week: w, player, execute, stop, open }) {
   const q = examTask(w);
   const row = (player.data['paperlab-' + w] ??= {});
@@ -225,7 +226,11 @@ export function examPro(panel, { week: w, player, execute, stop, open }) {
     tools(0);
     work.replaceChildren(
       node('strong', 'Write by hand, then transcribe exactly'),
-      choose,action('lessHelp','Remove one layer of help',()=>{
+      choose,...(player.data['lens-'+w]?.practice?.length?[action('recommendedHelp','Use suggested support · '+levels[revisionLevel(player.data,w)],()=>{
+        const select=choose.querySelector('select');
+        select.value=String(revisionLevel(player.data,w));
+        select.dispatchEvent(new Event('change'));
+      })]:[]),action('lessHelp','Remove one layer of help',()=>{
         const select=choose.querySelector('select');
         select.value=String(Math.max(0,+select.value-1));
         select.dispatchEvent(new Event('change'));

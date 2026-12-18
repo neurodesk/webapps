@@ -49,7 +49,11 @@ import {reviewList} from './after-class.js';
 import {reviewLabel,reviewLab} from './review-lab.js';
 import {clinic} from './clinic-ui.js';
 import {freight} from './freight.js';
+import {fieldLabs} from './field-labs.js';
+import {practiceBook} from './field-notebook.js';
 const modes = [
+  ['fieldwork','Engineering field labs'],
+  ['mistakes','Misconception notebook · adaptive practice'],
   ['after','After class · personal revision'],
   ['clinic','Pip · repair lab and exam rescue'], ['freight','Mars · the supply line'],
   ['home', 'My day'], ['studio','Engineering notebooks'], ['mentor','Ask Pip'], ['papers','Written exam journey'], ['hands','Build visually'], ['proof','My independent record'],
@@ -115,6 +119,8 @@ const modes = [
   ['showcase', 'My portfolio'],
 ];
 const start = {
+  fieldwork:fieldLabs,
+  mistakes:practiceBook,
   after:reviewLab,clinic,freight,
   hands,proof,
   mix,play:games, track:trainingGrid, compare:pairedLab, confidence:calibration,
@@ -198,9 +204,9 @@ function overview(panel, ctx) {
   controls.id='dayChoices';
   controls.append(
     cta,
-    action('dayPlay', 'Play · Games and challenges', () => open('play')),
-    action('prepare', 'Practise · '+(draft?'Resume mock':'Exams and revision'), () => open(draft?'mock':'journey')),
-    action('todayJoin', 'Join Class · '+ (live ? 'Rejoin '+live.code : 'Live classroom'), () => view('live')),
+    action('dayPlay', 'Practise · Games and challenges', () => open('play')),
+    action('todayJoin', 'Live · '+ (live ? 'Rejoin '+live.code : 'Join a class'), () => view('live')),
+    action('prepare', 'Exam · '+(draft?'Resume mock':'Papers and revision'), () => open(draft?'mock':'journey')),
   );
 
   [...controls.children].forEach((button,i)=>{
@@ -226,6 +232,7 @@ function overview(panel, ctx) {
       action('today-daily','Five-minute check-in · W'+focus.w,()=>open('daily',focus.w)),
       action('startSmall','Beginner mode',()=>open('beginner')))),
   );
+  next.append(group(action('fieldToday','Engineering field labs',()=>open('fieldwork',w)),action('mistakeBook','My misconception notebook',()=>open('mistakes',w)),action('inspectNow','Execution microscope',()=>open('memory',w))));
   if(review)next.prepend(action('classReview',reviewLabel(review),()=>open('after',review.w)));
   next.append(group(action('afterPractice','After class · new exam case',()=>open('after',w)),action('portfolioHome','My engineering portfolio',()=>open('showcase',w))));
   if(later)next.prepend(action('dueFollow','Seven-day check due · Week '+later,()=>open('follow',later)));
@@ -246,7 +253,7 @@ function overview(panel, ctx) {
   next.append(personalCoach(ctx),flashcards(ctx),action('myRecord','My independent record',()=>open('proof',w)));
   now.append(featured,lecture);
   layout.append(now,box(dailyCard(ctx),next,practical));
-  panel.append(controls,group(toggle),layout,directory('Learn · all activities', 'studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','after clinic papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
+  panel.append(controls,group(toggle),layout,directory('Learn · all activities', 'fieldwork studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','mistakes after clinic papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
   return ()=>{campus.stop();panorama.stop();};
 }
 function directory(title,ids,open){
@@ -263,7 +270,7 @@ function games(panel,ctx){
     disclose('My original settlement · '+completed+' / 14 districts'+(completed===14?' · Launch!':''),settlement(districts,w),note('Mission passes, repairs and live contributions build your districts. Flight systems are separate engineering contracts.')),
     group(action('tryCareer','Engineer a system',()=>open('career')),action('friends','Play with friends',()=>open('friends'))));
   panel.append(node('strong','Play · Mars league','rover-title'),
-    group(action('testTrack','Race Python rovers',()=>open('track')),action('grandPrixRoom','Join a live competition',()=>view('live')),action('garageNow','Build a robot',()=>open('circuit',w)),action('playFootball','Robot football',()=>open('football'))),
+    group(action('modelField','Solve an engineering lab',()=>open('fieldwork',w)),action('testTrack','Race Python rovers',()=>open('track')),action('grandPrixRoom','Join a live competition',()=>view('live')),action('garageNow','Build a robot',()=>open('circuit',w)),action('playFootball','Robot football',()=>open('football'))),
     story,group(action('growCreature','Code creatures',()=>open('critter')),action('classGames','Class challenges',()=>open('library'))),
     directory('Explore and race','valley creator race robots survey tycoon snapshot',open));
 }
@@ -393,9 +400,9 @@ export function todayPanel(deps) {
     const options=[...selector.options];
     for (const [heading, ids] of [
       ['Start here','home mentor studio papers beginner book hands'],
-      ['Class and projects','slides review projects career datasets capstone notes recap library creator showcase ready'],
+      ['Class and projects','fieldwork slides review projects career datasets capstone notes recap library creator showcase ready'],
       ['Play','play freight track circuit football critter world story friends race robots tycoon survey valley drill teach'],
-      ['Revision','after clinic proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
+      ['Revision','mistakes after clinic proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
       ['Explore',''],
     ]) {
       const group=node('optgroup');
@@ -416,6 +423,8 @@ export function todayPanel(deps) {
       url.searchParams.set('project', i + 1);
       history.replaceState(null, '', url);
     }
+    // On entering a Python lab overlap reading time with the cold interpreter start.
+    if (mode==='fieldwork'&&!deps.room()&&!$('lowData').checked)void deps.notebook.prepare([]);
     cleanup = start[mode](panel, { ...deps, week, index, mode, execute, open, stop, selectedStudio, selectStudio });
     if(mode==='home'&&deps.player.data.simpleHome===1){
       tabs.hidden=true;

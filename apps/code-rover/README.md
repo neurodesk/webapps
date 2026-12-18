@@ -2,6 +2,31 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 11.0 · Engineering control room
+
+**Venue rehearsal pending.** Publish for supervised, ungraded practice. Before a large lecture, run a Week 8 pilot with 20–30 people on the actual lecture Wi-Fi. In **Live → Lecturer desk → Lecture theatre pilot**, enter the expected and observed attendance separately. Record the cold NumPy time, use **Go to next unchecked item** and tick only what you have seen. Check the back row, keyboard, phone and tablet, low bandwidth, disconnection, paper fallback and projector recovery. **Save pilot report** includes outstanding items. A completed checklist is a self-report. Simulated students cannot establish venue readiness.
+
+### A first session
+
+1. Use **Check classroom**. Open **Classroom campaign → Engineering control room** and choose an island power grid, city transport or a Mars settlement. Run all three shifts. Students rotate across three desks. Each desk needs at least three submissions and at least half correct to operate fully. Otherwise the source adds no extra capacity, transfer loses another two units or the consumer cannot draw reserve. The reserve rises to six on a fully successful shift and drops by two to a minimum of zero otherwise.
+2. Choose the next fault before closing a shift. Its effect starts on the next prompt. Try a supply outage, a damaged transfer or a demand surge. Review the delivery history with the room. In a small group the fallback can prevent full delivery even with correct answers.
+3. In **Class vs lecturer**, choose a starting defect. Students submit a test input and its expected output. A valid prediction must also expose the bug. Use **Incident investigation** to compare three flow meters, calculate a signed correction and defend one of three explanations aloud. Only integers go to the room. The oral defence is unmarked. Results from small or unanimous groups can reveal individual answers.
+4. Close the semester with **Home port**. The animation and its text log show all 14 systems. Live repairs take priority over spares from relay stations, beacons and city links carried by the lecturer. Remaining systems use reserve so a missed week cannot block docking.
+
+### Independent practice
+
+- **Learn, Practise, Live and Exam** open the existing course, games, classroom and revision tools. All weeks remain accessible without an account. The live room requires a connection. Install solo practice before going offline.
+- [Execution microscope](https://engg1001.sciget.org/?today=memory&week=8) steps over calls and advances to a displayed change in a recorded run. Compare a view and a copy using array coordinates, byte strides and buffer labels. It shows at most 200 events, six calls and four arrays of twelve cells, with abbreviated values.
+- [My misconception notebook](https://engg1001.sciget.org/?today=mistakes&week=8) connects local mistakes and lecture repairs to new engineering problems. It keeps ten recent attempts per week, including the first prediction, hints and later repairs. Two consecutive correct first answers without hints remove planning prompts. A miss brings guidance back. Print a fresh paper and its separate matching key, or continue to a personalised mock or written practice. These records do not predict grades.
+- [Engineering field labs](https://engg1001.sciget.org/?today=fieldwork&week=8) use synthetic data for solar storage, structural movement, autonomous vehicles, flood depth, optical signals, traffic queues and reliability. Each model includes assumptions, 24 records, a slider, a text table and CSV inputs. Write a Python function, then test it on the displayed series and changed inputs. Solar and vehicle policies can trade performance for margin within the constraints. The models are simplified teaching examples.
+- On regular connections, entering a field lab prepares Python locally. The first interpreter load can fetch requested packages alongside its dependencies. The classroom defaults to loading on Run when the browser reports data saving or 2G. **Low bandwidth** also defers automatic preparation on other networks. No draft runs automatically.
+
+### Teaching review and storage
+
+The private touch desk suggests a teaching move using completed checks with at least three responses. **Tutor → Semester analytics and backup** includes a searchable demonstration and intervention library. Open **Semester misconception map** for a timed 50-minute tutorial, a separate tutor guide and follow-up plans that require approval. Label completed sessions under **Compare teaching approaches**. The evaluation download compares each session’s last eligible result for matching weeks, tasks and stages. Groups, examples and help can differ. Results describe practice and cannot establish a teaching effect.
+
+Export both backups before changing versions. Progress v21 and semester 19 retain the previous v20 and semester 18 copies on a normal upgrade. The older app cannot show newer work. Changes during rollback merge on return. End rooms before changing versions, then reload online and update installed practice. No Blackboard connection is used.
+
 ## Code Rover 10.0 · Engineering teamwork
 
 **Venue rehearsal pending.** Before a full lecture, rehearse in the venue with 20–30 people. Use Week 8, a phone starting Python for the first time, keyboard and touch controls, the back-row display, a disconnect and rejoin, and the offline paper fallback. Simulated rooms cannot establish campus Wi-Fi coverage. Everything here is ungraded. The service checks numbers and cannot verify Python authorship.

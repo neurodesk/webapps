@@ -1,0 +1,157 @@
+// One disposable class, three control desks, an investigation and the semester return.
+import assert from 'node:assert/strict';
+import { chromium, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { dispatchRounds } from '../src/dispatch.js';
+import { systemsRounds } from '../src/systems-lab.js';
+const url = process.env.COURSE_TEST_URL || 'http://127.0.0.1:49771/';
+const start = Date.now(),
+  errors = [];
+const browser = await chromium.launch();
+const see = (p, id, text) => expect(p.locator(id)).toContainText(text, { timeout: 20000 });
+async function visit(path, host = false) {
+  const p = await browser.newPage({
+    viewport: { width: host ? 1200 : 320, height: 800 },
+    serviceWorkers: 'block',
+    reducedMotion: 'reduce',
+  });
+  p.setDefaultTimeout(18000);
+  p.on('pageerror', (e) => {
+    console.error(e.message);
+    errors.push(e.message);
+  });
+  p.on('websocket', (ws) => {
+    ws.on('framereceived', ({ payload }) => {
+      if (payload === 'pong') return;
+      const f = JSON.parse(payload);
+      if (!host && (f.term || f.rows || f.campaignDesk || f.support)) errors.push('private data');
+      if (
+        /"(?:desks|report|solution|fault|reason|seed|roles|reserve|lanes|hits|loads|nextFault|bug|results)":/.test(
+          JSON.stringify(f.campaign),
+        )
+      )
+        errors.push('answer leak');
+      if (f.campaign) p.round = f.campaign;
+    });
+    if (!host)
+      ws.on('framesent', ({ payload }) => {
+        if (String(payload).includes('PRIVATE_LAB')) errors.push('source left browser');
+      });
+  });
+  await p.goto(url + path);
+  return p;
+}
+const host = await visit('?live=1&week=8', true);
+try {
+  await host.click('#createRoom');
+  await see(host, '#classCode', 'Room ');
+  const code = (await host.innerText('#classCode')).split(' ')[1];
+  const student = await visit('?room=' + code);
+  await student.check('#lowData');
+  await student.click('#joinRoom');
+  await see(student, '#pythonReady', 'Low bandwidth');
+  const [display] = await Promise.all([host.context().waitForEvent('page'), host.click('#openDisplay')]);
+  display.on('pageerror', (e) => errors.push(e.message));
+  await host.click('#deskLabel');
+  await host.locator('summary').filter({ hasText: 'Lecture theatre pilot' }).click();
+  await host.click('#pilotNext');
+  assert(await host.evaluate(() => document.activeElement.type === 'checkbox'));
+  await host.keyboard.press('Space');
+  await see(host, '#pilotProgress', '1 of ');
+  const [file] = await Promise.all([host.waitForEvent('download'), host.click('#pilotExport')]);
+  const report = await readFile(await file.path(), 'utf8');
+  assert(
+    report.includes('Venue rehearsal pending') && report.includes('[ ]') && !report.includes('PRIVATE_LAB'),
+  );
+  await host.locator('summary').filter({ hasText: 'Lecture theatre pilot' }).click();
+  await host.click('#campaignSetup summary');
+  await host.selectOption('#liveWeek', '8');
+  for (const kind of ['operations', 'proveLab', 'tribunal', 'allSystems']) {
+    await host.selectOption('#campaignGame', kind);
+    if (kind === 'operations') await host.selectOption('#operationsPlant', '1');
+    if (kind === 'proveLab') await host.selectOption('#lecturerBug', '0');
+    await host.click('#launchCampaign');
+    for (let i = 0; i < 3; i++) {
+      const title = (dispatchRounds[kind] || systemsRounds[kind])[i];
+      await Promise.all([
+        see(host, '#campaignStage', title),
+        see(student, '#campaignStage', title),
+        see(display, 'body', title),
+      ]);
+      const e = student.round;
+      assert.equal(e.kind, kind);
+      assert.equal(e.stage, i);
+      await expect(
+        display.locator('#nextFault,#lecturerBug,#controlAdvice,#pilotProgress,#campaignPython'),
+      ).toHaveCount(0);
+      let answer = 'answer = 1';
+      if (kind === 'operations') {
+        await see(display, 'body', ['routine operation', 'platform closure', 'bus breakdown'][i]);
+        if (i < 2) await host.selectOption('#nextFault', String(2 - i));
+        const desk = await student
+          .locator('#campaignStage strong')
+          .filter({ hasText: 'Your task' })
+          .innerText();
+        answer =
+          e.prompt.starter +
+          '\nanswer = ' +
+          (desk.includes('Depot')
+            ? 'demand + loss'
+            : desk.includes('Transfer')
+              ? 'supply - loss'
+              : 'max(0, demand - supply + loss - reserve)');
+      }
+      if (kind === 'proveLab') {
+        const [, spec, actual] = e.prompt.code.split('\n').map((s) => s.split(' · ')[1]);
+        assert([spec, actual].every((s) => /^[ xint()0-9+/>=*-]+$/.test(s)));
+        answer =
+          'for x in range(-12,13):\n    expected = ' +
+          spec +
+          '\n    if expected != ' +
+          actual +
+          ':\n        break';
+      }
+      if (kind === 'tribunal') {
+        const rows = e.prompt.code
+          .split('\n')
+          .slice(1, 4)
+          .map((s) => Number(s.split(' · ')[1].split(' ')[0]));
+        const mid = [...rows].sort((a, b) => a - b)[1],
+          index = rows.findIndex((v) => v !== mid);
+        answer =
+          'answer = ' +
+          [index + 1, mid - rows[index], Number(e.prompt.code.match(/(\d) · Two channels/)?.[1])][i];
+      }
+      await student.fill('#campaignPython', answer + '\nprint("PRIVATE_LAB")');
+      await student.click('#runCampaign');
+      await expect(student.locator('#sendCampaign')).toBeEnabled({ timeout: 65000 });
+      await see(student, '#campaignFeedback', 'PRIVATE_LAB');
+      await student.click('#sendCampaign');
+      await see(student, '#campaignReceipt', 'recorded');
+      await see(host, '#campaignStage', '1 submitted');
+      if (kind === 'operations' && i === 1) {
+        await student.reload();
+        await see(student, '#campaignReceipt', 'recorded');
+      }
+      await host.click('#sealCampaign');
+      if (kind !== 'allSystems') await see(student, '#campaignStage', 'Your last entry · Accepted');
+      if (i === 2) await see(host, '#campaignStage', 'Results');
+      assert(
+        await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        kind + ' overflow',
+      );
+    }
+    if (kind === 'operations') await see(display, 'body', '3 shifts fully supplied');
+    if (kind === 'allSystems') await see(display, 'body', 'Reserve-assisted docking');
+    console.log(kind, 'verified in', Math.round((Date.now() - start) / 1000), 's');
+  }
+  assert.deepEqual(errors, []);
+} finally {
+  host.once('dialog', (d) => d.accept());
+  await host.evaluate(() => document.querySelector('#endClass')?.click()).catch(() => {});
+  await host
+    .locator('#lounge:visible')
+    .waitFor({ timeout: 6000 })
+    .catch(() => {});
+  await browser.close();
+}

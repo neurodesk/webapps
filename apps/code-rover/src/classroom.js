@@ -221,10 +221,14 @@ function poll(s, send, changed) {
   announce('classReason', s.reason ? (s.me?.choice === s.answer ? 'Correct · +10 points! ' : '') + s.reason : message);
 }
 
+import {metered} from './kernel.js';
 import {recordLesson} from './after-class.js';
 export function classroom({ player,awards,canFollow,openPractice,view, select, current, notebook, earn, lesson, joinField, joinFlight, endFlight }) {
   let state, room, playing, pending, custom, offset = 0, connected = false, runNumber = 0;
   let warmup, finishGuard, guarded = false;
+  const lowData=$('lowData');
+  lowData.checked=metered(navigator.connection);
+  lowData.onchange=()=>{if(connected&&state)preheat(state)};
   const hosted = import.meta.env.BASE_URL === '/' && location.protocol.startsWith('http');
   const invite = new URL(location.href).searchParams.get('room')?.trim().toUpperCase();
   const rally = landscape($('loungeArt'));
@@ -304,13 +308,17 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     clearTimeout(warmup);
     show('pythonReady', !s.host);
     if (s.host) return;
-    if ($('lowData').checked || s.quiet) {
-      announce('pythonReady', 'Low bandwidth · Python loads on Run.');
+    warmup=null;
+    if (lowData.checked || s.quiet || s.hold) {
+      announce('pythonReady', s.hold?'Room paused · preparation on hold.':'Low bandwidth · Python loads on Run.');
       send({type:'ready',value:'paper'});
       return;
     }
-    send({type:'ready',value:'waiting'});
     const imports = (s.campaign?activity(s.campaign.week,false):taskFor(s))?.imports || [];
+    if(notebook.readyFor(imports)){
+      announce('pythonReady','Python ready');send({type:'ready',value:'ready'});return;
+    }
+    send({type:'ready',value:'waiting'});
     announce('pythonReady', 'Preparing Python on this device…');
     // Stagger the course downloads while the class gathers and votes.
     const delay = s.phase === 'code' ? 0 : Math.random() * (s.phase === 'lobby' ? 8000 : 3500);
@@ -477,7 +485,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     if(s.me||s.host)rememberStage(s);
     if (s.me && !s.host) recordLesson(player,s);
     const reconnect = !connected;
-    const reheat = reconnect || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet;
+    const reheat = reconnect || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet || !!state?.hold!==!!s.hold;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;
     const justPassed = !state?.me?.passed && s.me?.passed;
     if (changed) custom = s.assignment ? customMission(s.assignment, s) : null;

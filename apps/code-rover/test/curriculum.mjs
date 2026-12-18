@@ -68,6 +68,32 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+import {application as transferProblem} from '../src/field-revision.js';
+import {instruments as labs,scenarios,starter as fieldStarter,labProgram,assess} from '../src/field-models.js';
+import {labAnswer} from './field-answers.js';
+for(let w=1;w<=14;w++)for(let v=0;v<108;v++){
+  const q=transferProblem(w,v);
+  assert.equal(run('',q.expression)[1],q.answer,q.prompt);
+}
+for(const [id,lab] of labs.entries()){
+  for(const setting of lab.range){
+    const test=scenarios(id,setting);
+    for(const code of [fieldStarter,labAnswer(id),labAnswer(id,true)]){
+      const values=run(labProgram(code,test),'samples')[1];
+      assert.equal(values.length,48);
+      const failed=test.map((t,i)=>assess(id,t,values.slice(24*i,24*i+24)));
+      assert.equal(failed.some(Boolean),code===fieldStarter,lab.name+' · '+setting+' · '+failed.join(' '));
+    }
+  }
+}
+console.log('1,512 applications and seven labs checked with two Python strategies, three settings, changed data and negative controls.');
+import {prepareDispatch,dispatchPrompt} from '../live/dispatch.js';
+for(let bug=0;bug<3;bug++)for(let stage=0;stage<3;stage++)for(const seed of [0,7,68,0xffffffff]){
+  const e={kind:'proveLab',stage,seed};prepareDispatch(e,{bug});
+  const [,required,claim]=dispatchPrompt(e,seed).code.split('\n').map(s=>s.split(' · ')[1]);
+  const truth=run('','[[x,'+required+','+claim+'] for x in range(-12,13) if ('+required+') != ('+claim+')]')[1];
+  assert.deepEqual(e.solution,truth);
+}
 import {samplesFor,roleIndex,transferCase} from '../src/systems-lab.js';
 import {systemPrompt,enterSystem,launchSystems} from '../live/systems-lab.js';
 // Independent Python calculations for the data shown on screen. Check every
@@ -290,6 +316,14 @@ const patterns=programs(samples(routeExample+fleetRunner([1,2,3,4].map(stock))))
 assert(race(stock(1),decode(patterns[0])).win);
 console.log('504 rescue solutions, 504 starters, 336 unseen prediction cases and four robot policies checked in Python.');
 py.runPython("import json");py.runPython(readFileSync(new URL('../src/trace.py',import.meta.url),'utf8'));
+for(const [i,name] of [[5,'Loop visits'],[6,'Matrix slices'],[7,'Nested calls']]){
+ const [title,code]=memoryLessons[i];assert.equal(title,name);
+ const {events,error}=JSON.parse(py.runPython('_rover_trace('+JSON.stringify(code)+', {}, dict(memory=True,microscope=True))'));
+ assert(!error);
+ if(i===5)assert.equal(events.filter(e=>e.line===4&&e.event==='line').length,3);
+ if(i===6){const [a,col,row]=events.at(-1).arrays;assert(a[3]);assert.equal(a[3],col[3]);assert.notEqual(col[3],row[3]);assert.deepEqual(a[4][1],['[0,1]','11']);}
+ if(i===7)assert(events.some(e=>e.calls.map(c=>c[0]).join('/')==='output/loss'));
+}
 const encodedTrace=JSON.parse(py.runPython('_rover_trace("print(chr(55296))", {}, dict(motion=True))'));
 assert.equal(encodedTrace.error ?? '', '');
 assert.equal(encodedTrace.events.at(-1).output.trim().charCodeAt(0),55296);
@@ -398,7 +432,7 @@ for (let week=1;week<=14;week++){
     }
   }
 }
-console.log('All 28 faulty examples, 28 repairs, 24 engineering cases and five memory examples checked in Pyodide.');
+console.log('All 28 faulty examples, 28 repairs, 24 engineering cases and '+memoryLessons.length+' memory examples checked in Pyodide.');
 for (let week=1;week<=14;week++){
   const q=investigation(week);
   assert.equal(run(q.code)[0],q.answer);

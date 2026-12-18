@@ -39,7 +39,7 @@ try {
   await expect(cold.locator('#labResult')).toContainText('Alarms', { timeout: 100000 });
   await expect(cold.locator('#studyPanel img')).toBeVisible();
   console.log('Cold offline page executed NumPy and plotted a Matplotlib chart.');
-  for(const mode of ['home','mentor','after','showcase','clinic','freight','studio','papers','book','proof','confidence','compare','play','track','datasets','story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
+  for(const mode of ['home','fieldwork','mistakes','memory','mentor','after','showcase','clinic','freight','studio','papers','book','proof','confidence','compare','play','track','datasets','story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
     await cold.goto(url+'?today='+mode+'&week=8');
     await expect(cold.locator('#todayMode')).toHaveValue(mode);
     if(mode==='home'){
@@ -47,6 +47,8 @@ try {
       await cold.click('#rideRover');
       await expect(cold.locator('#campusLocation')).toContainText('Driving');
     }
+    if(mode==='fieldwork')await expect(cold.locator('#fieldGraph')).toBeVisible();
+    if(mode==='mistakes')await expect(cold.locator('#adaptiveBegin')).toBeVisible();
     if(mode==='after')await expect(cold.locator('#freshApplication')).toBeVisible();
     if(mode==='papers')await expect(cold.locator('#paperPhoto')).toHaveAttribute('capture','environment');
     if(mode==='mentor'){

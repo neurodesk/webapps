@@ -1,12 +1,17 @@
+export function metered(link){return !!link&&(!!link.saveData||['slow-2g','2g'].includes(link.effectiveType))}
 let pausedForPaper=false;
 export function holdRuns(value){pausedForPaper=Boolean(value)}
 export class Notebook {
   worker = null;
+  prepared = new Set();
+
+  readyFor(imports=[]){return !!this.worker && imports.every(name=>this.prepared.has(name))}
 
   // Prepare only the interpreter and packages. Never execute a draft on join.
-  async prepare(imports) {
+  async prepare(imports=[]) {
     while (this.warming) await this.warming;
     if (this.worker?.onmessage) return 'Python is running';
+    if(this.readyFor(imports))return 'Python ready';
     const controller = this.preparer = new AbortController();
     this.warming = this.request({ imports, checks: [] }, '', controller.signal, null, '', true)
       .then(() => 'Python ready', () => 'Start Python with Run when you’re ready.')
@@ -46,7 +51,10 @@ export class Notebook {
         if (error) {
           this.dispose();
           reject(error);
-        } else resolve(result);
+        } else {
+          for(const name of imports)this.prepared.add(name);
+          resolve(result);
+        }
       };
       const abort = () => finish(null, signal.reason);
       let timer = setTimeout(() => finish(null, new Error('Python took too long to start. Try running again.')), 90000);
@@ -79,6 +87,7 @@ export class Notebook {
 
   dispose() {
     this.preparer?.abort();
+    this.prepared.clear();
     this.worker?.terminate();
     this.worker = null;
   }

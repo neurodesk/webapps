@@ -89,13 +89,13 @@ test('local classroom review, changed inputs, first prediction, accessible expla
   await narrow(p);
   expect(errors).toEqual([]);
 });
-test('teacher can review a flagged topic, save a private guide and plan a follow-up after a semester 17 upgrade', async ({
+test('teacher can review a flagged topic, save a private guide and plan a follow-up after a semester 18 upgrade', async ({
   page: p,
 }) => {
   test.setTimeout(50000);
   p.setDefaultTimeout(15000);
   const old = JSON.stringify({
-    schema: 17,
+    schema: 18,
     goal: 12,
     plans: {},
     records: {
@@ -126,7 +126,7 @@ test('teacher can review a flagged topic, save a private guide and plan a follow
   const term = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)), semesterKey);
   expect(term.plans[8].steps).toContain('demo');
   const exported = await download(p, '#exportTerm');
-  expect(JSON.parse(exported).schema).toBe(18);
+  expect(JSON.parse(exported).schema).toBe(19);
   expect(readTerm(exported).plans[8]).toEqual(term.plans[8]);
   // A group imported a separate archive while the previous release was active.
   const prior = JSON.parse(old);
@@ -173,7 +173,7 @@ test('restoring 9.0 work offers to keep after-class repair and map data even wit
   const saved = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)), progressKey);
   for (const [key, item] of Object.entries({ ...work, ...restored })) expect(saved[key]).toMatchObject(item);
 });
-test('9.0 progress remains byte-identical and a newer tab can still read older work', async ({ page: p }) => {
+test('10.0 progress remains byte-identical and a newer tab can still read older work', async ({ page: p }) => {
   const old = JSON.stringify({ 'week-8': { code: 'print(8)' }, 'lens-1': { systems: 5 } });
   await p.addInitScript(
     ([k, t]) => {

@@ -52,7 +52,7 @@ try {
         ).status,
     );
     assert.equal(code, 409);
-    await host.route('**/api/edition', (route) => route.fulfill({ json: { edition: 'course-11' } }));
+    await host.route('**/api/edition', (route) => route.fulfill({ json: { edition: 'course-12' } }));
     await host.click('#createRoom');
     await see(host, '#connection', 'reload');
     await host.unroute('**/api/edition');
@@ -83,7 +83,7 @@ try {
     assert.equal(status, 4410, 'a stale ' + role + ' should get the reload prompt');
   }
   const a = await visit('?room=' + room);
-  await a.route('**/api/edition', (route) => route.fulfill({ json: { edition: 'course-11' } }));
+  await a.route('**/api/edition', (route) => route.fulfill({ json: { edition: 'course-12' } }));
   await a.click('#joinRoom');
   await see(a, '#connection', 'reload');
   await a.unroute('**/api/edition');

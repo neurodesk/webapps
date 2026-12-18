@@ -8,6 +8,8 @@ import {
   countLinks,
   driveCycle,
 } from './systems-lab.js';
+import {dispatchRounds,dispatchGame} from './dispatch.js';
+import {outputPanel, homecoming} from './control-display.js';
 import { garages } from './festival.js';
 import { animation } from './voyage-art.js';
 
@@ -93,19 +95,21 @@ function race(board) {
 export function systemsBoard(e) {
   const k = e.kind;
   const card = box(
-    node('strong', (e.closed ? 'Results' : e.stage + 1 + ' / 3') + ' · ' + systemsRounds[k][e.stage]),
+    node('strong', (e.closed ? 'Results' : e.stage + 1 + ' / 3') + ' · ' + (systemsRounds[k]||dispatchRounds[k])[e.stage]),
   );
   if (e.reveal) card.append(note(e.reveal));
   if (!e.closed) {
     e.prompt.code.split('\n').forEach((line, i) => {
-      const example = (k === 'inquiry' && i === 2) || (k === 'refute' && i > 0);
+      const example = (k === 'inquiry' && i === 2) || (['refute','proveLab'].includes(k) && i > 0) || (k==='tribunal' && i>=1 && i<=3);
       card.append(example ? codeBlock(line) : node('p', line));
     });
     for (const choice of e.prompt.choices || []) {
       card.append(k === 'relayLab' ? codeBlock(choice) : node('p', choice));
     }
   }
-  if (k === 'districts' || k === 'allSystems') card.append(dispatchMap(e.grid));
+  if (k==='allSystems' && e.dispatch)card.append(homecoming(e));
+  if (k==='operations' && e.dispatch)card.append(outputPanel(e));
+  if (k==='districts' || (k==='allSystems'&&!e.dispatch)) card.append(dispatchMap(e.grid));
   if (e.ending) card.append(node('strong', e.ending));
   if (e.board) {
     card.append(
@@ -149,14 +153,20 @@ export function systemsEntry({ e, me, entry, area, output, run, stop, submit, co
     entry.append(prompt, more, note('Clues are private. Class results can include guided solutions.'));
   }
   const auto = e.kind === 'autoRover';
+  const proving=e.kind==='proveLab';
+  if(e.kind==='tribunal'&&e.stage===2){
+    entry.append(note('Explain your evidence aloud. Only the numbered choice is sent or scored.'));
+  }
   entry.append(
     note(
       auto
         ? 'Only six speed choices travel. Crew totals add each heat’s mean distance rounded to the nearest unit.'
-        : 'Send one whole number as answer. Each heat earns the rounded crew percentage correct.',
+        : proving?'Send two integers, x and expected. The class wins a round with three or more entries and at least half valid tests. Win two rounds to take the match.'
+        : dispatchGame(e.kind)?'Set answer to one integer. Each stage needs three replies and half correct. No code travels.':'Send one whole number as answer. Each heat earns the rounded crew percentage correct.',
     ),
   );
-  entry.append(
+  if(dispatchGame(e.kind))entry.append(note('Practice only. With three or more replies, a unanimous group can reveal individual results.'));
+  if(!dispatchGame(e.kind))entry.append(
     note(
       'Standings need three players per crew in every heat. Unanimous answers can reveal individual choices.',
     ),
@@ -189,7 +199,7 @@ export function systemsEntry({ e, me, entry, area, output, run, stop, submit, co
     if (!validEntry(e.kind, out.samples)) {
       summary.textContent = auto
         ? 'Return a whole speed between 0 and 2 in every state.'
-        : e.kind === 'refute'
+        : proving?'Use an integer x from −12 to 12 and a whole expected value.': e.kind === 'refute'
           ? 'Enter a whole input from −12 to 12.'
           : 'Assign a whole number to answer.';
       return;
@@ -201,7 +211,7 @@ export function systemsEntry({ e, me, entry, area, output, run, stop, submit, co
         ' · Trial distance ' +
         driveCycle(out.samples, p.demand[0]).reduce((a, b) => a + b, 0) +
         '/60'
-      : 'Ready to send · ' + out.samples[0];
+      : 'Ready to send · ' + out.samples.join(' → ');
     submit.disabled = false;
   });
   submit.textContent = auto ? 'Enter heat' : 'Send answer';

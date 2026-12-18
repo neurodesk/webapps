@@ -200,11 +200,13 @@ const cases = {
     ['n = 8\nprint(n**2, 5*n, n*3+19)', '64 40 43', 'Increase n by two. Which cost grows fastest?'],
   ],
 };
+import {dispatchGame,drillFor} from './dispatch.js';
 import {isSystems,systemsExercise} from './systems-lab.js';
 import {inOrbital,orbitExercise} from './orbit-games.js';
 import {inLecture,lectureExercise} from './interactive.js';
 import {inCampus, campusExercise} from './campus-games.js';
 export function stageExercise(kind, stage, w) {
+  if(dispatchGame(kind))return drillFor(kind,stage,w);
   if(isSystems(kind))return systemsExercise(kind,stage,w);
   if(inOrbital(kind))return orbitExercise(kind,stage);
   if(inLecture(kind))return lectureExercise(kind,stage,w);

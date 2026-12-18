@@ -153,6 +153,38 @@ def _rover_trace(source, initial, control=None):
                 if kind.__module__ == "numpy" and kind.__name__ == "ndarray":
                     return [key[:30], str(value.shape)[:40], [describe(v.item() if hasattr(v, 'item') else v, 1)[:14] for v in islice(value.flat, 6)]]
 
+    # Structured data for private replay only. Never return process addresses.
+    def microscope(frame):
+        calls, arrays, names = [], [], set()
+        cur = frame
+        while cur and cur.f_code.co_filename == file and len(calls) < 6:
+            if cur.f_code.co_name != "<module>":
+                pairs = [[name, text[:50]] for name, text in snapshot(cur.f_locals)[:4]]
+                calls.append([cur.f_code.co_name[:32], cur.f_lineno, pairs])
+            cur = cur.f_back
+        for mapping in (frame.f_locals, scope):
+            for name, value in islice(mapping.items(), 32):
+                if type(name) is not str or name in names or name.startswith("__"):
+                    continue
+                names.add(name)
+                kind = type(value)
+                if kind.__name__ != "ndarray" or kind.__module__ != "numpy":
+                    continue
+                root = value
+                while type(root) is kind and root.base is not None:
+                    root = root.base
+                cells = []
+                for pos, v in enumerate(islice(value.flat, 12)):
+                    at, key = pos, []
+                    for width in reversed(value.shape):
+                        key.insert(0, at % width)
+                        at //= width
+                    cells.append(["[" + ",".join(map(str, key))[:55] + "]", describe(v.item() if hasattr(v, "item") else v, 1)[:28]])
+                arrays.append([name[:40], str(value.shape)[:64], str(value.strides)[:64], refs.get(id(root), (0,))[0], cells])
+                if len(arrays) == 4:
+                    return calls[::-1], arrays
+        return calls[::-1], arrays
+
     def visit(frame, event, arg):
         nonlocal changed, encoded
         if frame.f_code.co_filename != file:
@@ -207,6 +239,11 @@ def _rover_trace(source, initial, control=None):
         events.append(dict(event=event, line=line, stack=stack[::-1], detail=detail,
                            local=[] if top else snapshot(frame.f_locals),
                            names=snapshot(scope), output=out.text))
+        if control.get("microscope"):
+            try:
+                events[-1]["calls"], events[-1]["arrays"] = microscope(frame)
+            except Exception:
+                pass
         if event == "line" and control.get("memory"):
             events[-1]["cells"] = [spec for spec, _, _ in islice(targets(frame), 16)]
         if control.get("motion"):

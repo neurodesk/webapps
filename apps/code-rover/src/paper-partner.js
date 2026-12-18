@@ -1,5 +1,6 @@
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
 import { notebookQueue } from './learning-data.js';
+import {unsolved} from './field-revision.js';
 import { weakest } from './recall.js';
 import { today } from './study-bank.js';
 
@@ -103,10 +104,10 @@ export function mockTopics(data, w, through, day = today()) {
     .map((r, i) => ({
       ...r,
       ...(byWeek.has(r.w)?{issue:byWeek.get(r.w).index}:{}),
-      priority: byWeek.has(r.w) ? 100 + byWeek.get(r.w).count : -i,
+      priority: byWeek.has(r.w) ? 100 + byWeek.get(r.w).count : unsolved(data,r.w)?90:-i,
       state: byWeek.has(r.w)
         ? byWeek.get(r.w).label + ' · repeated ' + byWeek.get(r.w).count + ' times'
-        : r.state,
+        : unsolved(data,r.w)?'Engineering prediction to revisit':r.state,
     }))
     .sort((a, b) => b.priority - a.priority)
     .slice(0, 3);

@@ -31,6 +31,7 @@ export function launchSystems(room, e, m) {
     e.exam = [rows, cols, sizes[(r >>> 11) % sizes.length]];
   }
   if (e.kind === 'allSystems') {
+    e.dispatch={prior:(m.heritage||0)|(room.relays||0)|(room.stars||0)|e.grid.reduce((a,b)=>a|b,0),repairs:0};
     e.restored = 0;
     e.reserve = 0;
   }
@@ -269,9 +270,12 @@ export function closeSystem(room, e, broad) {
         ' · each channel with fewer than three entries or below half correct passes one backup unit.';
       if (end) e.ending = 'Relay complete · combined launch payload ' + e.baton + '.';
     } else {
-      for (const hit of ok)
-        if (hit) e.restored++;
-        else e.reserve++;
+      ok.forEach((hit,j)=>{
+        if (hit) {
+          e.restored++;
+          if(e.dispatch)e.dispatch.repairs|=1<<(chapterStart(i)+j-1);
+        }else e.reserve++;
+      });
       e.reveal += ' ' + e.restored + ' restored · ' + e.reserve + ' on backup.';
       if (end)
         e.ending =

@@ -14,7 +14,9 @@ class RoverKernel extends PyodideRemoteKernel {
 
   async prepare(imports, stdin) {
     this.lines = stdin.split('\n');
-    if (imports.length) await this._pyodide.loadPackage(imports);
+    // Package downloads are per interpreter. Skip already loaded dependencies on warm runs.
+    const missing=imports.filter(name=>!Object.hasOwn(this._pyodide.loadedPackages,name));
+    if (missing.length) await this._pyodide.loadPackage(missing);
   }
 }
 const kernel = new RoverKernel();
@@ -22,7 +24,7 @@ const packages = ['micropip', 'piplite', 'ipykernel', 'comm', 'pyodide-kernel', 
 let ready;
 let counter = 0;
 
-function start(indexUrl) {
+function start(indexUrl, imports) {
   return kernel.initialize({
     location: '',
     mountDrive: false,
@@ -30,7 +32,8 @@ function start(indexUrl) {
     pyodideUrl: indexUrl + 'pyodide.mjs',
     pipliteUrls: [],
     disablePyPIFallback: true,
-    loadPyodideOptions: { packages, jsglobals: Object.create(null) },
+    // Let Pyodide fetch requested wheels alongside the first interpreter load.
+    loadPyodideOptions: { packages: [...packages, ...imports], jsglobals: Object.create(null) },
   });
 }
 
@@ -109,7 +112,7 @@ async function project(cells) {
 
 async function run({ indexUrl, code, cells, setup, checks, position, imports, stdin, preload, trace, telemetry }) {
   try {
-    ready ??= start(indexUrl);
+    ready ??= start(indexUrl, imports);
     await ready;
     await kernel.prepare(imports, stdin);
   } catch (error) {

@@ -1,3 +1,4 @@
+import {compareLessons,comparisonScope,labelPanel,schedule} from './faculty.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { action, box, group, note, node, disclose, codeBlock, status, printSheet } from './study-tools.js';
 import { topic, traceCard } from './study-bank.js';
@@ -87,12 +88,13 @@ const participation = (r) =>
   (r.ratings
     ? 'confidence ' + (r.confidence / r.ratings).toFixed(1) + '/5 from ' + r.ratings + ' ratings'
     : 'no eligible confidence poll');
-export function evaluation(data, rows, recall) {
+export function evaluation(data, rows, recall, comparisons=[]) {
   const matched = evidenceReport(data.records);
   return [
     'ENGG1001 · teaching evaluation · private',
     scope,
     'A flag is a reason to check a misconception with the class. The map uses the last result per task. Different groups may answer each time. The figures do not establish a teaching effect or predict grades.',
+    ...(comparisons.length?['Teaching approaches',comparisonScope,...comparisons]:[]),
     ...rows.map((r) => {
       const stages = recall[r.week - 1].stages;
       return [
@@ -138,7 +140,8 @@ export function worksheetItems(rows) {
 export function worksheet(items, key = false) {
   return [
     'ENGG1001 · ' + (key ? 'Tutor guide' : 'Tutorial practice'),
-    'Use paper first. Work through each problem before checking it in Python. Allow five minutes per topic.',
+    schedule(items,key),
+    'Use paper first. Work through each problem before checking it in Python.',
     ...items.map(({ week, check, fresh, why }, i) =>
       [
         'Task ' + (i + 1) + ' · ' + topic(week),
@@ -158,7 +161,8 @@ export function worksheet(items, key = false) {
 
 const save = (name, body) =>
   downloadFile(new File([body], 'ENGG1001-' + name + '.txt', { type: 'text/plain' }));
-export function teachingReview(data, findings, recall, plan) {
+export function teachingReview(data, findings, recall, plan, changeMethod) {
+  const comparisons=compareLessons(data.records,findings);
   const rows = misconceptionMap(data.records, findings),
     items = worksheetItems(rows);
   const reports = disclose(
@@ -168,9 +172,10 @@ export function teachingReview(data, findings, recall, plan) {
       'Check the reason with the class. A task below 70% is flagged until its next eligible result meets the threshold. The first recommendation prioritises repeated difficulty, then the lowest result.',
     ),
     action('downloadEvaluation', 'Download teaching evaluation', () =>
-      save('teaching-evaluation', evaluation(data, rows, recall)),
+      save('teaching-evaluation', evaluation(data, rows, recall, comparisons)),
     ),
   );
+  reports.append(labelPanel(data.records,comparisons,changeMethod));
   if (items.length) {
     const msg = status('worksheetNotice');
     const buttons = group();
@@ -196,6 +201,7 @@ export function teachingReview(data, findings, recall, plan) {
             items.map((x) => x.week).join(', ') +
             '. The student sheet omits answers and class results.',
         ),
+        disclose('Preview the 50-minute tutorial',codeBlock(schedule(items,true))),
         buttons,
         msg,
       ),

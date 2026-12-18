@@ -1,3 +1,4 @@
+import {magnify,nextFrame} from './microscope.js';
 import { palette } from './voyage-art.js';
 import { notebookCell } from './practice-studio.js';
 import { node, action, group, note, field, box, codeBlock, status } from './study-tools.js';
@@ -24,6 +25,9 @@ export const memoryLessons = [
     'class Rover:\n    def __init__(self, x):\n        self.x = x\nred = Rover(2)\nblue = Rover(2)\npilot = red\npilot.x += 3\nprint(red.x, blue.x)',
     'Are equal starting values enough to share state?',
   ],
+  ['Loop visits', 'def energy(loads):\n    total = 0\n    for load in loads:\n        total += load\n    return total\nanswer = energy([3, 6, 4])\nprint(answer)', 'Which value changes on each visit to the loop body?'],
+  ['Matrix slices','import numpy as np\na = np.arange(12).reshape(3, 4)\ncol = a[:, 1]\nrow = a[1, :].copy()\ncol[0] += 10\nprint(a, row)','Which coordinates change in a when col is edited?'],
+  ['Nested calls','def loss(power):\n    return power // 4\n\ndef output(power):\n    used = loss(power)\n    return power - used\n\nprint(output(20))','Which variables belong to the caller and which belong to loss?'],
 ];
 export function bindings(event) {
   const rows = [];
@@ -115,7 +119,7 @@ export function memoryLab(panel, { week, player, execute, stop }) {
     async function trace(change) {
       const source = cell.value;
       run.disabled = true;
-      const result = await execute(source, output, [], { memory: true, ...change });
+      const result = await execute(source, output, [], { memory: true, microscope:true, ...change });
       run.disabled = false;
       if (!cell.isConnected || source !== cell.value || !result?.events?.length) return;
       const frames = result.events;
@@ -164,6 +168,7 @@ export function memoryLab(panel, { week, player, execute, stop }) {
           node('strong', j + 1 + ' / ' + frames.length + ' · ' + step),
           codeBlock(lines[f.line - 1] || ''),
           note(f.stack.join(' → ')),
+          magnify(frames,j),
           ...diagram(f, frames[j - 1]),
           codeBlock(f.output || 'No printed output yet'),
         );
@@ -173,6 +178,8 @@ export function memoryLab(panel, { week, player, execute, stop }) {
         group(
           back,
           forward,
+          action('stepOver','Step over call',()=>show(nextFrame(frames,j,false))),
+          action('nextWrite','Next change',()=>show(nextFrame(frames,j,true))),
           action('memoryEnd', 'Final state', () => show(frames.length - 1)),
         ),
         slide,
@@ -206,7 +213,8 @@ export function memoryLab(panel, { week, player, execute, stop }) {
     stage.replaceChildren(grid);
   }
   panel.append(
-    node('strong', 'Memory Playground', 'rover-title'),
+    node('strong', 'Memory Playground · execution microscope', 'rover-title'),
+    note('Step through a recorded run of up to 200 events. See up to six calls, four arrays and twelve cells per array. Changing a value runs the program again.'),
     field(
       'memoryTopic',
       'Explore',

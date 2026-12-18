@@ -1,3 +1,4 @@
+import {plants,lessonTypes} from './dispatch.js';
 import {cities} from './systems-lab.js';
 import {rememberColony} from './freight.js';
 import {defaultFormula,formulaResults,inOrbital} from './orbit-games.js';
@@ -301,6 +302,9 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       }
     }
     if(['districts','gridOps','allSystems'].includes(kind)) setup.grid=book.grid();
+    if(kind==='allSystems')setup.heritage=book.stars()|book.relays();
+    if(kind==='operations')setup.plant=Number($('operationsPlant')?.value||0);
+    if(kind==='proveLab')setup.bug=Number($('lecturerBug')?.value||0);
     if(inOrbital(kind))setup.stars=book.stars();
     if(kind==='orbitalBuild')setup.stationBits=book.orbital();
     if(['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(kind)){
@@ -359,6 +363,10 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
     formula.oninput();
     const formulaBox=box(note('Goal: 2 * x + 3. Write a faulty version using x, integers, parentheses and + − * // % for the class to break. Inputs range from −8 to −3, −2 to 3 and 4 to 9.'), formulaLabel,formula,feedback,note('For a planned duel, check the expression and press Next activity again.'));
     formulaBox.hidden=selected!=='duelLive';
+    const plant=field('operationsPlant','Control room',plants.map((p,i)=>[i,p[0]]),0,()=>{});
+    const bug=field('lecturerBug','First defect',lessonTypes.map((t,i)=>[i,t]),0,()=>{});
+    plant.hidden=selected!=='operations';
+    bug.hidden=selected!=='proveLab';
     const tutorial=field('tutorialGroup','Tutorial group',[['','Choose tutorial…'],...tutorials],chosen,v=>{
       $('cupNotice').textContent='';
       try{sessionStorage.setItem('engg1001:tutorial',JSON.stringify([state.expires,v]))}catch{ /* This screen still has the choice. */ }
@@ -370,8 +378,8 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
       selected==='duel'?{edit:+$('duelEdit').value,rule:+$('duelRule').value,limit:+$('duelLimit').value}:{}));
     controls = disclose(
       'Classroom campaign',
-      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(v);settings.hidden=v!=='duel';formulaBox.hidden=v!=='duelLive';}),
-      settings,formulaBox,tutorial,
+      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(v);settings.hidden=v!=='duel';formulaBox.hidden=v!=='duelLive';plant.hidden=v!=='operations';bug.hidden=v!=='proveLab';}),
+      settings,formulaBox,tutorial,plant,bug,
       note('Uses Round mission for the week. Launch between rounds. Starting another activity replaces this one.'),
       go,
     );
@@ -433,7 +441,8 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
               : 'At least three entries will record the result permanently.';
             if(!tutorial || !confirm('Close Week '+e.week+(e.kind==='football'?' football':e.kind==='districts'?' city connection':e.kind==='orbitalBuild'?' station build':e.kind==='fieldMeet'?' engineering relay':' championship')+' for '+tutorial+'? '+rule+' If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
           }
-          if (!transmit('sealCampaign',finalMatch?{confirmGroup}:{})) return;
+          const fault = e.kind==='operations' && e.stage<2 ? Number($('nextFault').value) : undefined;
+          if (!transmit('sealCampaign',finalMatch?{confirmGroup}:{fault})) return;
           // Only a changed stage or closed flag confirms this request. A tally
           // update can still describe the open activity while the reply travels.
           sealTimer = setTimeout(() => {
@@ -449,6 +458,10 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         },
       );
       const label = advance.textContent;
+      if(e.kind==='operations'&&e.stage<2){
+        const names=plants[e.dispatch.plant];
+        workspace.append(field('nextFault','Inject on the next shift',[[0,'Routine operation'],...names.slice(5).map((name,j)=>[j+1,name])],e.stage+1,()=>{}));
+      }
       workspace.append(advance);
       if(e.kind==='mayday'&&e.stage<4)workspace.append(action('skipVoyage','Emergency extraction · end story',()=>{
        if(!sealing()&&!state.hold&&confirm('End the adventure now with an emergency extraction?'))transmit('sealCampaign',{extract:true});

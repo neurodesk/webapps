@@ -5,7 +5,7 @@ test('Grand Tour · three engines, four entry points, recorded NumPy difference 
 }) => {
   test.setTimeout(185000);
   await p.goto('./?today=home&week=8');
-  await expect(p.locator('#dayChoices strong')).toHaveText(['Learn', 'Play', 'Practise', 'Join Class']);
+  await expect(p.locator('#dayChoices strong')).toHaveText(['Learn', 'Practise', 'Live', 'Exam']);
   await p.click('#compareToday');
   await p.fill('#predictSide0', '11');
   await p.fill('#predictSide1', '99');

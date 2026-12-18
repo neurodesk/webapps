@@ -146,18 +146,19 @@ try {
               if(s.me.cadet?.sent)seat['rescue'+e.stage]=true;
               if(e.closed&&e.entries===total&&s.me.cadet?.work===2)seat.returned=true;
             }
-            if(['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion','matrixLive','stockBots','pitchLeague','factoryLine','detectiveLab','earthLift','duelLive','cpuRelay','orbitalBuild','fieldMeet','blackBox','toolMarket','inquiry','refute','gridOps','relayLab','examCrew','autoRover','districts','allSystems'].includes(s.campaign?.kind)){
+            if(['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion','matrixLive','stockBots','pitchLeague','factoryLine','detectiveLab','earthLift','duelLive','cpuRelay','orbitalBuild','fieldMeet','blackBox','toolMarket','inquiry','refute','gridOps','relayLab','examCrew','autoRover','districts','allSystems','operations','proveLab','tribunal'].includes(s.campaign?.kind)){
               const e=s.campaign;
               if(e.seed||e.group!=null||e.results||e.solution!=null||e.policies||e.targets||e.lanes||e.hits)window.traffic.errors.push('engineering disclosure');
               if(!e.closed&&seat.inFlight!==e.id+'-'+e.stage){
                 seat.inFlight=e.id+'-'+e.stage;
-                const extra={duelLive:[e.stage*6-8],cpuRelay:[7],orbitalBuild:[1,2,3,4,5,6],fieldMeet:[8],blackBox:[1,2,3],toolMarket:[5,4],inquiry:[1],refute:[1],gridOps:[1],relayLab:[1],examCrew:[1],autoRover:[2,1,1,0,0,0],districts:[1],allSystems:[1]};
+                const extra={duelLive:[e.stage*6-8],cpuRelay:[7],orbitalBuild:[1,2,3,4,5,6],fieldMeet:[8],blackBox:[1,2,3],toolMarket:[5,4],inquiry:[1],refute:[1],gridOps:[1],relayLab:[1],examCrew:[1],autoRover:[2,1,1,0,0,0],districts:[1],allSystems:[1],operations:[1],proveLab:[1,1],tribunal:[1]};
                 const payload=extra[e.kind]?{values:extra[e.kind]}:window.games.inLecture(e.kind)?{values:interactiveEntry(e,s.me.id)}:window.games.inCampus(e.kind)?{values:campusEntry(e,s.me.cadet)}:e.kind==='exchange'?{values:[2,0,-1,2,0,-1]}:e.kind==='cascade'?{values:e.prompt.demand}:e.kind==='bots'?{values:[2,3,4,1,3,4]}:e.kind==='sabotage'?{x:3,expected:9,pick:1}:e.prompt.choices?{pick:0}:{x:3};
                 client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,...payload});
               }
               if(s.me.cadet?.sent)seat[e.kind+e.stage]=true;
               if(e.closed&&e.entries===total&&e.ending){
                 if(['inquiry','refute','gridOps','relayLab','examCrew','autoRover','districts','allSystems'].includes(e.kind)&&e.board?.length!==4)window.traffic.errors.push('missing crew standings '+e.kind);
+                if(e.kind==='operations'&&e.dispatch?.history?.length!==3)window.traffic.errors.push('missing control room history');
                 if(window.games.inLecture(e.kind)){
                   if(e.board?.length!==4||e.totals?.length!==4||e.playback?.stage!==2)window.traffic.errors.push('missing season results '+e.kind);
                   if(['factoryLine','matrixLive','detectiveLab'].includes(e.kind)&&e.board?.some(row=>row.points!==300))
@@ -385,7 +386,7 @@ try {
   }
   await all('safe');
   console.log(total,'Disaster Day students credited through all three shifts, no outstanding damage');
-  for(const kind of ['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion','matrixLive','stockBots','pitchLeague','factoryLine','detectiveLab','earthLift','duelLive','cpuRelay','orbitalBuild','fieldMeet','blackBox','toolMarket','inquiry','refute','gridOps','relayLab','examCrew','autoRover','districts','allSystems']){
+  for(const kind of ['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion','matrixLive','stockBots','pitchLeague','factoryLine','detectiveLab','earthLift','duelLive','cpuRelay','orbitalBuild','fieldMeet','blackBox','toolMarket','inquiry','refute','gridOps','relayLab','examCrew','autoRover','districts','allSystems','operations','proveLab','tribunal']){
     await host.selectOption('#campaignGame',kind);
     if(['decathlon','orbitalBuild','fieldMeet','districts'].includes(kind))await host.selectOption('#tutorialGroup','2');
     await host.click('#launchCampaign');

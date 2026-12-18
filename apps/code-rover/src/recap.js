@@ -214,8 +214,11 @@ export function pilot(read) {
     'Pause, print and resume an activity',
     'Disconnect and recover without losing a vote',
     'Cold start an installed offline copy',
+    'Unblock and reopen the projector, then read the control room from the back row',
+    'Inject a failure and confirm all three desks see the changed service demand',
+    'Switch to a paper lesson with Wi-Fi off and download the student copy',
   ];
-  const measures=['First NumPy run in seconds','Students attempting the first prediction','Correct first predictions','Students attempting the paper problem','Correct paper answers','Students who would play again'].map(label=>{
+  const measures=['First NumPy run in seconds','Students attempting the first prediction','Correct first predictions','Students attempting the paper problem','Correct paper answers','Students who would play again','Students physically present'].map(label=>{
     const el=node('input');el.type='number';el.min='0';el.max=label.includes('seconds')?'3600':'1200';el.setAttribute('aria-label',label);
     const wrap=node('label',label);wrap.append(el);tasks.append(wrap);return {label,el};
   });
@@ -255,7 +258,22 @@ export function pilot(read) {
     try{sessionStorage.setItem(journalKey,text);priorText=text}
     catch{storageNote.textContent='Tab recovery unavailable. Download observations before leaving.'}
   }
-  list.forEach(el=>{el.onchange=persist});
+  const progress=status('pilotProgress'),step=note(''),next=action('pilotNext','Go to next unchecked item',()=>list.find(el=>!el.checked)?.focus());
+  function guide(){
+    const head=measures.at(-1).el.valueAsNumber;
+    const count=list.filter(el=>el.checked).length;
+    const outstanding=[];
+    if(!Number.isInteger(head)||head<20||head>30)outstanding.push('Record a 20–30 person headcount');
+    if(!(measures[0].el.valueAsNumber>0&&measures[0].el.checkValidity()))outstanding.push('Measure first NumPy run time');
+    const i=list.findIndex(el=>!el.checked);
+    if(i>=0)outstanding.push('Next check · '+conditions[i]);
+    if(measures.slice(1,6).some(({el})=>el.valueAsNumber>head))outstanding.push('Review counts above the actual headcount');
+    progress.textContent=(outstanding.length?'Venue rehearsal pending':'Observations complete · review the results before scaling up')+' · '+count+' of '+list.length+' observed';
+    step.textContent=outstanding.join(' · ')||'Discuss issues with the teaching team. Completion is a self-report.';
+    next.disabled=i<0;
+  }
+  list.forEach(el=>{el.onchange=()=>{guide();persist()}});
+  guide();
   async function check() {
     previous=Date.now();
     message.textContent = 'Checking service…';
@@ -291,7 +309,7 @@ export function pilot(read) {
        return Math.round(t*100)+'% of '+head+' Python ready · '+(crossings.has(tag)?crossings.get(tag)+' s':'waiting');
       }).join(' · ');
     }else ratios.textContent='Enter at least three expected seats to track Python readiness.';
-    persist();
+    guide();persist();
     evaluation.textContent=comparison(...measures.slice(1,5).map(m=>m.el.valueAsNumber));
     metric.textContent =
       s.online +
@@ -317,7 +335,7 @@ export function pilot(read) {
       storageNote,
       target,
       metric,
-      history,ratios,
+      history,ratios,progress,step,next,
       note('Before class, give a cold prediction. After class, give the paper problem on the same concept. Use comparable difficulty. Count attempts and correct answers separately.'),tasks,evaluation,
       group(
         action('healthCheck', 'Check service', check),
@@ -329,6 +347,8 @@ export function pilot(read) {
           download(
             [
               '# ENGG1001 pilot',
+              progress.textContent,step.textContent,
+              'Private readiness report · actual observations only. Unchecked items need follow-up.',
               new Date().toISOString(),
               metric.textContent,
               history.textContent,ratios.textContent,evaluation.textContent,

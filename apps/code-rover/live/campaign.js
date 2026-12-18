@@ -1,3 +1,4 @@
+import {validDispatch} from './dispatch.js';
 import {validGrid} from '../src/systems-lab.js';
 import {isCrewGame} from '../src/constellation.js';
 import {launchCrew,crewAction,privateCrew} from './constellation.js';
@@ -61,7 +62,7 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
     if (
       !index(week - 1, 14) ||
       !Number.isInteger(week) ||
-      !titleOf(kind) || (m.grid!==undefined&&!validGrid(m.grid)) || !validOrbit(m) || (m.page!==undefined&&(kind!=='demo'||!usableDemo(m.page))) ||
+      !titleOf(kind) || !validDispatch(m) || (m.grid!==undefined&&!validGrid(m.grid)) || !validOrbit(m) || (m.page!==undefined&&(kind!=='demo'||!usableDemo(m.page))) ||
       (kind==='universe' && m.road!==undefined && !(typeof m.road==='string' && /^[0-4]{14}$/.test(m.road))) || !validStudio(m) || !validGame(m) || !validControl(m) || (kind==='spaceport'&&m.modules!==undefined&&!validModules(m.modules)) || !validStart(m) || (m.season!==undefined&&!validTable(m.season)) ||
       step >= 500 ||
       !index(m.earlier, 16384)

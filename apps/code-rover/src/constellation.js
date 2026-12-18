@@ -1,3 +1,4 @@
+import {dispatchGames,dispatchRounds,dispatchView} from './dispatch.js';
 import {systemsGames,systemsRounds,isSystems} from './systems-lab.js';
 import {orbitalGames,orbitalRounds,inOrbital} from './orbit-games.js';
 import {lectureGames, lectureRounds, lectureView, inLecture} from './interactive.js';
@@ -11,7 +12,7 @@ export const crewGames = [
   ['worldCup', 'Debugging World Cup'],
   ['universe', 'Class vs the Universe'],
 ];
-export const allGames = [...crewGames,...incidents,...campusGames,...lectureGames,...orbitalGames,...systemsGames];
+export const allGames = [...crewGames,...incidents,...campusGames,...lectureGames,...orbitalGames,...systemsGames,...dispatchGames];
 export const isCrewGame = (k) => allGames.some(([id]) => id === k);
 export const rounds = {
   ...incidentRounds,
@@ -19,6 +20,7 @@ export const rounds = {
   ...lectureRounds,
   ...orbitalRounds,
   ...systemsRounds,
+  ...dispatchRounds,
   human: ['Load the registers', 'Process the signals', 'Reduce the registers'],
   metropolis: ['Build the first district', 'Connect the water grid', 'Power the night shift'],
   energyBid: ['Choose a search', 'Buy a route', 'Secure the fastest link'],
@@ -113,6 +115,7 @@ export function crewView(e) {
     balances: balances?.slice(),
     city: city?.map((v) => v.slice()),
     registers: registers?.slice(),
+    ...dispatchView(e),
     ...(inLecture(kind)?lectureView(e):{}),
     ...(isSystems(kind)&&e.grid?{grid:e.grid.slice()}:{}),
     ...(inOrbital(kind)?{stars:e.stars,bits:e.bits,heats:e.board?e.heats?.slice():undefined,kit:e.kit?.slice()}:{}),
