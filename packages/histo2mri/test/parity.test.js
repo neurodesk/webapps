@@ -38,8 +38,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RegistrationEngine } from '../src/index.js';
-import { fileByteSource, peakRssMiB } from '../src/node.js';
+import { createNodeEngine, fileByteSource, peakRssMiB } from '../src/node.js';
 
 const FIX = process.env.HISTO2MRI_PARITY_FIXTURES_DIR;
 const RAW = process.env.HISTO2MRI_PARITY_RAW_DIR;
@@ -175,7 +174,7 @@ test('Steps 1A-1D and the export match the histo2mri v0.2.0 container fixtures',
   for (const name of requested) {
     assert.ok(discovered.includes(name), `requested parity section "${name}" was not found under ${join(FIX, 'fixtures')}`);
   }
-  const engine = await RegistrationEngine.create();
+  const engine = await createNodeEngine();
   for (const section of discovered) {
     const summaries = [];
     for (const [i, workers] of workerCounts.entries()) {

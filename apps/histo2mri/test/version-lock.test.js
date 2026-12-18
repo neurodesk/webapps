@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { HmmWasm, compileHmmModule } from "@neurodesk/histo2mri";
+import { HmmWasm } from "@neurodesk/histo2mri";
+import { compileHmmModuleNode } from "@neurodesk/histo2mri/node";
 import { createComputeClient } from "@neurodesk/webapp-components/compute";
 import { CLEANSLIDE_VERSION, REFERENCE_VERSION, cleanslideRecord } from "../src/browser-run.js";
 import { HISTO2MRI_IMAGE, HISTO2MRI_VERSION } from "../src/remote-spec.js";
@@ -55,7 +56,7 @@ test("Rust core source and compiled WASM module match REFERENCE_VERSION", async 
   assert.ok(match, "REFERENCE_VERSION constant missing in exes/histo2mri/core/src/lib.rs");
   assert.equal(match[1], REFERENCE_VERSION, "exes/histo2mri/core/src/lib.rs disagrees with REFERENCE_VERSION");
 
-  const wasm = await HmmWasm.instantiate(await compileHmmModule());
+  const wasm = await HmmWasm.instantiate(await compileHmmModuleNode());
   wasm.call("hmm_version");
   const reported = wasm.outJson();
   assert.equal(

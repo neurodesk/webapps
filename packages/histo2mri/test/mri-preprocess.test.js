@@ -8,7 +8,8 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { HmmError, HmmWasm, compileHmmModule } from '../src/index.js';
+import { HmmError, HmmWasm } from '../src/index.js';
+import { compileHmmModuleNode } from '../src/node.js';
 import {
   ANISO_RATIO_THRESHOLD, CROP_MARGIN_MM, ELSEWHERE, EXCLUDE_LABELS, MAX_N4_NATIVE_VOXELS, MRIPREP_REFERENCE_VERSION, SYNTHSEG_MODEL, SYNTHSEG_OPTIONS,
   assessBrowserMriPreprocess, gzipBytes, inspectRawMri, mriPreprocessN4Arguments, mriPreprocessSidecar, niftiXformProblem, runMriPreprocess,
@@ -18,7 +19,7 @@ const WASM = fileURLToPath(new URL('../wasm/histo2mri.wasm', import.meta.url));
 const noWasm = existsSync(WASM) ? false : 'module not built (pnpm build:wasm)';
 let module;
 async function instance() {
-  module ??= await compileHmmModule();
+  module ??= await compileHmmModuleNode();
   return HmmWasm.instantiate(module);
 }
 

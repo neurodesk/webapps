@@ -6,9 +6,10 @@ import { existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {
-  ArrayRgbSlideSource, ArraySlideSource, HmmWasm, RegistrationEngine, WorkerPool, bufferByteSource, cleanslideOptions, compileHmmModule, exportMetaOf,
+  ArrayRgbSlideSource, ArraySlideSource, HmmWasm, WorkerPool, bufferByteSource, cleanslideOptions, exportMetaOf,
   shardRanges, validateRequest,
 } from '../src/index.js';
+import { compileHmmModuleNode, createNodeEngine } from '../src/node.js';
 
 const WASM = fileURLToPath(new URL('../wasm/histo2mri.wasm', import.meta.url));
 const noWasm = existsSync(WASM) ? false : 'module not built (pnpm build:wasm)';
@@ -133,7 +134,7 @@ function makeTiff(w, h, pixels, samples = 1) {
 }
 
 test('TiffSlideSource decodes Deflate + predictor strips band by band', { skip: noWasm }, async () => {
-  const engine = await RegistrationEngine.create();
+  const engine = await createNodeEngine();
   const w = 37;
   const h = 23;
   const px = Uint8Array.from({ length: w * h }, (_, i) => (i * 7 + (i >> 3)) & 255);
@@ -146,7 +147,7 @@ test('TiffSlideSource decodes Deflate + predictor strips band by band', { skip: 
 });
 
 test('TiffSlideSource reads RGB bands (and replicates a grey file)', { skip: noWasm }, async () => {
-  const engine = await RegistrationEngine.create();
+  const engine = await createNodeEngine();
   const w = 19;
   const h = 11;
   const rgb = Uint8Array.from({ length: w * h * 3 }, (_, i) => (i * 13 + (i >> 4)) & 255);
@@ -159,7 +160,7 @@ test('TiffSlideSource reads RGB bands (and replicates a grey file)', { skip: noW
 });
 
 test('the module cleans a raw RGB slide (synthetic tissue disc, 100 µm pixels)', { skip: noWasm }, async () => {
-  const w = await HmmWasm.instantiate(await compileHmmModule());
+  const w = await HmmWasm.instantiate(await compileHmmModuleNode());
   const h = w.x.hmm_new();
   try {
     const config = { pixel_size_um: [100, 100], mounting: { orientation: 'coronal', rotation_deg: 0, flip: 'x' } };

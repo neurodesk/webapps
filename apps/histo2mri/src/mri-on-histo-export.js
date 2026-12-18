@@ -6,34 +6,15 @@
 //
 // Pixel values: 0 off the registered sheet; on it, the MRI window [lo, hi] mapped linearly to
 // 1–255 (clipped), so the sheet's support stays readable from the file (value > 0).
-import { mriTile } from "./mri-on-histo.js";
+import { renderStrip, windowByte } from "./mri-on-histo.js";
 import { DEFAULT_ROWS_PER_STRIP, assembleStripedTiff, deflate, stripLayout } from "./striped-tiff.js";
 
-export { DEFAULT_ROWS_PER_STRIP };
+export { DEFAULT_ROWS_PER_STRIP, renderStrip, windowByte };
 
 /** The download's file name for a section id (or the slide's name): `<base>_mri_on_raw_histo.tif`. */
 export function mriOnHistoName(base) {
   const stem = String(base || "section").replace(/\.(ome\.)?(tiff?|png|jpe?g)$/i, "").replace(/[^\w.-]+/g, "_");
   return `${stem}_mri_on_raw_histo.tif`;
-}
-
-/** The stored byte of an MRI value under the window: 1–255 on the sheet, 0 off it. */
-export function windowByte(value, [lo, hi]) {
-  if (!Number.isFinite(value)) return 0;
-  const span = hi - lo;
-  const t = span > 0 ? (value - lo) / span : value >= hi ? 1 : 0;
-  return 1 + Math.round((t < 0 ? 0 : t > 1 ? 1 : t) * 254);
-}
-
-/**
- * Rows y0 … y0 + rows − 1 of the MRI on the loaded slide, as bytes (`width` per row), every
- * slide pixel sampled at its centre. `signal` is checked before each row.
- */
-export function renderStrip(mapper, { y0, rows, width = mapper.frame.slide.width, window, signal }) {
-  const tile = mriTile(mapper, { x: 0, y: y0, width, height: rows, step: 1, frame: "slide" }, { signal }).rows();
-  const out = new Uint8Array(width * rows);
-  for (let i = 0; i < out.length; i++) out[i] = tile.valid[i] ? windowByte(tile.values[i], window) : 0;
-  return out;
 }
 
 /** A renderer on this thread: renderStrip, then Deflate. For Node and the tests. */
