@@ -56,6 +56,27 @@ test('startup accepts only public DANDI roots and never fetches unrelated or cus
   metadata.dispose()
 })
 
+test('interrupted startup cancels partial reads and leaves the shared stores available on demand', async (t) => {
+  globalThis.window = {
+    crossOriginIsolated: true,
+    location: { search: share(store(0), store(1)).toString() },
+  }
+  t.after(() => { delete globalThis.window })
+  let firstSignal
+  t.mock.method(globalThis, 'fetch', (input, init) => {
+    if (input instanceof Request) return Promise.resolve(new Response('on demand'))
+    if (input === key(1)) throw new TypeError('preload setup failed')
+    firstSignal = init.signal
+    return Promise.resolve(new Response('early'))
+  })
+  const { startupMetadata, takeInitialShare } = await import('../src/startup.ts')
+  await new Promise(setImmediate)
+  assert.equal(firstSignal.aborted, true)
+  assert.deepEqual((await takeInitialShare()).storeUrls, [store(0), store(1)])
+  const response = await startupMetadata.fetch(new Request(key(0)))
+  assert.equal(await response.text(), 'on demand')
+})
+
 test('a pending response is consumed once, including normal 429 retry and wire accounting', async (t) => {
   const response = Promise.withResolvers()
   const calls = t.mock.method(globalThis, 'fetch', async (input) =>
