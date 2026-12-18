@@ -24,7 +24,7 @@ async function visit(path, host = false) {
         localStorage.setItem(
           key,
           JSON.stringify({
-            schema: 19,
+            schema: Number(key.split(':').at(-1)),
             goal: 14,
             plans: {},
             records: { 1800000000000: { lessons: [], units: Array(14).fill(0), relays: 1023 } },

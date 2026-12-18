@@ -137,7 +137,7 @@ test('tutor library, session labels, evidence boundaries and timed tutorial', as
   await p.addInitScript(
     ([key, records]) => {
       if (!localStorage.getItem(key))
-        localStorage.setItem(key, JSON.stringify({ schema: 19, plans: {}, records, goal: 20 }));
+        localStorage.setItem(key, JSON.stringify({ schema: Number(key.split(':').at(-1)), plans: {}, records, goal: 20 }));
     },
     [semesterKey, records],
   );
