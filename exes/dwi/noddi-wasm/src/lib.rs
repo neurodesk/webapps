@@ -220,7 +220,7 @@ pub unsafe extern "C" fn noddi_new_with_direction(
 }
 
 /// # Safety
-/// `dict` must come from `noddi_new` and not be freed already.
+/// `dict` must come from `noddi_new` or `noddi_new_with_direction` and not be freed already.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn noddi_free(dict: *mut dwi_amico::Dictionary) {
     if !dict.is_null() {

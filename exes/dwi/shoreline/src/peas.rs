@@ -357,12 +357,13 @@ mod tests {
             })
             .collect();
         let fixed: Vec<f32> = (0..g.voxels()).map(|v| image(v, 0.0)).collect();
-        // Put an asymmetric NaN boundary just outside a 3-voxel margin (like ctx.domain.voxels)
-        // on the inferior z side only: registering over `mask` keeps a valid spline margin.
+        // Put an asymmetric NaN boundary outside a 3-voxel margin on the inferior z side only
+        // (leaving the superior z side finite): registering over `mask` keeps a valid 3-voxel
+        // spline margin, whereas evaluating on the dilated domain hits the inferior NaN -> 0 cliff.
         let moving: Vec<f32> = (0..g.voxels())
             .map(|v| {
                 let [i, j, k] = g.ijk(v);
-                if (2..=17).contains(&i) && (2..=19).contains(&j) && (2..=15).contains(&k) {
+                if (2..=17).contains(&i) && (2..=19).contains(&j) && k >= 2 {
                     150.0 - image(v, 0.3)
                 } else {
                     f32::NAN
@@ -374,5 +375,10 @@ mod tests {
         assert_eq!(a.translation[0], 0.0);
         assert_eq!(a.translation[2], 0.0);
         assert_eq!(a.rotation, [0.0; 3]);
+
+        // 6-DOF PEAS on the interior mask also avoids spurious z drift from the inferior cliff.
+        let full = register(&g, &fixed, &moving, &mask);
+        assert!((full.translation[1] - 0.6).abs() < 0.1, "{full:?}");
+        assert!(full.translation[2].abs() < 0.1, "{full:?}");
     }
 }

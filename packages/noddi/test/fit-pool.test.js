@@ -56,3 +56,16 @@ for (const method of ['amico', 'dmipy', 'toolbox']) {
     assert.deepEqual(sent.map((message) => message.type), ['init']);
   });
 }
+
+test('fitVolume rejects an invalid directionFit before running dtifit or starting workers', async () => {
+  let dtifitCalled = false;
+  await assert.rejects(
+    fitVolume({
+      ...options,
+      directionFit: 'invalid',
+      dtifit: async () => { dtifitCalled = true; return { FA: Float32Array.of(0.8) }; },
+    }),
+    /wls or ols/,
+  );
+  assert.equal(dtifitCalled, false);
+});

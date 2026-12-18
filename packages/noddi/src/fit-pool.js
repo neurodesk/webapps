@@ -2,7 +2,7 @@
 // app's Web Workers and the command line's worker threads run the same chunks through the same
 // handler (fit-worker.js), so both fit every voxel with the same inputs.
 import { CHUNK_VOXELS, chunks, emptyMaps, gatherChunk, isEveryVolume, maskIndices, scatterChunk } from "./pipeline.js";
-import { NODDI_METHODS } from "./wasm.js";
+import { AMICO_DIRECTION_FITS, NODDI_METHODS } from "./wasm.js";
 
 /**
  * Fits the selected tensor backend and optional NODDI on the same input and mask in both hosts.
@@ -11,6 +11,7 @@ import { NODDI_METHODS } from "./wasm.js";
  */
 export async function fitVolume({ input, mask, tensorFit = "wls", directionFit = "wls", noddi, method = "amico", dtifit, signal, onStage, onProgress, spawn, workers }) {
   if (!NODDI_METHODS.includes(method)) throw new Error("NODDI method is amico, dmipy or toolbox.");
+  if (!AMICO_DIRECTION_FITS.includes(directionFit)) throw new Error("directionFit must be wls or ols.");
   signal?.throwIfAborted();
   const indices = maskIndices(mask);
   const niimath = tensorFit === "niimath-dtifit";
