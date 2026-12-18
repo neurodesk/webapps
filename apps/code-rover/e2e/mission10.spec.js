@@ -32,6 +32,8 @@ test('local classroom review, changed inputs, first prediction, accessible expla
   p.on('pageerror', (e) => errors.push(e.message));
   await p.setViewportSize({ width: 320, height: 780 });
   await p.goto('./?today=home');
+  // The page load can finish before the lazy course module has mounted.
+  await expect(p.locator('#todayMode')).toHaveValue('home');
   const day = await p.evaluate(() => {
     const d = new Date();
     return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
