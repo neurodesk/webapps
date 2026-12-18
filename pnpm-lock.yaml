@@ -1648,6 +1648,28 @@ importers:
         specifier: ^6.3.2
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/dsc-mri:
+    dependencies:
+      '@neurodesk/analysis-workspace':
+        specifier: workspace:*
+        version: link:../../packages/analysis-workspace
+      '@neurodesk/dsc-mri':
+        specifier: workspace:*
+        version: link:../../packages/dsc-mri
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.4.1
+        version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/dwi2trx:
     dependencies:
       '@brainchop/core':
@@ -5177,6 +5199,8 @@ importers:
         version: 1.64.0
 
   packages/dixon-fat: {}
+
+  packages/dsc-mri: {}
 
   packages/dwi2trx:
     dependencies:

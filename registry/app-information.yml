@@ -6754,3 +6754,36 @@ apps:
         title: qMRLab 32-echo MWF software demo (OSF bes6f / tmdfu, CC BY 4.0)
         reference: "Karakuzu A, Boudreau M, Duval T, Boshkovski T, Leppert IR, Cabana JF, Gagnon I, Beliveau P, Pike GB, Cohen-Adad J, Stikov N. qMRLab: Quantitative MRI analysis, under one umbrella. Journal of Open Source Software. 2020;5(53):2343."
         doi: 10.21105/joss.02343
+  dsc-mri:
+    about:
+      - "DSC-MRI Brain Perfusion computes relative cerebral blood volume (rCBV, mL/100 g nominal), slab-normalized rCBV_norm, relative cerebral blood flow (rCBF, mL/100 g/min nominal), Central Volume Principle mean transit time (MTT, s), residue delay (Tmax, s), bolus time-to-peak (TTP, s), and Boxerman–Schmainda–Weisskoff blood-brain barrier leakage coefficient (K2, s⁻¹) directly in this browser from 4D T2*-weighted GRE-EPI series. It implements motion-outlier-filtered baseline estimation, noise-floor-guarded automatic arterial input function (AIF) extraction (or an uploaded 3D AIF ROI mask), Boxerman (2006) one-sided non-enhancing reference BSW leakage correction applied strictly to rCBV and K2 (while SVD flow deconvolution runs on uncorrected ΔR2* so prolonged transit time is not confounded with leakage; MTT combines the active rCBV with raw rCBF and BSW retains its known transit-time confound on non-enhancing tissue), and delay-insensitive block-circulant oSVD/cSVD (Wu et al. 2003) plus causal sSVD (Østergaard et al. 1996). Deconvolution and CBV kernels are verified on shared inputs against FAIR-Unipd/dsc-mri-toolbox and OSIPI reference implementations. Single-echo rCBV and rCBF are nominal without arterial partial-volume calibration, and default parameters (TE 45 ms, 2-pixel erosion) are tuned for human brain; outputs are for research and educational use and are not clinically validated."
+    packages:
+      - { name: "@neurodesk/dsc-mri", url: "https://github.com/neurodesk/webapps/tree/main/packages/dsc-mri", role: "streaming browser DSC-MRI engine (Jacobi SVD oSVD/cSVD/sSVD, Boxerman BSW, auto-AIF)" }
+      - { name: Neurodesk analysis workspace, url: "https://github.com/neurodesk/webapps", role: "worker orchestration, CSV tables, provenance, and WebMCP contract" }
+      - { name: Canvas 2D, url: "https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API", role: "slice viewer and AIF/WBNE ΔR2*(t) plots" }
+      - { name: dcm2niix (WebAssembly), url: "https://github.com/rordenlab/dcm2niix", role: "DICOM to NIfTI conversion when a DICOM study is supplied" }
+    citations:
+      - group: SVD deconvolution
+        title: Standard SVD deconvolution for bolus-tracking cerebral blood flow
+        reference: "Østergaard L, Weisskoff RM, Chesler DA, Gyldensted C, Rosen BR. High resolution measurement of cerebral blood flow using intravascular tracer bolus passages. Part I: Mathematical approach and statistical analysis. Magnetic Resonance in Medicine. 1996;36(5):715–725."
+        doi: 10.1002/mrm.1910360510
+      - group: SVD deconvolution
+        title: Block-circulant and oscillation-index SVD (cSVD / oSVD)
+        reference: "Wu O, Østergaard L, Weisskoff RM, Benner T, Rosen BR, Sorensen AG. Tracer arrival timing-insensitive technique for estimating flow in MR perfusion-weighted imaging using singular value decomposition with a block-circulant deconvolution matrix. Magnetic Resonance in Medicine. 2003;50(1):164–174."
+        doi: 10.1002/mrm.10522
+      - group: Arterial input function selection
+        title: Automatic arterial input function selection from DSC-MRI bolus curves
+        reference: "Mouridsen K, Christensen S, Gyldensted L, Østergaard L. Automatic selection of arterial input function using cluster analysis. Magnetic Resonance in Medicine. 2006;55(3):524–531."
+        doi: 10.1002/mrm.20759
+      - group: Blood-brain barrier leakage correction
+        title: Boxerman-Schmainda-Weisskoff (BSW) contrast extravasation correction
+        reference: "Boxerman JL, Schmainda KM, Weisskoff RM. Relative cerebral blood volume maps corrected for contrast agent extravasation significantly correlate with glioma tumor grade, whereas uncorrected maps do not. American Journal of Neuroradiology. 2006;27(4):859–867."
+        url: https://pubmed.ncbi.nlm.nih.gov/16611779/
+      - group: Clinical protocol consensus
+        title: Consensus recommendations for DSC-MRI in high-grade gliomas
+        reference: "Boxerman JL, Quarles CC, Hu LS, Erickson BJ, Gerstner ER, Smits M, Kaufmann TJ, Barboriak DP, Huang RH, Wick W, Weller M, Galanis E, Kalpathy-Cramer J, Shankar L, Jacobs P, Chung C, van den Bent MJ, Chang S, Al Yung WK, Cloughesy TF, Wen PY, Ellingson BM, Schmainda KM. Consensus recommendations for a dynamic susceptibility contrast MRI protocol for use in high-grade gliomas. Neuro-Oncology. 2020;22(9):1262–1275."
+        doi: 10.1093/neuonc/noaa141
+      - group: Example datasets
+        title: University of Pennsylvania Glioblastoma (UPenn-GBM) TCIA cohort (CC BY 4.0)
+        reference: "Bakas S, Sako C, Akbari H, Bilello M, Sotiras A, Shukla G, Rudie JD, Santamaría NF, Kazerooni AF, Pati S, Rathore S, Mamourian E, Ha SM, Parker W, Doshi J, Baid U, Bergman M, Binder ZA, Verma R, Lustig RA, Desai AS, Bagley SJ, Mourelatos Z, Morrissette J, Watt CD, Brem S, Wolf RL, Melhem ER, Nasrallah MP, Mohan S, O'Rourke DM, Davatzikos C. The University of Pennsylvania glioblastoma (UPenn-GBM) cohort: advanced MRI, clinical, genomics, & radiomics. Scientific Data. 2022;9:453."
+        doi: 10.1038/s41597-022-01560-7

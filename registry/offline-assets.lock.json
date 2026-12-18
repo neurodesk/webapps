@@ -8796,6 +8796,27 @@
       "contentType": "text/javascript; charset=utf-8",
       "kind": "runtime-cdn",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00007_dsc_3t_preload.nii.gz": {
+      "sha256": "5c016babc2a141c1a695f78de5629ceec6d38b597a9e97865ba587e65a8ac2dc",
+      "bytes": 2566612,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00006_dsc_3t.nii.gz": {
+      "sha256": "0a529ce77c69a77dd1480276d79499edccd7290c8f84e7acecb0669b68a880c6",
+      "bytes": 2786315,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/README.md": {
+      "sha256": "d6be988413439cf5212c66522754995fd62d1c5f8d2f0b8c180e733afc989854",
+      "bytes": 1722,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
     }
   },
   "apps": {
@@ -11450,6 +11471,11 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/calipr_3t_brain_mese.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/qmrlab_32echo_mask.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/qmrlab_32echo_mwf.nii.gz"
+    ],
+    "dsc-mri": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00006_dsc_3t.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00007_dsc_3t_preload.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/README.md"
     ]
   }
 }
