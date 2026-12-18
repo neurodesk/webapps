@@ -110,6 +110,7 @@ register('technical', {
   0x00080070: 'LO Manufacturer',
   0x00081090: 'LO ManufacturerModelName',
   0x00089208: 'CS ComplexImageComponent',
+  0x00180015: 'CS BodyPartExamined',
   0x00180020: 'CS ScanningSequence',
   0x00180021: 'CS SequenceVariant',
   0x00180022: 'CS ScanOptions',

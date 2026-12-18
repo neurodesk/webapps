@@ -47,10 +47,10 @@ const MONTHS = Object.freeze({
 
 function parseMonthNameDate(input) {
   let day, mon, year;
-  let m = /^(\d{1,2})[\s-]+([A-Za-z]{3,9})[\s-]+(\d{4})$/.exec(input);
+  let m = /^(\d{1,2})[\s/-]+([A-Za-z]{3,9})\.?[\s/-]+(\d{4})$/.exec(input);
   if (m) [, day, mon, year] = m;
-  else if ((m = /^([A-Za-z]{3,9})[\s-]+(\d{1,2})(?:,\s*|\s+|-)(\d{4})$/.exec(input))) [, mon, day, year] = m;
-  else if ((m = /^(\d{4})[\s-]+([A-Za-z]{3,9})[\s-]+(\d{1,2})$/.exec(input))) [, year, mon, day] = m;
+  else if ((m = /^([A-Za-z]{3,9})\.?[\s/-]+(\d{1,2})(?:,\s*|\s+|-|\/)(\d{4})$/.exec(input))) [, mon, day, year] = m;
+  else if ((m = /^(\d{4})[\s/-]+([A-Za-z]{3,9})\.?[\s/-]+(\d{1,2})$/.exec(input))) [, year, mon, day] = m;
   else return null;
   const mm = MONTHS[mon.toLowerCase()];
   if (!mm) return null;
@@ -291,22 +291,7 @@ function matchFuzzyTokens(tokensA, tokensB) {
   const { exactCount, restA, restB } = removeExactMatches(tokensA, tokensB, 2);
   if (exactCount < 1) return false;
   if (exactCount >= 2) return true;
-  const pairs = [];
-  for (let i = 0; i < restA.length; i++) {
-    for (let j = 0; j < restB.length; j++) {
-      const score = tokenRelationScore(restA[i], restB[j]);
-      if (score > 0) pairs.push({ i, j, score });
-    }
-  }
-  pairs.sort((a, b) => b.score - a.score);
-  const usedA = new Set();
-  const usedB = new Set();
-  for (const pair of pairs) {
-    if (!usedA.has(pair.i) && !usedB.has(pair.j)) {
-      return true;
-    }
-  }
-  return false;
+  return restA.some(a => restB.some(b => tokenRelationScore(a, b) > 0));
 }
 
 /**

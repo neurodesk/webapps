@@ -243,7 +243,7 @@ export const REASON_LABELS = Object.freeze({
   "defacing-geometry": "defacing changed the image grid unexpectedly",
   "undefaced-not-allowed": "it has no defacing and undefaced export is not allowed",
   "residual-identifier": "an original identifier remained in the output",
-  "unsafe-source": "the source has burned-in text or an incomplete header",
+  "unsafe-source": "burned-in text, incomplete header or unsupported modality",
   "unsupported-suffix": "the converter made an image type that has no output name",
   "invalid-sidecar": "its metadata could not be scrubbed",
 });

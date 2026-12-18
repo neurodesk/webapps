@@ -2051,4 +2051,24 @@ test('CT series with SN^FN^Middle DICOM name matches FN SN + DOB CSV and exports
     const content = path.endsWith('.nii.gz') ? decode(gunzipSync(bytes)) : decode(bytes);
     assert.doesNotMatch(path + content, /Quillfeather|Zenobia|Marie|19630917|1963-09-17/);
   }
+
+  // Defense-in-depth: runStudy refuses unsupported modalities and non-MRI defacing even if a plan is modified directly.
+  const xaPlan = planOf(1);
+  xaPlan.items[0].series.isUnsupportedModality = true;
+  const xaRun = await runStudy({ plan: xaPlan, convert: convertCt, allowUndefaced: true });
+  assert.equal(xaRun.report.completed, 0);
+  assert.equal(xaRun.report.series[0].reasonCode, 'unsafe-source');
+
+  const ctForcedPlan = planOf(1);
+  ctForcedPlan.items[0].series.modality = 'CT';
+  ctForcedPlan.items[0].deface = 'allineate';
+  let defaceCalled = false;
+  const ctForcedRun = await runStudy({
+    plan: ctForcedPlan,
+    convert: convertCt,
+    deface: async args => { defaceCalled = true; return deface(args); },
+  });
+  assert.equal(defaceCalled, false);
+  assert.equal(ctForcedRun.report.completed, 0);
+  assert.equal(ctForcedRun.report.series[0].reasonCode, 'defacing-failed');
 });

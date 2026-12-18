@@ -816,6 +816,7 @@ test('volumetric CT, PET and NM classify for NIfTI export while XA, scouts and m
       explicitEl(0x0008103e, 'LO', 'Head 5.0'),
       explicitEl(0x00100010, 'PN', 'Quillfeather^Zenobia^Marie'),
       explicitEl(0x00100030, 'DA', '19630917'),
+      explicitEl(0x00180015, 'CS', 'BRAIN'),
       explicitEl(0x00180060, 'DS', '120'),
       explicitEl(0x00181110, 'DS', '1085.6'),
       explicitEl(0x00181150, 'IS', '1000'),
@@ -835,8 +836,35 @@ test('volumetric CT, PET and NM classify for NIfTI export while XA, scouts and m
   assert.equal(ctStudy.series[0].defaultDeface, 'none');
   assert.equal(ctStudy.series[0].suffix, 'CT');
   const ctLedger = createLedger(ctStudy.ledgerSeeds);
-  for (const techVal of ['1085.6', 'H31s', '-1024']) {
+  for (const techVal of ['BRAIN', '1085.6', 'H31s', '-1024']) {
     assert.equal(ctLedger.contains(techVal), false, `${techVal} should stay out of private ledger`);
   }
   assert.equal(ctLedger.contains('Marie'), true);
+
+  // Mixed Modality across slices sharing a SeriesInstanceUID fails closed as conflicting metadata.
+  const mixedModality = [
+    new File([
+      Buffer.alloc(128), 'DICM',
+      explicitEl(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+      explicitEl(0x00080018, 'UI', '1.2.3.41.1'),
+      explicitEl(0x00080060, 'CS', 'MR'),
+      explicitEl(0x0008103e, 'LO', 'T1w MPRAGE'),
+      explicitEl(0x0020000d, 'UI', '1.2.3.41'),
+      explicitEl(0x0020000e, 'UI', '1.2.3.41.1'),
+      Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+    ], 'mix_1.dcm'),
+    new File([
+      Buffer.alloc(128), 'DICM',
+      explicitEl(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+      explicitEl(0x00080018, 'UI', '1.2.3.41.2'),
+      explicitEl(0x00080060, 'CS', 'CT'),
+      explicitEl(0x0008103e, 'LO', 'T1w MPRAGE'),
+      explicitEl(0x0020000d, 'UI', '1.2.3.41'),
+      explicitEl(0x0020000e, 'UI', '1.2.3.41.1'),
+      Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+    ], 'mix_2.dcm'),
+  ];
+  const mixedStudy = await indexStudy(filesToEntries(mixedModality));
+  assert.equal(mixedStudy.series[0].defaultInclude, false);
+  assert.equal(mixedStudy.series[0].holdReason, 'Conflicting or invalid DICOM metadata');
 });

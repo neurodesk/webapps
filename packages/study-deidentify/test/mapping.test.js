@@ -471,7 +471,7 @@ test('indexed StudyID variants, array OtherPatientIDs, unmatched CSV source_id u
 
 test('name matching handles DICOM PN formats, middle names, punctuation, diacritics, and DOB-corroborated variations while rejecting twins', () => {
   // Month-name DOBs work alongside numeric dates, while invalid calendar dates are rejected.
-  for (const dob of ['06-May-1980', '6 May 1980', 'May 6, 1980', '1980-May-06']) {
+  for (const dob of ['06-May-1980', '6 May 1980', '06/May/1980', 'May 6, 1980', 'May. 6, 1980', '1980-May-06', '1980/May/06']) {
     assert.equal(normalizeDob(dob).iso, '1980-05-06', dob);
   }
   assert.equal(normalizeDob('31-Feb-1980').iso, null);
@@ -566,4 +566,44 @@ test('name matching handles DICOM PN formats, middle names, punctuation, diacrit
   };
   const ambigPlan = buildPlan(ambigTwins, readMapping('source_name,source_dob,participant\nJ Smith,1980-05-06,R01\n'));
   assert.match(ambigPlan.errors.join(' '), /Ambiguous/);
+
+  // Diacritic, hyphenated and apostrophe names seed ASCII/stripped/component tokens into both ledger and forbidden targets.
+  for (const [dicomName, leakedCode] of [
+    ['Müller^René', 'Muller'],
+    ['Müller^René', 'Rene'],
+    ['Smith-Jones^Mary', 'Jones'],
+    ["O'Brien^John", 'OBrien'],
+    ["O'Brien^John", 'Brien'],
+  ]) {
+    const l = createLedger([['PatientName', dicomName]]);
+    assert.equal(l.contains(leakedCode), true, `${dicomName} ledger should contain ${leakedCode}`);
+    const leakPlan = buildPlan(
+      { series: [{ ...first, id: 's1', patientId: 'UR900', patientName: dicomName }] },
+      readMapping(`source_id,participant\nUR900,${leakedCode}\n`),
+    );
+    assert.ok(leakPlan.errors.some(e => /Source identifier in output target/.test(e)), `${dicomName} should block ${leakedCode}`);
+  }
+  // Hyphenated coded names containing digits (e.g. VS-SEG-001, sub-001) stay intact and do not block sub-01 auto-numbering.
+  for (const codedName of ['VS-SEG-001', 'sub-001']) {
+    const codedPlan = buildPlan({ series: [{ ...first, id: 's1', patientId: '', patientName: codedName }] });
+    assert.deepEqual(codedPlan.errors, [], codedName);
+    assert.equal(codedPlan.items[0].participant, '01', codedName);
+  }
+
+  // CSV rules cannot force unsupported modalities into export or MRI defacing onto CT/PET/NM series.
+  const xaSeries = {
+    ...first, id: 's1', modality: 'XA', suffix: '', datatype: 'other',
+    isUnsupportedModality: true, displayModality: 'XA', defaultInclude: false, defaultDeface: 'none',
+    holdReason: 'Unsupported modality (XA; NIfTI supports MR, CT, PET, NM)',
+  };
+  const xaForced = buildPlan({ series: [xaSeries] }, readMapping('ur,sub,include,suffix\nUR7509,R01,yes,xa\n'));
+  assert.ok(xaForced.errors.some(e => /Unsupported modality/.test(e)));
+  assert.ok(!xaForced.errors.some(e => /Select a suffix/.test(e)));
+
+  const ctSeries = {
+    ...first, id: 's1', modality: 'CT', suffix: 'CT', datatype: 'anat',
+    isAnatomical3D: true, defaultInclude: true, defaultDeface: 'none',
+  };
+  const ctDefaceForced = buildPlan({ series: [ctSeries] }, readMapping('ur,sub,deface\nUR7509,R01,allineate\n'));
+  assert.ok(ctDefaceForced.errors.some(e => /Defacing supports MRI only/.test(e)));
 });

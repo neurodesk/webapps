@@ -39,6 +39,9 @@ const VOLUMETRIC_SOP_MODALITY = new Map([
   ['1.2.840.10008.5.1.4.1.1.20', 'NM'],    // Nuclear Medicine Image Storage
 ]);
 export const SUPPORTED_MODALITIES = Object.freeze(new Set(['MR', 'CT', 'PT', 'NM']));
+export function supportsDefacing(series) {
+  return String(series?.modality ?? 'MR').trim().toUpperCase() === 'MR';
+}
 const KNOWN_UNSUPPORTED_MODALITIES = new Set([
   'XA', 'XRF', 'RF', 'CR', 'DX', 'US', 'MG', 'OT', 'SR', 'PR', 'KO', 'ECG',
   'RTSTRUCT', 'RTDOSE', 'RTPLAN', 'RTIMAGE', 'SEG', 'SC', 'DOC', 'IO', 'PX',
@@ -782,6 +785,10 @@ export async function indexStudy(entries, { parseDicomHeader = parseHeader, grou
       if (!s.sopClassUid) s.sopClassUid = record.sopClassUid;
       else if (s.sopClassUid !== record.sopClassUid) s.conflictingSopClass = true;
       if (isUnsupportedSop(record.sopClassUid)) s.sopClassUid = record.sopClassUid;
+    }
+    if (record.modality) {
+      if (!s.modality) s.modality = record.modality;
+      else if (s.modality.trim().toUpperCase() !== record.modality.trim().toUpperCase()) s.conflictingSopClass = true;
     }
     for (const [k, v] of Object.entries(record.dicomDates ?? {})) s.dicomDates[k] ||= v;
     if (existing && classifyStudySeries({ ...record, sliceCount: Math.max(4, s.sliceCount) }).isDerivedOrScout) {

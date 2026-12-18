@@ -8,7 +8,7 @@ import { detectCollisions } from './plan.js';
 import { createUidMapper, defaultPolicy, harvestSidecar } from './scrub.js';
 import { createZipSink } from './sinks.js';
 import { parseSidecarJson, wrapSidecarEntry } from './sidecar-json.js';
-import { hasBurnedInAnnotation } from './study.js';
+import { hasBurnedInAnnotation, supportsDefacing } from './study.js';
 
 function sha256Hex(bytes) {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -464,6 +464,7 @@ async function defaceVolume(volume, item, driver, options) {
     if (options.allowUndefaced !== true) throw new SeriesError('undefaced-not-allowed');
     return { ...volume, nifti: input, defaced: false };
   }
+  if (!supportsDefacing(item.series)) throw new SeriesError('defacing-failed');
   if (!Object.hasOwn(METHODS, method)) throw new Error('A defacing method is required to export an image.');
   signal?.throwIfAborted();
   const deface = driver.deface?.bind(driver) ?? defacePipeline;
@@ -489,7 +490,7 @@ async function processSeries(item, options) {
   let stage = 'conversion-failed';
   try {
     signal?.throwIfAborted();
-    if (item.series.isBurnedIn || item.series.incompleteHeader) throw new SeriesError('unsafe-source');
+    if (item.series.isBurnedIn || item.series.incompleteHeader || item.series.isUnsupportedModality) throw new SeriesError('unsafe-source');
     const converted = item.series.kind === 'nifti' ? await directVolume(item.series)
       : await interruptible(driver.convert(item, { signal, onProgress: options.onProgress }), signal);
     const volumes = Array.isArray(converted) ? converted : converted?.volumes ?? [converted];
