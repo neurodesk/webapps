@@ -2,12 +2,12 @@
   "schemaVersion": 2,
   "app": "study-deidentify",
   "title": "Study De-identify",
-  "description": "Deface, scrub and rename a whole MRI study, and export it as a ZIP archive.",
+  "description": "Deface, scrub and rename a whole MRI, CT, PET or NM study, and export it as a ZIP archive.",
   "defaultOperation": "deidentify-study",
   "operations": {
     "deidentify-study": {
       "title": "De-identify a study",
-      "description": "Convert every included series to NIfTI, deface anatomical scans, scrub identifying metadata, rename the files and return one ZIP archive with a report. A series that fails defacing or still holds an identifier is left out of the archive, and the report gives its reason code. Every run starts from the documented defaults.",
+      "description": "Convert every included volumetric series (MR, CT, PT, NM) to NIfTI, deface anatomical MRI scans, scrub identifying metadata, rename the files and return one ZIP archive with a report. Unsupported 2D/projection modalities (such as XA) are left out, and any series that fails defacing or still holds an identifier is left out of the archive with a reason code in the report. Every run starts from the documented defaults.",
       "mode": "batch",
       "inputs": {
         "study": {
@@ -85,7 +85,7 @@
         "actionFreeText": {
           "type": "string",
           "enum": ["remove", "clean"],
-          "description": "Descriptions and comments: remove them, or keep only allowlisted MRI sequence words (such as T1, MPRAGE, FLAIR) and mark those series for review. Sets the selective policy."
+          "description": "Descriptions and comments: remove them, or keep only allowlisted sequence and scan words (such as T1, MPRAGE, FLAIR, CT, AXIAL) and mark those series for review. Sets the selective policy."
         }
       },
       "artifacts": {

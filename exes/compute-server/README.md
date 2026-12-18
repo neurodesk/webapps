@@ -438,3 +438,32 @@ for supported flags and output names. Existing pairing, ownership, cancellation
 and retention rules apply. Native and Apptainer runners do not advertise SCT
 because their scientific dependencies cannot be verified against the image pin.
 Simulation returns explicit placeholders and proves transport only.
+
+## histo2mri section registration
+
+With `--runner docker`, the server also advertises the `histo2mri` tool: one
+histology section registered to its MRI by `histo2mri register` in
+`vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
+(histo2mri 0.2.0 with cleanslide 0.2.0, amd64; tag `20261216`). Pull that
+exact image on the compute host first (`docker pull` with the reference above);
+the server starts it with `--pull=never`. An `--image` override never replaces
+it.
+
+GPU use is optional. When the server detects a GPU at start and runs without
+`--cpu`, it passes `--gpus all` and histo2mri uses CUDA; otherwise the tool runs
+on the CPU, much more slowly, and is still advertised and accepted. Full-resolution
+sections can need tens of GB of memory.
+
+The client uploads the MRI and brain mask (NIfTI), the histology (TIFF or
+BigTIFF) and, unless it asks for `cleanslide`, the tissue mask (TIFF). Pixel
+size, cutting plane, rotation and flip are required options; the server never
+defaults them. It returns the version-5 `transform_grid.npz`, QC figures when
+histo2mri writes them, and `log.txt`. With the `preprocessMri` option (histo2mri
+0.2.0 or later in the image) the client sends the raw T1w without a brain mask;
+histo2mri prepares it first (N4, SynthSeg 2.0 brain mask, crop) and the server
+also returns the prepared T1w, its brain mask and sidecar, to which the grid
+refers. The `preprocess-mri` command does only that preparation. See the
+[protocol](../../docs/architecture/remote-compute-protocol.md#job-specification-histo2mri)
+for options, output names and progress. Native and Apptainer runners do not
+advertise histo2mri. Simulation returns a synthetic grid that matches the
+uploaded MRI and proves transport only.

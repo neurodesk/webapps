@@ -5,6 +5,7 @@ import {
   analyzeEegRecording,
   CANONICAL_BANDS,
   MAX_INFLATED_BYTES,
+  parseEdf,
   parseEdfHeader,
 } from "@neurodesk/eeg-explorer";
 import { APP } from "./config.js";
@@ -153,20 +154,65 @@ self.onmessage = async ({ data }) => {
         const ch = header.channels[idx];
         return { label: ch.displayLabel, canonicalName: ch.canonicalName, isBipolar: ch.isBipolar };
       });
-      self.postMessage({
-        result: {
-          format: header.format,
-          sampleRateHz: header.sampleRateHz,
-          durationSec: header.durationSec,
-          numRecords: header.numRecords,
-          eegCount: eegChannels.length,
-          mapped1010Count: header.eegChannelIndices.filter((idx) => header.channels[idx].coords !== null).length,
-          nonEegCount: header.nonEegChannelIndices.length + header.statusChannelIndices.length,
-          hasAnnotations: header.annotationChannelIndices.length > 0 || header.statusChannelIndices.length > 0,
-          eegChannels,
-          warnings: header.warnings,
+
+      // Decode a quick raw preview slice (DC-removed per channel so BioSemi mV offsets center cleanly)
+      let preview = null;
+      const transfer = [];
+      try {
+        const previewOpts = header.isDiscontinuous
+          ? {}
+          : { startSec: 0, durationSec: Math.min(header.durationSec, 30) };
+        const parsed = parseEdf(bytes, previewOpts);
+        const previewData = parsed.eegSignals.map((sig) => {
+          const n = sig.length;
+          let sum = 0;
+          for (let i = 0; i < n; i++) sum += sig[i];
+          const mean = n > 0 ? sum / n : 0;
+          const out = new Float32Array(n);
+          for (let i = 0; i < n; i++) out[i] = sig[i] - mean;
+          transfer.push(out.buffer);
+          return out;
+        });
+        preview = {
+          isPreview: true,
+          recording: {
+            format: parsed.header.format,
+            sampleRateHz: parsed.sampleRateHz,
+            windowStartSec: parsed.windowStartSec,
+            windowDurationSec: parsed.windowDurationSec,
+            eegChannelCount: parsed.eegChannels.length,
+          },
+          annotations: parsed.annotations,
+          traces: {
+            sampleRateHz: parsed.sampleRateHz,
+            windowStartSec: parsed.windowStartSec,
+            nSamples: parsed.nSamples,
+            labels: parsed.eegChannels.map((c) => c.displayLabel),
+            data: previewData,
+          },
+        };
+      } catch {
+        // Header inspection still succeeds even if preview decoding exceeds budget
+      }
+
+      self.postMessage(
+        {
+          result: {
+            format: header.format,
+            sampleRateHz: header.sampleRateHz,
+            durationSec: header.durationSec,
+            numRecords: header.numRecords,
+            eegCount: eegChannels.length,
+            mapped1010Count: header.eegChannelIndices.filter((idx) => header.channels[idx].coords !== null).length,
+            nonEegCount: header.nonEegChannelIndices.length + header.statusChannelIndices.length,
+            hasAnnotations: header.annotationChannelIndices.length > 0 || header.statusChannelIndices.length > 0,
+            eegChannels,
+            warnings: header.warnings,
+            preview,
+          },
         },
-      });
+        transfer
+      );
       return;
     }
 

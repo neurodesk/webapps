@@ -1,0 +1,9 @@
+/* MRI on histology: the slide panel takes two thirds of the row, beside the 3D MRI panel. */
+#panelGrid[data-layout="mri-on-histo"] { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+#mohCanvas { cursor: grab; touch-action: none; }
+#mohCanvas[data-dragging] { cursor: grabbing; }
+#mohOverlay { pointer-events: none; }
+
+@media (max-width: 780px) and (orientation: portrait) {
+  #panelGrid[data-layout="mri-on-histo"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 1fr); }
+}

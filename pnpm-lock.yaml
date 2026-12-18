@@ -2243,12 +2243,15 @@ importers:
 
   apps/histo2mri:
     dependencies:
-      '@neurodesk/greedy':
-        specifier: workspace:*
-        version: link:../../packages/greedy
       '@neurodesk/histo2mri':
         specifier: workspace:*
         version: link:../../packages/histo2mri
+      '@neurodesk/n4':
+        specifier: workspace:*
+        version: link:../../packages/n4
+      '@neurodesk/synthseg':
+        specifier: workspace:*
+        version: link:../../packages/synthseg
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -5294,18 +5297,13 @@ importers:
 
   packages/histo2mri:
     dependencies:
-      '@neurodesk/greedy':
+      '@neurodesk/synthseg':
         specifier: workspace:*
-        version: link:../greedy
-      '@neurodesk/webapp-components':
+        version: link:../synthseg
+    devDependencies:
+      '@neurodesk/n4':
         specifier: workspace:*
-        version: link:../components
-      jpeg-js:
-        specifier: 0.4.4
-        version: 0.4.4
-      pngjs:
-        specifier: 7.0.0
-        version: 7.0.0
+        version: link:../n4
 
   packages/hmc:
     dependencies:

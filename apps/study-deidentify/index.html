@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="De-identify, deface and rename an MRI study for sharing." />
+    <meta name="description" content="De-identify, deface and rename MRI, CT and PET studies." />
     <title>Study De-identify · Neurodesk</title>
   </head>
   <body>
@@ -117,7 +117,7 @@
               </div>
               <div class="nd-field">
                 <label for="actionFreeText">Free-text comments
-                  <span class="nd-info-icon" tabindex="0" aria-label="About free-text comments">i<span class="nd-info-tooltip">Keep safe sequence words drops every comment and description, then keeps only recognised MRI sequence words from the series description and protocol name, for example T1, MPRAGE or FLAIR. Those series are marked Review, and the kept words are listed in the Scrubbed column and the report.</span></span>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About free-text comments">i<span class="nd-info-tooltip">Keep safe sequence words drops every comment and description, then keeps only recognised MRI/CT/PET sequence or scan words from the series description and protocol name, for example T1, MPRAGE, FLAIR, CT, AXIAL or PET. Those series are marked Review, and the kept words are listed in the Scrubbed column and the report.</span></span>
                 </label>
                 <select id="actionFreeText">
                   <option value="remove" selected>Remove comments &amp; descriptions</option>
@@ -146,7 +146,7 @@
           </details>
           <div class="nd-field">
             <label for="method">Defacing
-              <span class="nd-info-icon" tabindex="0" aria-label="About defacing">i<span class="nd-info-tooltip">The method for every series that is defaced. Each row of the Study table can override it. The allineate methods remove the face and keep the head; the mindgrab methods keep the brain only. On scans cut tight at the skull base, allineate can clip the inferior cerebellum and brainstem: use mindgrab (8 mm border) or a robustfov method for posterior-fossa, brainstem or upper-cord work. A series whose defacing fails is not saved.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About defacing">i<span class="nd-info-tooltip">The method for every MRI series that is defaced (defacing supports MRI only; CT, PET and NM use None). Each row of the Study table can override it. The allineate methods remove the face and keep the head; the mindgrab methods keep the brain only. On scans cut tight at the skull base, allineate can clip the inferior cerebellum and brainstem: use mindgrab (8 mm border) or a robustfov method for posterior-fossa, brainstem or upper-cord work. A series whose defacing fails is not saved.</span></span>
             </label>
             <select id="method">
               <option value="allineate" selected>allineate (fast)</option>
@@ -183,11 +183,11 @@
                 <span class="nd-info-icon" tabindex="0" aria-label="About patient IDs as study codes">i<span class="nd-info-tooltip">Normally an output name that contains an original patient ID stops the run. Tick this only when the patient IDs in the files are research codes already. The choice is recorded in the report, and every series is marked Review.</span></span>
               </label>
               <label class="nd-check"><input id="allowUndefaced" type="checkbox" /> Allow exporting without defacing
-                <span class="nd-info-icon" tabindex="0" aria-label="About exporting without defacing">i<span class="nd-info-tooltip">Every included series is defaced unless you tick this. It is needed for No defacing, for a row set to None, for a naming CSV row with deface=none, and for diffusion or functional series, which the defacing methods cannot process. Undefaced series are marked Review in the table and the report.</span></span>
+                <span class="nd-info-icon" tabindex="0" aria-label="About exporting without defacing">i<span class="nd-info-tooltip">Every included series is defaced unless you tick this. It is needed for CT, PET and NM series (which cannot be defaced automatically), for No defacing, for a row set to None, for a naming CSV row with deface=none, and for diffusion or functional series. Undefaced series are marked Review in the table and the report.</span></span>
               </label>
               <div class="nd-field">
                 <label for="datasetName">Dataset name</label>
-                <input id="datasetName" type="text" value="De-identified MRI study" maxlength="80" autocomplete="off" />
+                <input id="datasetName" type="text" value="De-identified imaging study" maxlength="80" autocomplete="off" />
               </div>
             </div>
           </details>
@@ -270,10 +270,10 @@
     </footer>
 
     <template id="aboutContent">
-      <p>Study De-identify prepares a whole MRI study for sharing in one pass. It reads a folder of DICOM or NIfTI files for any number of participants, converts each series to NIfTI, removes the face from anatomical scans, scrubs identifying metadata, and saves the result under new names.</p>
-      <p><strong>Names.</strong> Load a naming CSV with the four columns <em>patient name, DOB, UR number, research ID</em>, or the full study CSV that the app exports for per-series control. A row matched by UR number is checked against the patient name and date of birth in the files; a mismatch stops that participant. Without a CSV, participants are numbered. Output follows a BIDS-style layout that is not validated against the BIDS specification.</p>
+      <p>Study De-identify prepares a whole MRI, CT, PET or NM study for sharing in one pass. It reads a folder of DICOM or NIfTI files for any number of participants, converts volumetric series to NIfTI, removes the face from anatomical MRI scans, scrubs identifying metadata, and saves the result under new names. 2D/projection modalities such as XA are left out.</p>
+      <p><strong>Names.</strong> Load a naming CSV with the four columns <em>patient name, DOB, UR number, research ID</em>, or the full study CSV that the app exports for per-series control. Name matching handles standard DICOM formatting (such as <em>Last^First^Middle</em> vs <em>First Last</em>), middle names or initials, punctuation, diacritics, and minor spelling variations corroborated by date of birth (flagged for verification). A row matched by UR number is checked against the patient name and date of birth in the files; a mismatch stops that participant. Without a CSV, participants are numbered. Output follows a BIDS-style layout that is not validated against the BIDS specification.</p>
       <p><strong>Metadata.</strong> Strict keeps only technical acquisition fields. Clinical research replaces the patient ID with the research ID, keeps study and series dates, reduces times to the date, and replaces study, series and instance UIDs consistently within a run. Custom sets each field group. Under every policy the patient name, date of birth, address, telephone number, other patient IDs, physicians and operators are removed.</p>
-      <p><strong>Defacing.</strong> The allineate methods register an MNI template with niimath and remove the voxels under its face mask. The MindGrab methods keep the brain and remove everything else. On scans cut tight at the skull base, allineate can clip the inferior cerebellum and brainstem; choose mindgrab (8 mm border) or a robustfov method for posterior-fossa, brainstem or upper-cord work. A series whose defacing fails is never saved undefaced, and a series is saved without defacing only when you tick "Allow exporting without defacing".</p>
+      <p><strong>Defacing.</strong> Defacing applies to MRI only. The allineate methods register an MNI template with niimath and remove the voxels under its face mask. The MindGrab methods keep the brain and remove everything else. On scans cut tight at the skull base, allineate can clip the inferior cerebellum and brainstem; choose mindgrab (8 mm border) or a robustfov method for posterior-fossa, brainstem or upper-cord work. CT, PET and NM series are not defaced automatically; inspect them (especially head CT) and tick "Allow exporting without defacing" to include them. A series whose defacing fails is never saved undefaced.</p>
       <p><strong>Checks.</strong> Before a file is saved, its name, sidecar and NIfTI header are searched for every identifier read from the source files and the naming CSV. A match stops that series from being saved. The run writes a report that lists, for each series, the defacing method, the names of the removed and kept fields, any sequence words kept and whether it needs review, with the policy and the app version, and without any original value.</p>
       <p><strong>Limits.</strong> Text burned into the image pixels cannot be detected; series marked as screenshots, secondary captures or burned-in annotation are left out by default. Defacing reduces, but does not eliminate, the chance of re-identification. Review the 3D view of each anatomical scan and the report before sharing, and follow your ethics approval.</p>
     </template>

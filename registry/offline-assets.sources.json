@@ -8563,18 +8563,53 @@
     ],
     "histo2mri": [
       {
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/03b16e4efae541196defe05dd1b62520ff591d86/histo2mri/example/ahead152017_r1_0.6mm_anterior.nii.gz",
-        "sha256": "561fd1e5943ae1a231c0c43523a3445520316e91355895bcd8a4b6995b95dfc0",
-        "bytes": 4089034,
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbex919-he/sub-NBEX919_T1w.nii.gz",
+        "sha256": "0c817f0d6341f7941799757b08789964ae626fcd898aedfdd500244571207393",
+        "bytes": 33328766,
         "kind": "example",
-        "license": "CC-BY-4.0"
+        "license": "CC0-1.0"
       },
       {
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/03b16e4efae541196defe05dd1b62520ff591d86/histo2mri/example/ahead152017_thionin_section150_85um.tif",
-        "sha256": "8a35fb01f446c2306fdbb81c163368057137fc34bb61445bdcacfd5677af5839",
-        "bytes": 1724747,
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbex919-he/sub-NBEX919_desc-brain_mask.nii.gz",
+        "sha256": "4fc940743e687f3f0fbb54347c7abf2ab3a989c5f7ffe63e6f13dde27064f00f",
+        "bytes": 456473,
         "kind": "example",
-        "license": "CC-BY-4.0"
+        "license": "CC0-1.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbex919-he/sub-NBEX919_sample-P2306_stain-HE_BF.tif",
+        "sha256": "c1b9731bbd49d12ee151bb07256abc6d7d1b5594718a68de097a2dc3fc84b242",
+        "bytes": 165496476,
+        "kind": "example",
+        "license": "CC0-1.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbp5716-lfb/sub-NBP5716_T1w.nii.gz",
+        "sha256": "f118b62166dda50adb094b7c37808116c54f4d535348318d76ff014052c706a6",
+        "bytes": 29180867,
+        "kind": "example",
+        "license": "CC0-1.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbp5716-lfb/sub-NBP5716_desc-brain_mask.nii.gz",
+        "sha256": "05253e1e56228210279a3a1e7b293796e4d0695fd1f5e248fc1d72bbbba72a32",
+        "bytes": 471358,
+        "kind": "example",
+        "license": "CC0-1.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/49a65723680470a0aa8d2e2671bb40aaaa4b589e/examples/histo2mri/nextbrain-nbp5716-lfb/sub-NBP5716_sample-P3109_stain-LFB_BF.tif",
+        "sha256": "c17f44cb9969f81ce32c091fec86537a8c2189c6e4e3b82277e89a2ec751c002",
+        "bytes": 241584360,
+        "kind": "example",
+        "license": "CC0-1.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/models/synthseg-2.0.onnx",
+        "sha256": "94412cd4ece229cee1ec21ac05d9aa6f084ea7b600303d2e598707d86a9a9b13",
+        "bytes": 52983030,
+        "kind": "model",
+        "license": "Apache-2.0"
       }
     ],
     "deconvolution": [

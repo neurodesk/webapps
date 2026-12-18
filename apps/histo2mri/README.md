@@ -1,98 +1,66 @@
 # Histology to MRI
 
-Registers 2D histology sections to an MRI volume in the browser, on the CPU, with Greedy's NMI
-metric (`@neurodesk/greedy`, its committed single-threaded WebAssembly) in one module worker per
-run (`src/worker.js`); cancelling terminates the worker.
+Registers one 2D histology section to a 3D MRI on a curved surface through the volume, with
+[histo2mri](https://github.com/spittayapong/histo2mri). In the browser it runs
+`@neurodesk/histo2mri`, the Rust port of histo2mri 0.2.0 built as WebAssembly with SIMD128, in
+Web Workers; cancelling terminates the workers.
 
-1. **Inputs**: one 3D NIfTI MRI and one or more sections: RGB or greyscale TIFF
-   (`@neurodesk/webapp-components/file-io/tiff`, `readTiffImage`), PNG or JPEG
-   (`file-io/raster-image`). Several sections are taken in file-name order, `Slices between
-   sections` apart. NaN or infinite MRI voxels are refused, and an MRI in metres or
-   micrometres is converted to millimetres (`src/core/nifti.js`, `mriVolume`). An OME-TIFF's
-   physical pixel size fills in the section pixel size; TIFF resolution tags are ignored.
-   Before the first registration every section's working memory is estimated from its grid
-   sizes (`workingMemory`) and a run above 2 GB is refused. When the MRI grid's colour copy
-   would exceed 1 GB, it is left out with a warning and the per-section files are still written.
-2. **Plane** (`src/core/plane.js`): the slice along a voxel axis, optionally offset along its
-   normal and tilted about its two in-plane axes, sampled trilinearly on a square grid of the
-   slice's smallest in-plane voxel size.
-3. **Section contrast** (`src/core/colour.js`): brightness (Rec. 709 luminance), inverted when
-   the image border is brighter than its mean so that brightfield and dark-field slides both
-   have a dark background, or a colour-deconvolution stain channel (haematoxylin, eosin, DAB;
-   Ruifrok & Johnston 2001, their published vectors with scikit-image's `rgb2hed` scaling).
-4. **Scale and start** (`src/core/register.js`): Otsu tissue masks of the section and the MRI
-   plane; unless the pixel size is given, the section's pixel size is the one that makes both
-   tissue areas equal (it absorbs shrinkage). The section is block-averaged to about the plane's
-   spacing and placed with its tissue centroid on the MRI's.
-5. **Orientation, rigid, affine**: a Greedy rigid registration from each of the eight rotations
-   and flips (or the one chosen), the best NMI over the whole plane wins; then a Greedy affine.
-6. **Plane search** (optional): every offset (±2 slices in half-slice steps) and tilt pair (±4° in
-   1° steps) is scored by NMI against the section moved by the current affine; the affine is
-   refitted on the best plane and the search repeats until the best plane repeats. A plane is
-   kept only if its refitted affine scores better over the whole plane.
-7. **Deformable**: Greedy's stationary-velocity registration with NMI, `0x0x200` iterations.
-   A warp that lowers NMI over the plane is dropped and the report says so.
+1. **Inputs**: one 3D NIfTI MRI and one histology section (TIFF, PNG or JPEG, or a section picked
+   from a BIDS microscopy folder). A brain mask is optional when **Preprocess raw MRI** is on,
+   which generates it; a tissue mask is optional when **Clean the raw slide first** is on, which
+   generates it. Run in browser reads TIFF sections and masks (TIFF or PNG raw slides when
+   cleaning); for PNG or JPEG otherwise, export the CLI.
+2. **Section settings**: the pixel size and the mounting (cutting plane, rotation, flip; rotate,
+   then flip, in the viewer frame) cannot be recovered from the images and are never defaulted;
+   nothing runs until all are set. A calibrated OME-TIFF or ImageJ TIFF fills in the pixel
+   size. A wrong flip registers plausibly onto the wrong side.
+3. **Raw slide cleaning** (optional): cleanslide 0.2.0 inverts and stretches the slide and writes
+   its tissue mask. In the browser it works at up to 20 µm per pixel to fit browser memory; the
+   transform grid still maps back to the full-resolution slide.
+4. **Raw MRI preparation** (optional): histo2mri 0.2.0 `preprocess-mri`, with ANTs N4 bias
+   correction in WebAssembly (`@neurodesk/n4`) and SynthSeg 2.0 on WebGPU
+   (`@neurodesk/synthseg`, 53 MB model downloaded on first use and checked against its SHA-256).
+   It runs at 1 mm only: without WebGPU or enough memory it is refused, with no CPU or coarser
+   fallback.
+5. **Registration**: matching, initial surface and curved-sheet refinement, as histo2mri
+   0.2.0. The engine and its numerical parity are described in
+   [`packages/histo2mri`](../../packages/histo2mri/README.md) and
+   [`exes/histo2mri`](../../exes/histo2mri/README.md).
 
-Greedy is 3D. Each section is registered in its plane's local frame: the moving image is the
-section repeated on three slices 1 m apart (no gradient across the plane) and every linear
-result keeps only its in-plane terms (`matrix.js`, `inPlane`). The linear stages take the MRI
-plane as a single slice. For the deformable stage Greedy's NMI gradient would sample the slice
-beyond a single-slice image, and that across-plane term dominates its normalised update (a
-measured 0.1 mm maximum warp), so the fixed image is the plane repeated on three slices with
-a mask on the middle one, at full resolution only: with three slices there is no coarser level
-that keeps the mask.
+Three routes run the same request:
 
-Outputs per section: the section warped onto the plane (RGBA NIfTI, alpha 0 off tissue, up to
-4× finer than the MRI), the MRI on the plane, the section contrast as registered, the affine
-(`.mat`, Greedy's RAS text) and warp (`.nii.gz`, Greedy's LPS displacement field), all in world
-coordinates, and a JSON report (plane, orientation, pixel size, NMI at each stage, settings).
-`greedy -d 3 -rf <name>_mri_plane.nii.gz -rm <name>_section.nii.gz out.nii.gz -r <name>_warp.nii.gz <name>_affine.mat`
-reproduces the registered section (`test/outputs.test.js` runs this with Greedy's reslice).
-All sections are also drawn into the MRI grid as one RGBA NIfTI: every voxel the plane passes
-through takes the warped section's colour.
+- **Run in browser** (default): everything on this computer; nothing is uploaded.
+- **Run on local computer**: sends the inputs to a `neurodesk-compute` server, which runs the
+  pinned container
+  `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
+  at full resolution, with its registration QC images and, when enabled, cleanslide outputs.
+- **Export CLI**: a runnable shell script for `histo2mri register`, or `histo2mri bids` for a
+  BIDS folder. The app registers one section at a time; for a whole dataset, run
+  `histo2mri bids` in the container.
+
+The result opens in a 3D NiiVue view with the histology drawn into the MRI, and in a zoomable
+MRI-on-histology view (NiiVue `NVSlide` tiles at the slide's full resolution) with linked
+crosshairs.
+
+Outputs: the version 5 `*_transform_grid.npz`; the histology in MRI space (NIfTI); the
+histology and the MRI on the registered sheet (two pixel-matched TIFFs); the MRI on the
+histology at full slide resolution (TIFF); with preparation, the prepared T1w, brain mask and a
+QC image; the run log; or all of them as one ZIP.
 
 ## Validation
 
-`node validation/run.mjs` (Greedy's single-threaded build in Node, the bytes the browser
-runs) writes `validation/results.json`, with the landmark error after each stage (start, rigid,
-affine, final) in mm and in MRI voxels (0.6 mm in both experiments):
+On NextBrain `NB_EX9-19` (`sub-NBEX919_sample-P2306_stain-HE`), provisioned with
+`scripts/e2e-test-data.mjs`:
 
-- **Synthetic**: the example MRI's slice 50 deformed by a known similarity with anisotropic
-  shrinkage and a smooth warp of up to 1.2 mm, re-coloured as an H&E brightfield slide
-  (`validation/synthetic.js`). At 361 landmarks on a 6-voxel grid inside tissue the mean error
-  is 7.52 mm (12.5 voxels) at the start, 1.77 mm (2.9) after the rigid stage, 0.29 mm (0.49)
-  after the affine and 0.21 mm (0.35; median 0.19 mm, maximum 1.04 mm) after the deformable
-  stage. `test/register.test.js` repeats this on a phantom slice and requires a mean below
-  one voxel, and checks the orientation search (a flipped, rotated section) and the plane search
-  (it finds a section cut one slice off and tilted 2°).
-- **Example**: six landmarks placed by eye, independently on the MRI and on the section
-  (`validation/example-landmarks.json`, one marked low confidence). The mean error is 6.79 mm
-  (11.3 voxels) at the start, 1.88 mm (3.1) after the rigid stage, and with the default settings
-  1.83 mm (3.05) after the affine and plane search and 1.80 mm (3.0; 0.96–2.37 mm per landmark)
-  after the warp. On this one real example neither the plane search nor the warp reduced the
-  landmark error: without either, the affine gives 1.72 mm (2.87 voxels); the plane search alone
-  gives 1.83 mm and the warp alone 1.79 mm. Both raise NMI, so they stay on by default, but
-  one section cannot show that they help. The landmarks' own placement error and the difference
-  between the section and any MRI plane (cutting and mounting distortion) are both in these
-  numbers; how they split is not measured.
+- `e2e/nextbrain-clean.spec.js`: with a prepared MRI and brain mask, the browser writes the
+  pinned reference transform grid byte for byte, and requests nothing for preprocessing.
+- `e2e/nextbrain-webgpu.spec.js` (full scan, hardware WebGPU) compares the browser run with
+  the reference Python container run (`histo2mri 0.2.0` on CPU) on the same scan. The browser
+  prepares the raw MRI with WebGPU SynthSeg 2.0 and WebAssembly N4, then registers the section.
+  - Brain mask Dice: 1.0 (limit ≥ 0.9999).
+  - Prepared T1w, 95th-percentile relative difference: 2.82e-5 (limit < 1e-4).
+  - Registered sheets, 95th-percentile 3D displacement: 0.776 mm (limit < 1 mm).
 
-The colour deconvolution equals scikit-image 0.24 `rgb2hed` to 1e-9 (`test/colour.test.js`).
-
-## Example
-
-AHEAD brain 152017 (Alkemade et al. 2022, *Science Advances* 8:eabj7892, CC BY 4.0): thionin
-section 150 of the frontal stains (`Ahead_brain_152017_Thio_polaroid_150.tif`,
-doi:10.21942/uva.16843039) block-averaged 4 × 4 to 84.7 µm pixels and scaled to 8-bit RGB, and
-the quantitative R1 map in blockface space (doi:10.21942/uva.14260064) cropped to its anterior
-405 slices and block-averaged to 0.6 mm isotropic. The section lies near slice 50 along k.
-Both files and a README with the modifications are on Hugging Face under
-`neurodeskorg/webapps/histo2mri/example/`.
-
-## Limits
-
-- One plane per section; tears, folds and missing pieces are not modelled.
-- The automatic pixel size assumes the MRI plane and the section show the same tissue (an
-  ex vivo brain or block); for an in vivo head MRI give the section's pixel size.
-- The deformable stage runs at the plane's full resolution only, so it corrects deformations of
-  a few voxels; larger ones must be taken up by the affine.
-- The MRI must be NIfTI; DICOM series are not converted.
+Step-by-step parity of the engine with the histo2mri container is in
+[`packages/histo2mri`](../../packages/histo2mri/README.md) and
+[`exes/histo2mri`](../../exes/histo2mri/README.md).

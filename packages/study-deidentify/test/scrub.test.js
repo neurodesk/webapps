@@ -462,3 +462,34 @@ test('custom can keep institution fields, which still may not repeat another ide
   const kept = scrubSidecar(named, policy, { ...context, ledger: createLedger([['PatientName', source.PatientName]]) });
   assert.equal(kept.sidecar.InstitutionName, undefined);
 });
+
+test('CT and PET technical physics fields scrub cleanly without triggering false residual blocks', () => {
+  const ctJson = {
+    Modality: 'CT',
+    Manufacturer: 'Siemens',
+    ManufacturerModelName: 'SOMATOM Definition AS',
+    ImageType: ['ORIGINAL', 'PRIMARY', 'AXIAL', 'CT'],
+    KVP: 120,
+    XRayTubeCurrent: 250,
+    ExposureTime: 1000,
+    DistanceSourceToDetector: 1085.6,
+    ConvolutionKernel: 'H31s',
+    RescaleIntercept: -1024,
+    RescaleSlope: 1,
+    SeriesDescription: 'Patient Zenobia Head CT Axial',
+    PatientName: 'Quillfeather^Zenobia^Marie',
+  };
+  const ledger = createLedger([['PatientName', 'Quillfeather^Zenobia^Marie']]);
+  const cleanPolicy = defaultPolicy({ preset: 'selective', actions: { freeText: 'clean' } });
+  const { sidecar, keptFreeTextTokens, removedFields } = scrubSidecar(ctJson, cleanPolicy, { ledger });
+  assert.equal(sidecar.Modality, 'CT');
+  assert.equal(sidecar.KVP, 120);
+  assert.equal(sidecar.XRayTubeCurrent, 250);
+  assert.equal(sidecar.DistanceSourceToDetector, 1085.6);
+  assert.equal(sidecar.ConvolutionKernel, undefined);
+  assert.equal(sidecar.PatientName, undefined);
+  assert.equal(sidecar.SeriesDescription, 'Head CT Axial');
+  assert.deepEqual(keptFreeTextTokens, ['Head', 'CT', 'Axial']);
+  assert.ok(removedFields.includes('ConvolutionKernel'));
+  assert.deepEqual(scanResidual(sidecar, ledger, { policy: cleanPolicy }), []);
+});

@@ -25,13 +25,16 @@ const { report, results, output } = await runStudy({
 ```
 
 - Inspect `study.skipped`, `plan.warnings`, `plan.unusedRuleRows` and each
-  `item.series.holdReason` before running. Only likely 3D magnitude structural MR
-  is selected initially. Repeated automatic paths get run numbers in study date,
-  series number, series UID and row ID order. Conflicting explicit run numbers
-  or filenames block export.
-- `templateCsv()` gives a clinical example. Match by UR number and verify the
-  name and DOB when present. If an exact UR is absent, a unique match after
-  removing leading zeroes produces a warning. Check the match before export.
+  `item.series.holdReason` before running. Only likely volumetric structural MR,
+  CT, PET, and NM scans are selected initially (2D/projection modalities such as
+  XA are held as unsupported, and defacing is MRI-only). Repeated automatic paths
+  get run numbers in study date, series number, series UID and row ID order.
+  Conflicting explicit run numbers or filenames block export.
+- `templateCsv()` gives a clinical example. Match by UR number or name+DOB, and
+  verify the name and DOB when present (allowing DICOM `Last^First^Middle` vs
+  `First Last` order, middle names/initials, diacritics, and DOB-corroborated
+  name variations). If an exact UR is absent, a unique match after removing
+  leading zeroes produces a warning. Check the match before export.
   Clinical research IDs such as `RES-001` become `RES001` in BIDS labels and
   sidecars. Ambiguous day/month values are checked both ways.
   `studyCsv(study, plan)` exports the full editable mapping. With a mapping,

@@ -77,7 +77,7 @@ const workspace = mountImagingWorkspace({
   viewer: "#viewer",
   status: "#status",
   title: APP.title,
-  subtitle: "Deface, scrub and rename a whole MRI study",
+  subtitle: "De-identify, deface and rename MRI, CT and PET studies",
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 

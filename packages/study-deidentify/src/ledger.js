@@ -55,6 +55,7 @@ const nonIdVariantKeys = new Set([
 ]);
 const softwareVersionPattern = /^v?\d+(?:\.\d+){1,3}(?:-(?:rc|alpha|beta|dev)\.?\d{1,4})?$/i;
 const fold = value => String(value).normalize('NFC').toLowerCase();
+const foldAscii = value => fold(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function numericBoundaryPattern(value) {
   if (value.length >= 4) {
@@ -184,9 +185,27 @@ export function createLedger(seeds = [], { allowPatientIdAsCode = false, allowed
     }
     if (/^(?:PatientName|OtherPatientNames|PatientBirthName|PatientMotherBirthName|source_name|name)$|physician|operator/i.test(key)) {
       const tokens = String(value).split(/[\s^,=\\]+/).filter(Boolean);
-      for (const token of tokens) if (token.length >= 3) insert(key, token);
-      insert(key, tokens.join(' '));
-      insert(key, tokens.join(''));
+      const addToken = token => {
+        if (token.length < 3) return;
+        insert(key, token);
+        const ascii = foldAscii(token);
+        if (ascii !== fold(token)) insert(key, ascii);
+      };
+      for (const token of tokens) {
+        addToken(token);
+        if (!/\d/.test(token)) {
+          const stripped = token.replace(/['\u2019\u2018`]/g, '');
+          if (stripped !== token) addToken(stripped);
+          for (const part of token.split(/[-'\u2019\u2018`]+/)) {
+            if (part !== token) addToken(part);
+          }
+        }
+      }
+      for (const joined of [tokens.join(' '), tokens.join('')]) {
+        insert(key, joined);
+        const ascii = foldAscii(joined);
+        if (ascii !== fold(joined)) insert(key, ascii);
+      }
     }
     if (/birthdate|dob/i.test(key)) {
       for (const variant of normalizeDob(value).displayVariants) insert(key, variant);

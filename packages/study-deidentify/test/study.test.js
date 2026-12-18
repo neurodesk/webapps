@@ -739,3 +739,132 @@ test('an existing BIDS dataset can be processed again: numbered labels stay out 
   assert.equal(ledger.contains('sub-01/ses-02/anat/sub-01_ses-02_T1w.nii.gz'), false);
   assert.ok(ledger.contains('sub-02/anat/sub-02_acq-doejane_T1w.nii.gz'));
 });
+
+test('volumetric CT, PET and NM classify for NIfTI export while XA, scouts and mismatched SOPs are held safely', async () => {
+  const ctSop = '1.2.840.10008.5.1.4.1.1.2';
+  const ptSop = '1.2.840.10008.5.1.4.1.1.128';
+  const nmSop = '1.2.840.10008.5.1.4.1.1.20';
+  const mrSop = '1.2.840.10008.5.1.4.1.1.4';
+  const xaSop = '1.2.840.10008.5.1.4.1.1.12.1';
+  const scSop = '1.2.840.10008.5.1.4.1.1.7';
+
+  const ct = classifyStudySeries({ modality: 'CT', sopClassUid: ctSop, description: 'Head 5.0', sliceCount: 24 });
+  assert.deepEqual(
+    [ct.datatype, ct.suffix, ct.defaultInclude, ct.defaultDeface, ct.isUnsupportedModality, ct.holdReason],
+    ['anat', 'CT', true, 'none', false, ''],
+  );
+  const pt = classifyStudySeries({ modality: 'PT', sopClassUid: ptSop, description: 'Brain FDG PET', sliceCount: 32 });
+  assert.deepEqual(
+    [pt.datatype, pt.suffix, pt.defaultInclude, pt.defaultDeface, pt.isUnsupportedModality, pt.holdReason],
+    ['pet', 'pet', true, 'none', false, ''],
+  );
+  const nm = classifyStudySeries({ modality: 'NM', sopClassUid: nmSop, description: 'SPECT Brain', sliceCount: 20 });
+  assert.deepEqual(
+    [nm.datatype, nm.suffix, nm.defaultInclude, nm.defaultDeface, nm.isUnsupportedModality, nm.holdReason],
+    ['other', 'nm', true, 'none', false, ''],
+  );
+
+  for (const scoutCase of [
+    { modality: 'CT', sopClassUid: ctSop, description: 'Topogram 0.6', sliceCount: 2 },
+    { modality: 'CT', sopClassUid: ctSop, description: 'Dose Report', sliceCount: 1 },
+    { modality: 'CT', sopClassUid: ctSop, description: 'Patient Protocol', sliceCount: 1 },
+    { modality: 'CT', sopClassUid: scSop, description: 'Head 5.0', sliceCount: 24 },
+    { modality: 'CT', sopClassUid: ctSop, description: 'Head 5.0', sliceCount: 5 },
+  ]) {
+    const held = classifyStudySeries(scoutCase);
+    assert.equal(held.defaultInclude, false, JSON.stringify(scoutCase));
+    assert.equal(held.defaultDeface, 'none');
+    assert.ok(held.holdReason);
+  }
+
+  // XA and unknown modalities are clearly labelled and untrusted modality text never leaks into holdReason.
+  const xa = classifyStudySeries({ modality: 'XA', sopClassUid: xaSop, description: 'DSA Carotid', sliceCount: 30 });
+  assert.equal(xa.isUnsupportedModality, true);
+  assert.equal(xa.displayModality, 'XA');
+  assert.equal(xa.defaultInclude, false);
+  assert.equal(xa.holdReason, 'Unsupported modality (XA; NIfTI supports MR, CT, PET, NM)');
+
+  const untrusted = classifyStudySeries({ modality: 'JaneDoe', sliceCount: 30 });
+  assert.equal(untrusted.isUnsupportedModality, true);
+  assert.equal(untrusted.displayModality, '');
+  assert.equal(untrusted.holdReason, 'Unsupported modality (NIfTI supports MR, CT, PET, NM)');
+
+  // Mismatched SOP and Modality tags hold the series as conflicting metadata.
+  assert.equal(classifyStudySeries({ modality: 'CT', sopClassUid: mrSop, sliceCount: 32 }).holdReason, 'Conflicting or invalid DICOM metadata');
+  assert.equal(classifyStudySeries({ modality: 'MR', sopClassUid: ctSop, description: 'MPRAGE', sliceCount: 32 }).holdReason, 'Conflicting or invalid DICOM metadata');
+
+  // Indexing real Explicit VR CT DICOM slices keeps CT technical tags out of the ledger.
+  const explicitEl = (tag, vr, value) => {
+    const raw = Buffer.from(value);
+    const len = raw.length + (raw.length % 2);
+    const bytes = Buffer.alloc(8 + len, vr === 'UI' ? 0 : 32);
+    bytes.writeUInt16LE(tag >>> 16, 0);
+    bytes.writeUInt16LE(tag & 0xffff, 2);
+    bytes.write(vr, 4);
+    bytes.writeUInt16LE(len, 6);
+    raw.copy(bytes, 8);
+    return bytes;
+  };
+  const ctFiles = Array.from({ length: 24 }, (_, i) => {
+    const f = new File([
+      Buffer.alloc(128), 'DICM',
+      explicitEl(0x00020002, 'UI', ctSop),
+      explicitEl(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+      explicitEl(0x00080016, 'UI', ctSop),
+      explicitEl(0x00080018, 'UI', `1.2.3.40.${i}`),
+      explicitEl(0x00080060, 'CS', 'CT'),
+      explicitEl(0x0008103e, 'LO', 'Head 5.0'),
+      explicitEl(0x00100010, 'PN', 'Quillfeather^Zenobia^Marie'),
+      explicitEl(0x00100030, 'DA', '19630917'),
+      explicitEl(0x00180015, 'CS', 'BRAIN'),
+      explicitEl(0x00180060, 'DS', '120'),
+      explicitEl(0x00181110, 'DS', '1085.6'),
+      explicitEl(0x00181150, 'IS', '1000'),
+      explicitEl(0x00181151, 'IS', '250'),
+      explicitEl(0x00181210, 'SH', 'H31s'),
+      explicitEl(0x0020000d, 'UI', '1.2.3.40'),
+      explicitEl(0x0020000e, 'UI', '1.2.3.40.1'),
+      explicitEl(0x00281052, 'DS', '-1024'),
+      explicitEl(0x00281053, 'DS', '1'),
+      Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+    ], `ct_${i}.dcm`);
+    return Object.assign(f, { _webkitRelativePath: `CT/ct_${i}.dcm` });
+  });
+  const ctStudy = await indexStudy(filesToEntries(ctFiles));
+  assert.equal(ctStudy.series.length, 1);
+  assert.equal(ctStudy.series[0].defaultInclude, true);
+  assert.equal(ctStudy.series[0].defaultDeface, 'none');
+  assert.equal(ctStudy.series[0].suffix, 'CT');
+  const ctLedger = createLedger(ctStudy.ledgerSeeds);
+  for (const techVal of ['BRAIN', '1085.6', 'H31s', '-1024']) {
+    assert.equal(ctLedger.contains(techVal), false, `${techVal} should stay out of private ledger`);
+  }
+  assert.equal(ctLedger.contains('Marie'), true);
+
+  // Mixed Modality across slices sharing a SeriesInstanceUID fails closed as conflicting metadata.
+  const mixedModality = [
+    new File([
+      Buffer.alloc(128), 'DICM',
+      explicitEl(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+      explicitEl(0x00080018, 'UI', '1.2.3.41.1'),
+      explicitEl(0x00080060, 'CS', 'MR'),
+      explicitEl(0x0008103e, 'LO', 'T1w MPRAGE'),
+      explicitEl(0x0020000d, 'UI', '1.2.3.41'),
+      explicitEl(0x0020000e, 'UI', '1.2.3.41.1'),
+      Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+    ], 'mix_1.dcm'),
+    new File([
+      Buffer.alloc(128), 'DICM',
+      explicitEl(0x00020010, 'UI', '1.2.840.10008.1.2.1'),
+      explicitEl(0x00080018, 'UI', '1.2.3.41.2'),
+      explicitEl(0x00080060, 'CS', 'CT'),
+      explicitEl(0x0008103e, 'LO', 'T1w MPRAGE'),
+      explicitEl(0x0020000d, 'UI', '1.2.3.41'),
+      explicitEl(0x0020000e, 'UI', '1.2.3.41.1'),
+      Buffer.from([224, 127, 16, 0, 79, 87, 0, 0, 64, 0, 0, 0]), Buffer.alloc(64),
+    ], 'mix_2.dcm'),
+  ];
+  const mixedStudy = await indexStudy(filesToEntries(mixedModality));
+  assert.equal(mixedStudy.series[0].defaultInclude, false);
+  assert.equal(mixedStudy.series[0].holdReason, 'Conflicting or invalid DICOM metadata');
+});

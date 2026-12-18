@@ -213,7 +213,7 @@ test('heavy tests in hardware-GPU apps have one PR lane owner and CPU+GPU lanes 
     }
     if (hasHeavy) ownedGpuApps.push(app.id);
   }
-  assert.deepEqual(ownedGpuApps.sort(), ['sdc', 'synthseg']);
+  assert.deepEqual(ownedGpuApps.sort(), ['histo2mri', 'sdc', 'synthseg']);
 
   for (const app of ownedGpuApps) {
     const full = collectTestIds(app, { NEURODESK_E2E_SKIP_SLOW: '1' });

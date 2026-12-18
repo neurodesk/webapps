@@ -13,8 +13,9 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
-    "@neurodesk/greedy": "workspace:*",
     "@neurodesk/histo2mri": "workspace:*",
+    "@neurodesk/n4": "workspace:*",
+    "@neurodesk/synthseg": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niivue": "1.0.0-rc.300"
   },

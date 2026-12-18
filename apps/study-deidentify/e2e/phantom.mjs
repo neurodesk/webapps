@@ -7,6 +7,8 @@ import { dicomFile, explicit, uint16 } from "../../../test-utils/dicom-fixture.m
 const SIZE = 64;
 const VOXEL_MM = 3;
 const MR_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.4";
+const CT_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.2";
+const XA_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.12.1";
 const UID_ROOT = "1.2.826.0.1.3680043.10.543.77";
 
 /** Two invented patients. `canaries` are the strings that must never leave the source files. */
@@ -61,10 +63,10 @@ const uids = (patient, series) => ({
  * the clinical policy keeps the study date, and the tests assert its exact form instead.
  */
 export function canaries(patient, seriesNumbers = [1]) {
-  const [family, given] = patient.name.split("^");
+  const [family, given, middle] = patient.name.split("^");
   const time = patient.studyTime.slice(0, 6);
   return [
-    family, given, patient.id, patient.id.replace(/\D/g, ""),
+    family, given, ...(middle ? [middle] : []), patient.id, patient.id.replace(/\D/g, ""),
     patient.birthDate, iso(patient.birthDate),
     time, `${time.slice(0, 2)}:${time.slice(2, 4)}:${time.slice(4)}`,
     patient.accession, "Larkspur", patient.station, patient.serial,
@@ -171,6 +173,96 @@ export function phantomSeries(patient, { series = 1, contrast = "T1", blank = fa
       explicit(0x7fe0, 0x10, "OW", pixels(slice, { blank })),
     ]);
     return { name: `${label}_${patient.id}_s${series}_${String(slice + 1).padStart(3, "0")}.dcm`, mimeType: "application/dicom", buffer };
+  });
+}
+
+/** Synthetic volumetric head CT DICOM series with realistic CT tags. */
+export function ctPhantomSeries(patient, { series = 1, sliceCount = 24 } = {}) {
+  const uid = uids(patient, series);
+  const origin = -((SIZE - 1) / 2) * VOXEL_MM;
+  const label = patient.name.replaceAll("^", "_").toUpperCase();
+  return Array.from({ length: sliceCount }, (_, slice) => {
+    const instance = `${uid.series}.${slice + 1}`;
+    const buffer = dicomFile("1.2.840.10008.1.2.1", [
+      explicit(0x08, 0x08, "CS", "ORIGINAL\\PRIMARY\\AXIAL"),
+      explicit(0x08, 0x16, "UI", CT_IMAGE_STORAGE),
+      explicit(0x08, 0x18, "UI", instance),
+      explicit(0x08, 0x20, "DA", patient.studyDate),
+      explicit(0x08, 0x21, "DA", patient.studyDate),
+      explicit(0x08, 0x22, "DA", patient.studyDate),
+      explicit(0x08, 0x30, "TM", patient.studyTime),
+      explicit(0x08, 0x50, "SH", patient.accession),
+      explicit(0x08, 0x60, "CS", "CT"),
+      explicit(0x08, 0x70, "LO", "SIEMENS"),
+      explicit(0x08, 0x80, "LO", patient.institution),
+      explicit(0x08, 0x1010, "SH", patient.station),
+      explicit(0x08, 0x103e, "LO", "Head 5.0 Axial"),
+      explicit(0x08, 0x1090, "LO", "SOMATOM Definition AS"),
+      explicit(0x10, 0x10, "PN", patient.name),
+      explicit(0x10, 0x20, "LO", patient.id),
+      explicit(0x10, 0x30, "DA", patient.birthDate),
+      explicit(0x18, 0x50, "DS", String(VOXEL_MM)),
+      explicit(0x18, 0x60, "DS", "120"),
+      explicit(0x18, 0x1000, "LO", patient.serial),
+      explicit(0x18, 0x1110, "DS", "1085.6"),
+      explicit(0x18, 0x1150, "IS", "1000"),
+      explicit(0x18, 0x1151, "IS", "250"),
+      explicit(0x18, 0x1210, "SH", "H31s"),
+      explicit(0x20, 0x0d, "UI", uid.study),
+      explicit(0x20, 0x0e, "UI", uid.series),
+      explicit(0x20, 0x11, "IS", series),
+      explicit(0x20, 0x13, "IS", slice + 1),
+      explicit(0x20, 0x32, "DS", `${origin}\\${origin}\\${origin + slice * VOXEL_MM}`),
+      explicit(0x20, 0x37, "DS", "1\\0\\0\\0\\1\\0"),
+      explicit(0x20, 0x52, "UI", uid.frame),
+      explicit(0x28, 0x02, "US", uint16(1)),
+      explicit(0x28, 0x04, "CS", "MONOCHROME2"),
+      explicit(0x28, 0x10, "US", uint16(SIZE)),
+      explicit(0x28, 0x11, "US", uint16(SIZE)),
+      explicit(0x28, 0x30, "DS", `${VOXEL_MM}\\${VOXEL_MM}`),
+      explicit(0x28, 0x100, "US", uint16(16)),
+      explicit(0x28, 0x101, "US", uint16(16)),
+      explicit(0x28, 0x102, "US", uint16(15)),
+      explicit(0x28, 0x103, "US", uint16(0)),
+      explicit(0x28, 0x1052, "DS", "-1024"),
+      explicit(0x28, 0x1053, "DS", "1"),
+      explicit(0x7fe0, 0x10, "OW", pixels(slice, { blank: false })),
+    ]);
+    return { name: `${label}_CT_s${series}_${String(slice + 1).padStart(3, "0")}.dcm`, mimeType: "application/dicom", buffer };
+  });
+}
+
+/** Synthetic X-ray angiography (XA) series, unsupported for NIfTI conversion. */
+export function xaPhantomSeries(patient, { series = 2, frameCount = 4 } = {}) {
+  const uid = uids(patient, series);
+  const label = patient.name.replaceAll("^", "_").toUpperCase();
+  return Array.from({ length: frameCount }, (_, slice) => {
+    const instance = `${uid.series}.${slice + 1}`;
+    const buffer = dicomFile("1.2.840.10008.1.2.1", [
+      explicit(0x08, 0x08, "CS", "ORIGINAL\\PRIMARY\\SINGLE PLANE"),
+      explicit(0x08, 0x16, "UI", XA_IMAGE_STORAGE),
+      explicit(0x08, 0x18, "UI", instance),
+      explicit(0x08, 0x20, "DA", patient.studyDate),
+      explicit(0x08, 0x60, "CS", "XA"),
+      explicit(0x08, 0x103e, "LO", "Carotid DSA"),
+      explicit(0x10, 0x10, "PN", patient.name),
+      explicit(0x10, 0x20, "LO", patient.id),
+      explicit(0x10, 0x30, "DA", patient.birthDate),
+      explicit(0x20, 0x0d, "UI", uid.study),
+      explicit(0x20, 0x0e, "UI", uid.series),
+      explicit(0x20, 0x11, "IS", series),
+      explicit(0x20, 0x13, "IS", slice + 1),
+      explicit(0x28, 0x02, "US", uint16(1)),
+      explicit(0x28, 0x04, "CS", "MONOCHROME2"),
+      explicit(0x28, 0x10, "US", uint16(16)),
+      explicit(0x28, 0x11, "US", uint16(16)),
+      explicit(0x28, 0x100, "US", uint16(16)),
+      explicit(0x28, 0x101, "US", uint16(16)),
+      explicit(0x28, 0x102, "US", uint16(15)),
+      explicit(0x28, 0x103, "US", uint16(0)),
+      explicit(0x7fe0, 0x10, "OW", Buffer.alloc(16 * 16 * 2)),
+    ]);
+    return { name: `${label}_XA_s${series}_${String(slice + 1).padStart(3, "0")}.dcm`, mimeType: "application/dicom", buffer };
   });
 }
 

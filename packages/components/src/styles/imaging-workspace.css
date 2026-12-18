@@ -413,7 +413,7 @@ nd-imaging-brand {
 :is(.nd-imaging-controls .nd-section-content, .nd-dialog-body, .nd-report-controls, .nd-report-form, .nd-data-table) :is(select, input, button):disabled { opacity: 0.5; cursor: not-allowed; }
 :is(.nd-imaging-controls .nd-section-content, .nd-report-controls) input[type="range"], .nd-report-form input[type="range"] { width: 100%; margin: 0; accent-color: var(--nd-color-primary); }
 
-.nd-field { display: grid; gap: 2px; min-width: 0; }
+.nd-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
 .nd-field > :is(select, input) {
   min-width: 0;
   max-width: 100%;
@@ -467,6 +467,8 @@ nd-imaging-brand {
 .nd-file > input[type="file"],
 .nd-imaging-controls .nd-file > input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
 .nd-file > svg { width: 18px; height: 18px; flex-shrink: 0; }
+/* A long file name without spaces wraps inside the drop zone instead of widening the sidebar. */
+.nd-file > span { min-width: 0; overflow-wrap: anywhere; }
 .nd-file:hover > svg { color: var(--nd-color-primary); }
 .nd-file strong { color: var(--nd-color-primary); font-weight: 500; }
 .nd-file:has(> input:disabled) { opacity: 0.5; cursor: not-allowed; }

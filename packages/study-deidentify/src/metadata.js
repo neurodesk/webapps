@@ -1,6 +1,7 @@
 const vocabulary = new Set(`T1 T1W T2 T2W FLAIR MPRAGE MP2RAGE SPACE CISS DWI DTI EPI BOLD GRE TSE FSE SE IR
   SPGR BRAVO TOF SWI ASL MRA TRA SAG COR AX 3D 2D PRE POST GAD B0 AP PA RL LR ISO FL3D VIBE HASTE STIR PD ME
-  ORIG ND DIS2D DIS3D`.split(/\s+/));
+  ORIG ND DIS2D DIS3D CT CTA CTP NCCT HEAD BRAIN BONE SOFT THIN THICK HELICAL HELIX AXIAL CORONAL SAGITTAL
+  PET FDG SPECT NM AC NAC`.split(/\s+/));
 
 export function isSequenceToken(token) {
   return vocabulary.has(token.toUpperCase()) || /^\d{1,2}(?:\.\d{1,3})?mm$/i.test(token);
@@ -41,6 +42,24 @@ const PHYSICS_RANGES = {
   WaterFatShift: v => v > 0 && v <= 1000,
   SAR: v => v >= 0 && v <= 20,
   EchoTrainLength: v => Number.isInteger(v) && v >= 1 && v <= 1024,
+  KVP: v => v > 0 && v <= 500,
+  KilovoltagePeak: v => v > 0 && v <= 500,
+  XRayTubeCurrent: v => v >= 0 && v <= 5000,
+  ExposureTime: v => v >= 0 && v <= 60000,
+  Exposure: v => v >= 0 && v <= 10000,
+  XRayExposure: v => v >= 0 && v <= 10000,
+  GantryDetectorTilt: v => v >= -90 && v <= 90,
+  TableHeight: v => v >= -2000 && v <= 2000,
+  ReconstructionDiameter: v => v > 0 && v <= 2000,
+  DataCollectionDiameter: v => v > 0 && v <= 2000,
+  DistanceSourceToDetector: v => v > 0 && v <= 5000,
+  DistanceSourceToPatient: v => v > 0 && v <= 5000,
+  SpiralPitchFactor: v => v > 0 && v <= 20,
+  SingleCollimationWidth: v => v > 0 && v <= 500,
+  TotalCollimationWidth: v => v > 0 && v <= 1000,
+  RescaleSlope: v => v > 0 && v <= 1000,
+  RescaleIntercept: v => v >= -10000 && v <= 10000,
+  DecayFactor: v => v > 0 && v <= 1000,
 };
 
 export function isValidOrientation(value) {
@@ -98,6 +117,19 @@ const KNOWN_MODELS = new Set([
   'VANTAGE GALAN 3T', 'VANTAGE ORIAN', 'VANTAGE TITAN', 'VANTAGE ELAN', 'VANTAGE FORTIAN', 'VANTAGE', 'EXCELART VANTAGE',
   'UMR 790', 'UMR 890', 'UMR 880', 'UMR 780', 'UMR 680', 'UMR 580', 'UMR 570', 'UMR OMEGA',
   'BIOSPEC', 'PHARMASCAN', 'CLINSCAN', 'SWOOP', 'ECHELON', 'OASIS', 'APERTO', 'AIRIS', 'G-SCAN', 'O-SCAN',
+  'SOMATOM', 'SOMATOM DEFINITION', 'SOMATOM DEFINITION AS', 'SOMATOM DEFINITION AS+', 'SOMATOM DEFINITION FLASH',
+  'SOMATOM DEFINITION EDGE', 'SOMATOM FORCE', 'SOMATOM DRIVE', 'SOMATOM PERSPECTIVE', 'SOMATOM EMOTION',
+  'SOMATOM SENSATION', 'SOMATOM GO.TOP', 'SOMATOM GO.NOW', 'SOMATOM GO.ALL', 'SOMATOM GO.UP',
+  'SOMATOM X.CITE', 'SOMATOM X.CEED', 'NAEOTOM ALPHA', 'BIOGRAPH', 'BIOGRAPH MCT', 'BIOGRAPH VISION',
+  'BIOGRAPH HORIZON', 'BIOGRAPH TRUEPOINT', 'SYMBIA',
+  'LIGHTSPEED', 'LIGHTSPEED VCT', 'LIGHTSPEED16', 'LIGHTSPEED PRO 16', 'LIGHTSPEED PLUS', 'BRIGHTSPEED',
+  'OPTIMA CT660', 'OPTIMA CT540', 'OPTIMA CT520', 'REVOLUTION CT', 'REVOLUTION EVO', 'REVOLUTION APEX',
+  'REVOLUTION HD', 'REVOLUTION ACT', 'DISCOVERY CT750 HD', 'DISCOVERY ST', 'DISCOVERY STE',
+  'DISCOVERY 690', 'DISCOVERY 710', 'DISCOVERY MI', 'DISCOVERY NM/CT 670',
+  'BRILLIANCE 16', 'BRILLIANCE 40', 'BRILLIANCE 64', 'ICT 256', 'BRILLIANCE ICT',
+  'INGENUITY CT', 'INGENUITY CORE', 'IQON SPECTRAL CT', 'INCISIVE CT', 'VEREOS PET/CT', 'GEMINI TF',
+  'AQUILION', 'AQUILION ONE', 'AQUILION PRIME', 'AQUILION PRIME SP', 'AQUILION 64', 'AQUILION 16',
+  'AQUILION PRECISION', 'AQUILION LIGHTNING', 'ALEXION', 'CELESTEION',
 ]);
 const modelName = value => typeof value === 'string' && KNOWN_MODELS.has(value.trim().replace(/\s+/g, ' ').toUpperCase());
 const conversionSoftware = value => typeof value === 'string' && /^(?:dcm2niix|dcm2nii|dicm2nii|mrconvert|mri_convert|heudiconv|dcmstack|nibabel|SimpleITK|ITK|SPM|FSL|AFNI|FreeSurfer|niimath|StudyDeidentify|StudyDeface)$/i.test(value.trim());
@@ -113,6 +145,7 @@ const SCAN_OPTIONS = new Set([
   'PER', 'RG', 'CG', 'PPG', 'FC', 'PFF', 'PFP', 'SP', 'FS', 'IR', 'CT', 'SFS', 'SAT1', 'SAT2', 'SAT3',
   'NPW', 'VB', 'EDR', 'ZIP', 'ZIP2', 'ZIP4', 'ZIP512', 'ACC', 'ASSET', 'ARC', 'SENSE', 'GRAPPA', 'CS',
   'CAIPIRINHA', 'SMS', 'MB', 'EPI', 'FAST', 'GEMS', 'FILTERED', 'SEQ', 'TRF', 'MP', 'NONE',
+  'HELICAL_CT', 'AXIAL_CT', 'SCOUT_CT', 'CINE_CT', 'CARDIAC_CT',
 ]);
 const IMAGE_TYPE_TERMS = new Set([
   'ORIGINAL', 'DERIVED', 'PRIMARY', 'SECONDARY', 'M', 'P', 'R', 'I', 'MAGNITUDE', 'PHASE', 'REAL', 'IMAGINARY',
@@ -125,6 +158,8 @@ const IMAGE_TYPE_TERMS = new Set([
   'VELOCITY', 'FLOW', 'RESAMPLED', 'DUMMY', 'SPEC', 'MRS', 'FMRI', 'DTI', 'DWI', 'PWI', 'DCE', 'DSC', 'MRA',
   'MRV', 'MTC', 'CEST', '3D', '2D', 'FFE', 'TFE', 'BTFE', 'SSFP', 'SPGR', 'MP2RAGE', 'INV1', 'INV2', 'UNI',
   'DEN', 'HE', 'M_FFE', 'M_SE', 'M_IR', 'M_B1', 'P_FFE', 'P_SE', 'T2_STAR', 'B1_MAP',
+  'HELIX', 'HELICAL', 'VOLUME', 'RECON', 'CT', 'PET', 'NM', 'SPECT', 'CORONAL', 'SAGITTAL', 'AC', 'NAC',
+  'ATTENUATION', 'STATIC', 'GATED', 'WHOLEBODY', 'HEAD', 'BRAIN', 'SOFT', 'BONE', 'LUNG', 'STANDARD',
 ]);
 const enumOf = (...values) => value => values.includes(value);
 const boundedPhysicsFields = [
@@ -134,6 +169,10 @@ const boundedPhysicsFields = [
   'ParallelReductionFactorInPlane', 'PartialFourier', 'BandwidthPerPixelPhaseEncode', 'PixelBandwidth',
   'AcquisitionMatrixPE', 'ReconMatrixPE', 'BaseResolution', 'PercentPhaseFOV', 'PhaseResolution',
   'DwellTime', 'DelayTime', 'AcquisitionDuration', 'WaterFatShift', 'SAR', 'EchoTrainLength',
+  'KVP', 'KilovoltagePeak', 'XRayTubeCurrent', 'ExposureTime', 'Exposure', 'XRayExposure',
+  'GantryDetectorTilt', 'TableHeight', 'ReconstructionDiameter', 'DataCollectionDiameter',
+  'DistanceSourceToDetector', 'DistanceSourceToPatient', 'SpiralPitchFactor',
+  'SingleCollimationWidth', 'TotalCollimationWidth', 'RescaleSlope', 'RescaleIntercept', 'DecayFactor',
 ];
 export const TECHNICAL_FIELDS = Object.freeze({
   ...Object.fromEntries(boundedPhysicsFields.map(key => [key, value => isPhysicsValue(key, value)])),
