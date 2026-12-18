@@ -1,6 +1,5 @@
 ---
 "@neurodesk/nii2tvx": patch
-"zarro": patch
 "disconnectome": patch
 "me-ica": patch
 "dwicorrect": patch

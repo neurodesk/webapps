@@ -1,6 +1,5 @@
 ---
 "@neurodesk/webapp-components": minor
-"zarro": minor
 "omezarr-convert": minor
 "dicomview": minor
 "samsrf": patch
