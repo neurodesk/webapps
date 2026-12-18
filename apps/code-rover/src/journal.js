@@ -1,4 +1,5 @@
 import {faster,replayOf} from './telemetry.js';
+const cooperativeKey='engg1001:rover:v16';
 const constellationKey='engg1001:rover:v15';
 const grandTourKey='engg1001:rover:v14';
 const stationKey='engg1001:rover:v13';
@@ -21,7 +22,7 @@ import { progressKey as key, previousProgress } from './save-keys.js';
 const sourceStamp = key + ':previous';
 const flags = ['exam', 'explored', 'paired', 'boss', 'evacuated'];
 const earned = ['solved', 'predicted', 'scrambled', 'guided', 'stretched', 'expedition','previewed','decoded','practised','retried'];
-const format = 'engg1001-progress-17';
+const format = 'engg1001-progress-18';
 
 function check(ok) {
   if (!ok) throw new Error('Invalid or incompatible progress file.');
@@ -37,7 +38,9 @@ export function validated(raw, strict = true) {
   record(raw);
   const out = {};
   for (const [name, value] of Object.entries(raw)) {
-    if (name === 'paint') out.paint = count(value, 4);
+    if (name === 'avatar') out.avatar = count(value, 63);
+    else if (name === 'simpleHome') out.simpleHome = count(value, 1);
+    else if (name === 'paint') out.paint = count(value, 4);
     else if (name === 'gear') {
       check(Array.isArray(value) && value.length === 4);
       out.gear = value.map(n => count(n, 2));
@@ -171,7 +174,7 @@ export function exportProgress(data) {
 export function importProgress(text) {
   check(text.length <= 2000000);
   const payload = JSON.parse(text);
-  check([format,'engg1001-progress-16','engg1001-progress-15','engg1001-progress-14','engg1001-progress-13','engg1001-progress-12','engg1001-progress-11', 'engg1001-progress-10', 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
+  check([format,'engg1001-progress-17','engg1001-progress-16','engg1001-progress-15','engg1001-progress-14','engg1001-progress-13','engg1001-progress-12','engg1001-progress-11', 'engg1001-progress-10', 'engg1001-progress-9', 'engg1001-progress-8', 'engg1001-progress-7', 'engg1001-progress-6','engg1001-progress-5','engg1001-progress-4','engg1001-progress-3','engg1001-progress-2'].includes(payload?.format) && Object.keys(payload).length === 2);
   const work = validated(payload.work);
   check(Object.keys(work).length > 0);
   return work;
@@ -288,19 +291,19 @@ export function journal(remember, label) {
   }
   try {
     last = localStorage.getItem(key);
-    const v16 = localStorage.getItem(previousProgress);
-    const prior = v16 ?? localStorage.getItem(constellationKey) ?? localStorage.getItem(grandTourKey) ?? localStorage.getItem(stationKey) ?? localStorage.getItem(odysseyKey) ?? localStorage.getItem(academy) ?? localStorage.getItem(campus) ?? localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
+    const v17 = localStorage.getItem(previousProgress);
+    const prior = v17 ?? localStorage.getItem(cooperativeKey) ?? localStorage.getItem(constellationKey) ?? localStorage.getItem(grandTourKey) ?? localStorage.getItem(stationKey) ?? localStorage.getItem(odysseyKey) ?? localStorage.getItem(academy) ?? localStorage.getItem(campus) ?? localStorage.getItem(capstone) ?? localStorage.getItem(frontier) ?? localStorage.getItem(rescue);
     const raw = prior === 'off' ? prior : last ?? prior ?? localStorage.getItem(autopilot) ?? localStorage.getItem(launchpad) ?? localStorage.getItem(voyage) ?? localStorage.getItem(colony) ?? localStorage.getItem(previous) ?? localStorage.getItem(oldKey);
     remember.checked = raw !== 'off';
     Object.assign(data, load(raw));
     if (remember.checked) {
       try {
         const saved = localStorage.getItem(sourceStamp);
-        // A v16 clear saves exactly {}. Only honour a transition from a known
-        // non-empty v16 record. A first visit to an older build also writes {}.
-        if (last !== null && v16 === '{}' && saved) {
+        // A v17 clear saves exactly {}. Only honour a transition from a known
+        // non-empty v17 record. A first visit to an older build also writes {}.
+        if (last !== null && v17 === '{}' && saved) {
           const priorFields = JSON.parse(saved);
-          if (priorFields && Object.hasOwn(priorFields, 'v16Populated') && priorFields.v16Populated === true) {
+          if (priorFields && Object.hasOwn(priorFields, 'v17Populated') && priorFields.v17Populated === true) {
             for (const id of Object.keys(data)) delete data[id];
           }
         }
@@ -308,7 +311,7 @@ export function journal(remember, label) {
         if (last !== null && prior !== null) merge(data, delta.edits, structuredClone(data), true);
         if (prior !== null || last === null || !saved) {
           const tracked = JSON.parse(delta.stamp);
-          if (v16 !== null && Object.keys(tracked).length) tracked.v16Populated = true;
+          if (v17 !== null && Object.keys(tracked).length) tracked.v17Populated = true;
           stamp = JSON.stringify(tracked);
         }
       } catch { /* An unreadable rollback copy cannot invalidate the current journal. */ }
@@ -354,6 +357,9 @@ export function journal(remember, label) {
         localStorage.removeItem(previousProgress+':previous');
         if (!remember.checked) localStorage.setItem(previousProgress,'off');
         else localStorage.removeItem(previousProgress);
+        localStorage.removeItem(cooperativeKey+':previous');
+        if (!remember.checked) localStorage.setItem(cooperativeKey,'off');
+        else localStorage.removeItem(cooperativeKey);
         localStorage.removeItem(constellationKey+':previous');
         if (!remember.checked) localStorage.setItem(constellationKey,'off');
         else localStorage.removeItem(constellationKey);

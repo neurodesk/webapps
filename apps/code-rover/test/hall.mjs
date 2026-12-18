@@ -15,7 +15,7 @@ const source = await build({
   format: 'iife', globalName: 'rover', bundle: true, write: false,
 });
 const scenarios = await build({
-  stdin: {contents:"export * from './academy-data.js'; export {gate} from './telemetry.js'; export {buildTrial, inCampus} from './campus-games.js';",resolveDir:fileURLToPath(new URL('../src/', import.meta.url))},
+  stdin: {contents:"export * from './academy-data.js'; export {gate} from './telemetry.js'; export {buildTrial, inCampus} from './campus-games.js'; export {inLecture,stationTable} from './interactive.js';",resolveDir:fileURLToPath(new URL('../src/', import.meta.url))},
   format: 'iife', globalName: 'games', bundle: true, write: false,
 });
 const browser = await chromium.launch();
@@ -50,6 +50,21 @@ try {
         }
       };
       // Use the same public evidence as the browser. No server keys or seeds.
+      function interactiveEntry(e, id) {
+        const {kind,stage,prompt}=e;
+        if(kind==='stockBots')return [1,0,1,0,0,0,0,0,0,-1,0,-1];
+        if(kind==='pitchLeague')return [1,2,3,3,3,3,1,2,1,2,1,2];
+        if(kind==='factoryLine')return window.games.stationTable((id-1)%4,stage);
+        if(kind==='detectiveLab'){
+          const [base,step]=prompt.starter.split('\n')[1].match(/\d+/g).map(Number);
+          const bad=prompt.demand.findIndex((n,j)=>n!==base+j*step);
+          return [bad,base+bad*step];
+        }
+        if(kind==='earthLift')return [id%3]; // Include incorrect final checks to exercise reserves.
+        const [w,col,t,d]=prompt.demand;
+        const x=(id-1)%w,value=(id-1)%10;
+        return [[Number(x===col),Number(value>t),value+x+d][stage]];
+      }
       function campusEntry(e, own) {
         const { kind, stage: j, prompt: q } = e;
         if (kind === 'commandDeck') {
@@ -131,16 +146,21 @@ try {
               if(s.me.cadet?.sent)seat['rescue'+e.stage]=true;
               if(e.closed&&e.entries===total&&s.me.cadet?.work===2)seat.returned=true;
             }
-            if(['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion'].includes(s.campaign?.kind)){
+            if(['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion','matrixLive','stockBots','pitchLeague','factoryLine','detectiveLab','earthLift'].includes(s.campaign?.kind)){
               const e=s.campaign;
               if(e.seed||e.group!=null||e.results||e.solution!=null||e.policies||e.targets||e.lanes||e.hits)window.traffic.errors.push('engineering disclosure');
               if(!e.closed&&seat.inFlight!==e.id+'-'+e.stage){
                 seat.inFlight=e.id+'-'+e.stage;
-                const payload=window.games.inCampus(e.kind)?{values:campusEntry(e,s.me.cadet)}:e.kind==='exchange'?{values:[2,0,-1,2,0,-1]}:e.kind==='cascade'?{values:e.prompt.demand}:e.kind==='bots'?{values:[2,3,4,1,3,4]}:e.kind==='sabotage'?{x:3,expected:9,pick:1}:e.prompt.choices?{pick:0}:{x:3};
+                const payload=window.games.inLecture(e.kind)?{values:interactiveEntry(e,s.me.id)}:window.games.inCampus(e.kind)?{values:campusEntry(e,s.me.cadet)}:e.kind==='exchange'?{values:[2,0,-1,2,0,-1]}:e.kind==='cascade'?{values:e.prompt.demand}:e.kind==='bots'?{values:[2,3,4,1,3,4]}:e.kind==='sabotage'?{x:3,expected:9,pick:1}:e.prompt.choices?{pick:0}:{x:3};
                 client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,...payload});
               }
               if(s.me.cadet?.sent)seat[e.kind+e.stage]=true;
               if(e.closed&&e.entries===total&&e.ending){
+                if(window.games.inLecture(e.kind)){
+                  if(e.board?.length!==4||e.totals?.length!==4||e.playback?.stage!==2)window.traffic.errors.push('missing season results '+e.kind);
+                  if(['factoryLine','matrixLive','detectiveLab'].includes(e.kind)&&e.board?.some(row=>row.points!==300))
+                    window.traffic.errors.push('incorrect perfect round '+e.kind);
+                }
                 if(window.games.inCampus(e.kind)){
                   const minimum = ['defenceGrid','expo'].includes(e.kind) ? 270 : 300;
                   if(e.board?.length !== 4 || e.board.some(row=>row.points < minimum) || !s.me.cadet?.last?.passed)
@@ -363,7 +383,7 @@ try {
   }
   await all('safe');
   console.log(total,'Disaster Day students credited through all three shifts, no outstanding damage');
-  for(const kind of ['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion']){
+  for(const kind of ['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion','matrixLive','stockBots','pitchLeague','factoryLine','detectiveLab','earthLift']){
     await host.selectOption('#campaignGame',kind);
     if(kind==='decathlon')await host.selectOption('#tutorialGroup','2');
     await host.click('#launchCampaign');

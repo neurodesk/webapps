@@ -21,6 +21,12 @@ const modes = [
 import {campusHelp} from './campus-games.js';
 const guide = {
   ...campusHelp,
+  matrixLive:'Label the row first and the column second. Sketch a tiny array and test one position.',
+  stockBots:'Consider a low price with empty storage, then a high price with full storage.',
+  pitchLeague:'Try a guard near your goal and a striker who chases before shooting.',
+  factoryLine:'Make a table with inputs 0 to 5. Compare the output of each rule.',
+  detectiveLab:'Write the expected reading under each observed value. Look for the first difference.',
+  earthLift:'Write down the value of each variable after each statement.',
   cascade: 'Compare power first. Subtract any shortage from working pumps. Repeat for water.',
   bots: 'Start with a high distance penalty for nearby targets. Raise value to chase larger crystals.',
   exchange: 'Write the three prices on paper. Try buying one before a rise and selling afterwards.',

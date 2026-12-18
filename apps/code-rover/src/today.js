@@ -1,7 +1,8 @@
+import {clearClips} from './class-reel.js';
 import {campusScene} from './campus-scene.js';
 import {projectBench} from './studio-workspace.js';
 import {studios} from './studio-projects.js';
-import {mentor, paperJourney, dailyCard} from './campus-learning.js';
+import {mentor, paperJourney, dailyCard,dailyRoute} from './campus-learning.js';
 import {flashcards} from "./revision-room.js";
 import {mix,playlist} from './field-test.js';
 import {trainingGrid} from './race-studio.js';
@@ -170,6 +171,21 @@ function overview(panel, ctx) {
     () => draft?open('mock'):mission(current),
   );
   cta.className = 'nd-btn nd-btn-primary';
+  const simplified=data.simpleHome===1;
+  const toggle=action('simpleHome',simplified?'Show all activities':'Show one recommendation',()=>{
+    data.simpleHome=simplified?0:1;
+    player.save();open('home',w);
+    $('simpleHome')?.focus();
+  });
+  if(simplified){
+    const route=dailyRoute(data,w);
+    const go=action('startDay',draft?'Resume practice paper':live?'Return to class':'Start · '+route.time+' min',()=>draft?open('mock'):live?view('live'):open(route.mode,route.w));
+    go.className='nd-btn nd-btn-primary';
+    const card=box(node('strong',draft?'Finish your paper':live?'Class in progress':names[route.w-1][1],'rover-title'),note(draft?'Your original timer is still running.':live?live.label:route.why),go);
+    card.id='dayChoices';
+    panel.append(card,group(toggle,...(live&&!draft?[]:[action('todayJoin','Live classroom',()=>view('live'))])));
+    return;
+  }
   const controls = node('div','','nd-stat-grid');
   controls.id='dayChoices';
   controls.append(
@@ -196,7 +212,7 @@ function overview(panel, ctx) {
   const next = box(
     node('strong', 'Flight briefing'),
     note(live ? live.label : atHome(data, w)),
-    group(action('openChapter','Interactive textbook',()=>open('book')),action('compareToday','Compare two programs',()=>open('compare'))),
+    group(action('classClips','My live examples',()=>open('notes',w)),action('openChapter','Interactive textbook',()=>open('book')),action('compareToday','Compare two programs',()=>open('compare'))),
     disclose('More practice',group(action('myMix','Revision playlist · '+playlist(data,w)[0].why,()=>open('mix'))),
     group(action('twinToday','3D engineering lab',()=>open('sandbox')),
       action('today-daily','Five-minute check-in · W'+focus.w,()=>open('daily',focus.w)),
@@ -211,7 +227,7 @@ function overview(panel, ctx) {
   const stationTitle=panorama.title;
   stationTitle.id='asterTitle';
   campus.canvas.id='asterScene';
-  const featured=box(stationTitle,campus.canvas,campus.controls,campus.stage,campus.turn,campus.pod,
+  const featured=box(stationTitle,campus.canvas,campus.controls,campus.stage,campus.turn,campus.explorer,campus.pod,
     panorama.extras,disclose('Choose a planet · 14 missions',panorama.canvas,panorama.route),panorama.controls,group(action('todayGrid','Race W'+w+' · Python Grand Prix',()=>open('track',w)),action('incidentNow','Investigate a fault',()=>open('drill',w)),action('teachNow','Teach Pip',()=>open('teach',w))));
   const districts=soloLevels(data).filter(n=>n===100).length;
   featured.append(note(districts+' / 14 districts · '+levels.filter(Boolean).length+' / 14 flight systems'),companion(ctx));
@@ -220,7 +236,7 @@ function overview(panel, ctx) {
   next.append(personalCoach(ctx),flashcards(ctx),action('myRecord','My independent record',()=>open('proof',w)));
   now.append(featured,lecture);
   layout.append(now,box(dailyCard(ctx),next,practical));
-  panel.append(controls,layout,directory('Learn · all activities', 'studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
+  panel.append(controls,group(toggle),layout,directory('Learn · all activities', 'studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
   return ()=>{campus.stop();panorama.stop();};
 }
 function directory(title,ids,open){
@@ -305,7 +321,7 @@ export function todayPanel(deps) {
     if (job) return;
     const run = (job = new AbortController());
     // Imported recordings get a disposable interpreter. Local exercises can reuse the warm kernel.
-    const isolated = mode === 'recording' || mode === 'compare' || !!cells;
+    const isolated = mode === 'notes' || mode === 'recording' || mode === 'compare' || !!cells;
     const lab = isolated ? new Notebook() : deps.notebook;
     target.textContent = 'Preparing Python…';
     try {
@@ -391,7 +407,9 @@ export function todayPanel(deps) {
       history.replaceState(null, '', url);
     }
     cleanup = start[mode](panel, { ...deps, week, index, mode, execute, open, stop, selectedStudio, selectStudio });
-    if (mode === 'home') {
+    if(mode==='home'&&deps.player.data.simpleHome===1){
+      tabs.hidden=true;
+    }else if (mode === 'home') {
       const choices = panel.firstElementChild;
       choices.after(tabs);
       // Put the entry points first on a phone without hiding the shared example picker.
@@ -400,10 +418,10 @@ export function todayPanel(deps) {
         const focused = choices.contains(document.activeElement) && document.activeElement;
         choices.className = phone.matches ? 'rover-stack' : 'nd-stat-grid';
         if (phone.matches) {
-          choices.prepend($('asterScene'));
+          if(!$('campusExplore')?.open)choices.prepend($('asterScene'));
           $('controls').prepend(choices);
         } else {
-          $('asterTitle').after($('asterScene'));
+          if(!$('campusExplore')?.open)$('asterTitle').after($('asterScene'));
           tabs.before(choices);
         }
         if (focused) focused.focus({ preventScroll: true });
@@ -454,7 +472,7 @@ export function todayPanel(deps) {
     canFollow:()=>!job && ['home','play','confidence','world','career','notes','creator','journey','readiness','friends','ready','mentor'].includes(mode),
     reset(erase = false) {
       hide();
-      if (erase) clearMock();
+      if (erase) {clearMock();clearClips();}
       preferred = undefined;
       index = 0;
       mode = 'home';

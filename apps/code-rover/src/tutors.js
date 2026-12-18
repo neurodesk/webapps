@@ -1,3 +1,4 @@
+import {interventionLibrary} from './session-tools.js';
 import {zones} from './live-rescue.js';
 import {tutorExcerpts} from './consult.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
@@ -93,6 +94,7 @@ export function tutorPage() {
     file,
     info,
     leave,
+    interventionLibrary(),
     list,
   );
   let signature;

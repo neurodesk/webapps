@@ -2,6 +2,37 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 8.0 · Interactive lectures
+
+### Try the Week 8 lesson
+
+1. Open [Week 8](https://engg1001.sciget.org/?week=8), then **Tutor → Lecture authoring**. Choose Week 8 and the Tuesday lecture. The proposed S1 2027 timetable offers 55 sessions across 14 weeks, with no Friday lecture on the Week 5 public holiday. Applied classes and practicals revisit earlier material where scheduled. Check the dates and topics against the confirmed course timetable.
+2. Expand **Week 8 · Human NumPy pilot for 20–30 students**. Print the student worksheet and lecturer key separately. Keep the dashboard and answers off the projector. Ask for a prediction on paper before starting Python.
+3. Choose **Open session and projector**. Move only the projection window to the public display. Each activity waits for the lecturer. The timetable leaves custom plans intact. Have students [prepare Python](https://engg1001.sciget.org/?today=ready&week=8) and scan the room QR code.
+4. Use the private teaching desk after a stage closes. With at least three responses, it offers a diagram, analogy and short worked example for a 90-second intervention. Review the evidence and choose whether to share a demonstration. Replies mix support levels and may come from different students.
+5. Compare the two paper predictions and record counts in **Lecture theatre pilot**. Keep task attempts and correct responses separate. A change in group responses cannot establish individual learning gains.
+
+**Venue rehearsal pending.** Use the Week 8 sheets with 20–30 people before a large lecture. Try cold NumPy loads, a mid-round reconnect, the paper fallback, different phones, keyboard navigation, screen readers, zoom and back-row readability. Record participation, barriers and interest in playing again. Simulated rooms cannot measure these conditions.
+
+### Six three-stage games
+
+- **Human NumPy** gives each student a row and column. Predict a slice, Boolean mask and broadcast offset, then compare the projected array.
+- **Mars Stock Exchange** runs Python decision tables through supply shocks. Inspect the price history and final inventory.
+- **Rover Football League** turns keeper and striker tactics into a three-fixture tournament with 3D replays and text scores.
+- **Python Factory** links four crews' station rules in a production line. Follow six parts and compare the finished outputs to specification.
+- **Code Detective** asks students to locate a faulty sensor reading and recover its value. Check the time series at reveal.
+- **Escape from Earth** revisits all 14 weeks in three groups of systems. Missing groups have backups. A real repair requires a majority of correct responses from at least three attempts.
+
+The games send numbers to the room. The server checks submissions, accepts one per stage and withholds results until the lecturer advances. Game points are ungraded. A result cannot establish who wrote a program. Each crew needs three entries in every stage for championship credit. Smaller rooms can practise, with example crews for market, football and factory replays. Unanimous results can reveal individual choices. Crew assignments follow seat order in each room. The lecturer's semester file carries the best crew result per game and week, so repeating a game cannot double the score.
+
+### Keep practising
+
+- [My day](https://engg1001.sciget.org/?today=home&week=8) offers **Show one recommendation**. You can always restore the full list. Explore the campus on foot or drive the rover using buttons or arrow keys. Helmet, suit and paint choices are cosmetic.
+- **My live examples** collects up to 30 distinct published briefings and demos in the current tab. Add notes, edit a copy, and run code only after checking it. Download the unexecuted Jupyter notebook before reloading or closing the tab.
+- [Written exam journey](https://engg1001.sciget.org/?today=papers&week=8) lets you compare handwriting with a typed solution as prompts fade. Take or select an image without names. The app displays it in the current view only. Switching questions clears it. The camera app may keep its own copy. You assess the reasoning and Python checks the transcription for syntax and example output. Personal mocks prioritise repeated mistakes. These activities do not predict grades.
+
+Back up progress and semester plans before switching versions. Progress v18 and semester 16 read the previous v17 and 15 copies. Earlier releases cannot read the new backups, plans or standings. Deploy between classes, end rooms first and reopen the course after any update. Use the staged classroom rehearsal `node test/engineering.mjs --interactive` and `node test/hall.mjs 1200` on the local Worker.
+
 ## Code Rover 7.0 · Mars campus
 
 Start on [My day](https://engg1001.sciget.org/?today=home&week=8). Rotate the campus or use the five labelled entrances. The launch pad lights up as you solve missions. Each solar array tracks a notebook. Open **Semester finale → Play my flight** for a fly-through and a count of your work. The text log and all destinations are available without animation. Every week and difficulty remains open.

@@ -1,4 +1,5 @@
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
+import {paperCamera} from './paper-camera.js';
 import { notebookQueue, drill, writtenExample } from './learning-data.js';
 import { notebookCell } from './practice-studio.js';
 import { readinessRows, weakest, explain, corrections } from './recall.js';
@@ -273,8 +274,14 @@ export function paperJourney(panel, ctx) {
     choose,
     root,
   );
+  let camera, current;
   function edit(i) {
     ctx.stop();
+    if(current!==i){
+      camera?.clear();
+      camera=paperCamera();
+      current=i;
+    }
     const item = paperStage(w, i);
     const k = 'ink' + i;
     const scratch = notebookCell(
@@ -291,6 +298,9 @@ export function paperJourney(panel, ctx) {
     const out = status('inkOutcome');
     function reveal() {
       scratch.readOnly = true;
+      const evidence=note('Correctness · no transcription tested. An example alone cannot prove every case.');
+      const syntaxStatus=note('Syntax · compare the punctuation and indentation on paper.');
+      const reasoningStatus=note('Reasoning · '+item.reason);
       const marks = item.marks.map((m, j) => {
         const label = node('label');
         const cb = node('input');
@@ -302,8 +312,16 @@ export function paperJourney(panel, ctx) {
       const run = action('inkExecute', 'Test my transcription', async () => {
         const prefix = w === 8 || w === 9 ? 'import numpy as np\n' : '';
         const result = await ctx.execute(prefix + scratch.value, out, item.check.check);
+        if(!out.isConnected)return;
+        if(!result){
+          syntaxStatus.textContent=/SyntaxError|IndentationError|TabError/.test(out.textContent)?'Syntax · compare the reported line with your paper.':'Syntax · check the Python message below.';
+          evidence.textContent='Correctness · no result from this run.';
+          return;
+        }
+        syntaxStatus.textContent='Syntax · Python accepted the transcription. Check the handwritten copy separately.';
         if (result) {
           const passes = w < 3 ? result.text.trim() === String(item.check.expected) : result.checks[0];
+          evidence.textContent='Correctness · '+(passes?'the reference example passed. Try a boundary next.':'the reference result differs. Trace the first changed value.');
           out.textContent =
             (passes ? 'Example passed. ' : 'Revisit this example. ') +
             item.check.call +
@@ -331,18 +349,15 @@ export function paperJourney(panel, ctx) {
       });
       root.replaceChildren(
         note(item.prompt),
-        box(
+        compare(camera.panel,box(
           node('strong', 'My paper transcription'),
           scratch,
           group(run, action('inkStop', 'Stop', ctx.stop)),
-          out,
-        ),
-        box(
-          node('strong', 'Compare both approaches'),
+          out,reasoningStatus,syntaxStatus,evidence,
+          disclose('Compare both approaches',
           codeBlock(item.code),
-          codeBlock(item.other),
-          note(item.reason),
-        ),
+          codeBlock(item.other)),
+        )),
         box(
           note('Unofficial self-marks. Writing assistance never increases independent credit.'),
           ...marks,
@@ -374,12 +389,18 @@ export function paperJourney(panel, ctx) {
       );
     if (i < 2) form.append(note(item.marks[1]));
     form.append(
-      scratch,
+      compare(camera.panel,box(node('strong','My Python transcription'),scratch)),
       action('sealInk', 'Finish and compare', () => {
         if (scratch.value.trim() || confirm('Review a handwritten answer left on paper?')) reveal();
       }),
     );
     root.replaceChildren(form);
   }
+  function compare(left,right){
+    const pair=node('div','','rover-grid');
+    pair.append(left,right);
+    return pair;
+  }
   edit(next < 0 ? 2 : next);
+  return ()=>camera?.clear();
 }

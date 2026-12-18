@@ -1,3 +1,4 @@
+import {inLecture,eventIndex} from './interactive.js';
 import {theatre,predictDesk,stageDirections} from './theatre.js';
 import {festival,nextFestival} from './festival.js';
 import {festivalBoard,enterFestival,milestone,catchUp} from './festival-ui.js';
@@ -279,6 +280,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
   function launch(kind, week, focus, setup={}) {
     if (sealing()) return false;
     if(kind==='grandTour')setup.telemetry=1;
+    if(inLecture(kind))setup.clubs=book.standings(week,eventIndex(kind));
     if(kind==='universe')setup.road=book.horizon(state.expires);
     if(kind==='lifeline')setup.routes=book.routes();
     if(kind==='compare'){

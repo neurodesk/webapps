@@ -1,3 +1,5 @@
+import { inLecture } from '../src/interactive.js';
+import { beginLecture,lecturePrompt,enterLecture,settleLecture,systemFor } from './interactive.js';
 import { inCampus } from '../src/campus-games.js';
 import { campusPrompt,campusSeat,enterCampus,settleCampus } from './campus-games.js';
 import { cupRepair } from './cup-repairs.js';
@@ -33,6 +35,7 @@ function prompt(e, roll) {
   e.hits = e.entries = 0;
   e.votes = [0, 0];
   e.roll = roll;
+  if(inLecture(e.kind))return lecturePrompt(e,roll);
   if(inCampus(e.kind))return campusPrompt(e,roll);
   if(incident(e.kind))return scenario(e,roll);
   if (e.kind === 'human') {
@@ -119,6 +122,7 @@ export function launchCrew(room, e, m, online, random) {
   e.rules=6;
   e.goal = Math.max(3, Math.ceil(online.size / 2));
   e.results = [];
+  if(inLecture(e.kind))beginLecture(e,m,online);
   if(incident(e.kind))beginIncident(e,m);
   e.points = four();
   if (e.kind === 'worldCup') e.tiebreak = order([0, 1, 2, 3], e.seed % 4);
@@ -168,7 +172,8 @@ function settle(room, e, random) {
   const broad = e.lanes.every((l) => l.n >= 3);
   const end = i === 2;
   const ranks = () => e.points.map((points, club) => ({ club, points })).sort((a, b) => b.points - a.points);
-  if(inCampus(e.kind))settleCampus(e,broad);
+  if(inLecture(e.kind))settleLecture(room,e,broad);
+  else if(inCampus(e.kind))settleCampus(e,broad);
   else if(incident(e.kind))closeIncident(room,e,broad);
   else if (e.kind === 'human') {
     if (!end) {
@@ -314,7 +319,10 @@ export function crewAction(room, seat, m, random) {
   const slot = crew(seat.id);
   const lane = e.lanes[e.kind === 'human' ? registersFor(e, seat.id).column : slot];
   let ok;
-  if(inCampus(e.kind)){
+  if(inLecture(e.kind)){
+    ok=enterLecture(e,lane,slot,seat.id,m.values);
+    if(ok===null)return false;
+  }else if(inCampus(e.kind)){
     ok=enterCampus(e,lane,slot,m.values);
     if(ok===null)return false;
   }else if(incident(e.kind)){
@@ -345,7 +353,7 @@ export function crewAction(room, seat, m, random) {
     if (!number(m.x, -1000000, 1000000)) return false;
     ok = m.x === e.solution;
   }
-  if(!ok&&e.misreads){
+  if(!ok&&e.misreads&&!inLecture(e.kind)){
     const category=mistakeIndex(e,m,slot);
     if(category>=0)e.misreads[category]++;
   }
@@ -360,6 +368,7 @@ export function crewAction(room, seat, m, random) {
 export function privateCrew(e, s) {
   const c = s.cadet;
   return {
+    ...(e.kind==='earthLift'&&!e.closed?{subsystem:systemFor(e,s.id)}:{}),
     ...(inCampus(e.kind)?campusSeat(e,crew(s.id)):{}),
     ...(e.kind==='sabotage' && e.stage && !e.closed ? {readings:Array.from({length:9},(_,x)=>sensor(e,crew(s.id),x))}:{}),
     ...(e.kind === 'human' && !e.closed ? { register: registersFor(e, s.id) } : {}),

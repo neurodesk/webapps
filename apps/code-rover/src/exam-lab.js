@@ -1,3 +1,4 @@
+import {drill} from './learning-data.js';
 import {mockTopics} from './paper-partner.js';
 import { secondAnswer } from './paper-partner.js';
 import { fullPaper, totalMarks, objectivesPanel } from './full-paper.js';
@@ -226,6 +227,12 @@ export function clearMock() {
     /* no storage */
   }
 }
+export function mockQuestion({w,v,issue}){
+  const q=paperQuestion(w,v);
+  if(issue===undefined)return q;
+  const trace=drill(issue,w,v);
+  return {...q,trace:{...trace,steps:[[0,trace.why]]}};
+}
 export function readMock(raw, now = Date.now()) {
   if (!raw || raw.length > 550000) return null;
   try {
@@ -249,6 +256,7 @@ export function readMock(raw, now = Date.now()) {
           r.w > 0 &&
           r.w <= 14 &&
           (!full || [1, 2, 3].includes(r.weight)) &&
+          (r.issue===undefined||(!full&&Number.isInteger(r.issue)&&r.issue>=0&&r.issue<=9)) &&
           Number.isInteger(r.v) &&
           r.v >= 1 &&
           r.v <= 20 &&
@@ -264,7 +272,8 @@ export function readMock(raw, now = Date.now()) {
       end: s.end,
       ...(full ? { minutes: s.minutes } : {}),
       submitted: s.submitted === true,
-      items: s.items.map(({ w, v, c, answer, code, mark, weight, paper, written }) => ({
+      items: s.items.map(({ w, v, c, answer, code, mark, weight, paper, written,issue }) => ({
+        ...(issue!==undefined?{issue}:{}),
         ...(full ? { weight } : {}),
         w,
         v,
@@ -285,10 +294,10 @@ export function readMock(raw, now = Date.now()) {
 export function recordMarks(data, items) {
   const result = { correct: 0, syntax: 0, logic: 0, weighted: 0, traces: 0, programs: 0 };
   for (const item of items) {
-    const { w, v, answer, paper, mark = 0, code, weight = 1 } = item;
+    const { w, answer, paper, mark = 0, code, weight = 1 } = item;
     const typed = answer.trim();
     if (typed || paper === 'correct' || paper === 'incorrect') {
-      const right = typed ? traceGrade(paperQuestion(w, v).trace, answer) : paper === 'correct';
+      const right = typed ? traceGrade(mockQuestion(item).trace, answer) : paper === 'correct';
       (data['academy-' + w] ??= {}).needsReview = !right;
       result.traces++;
       result.correct += Number(right);
@@ -334,7 +343,7 @@ export function personalMock(panel, ctx) {
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     session = {
       end: Date.now() + chosen.length * 300000,
-      items: chosen.map(({ w }, i) => ({ w, v: 1 + ((seed + i * 3) % 20), answer: '', code: '', c: 1 })),
+      items: chosen.map(({ w,issue }, i) => ({ w, ...(issue!==undefined?{issue}:{}), v: 1 + ((seed + i * 3) % 20), answer: '', code: '', c: 1 })),
     };
     save();
     write();
@@ -350,7 +359,7 @@ export function personalMock(panel, ctx) {
     const items = session.items;
     const results = items.map((item) => {
       const { w, v, answer, code, c } = item;
-      const { trace, task } = paperQuestion(w, v),
+      const { trace, task } = mockQuestion(item),
         right = traceGrade(trace, answer);
       if (first && answer.trim()) recordAttempt(player.data, w, right, c);
       const marks = rubric(task, 'selfMark' + w + '-'),
@@ -478,8 +487,8 @@ export function personalMock(panel, ctx) {
       ),
     );
     for (const item of session.items) {
-      const { w, v } = item,
-        { trace, task } = paperQuestion(w, v);
+      const { w } = item,
+        { trace, task } = mockQuestion(item);
       const input = node('input'),
         text = node('textarea', '', 'rover-notes');
       input.maxLength = 60;

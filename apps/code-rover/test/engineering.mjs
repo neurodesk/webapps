@@ -1,3 +1,5 @@
+import {lectureGames,stationRule} from '../src/interactive.js';
+import {playbook} from '../src/football.js';
 import { campusGames } from '../src/campus-games.js';
 // Synthetic borrowers on separate browser profiles. Every room is temporary.
 import { chromium, expect } from '@playwright/test';
@@ -7,6 +9,7 @@ import { stages } from '../src/festival.js';
 const site = process.env.COURSE_TEST_URL || 'http://127.0.0.1:49771/';
 const b = await chromium.launch();
 const problems = [];
+const latest=new Map();
 async function visit(path, privatePage = false) {
   const page = await b.newPage({
     serviceWorkers: 'block',
@@ -22,10 +25,11 @@ async function visit(path, privatePage = false) {
     ws.on('framereceived', ({ payload }) => {
       if (payload === 'pong') return;
       const x = JSON.parse(payload);
+      if(x.campaign)latest.set(page,x);
       if (!privatePage && (x.term || x.campaignDesk || x.rows || x.support)) problems.push('private data');
       if (
         x.campaign &&
-        /(?:^|\W)"(?:seed|best|roll|results|chosen|answer|teams|pieces|hits|targets|policies|preferences|group|solution|lanes|readings)":/.test(
+        /(?:^|\W)"(?:seed|best|roll|results|chosen|answer|teams|pieces|hits|targets|policies|preferences|group|solution|lanes|readings|news|clubs|subsystem|tests)":/.test(
           JSON.stringify(x.campaign),
         )
       )
@@ -81,7 +85,57 @@ try {
   const d = await join();
   const racers = [a, c, d];
   await a.setViewportSize({ width: 320, height: 720 });
-  if (process.argv.includes('--campus')) {
+  if (process.argv.includes('--interactive')) {
+    await see(projection,'body','3 online');
+    projection.on('pageerror',err=>problems.push(err.message));
+    for(const [kind] of lectureGames){
+      await start(kind);
+      for(let i=0;i<3;i++){
+        await see(projection,'body',stages[kind][i]);
+        await expect(projection.locator('#campaignPython,#touchDesk,#runCampaign')).toHaveCount(0);
+        await Promise.all((kind==='matrixLive'?racers:[a]).map(async student=>{
+          await see(student,'#campaignStage',stages[kind][i]);
+          await expect(student.locator('#campaignPython')).toBeVisible();
+          const {campaign:e,me}=latest.get(student);
+          const {demand,starter}=e.prompt;
+          const n=me.id-1;
+          let solution;
+          if(kind==='matrixLive'){
+            const [w,c,min,k]=demand;
+            solution='col = '+n%w+'\nvalue = '+n%10+'\nanswer = '+['int(col == '+c+')','int(value > '+min+')','value + col + '+k][i];
+          }else if(kind==='detectiveLab'){
+            solution=starter+'\nfor j, value in enumerate(readings):\n    if value != base + step*j:\n        index = j\n        corrected = base + step*j';
+          }else if(kind==='stockBots'){
+            solution='def trade(band, rising, holding):\n    return 1 if band == 0 and not holding else -1 if holding and band == 2 else 0';
+          }else if(kind==='pitchLeague'){
+            solution=playbook.example;
+          }else if(kind==='factoryLine'){
+            solution='def station(x):\n    return '+stationRule(n%4,i);
+          }else{
+            await expect(projection.locator('body')).not.toContainText(me.cadet.subsystem.code);
+            solution=me.cadet.subsystem.code.replace('print(', 'answer = (');
+          }
+          await student.fill('#campaignPython',solution+'\n# PRIVATE_LAP');
+          await button(student,'runCampaign');
+          await expect(student.locator('#sendCampaign')).toBeEnabled({timeout:90000});
+          await button(student,'sendCampaign');
+          await see(student,'#campaignReceipt','recorded');
+        }));
+        await see(host,'#campaignStage',(kind==='matrixLive'?3:1)+' submitted');
+        await seal(kind,i);
+        await see(projection,'body','Replay · '+stages[kind][i]);
+        await see(a,'#campaignStage','Replay · '+stages[kind][i]);
+        if(kind!=='pitchLeague')await see(a,'#campaignStage','Your last entry · Accepted');
+        if(kind==='matrixLive'){
+          await see(host,'#touchDesk',stages[kind][i]+' · 3 / 3');
+          await expect(projection.locator('body')).not.toContainText('3 / 3 · Extend');
+        }
+        if(kind==='pitchLeague'&&i===2)await projection.getByRole('button',{name:'Match 2'}).click();
+        assert(await a.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),kind+' overflow');
+      }
+      console.log('Interactive room passed',kind);
+    }
+  } else if (process.argv.includes('--campus')) {
     await see(projection, 'body', '3 online');
     assert(await projection.evaluate(() => window.joinButton && window.joinButton === document.getElementById('bigStage')));
     for (const [kind] of campusGames) {

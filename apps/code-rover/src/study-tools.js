@@ -80,6 +80,17 @@ export function printSheet(body) {
   doc.title = body.firstChild.textContent;
   const style = doc.createElement('style');
   style.textContent = '@page { margin: 18mm } body { font: 12pt/1.4 system-ui } section { break-inside: avoid; margin: 2em 0 } pre { white-space: pre-wrap; font-size: 11pt }';
+  if (body.classList.contains('numpy-pilot')) {
+    style.textContent += `
+      @page { size: A4; margin: 15mm 16mm }
+      body { font: 11pt/1.33 system-ui, sans-serif; color: #132c43 }
+      h1 { font-size: 21pt; margin: 0 0 2mm; border-top: 5px solid #be5127; padding-top: 4mm }
+      article > div { font-weight: 600; font-size: 9pt; white-space: pre-wrap }
+      section { margin: 5mm 0 }
+      strong { color: #963812 }
+      p, pre { margin: 2mm 0 }
+      pre { font: 10pt/1.45 Consolas, monospace }`;
+  }
   doc.head.append(style);
   doc.body.replaceChildren(body.cloneNode(true));
   tab.print();

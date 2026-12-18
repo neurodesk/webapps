@@ -1,5 +1,5 @@
 import { palette } from './voyage-art.js';
-import { action, group, node, note, disclose } from './study-tools.js';
+import { action, group, node, note, disclose,field,status } from './study-tools.js';
 
 const tau = 2 * Math.PI;
 const rooms = [
@@ -34,6 +34,7 @@ export function campusScene({ open, player, week }) {
     cells.filter((v) => v === 15).length +
     ' of 7 projects';
   const mood = matchMedia('(prefers-reduced-motion: reduce)');
+  let xPos=0,zPos=-2,walking=false,riding=false,facing=0;
   let yaw = 0,
     raf,
     hits = [],
@@ -42,10 +43,12 @@ export function campusScene({ open, player, week }) {
     const final = t !== null;
     const lift = final ? 28 * Math.max(0, t - 0.44) ** 2 : 0;
     const zoom = final ? Math.sin(t * Math.PI) : 0;
-    const pitch = 0.55 - 0.29 * zoom;
-    const dist = 22 - 4 * zoom;
+    const close=walking&&!final;
+    const pitch = close?.72:0.55 - 0.29 * zoom;
+    const dist = close?12:22 - 4 * zoom;
     const focal = 1110;
     const view = ([x, h, z]) => {
+      if(close){x-=xPos;z-=zPos}
       const across = x * Math.cos(angle) - z * Math.sin(angle);
       const d = x * Math.sin(angle) + z * Math.cos(angle);
       const y = h - 1 - lift * 0.67;
@@ -179,6 +182,40 @@ export function campusScene({ open, player, week }) {
         );
       }
     }
+    if(!final){
+      const look=data.avatar||0;
+      const suit=[3,4,5,6][look%4],helmet=[2,5,4,7][(look>>2)%4],paint=[6,2,4,5][look>>4];
+      const size=riding?1.1:.84;
+      const part=(u,v,h,r,height,k,sides=10,ratio=1)=>{
+        const x=xPos+size*(u*Math.cos(facing)+v*Math.sin(facing));
+        const z=zPos+size*(v*Math.cos(facing)-u*Math.sin(facing));
+        tower(x,z,h*size,r*size,height*size,k,sides,ratio,-facing);
+      };
+      if(riding){
+        part(0,0,.24,.53,.34,paint,6,1.1);
+        for(const dx of [-.49,.49])for(const dz of [-.32,.32]){
+          part(dx,dz,.07,.19,.24,0,8);
+          part(dx,dz,.31,.14,.05,helmet,8);
+        }
+        part(0,-.48,.42,.11,.1,3);
+        part(0,0,.58,.35,.22,1,8,.68);
+      }else{
+        for(const side of [-1,1]){
+          part(.135*side,0,.02,.13,.4,1);
+          part(.135*side,-.06,.01,.16,.13,0);
+          part(.31*side,0,.5,.105,.38,suit);
+          part(.31*side,0,.42,.09,.1,0);
+        }
+        part(0,0,.36,.23,.57,suit,8,1.18);
+        part(0,.23,.48,.17,.4,7,6);
+        part(0,0,.72,.26,.057,helmet);
+      }
+      const y=riding?.73:.92;
+      part(0,0,y,.24,.16,suit,12,1.32);
+      part(0,0,y+.155,.32,.22,0,12);
+      part(0,-.13,y+.2,.22,.115,helmet);
+      part(0,0,y+.37,.32,.125,suit,12,.5);
+    }
     const skin = [5, 4, 7, 6][data['orbit-1']?.suit?.[0] || 0];
     tower(0, 0, 0.4, 1.08, 0.18, skin, 12);
     for (let i = 0; i < 14; i++) {
@@ -233,6 +270,7 @@ export function campusScene({ open, player, week }) {
         return { label, id, x: u, y: v + (i === 1 ? -73 : 25), k, i };
       });
       for (const b of labels.sort((a, b) => a.y - b.y)) {
+        if(close&&(b.x<0||b.x>900||b.y<0||b.y>445))continue;
         for (const [x, y] of hits) if (Math.abs(x - b.x) < 149 && Math.abs(y - b.y) < 41) b.y = y + 42;
         hits.push([...badge(b.label, b.x, b.y, b.k, 22), b.id]);
       }
@@ -274,6 +312,63 @@ export function campusScene({ open, player, week }) {
   const controls = group(
     ...rooms.map(([title, mode]) => action('enter-' + mode, title, () => open(mode, week))),
   );
+  const location=status('campusLocation');
+  const enter=action('nearestDoor','Enter nearest building',()=>{
+    const target=nearest();
+    if(target.distance<=2.5)open(target.mode,week);
+  });
+  function nearest(){
+    return rooms.map(([title,mode,x,z])=>({title,mode,distance:Math.hypot(x-xPos,z-zPos)})).sort((a,b)=>a.distance-b.distance)[0];
+  }
+  function locate(){
+    const target=nearest();
+    location.textContent=(riding?'Driving':'Walking')+' · x '+xPos.toFixed(1)+' / z '+zPos.toFixed(1)+' · '+target.title+' at '+target.distance.toFixed(1)+' m.';
+    enter.disabled=target.distance>2.5;
+    enter.textContent='Enter '+target.title;
+    paint(yaw);
+  }
+  function move(dx,dz){
+    stop();walking=true;
+    const length=riding?.86:.48;
+    const vx=length*(dx*Math.cos(yaw)+dz*Math.sin(yaw)),vz=length*(dz*Math.cos(yaw)-dx*Math.sin(yaw));
+    const x=Math.min(6.7,Math.max(-6.7,xPos+vx)),z=Math.min(6,Math.max(-4.7,zPos+vz));
+    facing=Math.atan2(-vx,-vz);
+    if(Math.hypot(x,z)>1.42&&!rooms.some(([,,u,v])=>Math.hypot(x-u,z-v)<1.56)){xPos=x;zPos=z}
+    locate();
+  }
+  const directions=[['Left',-1,0],['Up',0,1],['Down',0,-1],['Right',1,0]];
+  const pad=group(...directions.map(([name,x,z])=>action('walk'+name,name,()=>move(x,z))));
+  pad.onkeydown=event=>{
+    const axis=directions.find(([name])=>event.key==='Arrow'+name);
+    if(axis){event.preventDefault();move(axis[1],axis[2])}
+  };
+  const options=(id,label,colours,shift)=>field(id,label,colours.map((v,i)=>[i,v]),((data.avatar||0)>>shift)&3,v=>{
+    data.avatar=((data.avatar||0)&~(3<<shift))|(+v<<shift);
+    player.save();stop();locate();
+  });
+  const explorer=disclose('Explore on foot or drive a rover',note('Use the direction buttons or press arrow keys while a direction is focused. Approach an airlock to enter. The same buildings are available above.'),
+    location,pad,group(enter,action('rideRover','Drive rover',()=>{
+      riding=!riding;walking=true;stop();locate();
+      document.getElementById('rideRover').textContent=riding?'Walk on foot':'Drive rover';
+    }),action('campusWide','Map view',()=>{walking=false;orbit(0)})),
+    options('campusSuit','Suit',['Pearl','Solar','Mint','Red'],0),
+    options('campusHelmet','Visor',['Ice','Mint','Solar','Violet'],2),
+    options('campusPaint','Rover body',['Red','Ice','Solar','Mint'],4),note('Cosmetic only. Your choices do not affect class scoring.'));
+  explorer.id='campusExplore';
+  explorer.ontoggle=()=>{
+    walking=explorer.open;
+    stop();
+    locate();
+    if(!canvas.isConnected)return;
+    if(explorer.open){
+      // In the phone layout the normal canvas lives above the main tabs.
+      // Keep the map and the direction pad together during exploration.
+      explorer.firstElementChild.after(canvas);
+      explorer.scrollIntoView({block:'nearest'});
+    }else if(matchMedia('(max-width: 780px)').matches)document.getElementById('dayChoices')?.prepend(canvas);
+    else document.getElementById('asterTitle')?.after(canvas);
+  };
+  locate();
   const pod = disclose(
     'Semester finale · flight log',
     note('Each lit pad is a mission. Solar panels show completed notebook cells.'),
@@ -290,7 +385,7 @@ export function campusScene({ open, player, week }) {
     stop,
     stage,
     controls,
-    pod,
+    pod,explorer,
     turn: group(
       action('turnLeft', 'Orbit left', () => orbit(-tau / 8)),
       action('turnRight', 'Orbit right', () => orbit(tau / 8)),

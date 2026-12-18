@@ -11,6 +11,7 @@ import {
   printSheet,
   paperBody,
 } from './study-tools.js';
+import {classClips,clearClips,reelNotebook} from './class-reel.js';
 import { notebookCell } from './practice-studio.js';
 import { traceCard, writing, topic } from './study-bank.js';
 import { notebookQueue } from './learning-data.js';
@@ -286,6 +287,32 @@ export function revisionNotebook(data, weeks) {
     cells,
   });
 }
+function classNotes(execute,stop){
+  const panel=box(node('strong','From the classroom · this tab'));
+  const clips=classClips();
+  if(!clips.length){
+    panel.append(note('Briefings and published demonstrations appear here when you attend a live class.'));
+    return panel;
+  }
+  panel.append(note('The last 30 different examples stay in memory until reload. Read the code before running. Your edits and reflections are private. Download before closing this tab.'));
+  clips.forEach((c,i)=>{
+    const memo=notebookCell('clipNote'+i,'Reflection on example '+(i+1),c.note,v=>{c.note=v},2);
+    const card=disclose('Week '+c.week+' · '+(c.type==='code'?'Python example':'Briefing')+' '+(i+1),codeBlock(c.released));
+    if(c.type==='code'){
+      const editor=notebookCell('clipCode'+i,'Change an input in the example',c.copy,v=>{stop();c.copy=v});
+      const out=codeBlock('');
+      card.append(note('Predict what changes. Try one edit.'),editor,group(action('clipRun'+i,'Run this copy',()=>execute(editor.value,out)),action('','Stop',stop)),out);
+    }
+    card.append(note('What did you predict? What surprised you?'),memo);
+    panel.append(card);
+  });
+  panel.append(group(action('saveClips','Download class examples and notes',()=>downloadFile(new File([reelNotebook()],'ENGG1001-class.ipynb',{type:'application/x-ipynb+json'}))),
+    action('forgetClips','Clear class examples',()=>{
+      if(!confirm('Clear this tab’s class examples and reflections?'))return;
+      stop();clearClips();panel.replaceWith(classNotes(execute,stop));
+    })));
+  return panel;
+}
 export function notes(panel, { player, week: w, open, execute, stop }) {
   const row = (player.data['academy-' + w] ??= {});
   const memo = notebookCell(
@@ -321,6 +348,7 @@ export function notes(panel, { player, week: w, open, execute, stop }) {
   if (row.notes) history.pop();
   panel.append(
     node('strong', 'My lecture notebook', 'rover-title'),
+    classNotes(execute,stop),
     box(
       ...history.map(([kind, s]) =>
         kind === 'heading' ? node('strong', s) : kind === 'code' ? codeBlock(s) : note(s),

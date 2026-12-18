@@ -1,4 +1,6 @@
 import { node, action, box, note, codeBlock, group } from './study-tools.js';
+import {lectureBoard,lectureEntry} from './interactive-stage.js';
+import {inLecture} from './interactive.js';
 import {inCampus} from './campus-games.js';
 import {campusBoard,campusEntry} from './campus-stage.js';
 import {incident,collectCode} from './incident.js';
@@ -140,6 +142,7 @@ function screen(e) {
   );
 }
 export function gameBoard(e) {
+  if(inLecture(e.kind))return lectureBoard(e);
   if(inCampus(e.kind))return campusBoard(e);
   if(incident(e.kind))return incidentBoard(e);
   const q = e.prompt;
@@ -187,6 +190,7 @@ export function gameEntry({ e, me, entry, area, output, run, stop, submit, contr
   const q = e.prompt;
   const club = (me.id - 1) % 4;
   entry.append(difficulty(e));
+  if(inLecture(e.kind))return lectureEntry({e,me,entry,area,output,run,stop,submit,contribute});
   if(inCampus(e.kind))return campusEntry({e,me,entry,area,output,run,stop,submit,contribute});
   if(incident(e.kind))return incidentEntry({e,me,entry,area,output,run,stop,submit,contribute});
   if (!['human', 'universe'].includes(e.kind))

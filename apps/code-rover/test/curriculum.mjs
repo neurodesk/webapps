@@ -68,6 +68,21 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+import {systems} from '../live/interactive.js';
+import {interventions,sessionPlan} from '../src/session-bank.js';
+import {stationRule,stationTable} from '../src/interactive.js';
+for(let n=6;n<=14;n++)for(const [name,code,answer] of systems(n)){
+  assert.equal(Number(run(code)[0]),answer,name);
+}
+for(const [,,code,answer] of interventions)assert.equal(run(code)[0],answer);
+for(let w=1;w<=14;w++)for(let i=0;i<4;i++){
+  const item=sessionPlan(w,i);
+  if(item)run(item.plan.pages[item.plan.steps.indexOf('demo')]);
+}
+for(let i=0;i<3;i++)for(let role=0;role<4;role++){
+  assert.deepEqual(run('def station(x):\n    return '+stationRule(role,i),'[station(x) for x in range(6)]')[1],stationTable(role,i));
+}
+console.log('Verified 126 launch predictions, 14 tutor examples, 55 session demos and 12 factory functions in Python.');
 for(let w=1;w<=14;w++)for(let v=0;v<36;v++){
  const problem=delayedProblem(w,v);
  assert.equal(run(problem.code)[0],problem.answer,'Application W'+w+' variant '+v);

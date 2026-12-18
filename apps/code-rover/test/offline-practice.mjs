@@ -37,6 +37,12 @@ try {
   for(const mode of ['home','mentor','studio','papers','book','proof','confidence','compare','play','track','datasets','story','graph','football','critter','crossing','library','circuit','drill','teach','evidence','debrief']){
     await cold.goto(url+'?today='+mode+'&week=8');
     await expect(cold.locator('#todayMode')).toHaveValue(mode);
+    if(mode==='home'){
+      await cold.locator('#campusExplore summary').first().click();
+      await cold.click('#rideRover');
+      await expect(cold.locator('#campusLocation')).toContainText('Driving');
+    }
+    if(mode==='papers')await expect(cold.locator('#paperPhoto')).toHaveAttribute('capture','environment');
     if(mode==='mentor'){
       await cold.fill('#askLocal','Why do both lists change?');
       await cold.press('#askLocal','Enter');

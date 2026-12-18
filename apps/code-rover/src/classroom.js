@@ -1,3 +1,4 @@
+import {rememberStage} from './class-reel.js';
 import {liveMap} from './teaching-kit.js';
 import {focusMode} from './focus-mode.js';
 import {paceAdvice} from './academy-teaching.js';
@@ -459,6 +460,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
   }
 
   function update(s, id) {
+    if(s.me||s.host)rememberStage(s);
     const reconnect = !connected;
     const reheat = reconnect || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;

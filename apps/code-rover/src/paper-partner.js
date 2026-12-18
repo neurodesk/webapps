@@ -102,6 +102,7 @@ export function mockTopics(data, w, through, day = today()) {
   return rows
     .map((r, i) => ({
       ...r,
+      ...(byWeek.has(r.w)?{issue:byWeek.get(r.w).index}:{}),
       priority: byWeek.has(r.w) ? 100 + byWeek.get(r.w).count : -i,
       state: byWeek.has(r.w)
         ? byWeek.get(r.w).label + ' · repeated ' + byWeek.get(r.w).count + ' times'

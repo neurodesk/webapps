@@ -187,7 +187,7 @@ export function teachingNext(rows, w) {
       ? 'Pair up and retry with one changed input. '
       : 'Invite a student to explain a boundary case. ';
   t.append(
-    note(focus.label + ' · ' + focus.hits + ' / ' + focus.n + ' correct. ' + prompt),
+    note(focus.label + ' · ' + focus.hits + ' / ' + focus.n + ' met the target. ' + prompt),
     note(focus.advice),
     note('Lowest current result here. A follow-up replaces the initial concept check for this suggestion.'),
   );

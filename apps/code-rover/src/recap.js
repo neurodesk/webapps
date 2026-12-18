@@ -195,6 +195,10 @@ export function pilot(read) {
   const conditions = [
     'Rehearse with 20–30 students and record the actual headcount',
     'Week 8 · compare a[:, 1] with a[1, :] on a real phone',
+    'Run all three Human NumPy stages and confirm a receipt survives reconnecting',
+    'Test the written comparison on a real phone and remove the photo',
+    'Export a published example and reopen the unexecuted notebook',
+    'Check the 90-second card stays off the projector',
     'Test the private touch controls, lecturer display and all three Grand Prix heats',
     'Check the emergency pack and export a teaching report',
     'Have one team recover a missing clue and one late participant enter',

@@ -1,3 +1,4 @@
+import {snapshotGuide} from './session-tools.js';
 import { teachingNext } from './campus-lecture.js';
 import {examplePanel} from './feedback-path.js';
 import {stageExercise} from './crew-practice.js';
@@ -233,7 +234,7 @@ export function controlPad(read, startDemo) {
     const key = JSON.stringify([w,s.term,s.campaign?.id,s.campaign?.stage,s.campaignDesk?.cause,s.campaign?.closed,s.hold]);
     if (previous !== key && s.term) {
       previous = key;
-      heat.replaceChildren(teachingNext(reports,w),examplePanel(s,startDemo),evidencePanel(s.term));
+      heat.replaceChildren(teachingNext(reports,w),snapshotGuide(reports,w,s.campaign?.closed&&!s.hold?code=>startDemo(s,code):null),examplePanel(s,startDemo),evidencePanel(s.term));
     }
   }
   pad.ontoggle = refresh;
