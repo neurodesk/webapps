@@ -667,6 +667,7 @@ let activeReadSession: ZarrReadSession | null = null
 let activeChunkSource: RgbaPlaneChunkSource | null = null
 let chunkPlan: ChunkPlan | null = null
 let chunkedVolume: NVChunkedVolume | null = null
+let nvSlideProxyVolume: NVImage | null = null
 let nvSlideView: NvSlideViewHandle | null = null
 let externalSlideController: ExternalSlideController | null = null
 let externalSlideActive = false
@@ -727,10 +728,12 @@ interface StainLayerRuntime {
   layerId: string
   source: OmezarrSource | OmezarrMosaicSource
   readSession: ZarrReadSession
-  chunkedVolume: NVChunkedVolume
+  chunkedVolume: NVChunkedVolume | null
+  proxyVolume: NVImage | null
   chunkSource: RgbaPlaneChunkSource
   detailLevel: number
   lastAdaptiveRequestKey: string | null
+  colormap: string
 }
 
 const stainLayerRuntimes = new Map<string, StainLayerRuntime>()
@@ -1437,12 +1440,15 @@ function observeChunkForAutoWindow(
         activeSource !== source ||
         manualWindowRevision !== revision ||
         source.defaultWindow !== estimated ||
-        nv.volumes.length === 0
+        !hasActiveViewerVolume()
       ) {
         return
       }
       const volumeIndex = volumeIndexForSource(source)
-      if (volumeIndex < 0) return
+      if (volumeIndex < 0) {
+        if (nvSlideLayoutActive()) commitAppliedWindow(source, estimated)
+        return
+      }
       void nv
         .setVolume(volumeIndex, { calMin: estimated.min, calMax: estimated.max })
         .then(() => {
@@ -1469,7 +1475,7 @@ function applyAutoContrast(): void {
     !contrast?.window ||
     !source ||
     !nv ||
-    nv.volumes.length === 0
+    !hasActiveViewerVolume()
   ) {
     return
   }
@@ -1481,8 +1487,11 @@ function applyAutoContrast(): void {
   window.clearTimeout(windowUpdateHandle)
   const revision = manualWindowRevision
   const volumeIndex = volumeIndexForSource(contrast.source)
-  if (volumeIndex < 0) return
   const exactWindow = contrast.window
+  if (volumeIndex < 0) {
+    if (nvSlideLayoutActive()) commitAppliedWindow(source, exactWindow)
+    return
+  }
   void nv
     .setVolume(volumeIndex, {
       calMin: exactWindow.min,
@@ -1525,8 +1534,13 @@ function handleWindowRangeInput(changed: 'min' | 'max'): void {
 
 async function applyColormap(): Promise<void> {
   if (!nv) return
+  const runtime = activeStainRuntime()
+  if (runtime) runtime.colormap = els.colormap.value
   const volumeIndex = activeVolumeIndex()
-  if (volumeIndex < 0) return
+  if (volumeIndex < 0) {
+    updateUrlFromControls()
+    return
+  }
   try {
     await nv.setVolume(volumeIndex, { colormap: els.colormap.value })
     updateUrlFromControls()
@@ -1542,15 +1556,18 @@ function scheduleWindowUpdate(): void {
   window.clearTimeout(windowUpdateHandle)
   windowUpdateHandle = window.setTimeout(() => {
     const source = activeSource
-    if (!nv || !source || nv.volumes.length === 0) return
-    const volumeIndex = activeVolumeIndex()
-    if (volumeIndex < 0) return
+    if (!nv || !source || !hasActiveViewerVolume()) return
     const revision = manualWindowRevision
     const win = windowFromLevelWidth(
       Number(els.windowLevel.value),
       Number(els.windowWidth.value),
     )
     source.defaultWindow = win
+    const volumeIndex = activeVolumeIndex()
+    if (volumeIndex < 0) {
+      if (nvSlideLayoutActive()) commitAppliedWindow(source, win)
+      return
+    }
     void nv
       .setVolume(volumeIndex, { calMin: win.min, calMax: win.max })
       .then(() => {
@@ -1641,12 +1658,23 @@ function activeStainRuntime(): StainLayerRuntime | null {
     : null
 }
 
+function volumeForRuntime(runtime: StainLayerRuntime): NVImage | null {
+  return runtime.chunkedVolume?.volume ?? runtime.proxyVolume
+}
+
 function volumeIndexForRuntime(runtime: StainLayerRuntime): number {
-  if (!nv) return -1
+  const target = volumeForRuntime(runtime)
+  if (!nv || !target) return -1
   return nv.volumes.findIndex(
-    (volume) =>
-      volume === runtime.chunkedVolume.volume ||
-      volume.id === runtime.chunkedVolume.volume.id,
+    (volume) => volume === target || volume.id === target.id,
+  )
+}
+
+function hasActiveViewerVolume(): boolean {
+  return Boolean(
+    nv &&
+      (nv.volumes.length > 0 ||
+        (nvSlideLayoutActive() && activeSource && activeChunkSource)),
   )
 }
 
@@ -1705,7 +1733,7 @@ function activateStainRuntime(runtime: StainLayerRuntime): void {
   activeReadSession = runtime.readSession
   chunkedVolume = runtime.chunkedVolume
   activeChunkSource = runtime.chunkSource
-  chunkPlan = runtime.chunkedVolume.currentPlan
+  chunkPlan = runtime.chunkedVolume?.currentPlan ?? null
   currentDetailLevel = runtime.detailLevel
   lastAdaptiveRequestKey = runtime.lastAdaptiveRequestKey
   requestedBaseLevel = runtime.source.baseLevel
@@ -1715,7 +1743,8 @@ function activateStainRuntime(runtime: StainLayerRuntime): void {
   els.autoContrast.disabled =
     isDirectColorModel(runtime.source.colorModel) ||
     !autoContrastStates.get(runtime.source)?.window
-  els.colormap.value = runtime.chunkedVolume.volume.colormap ?? 'gray'
+  els.colormap.value =
+    runtime.chunkedVolume?.volume.colormap ?? runtime.colormap
   syncDisplayControlsForSource(runtime.source)
   syncZarrLevelControl()
   syncActiveLodIndicator(chunkPlan)
@@ -1806,6 +1835,31 @@ async function updateStainLayerVisibilityNow(
     return
   }
 
+  if (selectedRuntime && !selectedRuntime.chunkedVolume && nvSlideLayoutActive()) {
+    for (const { volume, opacity } of changes) volume.opacity = opacity
+    if (shouldPromoteSelected) {
+      await nv.moveVolumeToBottom(selectedVolumeIndex)
+    }
+    const selectedWindow = windowForStainRuntime(selectedRuntime)
+    if (selectedWindow && manualWindowRevision === windowRevisionAtStart) {
+      selectedRuntime.source.defaultWindow = selectedWindow
+      const activeIndex = volumeIndexForRuntime(selectedRuntime)
+      if (activeIndex >= 0) {
+        const vol = nv.volumes[activeIndex]
+        if (vol) {
+          vol.cal_min = selectedWindow.min
+          vol.cal_max = selectedWindow.max
+        }
+      }
+      if (selectedLayerId === activeStainLayerId) {
+        setWindowControls(selectedWindow, selectedRuntime.source.dtype)
+        commitAppliedWindow(selectedRuntime.source, selectedWindow)
+      }
+    }
+    syncStainLayerTelemetry()
+    return
+  }
+
   // A full NiiVue volume update while its asynchronous upload pump is active
   // can strand pending streamed bricks. Wait for the current working set,
   // then update every layer in one renderer transaction.
@@ -1856,7 +1910,7 @@ async function removeStainLayerRuntime(layerId: string): Promise<void> {
   const runtime = stainLayerRuntimes.get(layerId)
   if (!runtime) return
   runtime.readSession.abort('Stain layer removed')
-  runtime.chunkedVolume.dispose()
+  runtime.chunkedVolume?.dispose()
   const volumeIndex = volumeIndexForRuntime(runtime)
   stainLayerRuntimes.delete(layerId)
   if (nv && volumeIndex >= 0) {
@@ -4355,6 +4409,28 @@ function syncActiveLodIndicator(plan: ChunkPlan | null): void {
   }
   const counts = lodCounts(plan)
   if (counts.length === 0) {
+    if (nvSlideLayoutActive()) {
+      const activeLevel = currentDetailLevel ?? activeSource.baseLevel
+      if (activeLevel !== null && activeLevel !== undefined) {
+        const display = lodDeliveryDisplay(
+          currentDetailLevel,
+          [activeLevel],
+          [],
+        )
+        els.activeLevel.value = display.visibleLabel
+        els.activeLevel.dataset.levels = String(activeLevel)
+        els.activeLevel.dataset.fovLevels = String(activeLevel)
+        if (currentDetailLevel === null) {
+          els.activeLevel.removeAttribute('data-requested-level')
+        } else {
+          els.activeLevel.dataset.requestedLevel = String(currentDetailLevel)
+        }
+        els.activeLevel.dataset.deliveredLevel = String(activeLevel)
+        els.activeLevel.title = `Active OME-Zarr pyramid level: L${activeLevel}`
+        setVisibleLevel(activeLevel, `L${activeLevel}`, currentDetailLevel)
+        return
+      }
+    }
     setActiveLodLoading(currentDetailLevel ?? undefined)
     return
   }
@@ -4590,28 +4666,34 @@ async function applyBudgetPlanControl(): Promise<void> {
     ? selected
     : DEFAULT_BUDGET_PLAN_ID
   syncBudgetPlanOptions()
+  const leavingNvSlide =
+    isSlicesBudgetPlan(effectiveBudgetPlan) && nvSlideLayoutActive()
+  if (leavingNvSlide) {
+    els.layout.value = String(LAYOUT_PRESET.EQUAL_SLICES_RENDER)
+    applyLayout()
+    await ensureNiivueVolumesForCurrentLayout()
+  }
   const spec = budgetPlanSpec(effectiveBudgetPlan, currentDetailBudgetBytes())
-  const runtimes = [...stainLayerRuntimes.values()]
-  if (runtimes.length > 0) {
-    for (const runtime of runtimes) {
+  const mountedRuntimes = [...stainLayerRuntimes.values()].filter(
+    (runtime): runtime is StainLayerRuntime & { chunkedVolume: NVChunkedVolume } =>
+      runtime.chunkedVolume !== null,
+  )
+  if (!leavingNvSlide && mountedRuntimes.length > 0) {
+    for (const runtime of mountedRuntimes) {
       await runtime.chunkedVolume.setBudgetPlan(spec)
     }
     const active = activeStainRuntime()
-    if (active) {
+    if (active?.chunkedVolume) {
       chunkPlan = active.chunkedVolume.currentPlan
       syncActiveLodIndicator(chunkPlan)
     }
-  } else if (chunkedVolume) {
+  } else if (!leavingNvSlide && chunkedVolume) {
     await chunkedVolume.setBudgetPlan(spec)
     chunkPlan = chunkedVolume.currentPlan
     syncActiveLodIndicator(chunkPlan)
   }
   applyRenderModeToNv()
-  if (isSlicesBudgetPlan(effectiveBudgetPlan) && nvSlideLayoutActive()) {
-    els.layout.value = String(LAYOUT_PRESET.EQUAL_SLICES_RENDER)
-    applyLayout()
-  }
-  nv?.drawScene()
+  if (!nvSlideLayoutActive()) nv?.drawScene()
 }
 
 async function applyRenderModeControl(): Promise<void> {
@@ -4641,8 +4723,10 @@ async function applyRenderModeControl(): Promise<void> {
   ) {
     els.layout.value = String(LAYOUT_PRESET.EQUAL_SLICES_RENDER)
     applyLayout()
+    await ensureNiivueVolumesForCurrentLayout()
+    applyRenderModeToNv()
   }
-  nv?.drawScene()
+  if (!nvSlideLayoutActive()) nv?.drawScene()
 }
 
 function syncVolumeScaleCalibration(
@@ -5052,12 +5136,14 @@ function applyLayout(): void {
     if (!nvSlideActive) {
       nv?.resize()
       nv?.drawScene()
+      syncPrototypeStreamingState()
+      if (stainLayerRuntimes.size > 1) {
+        multiStainDetailChangeRequested = true
+      }
+      scheduleAdaptiveLod(true)
+    } else {
+      syncPrototypeStreamingState()
     }
-    syncPrototypeStreamingState()
-    if (stainLayerRuntimes.size > 1) {
-      multiStainDetailChangeRequested = true
-    }
-    scheduleAdaptiveLod(true)
   })
   syncCrosshairVisibility()
   syncViewControls()
@@ -5127,7 +5213,13 @@ async function applyLayoutControl(): Promise<void> {
       await leaveOmezarrRenderCrop(targetLayout)
       return
     }
-    applyLayout()
+    if (nvSlideLayoutActive()) {
+      await unmountNiivueVolumesForNvSlide()
+      applyLayout()
+    } else {
+      applyLayout()
+      await ensureNiivueVolumesForCurrentLayout()
+    }
   } catch (error) {
     const view = sliceViewBeforeRender
     renderCropGeometry = null
@@ -5232,6 +5324,7 @@ function restoreView(view: ViewState | null): void {
   camera.elevation = view.elevation
   camera.scaleMultiplier = clampViewerZoom(view.scale)
   camera.crosshairPos = view.crosshair
+  focusFraction = [view.crosshair[0], view.crosshair[1], view.crosshair[2]]
   camera.pan2Dxyzmm = [
     view.pan2D[0],
     view.pan2D[1],
@@ -5370,7 +5463,8 @@ function syncNvSlideView(): void {
     return
   }
   const win = source.defaultWindow
-  const crosshair = nv?.crosshairPos ?? focusFraction
+  const crosshair =
+    nv && nv.volumes.length > 0 ? nv.crosshairPos : focusFraction
   const state: NvSlideViewState = {
     kind: 'ready',
     source: activeChunkSource,
@@ -5400,14 +5494,16 @@ function applyNvSlideCrosshair(
 ): void {
   if (!nv) return
   const next: Shape3 = [crosshair[0], crosshair[1], crosshair[2]]
-  nv.crosshairPos = next
   focusFraction = next
-  nv.drawScene()
+  nv.crosshairPos = next
+  if (!nvSlideLayoutActive()) {
+    nv.drawScene()
+    scheduleAdaptiveLod(true)
+  }
   syncAxialSliceControl()
   syncPrototypeStreamingState()
   syncViewControls()
   syncDownloadControl()
-  scheduleAdaptiveLod(true)
   syncNvSlideView()
 }
 
@@ -5523,13 +5619,14 @@ function axialSliceCount(): number {
 }
 
 function axialSliceNavigationEnabled(): boolean {
-  if (!nv || nv.volumes.length === 0 || axialSliceCount() <= 1) return false
-  return nv.sliceType !== SLICE_TYPE.RENDER
+  if (!nv || !hasActiveViewerVolume() || axialSliceCount() <= 1) return false
+  return nvSlideLayoutActive() || nv.sliceType !== SLICE_TYPE.RENDER
 }
 
 function syncAxialSliceControl(): void {
   const count = axialSliceCount()
-  const fraction = nv?.crosshairPos[2] ?? 0.5
+  const fraction =
+    nv && nv.volumes.length > 0 ? (nv.crosshairPos[2] ?? 0.5) : focusFraction[2]
   const index = axialSliceIndex(fraction, count)
   els.axialSlice.min = '0'
   els.axialSlice.max = String(Math.max(0, count - 1))
@@ -5543,7 +5640,7 @@ function setAxialSlice(index: number): void {
   const count = axialSliceCount()
   const boundedIndex = Math.min(count - 1, Math.max(0, index))
   const fraction = axialSliceFraction(boundedIndex, count)
-  const current = nv.crosshairPos
+  const current = nv.volumes.length > 0 ? nv.crosshairPos : focusFraction
   nv.crosshairPos = [current[0] ?? 0.5, current[1] ?? 0.5, fraction]
   focusFraction = [focusFraction[0], focusFraction[1], fraction]
   // At detail zooms, sagittal and coronal panels show only a narrow Z span.
@@ -5555,7 +5652,11 @@ function setAxialSlice(index: number): void {
   syncPrototypeStreamingState()
   syncViewControls()
   syncDownloadControl()
-  scheduleAdaptiveLod(true)
+  if (nvSlideLayoutActive()) {
+    syncNvSlideView()
+  } else {
+    scheduleAdaptiveLod(true)
+  }
 }
 
 function applyAxialSliceControl(): void {
@@ -5622,9 +5723,9 @@ function syncViewControls(): void {
     els.pan[axis].value = String(Math.round(percent))
     els.panValue[axis].value = `${Math.round(percent)}%`
     els.pan[axis].disabled =
-      !nv || nv.volumes.length === 0 || (isRender && axis === 2)
+      !hasActiveViewerVolume() || (isRender && axis === 2)
   }
-  const zoomDisabled = !nv || nv.volumes.length === 0 || levelCount === 0
+  const zoomDisabled = !hasActiveViewerVolume() || levelCount === 0
   els.zoom.disabled = zoomDisabled
   els.applyZoom.disabled = zoomDisabled || !zoomDisplay.canApply
   syncAxialSliceControl()
@@ -5662,7 +5763,15 @@ async function applyDetailBudget(): Promise<void> {
   syncDetailBudget()
   updateUrlFromControls()
   if (stainLayerRuntimes.size === 0) return
-  const updates = [...stainLayerRuntimes.values()].map((runtime) => {
+  const mounted = [...stainLayerRuntimes.values()].filter(
+    (runtime): runtime is StainLayerRuntime & { chunkedVolume: NVChunkedVolume } =>
+      runtime.chunkedVolume !== null,
+  )
+  if (mounted.length === 0) {
+    syncDownloadControl()
+    return
+  }
+  const updates = mounted.map((runtime) => {
     runtime.readSession.renew()
     return runtime.chunkedVolume.setBudget(currentDetailBudgetBytes())
   })
@@ -5697,12 +5806,22 @@ function applyZoomControl(): void {
   }
   syncCrosshairAppearance()
   syncPrototypeStreamingState()
-  nv.drawScene()
+  if (nvSlideLayoutActive()) {
+    currentDetailLevel = level
+    const activeRuntime = activeStainRuntime()
+    if (activeRuntime) activeRuntime.detailLevel = level
+    syncActiveLodIndicator(null)
+    syncNvSlideView()
+  } else {
+    nv.drawScene()
+  }
   updateUrlFromControls()
   syncViewControls()
   syncDownloadControl()
-  if (stainLayerRuntimes.size > 1) multiStainDetailChangeRequested = true
-  scheduleAdaptiveLod()
+  if (!nvSlideLayoutActive()) {
+    if (stainLayerRuntimes.size > 1) multiStainDetailChangeRequested = true
+    scheduleAdaptiveLod()
+  }
 }
 
 async function applyZarrLevelControl(): Promise<void> {
@@ -5936,9 +6055,12 @@ async function drainAdaptiveLodRequests(): Promise<void> {
 }
 
 async function applyAdaptiveLodRequest(): Promise<void> {
-  if (!nv) return
+  if (!nv || nvSlideLayoutActive()) return
   if (isSlicesBudgetPlan(effectiveBudgetPlan)) return
-  const runtimes = [...stainLayerRuntimes.values()]
+  const runtimes = [...stainLayerRuntimes.values()].filter(
+    (runtime): runtime is StainLayerRuntime & { chunkedVolume: NVChunkedVolume } =>
+      runtime.chunkedVolume !== null,
+  )
   const primary = runtimes.find((runtime) => volumeIndexForRuntime(runtime) === 0)
   if (!primary) return
 
@@ -5992,7 +6114,7 @@ async function applyAdaptiveLodRequest(): Promise<void> {
 }
 
 async function refocusMultiStainVolumes(
-  runtimes: StainLayerRuntime[],
+  runtimes: Array<StainLayerRuntime & { chunkedVolume: NVChunkedVolume }>,
 ): Promise<void> {
   const requests = runtimes.map((runtime) => {
     const targetLevel = detailLevelForView(runtime.source, viewerZoom())
@@ -6030,7 +6152,7 @@ async function refocusMultiStainVolumes(
     runtime.lastAdaptiveRequestKey = requestKey
   }
   const active = activeStainRuntime()
-  if (active) {
+  if (active?.chunkedVolume) {
     currentDetailLevel = active.detailLevel
     lastAdaptiveRequestKey = active.lastAdaptiveRequestKey
     chunkPlan = active.chunkedVolume.currentPlan
@@ -6046,10 +6168,11 @@ async function disposeChunkedVolume(): Promise<void> {
   )
   for (const runtime of stainLayerRuntimes.values()) {
     runtime.readSession.abort('All stain layers disposed')
-    runtime.chunkedVolume.dispose()
+    runtime.chunkedVolume?.dispose()
   }
   stainLayerRuntimes.clear()
   chunkedVolume = null
+  nvSlideProxyVolume = null
   activeChunkSource = null
   activeReadSession = null
   currentDetailLevel = null
@@ -6059,45 +6182,104 @@ async function disposeChunkedVolume(): Promise<void> {
   syncNvSlideView()
 }
 
-async function loadOmezarrVolume(
-  source: OmezarrSource,
-  view: ViewState | null,
-  readSession: ZarrReadSession,
-  options: StreamedVolumeLoadOptions = {},
-): Promise<void> {
-  if (!nv) return
-  const layer = activeStainLayer()
-  const win = options.initialWindow ?? parseWindow(source.defaultWindow)
-  const zoom = view
-    ? nv.sliceType === SLICE_TYPE.RENDER
-      ? view.scale
-      : view.pan2D[3]
-    : viewerZoom()
-  const minLevel = detailLevelForView(source, zoom)
-  const focusBounds = currentDetailFovBounds(
-    source.shape,
-    focusFraction,
-    zoom,
-  )
-  currentDetailLevel = minLevel
+function createNvSlideProxyVolume(options: {
+  source: OmezarrSource | OmezarrMosaicSource
+  chunkSource: RgbaPlaneChunkSource
+  layerId: string | null
+  layerName: string | null
+  window: { min: number; max: number }
+  colormap: string
+  opacity: number
+}): NVImage {
+  const { source, chunkSource, layerId, layerName, window: win, colormap, opacity } = options
+  const base = chunkSource.levels[0]
+  const [nx, ny, nz] = base?.shape ?? source.shape
+  const [sx, sy, sz] = base?.spacing ?? [1, 1, 1]
+  const srcAffine = chunkSource.affine
+  let proxyAffine: number[]
+  if (srcAffine && srcAffine.length === 16) {
+    proxyAffine = [...srcAffine]
+    for (let row = 0; row < 3; row++) {
+      const a0 = srcAffine[row * 4 + 0]!
+      const a1 = srcAffine[row * 4 + 1]!
+      const a2 = srcAffine[row * 4 + 2]!
+      proxyAffine[row * 4 + 0] = a0 * nx
+      proxyAffine[row * 4 + 1] = a1 * ny
+      proxyAffine[row * 4 + 2] = a2 * nz
+      proxyAffine[row * 4 + 3] =
+        srcAffine[row * 4 + 3]! +
+        0.5 * (a0 * (nx - 1) + a1 * (ny - 1) + a2 * (nz - 1))
+    }
+  } else {
+    proxyAffine = [
+      nx * sx, 0, 0, 0.5 * (nx - 1) * sx,
+      0, ny * sy, 0, 0.5 * (ny - 1) * sy,
+      0, 0, nz * sz, 0.5 * (nz - 1) * sz,
+      0, 0, 0, 1,
+    ]
+  }
+  // 1-voxel in-memory geometry skeleton: preserves exact mm/frac transforms,
+  // volume opacities, and WebMCP metadata while NVSlide renders 2D tiles
+  // directly — zero 3D octree bricks are ever planned or fetched.
+  const proxy = createStreamingNVImage({
+    id: `${layerId ?? source.id}-nvslide-proxy-${++streamedVolumeRevision}`,
+    name: layerName ?? source.name,
+    shape: [1, 1, 1],
+    spacing: [nx * sx, ny * sy, nz * sz],
+    affine: proxyAffine,
+    datatypeCode: 2,
+    xyztUnits: chunkSource.xyztUnits,
+    calMin: win.min,
+    calMax: win.max,
+    colormap,
+    opacity,
+  })
+  proxy.img = new Uint8Array(1)
+  return proxy
+}
+
+async function mountChunkedVolumeOnNiivue(options: {
+  source: OmezarrSource | OmezarrMosaicSource
+  chunkSource: RgbaPlaneChunkSource
+  readSession: ZarrReadSession
+  layerId: string | null
+  layerName: string | null
+  window: { min: number; max: number }
+  colormap: string
+  opacity: number
+  minLevel: number
+  focusBounds: PrototypeFovBounds[]
+}): Promise<NVChunkedVolume | null> {
+  if (!nv) return null
+  const {
+    source,
+    chunkSource,
+    readSession,
+    layerId,
+    layerName,
+    window: win,
+    colormap,
+    opacity,
+    minLevel,
+    focusBounds,
+  } = options
   syncBudgetPlanOptions(source)
   const useSlicesPlan = isSlicesBudgetPlan(effectiveBudgetPlan)
   const customPlan =
     effectiveBudgetPlan !== DEFAULT_BUDGET_PLAN_ID
       ? budgetPlanSpec(effectiveBudgetPlan, currentDetailBudgetBytes())
       : null
-  const volumeId = `${layer?.id ?? source.id}-render-${++streamedVolumeRevision}`
-  activeChunkSource = createOmezarrPyramidSource(source, readSession)
+  const volumeId = `${layerId ?? source.id}-render-${++streamedVolumeRevision}`
   const created = await nv.loadChunkedVolume(
-    activeChunkSource,
+    chunkSource,
     useSlicesPlan && customPlan
       ? {
           id: volumeId,
-          name: layer?.name ?? source.name,
+          name: layerName ?? source.name,
           calMin: win.min,
           calMax: win.max,
-          colormap: els.colormap.value,
-          opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
+          colormap,
+          opacity,
           budgetPlan: customPlan,
           minLevel,
           cellEdge: ADAPTIVE_CELL_EDGE,
@@ -6109,11 +6291,11 @@ async function loadOmezarrVolume(
           // to the id. A controller rebuilt with a disposed id can otherwise reuse
           // an empty manager and report zero pending work with nothing resident.
           id: volumeId,
-          name: layer?.name ?? source.name,
+          name: layerName ?? source.name,
           calMin: win.min,
           calMax: win.max,
-          colormap: els.colormap.value,
-          opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
+          colormap,
+          opacity,
           ...(customPlan ? { budgetPlan: customPlan } : {}),
           focus: focusFraction,
           radius: fineLodRadiusForShape(source.shape, ADAPTIVE_FINE_RADIUS),
@@ -6129,28 +6311,216 @@ async function loadOmezarrVolume(
           maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
         },
   )
-  chunkedVolume = created
   if (!useSlicesPlan && focusBounds.length > 0) {
     await created.setFocus(focusFraction, focusBounds)
-    if (chunkedVolume !== created || readSession.lifetimeSignal.aborted) return
+    if (readSession.lifetimeSignal.aborted) {
+      created.dispose()
+      const idx = nv.volumes.indexOf(created.volume)
+      if (idx >= 0) await nv.removeVolume(idx)
+      return null
+    }
   }
   created.volume.chunkExplode = { enabled: false }
-  chunkPlan = created.currentPlan
-  lastAdaptiveRequestKey = adaptiveRequestKey(
-    minLevel,
-    focusFraction,
-    focusBounds,
-  )
-  syncVolumeScaleCalibration(created.volume, source.name)
-  applyRenderModeToNv()
-  syncActiveLodIndicator(chunkPlan)
-  syncCrosshairAppearance()
-  nv.drawScene()
-  syncNvSlideView()
+  return created
 }
 
-async function loadMosaicVolume(
-  source: OmezarrMosaicSource,
+async function unmountNiivueVolumesForNvSlide(): Promise<void> {
+  if (!nv) return
+  let changed = false
+  for (const runtime of stainLayerRuntimes.values()) {
+    if (!runtime.chunkedVolume) continue
+    runtime.colormap = runtime.chunkedVolume.volume.colormap ?? runtime.colormap
+    const opacity = runtime.chunkedVolume.volume.opacity ?? (runtime.layerId === activeStainLayerId ? 1 : 0)
+    const index = volumeIndexForRuntime(runtime)
+    runtime.chunkedVolume.dispose()
+    runtime.chunkedVolume = null
+    runtime.lastAdaptiveRequestKey = null
+    if (index >= 0) await nv.removeVolume(index)
+    const layer = stainLayers.find((entry) => entry.id === runtime.layerId)
+    const proxy = createNvSlideProxyVolume({
+      source: runtime.source,
+      chunkSource: runtime.chunkSource,
+      layerId: runtime.layerId,
+      layerName: layer?.name ?? null,
+      window: windowForStainRuntime(runtime),
+      colormap: runtime.colormap,
+      opacity,
+    })
+    await nv.addVolume(proxy)
+    runtime.proxyVolume = proxy
+    changed = true
+  }
+  if (chunkedVolume) {
+    const vol = chunkedVolume.volume
+    const index = nv.volumes.indexOf(vol)
+    chunkedVolume.dispose()
+    chunkedVolume = null
+    if (index >= 0) await nv.removeVolume(index)
+    if (
+      stainLayerRuntimes.size === 0 &&
+      activeChunkSource &&
+      activeSource &&
+      (activeSource.kind === 'omezarr' || activeSource.kind === 'omezarr-mosaic')
+    ) {
+      const proxy = createNvSlideProxyVolume({
+        source: activeSource,
+        chunkSource: activeChunkSource,
+        layerId: null,
+        layerName: null,
+        window: parseWindow(activeSource.defaultWindow),
+        colormap: vol.colormap ?? els.colormap.value,
+        opacity: 1,
+      })
+      await nv.addVolume(proxy)
+      nvSlideProxyVolume = proxy
+    }
+    changed = true
+  }
+  chunkPlan = null
+  lastAdaptiveRequestKey = null
+  if (changed) {
+    const active = activeStainRuntime()
+    if (active) await applyCurrentStainLayerVisibility(active.layerId)
+    syncStainLayerTelemetry()
+    syncTileLoadingIndicator()
+    syncActiveLodIndicator(null)
+  }
+}
+
+async function ensureNiivueVolumesForCurrentLayout(): Promise<void> {
+  if (!nv || nvSlideLayoutActive() || renderCropGeometry) return
+  const runtimes = [...stainLayerRuntimes.values()]
+  if (runtimes.length > 0) {
+    // Mount the active stain runtime first so it occupies NiiVue base slot 0.
+    const ordered = runtimes.sort((a, b) =>
+      a.layerId === activeStainLayerId
+        ? -1
+        : b.layerId === activeStainLayerId
+          ? 1
+          : 0,
+    )
+    let mountedAny = false
+    for (const runtime of ordered) {
+      if (runtime.chunkedVolume) continue
+      if (runtime.proxyVolume) {
+        const proxyIdx = nv.volumes.findIndex(
+          (volume) =>
+            volume === runtime.proxyVolume ||
+            volume.id === runtime.proxyVolume?.id,
+        )
+        runtime.proxyVolume = null
+        if (proxyIdx >= 0) await nv.removeVolume(proxyIdx)
+      }
+      const layer = stainLayers.find((entry) => entry.id === runtime.layerId)
+      const zoom = viewerZoom()
+      const minLevel = detailLevelForView(runtime.source, zoom)
+      const focusBounds = currentDetailFovBounds(
+        runtime.source.shape,
+        focusFraction,
+        zoom,
+      )
+      const win = windowForStainRuntime(runtime)
+      const created = await mountChunkedVolumeOnNiivue({
+        source: runtime.source,
+        chunkSource: runtime.chunkSource,
+        readSession: runtime.readSession,
+        layerId: runtime.layerId,
+        layerName: layer?.name ?? null,
+        window: win,
+        colormap: runtime.colormap,
+        opacity: runtime.layerId === activeStainLayerId ? 1 : 0,
+        minLevel,
+        focusBounds,
+      })
+      if (!created || nvSlideLayoutActive()) {
+        created?.dispose()
+        return
+      }
+      runtime.chunkedVolume = created
+      runtime.detailLevel = minLevel
+      runtime.lastAdaptiveRequestKey = adaptiveRequestKey(
+        minLevel,
+        focusFraction,
+        focusBounds,
+      )
+      mountedAny = true
+    }
+    const active = activeStainRuntime()
+    if (active?.chunkedVolume) {
+      chunkedVolume = active.chunkedVolume
+      chunkPlan = active.chunkedVolume.currentPlan
+      currentDetailLevel = active.detailLevel
+      lastAdaptiveRequestKey = active.lastAdaptiveRequestKey
+      syncVolumeScaleCalibration(active.chunkedVolume.volume, active.source.name)
+      applyRenderModeToNv()
+      syncActiveLodIndicator(chunkPlan)
+      syncCrosshairAppearance()
+      if (mountedAny) {
+        await applyCurrentStainLayerVisibility(active.layerId)
+      }
+      nv.drawScene()
+      syncStainLayerTelemetry()
+    }
+    return
+  }
+
+  if (
+    !chunkedVolume &&
+    activeChunkSource &&
+    activeReadSession &&
+    activeSource &&
+    (activeSource.kind === 'omezarr' || activeSource.kind === 'omezarr-mosaic')
+  ) {
+    if (nvSlideProxyVolume) {
+      const proxyIdx = nv.volumes.findIndex(
+        (volume) =>
+          volume === nvSlideProxyVolume ||
+          volume.id === nvSlideProxyVolume?.id,
+      )
+      nvSlideProxyVolume = null
+      if (proxyIdx >= 0) await nv.removeVolume(proxyIdx)
+    }
+    const zoom = viewerZoom()
+    const minLevel = detailLevelForView(activeSource, zoom)
+    const focusBounds = currentDetailFovBounds(
+      activeSource.shape,
+      focusFraction,
+      zoom,
+    )
+    const created = await mountChunkedVolumeOnNiivue({
+      source: activeSource,
+      chunkSource: activeChunkSource,
+      readSession: activeReadSession,
+      layerId: null,
+      layerName: null,
+      window: parseWindow(activeSource.defaultWindow),
+      colormap: els.colormap.value,
+      opacity: 1,
+      minLevel,
+      focusBounds,
+    })
+    if (!created || nvSlideLayoutActive()) {
+      created?.dispose()
+      return
+    }
+    chunkedVolume = created
+    chunkPlan = created.currentPlan
+    currentDetailLevel = minLevel
+    lastAdaptiveRequestKey = adaptiveRequestKey(
+      minLevel,
+      focusFraction,
+      focusBounds,
+    )
+    syncVolumeScaleCalibration(created.volume, activeSource.name)
+    applyRenderModeToNv()
+    syncActiveLodIndicator(chunkPlan)
+    syncCrosshairAppearance()
+    nv.drawScene()
+  }
+}
+
+async function loadStreamedPyramidVolume(
+  source: OmezarrSource | OmezarrMosaicSource,
   view: ViewState | null,
   readSession: ZarrReadSession,
   options: StreamedVolumeLoadOptions = {},
@@ -6171,55 +6541,59 @@ async function loadMosaicVolume(
   )
   currentDetailLevel = minLevel
   syncBudgetPlanOptions(source)
-  const useSlicesPlan = isSlicesBudgetPlan(effectiveBudgetPlan)
-  const customPlan =
-    effectiveBudgetPlan !== DEFAULT_BUDGET_PLAN_ID
-      ? budgetPlanSpec(effectiveBudgetPlan, currentDetailBudgetBytes())
-      : null
-  const volumeId = `${layer?.id ?? source.id}-render-${++streamedVolumeRevision}`
-  activeChunkSource = createMosaicPyramidSource(source, readSession)
-  const created = await nv.loadChunkedVolume(
-    activeChunkSource,
-    useSlicesPlan && customPlan
-      ? {
-          id: volumeId,
-          name: layer?.name ?? source.name,
-          calMin: win.min,
-          calMax: win.max,
-          colormap: els.colormap.value,
-          opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
-          budgetPlan: customPlan,
-          minLevel,
-          cellEdge: ADAPTIVE_CELL_EDGE,
-          halo: STREAMING_CHUNK_HALO,
-          maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
-        }
-      : {
-          id: volumeId,
-          name: layer?.name ?? source.name,
-          calMin: win.min,
-          calMax: win.max,
-          colormap: els.colormap.value,
-          opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
-          ...(customPlan ? { budgetPlan: customPlan } : {}),
-          focus: focusFraction,
-          radius: fineLodRadiusForShape(source.shape, ADAPTIVE_FINE_RADIUS),
-          minLevel,
-          budgetBytes: currentDetailBudgetBytes(),
-          maxBricks: ADAPTIVE_MAX_BRICKS,
-          cellEdge: ADAPTIVE_CELL_EDGE,
-          halo: STREAMING_CHUNK_HALO,
-          detail: 0.1,
-          debounceMs: LOD_DEBOUNCE_MS,
-          maxConcurrentLoads: ADAPTIVE_MAX_BRICKS,
-        },
-  )
-  chunkedVolume = created
-  if (!useSlicesPlan && focusBounds.length > 0) {
-    await created.setFocus(focusFraction, focusBounds)
-    if (chunkedVolume !== created || readSession.lifetimeSignal.aborted) return
+  activeChunkSource =
+    source.kind === 'omezarr'
+      ? createOmezarrPyramidSource(source, readSession)
+      : createMosaicPyramidSource(source, readSession)
+
+  // In NVSlide layout (#nv-canvas is visibility: hidden), mount only a 1-voxel
+  // geometry proxy instead of an NVChunkedVolume 3D octree, so zero hidden 3D
+  // bricks are streamed while preserving exact mm/frac geometry, opacities, and
+  // WebMCP state. The full NVChunkedVolume mounts lazily on switching layouts.
+  if (nvSlideLayoutActive()) {
+    const proxy = createNvSlideProxyVolume({
+      source,
+      chunkSource: activeChunkSource,
+      layerId: layer?.id ?? null,
+      layerName: layer?.name ?? null,
+      window: win,
+      colormap: els.colormap.value,
+      opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
+    })
+    await nv.addVolume(proxy)
+    if (readSession.lifetimeSignal.aborted) {
+      const idx = nv.volumes.indexOf(proxy)
+      if (idx >= 0) await nv.removeVolume(idx)
+      return
+    }
+    chunkedVolume = null
+    nvSlideProxyVolume = proxy
+    chunkPlan = null
+    lastAdaptiveRequestKey = null
+    source.defaultWindow = win
+    syncVolumeScaleCalibration(proxy, source.name)
+    applyRenderModeToNv()
+    syncCrosshairAppearance()
+    commitAppliedWindow(source, win)
+    syncActiveLodIndicator(null)
+    return
   }
-  created.volume.chunkExplode = { enabled: false }
+
+  nvSlideProxyVolume = null
+  const created = await mountChunkedVolumeOnNiivue({
+    source,
+    chunkSource: activeChunkSource,
+    readSession,
+    layerId: layer?.id ?? null,
+    layerName: layer?.name ?? null,
+    window: win,
+    colormap: els.colormap.value,
+    opacity: options.opacity ?? (layer?.id === activeStainLayerId ? 1 : 0),
+    minLevel,
+    focusBounds,
+  })
+  if (!created || readSession.lifetimeSignal.aborted) return
+  chunkedVolume = created
   chunkPlan = created.currentPlan
   lastAdaptiveRequestKey = adaptiveRequestKey(
     minLevel,
@@ -6232,6 +6606,24 @@ async function loadMosaicVolume(
   syncCrosshairAppearance()
   nv.drawScene()
   syncNvSlideView()
+}
+
+async function loadOmezarrVolume(
+  source: OmezarrSource,
+  view: ViewState | null,
+  readSession: ZarrReadSession,
+  options: StreamedVolumeLoadOptions = {},
+): Promise<void> {
+  return loadStreamedPyramidVolume(source, view, readSession, options)
+}
+
+async function loadMosaicVolume(
+  source: OmezarrMosaicSource,
+  view: ViewState | null,
+  readSession: ZarrReadSession,
+  options: StreamedVolumeLoadOptions = {},
+): Promise<void> {
+  return loadStreamedPyramidVolume(source, view, readSession, options)
 }
 
 async function loadOmezarrRenderCrop(
@@ -6334,6 +6726,7 @@ async function performReloadVolume(
   const cropGeometry = renderCropGeometry
   const nextReadSession = new ZarrReadSession(taskSignal)
   let mountedVolume: NVChunkedVolume | null = null
+  let mountedProxy: NVImage | null = null
   suppressAdaptiveEvents = true
   const reportsLoad = Boolean(options.reloadSource) || firstVolume
   const layerName = options.targetLayerName ?? activeStainLayer()?.name
@@ -6426,11 +6819,13 @@ async function performReloadVolume(
       } else {
         await loadOmezarrVolume(activeSource, view, nextReadSession)
         mountedVolume = chunkedVolume
+        mountedProxy = nvSlideProxyVolume
       }
     } else if (activeSource.kind === 'omezarr-mosaic') {
       renderCropGeometry = null
       await loadMosaicVolume(activeSource, view, nextReadSession)
       mountedVolume = chunkedVolume
+      mountedProxy = nvSlideProxyVolume
     } else {
       chunkPlan = createChunkPlan(activeSource)
       await nv.loadVolumes([createStreamingVolume(activeSource)])
@@ -6447,6 +6842,14 @@ async function performReloadVolume(
           activeChunkSource = null
         }
       }
+      if (mountedProxy) {
+        const idx = nv.volumes.indexOf(mountedProxy)
+        if (idx >= 0) await nv.removeVolume(idx)
+        if (nvSlideProxyVolume === mountedProxy) {
+          nvSlideProxyVolume = null
+          activeChunkSource = null
+        }
+      }
       return
     }
     restoreView(view)
@@ -6455,8 +6858,8 @@ async function performReloadVolume(
     }
     if (
       targetLayerId &&
-      chunkedVolume &&
       activeChunkSource &&
+      (chunkedVolume || nvSlideProxyVolume || nvSlideLayoutActive()) &&
       (activeSource.kind === 'omezarr' || activeSource.kind === 'omezarr-mosaic')
     ) {
       const runtime: StainLayerRuntime = {
@@ -6464,9 +6867,11 @@ async function performReloadVolume(
         source: activeSource,
         readSession: nextReadSession,
         chunkedVolume,
+        proxyVolume: nvSlideProxyVolume,
         chunkSource: activeChunkSource,
         detailLevel: currentDetailLevel ?? activeSource.baseLevel,
         lastAdaptiveRequestKey,
+        colormap: chunkedVolume?.volume.colormap ?? els.colormap.value,
       }
       stainLayerRuntimes.set(targetLayerId, runtime)
       activateStainRuntime(runtime)
@@ -6493,6 +6898,14 @@ async function performReloadVolume(
         if (idx >= 0) await nv.removeVolume(idx)
         if (chunkedVolume === mountedVolume) {
           chunkedVolume = null
+          activeChunkSource = null
+        }
+      }
+      if (mountedProxy) {
+        const idx = nv.volumes.indexOf(mountedProxy)
+        if (idx >= 0) await nv.removeVolume(idx)
+        if (nvSlideProxyVolume === mountedProxy) {
+          nvSlideProxyVolume = null
           activeChunkSource = null
         }
       }
@@ -6561,8 +6974,7 @@ async function main(): Promise<void> {
       list: () => LAYOUT_IDS.map(id => ({ id: `layout-${id}`, label: `Layout ${id}`, active: Number(els.layout.value) === id })),
       select: id => {
         els.layout.value = id.slice('layout-'.length)
-        applyLayout()
-        syncViewControls()
+        void applyLayoutControl().then(() => syncViewControls())
       },
     },
     regions: { list: () => currentMeasurements() },
@@ -6575,6 +6987,7 @@ async function main(): Promise<void> {
       onMeasurementRemove: removeMeasurement,
       onActivePaneChange: () => {
         syncDownloadControl()
+        if (nvSlideLayoutActive()) syncActiveLodIndicator(null)
       },
     },
     initialSharedSettings?.nvSlideNavigation ?? null,
@@ -7210,7 +7623,7 @@ async function main(): Promise<void> {
   } else {
     await reloadVolume({ reloadSource: true, view: initialSharedView })
   }
-  if (initialSharedSettings && nv.volumes.length > 0) {
+  if (initialSharedSettings && hasActiveViewerVolume()) {
     const sharedWindow = windowFromLevelWidth(
       initialSharedSettings.windowLevel,
       initialSharedSettings.windowWidth,
@@ -7233,14 +7646,24 @@ async function main(): Promise<void> {
         }
       }
       const volumeIndex = activeVolumeIndex()
-      if (volumeIndex >= 0) await nv.setVolume(volumeIndex, {
-        calMin: sharedWindow.min,
-        calMax: sharedWindow.max,
-      })
+      if (volumeIndex >= 0) {
+        await nv.setVolume(volumeIndex, {
+          calMin: sharedWindow.min,
+          calMax: sharedWindow.max,
+        })
+      } else if (activeSource && nvSlideLayoutActive()) {
+        commitAppliedWindow(activeSource, sharedWindow)
+      }
     }
-    applyLayout()
-    const focusMoved = syncFocusFromPan()
-    scheduleAdaptiveLod(focusMoved)
+    if (nvSlideLayoutActive()) {
+      await unmountNiivueVolumesForNvSlide()
+      applyLayout()
+    } else {
+      applyLayout()
+      await ensureNiivueVolumesForCurrentLayout()
+      const focusMoved = syncFocusFromPan()
+      scheduleAdaptiveLod(focusMoved)
+    }
   }
   startHudPolling()
 }

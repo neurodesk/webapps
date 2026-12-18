@@ -9,9 +9,51 @@ import {
 
 type ReadResult = Promise<Uint8Array | undefined>
 
-interface PendingRead {
-  result: ReadResult
-  signal: AbortSignal | undefined
+export interface SharedInflight<Value> {
+  readonly controller: AbortController
+  readonly promise: Promise<Value>
+  waiters: number
+  settled: boolean
+}
+
+function defaultAbortError(): DOMException {
+  return new DOMException('The operation was aborted.', 'AbortError')
+}
+
+export function attachAbortableWaiter<Value>(
+  shared: SharedInflight<Value>,
+  signal: AbortSignal | undefined,
+  onAllAborted: () => void,
+): Promise<Value> {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason ?? defaultAbortError())
+  }
+  shared.waiters++
+  return new Promise<Value>((resolve, reject) => {
+    let done = false
+    const finish = (callback: () => void): void => {
+      if (done) return
+      done = true
+      signal?.removeEventListener('abort', onAbort)
+      callback()
+    }
+    const onAbort = (): void => {
+      const reason = signal?.reason ?? defaultAbortError()
+      finish(() => {
+        shared.waiters = Math.max(0, shared.waiters - 1)
+        if (shared.waiters === 0 && !shared.settled) {
+          onAllAborted()
+          shared.controller.abort(reason)
+        }
+        reject(reason)
+      })
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    shared.promise.then(
+      (value) => finish(() => resolve(value)),
+      (error) => finish(() => reject(error)),
+    )
+  })
 }
 
 function rangeKey(path: AbsolutePath, range: RangeQuery): string {
@@ -58,34 +100,53 @@ export async function withOptionalConsolidatedMetadata<
 }
 
 /**
- * Coalesce concurrent reads for the same native Zarr key. Completed reads are
- * deliberately forgotten: the outer byte cache owns durable retention, while
- * this layer only closes the window where overlapping virtual bricks all miss
- * that cache before the first native request settles.
+ * Coalesce concurrent reads for the same native Zarr key across independent
+ * caller abort signals. Completed reads are deliberately forgotten: the outer
+ * byte cache owns durable retention, while this layer closes the window where
+ * overlapping bricks or slide tiles all miss that cache before the first native
+ * request settles. The underlying read is aborted only when every waiter aborts.
  */
 export const withInflightReadDeduplication = defineStoreExtension(
   (store: AsyncReadable) => {
-    const pending = new Map<string, PendingRead>()
+    const pending = new Map<string, SharedInflight<Uint8Array | undefined>>()
     const share = (
       key: string,
       signal: AbortSignal | undefined,
-      read: () => ReadResult,
+      read: (sharedSignal: AbortSignal) => ReadResult,
     ): ReadResult => {
-      const existing = pending.get(key)
-      if (existing && existing.signal === signal) return existing.result
-      const entry: PendingRead = { result: read(), signal }
-      pending.set(key, entry)
-      const cleanup = (): void => {
-        if (pending.get(key) === entry) pending.delete(key)
+      if (signal?.aborted) {
+        return Promise.reject(signal.reason ?? defaultAbortError())
       }
-      entry.result.then(cleanup, cleanup)
-      return entry.result
+      let entry = pending.get(key)
+      if (!entry || entry.controller.signal.aborted) {
+        const controller = new AbortController()
+        const promise = new Promise<Uint8Array | undefined>((resolve) => {
+          resolve(read(controller.signal))
+        })
+        const created: SharedInflight<Uint8Array | undefined> = {
+          controller,
+          promise,
+          waiters: 0,
+          settled: false,
+        }
+        entry = created
+        pending.set(key, created)
+        const cleanup = (): void => {
+          created.settled = true
+          if (pending.get(key) === created) pending.delete(key)
+        }
+        promise.then(cleanup, cleanup)
+      }
+      const target = entry
+      return attachAbortableWaiter(target, signal, () => {
+        if (pending.get(key) === target) pending.delete(key)
+      })
     }
     const getRange = store.getRange?.bind(store)
     return {
       get(path: AbsolutePath, options?: GetOptions): ReadResult {
-        return share(`get:${path}`, options?.signal, () =>
-          store.get(path, options),
+        return share(`get:${path}`, options?.signal, (sharedSignal) =>
+          store.get(path, { ...options, signal: sharedSignal }),
         )
       },
       ...(getRange && {
@@ -94,8 +155,11 @@ export const withInflightReadDeduplication = defineStoreExtension(
           range: RangeQuery,
           options?: GetOptions,
         ): ReadResult {
-          return share(rangeKey(path, range), options?.signal, () =>
-            getRange(path, range, options),
+          return share(
+            rangeKey(path, range),
+            options?.signal,
+            (sharedSignal) =>
+              getRange(path, range, { ...options, signal: sharedSignal }),
           )
         },
       }),
