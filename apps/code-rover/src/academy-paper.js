@@ -287,20 +287,30 @@ export function revisionNotebook(data, weeks) {
     cells,
   });
 }
-function classNotes(execute,stop){
+function classNotes(execute,stop,cleanup){
   const panel=box(node('strong','From the classroom · this tab'));
   const clips=classClips();
   if(!clips.length){
     panel.append(note('Briefings and published demonstrations appear here when you attend a live class.'));
     return panel;
   }
-  panel.append(note('The last 30 different examples stay in memory until reload. Read the code before running. Your edits and reflections are private. Download before closing this tab.'));
+  panel.append(note('This tab keeps the last 30 briefings and demos. Updates follow the lecturer until you edit your copy. Check code before you run it. Download before reloading or closing this tab.'));
   clips.forEach((c,i)=>{
     const memo=notebookCell('clipNote'+i,'Reflection on example '+(i+1),c.note,v=>{c.note=v},2);
-    const card=disclose('Week '+c.week+' · '+(c.type==='code'?'Python example':'Briefing')+' '+(i+1),codeBlock(c.released));
+    const original=codeBlock(c.released);
+    const card=disclose('Week '+c.week+' · '+(c.type==='code'?'Python example':'Briefing')+' '+(i+1),original);
     if(c.type==='code'){
-      const editor=notebookCell('clipCode'+i,'Change an input in the example',c.copy,v=>{stop();c.copy=v});
-      const out=codeBlock('');
+      const editor=notebookCell('clipCode'+i,'Change an input in the example',c.copy,v=>{stop();c.copy=v;c.edited=true;out.textContent='';});
+      let out=codeBlock('');
+      c.onPublish=()=>{
+        original.textContent=c.released;
+        if(c.edited)return;
+        editor.value=c.copy;
+        const fresh=codeBlock('');
+        out.replaceWith(fresh);
+        out=fresh;
+      };
+      cleanup.push(()=>{delete c.onPublish;});
       card.append(note('Predict what changes. Try one edit.'),editor,group(action('clipRun'+i,'Run this copy',()=>execute(editor.value,out)),action('','Stop',stop)),out);
     }
     card.append(note('What did you predict? What surprised you?'),memo);
@@ -309,7 +319,7 @@ function classNotes(execute,stop){
   panel.append(group(action('saveClips','Download class examples and notes',()=>downloadFile(new File([reelNotebook()],'ENGG1001-class.ipynb',{type:'application/x-ipynb+json'}))),
     action('forgetClips','Clear class examples',()=>{
       if(!confirm('Clear this tab’s class examples and reflections?'))return;
-      stop();clearClips();panel.replaceWith(classNotes(execute,stop));
+      stop();cleanup.splice(0).forEach(f=>f());clearClips();panel.replaceWith(classNotes(execute,stop,cleanup));
     })));
   return panel;
 }
@@ -343,12 +353,13 @@ export function notes(panel, { player, week: w, open, execute, stop }) {
         { type: 'application/x-ipynb+json' },
       ),
     );
+  const cleanup=[];
   const history = pages(player.data, w);
   if (row.labCode) history.pop();
   if (row.notes) history.pop();
   panel.append(
     node('strong', 'My lecture notebook', 'rover-title'),
-    classNotes(execute,stop),
+    classNotes(execute,stop,cleanup),
     box(
       ...history.map(([kind, s]) =>
         kind === 'heading' ? node('strong', s) : kind === 'code' ? codeBlock(s) : note(s),
@@ -373,4 +384,5 @@ export function notes(panel, { player, week: w, open, execute, stop }) {
       action('downloadCourse', 'Download semester', () => file(missions.map((m) => m.week))),
     ),
   );
+  return () => cleanup.splice(0).forEach(f=>f());
 }

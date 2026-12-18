@@ -105,7 +105,11 @@ function trial(e, v, slot) {
     const { frames, goals, points } = football(v, rivals[e.stage], 0, true);
     const film = frames
       .filter((_, i) => i % 4 === 0)
-      .map((f) => String.fromCharCode(...[...f.bots.flat(), f.x, f.y].map((n) => 160 + Math.round(n))))
+      .map((f) =>
+        String.fromCharCode(
+          ...[...f.bots.flat(), f.x, f.y].map((n) => 160 + Math.max(0, Math.min(100, Math.round(n)))),
+        ),
+      )
       .join('');
     return footballFilm(
       film,
@@ -190,7 +194,7 @@ export function lectureEntry({ e, me, entry, area, output, run, stop, submit, co
         kind === 'pitchLeague'
           ? 'Use at least two different moves, from 0 to 4.'
           : kind === 'stockBots'
-            ? 'Return −1, 0 or 1 in every situation.'
+            ? 'Replace the starter order. Return −1, 0 or 1 in every situation.'
             : 'Replace the starter values with whole numbers in range. Check the variable names.';
       return;
     }

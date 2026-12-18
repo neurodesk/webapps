@@ -37,7 +37,12 @@ test('paper comparison stays in memory and tests the typed Week 8 transcription'
   await p.goto('./?today=papers&week=8');
   const file = p.locator('#paperPhoto');
   await expect(file).toHaveAttribute('capture', 'environment');
+  const stored = p.locator('#storedPhoto');
+  await expect(stored).not.toHaveAttribute('capture', /.*/);
   const sample = await p.locator('#inkCopy').screenshot();
+  await stored.setInputFiles({ name: 'handwritten-canary.png', mimeType: 'image/png', buffer: sample });
+  await expect(p.locator('#paperPhotoStatus')).toContainText('Photo ready');
+  await p.click('#clearPhoto');
   await file.setInputFiles({ name: 'handwritten-canary.png', mimeType: 'image/png', buffer: sample });
   await expect(p.locator('#paperPhotoStatus')).toContainText('Photo ready');
   const figure = p.getByRole('img', { name: /My handwritten working/ });
@@ -83,6 +88,54 @@ test('the Week 8 paper fallback separates student questions from the lecturer ke
   }
 });
 
+test('Week 9 Friday plots render in local demos, forks and lecture notes only', async ({
+  page: p,
+  browser,
+}) => {
+  test.setTimeout(190000);
+  await p.goto('./?week=9');
+  await p.click('[data-view="tutor"]');
+  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.selectOption('#lectureWeek', '9');
+  await p.selectOption('#sessionStream', '1');
+  const pending = p.context().waitForEvent('page');
+  await p.click('#startSession');
+  const display = await pending;
+  const student = await browser.newPage({ serviceWorkers: 'block' });
+  try {
+    await expect(p.locator('#classCode')).toContainText('Room ', { timeout: 18000 });
+    const code = (await p.locator('#classCode').innerText()).split(' ')[1];
+    await student.goto(new URL('?room=' + code, p.url()).href);
+    await student.click('#joinRoom');
+    await expect(student.locator('#currentSlide')).toContainText('Friday lecture');
+    await p.click('#advancePlan');
+    await expect(display.locator('body')).toContainText('plt.plot');
+    await student.click('#forkDemo');
+    await Promise.all([p.click('#runDemo'), student.click('#runFork')]);
+    const verify = async (target) => {
+      await expect(target).toContainText('Distance: [0, 1, 4, 9]', { timeout: 75000 });
+      const plot = target.locator('img.rover-plot');
+      await expect(plot).toBeVisible();
+      await expect.poll(() => plot.evaluate((el) => el.naturalWidth)).toBeGreaterThan(100);
+    };
+    await Promise.all([verify(p.locator('#campaignFeedback')), verify(student.locator('#campaignFeedback'))]);
+    await expect(display.locator('img.rover-plot')).toHaveCount(0);
+    await student.click('[data-view="today"]');
+    await student.selectOption('#todayMode', 'notes');
+    const example = student.locator('#launchPanel summary').filter({ hasText: 'Python example' });
+    await example.click();
+    await student.click('#clipRun1');
+    await verify(example.locator('..'));
+    await student.fill('#clipCode1', 'print(42)');
+    await expect(example.locator('..').locator('img.rover-plot')).toHaveCount(0);
+  } finally {
+    p.on('dialog', (d) => d.accept());
+    await p.evaluate(() => document.getElementById('endClass')?.click()).catch(() => {});
+    await display.close();
+    await student.close();
+  }
+});
+
 test('Friday launch, projected demo and downloadable learner notebook', async ({ page: p, browser }) => {
   test.setTimeout(95000);
   await p.goto('./?week=8');
@@ -111,11 +164,19 @@ test('Friday launch, projected demo and downloadable learner notebook', async ({
     await student.click('[data-view="today"]');
     await student.selectOption('#todayMode', 'notes');
     await student.locator('#launchPanel summary').filter({ hasText: 'Python example' }).click();
+    await p.check('#syncDemo');
+    await p.fill('#codeAlong', 'print(1357)');
+    await expect(student.locator('#clipCode1')).toHaveValue('print(1357)', { timeout: 12000 });
     await student.fill('#clipNote1', 'PRIVATE_NOTE');
     await student.fill('#clipCode1', 'print(9876)');
+    await p.fill('#codeAlong', 'print(2468)');
+    await expect(student.locator('#launchPanel')).toContainText('print(2468)', { timeout: 12000 });
+    await expect(student.locator('#clipCode1')).toHaveValue('print(9876)');
+    await expect(student.locator('#clipNote1')).toHaveValue('PRIVATE_NOTE');
     const wait = student.waitForEvent('download');
     await student.click('#saveClips');
     const book = JSON.parse(await readFile(await (await wait).path(), 'utf8'));
+    expect(book.cells.filter((c) => c.cell_type === 'code')).toHaveLength(1);
     expect(book.cells.at(-1).source[0]).toBe('print(9876)');
     expect(book.cells.at(-1).execution_count).toBe(null);
     expect(JSON.stringify(book)).toContain('PRIVATE_NOTE');

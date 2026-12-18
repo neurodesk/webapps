@@ -7,6 +7,15 @@ export function node(tag, text = '', cls = '') {
   root.className = cls;
   return root;
 }
+// The output is private to this browser. Replacing it also drops the previous figure.
+export function renderCellOutput(target, result) {
+  target.textContent = result.error || result.text || (result.image ? '' : 'Python finished.');
+  if (result.error || !result.image) return;
+  const plot = node('img', '', 'rover-plot');
+  plot.alt = 'Plot from the Python cell above';
+  plot.src = 'data:image/png;base64,' + result.image;
+  target.append(plot);
+}
 export const codeBlock = text => node('pre', text, 'rover-code rover-choice');
 export const note = text => node('div', text, 'rover-meta');
 export const group = (...nodes) => {

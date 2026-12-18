@@ -62,7 +62,7 @@ export class Notebook {
           clearTimeout(timer);
           // A project rebuilds up to four cells and their checks in a fresh
           // interpreter, including first-use plotting and PNG rendering.
-          const limit = mission.cells?.length > 1 ? 25000 : 12000;
+          const limit = mission.cells?.length > 1 || imports.includes('matplotlib') ? 25000 : 12000;
           timer = setTimeout(() => finish(null, new Error('Time limit reached. Check that your loop can finish.')), limit);
         }
         if (data.type === 'result') finish(data.output);

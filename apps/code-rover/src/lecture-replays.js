@@ -232,9 +232,12 @@ export function launchFilm(r) {
       text('WEEKLY FLIGHT SYSTEMS', 20, 25, 3);
       text('Mint restored   Amber reserve   Blue backup', 20, 177, 3, 13);
       const hold = r.values.filter((v) => v === 1).length;
-      const cleared = !hold || hold < r.values.filter((v) => v === 2).length;
+      const restored = r.values.filter((v) => v === 2).length;
+      const training = restored + hold === 0;
+      const cleared = training || hold < restored;
       const y = 159 - (r.stage === 2 && cleared ? 117 * t * t : 0);
-      if (r.stage === 2) text(cleared ? 'LIFTOFF' : 'LAUNCH HOLD', 20, 209, cleared ? 5 : 4);
+      if (r.stage === 2)
+        text(training ? 'TRAINING LAUNCH' : cleared ? 'LIFTOFF' : 'LAUNCH HOLD', 20, 209, cleared ? 5 : 4);
       line(457, y + 28, 457, y + 50 + 12 * Math.sin(60 * t), 4, 14);
       c.beginPath();
       c.moveTo(427, y + 29);

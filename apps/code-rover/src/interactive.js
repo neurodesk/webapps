@@ -176,9 +176,9 @@ const cues = {
     ['Treat break like a stop sign that ends the journey immediately.', '9 → spend 2 → next cost 8'],
   ],
 };
-export function lectureAid(kind, stage) {
+export function lectureAid(kind, stage, week) {
   const [analogy, diagram] = cues[kind][stage],
-    { code, answer, why } = lectureExercise(kind, stage, 14);
+    { code, answer, why } = lectureExercise(kind, stage, week);
   return [analogy, diagram, code, answer, why + ' Try one changed input.'];
 }
 export const legWeeks = [

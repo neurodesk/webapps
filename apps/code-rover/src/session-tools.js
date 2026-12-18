@@ -148,7 +148,7 @@ const liveCards = lectureGames.flatMap(([id, title]) =>
 );
 function interventionCard(w, showExample, game) {
   const [analogy, picture, code, answer, next] = game
-    ? lectureAid(game.id, game.stage)
+    ? lectureAid(game.id, game.stage, w)
     : interventions[w - 1];
   return box(
     node('strong', '90-second tutor card · ' + (game?.label ?? topic(w))),
@@ -165,7 +165,9 @@ function interventionCard(w, showExample, game) {
 }
 export function interventionLibrary() {
   const target = node('div', '', 'rover-stack');
-  const show = (w) => target.replaceChildren(interventionCard(Number(w), null, liveCards[Number(w) - 15]));
+  // Standalone game cards show the full version. A live intervention uses its teaching week.
+  const show = (w) =>
+    target.replaceChildren(interventionCard(Math.min(14, Number(w)), null, liveCards[Number(w) - 15]));
   show(1);
   return disclose(
     '90-second tutor cards',

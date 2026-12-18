@@ -37,7 +37,7 @@ import { chapter, datasets, showcase } from './chapters.js';
 import { fade, examples, revision } from './teaching.js';
 import { planetWalk } from './red-planet.js';
 import { preflight } from './preflight.js';
-import { node, group, box, note, field, action, disclose, $ } from './study-tools.js';
+import { node, group, box, note, field, action, disclose, $, renderCellOutput } from './study-tools.js';
 import { names, nextWeek, weakest, atHome } from './recall.js';
 import { pendingMock, clearMock, daily, readiness, marking, personalMock } from './exam-lab.js';
 import { disciplines } from './engineering.js';
@@ -348,7 +348,7 @@ export function todayPanel(deps) {
         target.textContent = out.error || (out.clipped ? 'Replay stopped at the step limit.' : '');
         return out;
       }
-      target.textContent = out.error || out.text || 'Python finished.';
+      renderCellOutput(target, out);
       if (!out.error) return out;
     } catch (e) {
       target.textContent = run.signal.aborted ? 'Stopped.' : e.message;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { campaignAction, campaignTerm, ownCampaign } from '../live/campaign.js';
 import { screenCampaign } from '../src/campaign.js';
 import { lectureGames, championship, stationTable, checkMarket, exchange } from '../src/interactive.js';
-import { includePanel } from '../src/interactive.js';
+import { includePanel, lectureAid, lectureExercise } from '../src/interactive.js';
 import { systems, lecturePrompt } from '../live/interactive.js';
 import { journal, exportProgress, importProgress } from '../src/journal.js';
 import { readTerm } from '../src/semester.js';
@@ -64,6 +64,11 @@ function exercise(kind, size, week, clubs, miss = false) {
   for (let stage = 0; stage < 3; stage++) {
     const e = room.campaign;
     assert.equal(e.stage, stage);
+    if (kind === 'matrixLive') assert.equal(e.width % 2, 1);
+    if (kind === 'stockBots' || kind === 'factoryLine') {
+      const starter = kind === 'stockBots' ? Array(12).fill(2) : Array(6).fill(-1);
+      assert(!act(seats[0], { type: 'contribute', values: starter }));
+    }
     assert(!act({ id: 1 }, { type: 'sealCampaign' }));
     assert(!act({ id: 1 }, { type: 'contribute', values: [] }));
     const sample = solve(e, 1);
@@ -145,6 +150,51 @@ test('all four session templates use valid steps, the content week and a real cl
       if (w === 8) assert.equal(plan.week, i < 2 ? 8 : 7);
     }
 });
+test('early lectures and private tutor cards stay within the selected week', () => {
+  for (const i of [0, 1]) {
+    const plan = sessionPlan(4, i).plan;
+    assert(plan.steps.includes('human'));
+    assert(!plan.steps.includes('detectiveLab'));
+  }
+  for (const [game] of lectureGames)
+    for (let stage = 0; stage < 3; stage++)
+      for (let w = 1; w <= 14; w++) {
+        const [, , code, answer] = lectureAid(game, stage, w);
+        assert.deepEqual(
+          [code, answer],
+          [lectureExercise(game, stage, w).code, lectureExercise(game, stage, w).answer],
+        );
+        if (w < 3) assert.doesNotMatch(code, /\bdef\b/);
+        if (w < 5) assert.doesNotMatch(code, /\[/);
+        if (w < 6) assert.doesNotMatch(code, /\bfor\b/);
+        if (w < 8) assert.doesNotMatch(code, /\b(?:import|numpy)\b/);
+      }
+});
+test('a typing stream uses one demo slot and preserves local notes, edits and other rooms', () => {
+  clearClips();
+  const publish = (n, expires = 1) =>
+    rememberStage({ expires, campaign: { kind: 'demo', id: 3, week: 4, code: 'print(' + n + ')' } });
+  rememberStage({ expires: 1, segment: { part: 'brief', week: 4, id: 2, page: 'Predict first.' } });
+  publish(0);
+  const [brief, cell] = classClips();
+  brief.note = 'keep me';
+  for (let i = 1; i <= 75; i++) publish(i);
+  assert.equal(cell.copy, 'print(75)');
+  cell.copy = 'print(76)';
+  cell.edited = true;
+  cell.note = 'private';
+  for (let i = 76; i <= 150; i++) publish(i);
+  assert.equal(cell.released, 'print(150)');
+  assert.equal(cell.copy, 'print(76)');
+  publish(50, 2);
+  assert.equal(classClips().length, 3);
+  assert.equal(classClips()[0].note, 'keep me');
+  assert.equal(classClips()[1].note, 'private');
+  assert.equal(classClips()[2].copy, 'print(50)');
+  assert.doesNotMatch(reelNotebook(), /expires|onPublish|print\(150\)/);
+  clearClips();
+});
+
 test('lecture notebook excludes private data and keeps copies of distinct published examples only', () => {
   clearClips();
   for (let i = 0; i < 200; i++)

@@ -14,7 +14,9 @@ import { garages } from '../src/festival.js';
 
 export function beginLecture(e, m, online) {
   e.extent = Math.max(12, ...online);
-  e.width = Math.max(4, Math.min(40, Math.ceil(Math.sqrt(e.extent * 1.4))));
+  // An odd row length rotates the selected column through all four crews.
+  const width = Math.ceil(Math.sqrt(e.extent * 1.4));
+  e.width = Math.max(5, Math.min(39, width % 2 ? width : width + 1));
   if (
     Array.isArray(m.clubs) &&
     m.clubs.length === 8 &&
@@ -103,7 +105,7 @@ export function lecturePrompt(e, roll) {
       ][i],
       code: 'Cash 30 · inventory 0–3 · 16 ticks · opening price 10\nband 0 below 9, 1 at 9–11, 2 above 11\nrising and holding are booleans. Return −1 sell, 0 hold, 1 buy.',
       starter:
-        'def trade(band, rising, holding):\n    # Think about when to buy AND when to sell.\n    return 0',
+        'def trade(band, rising, holding):\n    # Think about when to buy AND when to sell.\n    return 2  # replace with a valid order',
     };
   }
   if (e.kind === 'pitchLeague')
@@ -118,7 +120,7 @@ export function lecturePrompt(e, roll) {
     return {
       title: 'Build one function. Each station receives the last station’s output.',
       code: 'Inputs 0–5 → Feed → Cut → Coat → Inspect\nThe belt tests all six inputs. Compare the output with the specification.',
-      starter: 'def station(x):\n    return 0  # replace this line',
+      starter: 'def station(x):\n    return -1  # replace this line',
     };
   if (e.kind === 'detectiveLab') {
     const base = 6 + (roll % 12),

@@ -9,8 +9,19 @@ export function rememberStage(s) {
   const week = (demo || slide).week;
   if (!Number.isInteger(week) || week < 1 || week > 14) return;
   const type = demo ? 'code' : 'text';
-  if (clips.some((c) => c.type === type && c.week === week && c.released === released)) return;
-  clips.push({ week, type, released, copy: released, note: '' });
+  // Step numbers repeat in other rooms. Scope them to this room's lifetime.
+  const step = (demo || slide).id;
+  const prior = clips.find(
+    (c) => c.expires === s.expires && c.step === step && c.type === type && c.week === week,
+  );
+  if (prior) {
+    if (prior.released === released) return;
+    if (!prior.edited && prior.copy === prior.released) prior.copy = released;
+    prior.released = released;
+    prior.onPublish?.();
+    return;
+  }
+  clips.push({ expires: s.expires, step, week, type, released, copy: released, note: '' });
   if (clips.length > 30) clips.shift();
 }
 export const classClips = () => clips.slice();

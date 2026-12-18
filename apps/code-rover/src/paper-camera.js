@@ -12,7 +12,11 @@ export function paperCamera() {
   photo.setAttribute('capture', 'environment');
   photo.dataset.neurodeskInput = 'metadata';
   photo.id = 'paperPhoto';
-  photo.setAttribute('aria-label', 'Take or choose a photo of my working');
+  photo.setAttribute('aria-label', 'Take a photo of my working');
+  const library = photo.cloneNode();
+  library.id = 'storedPhoto';
+  library.removeAttribute('capture');
+  library.setAttribute('aria-label', 'Choose a saved photo of my working');
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', 'My handwritten working. Type a text copy in the transcription field.');
   const remove = action('clearPhoto', 'Remove photo', clear);
@@ -27,21 +31,24 @@ export function paperCamera() {
     c.translate(canvas.width, 0);
     c.rotate(Math.PI / 2);
     c.drawImage(tmp, 0, 0);
-    tmp.width = 0;
+    tmp.width = tmp.height = 0;
   });
   function clear() {
     serial++;
-    photo.value = '';
+    photo.value = library.value = '';
     canvas.width = canvas.height = 0;
     rotate.hidden = remove.hidden = canvas.hidden = true;
     info.textContent = '';
   }
   clear();
-  photo.onchange = async () => {
-    const file = photo.files[0];
+  photo.onchange = library.onchange = async (event) => {
+    const file = event.target.files[0];
     if (!file) return;
     clear();
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 12000000) {
+    const supported = file.type
+      ? /^image\/(png|jpeg|webp)$/.test(file.type)
+      : /\.(png|jpe?g|webp)$/i.test(file.name);
+    if (!supported || file.size > 12000000) {
       info.textContent = 'Choose a JPEG, PNG or WebP up to 12 MB.';
       return;
     }
@@ -70,7 +77,10 @@ export function paperCamera() {
       note(
         'Optional. Keep names out of the photo. It stays in this view and disappears when you leave or switch questions. You mark the handwriting. Python checks only your transcription.',
       ),
+      note('Take a photo · camera on supported phones'),
       photo,
+      note('Or choose a saved JPEG, PNG or WebP up to 12 MB.'),
+      library,
       canvas,
       group(rotate, remove),
       info,

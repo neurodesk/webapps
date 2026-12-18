@@ -37,7 +37,7 @@ import {
   codeTrade,
   usableDemo,
 } from './campaign.js';
-import { node, action, group, field, note, box, codeBlock, disclose, status, $ } from './study-tools.js';
+import { node, action, group, field, note, box, codeBlock, disclose, status, $, renderCellOutput } from './study-tools.js';
 import { formula } from './lesson.js';
 import { recordingTools } from './studio.js';
 import { Notebook } from './kernel.js';
@@ -263,7 +263,7 @@ export function liveCampaign(send, book, notebook, refreshPlan,player,openPracti
         () => (output.textContent = 'Running Python…'), '',trace,
       );
       if (ticket.signal.aborted || !output.isConnected) return;
-      output.textContent = res.error || res.text || 'Python finished.';
+      renderCellOutput(output, res);
       if (!res.error||trace) return res;
     } catch (error) {
       output.textContent = ticket.signal.aborted ? 'Stopped.' : error.message;
