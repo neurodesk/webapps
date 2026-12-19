@@ -396,6 +396,17 @@ test('exhausting the cap on non-ci workflow runs still keeps ci, cancelled and m
   assert.doesNotMatch(result.stdout, NO_JUNK);
 });
 
+test('in-window standalone deploys are read before other workflows so skipped refreshes are never counted as live under cap', async (t) => {
+  // Deploys (1), merged PRs (2), lateRuns list (1), ciJobs run 1 (2), lateRuns run 30 (1), deploy 1000 (1) = 8 requests.
+  // Cap 9 stops inside otherJobs (runs 4-8), after deploy 1000's skipped `release / deploy` job is read.
+  const result = await reportWith(t, { mode: ['skipped-deploy'], args: ['--max-requests', '9'] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.requests.length, 9);
+  assert.match(result.stdout, /\| Merge to live, median and maximum \| - and - min over 0 of 1 pushes \| not live yet: bbbbbbbbb \|/);
+  assert.match(result.stdout, /\| Runs that tested nothing \| unavailable: the request cap of 9 was reached \| - \|/);
+  assert.doesNotMatch(result.stdout, NO_JUNK);
+});
+
 test('action_required runs do not spend job-listing requests and count as jobless', async (t) => {
   const result = await reportWith(t, { mode: ['action-req'] });
   assert.equal(result.status, 0, result.stderr);

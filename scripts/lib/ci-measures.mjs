@@ -465,15 +465,15 @@ export function checkRecords(kind, records) {
 // a request cap so `ci`, `mergeToLive` and `cancelled` measures remain
 // available even when a high-volume day exhausts the cap on other workflows.
 const SOURCES = Object.freeze({
-  minutes: ['jobs', 'ciJobs', 'cancelledJobs', 'otherJobs'],
-  perMergedPullRequest: ['jobs', 'ciJobs', 'cancelledJobs', 'otherJobs', 'pullRequests', 'lateRuns'],
-  fixedShare: ['jobs', 'ciJobs'],
-  readyToGreen: ['jobs', 'ciJobs'],
-  includingRetries: ['jobs', 'ciJobs'],
-  failures: ['jobs', 'ciJobs'],
-  mergeToLive: ['deploys', 'jobs', 'ciJobs', 'lateRuns'],
-  idle: ['jobs', 'ciJobs', 'cancelledJobs', 'otherJobs'],
-  cancelled: ['jobs', 'ciJobs', 'cancelledJobs'],
+  minutes: ['ciJobs', 'cancelledJobs', 'otherJobs'],
+  perMergedPullRequest: ['ciJobs', 'cancelledJobs', 'otherJobs', 'pullRequests', 'lateRuns'],
+  fixedShare: ['ciJobs'],
+  readyToGreen: ['ciJobs'],
+  includingRetries: ['ciJobs'],
+  failures: ['ciJobs'],
+  mergeToLive: ['deploys', 'ciJobs', 'lateRuns'],
+  idle: ['ciJobs', 'cancelledJobs', 'otherJobs'],
+  cancelled: ['ciJobs', 'cancelledJobs'],
 });
 
 // `runs` are the window's runs, `earlierRuns` the runs before it of the pull

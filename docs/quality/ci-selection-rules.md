@@ -12,6 +12,9 @@ and cross-app inputs such as HMC's NODDI reference. A change to a shared pin
 reaches every reader. Adding another owner of an unchanged pin selects the new
 owner. Changes to Python or exclusions, an unknown reader or owner, malformed
 entries and unavailable comparisons select every app and the full site.
+Deleting a stale non-Python lock record referenced by neither side's apps stays
+narrow (any app whose inputs match its digest is still selected), while adding
+or modifying an unowned lock record still widens to every app; `scripts/desktop/assets.mjs --refresh` prunes unreachable lock records and `test/offline-asset-lock.test.mjs` rejects orphaned entries.
 
 The plan summary shows the previous file readers and the changed pin owners.
 Use `scripts/app-plan-shadow.mjs` to compare the plan with the independent

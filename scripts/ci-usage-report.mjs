@@ -135,10 +135,10 @@ async function measures() {
   if (!unavailable.runs) await collect('ciJobs', () => readJobs(runs.filter((run) => run.name === 'ci')));
   if (!unavailable.lateRuns) await collect('lateRuns', () => readJobs(lateRuns));
   // A standalone refresh can succeed after skipping a superseded deployment.
-  // Read its deployment status even when it started after the reporting day,
-  // before other window workflows and historical pull request runs.
+  // Read its deployment status for all successful standalone deploys on main
+  // (both in-window and post-window) before other workflows and PR history.
   if (!unavailable.deploys) await collect('deploys', () => readJobs(deploys.filter((run) =>
-    run.event !== 'push' && run.head_branch === 'main' && run.conclusion === 'success' && Date.parse(run.created_at) >= until.getTime())));
+    run.event !== 'push' && run.head_branch === 'main' && run.conclusion === 'success')));
   if (!unavailable.runs) await collect('cancelledJobs', () => readJobs(runs.filter((run) => run.conclusion === 'cancelled')));
   if (!unavailable.runs) await collect('otherJobs', () => readJobs(runs));
   if (!unavailable.pullRequests) {
