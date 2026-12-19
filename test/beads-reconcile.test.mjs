@@ -317,7 +317,9 @@ test('beads-reconcile workflow enforces deterministic least-privilege policy and
   assert.equal(workflow.name, 'beads-reconcile');
   assert.equal(workflow.concurrency?.group, 'beads-reconcile');
   assert.equal(workflow.concurrency?.['cancel-in-progress'], false);
-  assert.deepEqual(workflow.permissions, { contents: 'write', 'pull-requests': 'read' });
+  assert.deepEqual(workflow.permissions, { contents: 'read' });
+  assert.deepEqual(workflow.jobs?.reconcile?.permissions, { contents: 'write', 'pull-requests': 'read' });
+  assert.equal(workflow.jobs?.reconcile?.if, "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
   assert.equal(workflow.on?.push, undefined, 'beads-reconcile must never trigger on push');
   assert.ok(Array.isArray(workflow.on?.schedule) && workflow.on.schedule.length === 1);
   assert.equal(workflow.on?.workflow_dispatch?.inputs?.dry_run?.default, false);

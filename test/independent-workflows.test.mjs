@@ -202,7 +202,13 @@ test('the desktop workflow builds, tests and publishes one suite per catalogue i
   assert.equal(flow.jobs.suite.uses, './.github/workflows/desktop-suite.yml');
   assert.equal(flow.jobs.suite.strategy['fail-fast'], false);
   assert.equal(flow.jobs.suite.strategy.matrix.suite, '${{ fromJSON(needs.bundle.outputs.suites) }}');
-  assert.equal(flow.jobs.suite.secrets, 'inherit');
+  assert.deepEqual(flow.jobs.suite.secrets, {
+    CSC_LINK: '${{ secrets.CSC_LINK }}',
+    CSC_KEY_PASSWORD: '${{ secrets.CSC_KEY_PASSWORD }}',
+    APPLEID: '${{ secrets.APPLEID }}',
+    APPLEIDPASS: '${{ secrets.APPLEIDPASS }}',
+    APPLE_TEAM_ID: '${{ secrets.APPLE_TEAM_ID }}',
+  });
   assert.deepEqual(flow.jobs.suite.permissions, { contents: 'write', 'id-token': 'write' });
   const run = (job, pattern) => suiteFlow.jobs[job].steps.find(step => pattern.test(step.run || ''));
   assert.ok(run('assemble', /assemble\.mjs --catalog "\$CATALOG"/));
@@ -294,7 +300,7 @@ test('desktop builds run on the daily schedule or by hand, and each suite gates 
     } },
   });
   assert.equal(flow.concurrency['cancel-in-progress'], false);
-  assert.equal(flow.jobs.suite.with.publish, "${{ github.event_name == 'schedule' || inputs.publish }}");
+  assert.equal(flow.jobs.suite.with.publish, "${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) }}");
   assert.deepEqual(suiteFlow.jobs.publish.needs, ['assemble', 'desktop', 'models-offline']);
   assert.deepEqual(suiteFlow.jobs.publish.concurrency, { group: 'desktop-publish-${{ inputs.catalog }}', 'cancel-in-progress': false });
   // Truth table for per-suite publish gating.
@@ -447,13 +453,15 @@ test('desktop source approval runs on Windows without an offline bundle or depen
   assert.equal(standalone.jobs['source-approval'].uses, './.github/workflows/desktop-source-approval.yml');
   assert.equal(standalone.jobs['source-approval'].needs, undefined);
   for (const event of ['schedule', 'workflow_dispatch']) {
-    for (const only of [false, true]) {
-      for (const publish of [false, true]) {
-        const context = { github: { event_name: event }, inputs: { source_approval_only: only, publish } };
-        assert.equal(runInNewContext(standalone.jobs['source-approval'].if, context), event === 'workflow_dispatch' && only);
-        assert.equal(runInNewContext(standalone.jobs.bundle.if, context), event !== 'workflow_dispatch' || !only);
-        assert.equal(runInNewContext(standalone.jobs.suite.if, context), !only);
-        assert.equal(runInNewContext(standalone.jobs.suite.with.publish.replace(/^\$\{\{\s*|\s*\}\}$/g, ''), context), event === 'schedule' || publish);
+    for (const ref of ['refs/heads/main', 'refs/heads/feature']) {
+      for (const only of [false, true]) {
+        for (const publish of [false, true]) {
+          const context = { github: { event_name: event, ref }, inputs: { source_approval_only: only, publish } };
+          assert.equal(runInNewContext(standalone.jobs['source-approval'].if, context), event === 'workflow_dispatch' && only);
+          assert.equal(runInNewContext(standalone.jobs.bundle.if, context), event !== 'workflow_dispatch' || !only);
+          assert.equal(runInNewContext(standalone.jobs.suite.if, context), !only);
+          assert.equal(runInNewContext(standalone.jobs.suite.with.publish.replace(/^\$\{\{\s*|\s*\}\}$/g, ''), context), ref === 'refs/heads/main' && (event === 'schedule' || publish));
+        }
       }
     }
   }

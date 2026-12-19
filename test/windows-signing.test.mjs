@@ -47,7 +47,10 @@ test('Windows producers get OIDC permission and suppress activation in pull requ
       ? "runner.os == 'Windows' && matrix.shard.suffix == ''"
       : "runner.os == 'Windows'";
     assert.equal(setup.if, signingCondition, name);
-    assert.equal(setup.with.enabled, "${{ github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}");
+    const expectedEnabled = name === 'desktop-suite'
+      ? "${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}"
+      : "${{ github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}";
+    assert.equal(setup.with.enabled, expectedEnabled, name);
     assert.equal(flow.env.WINDOWS_SIGNING_ENABLED, setup.with.enabled);
     for (const producer of Object.values(flow.jobs)) {
       assert.doesNotMatch(JSON.stringify(producer), /AZURE_CLIENT_SECRET/);
