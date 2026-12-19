@@ -345,7 +345,10 @@ test('web releases and deployments do not wait for the desktop suite', async () 
 test('refresh builds leave the deployment lock free and cannot displace a waiting push', async () => {
   const prepare = await workflow('deploy-pages');
   assert.equal(prepare.concurrency, undefined);
-  assert.equal(prepare.jobs.build.concurrency, undefined);
+  assert.deepEqual(prepare.jobs.build.concurrency, {
+    group: "deploy-pages-build-${{ github.event_name == 'push' && 'ci' || 'refresh' }}",
+    'cancel-in-progress': "${{ github.event_name != 'push' }}",
+  });
   assert.equal(prepare.jobs.release.needs, 'build');
   assert.equal(prepare.jobs.release.if, "needs.build.outputs.current == 'true'");
   assert.equal(prepare.jobs.release.uses, './.github/workflows/publish-sites.yml');
