@@ -9,6 +9,11 @@ const stripPitch = 229.5
 const stores = Array.from({ length: 10 }, (_, i) =>
   `https://dandiarchive.s3.amazonaws.com/zarr/00000000-0000-4000-8000-${String(i).padStart(12, '0')}/`,
 )
+const archiveUrl = /^https:\/\/dandiarchive\.s3(?:\.(?:dualstack\.)?us-east-2)?\.amazonaws\.com\/zarr\//
+
+function archiveKey(route) {
+  return route.request().url().replace(archiveUrl, 'https://dandiarchive.s3.amazonaws.com/zarr/')
+}
 
 function metadataFor(strip, slabs) {
   const datasets = widths.map((_, level) => {
@@ -72,8 +77,8 @@ async function routeStack(page, { slabs = 1, opening, hold, revision }) {
       zarr_id: id, status: 'Complete', checksum: `${'a'.repeat(32)}-10--${revision()}`,
     } })
   })
-  await page.context().route('https://dandiarchive.s3.amazonaws.com/zarr/**', async (route) => {
-    const url = route.request().url()
+  await page.context().route(archiveUrl, async (route) => {
+    const url = archiveKey(route)
     const strip = stores.findIndex((root) => url.startsWith(root))
     if (strip < 0) return route.abort()
     const key = url.slice(stores[strip].length)
@@ -311,6 +316,116 @@ test('an off-centre zoom can replace in-flight overview reads across multiple de
   }
 })
 
+test('uncached custom slices share running reads within a slab and drop them across slabs', async ({ page }) => {
+  // One unprepared, single-resolution array. Uneven dimensions also exercise
+  // clipped edge tiles. The two fitted side panes warm one row and one column.
+  const root = 'https://volumes.test/independent.ome.zarr/'
+  const data = metadataFor(0, 1)
+  data.metadata['.zattrs'].multiscales[0].datasets.length = 1
+  Object.assign(data.metadata['0/.zarray'], {
+    shape: [24, 321, 513], chunks: [4, 48, 64], dimension_separator: '.',
+  })
+  const chunks = []
+  const same = Promise.withResolvers()
+  const stale = Promise.withResolvers()
+  const external = []
+  let loading = false
+  page.on('request', request => {
+    if (/dandiarchive|\.amazonaws\.com|\/openings\//.test(request.url())) external.push(request.url())
+  })
+  await page.context().route(root + '**', async route => {
+    const headers = { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' }
+    const key = route.request().url().slice(root.length)
+    if (key === '.zmetadata') return route.fulfill({ headers, json: data })
+    if (!/^0\/\d+\.\d+\.\d+$/.test(key)) return route.fulfill({ headers, status: 404 })
+    const [z, y, x] = key.slice(2).split('.').map(Number)
+    if (loading) {
+      chunks.push(key)
+      if (z === 0) await same.promise
+      if (z === 1) await stale.promise
+    }
+    const pixels = 48 * 64
+    const body = Buffer.alloc(4 * pixels)
+    for (let i = 0; i < 4; i++) {
+      body.fill(20 + 8 * (4 * z + i) + x + y, i * pixels, (i + 1) * pixels)
+    }
+    await route.fulfill({ headers, body, contentType: 'application/octet-stream' })
+  })
+  const query = new URLSearchParams({
+    source: 'custom', layout: '34', level: '0', url: root, wl: '100', ww: '200',
+  })
+  const axial = page.locator('[data-plane="axial"]')
+  const step = async index => {
+    await page.locator('#axialSlice').fill(String(index))
+    await expect(axial).toHaveAttribute('data-slice', String(index))
+  }
+  try {
+    await page.goto('/?' + query)
+    await expect(page.locator('.nvslide-pane[data-pending="0"][data-level="0"]')).toHaveCount(3)
+    loading = true
+    await step(0)
+    await expect.poll(() => chunks.length).toBe(8)
+    await step(1)
+    await step(2)
+    same.resolve()
+    await expect(axial).toHaveAttribute('data-pending', '0')
+    expect(chunks).toHaveLength((9 - 1) * (7 - 1))
+    expect(new Set(chunks).size).toBe(chunks.length)
+    expect(chunks.every(key => key.startsWith('0/0.'))).toBe(true)
+    await expect(axial).toHaveAttribute('data-window', '0:200')
+    const pixel = await centerPixel(axial.locator('canvas'))
+    // Slice 2 at chunk (4, 3) has value 43, displayed under the fixed window.
+    expect(Math.abs(pixel - 43 * 255 / 200)).toBeLessThan(2)
+
+    chunks.length = 0
+    await step(5)
+    await expect.poll(() => chunks.length).toBe(8)
+    await step(16)
+    // The pending reads for slice 5 are still blocked on the server.
+    await expect.poll(() => centerPixel(axial.locator('canvas'))).toBeGreaterThan(145)
+    await expect(axial).toHaveAttribute('data-pending', '0')
+    expect(chunks.slice(8)).toHaveLength((9 - 1) * (7 - 1))
+    expect(chunks.slice(8).every(key => key.startsWith('0/4.'))).toBe(true)
+    // Allow promises from each input to run before the next one, while
+    // holding the animation frame. Only the last slab should reach HTTP.
+    chunks.length = 0
+    await page.evaluate(async () => {
+      const slider = document.querySelector('#axialSlice')
+      const raf = window.requestAnimationFrame
+      const frames = new Map()
+      const cancel = window.cancelAnimationFrame
+      let counter = 0
+      window.requestAnimationFrame = fn => {
+        frames.set(--counter, fn)
+        return counter
+      }
+      window.cancelAnimationFrame = id => {
+        if (!frames.delete(id)) cancel.call(window, id)
+      }
+      try {
+        for (const value of [8, 20, 4, 8, 20]) {
+          slider.value = String(value)
+          slider.dispatchEvent(new Event('input', { bubbles: true }))
+          await new Promise(resolve => setTimeout(resolve, 0))
+        }
+      } finally {
+        window.requestAnimationFrame = raf
+        window.cancelAnimationFrame = cancel
+        for (const fn of frames.values()) requestAnimationFrame(fn)
+      }
+    })
+    await expect(axial).toHaveAttribute('data-slice', '20')
+    await expect.poll(() => centerPixel(axial.locator('canvas'))).toBeGreaterThan(220)
+    await expect(axial).toHaveAttribute('data-pending', '0')
+    expect(chunks).toHaveLength((9 - 1) * (7 - 1))
+    expect(chunks.every(key => key.startsWith('0/5.'))).toBe(true)
+    expect(external).toEqual([])
+  } finally {
+    same.resolve()
+    stale.resolve()
+  }
+})
+
 async function storedPlanes(page) {
   return page.evaluate(async () => {
     const name = 'zarro-public-slices'
@@ -373,8 +488,8 @@ test('the checksum-pinned LEC opening serves exact 16-bit planes and leaves zoom
     const { checksum } = openingView.stores.find(store => store.id === id)
     return route.fulfill({ headers, json: { zarr_id: id, status: 'Complete', checksum } })
   })
-  await page.context().route('https://dandiarchive.s3.amazonaws.com/zarr/**', async route => {
-    const url = route.request().url()
+  await page.context().route(archiveUrl, async route => {
+    const url = archiveKey(route)
     const i = roots.findIndex(root => url.startsWith(root))
     if (i < 0) return route.abort()
     if (!url.endsWith('/.zmetadata')) {

@@ -128,6 +128,7 @@ import {
   type DandiZarrAssetGroup,
   type DandiZarrAsset,
 } from './dandi_archive'
+import { dandiChunkFetch } from './dandi_chunk_fetch.ts'
 import {
   IntensityWindowEstimator,
   isGenericDtypeWindow,
@@ -2990,17 +2991,25 @@ function recordRequest(label: string): void {
 // or a failed agent load drops it, so the person's own loads are never confined.
 const agentLayerRoots = new Map<string, string>()
 
-function createTrackedZarrFetch(confineTo?: string): (request: Request) => Promise<Response> {
+function createTrackedZarrFetch(
+  tileReads: AbortableTaskPool,
+  confineTo?: string,
+  fetchChunk?: typeof fetch,
+): (request: Request) => Promise<Response> {
   const exampleAssets = examples.flatMap((example) => example.files)
   return async (request: Request): Promise<Response> => {
     const fetchAsset = createExampleAssetFetch(exampleAssets, {
       fetch: confineTo === undefined && request.url.endsWith('/.zmetadata')
         ? startupMetadata.fetch
-        : undefined,
-      onRetry: ({ status }) => recordRequest(`${status} retry ${shortZarrPath(new URL(request.url).pathname)}`),
+        : fetchChunk,
+      onRetry: ({ status, delay }) => {
+        tileReads.backOff(delay)
+        recordRequest(`${status} retry ${shortZarrPath(new URL(request.url).pathname)}`)
+      },
     })
     const sent = confineTo === undefined ? request : confinedRequest(confineTo, request)
     const { response, wireBytes } = await fetchAsset(sent)
+    if (response.status === 429 || response.status === 503) tileReads.backOff()
     if (confineTo !== undefined) refuseRedirect(response, request.url)
     const method = request.method || 'GET'
     const url = new URL(response.url || request.url)
@@ -3139,6 +3148,7 @@ async function openOmezarrSource(
   decodedCache: DecodedChunkCache,
   readSession: ZarrReadSession,
   confineTo?: string,
+  fetchChunk?: typeof fetch,
 ): Promise<OmezarrSource> {
   const isInitialCustomLoad = initializeWindow
   const storeUrl = profile.storeUrl()
@@ -3148,7 +3158,7 @@ async function openOmezarrSource(
   const baseStore: zarr.AsyncReadable = localEntry
     ? localEntry.store
     : new zarr.FetchStore(fetchUrl, {
-        fetch: createTrackedZarrFetch(confineTo === storeUrl ? fetchUrl : undefined),
+        fetch: createTrackedZarrFetch(readSession.tileReads, confineTo === storeUrl ? fetchUrl : undefined, fetchChunk),
       })
   const cachedStore = zarr.withByteCaching(
     withInflightReadDeduplication(baseStore),
@@ -3327,6 +3337,9 @@ async function loadOmezarrSource(
   const confineTo = layerId ? agentLayerRoots.get(layerId) : undefined
   const layerSource = stainLayers.find(layer => layer.id === layerId)?.source
   const lifetime = readSession.lifetimeSignal
+  const fetchChunk = layerSource === 'dandi' && confineTo === undefined
+    ? dandiChunkFetch(urls)
+    : undefined
   // Only publicly addressable archive stores with a verifiable revision.
   // Local, custom, signed and agent-confined URLs never reach persistent storage.
   const planeCache = confineTo !== undefined ? undefined
@@ -3346,10 +3359,21 @@ async function loadOmezarrSource(
         decodedCache,
         readSession,
         confineTo,
+        fetchChunk,
       ),
     ),
   )
   readSession.signal.throwIfAborted()
+  // Use observed metadata transport only. Cross-origin stores that do not
+  // expose timing information still get the bounded adaptive pool.
+  if (!fetchChunk && urls.every(url => /^https?:\/\//.test(url))) {
+    const prefix = new URL(urls[0]).origin + '/'
+    if (urls.every(url => url.startsWith(prefix)) &&
+        performance.getEntriesByType('resource').some(entry =>
+          entry.name.startsWith(prefix) && (entry as PerformanceResourceTiming).nextHopProtocol === 'http/1.1')) {
+      readSession.tileReads.limitToInitial()
+    }
+  }
   const first = sources[0]!
   requestedBaseLevel = first.baseLevel
   if (fixedZarrLevel !== null) fixedZarrLevel = first.baseLevel
@@ -5508,6 +5532,7 @@ function syncNvSlideView(): void {
   if (
     !source ||
     !activeChunkSource ||
+    !activeReadSession ||
     source.kind === 'synthetic' ||
     renderCropGeometry
   ) {
@@ -5526,6 +5551,7 @@ function syncNvSlideView(): void {
   const state: NvSlideViewState = {
     kind: 'ready',
     source: activeChunkSource,
+    tileReads: activeReadSession.tileReads,
     sourceId: source.id,
     sourceName: source.name,
     colorModel: source.colorModel,

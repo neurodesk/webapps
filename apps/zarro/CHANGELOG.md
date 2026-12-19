@@ -8,6 +8,7 @@
 
 ### Patch Changes
 
+- Load uncached slices faster by reusing downloads and decoding work across adjacent slices, skipping intermediate views during rapid scrolling and combining adjacent reads in sharded stores. Adjust concurrency to network speed and server rate limits. Use regional endpoints of the same public DANDI bucket when the primary address is busy.
 - Avoid downloading a cached opening image again when browser startup is busy. Give each IndexedDB read and checksum verification time to finish while keeping a timeout for stalled storage.
 - 32e3b21: Allow right-clicking a newly committed measurement to remove it immediately before the next animation frame refreshes NiiVue's cached annotation screen shapes.
 

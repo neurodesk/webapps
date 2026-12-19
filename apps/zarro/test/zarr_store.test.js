@@ -3,7 +3,7 @@ import test from 'node:test'
 import * as zarr from 'zarrita'
 import { AbortableTaskPool } from '../src/abortable_task_pool.ts'
 import { DecodedChunkCache, withDecodedChunkCaching } from '../src/decoded_chunk_cache.ts'
-import { readRegion } from '../src/region_reads.ts'
+import { readRegion, SliceReadHandoff, withChunkScheduler } from '../src/region_reads.ts'
 import {
   withInflightReadDeduplication,
   withOptionalConsolidatedMetadata,
@@ -103,6 +103,222 @@ test('only native cache misses wait for the shared plane download slots', async 
   release.resolve()
   assert.deepEqual(await Promise.all([shared, last]), [7, 7])
   assert.deepEqual(requests, ['/0/1', '/0/3'])
+})
+
+test('a replacement slice can claim a running chunk or a decode that finishes between views', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const downloads = new AbortableTaskPool(3)
+  const handoff = new SliceReadHandoff()
+  const requests = []
+  const gates = Array.from({ length: 4 }, () => Promise.withResolvers())
+  const store = withInflightReadDeduplication({
+    async get(path, { signal }) {
+      if (path === '/.zmetadata') return metadataDocument(4)
+      const index = Number(path.split('/').at(-1))
+      requests.push({ index, signal })
+      await gates[index].promise
+      return Uint8Array.of(20 + index)
+    },
+  })
+  const root = zarr.root(await withOptionalConsolidatedMetadata(store))
+  const array = withDecodedChunkCaching(await zarr.open(root.resolve('/0'), { kind: 'array' }), {
+    cache: new DecodedChunkCache(1024),
+    namespace: 'custom',
+  })
+  const scheduleChunk = (signal, read, track) =>
+    downloads.run(signal, () => {
+      track?.(handoff)
+      return read()
+    })
+  const read = (index, { signal }) => readRegion(downloads, { scheduleChunk }, signal, async () => {
+    const value = await array.getChunk([index], { signal })
+    return value.data[0]
+  })
+  const prior = new AbortController()
+  const priorReads = gates.map((_, index) => read(index, prior))
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  await tick()
+  handoff.replace()
+  prior.abort()
+  await Promise.all(priorReads.map(result => assert.rejects(result, { name: 'AbortError' })))
+  assert.deepEqual(requests.map(r => r.index), [0, 1, 2])
+  assert.ok(requests.every(r => !r.signal.aborted))
+  gates[0].resolve()
+  await tick()
+  const next = new AbortController()
+  assert.equal(await read(0, next), 20)
+  const joined = read(1, next)
+  t.mock.timers.tick(300)
+  // No one wanted chunk 2. Chunk 3 was still queued when the view changed.
+  assert.equal(requests[2].signal.aborted, true)
+  assert.equal(requests[1].signal.aborted, false)
+  gates[1].resolve()
+  gates[2].resolve()
+  assert.equal(await joined, 21)
+  assert.deepEqual(requests.map(r => r.index), [0, 1, 2])
+})
+
+test('a reslice during decode reuses both the finished download and the pending decode', async () => {
+  const cache = new DecodedChunkCache(1024)
+  const handoff = new SliceReadHandoff()
+  const downloads = new AbortableTaskPool(2)
+  const decoding = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const requests = []
+  const store = withInflightReadDeduplication({
+    async get(path) {
+      requests.push(path)
+      return Uint8Array.of(path === '/index' ? 12 : 54)
+    },
+  })
+  const schedule = (signal, read, track) => downloads.run(signal, () => {
+    track(handoff)
+    return read()
+  })
+  const get = signal => cache.getOrLoad('chunk', signal, (shared, track) =>
+    withChunkScheduler(shared, schedule, async () => {
+      const [index, bytes] = await Promise.all(['/index', '/payload'].map(path =>
+        store.get(path, { signal: shared })))
+      decoding.resolve(shared)
+      await finish.promise
+      shared.throwIfAborted()
+      return { data: Uint8Array.of(index[0] + bytes[0]) }
+    }, track))
+  const old = new AbortController()
+  const before = get(old.signal)
+  const shared = await decoding.promise
+  handoff.replace()
+  old.abort()
+  await assert.rejects(before, { name: 'AbortError' })
+  assert.equal(shared.aborted, false)
+  const intermediate = new AbortController()
+  const joined = get(intermediate.signal)
+  handoff.replace()
+  intermediate.abort()
+  await assert.rejects(joined, { name: 'AbortError' })
+  assert.equal(shared.aborted, false)
+  const after = get(new AbortController().signal)
+  handoff.cancel()
+  finish.resolve()
+  assert.deepEqual([...(await after).data], [66])
+  assert.deepEqual(requests, ['/index', '/payload'])
+  assert.equal(cache.misses, 1)
+})
+
+const direct = (_, read) => read()
+
+function visibleRange(store, path, range, { signal } = new AbortController(), schedule = direct) {
+  return withChunkScheduler(signal, schedule, () => store.getRange(path, range, { signal }))
+}
+
+test('visible shard reads combine adjacent bytes only, preserving order, cache keys and independent cancellation', async () => {
+  const requests = []
+  const gate = Promise.withResolvers()
+  const store = zarr.withByteCaching(withInflightReadDeduplication({
+    async getRange(path, range, { signal }) {
+      requests.push({ path, ...range, signal })
+      await gate.promise
+      return Uint8Array.from({ length: range.length }, (_, i) => range.offset + i)
+    },
+  }))
+  const stale = new AbortController()
+  const tail = visibleRange(store, '/a', { offset: 13, length: 2 })
+  const head = visibleRange(store, '/a', { offset: 10, length: 3 })
+  const obsolete = visibleRange(store, '/a', { offset: 15, length: 4 }, stale)
+  const gap = visibleRange(store, '/a', { offset: 20, length: 1 })
+  const other = visibleRange(store, '/b', { offset: 21, length: 1 })
+  await new Promise(resolve => setImmediate(resolve))
+  stale.abort()
+  await assert.rejects(obsolete, { name: 'AbortError' })
+  assert.equal(requests[0].signal.aborted, false)
+  gate.resolve()
+  assert.deepEqual((await Promise.all([tail, head, gap, other])).map(data => [...data]), [
+    [13, 14], [10, 11, 12], [20], [21],
+  ])
+  const cached = await visibleRange(store, '/a', { offset: 13, length: 2 })
+  assert.equal(cached.buffer.byteLength, 2)
+  assert.deepEqual(requests.map(({ path, offset, length }) => [path, offset, length]), [
+    ['/a', 10, 9], ['/a', 20, 1], ['/b', 21, 1],
+  ])
+})
+
+test('queued ranges keep centre priority and regroup around a cancelled tile before any I/O', async () => {
+  const reads = []
+  const store = withInflightReadDeduplication({
+    async getRange(path, { offset, length }) {
+      reads.push([path, offset, length])
+      return Uint8Array.from({ length }, (_, i) => offset + i)
+    },
+  })
+  const pool = new AbortableTaskPool(1)
+  const schedule = (signal, read) => pool.run(signal, read)
+  const gate = Promise.withResolvers()
+  const busy = pool.run(new AbortController().signal, () => gate.promise)
+  const obsolete = new AbortController()
+  const read = (offset, controller) => visibleRange(store, '/shard', { offset, length: 2 }, controller, schedule)
+  const centre = read(42)
+  const neighbour = read(40)
+  const left = read(4)
+  const stale = read(6, obsolete)
+  const right = read(8)
+  await new Promise(resolve => setImmediate(resolve))
+  obsolete.abort()
+  await assert.rejects(stale, { name: 'AbortError' })
+  assert.deepEqual(reads, [])
+  gate.resolve()
+  await busy
+  const samples = await Promise.all([centre, neighbour, left, right])
+  assert.deepEqual(samples.map(bytes => [...bytes]), [[42, 43], [40, 41], [4, 5], [8, 9]])
+  assert.deepEqual(reads, [['/shard', 40, 4], ['/shard', 4, 2], ['/shard', 8, 2]])
+})
+
+test('shard batches stay within a pane and a MiB, skipping tiles abandoned before dispatch', async () => {
+  const ranges = []
+  const store = withInflightReadDeduplication({
+    async getRange(_, range) {
+      ranges.push(range)
+      return undefined
+    },
+  })
+  const obsolete = new AbortController()
+  const otherPane = (_, read) => read()
+  const size = 512 * 1024
+  const read = (i, controller, schedule) =>
+    visibleRange(store, '/a', { offset: i * size, length: size }, controller, schedule)
+  const kept = [read(0), read(1), read(2), read(3, undefined, otherPane)]
+  const cancelled = read(4, obsolete, otherPane)
+  obsolete.abort()
+  await assert.rejects(cancelled, { name: 'AbortError' })
+  await Promise.all(kept)
+  assert.deepEqual(ranges, [
+    { offset: 0, length: size * 2 },
+    { offset: size * 2, length: size },
+    { offset: size * 3, length: size },
+  ])
+})
+
+test('abandoned adjacent ranges cancel their shared fetch, and short reads cannot populate tiles', async () => {
+  const requests = []
+  const store = withInflightReadDeduplication({
+    async getRange(path, range, { signal }) {
+      requests.push({ path, range, signal })
+      if (path === '/short') return Uint8Array.of(1)
+      if (path === '/empty') return undefined
+      await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    },
+  })
+  const parts = [{ offset: 0, length: 3 }, { offset: 3, length: 5 }]
+  const controller = new AbortController()
+  const pending = parts.map(range => visibleRange(store, '/cancel', range, controller))
+  await new Promise(resolve => setImmediate(resolve))
+  controller.abort()
+  await Promise.all(pending.map(read => assert.rejects(read, { name: 'AbortError' })))
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].signal.aborted, true)
+  await Promise.all(parts.map(range =>
+    assert.rejects(visibleRange(store, '/short', range), /range length/)))
+  assert.deepEqual(await Promise.all(parts.map(range =>
+    visibleRange(store, '/empty', range))), [undefined, undefined])
 })
 
 test('cancels an obsolete consolidated metadata request', async () => {

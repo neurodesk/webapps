@@ -155,6 +155,35 @@ test('one slow revision check releases all panes and can still validate the comp
   assert.equal(saved.size, 1)
 })
 
+test('a late startup timer lets an already queued revision finish once, then falls back if still stalled', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const pixels = Uint8Array.of(10, 20, 30, 40)
+  const tile = { x: 0, y: 0, width: 2, height: 2 }
+  const level = { index: 0, width: 2, height: 2, columns: 1, tiles: [tile] }
+  const visit = () => {
+    const revision = Promise.withResolvers()
+    const cache = new PlaneCache(revision.promise, lifetime, {
+      async read() { return pixels },
+      async write() { throw new Error('unexpected write') },
+    })
+    const plane = cache.open({ level, shape: [2, 2, 2], plane: 'axial', index: 0, bytesPerVoxel: 1 })
+    const waiting = plane.read(tile)
+    // The first WebGL frame delayed dispatch of both the timer and the response.
+    now += 1100
+    t.mock.timers.tick(900)
+    return { revision, waiting }
+  }
+  const ready = visit()
+  ready.revision.resolve({ key: 'verified', prepared: false })
+  assert.deepEqual(await ready.waiting, pixels)
+  const stalled = visit()
+  now += 1100
+  t.mock.timers.tick(101)
+  assert.equal(await stalled.waiting, null)
+})
+
 test('a stalled bundle or storage lookup releases an aborted tile and still serves a second consumer', async () => {
   const waiter = Promise.withResolvers()
   const started = Promise.withResolvers()

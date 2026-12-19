@@ -13,13 +13,19 @@ interface QueuedTask {
 export class AbortableTaskPool {
   private active = 0
   private readonly pending: QueuedTask[] = []
-  private readonly concurrency: number
+  private readonly initialConcurrency: number
+  private maxConcurrency: number
+  private concurrency: number
+  private halveAfter = 0
+  private rampAfter = 0
   private resumeTimer?: ReturnType<typeof setTimeout>
   private deadlineTimer?: ReturnType<typeof setTimeout>
   private activeStarts = 0
 
-  constructor(concurrency: number) {
-    this.concurrency = Math.max(1, Math.floor(concurrency))
+  constructor(concurrency: number, maxConcurrency = concurrency) {
+    this.initialConcurrency = Math.max(1, Math.floor(concurrency))
+    this.maxConcurrency = Math.max(this.initialConcurrency, Math.floor(maxConcurrency))
+    this.concurrency = this.initialConcurrency
   }
 
   run<Result>(
@@ -28,6 +34,10 @@ export class AbortableTaskPool {
     priority?: () => TaskPriority,
   ): Promise<Result> {
     if (signal.aborted) return Promise.reject(signal.reason)
+    if (!this.active && !this.pending.length && this.rampAfter && performance.now() >= this.rampAfter) {
+      this.concurrency = this.initialConcurrency
+      this.rampAfter = 0
+    }
     return new Promise<Result>((resolve, reject) => {
       const queued: QueuedTask = {
         signal,
@@ -46,6 +56,29 @@ export class AbortableTaskPool {
       this.pending.push(queued)
       this.pump()
     })
+  }
+
+  /** Do not mistake a long retry for a slow, successful network round trip. */
+  backOff(delayMs = 0): void {
+    const now = performance.now()
+    // Cut once per burst. Further errors postpone recovery without moving
+    // the next time sustained throttling can reduce the limit again.
+    const cooldown = Math.max(1000, delayMs)
+    if (now >= this.halveAfter) {
+      this.concurrency = Math.max(1, Math.floor(this.concurrency / 2))
+      this.halveAfter = now + cooldown
+    }
+    this.rampAfter = Math.max(this.rampAfter, now + cooldown)
+  }
+
+  /** Leave excess work in our priority queue on a single HTTP/1.1 origin. */
+  limitToInitial(): void {
+    this.concurrency = Math.min(this.concurrency, this.initialConcurrency)
+    this.maxConcurrency = this.initialConcurrency
+  }
+
+  get capacity(): number {
+    return this.maxConcurrency
   }
 
   /** Hold new work during a gesture. Superseded tasks still abort immediately. */
@@ -87,12 +120,14 @@ export class AbortableTaskPool {
         continue
       }
       this.active++
+      const started = this.concurrency < this.maxConcurrency ? performance.now() : undefined
       let settled = false
       let released = false
       const release = (): void => {
         if (released) return
         released = true
         this.active--
+        if (!this.active && !this.pending.length && !this.rampAfter) this.concurrency = this.initialConcurrency
         this.pump()
       }
       const onActiveAbort = (): void => {
@@ -111,6 +146,13 @@ export class AbortableTaskPool {
           (result) => {
             if (settled) return
             settled = true
+            // Start centre-first. For a queue of slow native reads, overlap
+            // more round trips as each response arrives. Fast local reads,
+            // errors and cancelled requests never increase the limit.
+            if (started !== undefined && started >= this.rampAfter &&
+                this.pending.length && performance.now() - started >= 100) {
+              this.concurrency = Math.min(this.maxConcurrency, this.concurrency + 1)
+            }
             queued.resolve(result)
           },
           (error) => {
