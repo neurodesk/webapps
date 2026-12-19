@@ -1,0 +1,103 @@
+{
+  "tag": "zarro-000108-lec-127-v1",
+  "dandiset": "000108",
+  "glob": "*sample-127_stain-LEC_run-1_chunk-*_SPIM.ome.zarr",
+  "stores": [
+    {
+      "id": "dfeb177f-029c-4cc7-9b6c-9471406f0fcb",
+      "checksum": "40f81ed7c41f54f225e9a7b999919e4b-97192--52335930867"
+    },
+    {
+      "id": "aae6214b-347f-4af0-8779-ae46feaabe2a",
+      "checksum": "042e856160f726857f1427111d1a39d6-97192--109056211795"
+    },
+    {
+      "id": "fab8e153-6e2d-4bb6-a93e-9560cd14dab5",
+      "checksum": "ef52fa0f4aa41c5b709f796657bced9e-97192--135797149349"
+    },
+    {
+      "id": "a160d760-f6d1-43b3-9a5a-bd772383cea2",
+      "checksum": "980e080a14011b3ec3ab5d46c64774e2-97192--146543984240"
+    },
+    {
+      "id": "0eaa9e28-4aec-4f4b-83b7-b0b30c0f4d73",
+      "checksum": "893d2947ce7749f19abd4cc31426f817-97192--157851333064"
+    },
+    {
+      "id": "ca808220-1c43-4e36-836b-ea10b0f803c2",
+      "checksum": "8d391d6d245d98d0a2fc6ac52db6a488-97192--151286941829"
+    },
+    {
+      "id": "28333980-ee8c-449c-b0a4-322bdae659c0",
+      "checksum": "24e71f47a719e46fecc5f33f038f2259-97192--118615791581"
+    },
+    {
+      "id": "df0cbb50-a218-4c05-867d-40cd65f0a293",
+      "checksum": "4efb26c46222f850fec4faec434c68d8-97192--103641347879"
+    },
+    {
+      "id": "ecd05cc1-108c-4dc9-909e-5cb782efc6bc",
+      "checksum": "ef1941cc2e88d73612358c6e9a852dda-97192--82758098091"
+    },
+    {
+      "id": "3ea14a88-5b32-455d-949e-c8d50def008e",
+      "checksum": "c1a91c6978433887c4cba059f12e41c9-97192--48211850954"
+    }
+  ],
+  "bundles": [
+    {
+      "level": 5,
+      "shape": [
+        1325,
+        581,
+        64
+      ],
+      "slices": [
+        {
+          "plane": "axial",
+          "index": 32,
+          "bytes": 1539650
+        },
+        {
+          "plane": "sagittal",
+          "index": 662,
+          "bytes": 74368
+        },
+        {
+          "plane": "coronal",
+          "index": 290,
+          "bytes": 169600
+        }
+      ],
+      "sha256": "2b70f982f6378e832f89bab5a5caadbb4c29ba77eee6e83b103eca8fd3fdc05e",
+      "bytes": 880997
+    },
+    {
+      "level": 6,
+      "shape": [
+        663,
+        291,
+        32
+      ],
+      "slices": [
+        {
+          "plane": "axial",
+          "index": 16,
+          "bytes": 385866
+        },
+        {
+          "plane": "sagittal",
+          "index": 331,
+          "bytes": 18624
+        },
+        {
+          "plane": "coronal",
+          "index": 145,
+          "bytes": 42432
+        }
+      ],
+      "sha256": "2517748ab5ddc9c54537bcae2051e6e9154a93ab65bc27261c91509605f975a3",
+      "bytes": 236374
+    }
+  ]
+}

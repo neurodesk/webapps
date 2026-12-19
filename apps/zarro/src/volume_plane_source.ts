@@ -8,6 +8,7 @@ import type {
   SlideTileSource,
 } from '@niivue/niivue'
 import type { RegionRequest, ScheduleChunk } from './region_reads.ts'
+import type { CachedPlane, PlaneCache } from './plane_cache.ts'
 
 export type Shape3 = [number, number, number]
 export type VolumeAxis = 0 | 1 | 2
@@ -50,6 +51,8 @@ export interface RgbaPlaneChunkSource extends ChunkedVolumeSource {
   readonly tileShapes?: readonly Shape3[]
   /** Levels where a full axial view already reads the entire volume into cache. */
   readonly sharedOverviewLevels?: readonly boolean[]
+  readonly planeCache?: PlaneCache
+  onPlaneHit?(bytes: Uint8Array): void
   fetchRgbaChunk?(request: RegionRequest): Promise<Uint8Array>
 }
 
@@ -310,7 +313,8 @@ export class VolumePlaneSource implements SlideTileSource {
   private readonly bytesPerVoxel: number
   private readonly definition: PlaneDefinition
   private readonly planeForLevel: number[]
-  private readonly volume: ChunkedVolumeSource
+  private readonly volume: RgbaPlaneChunkSource
+  private readonly cachedPlanes = new Map<number, CachedPlane | null>()
   private readonly scheduleForLevel?: VolumePlaneSourceOptions['scheduleForLevel']
   private host: SlideSourceHost | null = null
 
@@ -388,6 +392,28 @@ export class VolumePlaneSource implements SlideTileSource {
     )
   }
 
+  usedStoredPixels(level: number): boolean {
+    return this.cachedPlanes.get(level)?.served === true
+  }
+
+  private cachedPlane(level: NVSlideLevelManifest, index: number): CachedPlane | null {
+    const cache = this.volume.planeCache
+    if (!cache) return null
+    const existing = this.cachedPlanes.get(level.index)
+    if (existing !== undefined) return existing
+    const result = cache.open({
+      level,
+      plane: this.definition.plane,
+      index,
+      shape: this.volume.levels[level.index].shape,
+      bytesPerVoxel: this.bytesPerVoxel,
+    })
+    // NVSlide may be showing a fallback while the next level loads.
+    if (this.cachedPlanes.size >= 2) this.cachedPlanes.delete(this.cachedPlanes.keys().next().value!)
+    this.cachedPlanes.set(level.index, result)
+    return result
+  }
+
   async fetchTileSamples(
     level: NVSlideLevelManifest,
     tile: NVSlideTileManifest,
@@ -420,8 +446,17 @@ export class VolumePlaneSource implements SlideTileSource {
     this.host?.pushRangeEvent({ label, status: 'pending' })
     let voxels: Uint8Array
     try {
-      voxels = await this.volume.fetchChunk(request)
       signal?.throwIfAborted()
+      const cache = this.cachedPlane(level, normalIndex)
+      const stored = cache && await cache.read(tile, signal)
+      if (stored) {
+        voxels = stored
+        this.volume.onPlaneHit?.(stored)
+      } else {
+        voxels = await this.volume.fetchChunk(request)
+        signal?.throwIfAborted()
+        cache?.record(tile, voxels)
+      }
     } catch (error) {
       this.host?.updateRangeEvent(label, signal?.aborted ? 'aborted' : 'failed')
       throw error
@@ -437,6 +472,7 @@ export class VolumePlaneSource implements SlideTileSource {
   }
 
   dispose(): void {
+    this.cachedPlanes.clear()
     this.host = null
   }
 }

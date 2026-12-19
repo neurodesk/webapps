@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import openingView from '../opening.json' with { type: 'json' }
 
 // A scaled-down LEC stack with the real strip overlap, chunk edges and aspect
 // ratio. Keep the Z extent small so the test can serve uncompressed chunks.
@@ -57,14 +58,21 @@ function centerPixel(canvas) {
   })
 }
 
-async function routeStack(page, { slabs = 1, opening, hold }) {
+async function routeStack(page, { slabs = 1, opening, hold, revision }) {
   const metadata = []
   const chunks = []
   const headers = {
     'access-control-allow-origin': '*',
     'cross-origin-resource-policy': 'cross-origin',
   }
-  await page.context().route('**/zarr/**', async (route) => {
+  await page.context().route('https://api.dandiarchive.org/api/zarr/**', async (route) => {
+    if (!revision) return route.abort()
+    const id = route.request().url().split('/').at(-2)
+    return route.fulfill({ headers, json: {
+      zarr_id: id, status: 'Complete', checksum: `${'a'.repeat(32)}-10--${revision()}`,
+    } })
+  })
+  await page.context().route('https://dandiarchive.s3.amazonaws.com/zarr/**', async (route) => {
     const url = route.request().url()
     const strip = stores.findIndex((root) => url.startsWith(root))
     if (strip < 0) return route.abort()
@@ -85,7 +93,7 @@ async function routeStack(page, { slabs = 1, opening, hold }) {
     const depth = 16 / 2 ** level / slabs
     const body = Buffer.alloc(pixels * depth)
     for (let slice = 0; slice < depth; slice++) {
-      const intensity = 40 + strip * 14 + (z * depth + slice) * 2 ** level
+      const intensity = 40 + strip * 14 + (z * depth + slice) * 2 ** level + (revision?.() ?? 0)
       body.fill(intensity, slice * pixels, (slice + 1) * pixels)
     }
     return route.fulfill({ headers, contentType: 'application/octet-stream', body })
@@ -301,4 +309,123 @@ test('an off-centre zoom can replace in-flight overview reads across multiple de
   } finally {
     overview.resolve()
   }
+})
+
+async function storedPlanes(page) {
+  return page.evaluate(async () => {
+    const name = 'zarro-public-slices'
+    if (!(await indexedDB.databases()).some(db => db.name === name)) return []
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open(name)
+      open.onerror = () => reject(open.error)
+      open.onsuccess = () => {
+        const db = open.result
+        const all = db.transaction('planes').objectStore('planes').getAll()
+        all.onsuccess = () => resolve(all.result.map(({ digest }) => digest).sort())
+        all.onerror = () => reject(all.error)
+        db.close()
+      }
+    })
+  })
+}
+
+test('assembled public slices survive reload and a revised draft replaces them', async ({ page }) => {
+  test.setTimeout(60_000)
+  let revision = 1
+  const { chunks, url } = await routeStack(page, { hold: () => {}, revision: () => revision })
+  const canvas = page.locator('[data-plane="axial"] canvas')
+  const visit = async () => {
+    await page.goto(url)
+    await expect.poll(() => centerPixel(canvas)).toBeGreaterThan(80)
+    await expect(page.locator('.nvslide-pane[data-pending="0"]')).toHaveCount(3, { timeout: 20_000 })
+    return centerPixel(canvas)
+  }
+  const first = await visit()
+  await expect.poll(() => storedPlanes(page)).toHaveLength(3)
+  expect(chunks.length).toBeGreaterThan(0)
+  chunks.length = 0
+  expect(await visit()).toBe(first)
+  expect(chunks).toHaveLength(0)
+  // Reusing an assembled slice did not load the adjacent Z planes into RAM.
+  // Stepping away must request the original small centred native tiles.
+  const axial = page.locator('[data-plane="axial"]')
+  await page.locator('#axialSlice').fill('0')
+  await expect(axial).toHaveAttribute('data-slice', '0')
+  await expect.poll(() => centerPixel(canvas)).toBeLessThan(first)
+  await expect(axial).toHaveAttribute('data-pending', '0', { timeout: 20_000 })
+  expect(chunks.slice(0, 8).some(({ x }) => x === 10)).toBe(true)
+  chunks.length = 0
+  revision = 30
+  expect(await visit()).toBeGreaterThan(first)
+  expect(chunks.length).toBeGreaterThan(0)
+})
+
+test('the checksum-pinned LEC opening serves exact 16-bit planes and leaves zoom on native data', async ({ page }) => {
+  const roots = openingView.stores.map(item => `https://dandiarchive.s3.amazonaws.com/zarr/${item.id}/`)
+  const headers = { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' }
+  const bundles = []
+  const chunks = []
+  page.on('request', request => {
+    if (request.url().includes('/openings/')) bundles.push(request.url().split('/').at(-1))
+  })
+  await page.context().route('https://api.dandiarchive.org/api/zarr/**', route => {
+    const id = route.request().url().split('/').at(-2)
+    const { checksum } = openingView.stores.find(store => store.id === id)
+    return route.fulfill({ headers, json: { zarr_id: id, status: 'Complete', checksum } })
+  })
+  await page.context().route('https://dandiarchive.s3.amazonaws.com/zarr/**', async route => {
+    const url = route.request().url()
+    const i = roots.findIndex(root => url.startsWith(root))
+    if (i < 0) return route.abort()
+    if (!url.endsWith('/.zmetadata')) {
+      chunks.push(url.slice(roots[i].length))
+      return route.fulfill({ status: 404, headers })
+    }
+    // Reproduce the seven-level geometry without downloading the 3D stain.
+    const data = metadataFor(i, 1)
+    const metadata = data.metadata
+    metadata['.zattrs'].multiscales[0].datasets = Array.from({ length: 7 }, (_, level) => {
+      const scale = 2 ** level
+      const edge = Math.min(128, 2048 / scale)
+      metadata[`${level}/.zarray`] = {
+        ...metadata['0/.zarray'],
+        shape: [2048 / scale, 2048 / scale, Math.ceil(42371 / scale)],
+        chunks: [edge, edge, edge],
+        dtype: '<u2',
+      }
+      metadata[`${level}/.zattrs`] = {}
+      return {
+        path: String(level),
+        coordinateTransformations: [
+          { type: 'scale', scale: [scale, 1.414 * scale, scale] },
+          { type: 'translation', translation: [0, i * 1835.5 * 1.414, 0] },
+        ],
+      }
+    })
+    await route.fulfill({ headers, json: data })
+  })
+  const query = new URLSearchParams({ source: 'dandi', layout: '34', level: '6' })
+  for (const root of roots) query.append('url', root)
+  await page.goto('/?' + query)
+  // Digests measured independently on the native streamed uint16 outputs.
+  await expect.poll(() => storedPlanes(page)).toEqual([
+    '2ffceb257d94037e38aae7e993002b148db7d040d26dd8fd316f89827502cfef',
+    '3632a279ecb84a1c2685032f22e3ad68bf0d0d70e70a7b0bdc01ad3225b46c23',
+    '917e04dbbc61e1b2530ef9ee39936622f905fe4b474e581b82fb5b89d7242989',
+  ])
+  expect(bundles).toEqual([openingView.bundles[0].sha256 + '.bin'])
+  expect(chunks).toHaveLength(0)
+  await expect(page.locator('.nvslide-pane[data-pending="0"]')).toHaveCount(3)
+  // The complete native histogram gives this window in all three panes.
+  await expect(page.locator('.nvslide-pane[data-window="0:3059"]')).toHaveCount(3)
+  await page.goto('/?' + query)
+  await expect(page.locator('.nvslide-pane[data-window="0:3059"]')).toHaveCount(3)
+  expect(bundles).toHaveLength(1)
+  expect(chunks).toHaveLength(0)
+  const canvas = page.locator('[data-plane="axial"] canvas')
+  await expect.poll(() => centerPixel(canvas)).toBeGreaterThan(0)
+  await canvas.hover()
+  await page.mouse.wheel(0, -1050)
+  await expect(page.locator('[data-plane="axial"]')).toHaveAttribute('data-level', /^[0-4]$/)
+  await expect.poll(() => chunks.some(key => Number(key.split('/')[0]) < 5)).toBe(true)
 })

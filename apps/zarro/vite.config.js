@@ -5,6 +5,7 @@
 // and the production _headers file come from the shared helper.
 import { readFile } from "node:fs/promises";
 import { neurodeskViteConfig } from "../../scripts/lib/vite-app-config.mjs";
+import { openingAssets } from "./scripts/opening-assets.mjs";
 
 const appThemeUrl = new URL("../../site/app-theme.css", import.meta.url);
 
@@ -54,7 +55,7 @@ export default neurodeskViteConfig({
   appId: "zarro",
   // Production gets this palette from theme-app-dist.mjs. Inject the same
   // shared tokens in Vite so the live-development entrypoint is not blue.
-  plugins: [fixRolldownNamespaceDynamicImports(), neurodeskDevTheme()],
+  plugins: [fixRolldownNamespaceDynamicImports(), neurodeskDevTheme(), openingAssets()],
   build: {
     target: "es2022",
     outDir: "dist",

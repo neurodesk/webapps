@@ -82,6 +82,7 @@ export interface NvSlideViewEvents {
   onCrosshairChange(crosshair: Fraction3, plane: VolumePlane): void
   onMeasurementCreate(measurement: NvSlideMeasurementCreation): void
   onMeasurementRemove(index: number): void
+  onPlanesReady?(source: RgbaPlaneChunkSource): void
   onActivePaneChange?(pane: NvSlidePaneView | null): void
 }
 
@@ -636,6 +637,10 @@ export const mountNvSlideView = (
       ? `${pendingCount} tile${pendingCount === 1 ? '' : 's'} loading`
       : ''
     pane.loading.hidden = pendingCount === 0
+    const source = pane.identity?.source
+    if (source?.planeCache && panes.every(p =>
+      p.identity?.source === source && p.slide?.pendingCount === 0 && p.slide.cacheBytes > 0,
+    )) events.onPlanesReady?.(source)
     // Tile arrival alone does not change the export geometry or active level.
     if (
       pane.definition.plane === activePlane &&
@@ -754,10 +759,14 @@ export const mountNvSlideView = (
     ready: Extract<NvSlideViewState, { kind: 'ready' }>,
     identity: PaneIdentity,
   ): void => {
-    const cachedLevel =
+    const overview =
       pane.definition.plane === 'axial' && pane.slide?.pendingCount === 0 && pane.slide.cacheBytes > 0
         ? axialOverviewLevel(ready.source)
         : null
+    // A complete stored slice says nothing about adjacent slices. Keep small
+    // centre-first tiles until the actual 3D chunks have been read.
+    const cachedLevel = overview !== null && pane.source instanceof VolumePlaneSource &&
+      pane.source.usedStoredPixels(overview) ? null : overview
     checkpointPaneFraming(pane)
     releasePaneResources(pane, false)
     pane.generation += 1

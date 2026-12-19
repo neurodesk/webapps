@@ -1,6 +1,6 @@
 {
   "name": "zarro",
-  "version": "0.5.20261218",
+  "version": "0.6.20261219",
   "private": true,
   "type": "module",
   "license": "BSD-2-Clause",
@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node ../../scripts/theme-app-dist.mjs --app zarro",
     "preview": "vite preview",
+    "prepare:opening": "node scripts/prepare-opening.mjs",
     "prototype:fov": "node scripts/fov_framing_prototype.mjs",
     "test": "node --test test/*.test.js && tsc --noEmit",
     "test:e2e": "playwright test",

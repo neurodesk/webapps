@@ -97,3 +97,43 @@ app-owned because they are specific to cloud-native multiscale volumes.
 NiiVue's chunked-volume API requests visible viewer bricks and uploads completed
 bricks to the GPU under bounded cache and residency budgets. Spatial Z/Y/X axes
 are mapped to viewer X/Y/Z, and source units are converted to millimetres.
+
+### Opening slices
+
+For a public DANDI layer of up to 12 stores, the viewer checks the status and
+checksum of each store on open. A draft can replace its image data while keeping
+the same URL and dimensions. An incomplete store, missing checksum or failed
+verification falls back to normal streaming. The NextBrain catalogue supplies
+immutable commit URLs. Local files, custom URLs, RGB, labels and agent-confined
+stores bypass this cache.
+
+NVSlide saves only complete unsigned grayscale planes of up to 8 MiB each.
+IndexedDB holds up to 64 planes and 32 MiB per origin and evicts the least
+recently used entries first. Clear the site's data to remove them. Cache keys
+include ordered source revisions, sampling convention, pyramid geometry, axis,
+slice and sample width. Contrast remains adjustable on the GPU. Detail, 3D and
+exports still come from the original Zarr stores.
+
+The [opening assets](https://github.com/neurodesk/webapps/releases/tag/zarro-000108-lec-127-v1)
+contain the axial, sagittal and coronal centre slices at levels 5 and 6 of
+[DANDI 000108](https://dandiarchive.org/dandiset/000108/draft), sample 127, LEC
+run 1. These slices are derived from *Light sheet imaging of the human brain*
+by Kamentsky, Marx, Park, Su-Arcaro, Moukheiber and Zhao (2023), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The generator
+resamples translated strips and averages overlaps with the viewer's sampling
+functions. The build verifies the release files against `opening.json` and
+serves them from the app origin. The browser verifies the SHA-256 digest again
+before decoding. A missing or damaged file falls back to native tiles.
+
+To reproduce the inputs from the repository root, use Node 22.18+ and an
+output directory outside the source tree or under the ignored `.tools` directory.
+
+```sh
+node apps/zarro/scripts/prepare-opening.mjs .tools/zarro/opening \
+  zarro-000108-lec-127-v1 000108 '*sample-127_stain-LEC_run-1_chunk-*_SPIM.ome.zarr' 5 6
+```
+
+When updating the dataset or sampler, use a new asset tag, compare the raw
+planes against native reads, publish the binaries with attribution and commit
+only the generated manifest. Bump the sampling identity in `src/plane_cache.ts`
+when the interpretation of stored voxels changes.
