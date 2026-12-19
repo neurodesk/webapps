@@ -1,5 +1,22 @@
 # brain-extraction
 
+## 0.7.20261219
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+
+### Patch Changes
+
+- Open a selected result directly in another app on the same site. The result picker lists apps that accept the file format, leaves original inputs out and keeps individual downloads available. Table transfers preserve the original cell text while downloaded CSV files keep their spreadsheet protection.
+- Stage 4 PACS SEG and TID 1500 SR support (#988): add pure source-frame `BINARY` DICOM SEG (`1.2.840.10008.5.1.4.1.1.66.4`) and coded TID 1500 Measurement Report SR (`1.2.840.10008.5.1.4.1.1.88.33` / `.88.22`) exporters with bit-exact and numeric self-checks in `@neurodesk/webapp-components/pacs`, extend `neurodesk-compute` and the Node reference gateway with independently capability-gated `seg` and `sr` output families and read-back verification, extend `nd-pacs-panel` with `openSendSegReview` and `openSendSrReview`, and integrate PACS retrieve + SEG/SR return into Brain extraction while preserving local downloads.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies [d9f0974]
+  - @neurodesk/synthsr@0.7.20261219
+  - @neurodesk/brain-extraction@0.7.20261219
+
 ## 0.6.20261124
 
 ### Minor Changes

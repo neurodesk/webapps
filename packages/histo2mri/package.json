@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/histo2mri",
-  "version": "0.1.20261124",
+  "version": "0.2.20261219",
   "private": true,
   "description": "histo2mri (v0.2.0) histology-to-MRI registration engine in WebAssembly: banded slide reading, matching and the initial surface, DOM-free",
   "type": "module",

@@ -1,6 +1,5 @@
 ---
 "@neurodesk/webapp-components": minor
-"n4": minor
 "calcium-imaging": patch
 "cellpose": patch
 "dermoscope": patch

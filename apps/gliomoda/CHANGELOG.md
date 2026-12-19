@@ -1,5 +1,20 @@
 # gliomoda
 
+## 0.2.20261219
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+
+### Patch Changes
+
+- Open a selected result directly in another app on the same site. The result picker lists apps that accept the file format, leaves original inputs out and keeps individual downloads available. Table transfers preserve the original cell text while downloaded CSV files keep their spreadsheet protection.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies [d9f0974]
+  - @neurodesk/synthsr@0.7.20261219
+  - @neurodesk/gliomoda@0.1.7
+
 ## 0.1.20261124
 
 ### Patch Changes

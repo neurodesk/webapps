@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/hippunfold",
-  "version": "0.1.20261207",
+  "version": "0.2.20261219",
   "private": true,
   "type": "module",
   "description": "Browser-native HippUnfold v2.4.1 hippocampal unfolding, surfaces, morphometry, and subfield segmentation pipeline.",

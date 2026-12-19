@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/phantomkit",
-  "version": "0.1.20261208",
+  "version": "0.2.0",
   "description": "Core MRI and PET phantom QA routines: session classification, vial ROI statistics, relaxometry fitting, ADC temperature calibration, and SVG QA charts.",
   "type": "module",
   "license": "Apache-2.0",

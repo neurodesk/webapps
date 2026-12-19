@@ -1,5 +1,16 @@
 # dwidenoise
 
+## 0.5.20261219
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+
+### Patch Changes
+
+- Updated dependencies
+  - @neurodesk/dwidenoise@0.5.20261219
+
 ## 0.4.20261124
 
 ### Patch Changes

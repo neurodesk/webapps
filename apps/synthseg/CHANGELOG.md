@@ -1,5 +1,24 @@
 # synthseg
 
+## 0.12.20261219
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+
+### Patch Changes
+
+- Fuse single-consumer `Concat` operations directly into their following blocked WebGPU `Conv3D` pass in `@neurodesk/runtime-support/gpu-unet` by binding the second tensor at `@binding(4)` and splitting channel reads inside `gather()`. On the full-volume SynthSeg graph (`192×224×160`), this eliminates all four decoder `Concat` passes and the 1,890 MiB `unet_merge_8` activation—cutting peak transient GPU activation allocations from 3,780 MiB to 2,520 MiB to reduce the risk of Metal command-buffer timeouts under memory pressure—while preserving channel and FMA order (and matching materialized GPU outputs bit-for-bit on the tested WebGPU adapters).
+- Allocate WebGPU U-Net activation buffers per tensor at their exact size and destroy each buffer as soon as its last consumer finishes, rather than keeping all max-sized slots and the output readback buffer resident across passes. Destroy the readback buffer on output disposal and release the input and ONNX model buffers once setup completes in SynthSeg. On the 192×224×160 full-volume SynthSeg graph this cuts GPU activation and readback memory from 4.74 GiB resident across the whole run to 0 GiB between passes, < 0.9 GiB during early steps (avoiding Metal's watchdog stall when faulting back a swapped 1.85 GiB slot on a 7 GB Apple runner), and 3.69 GiB at the single Concat peak, with every shader, dispatch and output byte unchanged.
+- d9f0974: Share NIfTI-1 header/affine helpers (`exes/nifti`), 3D volume resampling/Gaussian/RAS math, gzip framing, and native CLI shell helpers (`exes/synth-common`) across `exes/synthseg` and `exes/synthsr`, rebuild `packages/synthseg/src/synthseg.wasm`, drop the unused `metal-f16` feature and `exes/synthseg/scripts/{compare_seg,check_onnx}.py`, and fold SynthSeg's per-run posterior `is_finite` validation into `post::blur`'s parallel first axis pass.
+- ce7823b: Fuse single-consumer `Concat` skip connections into the following blocked FP32 `Conv3D` in the native Metal SynthSeg executor, allocate activation buffers per tensor lifetime instead of retaining resident slots across passes, and submit each layer in its own command buffer. This lowers peak full-volume Metal activation memory from 3.89 GiB to 2.46 GiB (largest single buffer 1.23 GiB, 0 bytes resident between passes) and enables full-volume `cpu,metal` parity verification in hosted macOS CI.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies [d9f0974]
+- Updated dependencies [7ebdb11]
+  - @neurodesk/synthseg@0.12.20261219
+
 ## 0.11.20261213
 
 ### Patch Changes

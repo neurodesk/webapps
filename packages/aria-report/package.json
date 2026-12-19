@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/aria-report",
-  "version": "0.2.20261218",
+  "version": "0.2.20261219",
   "description": "Open-source ARIA-E and ARIA-H MRI monitoring, SHIVA-CMB microbleed segmentation, longitudinal FLAIR change detection, and FDA/Barkhof grading for browsers and Node.js",
   "type": "module",
   "license": "Apache-2.0",

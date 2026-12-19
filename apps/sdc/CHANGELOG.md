@@ -1,5 +1,19 @@
 # sdc
 
+## 0.7.20261219
+
+### Minor Changes
+
+- a135494: Add B-spline PE-polar (`@neurodesk/pepolar`, `exes/dwi/pepolar`) to SDC as a clean-room Apache-2.0 reverse phase-encoding estimator following Andersson, Skare and Ashburner (2003). It averages each input's `b ≤ 50` volumes and jointly estimates a 3D cubic B-spline susceptibility field and 6-DOF head movement between the two mean images, supports unequal readout times and odd spatial dimensions, and writes intent-2016 B-spline field coefficients (read by `dwi-pe-field` and `shoreline`) alongside the field map, QC images, movement parameters and acquisition parameters.
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+- Add a greedy registration option to SyN-SDC: `registration: 'greedy'` in `correctSusceptibility`, `--registration greedy` on the command line and a Registration selector in the web app. greedy-rs runs the affines, the SyN step (deformation restricted to the phase-encoding axis as in ANTs) and the resampling, and a JavaScript Laplacian replaces ImageMath. It is roughly 10-15 times faster than ANTs; its metrics differ and it does not use the prior. ANTs stays the default and unchanged. `@neurodesk/hmc-registration` exports its `.mat` reader as `./mat`, and `@neurodesk/greedy` its module worker as `./worker`.
+- c1a2948: The total readout time is now an editable box in the sidebar for PyHySCO, B-spline PE-polar and SyN-SDC. It is read from the sidecars (TotalReadoutTime, or EffectiveEchoSpacing × (N − 1)) and shows 0.05 s when they give neither, so a missing value no longer stops a run. The readout time scales the field in Hz; the corrected images do not depend on it. Field map sidecars record `TotalReadoutTimeSource` (sidecar, default or entered), and the `pyhysco` and `pepolar` automation operations take an optional `totalReadoutTime`. PyHySCO still refuses a pair whose sidecars give different readout times; B-spline PE-polar uses each image's own value then.
+
+### Patch Changes
+
+- Updated dependencies
+  - @neurodesk/sdc@0.7.20261219
+
 ## 0.6.20261212
 
 ### Patch Changes

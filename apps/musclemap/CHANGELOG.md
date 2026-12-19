@@ -1,5 +1,13 @@
 # musclemap
 
+## 1.5.20261219
+
+### Patch Changes
+
+- 711a8f8: Load one preview when adding the first scan or replacing the input. Clearing a scan while the editor closes keeps it cleared, and a late preview can no longer re-enable segmentation.
+- Updated dependencies
+  - @neurodesk/musclemap@1.5.20261219
+
 ## 1.5.20261124
 
 ### Patch Changes

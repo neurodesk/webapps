@@ -1,5 +1,14 @@
 # @neurodesk/nesvor
 
+## 0.4.20261219
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies [d9f0974]
+  - @neurodesk/synthsr@0.7.20261219
+
 ## 0.3.20261216
 
 ## 0.3.20261215

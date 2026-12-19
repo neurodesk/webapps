@@ -1,6 +1,4 @@
 ---
-"histo2mri": minor
-"@neurodesk/histo2mri": minor
 "@neurodesk/webapp-components": patch
 ---
 

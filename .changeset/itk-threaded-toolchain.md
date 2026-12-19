@@ -1,5 +1,4 @@
 ---
-"@neurodesk/n4": minor
 "@neurodesk/hmc-registration": minor
 "@neurodesk/registration": minor
 ---
