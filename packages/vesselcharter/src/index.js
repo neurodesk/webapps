@@ -232,6 +232,7 @@ export async function characterizeVesselNifti({
   vesselBytes,
   brainMaskBytes = null,
   parameters = {},
+  requireBinary = false,
   baseName = 'vessels.nii.gz',
   onProgress = () => {},
 }) {
@@ -239,6 +240,7 @@ export async function characterizeVesselNifti({
   onProgress(0.02, 'Reading vessel mask NIfTI…');
   const vesselVol = await readBinaryMaskNifti(vesselBytes, {
     threshold: settings.maskThreshold,
+    requireBinary,
   });
 
   let brainMask = null;

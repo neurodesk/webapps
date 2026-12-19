@@ -1350,3 +1350,71 @@ test('sharp thin vessel bends fall back from grazed smoothed points outside the 
   const range = computeDiameterDisplayRange(out.segments, out.diameterMap);
   assert.ok(range.minMm >= 0.06, `Display range minMm should not collapse near zero, got ${range.minMm}`);
 });
+
+test('CLI --report emits structured scanner artifact paths matching written NIfTI outputs', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'vc-report-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const outDir = join(dir, 'results');
+  const reportPath = join(dir, 'scanner-report.json');
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(new URL('../bin/vesselcharter.js', import.meta.url)), LAUSANNE_FIXTURE, outDir, '--report', reportPath],
+    { encoding: 'utf8' },
+  );
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.app, 'vesselcharter');
+  assert.equal(report.operation, 'characterize');
+  const byRole = Object.fromEntries(report.artifacts.map((a) => [a.role, a.path]));
+  assert.match(byRole['diameter-map'], /_vesselcharter_diameter\.nii\.gz$/);
+  assert.match(byRole['skeleton-labels'], /_vesselcharter_skeleton\.nii\.gz$/);
+  const diamBytes = await readFile(byRole['diameter-map']);
+  const skelBytes = await readFile(byRole['skeleton-labels']);
+  assert.ok(diamBytes.length > 100 && skelBytes.length > 100);
+});
+
+test('CLI rejects greyscale anatomical images unless --mask-threshold is given explicitly', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'vc-greyscale-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dims = [16, 16, 16];
+  const data = new Float32Array(dims[0] * dims[1] * dims[2]);
+  for (let z = 3; z < 13; z += 1) {
+    for (let y = 6; y < 10; y += 1) {
+      for (let x = 6; x < 10; x += 1) {
+        data[z * dims[0] * dims[1] + y * dims[0] + x] = 100 + z * 10 + x;
+      }
+    }
+  }
+  const niftiPath = join(dir, 'anat.nii');
+  await writeFile(
+    niftiPath,
+    new Uint8Array(
+      writeNiftiVolume(
+        {
+          data,
+          dims,
+          affine: [
+            [1, 0, 0, 0],
+            [0, 1, 0, 0],
+            [0, 0, 1, 0],
+            [0, 0, 0, 1],
+          ],
+        },
+        'synthetic greyscale',
+      ),
+    ),
+  );
+  const cli = fileURLToPath(new URL('../bin/vesselcharter.js', import.meta.url));
+  assert.throws(
+    () => execFileSync(process.execPath, [cli, niftiPath, join(dir, 'out-fail')], { encoding: 'utf8', stdio: 'pipe' }),
+    /greyscale image rather than a binary vessel mask/,
+  );
+  const outOk = join(dir, 'out-ok');
+  execFileSync(
+    process.execPath,
+    [cli, niftiPath, outOk, '--mask-threshold', '150'],
+    { encoding: 'utf8', stdio: 'pipe' },
+  );
+  const files = await readdir(outOk);
+  assert.ok(files.some((f) => f.endsWith('_vesselcharter_diameter.nii.gz')));
+});

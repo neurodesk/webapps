@@ -217,11 +217,14 @@ export function buildScannerDescriptor({
   const inputs = s.inputs.map((entry) => {
     const def = op.inputs[entry.role];
     const kind = entry.kind ?? (def.type === 'neuro:volume' ? 'volume' : 'sidecar');
+    const inputType = kind === 'volume' && (def.type === 'neuro:mask' || def.type === 'neuro:label-map')
+      ? 'neuro:volume'
+      : def.type;
     return {
       role: entry.role,
       kind,
       required: entry.required ?? true,
-      type: def.type,
+      type: inputType,
       formats: def.formats ?? ['nifti'],
       description: def.description,
       allowEnhancedMr: entry.allowEnhancedMr ?? true,

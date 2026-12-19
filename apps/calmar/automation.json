@@ -116,7 +116,58 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "CALMaR",
+        "description": "Native-space stroke lesion candidate segmentation (human review required)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": [
+            "prepare",
+            "{input:structural}",
+            "{output_dir}",
+            "--threads",
+            "{threads}",
+            "--offline",
+            "--report",
+            "{report}"
+          ],
+          "timeoutSecs": 3600,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "structural",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "t1w"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "candidate",
+            "encoding": "label-map",
+            "seriesDescription": "CALMaR candidate lesion (review)",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\CALMAR_CAND",
+            "derivationDescription": "Derived from CALMaR SynthStroke native-space lesion candidate segmentation; human review required",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true,
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

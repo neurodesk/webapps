@@ -163,7 +163,7 @@ export function voxelToWorld(affine, x, y, z) {
   ];
 }
 
-function decodeMaskVoxels(bytes, header, threshold) {
+function decodeMaskVoxels(bytes, header, threshold, requireBinary = false) {
   const [nx, ny, nz] = [header.dims[1], header.dims[2], header.dims[3]];
   const total = nx * ny * nz;
   const bytesPerVoxel = header.bitpix / 8;
@@ -182,11 +182,22 @@ function decodeMaskVoxels(bytes, header, threshold) {
     : 0;
   const mask = new Uint8Array(total);
   let foregroundCount = 0;
+  let firstPositive = null;
 
   if (header.datatype === 2 && slope === 1 && inter === 0) {
     const raw = bytes.subarray(offset, offset + total);
     for (let i = 0; i < total; i += 1) {
-      if (raw[i] > threshold) {
+      const val = raw[i];
+      if (requireBinary && val > 0) {
+        if (firstPositive === null) {
+          firstPositive = val;
+        } else if (val !== firstPositive) {
+          throw new Error(
+            'Input appears to be a greyscale image rather than a binary vessel mask (multiple distinct positive intensities found). Pass a binary vessel mask or supply --mask-threshold explicitly.',
+          );
+        }
+      }
+      if (val > threshold) {
         mask[i] = 1;
         foregroundCount += 1;
       }
@@ -231,6 +242,15 @@ function decodeMaskVoxels(bytes, header, threshold) {
       throw new Error('Input NIfTI mask contains NaN or Infinity values.');
     }
     const scaled = rawVal * slope + inter;
+    if (requireBinary && scaled > 0) {
+      if (firstPositive === null) {
+        firstPositive = scaled;
+      } else if (scaled !== firstPositive) {
+        throw new Error(
+          'Input appears to be a greyscale image rather than a binary vessel mask (multiple distinct positive intensities found). Pass a binary vessel mask or supply --mask-threshold explicitly.',
+        );
+      }
+    }
     if (scaled > threshold) {
       mask[i] = 1;
       foregroundCount += 1;
@@ -247,6 +267,7 @@ export async function readBinaryMaskNifti(
   bufferLike,
   {
     threshold = 0,
+    requireBinary = false,
     maxVoxels = MAX_VOXELS,
     maxDecompressedBytes = MAX_DECOMPRESSED_BYTES,
   } = {},
@@ -272,7 +293,7 @@ export async function readBinaryMaskNifti(
   }
   // parseNiftiVolumeHeader has already scaled header.affine to mm using xyztUnits.
   const spatial = inspectAffine(header.affine, header.xyztUnits, { alreadyInMm: true });
-  const { mask, foregroundCount } = decodeMaskVoxels(bytes, header, threshold);
+  const { mask, foregroundCount } = decodeMaskVoxels(bytes, header, threshold, requireBinary);
   return {
     mask,
     dims,

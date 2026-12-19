@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { resolve } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PARAMETERS, characterize, checkInstallation, optionName } from '../src/node.js';
 
@@ -12,7 +13,7 @@ const settingsHelp = Object.entries(PARAMETERS)
   })
   .join('\n');
 
-const HELP = `Usage: vesselcharter VESSELS.nii[.gz] OUTPUT_DIR [--brain-mask BRAIN.nii[.gz]] [options]
+const HELP = `Usage: vesselcharter VESSELS.nii[.gz] OUTPUT_DIR [--brain-mask BRAIN.nii[.gz]] [--report FILE] [options]
        vesselcharter self-check
 
 Characterises 3D blood vessel diameter, branching, length and tortuosity from a
@@ -21,6 +22,7 @@ binary NIfTI vessel mask (such as the segmentation output of VesselBoost).
 Optional inputs:
   --brain-mask FILE                 Same-grid 3D brain or ROI mask NIfTI for vessel
                                     volume fraction, length density and junction density.
+  --report FILE                     Write a JSON artifact report to FILE.
 
 Settings:
 ${settingsHelp}
@@ -61,6 +63,7 @@ try {
       help: { type: 'boolean', short: 'h' },
       'brain-mask': { type: 'string' },
       'cache-dir': { type: 'string' },
+      report: { type: 'string' },
       ...paramOptions,
     },
   });
@@ -74,10 +77,16 @@ try {
     if (positionals.length !== 1) {
       throw new Error('self-check does not accept positional arguments.');
     }
+    if (values.report !== undefined) {
+      throw new Error('--report does not apply to self-check.');
+    }
     console.log(JSON.stringify(checkInstallation()));
   } else if (command === 'download-models') {
     if (positionals.length !== 1) {
       throw new Error('download-models does not accept positional arguments.');
+    }
+    if (values.report !== undefined) {
+      throw new Error('--report does not apply to download-models.');
     }
     console.log(`0 model files: VesselCharter has nothing to install in ${resolve(values['cache-dir'] ?? '.')}`);
   } else {
@@ -94,6 +103,15 @@ try {
       parameters,
       onProgress: (message) => process.stderr.write(`${message}\n`),
     });
+    if (values.report) {
+      const reportPath = resolve(values.report);
+      await mkdir(dirname(reportPath), { recursive: true });
+      await writeFile(
+        reportPath,
+        `${JSON.stringify({ schemaVersion: 1, app: 'vesselcharter', operation: 'characterize', artifacts: result.artifacts }, null, 2)}\n`,
+        'utf8',
+      );
+    }
     process.stderr.write(`${formatSummaryLine(result.summary)}\n`);
     console.log(result.output);
   }

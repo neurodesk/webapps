@@ -143,3 +143,26 @@ test('the command line pins the niimath build the web app runs', async () => {
   assert.match(cli.dependencies['@niivue/niimath'], /^\d+\.\d+\.\d+$/, 'an exact version, so the two cannot drift apart');
   assert.equal(cli.version, app.version);
 });
+
+test('--preset and --report run scanner presets identically to inline flags and reject unsafe combinations', async (t) => {
+  const { directory, input } = await workspace(t);
+  const directOut = join(directory, 'direct.nii.gz');
+  const presetOut = join(directory, 'preset.nii.gz');
+  const reportPath = join(directory, 'report.json');
+  const directRun = niimath([input, '-s', '2', directOut]);
+  assert.equal(directRun.status, 0, directRun.stderr);
+  const presetRun = niimath([input, presetOut, '--preset', 'smooth-2mm', '--report', reportPath]);
+  assert.equal(presetRun.status, 0, presetRun.stderr);
+  assert.deepEqual(voxels(await readFile(presetOut)), voxels(await readFile(directOut)));
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
+  assert.equal(report.app, 'niimath');
+  assert.equal(report.operation, 'process');
+  assert.deepEqual(report.artifacts, [{ role: 'result', path: presetOut }]);
+
+  const badPreset = niimath([input, join(directory, 'bad.nii.gz'), '--preset', 'nonexistent']);
+  assert.equal(badPreset.status, 1);
+  assert.match(badPreset.stderr, /Unknown niimath preset/);
+  const mixed = niimath([input, '-bin', join(directory, 'mixed.nii.gz'), '--preset', 'smooth-2mm']);
+  assert.equal(mixed.status, 1);
+  assert.match(mixed.stderr, /without inline operations/);
+});

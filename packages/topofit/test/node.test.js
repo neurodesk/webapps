@@ -127,7 +127,11 @@ test('command line reports help, rejects unsupported options and checks the CPU 
   const help = run(['--help']);
   assert.equal(help.status, 0);
   assert.match(help.stdout, /--no-conform/);
+  assert.match(help.stdout, /--report FILE/);
   assert.match(help.stdout, /web app only/);
+  const badReport = run(['self-check', '--report', 'r.json']);
+  assert.equal(badReport.status, 1);
+  assert.match(badReport.stderr, /--report does not apply to self-check/);
   const executionProvider = run(['input.nii', 'out', '--ep', 'coreml']);
   assert.equal(executionProvider.status, 1);
   assert.match(executionProvider.stderr, /Unknown option '--ep'/);

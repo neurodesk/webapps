@@ -33,6 +33,7 @@ const SCANNER_APPS = [
   'brainchomp',
   'brainchop',
   'browserqc',
+  'calmar',
   'deface',
   'degibbs',
   'dwi2trx',
@@ -45,18 +46,21 @@ const SCANNER_APPS = [
   'lst-ai',
   'musclemap',
   'n4',
+  'niimath',
   'noddi',
   'seedseg',
   'spinalcordtoolbox',
   'synthseg',
   'synthsr',
+  'topofit',
   'totalsegmentator',
   'tumour-report',
   'vesselboost',
+  'vesselcharter',
   'white-matter-lesions',
 ];
 
-test('all 28 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
+test('all 32 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
   for (const appId of SCANNER_APPS) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
@@ -74,6 +78,10 @@ test('all 28 scanner apps parse through automation.json and produce valid scanne
       assert.equal(descriptor.app, appId);
       assert.equal(descriptor.target, target);
       assert.match(descriptorSha256(descriptor), /^[a-f0-9]{64}$/);
+      if (descriptor.invocation.capabilities.includes('input.4d-dwi')) {
+        const volumeInputs = descriptor.inputs.filter((i) => i.kind === 'volume');
+        assert.equal(volumeInputs.length, 1, `${appId}: input.4d-dwi requires exactly 1 volume series input for PRIDE`);
+      }
     }
   }
 });
@@ -172,12 +180,37 @@ test('expandScannerCommand drives all 4 pilot descriptors into exact literal arg
   const beArgv = expandScannerCommand(be, { inputs: { image: '/in/t1.nii.gz' }, outputDir: '/out', reportPath: '/out/report.json' });
   assert.ok(!beArgv.includes('--fractional-intensity'));
   assert.ok(!beArgv.includes('--no-csf'));
+
+  // NODDI (4D DWI) declares exactly one volume series input so PRIDE max_series==1 holds
+  const noddi = await load('noddi', 'noddi');
+  assert.deepEqual(
+    noddi.inputs.filter((i) => i.kind === 'volume').map((i) => i.role),
+    ['image'],
+  );
+
+  // VesselCharter diameter map is display-scaled (no misleading mm unit) and rejects empty masks
+  const vc = await load('vesselcharter', 'vesselcharter');
+  assert.equal(vc.outputs[0].seriesDescription, 'VesselCharter diameter map');
+  assert.equal(vc.outputs[0].allowEmptyMask, false);
+  assert.deepEqual(vc.inputs.map((i) => i.role), ['vessels']);
+
+  // TopoFit QC output is a burned-in INT16 anatomical overlay (intensity-image) and always conforms
+  const tf = await load('topofit', 'topofit');
+  assert.equal(tf.outputs[0].encoding, 'intensity-image');
+  assert.equal(tf.options.length, 0);
 });
 
-test('scanner-catalog.json binds all 28 apps and verifies Ed25519 signatures (rejecting tampering)', async () => {
+test('scanner-catalog.json binds all published scanner apps and verifies Ed25519 signatures (rejecting tampering)', async () => {
+  const standalone = JSON.parse(await readFile(join(repoRoot, 'registry/standalone.json'), 'utf8'));
+  const expectedPublished = SCANNER_APPS.filter((id) => {
+    const dls = (standalone.apps?.[id] ?? standalone[id])?.downloads ?? [];
+    return dls.some((d) => d.kind === 'cli' && d.platform === 'linux-x64')
+      && dls.some((d) => d.kind === 'cli' && d.platform === 'windows-x64');
+  });
+  assert.ok(expectedPublished.length >= 31, `expected at least 31 published scanner apps, got ${expectedPublished.length}`);
   const catalog = await buildScannerCatalog();
-  assert.deepEqual(Object.keys(catalog.apps).sort(), SCANNER_APPS);
-  for (const appId of SCANNER_APPS) {
+  assert.deepEqual(Object.keys(catalog.apps).sort(), expectedPublished);
+  for (const appId of expectedPublished) {
     const targets = catalog.apps[appId].archives.map((a) => a.target).sort();
     assert.deepEqual(targets, ['linux-x64', 'windows-x64'], `${appId}: expected linux-x64 and windows-x64 archives`);
   }

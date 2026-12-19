@@ -173,11 +173,6 @@
             "role": "bvec",
             "kind": "sidecar",
             "required": false
-          },
-          {
-            "role": "mask",
-            "kind": "volume",
-            "required": false
           }
         ],
         "invocation": {
@@ -195,10 +190,6 @@
             "bvec": [
               "--bvec",
               "{input:bvec}"
-            ],
-            "mask": [
-              "--mask",
-              "{input:mask}"
             ]
           },
           "timeoutSecs": 1200,

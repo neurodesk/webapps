@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkInstallation, downloadModels, reconstruct } from '../src/node.js';
 
@@ -17,6 +19,7 @@ Options:
   --cache-dir DIR   Model directory (default NEURODESK_TOPOFIT_MODEL_DIR or
                     ~/.cache/neurodesk/topofit/<release>)
   --offline         Never download; fail if a model file is missing
+  --report FILE     Write a JSON artifact report to FILE
   -h, --help        Show this help
 
 OUTPUT_DIR must be new or empty. Models download once and are SHA-256 checked
@@ -43,6 +46,7 @@ try {
       threads: { type: 'string' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -50,9 +54,11 @@ try {
     console.log(HELP);
   } else if (command === 'self-check') {
     if (positionals.length !== 1) throw new Error('self-check does not accept arguments.');
+    if (values.report !== undefined) throw new Error('--report does not apply to self-check.');
     console.log(JSON.stringify(await checkInstallation()));
   } else if (command === 'download-models') {
     if (positionals.length !== 1) throw new Error('download-models does not accept positional arguments.');
+    if (values.report !== undefined) throw new Error('--report does not apply to download-models.');
     const onProgress = reportProgress();
     const models = await downloadModels({
       cacheDir: values['cache-dir'],
@@ -72,6 +78,22 @@ try {
       offline: values.offline,
       onProgress: reportProgress(),
     });
+    if (values.report) {
+      const reportPath = resolve(values.report);
+      const artifacts = [];
+      if (result.files.includes('topofit_qc.nii')) {
+        artifacts.push({ role: 'qc', path: join(result.output, 'topofit_qc.nii') });
+      }
+      if (result.files.includes('topofit_manifest.json')) {
+        artifacts.push({ role: 'metadata', path: join(result.output, 'topofit_manifest.json') });
+      }
+      await mkdir(dirname(reportPath), { recursive: true });
+      await writeFile(
+        reportPath,
+        `${JSON.stringify({ schemaVersion: 1, app: 'topofit', operation: 'reconstruct', artifacts }, null, 2)}\n`,
+        'utf8',
+      );
+    }
     console.log(result.output);
   }
 } catch (error) {

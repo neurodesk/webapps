@@ -43,7 +43,75 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "NiiMath",
+        "description": "Preset NIfTI filtering (Gaussian sigma 1-4 mm, median, unsharp, Sobel, Otsu, binarize) via WebAssembly niimath",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 512
+        },
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_file}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "command": [
+              "--preset",
+              "{opt:command}"
+            ]
+          },
+          "timeoutSecs": 600,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "command": {
+            "default": "smooth-2mm",
+            "enum": [
+              "smooth-1mm",
+              "smooth-2mm",
+              "smooth-3mm",
+              "smooth-4mm",
+              "fmedian",
+              "unsharp",
+              "sobel",
+              "otsu",
+              "binarize"
+            ]
+          }
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1
+          }
+        ],
+        "outputs": [
+          {
+            "role": "result",
+            "encoding": "intensity-image",
+            "seriesDescription": "NiiMath filtered",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\NIIMATH",
+            "derivationDescription": "Derived from NiiMath WebAssembly volume processing",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "allowEmptyMask": false,
+            "required": true
+          }
+        ]
+      }
     },
     "binarize": {
       "title": "Create binary mask",
