@@ -30,7 +30,7 @@ on:
         default: false
 
 concurrency:
-  group: dwi2trx-native-${{ github.ref }}${{ inputs.tracking_only && '-tracking' || '' }}
+  group: dwi2trx-native-${{ github.event_name }}-${{ github.ref }}${{ inputs.tracking_only && '-tracking' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

@@ -30,7 +30,7 @@ on:
         default: false
 
 concurrency:
-  group: easy-mp2rage-native-${{ github.ref }}
+  group: easy-mp2rage-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

@@ -37,7 +37,7 @@ on:
         default: false
 
 concurrency:
-  group: synthsr-native-${{ github.ref }}
+  group: synthsr-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

@@ -28,7 +28,7 @@ on:
         default: false
 
 concurrency:
-  group: synthseg-portable-${{ github.ref }}
+  group: synthseg-portable-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

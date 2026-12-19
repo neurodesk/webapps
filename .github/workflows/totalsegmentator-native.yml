@@ -36,7 +36,7 @@ on:
         default: false
 
 concurrency:
-  group: totalsegmentator-native-${{ github.ref }}
+  group: totalsegmentator-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

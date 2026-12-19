@@ -32,7 +32,7 @@ on:
         default: false
 
 concurrency:
-  group: dermvit-native-${{ github.ref }}
+  group: dermvit-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

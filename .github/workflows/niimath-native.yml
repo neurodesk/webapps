@@ -24,7 +24,7 @@ on:
         default: false
 
 concurrency:
-  group: niimath-native-${{ github.ref }}
+  group: niimath-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

@@ -32,7 +32,7 @@ on:
         default: false
 
 concurrency:
-  group: brain2print-native-${{ github.ref }}
+  group: brain2print-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

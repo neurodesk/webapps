@@ -30,7 +30,7 @@ on:
         default: false
 
 concurrency:
-  group: interval-tools-native-${{ github.ref }}
+  group: interval-tools-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

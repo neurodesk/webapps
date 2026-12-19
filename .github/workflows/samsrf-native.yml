@@ -135,7 +135,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: samsrf-native-${{ github.ref }}${{ (inputs.record_matlab || inputs.revcor_only || inputs.qr_only || inputs.qr_kernels || inputs.controls_only || (inputs.runtime_cli || 'none') != 'none' || inputs.runtime_image) && '-matlab' || '' }}
+  group: samsrf-native-${{ github.event_name }}-${{ github.ref }}${{ (inputs.record_matlab || inputs.revcor_only || inputs.qr_only || inputs.qr_kernels || inputs.controls_only || (inputs.runtime_cli || 'none') != 'none' || inputs.runtime_image) && '-matlab' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

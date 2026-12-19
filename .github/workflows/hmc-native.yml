@@ -35,7 +35,7 @@ on:
         default: false
 
 concurrency:
-  group: hmc-native-${{ github.ref }}
+  group: hmc-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

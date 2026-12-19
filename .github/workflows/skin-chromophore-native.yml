@@ -30,7 +30,7 @@ on:
         default: false
 
 concurrency:
-  group: skin-chromophore-native-${{ github.ref }}
+  group: skin-chromophore-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

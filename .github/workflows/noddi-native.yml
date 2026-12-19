@@ -28,7 +28,7 @@ on:
         default: false
 
 concurrency:
-  group: noddi-native-${{ github.ref }}
+  group: noddi-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

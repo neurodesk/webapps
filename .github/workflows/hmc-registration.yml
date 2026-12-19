@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: hmc-registration-${{ github.ref }}
+  group: hmc-registration-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

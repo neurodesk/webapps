@@ -50,7 +50,7 @@ on:
         default: false
 
 concurrency:
-  group: compute-server-native-${{ github.ref }}
+  group: compute-server-native-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
