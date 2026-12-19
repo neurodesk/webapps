@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use ndarray::{Array3, Axis};
 use serde::Deserialize;
 
@@ -33,6 +33,37 @@ struct Cli {
     command: Command,
 }
 
+#[derive(Debug, Args)]
+struct RunArgs {
+    /// 3D DESS (1-echo or 2-echo RSS) NIfTI volume (.nii / .nii.gz).
+    #[arg(long)]
+    dess: PathBuf,
+    /// 4D MAPSS T1rho multi-contrast NIfTI volume (.nii / .nii.gz).
+    #[arg(long)]
+    mapss_t1rho: PathBuf,
+    /// Optional 4D MAPSS T2 multi-contrast NIfTI volume (.nii / .nii.gz).
+    #[arg(long)]
+    mapss_t2: Option<PathBuf>,
+    /// JSON file declaring `t1rho_times_ms` (and optional `t2_times_ms`, `dess_for_uid`, `t1rho_for_uid`, `t2_for_uid`, `dess_echo_count`).
+    #[arg(long)]
+    timings: PathBuf,
+    /// Path to DOSMA goyal_sagittal.onnx model file.
+    #[arg(long)]
+    model: PathBuf,
+    /// Alignment mode (`for-identity` or `rigid`).
+    #[arg(long, default_value = "for-identity")]
+    registration: String,
+    /// Minimum R^2 fit gate (default 0.70).
+    #[arg(long, default_value_t = 0.70)]
+    min_r2: f64,
+    /// Output directory for NIfTI maps and qiba-msk-metrics.json.
+    #[arg(long, short = 'o')]
+    output_dir: PathBuf,
+    /// Optional path to write schemaVersion 1 structured artifact report JSON.
+    #[arg(long)]
+    report: Option<PathBuf>,
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Verify runtime health and optionally validate an ONNX segmentation model.
@@ -42,35 +73,7 @@ enum Command {
         model: Option<PathBuf>,
     },
     /// Run QIBA MSK segmentation, alignment, and mono-exponential T1rho (and optional T2) fitting.
-    Run {
-        /// 3D DESS (1-echo or 2-echo RSS) NIfTI volume (.nii / .nii.gz).
-        #[arg(long)]
-        dess: PathBuf,
-        /// 4D MAPSS T1rho multi-contrast NIfTI volume (.nii / .nii.gz).
-        #[arg(long)]
-        mapss_t1rho: PathBuf,
-        /// Optional 4D MAPSS T2 multi-contrast NIfTI volume (.nii / .nii.gz).
-        #[arg(long)]
-        mapss_t2: Option<PathBuf>,
-        /// JSON file declaring `t1rho_times_ms` (and optional `t2_times_ms`, `dess_for_uid`, `t1rho_for_uid`, `t2_for_uid`, `dess_echo_count`).
-        #[arg(long)]
-        timings: PathBuf,
-        /// Path to DOSMA goyal_sagittal.onnx model file.
-        #[arg(long)]
-        model: PathBuf,
-        /// Alignment mode (`for-identity` or `rigid`).
-        #[arg(long, default_value = "for-identity")]
-        registration: String,
-        /// Minimum R^2 fit gate (default 0.70).
-        #[arg(long, default_value_t = 0.70)]
-        min_r2: f64,
-        /// Output directory for NIfTI maps and qiba-msk-metrics.json.
-        #[arg(long, short = 'o')]
-        output_dir: PathBuf,
-        /// Optional path to write schemaVersion 1 structured artifact report JSON.
-        #[arg(long)]
-        report: Option<PathBuf>,
-    },
+    Run(Box<RunArgs>),
 }
 
 #[derive(Debug, Deserialize)]
@@ -141,17 +144,18 @@ fn main() -> Result<()> {
                 })
             );
         }
-        Command::Run {
-            dess,
-            mapss_t1rho,
-            mapss_t2,
-            timings,
-            model,
-            registration,
-            min_r2,
-            output_dir,
-            report,
-        } => {
+        Command::Run(args) => {
+            let RunArgs {
+                dess,
+                mapss_t1rho,
+                mapss_t2,
+                timings,
+                model,
+                registration,
+                min_r2,
+                output_dir,
+                report,
+            } = *args;
             let align_mode = match registration.as_str() {
                 "for-identity" => AlignmentMode::ForIdentity,
                 "rigid" => AlignmentMode::Rigid,
