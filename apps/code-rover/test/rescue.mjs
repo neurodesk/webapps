@@ -123,6 +123,7 @@ try {
   await solve(a);
   await see(host, 'bossHealth', '1 / 2 HP');
   await a.locator('[data-view="arcade"]').click();
+  await a.click('#arcadeNow');
   await expect(a.locator('#answerButton')).toBeEnabled();
   await click(a, 'puzzleMission');
   await a.locator('[data-view="live"]').click();
@@ -149,6 +150,7 @@ try {
   assert.ok(text.includes('Lecturer mission,3,1,2,2'));
   assert.doesNotMatch(text, /Solar sprint|private draft/);
   await a.locator('[data-view="arcade"]').click();
+  await a.click('#arcadeNow');
   await click(a, 'playGarage');
   await see(a, 'achievements', '★ Rescue crew');
   await see(a, 'achievements', '★ Second opinion');

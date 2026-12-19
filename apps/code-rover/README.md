@@ -2,6 +2,17 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 18.0 · A simpler start
+
+**Supervised, ungraded pilot. Venue rehearsal pending.** For the Week 8 rehearsal, invite 20–30 people using their own devices. Give a new student the [course link](https://engg1001.sciget.org/) without instructions. Time their first prediction and ask them to change the code, explain the output and find the next lesson. Aim for the first response within 30 seconds. Check the back row, cold Python and NumPy downloads, reconnection and the paper alternative before a full lecture.
+
+- **Home** opens on the first weekly prediction. Choose a result, edit the cell and run it. Pip gives hints on request. Successful runs explain why the code works and offer the next lesson. **Study mode** hides the Mars panorama and rewards for this tab.
+- **Learn** offers all 14 weeks, the textbook, guided examples, exercises and the progress map. Choose **Play** for the campus, rover races, simulations and arcade. Choose **Revise** for a personalised session, classroom follow-up, mistakes and practice papers. **All activities** on each destination searches the full library.
+- **Join class** accepts the lecturer’s code or returns to the active room. **Staff** opens teaching plans, room creation and tutor access. Existing classroom invitations and direct activity links still work. Earlier release instructions that say Today, Tutor or Live refer to Home, Staff and the live classroom.
+- **Tools** opens weekly shortcuts, optional file imports, device storage and offline preparation. The catalogue also shows the example picker by default. In the editor, expand **Debug, reset or download** for a line-by-line replay or a notebook export.
+
+Home prioritises a connected class, an unfinished mock paper in this tab, then a due review, classroom repair or new example after class. It can return to an unfinished lesson, a saved activity or the next unsolved week. After 14 complete weeks it suggests revision. A separate device bookmark remembers an activity ID, week and optional project index. Turning off saving, clearing solo work or replacing progress clears it. Drafts stay in the existing journal. No new student or semester backup format is required. Save both backups before a release, end active rooms and reopen online to use the new classroom edition.
+
 ## Code Rover 17.0 · Simulation studio
 
 **Supervised, ungraded pilot. Venue rehearsal pending.** Run the Week 8 rehearsal with 20–30 people on the venue network before using this edition in a large lecture. Keep the lectern screen private. Use the separate projector window and check the back row, phones, keyboard, Python downloads, voting across a disconnect, paper recovery and both controller replays.
@@ -120,7 +131,7 @@ For the Week 8 pilot, download the 50-minute script and select **Rehearse Week 8
 
 ### Practise and review
 
-- After a private trial, scrub to the first different control or replay each decision. **Today → After class** offers fresh inputs for missed control rules and engineering applications. Up to eight missed rules per week stay on this device. The first prediction in days 7–27 and the first on or after day 28 are recorded separately. Unattempted checks stay unobserved. Device dates, clearing and imports affect this personal record.
+- After a private trial, scrub to the first different control or replay each decision. **Revise → After class** offers fresh inputs for missed control rules and engineering applications. Up to eight missed rules per week stay on this device. The first prediction in days 7–27 and the first on or after day 28 are recorded separately. Unattempted checks stay unobserved. Device dates, clearing and imports affect this personal record.
 - In the misconception notebook, generate a handwritten mock. Choose the topics you actually attempted before saving self-marks. Full marks remove one level of help on the next paper. Fewer than three marks restore guidance. These self-marks never earn independent credit. In **My portfolio**, select projects, demonstrations or weekly drafts, review the preview and download the unexecuted notebook. No mock responses or execution output are added.
 - In **Tutor → Semester analytics and backup → Initial, follow-up and delayed recall**, choose a week to download a practice sheet and a separate teaching key. The sheet prioritises the latest eligible checks below 70%. The semester report separates days 7–27 and 28+ from the first eligible initial check. Repeated difficulty describes group responses and cannot identify an individual misconception. The optional **Two explanations** activity needs lecturer confirmation and student opt-in. The report includes both approaches only with at least five completed pairs per approach. Differing groups, drop-out and repeat attendance limit comparisons. These observations cannot establish teaching effects.
 
@@ -196,7 +207,7 @@ Choose a week and open **Classroom campaign** or add a step in **Tutor → Lectu
 
 ### After class
 
-**My day → After class** lists missed coding rallies and settled crew tasks and opens a fresh engineering problem after seven local calendar days. A classroom activity schedules a check even when the student makes no mistakes. The list keeps up to 12 lectures per topic and 24 distinct repair tasks per lecture. It stores exercise references and first outcomes locally, without room credentials, submitted answers or external reminders. Additional exam practice is always available. Under **Ask Pip**, predict three values, explain which line matters, compare the trace and try changed inputs. Pip checks the numbers. The explanation stays in that view.
+**Revise → After class** lists missed coding rallies and settled crew tasks and opens a fresh engineering problem after seven local calendar days. A classroom activity schedules a check even when the student makes no mistakes. The list keeps up to 12 lectures per topic and 24 distinct repair tasks per lecture. It stores exercise references and first outcomes locally, without room credentials, submitted answers or external reminders. Additional exam practice is always available. Under **Ask Pip**, predict three values, explain which line matters, compare the trace and try changed inputs. Pip checks the numbers. The explanation stays in that view.
 
 Under **My engineering portfolio**, choose projects and optional lecture examples from this tab. Preview the cells before downloading the Jupyter notebook. An untouched step includes its starter. Outputs and execution counts are cleared. Private mock papers are excluded. Check code and notes for personal details before sharing.
 
@@ -212,7 +223,7 @@ Export student progress and semester backups first. Progress v20 and semester 18
 
 ### Student route
 
-**Learn**, **Play**, **Practise** and **Join Class** are the first choices on My day. Existing links still open their activity. Under **Trace and repair** students predict three values on paper, replay the first difference and practise a related prerequisite with Pip. Change the explanation style between a visual trace, substitution and a practical example. Optional AI uses an already installed local browser model only when requested. It receives a fixed course rule. No student input goes to the model. Generated text may be wrong. The course explanation works without it.
+Use **Home**, **Learn**, **Play**, **Revise** and **Join class**. Existing links still open their activity. Under **Trace and repair** students predict three values on paper, replay the first difference and practise a related prerequisite with Pip. Change the explanation style between a visual trace, substitution and a practical example. Optional AI uses an already installed local browser model only when requested. It receives a fixed course rule. No student input goes to the model. Generated text may be wrong. The course explanation works without it.
 
 The repair lab makes new practice versions for all 14 weeks, with separate printable sheets and tutor keys. Mark reasoning out of two and structure out of one using the rubric. A deliberate Python run checks syntax for one point and three examples for two. An optional tutor total supports a face-to-face moderation discussion. These are unofficial practice marks. Begin the seven-day plan to revisit difficult topics and their prerequisites. Days follow the local calendar. An uncompleted day remains available. A successful trace ticks one eligible day. The downloadable Jupyter notebook includes local work and new examples for recorded mistakes. Read it before sharing or running any cell.
 
@@ -264,7 +275,7 @@ The games send numbers to the room. The server checks submissions, accepts one p
 
 ### Keep practising
 
-- [My day](https://engg1001.sciget.org/?today=home&week=8) offers **Show one recommendation**. You can always restore the full list. Explore the campus on foot or drive the rover using buttons or arrow keys. Helmet, suit and paint choices are cosmetic.
+- [Home](https://engg1001.sciget.org/?today=home&week=8) shows one next step. Open **Play → Explore the campus** to visit Mars. Explore the campus on foot or drive the rover using buttons or arrow keys. Helmet, suit and paint choices are cosmetic.
 - **My live examples** collects up to 30 published briefings and demos in the current tab. New revisions update the same entry until you edit your own copy. View plots and text locally. Add notes, edit a copy, and run code only after checking it. Download the unexecuted Jupyter notebook before reloading or closing the tab.
 - [Written exam journey](https://engg1001.sciget.org/?today=papers&week=8) lets you compare handwriting with a typed solution as prompts fade. Take a photo or choose a saved JPEG, PNG or WebP up to 12 MB without names. The app displays it in the current view only. Switching questions clears it. The camera app may keep its own copy. You assess the reasoning and Python checks the transcription for syntax and example output. Personal mocks prioritise repeated mistakes. These activities do not predict grades.
 
@@ -272,7 +283,7 @@ Back up progress and semester plans before switching versions. Progress v18 and 
 
 ## Code Rover 7.0 · Mars campus
 
-Start on [My day](https://engg1001.sciget.org/?today=home&week=8). Rotate the campus or use the five labelled entrances. The launch pad lights up as you solve missions. Each solar array tracks a notebook. Open **Semester finale → Play my flight** for a fly-through and a count of your work. The text log and all destinations are available without animation. Every week and difficulty remains open.
+Start on [the campus](https://engg1001.sciget.org/?today=campus&week=8). Rotate the campus or use the five labelled entrances. The launch pad lights up as you solve missions. Each solar array tracks a notebook. Open **Semester finale → Play my flight** for a fly-through and a count of your work. The text log and all destinations are available without animation. Every week and difficulty remains open.
 
 ### Practise on your own
 

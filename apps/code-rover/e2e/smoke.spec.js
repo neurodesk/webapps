@@ -4,6 +4,10 @@ import { missions } from '../src/missions.js';
 import { hunts } from '../src/bugs.js';
 import examples from '../examples.json' with { type: 'json' };
 
+async function openTools(page) {
+  await page.locator('#showTools').waitFor();
+  if(await page.locator('#controls').isHidden())await page.click('#showTools');
+}
 const input = page => page.locator('#editor .cm-content');
 async function edit(page, code) {
   await input(page).click();
@@ -16,6 +20,7 @@ async function execute(page) {
 }
 async function download(page) {
   const result = page.waitForEvent('download');
+  await openTools(page);
   await page.locator('#download').click();
   const file = await result;
   expect(file.suggestedFilename()).toMatch(/\.ipynb$/);
@@ -25,17 +30,22 @@ async function download(page) {
 test('mission, XP, paint, hints, persistence, notebook and private reset', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('./?week=1');
+  // The initial placeholder bar is replaced when Code Rover mounts.
+  await page.locator('nd-imaging-app-header .nd-app-bar').waitFor();
   await expect(page.locator('.nd-app-bar:visible')).toHaveCount(1);
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
+  if (await page.locator('#siteOptions').count()) await page.click('#siteOptions > summary');
   await page.getByRole('button', { name: 'About', exact: true }).click();
   await expect(page.getByRole('dialog').filter({hasText:'About Code Rover'})).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.locator('#hintButton').click();
+  await page.locator('#pipHint').click();
   await page.getByRole('button', { name: 'Another hint' }).click();
   await expect(page.locator('#infoDialog')).toContainText('multiplication');
   await page.keyboard.press('Escape');
+  await page.click('#predictionStep > summary');
   await page.locator('#choices button').first().click();
   await expect(page.locator('#reason')).toContainText('Try again');
+  await page.click('#predictionStep > summary');
   await page.locator('#choices button').nth(1).click();
   await expect(page.locator('#xp')).toContainText('10 XP');
   await execute(page);
@@ -52,6 +62,7 @@ test('mission, XP, paint, hints, persistence, notebook and private reset', async
   await page.reload();
   await expect(input(page)).toContainText('4 * 3');
   await expect(page.locator('#xp')).toContainText('60 XP');
+  await openTools(page);
   await page.locator('#remember').locator('xpath=ancestor::details').locator('summary').click();
   await page.locator('#forget').click();
   await page.locator('#erase').click();
@@ -65,6 +76,7 @@ test('all starters and solutions run locally, including NumPy and real Matplotli
   page.on('request', request => hosts.add(new URL(request.url()).hostname));
   await page.goto('./?week=1');
   for (const m of missions) {
+    await openTools(page);
     await page.locator('#week').selectOption(m.id);
     await execute(page);
     await expect(page.locator('#checks')).toContainText('↻');
@@ -90,10 +102,13 @@ test('all 14 Bug Hunts run, require repairs and preserve ordinary drafts and XP'
   test.setTimeout(180000);
   await page.goto('./?week=1');
   await edit(page, 'print("my draft")');
+  await page.click('#missionExtras > summary');
   await page.locator('#swapHunt').click();
   for (const m of hunts) {
+    await openTools(page);
     await page.locator('#week').selectOption('week-' + m.week);
     await expect(page.locator('#title')).toHaveText(m.title);
+    await page.click('#predictionStep > summary');
     await page.locator('#choices button').nth(m.predict[2]).click();
     await execute(page);
     await expect(page.locator('#checks')).toContainText('↻');
@@ -110,11 +125,13 @@ test('all 14 Bug Hunts run, require repairs and preserve ordinary drafts and XP'
   await expect(page.locator('#xp')).toContainText('560 XP');
   await page.reload();
   await expect(page.locator('#title')).toHaveText(hunts[13].title);
-  await page.locator('[data-view="map"]').click();
+  await page.click('[data-view="mission"]');
+  await page.click('#progressMap');
   await expect(page.locator('#huntTotal')).toContainText('Chief mechanic');
   await expect(page.locator('#total')).toContainText('0 of 14 missions');
   await page.locator('#huntMap button').first().click();
   await expect(input(page)).toContainText('crates + tools');
+  await page.click('#missionExtras > summary');
   await page.locator('#swapHunt').click();
   await expect(input(page)).toContainText('my draft');
   await expect(page.locator('#xp')).toContainText('560 XP');
@@ -124,6 +141,7 @@ test('Visualise replays actual memory, calls, errors and a bounded loop without 
   test.setTimeout(135000);
   await page.goto('./?week=5&hunt=1');
   const trace = async () => {
+    if (!await page.locator('#visualise').isVisible()) await page.click('#codeTools > summary');
     await page.locator('#visualise').click();
     await expect(page.locator('#trace')).toBeVisible({ timeout: 95000 });
   };
@@ -186,10 +204,12 @@ test('Python errors, stale names, cancellation and restart', async ({ page }) =>
   await expect(page.locator('#output')).toContainText('NameError');
   await expect(page.locator('#feedback')).toContainText('spelling');
   await edit(page, 'while True:\n    pass');
+  await openTools(page);
   await page.locator('#runButton').click();
   await expect(page.locator('#statusText')).toContainText('Running Python');
   await page.locator('#cancelButton').click();
   await expect(page.locator('#statusText')).toContainText('Run stopped');
+  await openTools(page);
   await page.locator('#runButton').click();
   await expect(page.locator('#errorClinic')).toContainText('Loops and stops', { timeout: 50000 });
   await expect(page.locator('#feedback')).toContainText('Time limit');
@@ -217,6 +237,7 @@ test('tutor can project the starter, reveal the answer and time paired work', as
 test('guided practice, a stretch question and a saved personal recommendation', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('./?week=1');
+  await page.click('#predictionStep > summary');
   await page.locator('#choices button').first().click();
   await expect(page.locator('#coaching')).toContainText('Guided practice');
   await page.locator('#practiceNumber').fill('5');
@@ -234,7 +255,8 @@ test('guided practice, a stretch question and a saved personal recommendation', 
   await page.getByRole('button', { name: 'See my next step' }).click();
   await expect(page.locator('#pathway')).toContainText('Week 2');
   await page.reload();
-  await page.locator('[data-view="map"]').click();
+  await page.click('[data-view="mission"]');
+  await page.click('#progressMap');
   await expect(page.locator('#pathway')).toContainText('Week 2');
   await page.locator('#pathway button').click();
   await expect(page.locator('#week')).toHaveValue('week-2');
@@ -245,6 +267,7 @@ const example = examples[0];
 test('verified public example runs and exports coordinates', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('./?week=1');
+  await openTools(page);
   await page.locator('select[data-neurodesk-example]').selectOption(example.id);
   await expect(page.locator('#fileInfo')).toContainText(example.files[0].name, { timeout: 60000 });
   await execute(page);
@@ -264,6 +287,7 @@ test('failed or cancelled route imports are retryable and preserve weekly work',
   });
   test.setTimeout(90000);
   await page.goto('./?week=1');
+  await openTools(page);
   const select = page.locator('select[data-neurodesk-example]');
   const state = page.locator('[data-neurodesk-examples]');
   await select.selectOption(example.id);

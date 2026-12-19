@@ -78,6 +78,8 @@ test('Control · pen checkpoints guide retries, Pip evolves and digital twins re
   }
   await expect(p.locator('#today')).toContainText('Trace repaired');
   await p.click('#dayHome');
+  await p.click('[data-view=arcade]');
+  await p.click('#exploreCampus');
   await expect(p.locator('#pipSkills')).toContainText('1 / 14 concepts');
   await p.click('#pipSkills > summary');
   await expect(p.locator('#trainPip')).toBeVisible();

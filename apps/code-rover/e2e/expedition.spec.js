@@ -64,6 +64,7 @@ test('all 14 stops execute Python, unlock one sample each and travel with a vali
   await click(page, 'runLab');
   await expect(page.locator('#labResult')).toContainText('Complete');
   await expect(page.locator('#xp')).toContainText('560 XP');
+  if (await page.locator('#controls').isHidden()) await page.click('#showTools');
   await page.locator('#deviceTools summary').click();
   const file = page.waitForEvent('download');
   await click(page, 'backupProgress');
@@ -77,7 +78,8 @@ test('all 14 stops execute Python, unlock one sample each and travel with a vali
   await expect(page.locator('#backupNote')).toContainText('valid');
   await restore(buffer);
   await click(page, 'applyRestore');
-  await page.locator('[data-view="map"]').click();
+  await page.click('[data-view=mission]');
+  await page.click('#progressMap');
   await expect(page.locator('#expeditionCount')).toContainText('14 / 14');
   await page.reload();
   await expect(page.locator('#xp')).toContainText('560 XP');

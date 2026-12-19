@@ -35,7 +35,7 @@ export function academyBoard(e) {
         note(
           e.closed
             ? 'Workshop closed.'
-            : 'Create and test a two-step puzzle in Today. Your lecturer can publish one for the room.',
+            : 'Open All activities and choose Student challenge creator to test a two-step puzzle. Your lecturer can publish one for the room.',
         ),
       );
     else {

@@ -10,7 +10,7 @@ test('Academy rover transactions, saved careers, both timelines and Jupyter note
   p.on('pageerror', (e) => errors.push(e.message));
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home&week=1');
-  await p.click('#dayPlay');
+  await p.click('[data-view=arcade]');
   await p.click('#exploreMars');
   await p.click('#runToday');
   await expect(p.locator('#worldResult')).toContainText('1 / 10 parts', { timeout: 100000 });
@@ -112,8 +112,10 @@ test('Academy shows earned districts alongside new systems and syncs a fresh pap
     );
   },progressKey);
   await a.reload();
-  for(const mode of ['home','play']){
-    if(mode==='play')await a.click('#dayPlay');
+  await a.click('[data-view=arcade]');
+  await a.click('#exploreCampus');
+  for(const mode of ['campus','play']){
+    if(mode==='play')await a.click('[data-view=arcade]');
     await expect(a.locator('#today')).toContainText('3 / 14 districts');
     await expect(a.locator('#today')).toContainText('0 / 14 flight systems');
   }

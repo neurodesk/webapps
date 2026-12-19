@@ -1,11 +1,14 @@
 import { test, expect } from '@playwright/test';
+import { pickActivity } from './activity-picker.js';
 import { enquiries } from '../src/measurements.js';
 test('Grand Tour · three engines, four entry points, recorded NumPy difference and a private confidence result', async ({
   page: p,
 }) => {
   test.setTimeout(185000);
   await p.goto('./?today=home&week=8');
-  await expect(p.locator('#dayChoices strong')).toHaveText(['Learn', 'Practise', 'Live', 'Exam']);
+  await expect(p.locator('.nd-view-tab')).toHaveText(['Home','Learn','Play','Revise']);
+  await p.click('[data-view=mission]');
+  await p.getByText('Exercises and projects',{exact:true}).click();
   await p.click('#compareToday');
   await p.fill('#predictSide0', '11');
   await p.fill('#predictSide1', '99');
@@ -26,7 +29,7 @@ test('Grand Tour · three engines, four entry points, recorded NumPy difference 
   await expect(p.locator('#today')).toContainText('0 / 1 pairs');
   await p.setViewportSize({ width: 320, height: 700 });
   for (const mode of ['play', 'track', 'compare', 'confidence', 'book', 'datasets']) {
-    await p.selectOption('#todayMode', mode);
+    await pickActivity(p, mode);
     expect(await p.evaluate(() => document.documentElement.scrollWidth), mode).toBeLessThanOrEqual(320);
   }
 });
@@ -36,7 +39,8 @@ test('Grand Tour · first lap and new engineering design brief preserve the orig
   test.setTimeout(160000);
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home&week=8');
-  await p.click('#dayPlay');
+  await p.click('[data-view=arcade]');
+  await p.getByText('Engineering games',{exact:true}).click();
   await p.click('#testTrack');
   await p.click('#practiceLap');
   await expect(p.locator('#lapStatus')).toContainText('Cobalt · place', { timeout: 100000 });

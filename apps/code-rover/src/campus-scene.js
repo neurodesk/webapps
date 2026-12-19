@@ -361,12 +361,10 @@ export function campusScene({ open, player, week }) {
     locate();
     if(!canvas.isConnected)return;
     if(explorer.open){
-      // In the phone layout the normal canvas lives above the main tabs.
       // Keep the map and the direction pad together during exploration.
       explorer.firstElementChild.after(canvas);
       explorer.scrollIntoView({block:'nearest'});
-    }else if(matchMedia('(max-width: 780px)').matches)document.getElementById('dayChoices')?.prepend(canvas);
-    else document.getElementById('asterTitle')?.after(canvas);
+    }else document.getElementById('asterTitle')?.after(canvas);
   };
   locate();
   const pod = disclose(

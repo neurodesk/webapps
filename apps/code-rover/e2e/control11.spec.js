@@ -1,3 +1,4 @@
+import './student18.js';
 import './simulator17.js';
 import { test, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
@@ -35,9 +36,11 @@ test('visual regression for responsive instruments, changed inputs and two feasi
   p.on('pageerror', (e) => errors.push(e.message));
   await p.setViewportSize({ width: 320, height: 780 });
   await p.goto('./?today=home&week=1');
-  await expect(p.locator('#dayChoices strong')).toHaveText(['Learn', 'Practise', 'Live', 'Exam']);
+  await expect(p.locator('.nd-view-tab')).toHaveText(['Home','Learn','Play','Revise']);
   let kernels=0;
   p.on('request',req=>{if(req.url().includes('/kernel/'))kernels++});
+  await p.click('[data-view=mission]');
+  await p.getByText('Exercises and projects', {exact:true}).click();
   await p.click('#fieldToday');
   await p.check('#fieldLowData');
   await p.focus('#fieldPython');

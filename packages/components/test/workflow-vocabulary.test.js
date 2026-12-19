@@ -11,6 +11,12 @@ import { createResultList } from '../src/elements/result-list.js';
 import { LabelLegend } from '../src/ui/LabelLegend.js';
 import { readFile } from 'node:fs/promises';
 
+test('reading workspaces can hide their controls and keep text tabs touch sized', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-imaging-controls\[hidden\] ~ \.nd-imaging-viewer\s*\{[^}]*grid-column: 1 \/ -1;/);
+  assert.match(css, /\.nd-reading-toolbar \.nd-view-tab\s*\{[^}]*min-width: 44px; min-height: 44px;/);
+});
+
 function dom(html = '<!doctype html><body></body>') {
   const instance = new JSDOM(html, { pretendToBeVisual: true });
   return instance.window.document;

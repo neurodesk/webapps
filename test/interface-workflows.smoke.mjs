@@ -141,12 +141,16 @@ try {
     await input.tap();
     await expect(page.locator('#week')).toHaveValue('week-3');
     await page.locator('[data-view="paper"]').tap();
+    await page.getByText('More revision options', { exact: true }).tap();
+    await page.locator('#openPaper').tap();
     await page.locator('#notes').fill('The inner function returns 6.');
     await page.locator('#reveal > summary').tap();
     await expect(page.locator('#paperAnswer')).toContainText('12');
     await page.locator('#back').tap();
     await expect(page.locator('#editor')).toContainText('def area');
     await page.locator('[data-view="paper"]').tap();
+    await page.getByText('More revision options', { exact: true }).tap();
+    await page.locator('#openPaper').tap();
     await expect(page.locator('#notes')).toHaveValue('The inner function returns 6.');
   });
   await check('bison', async page => {

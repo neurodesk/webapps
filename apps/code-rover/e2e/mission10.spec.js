@@ -45,8 +45,8 @@ test('local classroom review, changed inputs, first prediction, accessible expla
   };
   await p.evaluate(([key, record]) => localStorage.setItem(key, JSON.stringify(record)), [progressKey, work]);
   await p.reload();
-  await expect(p.locator('#classReview')).toContainText('Seven-day field challenge due');
-  await p.press('#classReview', 'Enter');
+  await expect(p.locator('#dayChoices').locator('..')).toContainText('Seven-day field challenge due');
+  await p.press('#startDay', 'Enter');
   const due = p.locator('#delayed50w8');
   await due.fill('-300');
   await due.press('Enter');
@@ -159,6 +159,7 @@ test('restoring 9.0 work offers to keep after-class repair and map data even wit
   await p.addInitScript(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [progressKey, work]);
   await p.goto('./?today=home');
   await expect(p.locator('#todayMode')).toHaveValue('home');
+  if (await p.locator('#controls').isHidden()) await p.click('#showTools');
   await p.locator('#deviceTools summary').first().click();
   const restored = { 'week-3': { code: 'print(5)' } };
   await p.locator('#restoreProgress').setInputFiles({

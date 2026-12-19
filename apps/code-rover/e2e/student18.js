@@ -1,0 +1,136 @@
+import { test, expect } from '@playwright/test';
+import { createRequire } from 'node:module';
+import { progressKey } from '../src/save-keys.js';
+import { missions } from '../src/missions.js';
+
+test('A first prediction leads to a working Python edit, explanation and next lesson', async ({ page }) => {
+  test.setTimeout(160000);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  let downloads = 0;
+  page.on('request', (request) => {
+    if (request.url().includes('/kernel/')) downloads++;
+  });
+  const start = Date.now();
+  await page.goto('./');
+  await expect(page.locator('.nd-view-tab')).toHaveText(['Home', 'Learn', 'Play', 'Revise']);
+  await expect(page.locator('#dayChoices button')).toHaveText(['12', '7', '43']);
+  await expect(page.locator('#dayChoices pre')).toHaveText('distance = 4 + 3\nprint(distance)');
+  await expect(page.locator('#todayMode')).toBeHidden();
+  await expect(page.locator('#createRoom')).toBeHidden();
+  await expect(page.locator('#predictHome1')).toBeInViewport();
+  await page.press('#predictHome1', 'Enter');
+  await expect(page.locator('#lessonExplanation')).toContainText('5 m short');
+  await expect(page.locator('#meter')).toHaveText('7 / 12 m');
+  await expect(page.locator('#visualise')).toBeHidden();
+  await expect(page.locator('#lessonDownload')).toBeHidden();
+  expect(downloads).toBe(0);
+  console.log('Automated first prediction, ms', Date.now() - start);
+  const input = page.locator('#editor .cm-content');
+  await input.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText(missions[0].solution);
+  await page.press('#quickRun', 'Enter');
+  await expect(page.locator('#advance')).toBeVisible({ timeout: 135000 });
+  await expect(page.locator('#output')).toHaveText('12');
+  await expect(page.locator('#meter')).toHaveText('12 / 12 m');
+  await expect(page.locator('#feedback')).toContainText(missions[0].why);
+  await page.click('#advance');
+  await expect(page.locator('#title')).toHaveText(missions[1].title);
+  await expect(page.locator('#codeStep')).toBeHidden();
+  await expect(page.locator('#choices button')).toHaveCount(3);
+  await page.press('#goCode', 'Enter');
+  await expect(input).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Study mode keeps the draft through navigation and staff controls have a separate entrance', async ({
+  page,
+}) => {
+  await page.goto('./?today=home&week=3');
+  await page.click('#quietStudy');
+  await expect(page.locator('#startLandscape')).toBeHidden();
+  await page.click('#predictHome0');
+  await expect(page.locator('#landscape')).toBeHidden();
+  const input = page.locator('#editor .cm-content');
+  await input.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('print(31)');
+  await page.click('[data-view=today]');
+  await expect(page.locator('#startDay')).toHaveText('Continue Week 3');
+  await page.reload();
+  await page.click('#startDay');
+  await expect(input).toContainText('print(31)');
+  await page.click('#joinLive');
+  await expect(page.locator('#joinClass')).toBeVisible();
+  await expect(page.locator('#staffRoom')).toBeHidden();
+  await page.click('[data-view=tutor]');
+  await page.click('#goLive');
+  await expect(page.locator('#createRoom')).toBeVisible();
+  await page.click('#joinLive');
+  await expect(page.locator('#staffRoom')).toBeHidden();
+  await page.goto('./?room=ABCD2345');
+  await expect(page.locator('#roomCode')).toHaveValue('ABCD2345');
+  await expect(page.locator('#staffRoom')).toBeHidden();
+  await page.goto('./?today=book&week=8');
+  await expect(page.locator('#todayWeek')).toHaveValue('8');
+  await page.click('[data-view=today]');
+  await page.click('#startDay');
+  await expect(page.locator('#todayMode')).toHaveValue('book');
+  await page.click('#showTools');
+  await page.click('#deviceTools > summary');
+  await page.uncheck('#remember');
+  expect(await page.evaluate(() => localStorage.getItem('engg1001:rover:place'))).toBeNull();
+  expect(await page.evaluate((key) => localStorage.getItem(key), progressKey)).toBe('off');
+});
+
+test('Four destinations at 320 px, keyboard activity search and all-week access', async ({ page }) => {
+  test.setTimeout(55000);
+  await page.setViewportSize({ width: 320, height: 710 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./');
+  await page.locator('#dayChoices').waitFor();
+  if (process.env.CODE_ROVER_STAGED === '1') {
+    const links = page.locator('#siteOptions');
+    const about = links.locator('[data-neurodesk-shell-control="about"]');
+    await expect(links).toBeVisible();
+    await expect(about).toBeHidden();
+    await links.locator('summary').press('Enter');
+    await expect(about).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+    await about.press('Enter');
+    await expect(page.getByRole('dialog').filter({ hasText: 'About Code Rover' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await links.locator('summary').press('Enter');
+  }
+  await page.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
+  for (const tab of ['today', 'mission', 'arcade', 'paper']) {
+    await page.press('[data-view=' + tab + ']', 'Enter');
+    await expect(page.locator('[data-view=' + tab + ']')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#joinLive')).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+    const issues = await page.evaluate(async () =>
+      (
+        await window.axe.run('#today', {
+          runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
+        })
+      ).violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+    );
+    expect(issues, tab).toEqual([]);
+    if (tab === 'mission') {
+      await expect(page.locator('#todayWeek option')).toHaveCount(14);
+      await page.selectOption('#todayWeek', '8');
+      await expect(page.locator('#launchPanel')).toContainText(missions[7].title);
+    }
+  }
+  await page.press('#activityMenu > summary', 'Enter');
+  await page.fill('#activitySearch', 'engineering notebooks');
+  await page.press('#activitySearch', 'Enter');
+  await expect(page.locator('#todayMode')).toHaveValue('studio');
+  await expect(page.locator('#todayWeek')).toHaveValue('8');
+  await page.click('[data-view=paper]');
+  await page.click('#prepare');
+  await expect(page.locator('#todayMode')).toHaveValue('mix');
+});

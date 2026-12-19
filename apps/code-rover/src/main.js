@@ -1,3 +1,4 @@
+import {bookmark,validPlace} from './student-path.js';
 import {pipComparison} from './pip-compare.js';
 import {personalCoach} from './flight-coach.js';
 import {schedule} from './field-test.js';
@@ -51,14 +52,85 @@ const log = createConsole({ id: 'technicalLog', resizable: true });
 const xp = element('strong', '', 'rover-reward');
 xp.id = 'xp';
 const views = ['today', 'mission', 'mars', 'live', 'voyage', 'arcade', 'study', 'map', 'paper', 'tutor'];
+const courseSite=import.meta.env.BASE_URL==='/';
+const join=button('Join class');
+join.id='joinLive';
+join.dataset.view='live';
+const staff=button('Staff');
+staff.dataset.view='tutor';
+const tools=button('Tools');
+tools.id='showTools';
+tools.setAttribute('aria-controls','controls');
 const toolbar = createViewerToolbar({
-  views: views.map((id, i) => ({ id, label: ['Today', 'Mission', 'Mars', 'Live', 'Voyage', 'Arcade', 'Learn', 'Map', 'Paper', 'Tutor'][i], active: !i })),
-  actions: [xp], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
+  viewsLabel:'Student navigation',
+  views: ['today','mission','arcade','paper'].map((id,i)=>({id,label:['Home','Learn','Play','Revise'][i],active:!i})),
+  actions: [tools,staff,join], contrast: false, window: false, overlay: false, colormap: false, download: false, screenshot: false,
 });
+function sidebar(show){
+  $('controls').hidden=!show;
+  tools.setAttribute('aria-expanded',String(show));
+}
+sidebar(!courseSite);
+tools.onclick=()=>{
+  sidebar($('controls').hidden);
+  if(!$('controls').hidden){
+    $('inputSection').querySelector('summary').focus();
+    if(compact.matches)$('controls').scrollIntoView({block:'start'});
+  }
+};
+$('map').querySelector('.rover-lab').prepend(xp);
+toolbar.classList.add('nd-reading-toolbar');
 $('viewer').prepend(toolbar);
+if (courseSite) {
+  // The shell mounts after the workspace. Keep the original controls and their handlers.
+  const header = document.querySelector('nd-imaging-app-header');
+  const foldLinks = () => {
+    const nav = header.querySelector('.nd-app-bar__navigation');
+    if (!nav) return;
+    watcher.disconnect();
+    const options = element('details', '', 'rover-stack');
+    options.id = 'siteOptions';
+    options.append(element('summary', 'About and settings'));
+    nav.before(options);
+    options.append(nav);
+  };
+  const watcher = new MutationObserver(foldLinks);
+  watcher.observe(header, { childList: true });
+  foldLinks();
+}
 $('viewer').append(log);
 $('controls').append(soundDeck());
 const player = journal($('remember'), $('saveLabel'));
+let placeInTab;
+function place(value){
+  if(value){
+    const next=validPlace(value);
+    if(!next)return;
+    if (placeInTab?.mode===next.mode && placeInTab.w===next.w && placeInTab.index===next.index) return placeInTab;
+    placeInTab=next;
+    bookmark($('remember').checked,next);
+  }
+  return placeInTab||bookmark($('remember').checked);
+}
+function forgetPlace(){
+  placeInTab=undefined;
+  bookmark(false);
+}
+$('remember').addEventListener('change',()=>{
+  if (!$('remember').checked) forgetPlace();
+  else if (placeInTab) bookmark(true,placeInTab);
+});
+const plain=button('Study mode');
+plain.id='quietStudy';
+plain.setAttribute('aria-pressed','false');
+plain.onclick=()=>{
+ const on=$('viewer').classList.toggle('rover-study');
+ plain.setAttribute('aria-pressed',String(on));
+ plain.textContent=on?'Show rover':'Study mode';
+ if($('startHint'))$('startHint').textContent=on?'Pick a number. This is ungraded practice.':'Pick a number to see the rover move. This is ungraded practice.';
+ if(on) sidebar(false);
+};
+const studyToggle=()=>plain;
 const clearTutor = hintTutor();
 const notebook = new Notebook();
 const replay = visualiser(run);
@@ -92,11 +164,14 @@ $('toColony').onclick = () => flight.open('colony', current.week);
 $('handPractice').onclick = () => learn.open('ink');
 const home = voyage({ rescue:w=>launch.open("story",w), player, notebook, view, awards, current: () => current, mission: week => select(missions[week - 1]) });
 $('beginVoyage').onclick = () => home.open('begin',1);
-const live = classroom({ player, awards, canFollow:()=>!games.active()&&!attempt&&(!$('mission').hidden||!$('map').hidden||!$('today').hidden&&launch.canFollow()), openPractice:(page,w)=>launch.open(page,w), view, select, current: () => current, notebook, earn, lesson: author.lesson,
+const live = classroom({ player, awards, onRoomChange:()=>launch.refreshHome(), canFollow:()=>!games.active()&&!attempt&&(!$('mission').hidden||!$('map').hidden||!$('today').hidden&&launch.canFollow()), openPractice:(page,w)=>launch.open(page,w), view, select, current: () => current, notebook, earn, lesson: author.lesson,
   joinField: week => learn.open('play', week), joinFlight: flight.open, endFlight: flight.endEvent });
-const coach = tutor(player, select, () => current);
+const coach = tutor(player, select, () => current, view);
 const learn = study({ player, view, select, notebook, current: () => current, awards, progress, contest: live.contest });
-const launch = todayPanel({ player, view, awards, notebook, voyage: home.open, room: live.context, learn: learn.open, mission: week => select(missions[week - 1]) });
+const launch = todayPanel({ player, view, awards, notebook, voyage: home.open, room: live.context, learn: learn.open, place,studyToggle,
+  mission: (week,choice,hunt=false) => select(activity(week,hunt),true,choice),
+  mars: flight.open,
+  paper: week=>{if(current.week!==week || current.hunt || current.custom)select(missions[week-1]);view('paper');} });
 for (const [id, mode] of Object.entries({ walkthrough: 'guide', explore: 'play', revise: 'revise', studyBank: 'bank', studyQuiz: 'quiz' })) {
   $(id).onclick = () => learn.open(mode);
 }
@@ -113,6 +188,7 @@ const routes = bindRoutes($('routeInput'), $('exampleControl'), (message, error)
 const editor = createEditor($('editor'), run, code => {
   $('standardInput').hidden = !/\binput\s*\(/.test(code);
   record.code = code;
+  if(current.week&&!live.context())place({mode:current.hunt?'hunt':'mission',w:current.week});
   if (current.week) player.save();
   if (attempt) attempt.abort();
   clearResult();
@@ -121,21 +197,28 @@ const editor = createEditor($('editor'), run, code => {
 
 function view(id) {
   if (games.active()) return;
+  const fromTutor=!$('tutor').hidden;
   if (id !== 'tutor') author.close();
   games.onView(id);
   if (id !== 'mission') replay.pause();
   for (const name of views) $(name).hidden = id !== name;
-  toolbar.setActive(id);
+  const tab={mission:'mission',study:'mission',map:'mission',voyage:'arcade',mars:'arcade',arcade:'arcade',paper:'paper'};
+  toolbar.setActive(id==='today'?launch.destination():tab[id]);
+  if(id==='mission')$('lessonDisplay').append(plain);
+  if(id==='live'&&!live.context())$('staffRoom').hidden=!(staffEntry||fromTutor);
+  if(id!=='live')staffEntry=false;
+  if(id!=='today' && compact.matches)$('viewer').scrollIntoView({block:'start'});
   live.onView(id);
+  primaryAction(id);
   if (id === 'today') launch.render();
   else launch.hide();
   if (id !== 'mars') flight.hide();
   if (id === 'voyage') home.render();
   else home.hide();
-  $('pairs').hidden = ['mars', 'voyage', 'today'].includes(id);
+  $('pairs').hidden = id!=='mission';
   if (id === 'study') learn.render();
   else {
-    $('taskSection').hidden = ['mars', 'voyage', 'today'].includes(id);
+    $('taskSection').hidden = !['mission','arcade'].includes(id);
     learn.stop();
   }
   if (id === 'mars') flight.render();
@@ -143,7 +226,17 @@ function view(id) {
   if (id === 'mission' && !attempt) drive(...journey);
   if (id !== 'tutor') resetTimer();
 }
-toolbar.addEventListener('nd-view-change', e => view(e.detail.value));
+let staffEntry=false;
+staff.onclick=()=>{if(courseSite)sidebar(false);view('tutor')};
+join.onclick=()=>{if(courseSite)sidebar(false);staffEntry=false;view('live');$('staffRoom').hidden=true;};
+const openStaff=()=>{staffEntry=true;view('live')};
+$('goLive').onclick=openStaff;
+toolbar.addEventListener('nd-view-change',e=>{
+  if(games.active())return;
+  const mode={today:'home',mission:'course',arcade:'play',paper:'revise'}[e.detail.value];
+  if(courseSite)sidebar(false);
+  if(mode)launch.open(mode,!$('mission').hidden?current.week:undefined);
+});
 
 function awards() {
   const { xp: points, rank } = score(player.data);
@@ -153,7 +246,7 @@ function awards() {
   $('swapHunt').hidden = !current.week;
   $('openScramble').hidden = !current.week;
   $('walkthrough').hidden = $('explore').hidden = $('toColony').hidden = !current.week;
-  $('predictionPanel').hidden = Boolean(current.custom);
+  $('predictionStep').hidden = $('predictionPanel').hidden = $('lessonAnswer').hidden = Boolean(current.custom);
   $('swapHunt').textContent = current.hunt ? 'Back to mission' : 'Bug Hunt';
   $('predictionLabel').textContent = current.hunt ? 'Find the bug' : 'Predict first';
   $('predictPoints').textContent = !current.week ? '' : record.predicted ? '✓ +10 XP' : '+10 XP';
@@ -220,9 +313,41 @@ function drawMap() {
   }));
 }
 
+$('pipHint').onclick=()=>$('hintButton').click();
+$('lessonDownload').onclick=()=>$('download').click();
+$('lessonAnswer').onclick=()=>$('answerButton').click();
+function writeCode(){
+  $('codeStep').hidden=false;
+  $('goCode').hidden=true;
+  $('predictionStep').open=false;
+  $('predictionStep').querySelector('summary').textContent='Review your prediction';
+  $('goal').focus({preventScroll:true});
+}
+$('goCode').onclick=writeCode;
+function choosePrediction(i) {
+  const right=i===current.predict[2];
+  if(current.week && !right && !record.predicted){
+    noteMistake(player,current.week,null);
+    record.misread=true;
+    player.save();
+    coach.render();
+  }
+  predict(i);
+  if(current.week&&!live.context())place({mode:current.hunt?'hunt':'mission',w:current.week});
+  if(!current.hunt && current.week===1){
+    drive(1,7/12,false,true);
+    $('meter').textContent='7 / 12 m';
+  }
+  writeCode();
+  const reason=$('lessonExplanation');
+  reason.hidden=false;
+  reason.className=right?'rover-success':'rover-goal';
+  reason.textContent=(right?'Correct. ':'Look again. ')+current.predict[3];
+}
 function predict(selected) {
   const [question, options, correct, reason] = current.predict;
   $('question').textContent = question;
+  $('questionStarter').textContent=current.hunt?current.starter:'';
   const right = selected === correct;
   if (right && !record.predicted) {
     record.predicted = true;
@@ -231,16 +356,7 @@ function predict(selected) {
   }
   $('choices').replaceChildren(...options.map((value, i) => {
     const choice = button((i === selected ? (right ? '✓ ' : '↻ ') : '') + value);
-    choice.onclick = () => {
-      if (current.week && i !== correct && !record.predicted) {
-        noteMistake(player,current.week,null);
-        record.misread = true;
-        player.save();
-        coach.render();
-      }
-      predict(i);
-      $('choices').children[i].focus();
-    };
+    choice.onclick=()=>choosePrediction(i);
     choice.setAttribute('aria-pressed', String(selected === i));
     return choice;
   }));
@@ -255,6 +371,13 @@ function checks(results) {
   }));
 }
 
+// Promote a single next action as a lesson moves from editing to completion.
+function primaryAction(viewId) {
+  const next = viewId === 'live' ? 'joinRoom' : !$('mission').hidden && ($('advance').hidden ? 'quickRun' : 'advance');
+  for (const id of ['joinRoom', 'quickRun', 'advance']) {
+    $(id).className = id === next ? 'nd-btn nd-btn-primary' : 'nd-btn nd-btn-secondary';
+  }
+}
 function clearResult() {
   $('pipResponse').hidden = true;
   $('pipScene').replaceChildren();
@@ -267,13 +390,14 @@ function clearResult() {
   $('feedback').textContent = 'Run the cell to test your idea.';
   $('feedback').className = 'rover-meta';
   $('advance').hidden = true;
+  primaryAction();
   $('tryPractice').hidden = true;
   $('cellNumber').textContent = '[ ]';
   $('meter').textContent = '';
   checks();
 }
 
-function openMission(mission) {
+function openMission(mission,guided=false,choice) {
   attempt?.abort();
   current = mission;
   record = mission.week ? player.data[mission.id] ??= {} : mission.custom ? mission.draft ??= {} : {};
@@ -281,7 +405,7 @@ function openMission(mission) {
   const caption = (mission.week ? 'Week ' + mission.week : mission.custom ? 'Live' : 'Bonus lab') + ' · ' + mission.site;
   $('location').textContent = caption;
   $('title').textContent = mission.title;
-  $('goal').textContent = mission.goal;
+  $('goal').textContent = mission.target && !mission.hunt ? 'Drive 4 metres per second for 3 seconds. Change + to * to multiply, then run the code.' : mission.goal;
   $('concept').textContent = mission.idea;
   $('pair').textContent = mission.pair;
   $('previous').disabled = mission.week === 1;
@@ -314,21 +438,30 @@ function openMission(mission) {
   clearResult();
   $('meter').textContent = mission.target ? '0 / 12 m' : '';
   drive(mission.week || 1, 0);
+  $('lessonExplanation').hidden=true;
+  const asking=guided&&!record.predicted&&!record.solved&&record.code==null&&choice===undefined;
+  $('predictionStep').open=asking;
+  $('predictionStep').querySelector('summary').textContent=asking?'Make a prediction':'Predict the result';
+  $('predictionStep').ontoggle=()=>{if(!$('predictionStep').open)$('codeStep').hidden=false};
+  $('codeStep').hidden=asking;
+  $('goCode').hidden=!asking;
+  $('missionExtras').open=$('codeTools').open=$('lessonHelp').open=false;
   view('mission');
+  if(choice!==undefined)choosePrediction(choice);
   $('mission').scrollTop = 0;
   const url = new URL(location.href);
-  url.searchParams.delete('today');
+  for (const key of ['today','arcade','voyage','mars','lab','learn','quiz','builder','project'])url.searchParams.delete(key);
   if (mission.week) url.searchParams.set('week', mission.week);
   else url.searchParams.delete('week');
   if (mission.hunt) url.searchParams.set('hunt', '1');
   else url.searchParams.delete('hunt');
-  history.replaceState(null, '', url);
+  if(!initialising) history.replaceState(null, '', url);
   if (mission.week) progress.reset();
 }
 
-function select(mission) {
+function select(mission,guided=false,choice) {
   routes.cancel();
-  openMission(mission);
+  openMission(mission,guided,choice);
   if (compact.matches) $('viewer').scrollIntoView({ block: 'start' });
 }
 $('swapHunt').onclick = () => select(activity(current.week, !current.hunt));
@@ -338,7 +471,7 @@ $('week').onchange = () => {
 };
 $('next').onclick = () => select(activity((current.week || 0) + 1, current.hunt));
 $('previous').onclick = () => select(activity(current.week ? current.week - 1 : 1, current.hunt));
-$('advance').onclick = () => current.week && current.week < missions.length ? $('next').click() : view('map');
+$('advance').onclick = () => current.week && current.week < missions.length ? select(activity(current.week+1,current.hunt),true) : view('map');
 $('back').onclick = () => view('mission');
 $('notes').oninput = () => {
   record.notes = $('notes').value;
@@ -375,6 +508,7 @@ function displayResult(result,source) {
     if (current.week) player.save();
     awards();
     $('advance').hidden = false;
+    primaryAction();
     $('advance').textContent = current.week && current.week < missions.length ? $('next').textContent : 'View mission map';
   }
   cue(passed);
@@ -386,7 +520,7 @@ function displayResult(result,source) {
     const miss = current.target - result.position;
     advice = Math.abs(miss) + (miss > 0 ? ' m short.' : ' m past the beacon.') + ' How many groups of 4 m do you need?';
   }
-  $('feedback').textContent = passed ? message + ' · ' + current.why : advice;
+  $('feedback').textContent = passed ? ($('viewer').classList.contains('rover-study')?'All checks passed. ':message + ' · ') + current.why : advice;
   if(!passed){
     const explain=button('Explain this run step by step');
     explain.id='explainRun';
@@ -394,7 +528,7 @@ function displayResult(result,source) {
     $('errorClinic').append(explain);
     if(current.week&&!current.hunt)$('errorClinic').append(pipComparison(current.week,player,compareDraft,expr=>run({memory:true},'Compare '+expr,expr),()=>attempt?.abort()));
   }
-  if (unlock) {
+  if (unlock && !$('viewer').classList.contains('rover-study')) {
     const paint = button('New paint · ' + unlock.name + ' →');
     paint.onclick = () => view('map');
     $('feedback').append(document.createElement('br'), paint);
@@ -430,6 +564,7 @@ async function run(trace = false, focus, probe) {
   if (attempt || games.active()) return;
   routes.cancel();
   view('mission');
+  if ($('codeStep').hidden) writeCode();
   clearResult();
   const ticket = !trace && live.capture();
   const job = new AbortController();
@@ -590,7 +725,9 @@ const clearImport = portability(player, () => {
   flight.reset();
   games.reset();
   learn.reset();
+  forgetPlace();
   select(missions[0]);
+  launch.open('home');
 });
 offlineControls();
 $('forget').onclick = () => { $('confirm').hidden = false; };
@@ -612,7 +749,9 @@ $('erase').onclick = () => {
   $('fileInfo').hidden = true;
   $('fileInfo').textContent = '';
   bonus = null;
+  forgetPlace();
   select(missions[0]);
+  launch.open('home');
   notebook.dispose();
   log.clear();
 };
@@ -637,9 +776,12 @@ $('timerButton').onclick = () => {
 };
 
 $('emptyState').hidden = true;
+let initialising=true;
 const initialParams = new URL(location.href).searchParams;
+
 const week = Number(initialParams.get('week'));
 openMission(activity(week, new URL(location.href).searchParams.get('hunt') === '1') || missions[0]);
+initialising=false;
 const params = new URL(location.href).searchParams;
 games.init(params);
 if (!games.active() && params.has('mars')) flight.open(params.get('mars'), current.week);
@@ -652,6 +794,7 @@ if (!games.active() && params.has('voyage')) home.open(params.get('voyage'),curr
 if (!games.active() && (initialParams.has('today') || !['room','live','week','hunt','builder','voyage','learn','arcade','mars'].some(k => initialParams.has(k)))) {
   launch.open(initialParams.get('today') || 'home', week, Number(initialParams.get('project')) - 1);
 }
+staffEntry=initialParams.has('live')&&!initialParams.has('room');
 live.init();
 window.addEventListener('pagehide', () => {
   live.stop();

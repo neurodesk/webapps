@@ -428,7 +428,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
           player.data[key]={parts:[...e.parts],solved:!!old?.solved};
           player.save();
         }
-        save.textContent='Added to Today · Class challenge library';
+        save.textContent='Added to Play · Class challenges';
       });
       stage.append(save);
     }

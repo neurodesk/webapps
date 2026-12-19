@@ -8,7 +8,7 @@ function create(tag, text, style = '') {
   return node;
 }
 
-export function tutor(player, select, current) {
+export function tutor(player, select, current, view) {
   function path() {
     const [mission, reason] = recommendation(player.data, current().week || 1);
     const title = create('strong', 'Your next step · Week ' + mission.week);
@@ -75,7 +75,7 @@ export function tutor(player, select, current) {
           card.hidden = true;
           document.querySelector('#editor .cm-content')?.focus();
         } else if (guided) render();
-        else document.querySelector('[data-view="map"]').click();
+        else view('map');
       };
       form.replaceWith(create('span', 'Correct! ' + hint, 'rover-success'), next);
     };

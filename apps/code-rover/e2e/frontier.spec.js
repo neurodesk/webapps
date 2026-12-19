@@ -1,5 +1,6 @@
 import {progressKey} from '../src/save-keys.js';
 import { semesterKey } from '../src/save-keys.js';
+import { pickActivity } from './activity-picker.js';
 import './constellation.js';
 import './living.js';
 import './live3.js';
@@ -16,16 +17,15 @@ import { traceCard, today } from '../src/study-bank.js';
 import { robotModel } from '../src/traverse.js';
 import { scene } from '../src/lenses.js';
 
-test('Four Today choices and the friends shortcut lead to the valley, a real programmable scout, and a hidden paint reward', async ({
+test('Four destinations and the friends shortcut lead to the valley, a real programmable scout, and a hidden paint reward', async ({
   page: p,
 }) => {
   test.setTimeout(150000);
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home');
-  await expect(p.locator('#dayChoices button')).toHaveCount(4);
-  for (const id of ['startDay', 'todayJoin', 'dayPlay', 'prepare'])
-    await expect(p.locator('#' + id)).toBeVisible();
-  await p.click('#dayPlay');
+  await expect(p.locator('.nd-view-tab')).toHaveText(['Home','Learn','Play','Revise']);
+  await expect(p.locator('#joinLive')).toBeVisible();
+  await p.click('[data-view=arcade]');
   await p.click('#friends');
   await p.selectOption('#clubPicker', '2');
   await p.click('#friendScout');
@@ -48,7 +48,9 @@ test('Four Today choices and the friends shortcut lead to the valley, a real pro
   await p.selectOption('#todayMode', 'friends');
   await expect(p.locator('#clubPicker')).toHaveValue('2');
   await p.click('#dayHome');
-  await p.click('#prepare');
+  await p.click('[data-view=paper]');
+  await p.getByText('More revision options',{exact:true}).click();
+  await p.click('#journeyNow');
   await expect(p.locator('#journeyRange')).toBeVisible();
 });
 test('Visual models respond to input, seven-day recall uses local dates and replay checkpoints stop progression', async ({
@@ -79,7 +81,8 @@ test('Visual models respond to input, seven-day recall uses local dates and repl
     localStorage.setItem(k, JSON.stringify(data));
   }, [today() - 7,progressKey]);
   await p.goto('./?today=home');
-  await p.click('#dueFollow');
+  await expect(p.locator('#dayChoices').locator('..')).toContainText('Seven-day check');
+  await p.click('#startDay');
   await expect(p.locator('#launchPanel')).toContainText('Seven-day recall');
   await p.fill('#followPrint', 'wrong');
   await p.click('#followCommit');
@@ -246,6 +249,8 @@ test('Campus timetable, private replay and runnable slides fit a small screen', 
   await p.setViewportSize({ width: 320, height: 760 });
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home&week=8');
+  await p.click('[data-view=arcade]');
+  await p.click('#exploreCampus');
   await expect(p.locator('#todayQuiz')).toContainText('Quiz 6');
   await expect(p.locator('#launchPanel')).toContainText('Dictionaries and debugging');
   await p.click('#weeklySlides');
@@ -261,7 +266,7 @@ test('Campus timetable, private replay and runnable slides fit a small screen', 
   await p.selectOption('#todayMode', 'review');
   await expect(p.locator('#launchPanel')).toContainText('private rehearsal');
   for (const mode of ['home', 'slides', 'assignment', 'ai', 'arena', 'memory', 'sandbox']) {
-    await p.selectOption('#todayMode', mode);
+    await pickActivity(p, mode);
     expect(await p.evaluate(() => document.documentElement.scrollWidth), mode).toBeLessThanOrEqual(320);
   }
 });

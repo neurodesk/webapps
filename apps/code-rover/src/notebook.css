@@ -1,3 +1,6 @@
+#dayChoices .rover-choices > button { min-height: 44px; font-size: 1rem; }
+.rover-study :is(#landscape, #startLandscape, #reward, #predictPoints, #pipScene canvas) { display: none; }
+#launchPanel:has(> #activityMenu), #mission > .rover-lab:has(#codeStep[hidden]) { max-width: 48rem; }
 .rover-lab { display: grid; gap: var(--nd-space-md); max-width: 1200px; margin: 0 auto; line-height: 1.5; font-size: 0.9rem; }
 .rover-lab > * { min-width: 0; }
 .rover-header, .rover-bar, .rover-choices { display: flex; gap: var(--nd-space-sm); align-items: center; flex-wrap: wrap; }
@@ -23,13 +26,10 @@
 .rover-routes { display: grid; gap: var(--nd-space-sm); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
 .rover-routes > button { min-height: 64px; text-align: left; align-items: start; flex-direction: column; gap: var(--nd-space-xs); padding: var(--nd-space-md); }
 .rover-badge { border: 1px solid var(--nd-color-border-light); border-radius: var(--nd-radius-sm); padding: var(--nd-space-sm); display: grid; }
-.rover-badge > small { font-size: 0.75rem; }
 .rover-success { color: var(--nd-color-success); }
 .rover-choice { font-size: 1.15rem; padding: var(--nd-space-sm) var(--nd-space-md); background: var(--nd-color-surface-elevated); }
-.rover-lab:has(#project) { font-size: 1.15rem; }
-.rover-lab #project { background: var(--nd-color-surface); font-size: 1.15rem; }
+.rover-lab:has(#project), .rover-lab #project { font-size: 1.15rem; }
 .rover-block:empty, .rover-code:empty { display: none; }
-.rover-lab:has(#project) .rover-goal { font-size: 1.25rem; }
 @media (max-width: 1040px) {
   .rover-grid { grid-template-columns: minmax(0, 1fr); }
   .rover-panorama { height: clamp(110px, 28vw, 180px); }

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { robots, project } from '../src/engineering.js';
 
 const click = (p, id) => p.locator('#' + id).click();
-const change = (p, mode) => p.locator('#todayMode').selectOption(mode);
+import { pickActivity as change } from './activity-picker.js';
 test('Tutorial worksheets and solutions share a set number without leaking the private solution', async ({
   page: p,
 }) => {
@@ -44,7 +44,8 @@ test('Today prioritises the current week, schedules confident mistakes and recov
   page: p,
 }) => {
   await p.goto('./');
-  await expect(p.locator('#startDay')).toContainText('Start week 1');
+  await expect(p.locator('#dayChoices')).toContainText('What number will Python print?');
+  await change(p,'campus');
   await p.locator('#todayWeek').selectOption('6');
   await expect(p.locator('#todayQuiz')).toContainText('Quiz 4');
   await p.locator('#todayWeek').selectOption('1');
@@ -75,7 +76,7 @@ test('Today prioritises the current week, schedules confident mistakes and recov
   await check(p, 'mockMessage', 'Self-rated syntax');
   expect(await p.evaluate(() => sessionStorage.getItem('engg1001:mock:1'))).toBeNull();
   await click(p, 'dayHome');
-  await click(p, 'startDay');
+  await click(p, 'predictHome1');
   await expect(p.locator('#editor')).toBeVisible();
 });
 test('Pausing Python and changing both a global and a local value leaves the cell intact', async ({ page: p }) => {
@@ -83,6 +84,7 @@ test('Pausing Python and changing both a global and a local value leaves the cel
   await p.goto('./?week=1');
   const code = 'a = 3\nb = a + 2\nprint(b)';
   await edit(p, 'mission', code);
+  await p.click('#codeTools > summary');
   await click(p, 'runToLine');
   await check(p, 'traceNote', 'Paused before');
   await p.locator('#changeValue').fill('12');
@@ -157,7 +159,7 @@ test('Today has accessible form labels and stays in bounds at 320 px with reduce
   await p.setViewportSize({ width: 320, height: 850 });
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home');
-  await p.locator('#startDay').waitFor();
+  await p.locator('#dayChoices').waitFor();
   await p.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
   for (const mode of [
     'home',

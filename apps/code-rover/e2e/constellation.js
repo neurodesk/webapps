@@ -17,7 +17,7 @@ test('Constellation · phone, keyboard, retained Python and voluntary local part
     { key: progressKey, old: previousProgress },
   );
   const saved = () => p.evaluate((key) => JSON.parse(localStorage.getItem(key)), progressKey);
-  await p.goto('./?week=8&today=home');
+  await p.goto('./?week=8&today=campus');
   await p.getByText('Outfit the crew', { exact: true }).click();
   await p.selectOption('#pilotKit0', '2');
   expect((await saved())['orbit-1'].suit[0]).toBe(2);

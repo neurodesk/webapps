@@ -133,7 +133,8 @@ try {
   await closeRoom();
   await expect(display.locator('body')).toContainText('Waiting for');
   await host.reload();
-  await host.locator('[data-view="live"]').click();
+  await host.locator('[data-view="tutor"]').click();
+  await click(host, 'goLive');
   await click(host, 'startScheduled');
   await see(host, 'classPlanet', 'Landing pad online');
   await see(host, 'semesterBoard', 'Pennants');

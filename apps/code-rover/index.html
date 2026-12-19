@@ -32,7 +32,7 @@
       <details class="nd-sidebar-section" id="taskSection" open hidden>
         <summary class="nd-section-title">Python lab</summary>
         <div class="nd-section-content">
-          <button id="runButton" class="nd-btn nd-btn-primary" type="button" aria-keyshortcuts="Shift+Enter">
+          <button id="runButton" class="nd-btn nd-btn-secondary" type="button" aria-keyshortcuts="Shift+Enter">
             <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1 15 8 3 15Z"/></svg>
             Run code
           </button>
@@ -76,7 +76,7 @@
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
         <p id="emptyState" class="nd-viewer-empty">Opening the mission notebook…</p>
-        <section id="today" class="nd-viewer-report nd-report-flow" aria-label="Today" hidden>
+        <section id="today" class="nd-viewer-report nd-report-flow" aria-label="Student workspace" hidden>
           <div id="launchPanel" class="rover-lab nd-report-form"></div>
         </section>
         <section id="mission" class="nd-viewer-report nd-report-flow" aria-label="Mission notebook" hidden>
@@ -86,15 +86,7 @@
                 <div class="rover-meta" id="location"></div>
                 <strong class="rover-title" id="title" role="heading" aria-level="1"></strong>
               </div>
-              <div class="rover-choices">
-                <span class="rover-reward" id="reward"></span>
-                <button id="beginVoyage" class="nd-btn nd-btn-secondary" type="button">My first program</button>
-                <button id="walkthrough" class="nd-btn nd-btn-secondary" type="button">Learn step by step</button>
-                <button id="explore" class="nd-btn nd-btn-secondary" type="button">Playground</button>
-                <button id="toColony" class="nd-btn nd-btn-secondary" type="button">Build on Mars</button>
-                <button id="swapHunt" class="nd-btn nd-btn-secondary" type="button">Bug Hunt</button>
-                <button id="openScramble" class="nd-btn nd-btn-secondary" type="button">Scramble</button>
-              </div>
+              <div id="lessonDisplay"></div>
             </div>
             <div class="rover-choices" id="liveStrip" hidden>
               <button id="showRoom" class="nd-btn nd-btn-secondary">Back to rally</button>
@@ -144,8 +136,23 @@
                 <span class="rover-meta" id="traceNote"></span>
               </div>
             </section>
+            <details id="predictionStep" class="rover-stack">
+              <summary>Predict the result</summary>
+                <section class="rover-cell" id="predictionPanel">
+                  <div class="rover-bar"><strong id="predictionLabel">Predict first</strong><span class="rover-reward" id="predictPoints"></span></div>
+                  <div class="rover-block">
+                    <div id="question"></div>
+                    <pre class="rover-code" id="questionStarter"></pre>
+                    <div id="choices" class="rover-choices"></div>
+                    <div class="rover-meta" id="reason" aria-live="polite" hidden></div>
+                  </div>
+                </section>
+              <button id="goCode" type="button" class="nd-btn nd-btn-secondary">Go to the editor</button>
+            </details>
+            <div class="rover-stack" id="codeStep">
+            <div id="lessonExplanation" class="rover-success" role="status" hidden></div>
             <div class="rover-header">
-              <div class="rover-goal" id="goal"></div>
+              <div class="rover-goal" id="goal" tabindex="-1"></div>
               <strong class="rover-meter" id="meter"></strong>
             </div>
             <div class="rover-grid">
@@ -153,11 +160,8 @@
                 <div class="rover-bar nd-report-form">
                   <strong>Python</strong>
                   <span class="rover-meta" id="cellNumber">[ ]</span>
-                  <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="reset">Reset cell</button>
-                  <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="visualise" title="Run once and replay the steps privately">Visualise</button>
-                  <label for="pauseLine">Line</label><input id="pauseLine" type="number" value="2" min="1" max="1000"/>
-                  <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="runToLine">Run to line</button>
-                  <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="quickRun" title="Shift + Enter">▶ Run</button>
+                  <button class="nd-btn nd-btn-secondary" type="button" id="pipHint">Ask Pip</button>
+                  <button class="nd-btn nd-btn-primary" type="button" id="quickRun" title="Shift + Enter">Run code</button>
                 </div>
                 <div id="editor"></div>
                 <div class="rover-block nd-report-form" id="standardInput" hidden>
@@ -171,31 +175,50 @@
                   <pre id="output" class="rover-code"></pre>
                   <img id="plot" class="rover-plot" alt="Matplotlib output from your Python cell" hidden />
                   <div class="rover-meta" id="feedback"></div>
+                  <button class="nd-btn nd-btn-secondary" id="advance" type="button" hidden>Continue</button>
                   <details id="pipResponse" hidden><summary id="pipSays"></summary><div id="pipScene" class="rover-stack"></div></details>
                   <div class="rover-stack" id="errorClinic"></div>
                   <div class="rover-stack nd-report-form" id="localTutor"></div>
                   <button id="coachLink" class="nd-btn nd-btn-secondary" hidden></button>
                   <div id="finishMission" hidden></div>
                   <button id="tryPractice" class="nd-btn nd-btn-secondary" hidden></button>
-                  <button class="nd-btn nd-btn-secondary" id="advance" type="button" hidden>Next mission →</button>
                 </div>
               </section>
               <div class="rover-stack">
-                <section class="rover-cell" id="predictionPanel">
-                  <div class="rover-bar"><strong id="predictionLabel">Predict first</strong><span class="rover-reward" id="predictPoints"></span></div>
-                  <div class="rover-block">
-                    <div id="question"></div>
-                    <div id="choices" class="rover-choices"></div>
-                    <div class="rover-meta" id="reason" aria-live="polite" hidden></div>
-                  </div>
-                </section>
                 <section class="rover-cell">
                   <div class="rover-bar"><strong>Mission checks</strong></div>
                   <div id="checks" class="rover-block"></div>
                 </section>
-                <div class="rover-block" id="concept"></div>
+                <details class="rover-stack" id="lessonHelp">
+                  <summary>Explanation and worked solution</summary>
+                  <div class="rover-block" id="concept"></div>
+                  <button type="button" class="nd-btn nd-btn-secondary" id="lessonAnswer">Show worked solution</button>
+                </details>
+                <details id="codeTools" class="rover-stack nd-report-form">
+                  <summary>Debug, reset or download</summary>
+                  <div class="rover-bar">
+                  <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="reset">Reset cell</button>
+                  <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="visualise" title="Run once and replay the steps privately">Visualise</button>
+                  <label for="pauseLine">Line</label><input id="pauseLine" type="number" value="2" min="1" max="1000"/>
+                  <button class="nd-btn nd-btn-secondary nd-btn-sm" type="button" id="runToLine">Run to line</button>
+                    <button id="lessonDownload" class="nd-btn nd-btn-secondary" type="button">Download notebook</button>
+                  </div>
+                </details>
                 <div class="rover-cell rover-block nd-report-form" id="coaching" hidden></div>
               </div>
+            </div>
+            <details class="rover-stack" id="missionExtras">
+              <summary>More ways to practise</summary>
+              <div class="rover-choices">
+                <span class="rover-reward" id="reward"></span>
+                <button id="beginVoyage" class="nd-btn nd-btn-secondary" type="button">My first program</button>
+                <button id="walkthrough" class="nd-btn nd-btn-secondary" type="button">Learn step by step</button>
+                <button id="explore" class="nd-btn nd-btn-secondary" type="button">Playground</button>
+                <button id="toColony" class="nd-btn nd-btn-secondary" type="button">Build on Mars</button>
+                <button id="swapHunt" class="nd-btn nd-btn-secondary" type="button">Bug Hunt</button>
+                <button id="openScramble" class="nd-btn nd-btn-secondary" type="button">Scramble</button>
+              </div>
+            </details>
             </div>
           </div>
         </section>
@@ -327,7 +350,7 @@
             <div class="rover-header">
               <div>
                 <div class="rover-meta" id="classIdentity">ENGG1001 · Live classroom</div>
-                <strong class="rover-title" id="classTitle">Rover rally</strong>
+                <strong class="rover-title" id="classTitle">Live classroom</strong>
               </div>
               <strong class="rover-reward" id="roomClock"></strong>
             </div>
@@ -345,7 +368,7 @@
                     <label for="roomCode">Room code from your lecturer</label>
                     <input id="roomCode" type="text" required maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="8 characters" />
                   </div>
-                  <button class="nd-btn nd-btn-secondary" id="joinRoom">Join rally</button>
+                  <button class="nd-btn nd-btn-secondary" id="joinRoom">Join class</button>
                   <details class="rover-stack">
                     <summary>Prepare Python before class</summary>
                     <p class="rover-meta">Optional download on this device. Use Wi-Fi and leave this tab open. You can join while it loads.</p>
@@ -361,8 +384,8 @@
                     <span role="status" class="rover-meta" id="earlyStatus"></span>
                   </details>
                 </form>
-                <section class="rover-cell rover-block">
-                  <strong class="rover-goal">Host a rally</strong>
+                <section class="rover-cell rover-block" id="staffRoom" hidden>
+                  <strong class="rover-goal">Lecturers and tutors</strong>
                   <span>Choose a week, run a class vote and launch a coding challenge.</span>
                   <button type="button" id="createRoom" class="nd-btn nd-btn-secondary">Create lecturer room</button>
                   <button type="button" id="openTutorDesk" class="nd-btn nd-btn-secondary">Tutor desk ↗</button>
@@ -585,7 +608,7 @@
         <section id="tutor" class="nd-viewer-report nd-report-flow" aria-label="Tutor view" hidden>
           <div class="rover-lab">
             <div class="rover-header"><div class="rover-meta" id="tutorWeek"></div>
-              <button class="nd-btn nd-btn-secondary" id="goLive">Open live classroom</button>
+              <button class="nd-btn nd-btn-secondary" id="goLive">Create or manage a class</button>
             </div>
             <div class="rover-stack nd-report-form" id="teachingPlan"></div>
             <div class="rover-stack nd-report-form" id="planner"></div>
@@ -666,11 +689,10 @@
       <button id="cancelButton" class="nd-btn-cancel" type="button" title="Stop running" aria-label="Stop running" hidden>×</button>
     </footer>
     <template id="aboutContent">
-      <p>Build 14 stations in Mars, pilot a rover across hidden tracks or work through a station escape with classmates. The Map tracks practice, offers a personal notebook portfolio and unlocks a practice certificate.</p>
-      <p>Learn includes guided examples, revision, weekly quiz training, a printable question bank, assertion challenges and 14 engineering simulations. Earn 40 XP at each expedition stop. Tutor includes rehearsals and 50-minute teaching plans.</p>
-      <p>Open Arcade to order Python lines, sit a timed practice paper or customise your rover. Tutor includes a private mission builder. In Live, a lecturer can lead a second vote after discussion or set a shared boss challenge.</p>
-      <p>Code Rover is an ENGG1001 practice lab. Predict, change one thing, run the Python cell and explain the result. Every week is open. Earn 10 XP per prediction and 50 per mission. Retry as often as you like. The bonus route is unscored.</p>
-      <p>Each run starts with fresh names. Choose Map for your awards, Paper for a written exercise or Tutor for a projection and pair timer. Download your current cell and checks as a Jupyter notebook. Practice results do not count towards course marks. Use Live for a class rally. On the Map, personalised practice adapts to your predictions and coding attempts.</p>
+      <p>Practise Python for ENGG1001. Start with a prediction on Home, change the code and run it. You can try again as often as you like. Practice is ungraded.</p>
+      <p>Learn opens all 14 weeks, the textbook and your progress map. Play opens the Mars campus, simulations and arcade. Revise suggests a practice session and offers written papers. All activities lets you search by name.</p>
+      <p>Choose Study mode for a plain editor. Ask Pip for a hint. Each run starts with fresh names. Open Debug, reset or download to replay your code or take a Jupyter notebook with you.</p>
+      <p>Use Join class with a room code from your lecturer. Staff opens teaching plans and room creation. Tools holds optional file imports, offline practice and backups.</p>
     </template>
     <template id="privacyContent">
       <p>Clubs, event results and predicted outputs go to the room service. Written blackout drafts stay on this device. The room records whether a prediction was correct. You can share earlier results for a matched follow-up. The lecturer sees feedback, matched results and time to first error-free run in groups of three or more. Club points and grouped results can be saved in the lecturer’s semester record.</p>
@@ -678,7 +700,7 @@
       <p>Assessment dates, worked-example mistakes, paper drafts and Mars designs stay with your local progress. The current classroom editor can recover from this tab’s session storage. Leaving or ending a room clears it. Live uses brief connection checks and reports slow links and Python startup failures as class counts.</p>
       <p>Tutor and lecturer remote files are private keys. Invited tutors see class questions before publication and the help queue with rover names. The tablet remote can request pauses and activity changes. Crew games share numeric submissions, team bids, evidence and votes with the room service. Code Golf sends the short expression for scoring. A small crew can reveal an individual choice.</p>
       <p>Sharing with the solution gallery is optional. Only paste your own work without names or personal data. The lecturer reviews the excerpt and can display it to the room as text. Withdraw before voting opens. Others may copy displayed content. Weekly ratings are sent to the room, which records participation. Lecturer reports retain aggregate ratings for groups of at least three. Local recaps, missed exercises, seven-day practice and the shared city map stay with your private progress. Engineering rounds transmit numeric answers or a six-speed table. Only your selected projects and local lecture examples go into a curated notebook. Review its contents before sharing. Lecturers can keep room observations in this tab until they leave.</p>
-      <p>Today keeps practice, confidence history and the Tycoon settlement with local progress. Timed mock drafts use this tab’s session storage until you record marks, discard the paper or clear your work. Earlier copies and coding recordings last until the room closes, you leave or the page reloads. Finished lecture recordings remain available in the Live lobby until discarded or reloaded. Coding replay files include the recorded code and checkpoint answers. Read and trust the source before running imported code. A fresh Python worker still has browser capabilities.</p>
+      <p>Home remembers the last activity and week on this device when saving is on. Your journal keeps practice, confidence history and the Tycoon settlement with local progress. Timed mock drafts use this tab’s session storage until you record marks, discard the paper or clear your work. Earlier copies and coding recordings last until the room closes, you leave or the page reloads. Finished lecture recordings remain available in the Live lobby until discarded or reloaded. Coding replay files include the recorded code and checkpoint answers. Read and trust the source before running imported code. A fresh Python worker still has browser capabilities.</p>
       <p>Live diagnostics send choices. The room keeps group totals and a participation flag. The campaign shares counterexamples, numeric handoffs, speed profiles and rankings. Demo code is public to the room. Private forks stay local. Trading shares offered arithmetic functions with the lecturer, then the room on approval. Completed relay stations and group results carry into the lecturer’s semester record.</p>
       <p>Voyage keeps local drafts, error counts and route choices with your progress. Paper camera photos and notes stay in the open view. Digit recognition and topic suggestions run on this device only when selected. Live activities share Python readiness, choices, completed parts and numeric submissions. Puzzle text goes to the lecturer for review and may be displayed to everyone. Leave names and personal information out. Recaps contain group counts. Health checks use a separate test record.</p>
       <p>Mars shares numeric results only when you submit to a room. Leading speeds are shared for race replays. Squad members see the progress of their locks. Each room counts one contribution per seat per station.</p>

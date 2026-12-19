@@ -2,21 +2,26 @@ import { test, expect } from '@playwright/test';
 import { emergency } from '../src/odyssey.js';
 import { playbook, petBook } from '../src/football.js';
 import { previousSemester, semesterKey, progressKey } from '../src/save-keys.js';
-const mode = (p, key) => p.selectOption('#todayMode', key);
-test('Odyssey · mobile entry actions precede the example picker and follow the screen size', async ({
+import { pickActivity as mode } from './activity-picker.js';
+test('Odyssey · the first exercise and course tools remain accessible at phone and desktop widths', async ({
   page: p,
 }) => {
   await p.setViewportSize({ width: 320, height: 740 });
   await p.goto('./?today=home');
-  await expect(p.locator('#controls #dayChoices button')).toHaveCount(4);
+  await expect(p.locator('#dayChoices button')).toHaveCount(3);
+  if (await p.locator('#controls').isVisible()) await p.click('#showTools');
+  await expect(p.locator('#predictHome1')).toBeInViewport();
+  await p.click('#showTools');
   await expect(p.locator('select[data-neurodesk-example]')).toBeVisible();
-  await expect(p.locator('#prepare')).toBeInViewport();
+  await p.click('#showTools');
   await p.setViewportSize({ width: 1260, height: 820 });
   await expect(p.locator('#today #dayChoices')).toBeVisible();
   await p.setViewportSize({ width: 390, height: 830 });
-  await expect(p.locator('#controls #dayChoices')).toBeVisible();
-  await p.click('#prepare');
+  await expect(p.locator('#today #dayChoices')).toBeVisible();
+  await p.click('[data-view=paper]');
   await expect(p.locator('#dayChoices')).toHaveCount(0);
+  await p.getByText('More revision options',{exact:true}).click();
+  await p.click('#journeyNow');
   await expect(p.locator('#todayMode')).toHaveValue('journey');
 });
 test('Odyssey · students can type a date one digit at a time without losing a saved deadline', async ({

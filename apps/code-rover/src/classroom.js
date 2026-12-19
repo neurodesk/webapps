@@ -227,7 +227,7 @@ function poll(s, send, changed) {
 
 import {metered} from './kernel.js';
 import {recordLesson} from './after-class.js';
-export function classroom({ player,awards,canFollow,openPractice,view, select, current, notebook, earn, lesson, joinField, joinFlight, endFlight }) {
+export function classroom({ player,awards,onRoomChange,canFollow,openPractice,view, select, current, notebook, earn, lesson, joinField, joinFlight, endFlight }) {
   let state, room, playing, pending, custom, offset = 0, connected = false, runNumber = 0;
   let warmup, progressTimer, finishGuard, guarded = false;
   const lowData=$('lowData');
@@ -457,7 +457,9 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     $('pace').open = false;
     show('missionPace', false);
     show('roomPace', false);
+    if (state) $('staffRoom').hidden = !state.host;
     room = state = playing = null;
+    onRoomChange();
     custom = null;
     show('bossStrip', false);
     clearTimeout(warmup);
@@ -475,7 +477,8 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     $('finishSlot').append($('finishQuestion'));
     $('finishNumber').value = $('roomCode').value = $('inviteText').value = '';
     for (const id of ['conceptMap','roster', 'historyTable', 'misses', 'leaders', 'classStats', 'voteList', 'deskTally', 'deskHands', 'paceTotals']) $(id).replaceChildren();
-    $('classTitle').textContent = 'Rover rally';
+    $('joinLive').textContent='Join class';
+    $('classTitle').textContent = 'Live classroom';
     $('classIdentity').textContent = 'ENGG1001 · Live classroom';
     $('roomClock').textContent = '';
     show('lounge', true);
@@ -617,8 +620,11 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     const follow=!s.host&&!s.hold&&stepKey&&stepKey!==incoming&&$('followRoom').checked;
     if(!s.hold)stepKey=incoming;
     show('followControls',!s.host);
+    const joined=!state;
     state = s;
+    $('joinLive').textContent='Return to class';
     room = id;
+    if(joined)onRoomChange();
     offset = s.now - Date.now();
     runNumber = Math.max(runNumber, s.me?.runs || 0);
     status('', true);
@@ -831,7 +837,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
   };
   $('askLive').onclick = $('raiseHand').onclick = () => send({ type: 'help', value: !state.me.help });
   $('locateBoss').onclick = () => $('classRover').scrollIntoView({ block: 'center' });
-  $('goLive').onclick = $('showRoom').onclick = () => view('live');
+  $('showRoom').onclick = () => view('live');
 
   return {
     contest(week) {

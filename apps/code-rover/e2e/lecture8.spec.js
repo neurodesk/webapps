@@ -9,6 +9,8 @@ test('a narrow keyboard journey through the campus and one recommended step', as
   await p.setViewportSize({ width: 320, height: 720 });
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto('./?today=home&week=8');
+  await p.click('[data-view=arcade]');
+  await p.click('#exploreCampus');
   await p.getByText('Explore on foot or drive a rover', { exact: true }).click();
   await p.locator('#walkRight').focus();
   await p.keyboard.press('ArrowRight');
@@ -20,14 +22,15 @@ test('a narrow keyboard journey through the campus and one recommended step', as
   await p.selectOption('#campusSuit', '3');
   expect(await p.evaluate((k) => JSON.parse(localStorage.getItem(k)).avatar, progressKey)).toBe(39);
   expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
-  await p.click('#simpleHome');
-  await expect(p.locator('#dayChoices button')).toHaveCount(1);
-  await p.reload();
-  await expect(p.locator('#dayChoices button')).toHaveCount(1);
-  await p.click('#startDay');
-  await expect(p.locator('#dayHome')).toBeVisible();
   await p.click('#dayHome');
-  await p.click('#simpleHome');
+  await expect(p.locator('#dayChoices [role=group]')).toHaveCount(1);
+  await p.reload();
+  await expect(p.locator('#dayChoices [role=group]')).toHaveCount(1);
+  await p.press('#predictHome1','Enter');
+  await expect(p.locator('#week')).toHaveValue('week-8');
+  await p.click('[data-view=today]');
+  await expect(p.locator('#startDay')).toBeVisible();
+  await p.click('#activityMenu > summary');
   await expect(p.locator('#todayMode')).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -121,6 +124,7 @@ test('Week 9 Friday plots render in local demos, forks and lecture notes only', 
     await Promise.all([verify(p.locator('#campaignFeedback')), verify(student.locator('#campaignFeedback'))]);
     await expect(display.locator('img.rover-plot')).toHaveCount(0);
     await student.click('[data-view="today"]');
+    await student.click('#activityMenu > summary');
     await student.selectOption('#todayMode', 'notes');
     const example = student.locator('#launchPanel summary').filter({ hasText: 'Python example' });
     await example.click();
@@ -162,6 +166,7 @@ test('Friday launch, projected demo and downloadable learner notebook', async ({
     await expect(display.locator('body')).toContainText('volts');
     await expect(student.locator('#forkDemo')).toBeVisible();
     await student.click('[data-view="today"]');
+    await student.click('#activityMenu > summary');
     await student.selectOption('#todayMode', 'notes');
     await student.locator('#launchPanel summary').filter({ hasText: 'Python example' }).click();
     await p.check('#syncDemo');

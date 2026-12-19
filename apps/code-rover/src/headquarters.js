@@ -144,7 +144,7 @@ export function headquarters(ctx) {
   move();
   function go(w) {
     cue();
-    open('home', w);
+    open('campus', w);
     const next = document.getElementById('planet' + w);
     if (next && next.closest('details')) next.closest('details').open = true;
     next?.focus({ preventScroll: true });

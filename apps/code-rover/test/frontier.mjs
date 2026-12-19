@@ -79,6 +79,8 @@ try {
   const blind = await start('blackout');
   assert(!Object.hasOwn(blind.question, 'answer'));
   await a.locator('[data-view="mission"]').click();
+  await a.click('#startLesson');
+  if (await a.locator('#goCode').isVisible()) await a.click('#goCode');
   await click(a, 'quickRun');
   await expect(a.locator('#feedback')).toContainText('paused');
   await a.locator('[data-view="live"]').click();

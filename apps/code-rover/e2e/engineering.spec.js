@@ -38,6 +38,7 @@ test('a returning student schedules a mistake, checks paper code and locates a w
   await p.click('#editor .cm-content');
   await p.keyboard.press('ControlOrMeta+a');
   await p.keyboard.insertText('x = 4\ndef boost(x):\n    x = x + 2\n    return x\nprint(boost(x))');
+  await p.click('#codeTools > summary');
   await p.click('#visualise');
   await p.locator('#traceTutor > summary').click({ timeout: 90000 });
   await p.fill('#predictTrace', '3');

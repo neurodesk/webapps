@@ -53,7 +53,7 @@ export function dailyCard({ player, week, open }) {
       node('strong', label + ' · ' + count + ' / ' + rows.length + ' independent'),
       group(
         ...rows.map((r) =>
-          action('pathWeek' + r.w, (r.strong ? '★ ' : '☆ ') + aim(r.w), () => open('home', r.w)),
+          action('pathWeek' + r.w, (r.strong ? '★ ' : '☆ ') + aim(r.w), () => open('campus', r.w)),
         ),
       ),
     );

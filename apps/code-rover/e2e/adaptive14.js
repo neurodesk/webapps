@@ -11,6 +11,7 @@ test('Personal workbook · keyboard search, matching private guide and phone lay
   await p.setViewportSize({ width: 320, height: 800 });
   await p.addInitScript(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [progressKey, old]);
   await p.goto('./?today=home&week=8');
+  await p.click('#activityMenu > summary');
   await p.fill('#activitySearch', 'workbook');
   await p.press('#activitySearch', 'Enter');
   await expect(p.locator('#networkMock')).toBeFocused();

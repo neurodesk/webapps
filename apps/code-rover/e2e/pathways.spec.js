@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { traceCard, writing } from '../src/study-bank.js';
 import { series } from '../src/measurements.js';
 const click = (p, id) => p.locator('#' + id).click();
-const choose = (p, mode) => p.locator('#todayMode').selectOption(mode);
+import { pickActivity as choose } from './activity-picker.js';
 async function write(p, id, code) {
   const cell = p.locator('#' + id + ' .cm-content');
   await cell.click();

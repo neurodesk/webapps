@@ -6,7 +6,18 @@ import { assignment } from '../src/orbit-data.js';
 import { definition, reviews } from '../src/critical.js';
 
 const click = (p, id) => p.locator('#' + id).click();
-const go = (p, tab) => p.locator('[data-view="' + tab + '"]').click();
+async function go(p, tab) {
+  await p.click('[data-view='+ (tab==='map'?'mission':tab) +']');
+  if(tab==='map') await p.click('#progressMap');
+  if(tab==='mission'){
+    await p.click('#startLesson');
+    if(await p.locator('#goCode').isVisible()) await p.click('#goCode');
+  }
+  if(tab==='paper'){
+    await p.getByText('More revision options',{exact:true}).click();
+    await p.click('#openPaper');
+  }
+}
 test('a second lecturer tab keeps other plans and recorded sessions when editing', async ({ page, context }) => {
   const other = await context.newPage();
   for (const p of [page, other]) {

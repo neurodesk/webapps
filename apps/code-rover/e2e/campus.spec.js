@@ -10,7 +10,7 @@ test('campus routes, keyboard coaching and device checklist work on a narrow scr
   p.on('pageerror', (e) => errors.push(e.message));
   await p.setViewportSize({ width: 320, height: 720 });
   await p.emulateMedia({ reducedMotion: 'reduce' });
-  await p.goto('./?today=home&week=8');
+  await p.goto('./?today=campus&week=8');
   const fits = async () =>
     expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
   await expect(p.locator('#dailyMission')).toBeVisible();
@@ -185,7 +185,7 @@ test('slow startup never offers the Python controls before their handlers are co
   } finally {
     release();
   }
-  await page.click('#hintButton');
+  await page.click('#pipHint');
   await page.getByRole('button', { name: 'Another hint' }).click();
   await expect(page.locator('#infoDialog')).toContainText('multiplication');
 });

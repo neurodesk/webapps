@@ -58,7 +58,10 @@ test('Scramble accepts real Python in all 14 weeks, preserves drafts and unlocks
   await expect(page.locator('#gear1')).toHaveValue('Deep space dish · Ready');
   await expect(page.locator('#xp')).toContainText('280 XP');
   await page.locator('[data-view="mission"]').click();
+  await page.click('#startLesson');
+  if (await page.locator('#goCode').isVisible()) await page.click('#goCode');
   await expect(page.locator('#editor')).toContainText('4 + 3');
+  if (await page.locator('#controls').isHidden()) await page.click('#showTools');
   await page.locator('#remember').locator('xpath=ancestor::details').locator('summary').click();
   await click(page, 'forget');
   await click(page, 'erase');
@@ -136,6 +139,7 @@ test('an unfinished paper resumes after reload with its deadline, supports cance
   await expect(page.locator('#examItems')).toContainText('Worked answer');
   expect(await deadline()).toBeUndefined();
   await click(page, 'anotherPaper');
+  if (await page.locator('#controls').isHidden()) await page.click('#showTools');
   await page.locator('#remember').locator('xpath=ancestor::details').locator('summary').click();
   await page.locator('#remember').uncheck();
   await click(page, 'startExam');

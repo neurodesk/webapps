@@ -89,6 +89,7 @@ try {
   console.log('QR decoded, balanced assignments, grouped feedback, withdrawal and crew vote totals passed');
   await click(a, 'playRound');
   await expect(a.locator('#title')).toHaveText(hunts[4].title);
+  await a.click('#codeTools > summary');
   await click(a, 'visualise');
   await expect(a.locator('#trace')).toBeVisible({ timeout: 110000 });
   await expect(a.locator('#traceCount')).toContainText('Step 1');
