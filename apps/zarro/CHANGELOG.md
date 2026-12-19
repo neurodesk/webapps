@@ -8,6 +8,7 @@
 
 ### Patch Changes
 
+- Avoid downloading a cached opening image again when browser startup is busy. Give each IndexedDB read and checksum verification time to finish while keeping a timeout for stalled storage.
 - 32e3b21: Allow right-clicking a newly committed measurement to remove it immediately before the next animation frame refreshes NiiVue's cached annotation screen shapes.
 
 ## 0.5.20261218
