@@ -2988,35 +2988,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-linux-x64.tar.gz",
-          "sha256": "9cca4f3685d3dc6b340960148a933c26e9950e9029f0514bdc35ec8eb0e4ab99",
-          "bytes": 43715757,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-linux-x64.tar.gz",
+          "sha256": "eb33a9e6eae65da8092a872845744a99045dbe932efcc9683f776d5f0eb123ec",
+          "bytes": 43716163,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf fireants-0.4.20261119-linux-x64.tar.gz\n./fireants-0.4.20261119-linux-x64/fireants moving.nii.gz fixed.nii.gz results"
+          "command": "tar -xzf fireants-0.6.20261219-linux-x64.tar.gz\n./fireants-0.6.20261219-linux-x64/fireants moving.nii.gz fixed.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-macos-arm64.pkg",
-          "sha256": "2f4a7dc2db824c3bb44d4d9d4245dd34d543b345dbcf0fb704a9f69515d39a0f",
-          "bytes": 37157401,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-macos-arm64.pkg",
+          "sha256": "69a664468fb8ce472061ee1c23f4cf10b10ecb002d33bd37ff4091d607bfc613",
+          "bytes": 37158817,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg fireants-0.4.20261119-macos-arm64.pkg -target /\nfireants self-check\nfireants moving.nii.gz fixed.nii.gz results"
+          "command": "sudo installer -pkg fireants-0.6.20261219-macos-arm64.pkg -target /\nfireants self-check\nfireants moving.nii.gz fixed.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-windows-x64.zip",
-          "sha256": "7b9c8a7e62cebb77b071b6d0b45fece21a21c43695f6df174a1150a50a20a876",
-          "bytes": 33384226,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-windows-x64.zip.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-windows-x64.zip",
+          "sha256": "064a244340eab188e0d69b3249f14a43672057541634e41cace13e846054e62a",
+          "bytes": 33385480,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\fireants-0.4.20261119-windows-x64.zip -DestinationPath .\n.\\fireants-0.4.20261119-windows-x64\\fireants.exe moving.nii.gz fixed.nii.gz results"
+          "command": "Expand-Archive -Path .\\fireants-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\fireants-0.6.20261219-windows-x64\\fireants.exe moving.nii.gz fixed.nii.gz results"
         }
       ],
       "containers": []
