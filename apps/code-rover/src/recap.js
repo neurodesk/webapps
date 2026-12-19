@@ -221,6 +221,8 @@ export function pilot(read, findings=()=>[]) {
     'Read both network replays and the comparison table from the back row',
     'Reconnect during a network shift and check that the desk order counts once',
     'Approve a storm privately and confirm only shortlisted scenarios appear on the projector',
+    'Pause City systems, reconnect during predictions and resume with the same draft',
+    'Compare two Rover GP controllers and read the photo finish from the back row',
   ];
   const measures=['First NumPy run in seconds','Students attempting the first prediction','Correct first predictions','Students attempting the paper problem','Correct paper answers','Students who would play again','Students physically present'].map(label=>{
     const el=node('input');el.type='number';el.min='0';el.max=label.includes('seconds')?'3600':'1200';el.setAttribute('aria-label',label);

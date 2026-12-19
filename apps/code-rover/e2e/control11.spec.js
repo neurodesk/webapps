@@ -1,3 +1,4 @@
+import './simulator17.js';
 import { test, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';

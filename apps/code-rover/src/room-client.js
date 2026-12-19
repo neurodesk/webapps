@@ -21,6 +21,7 @@ export function probe(socket, since, now) {
 export function waitingForAck(action, s) {
   if (!s.me || action.round !== s.round || action.phase !== s.phase) return false;
   const p = s.me;
+  if(action.type==='forecast')return s.prediction?.id===action.poll&&!s.prediction.closed&&p.forecast!==action.poll;
   if (action.type === 'vote') return !p.voted;
   if (action.type === 'run') return p.runs < action.attempt;
   if (action.type === 'answer') return !p.won && p.tries < action.attempt;
@@ -129,7 +130,8 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
         if (snapshot?.round === state.round && snapshot.phase === 'code') pairEvent?.(state.pairEvent);
         return;
       }
-      const resuming = !snapshot || !!snapshot.hold;
+      const firstSnapshot=!snapshot;
+      const resuming = firstSnapshot || !!snapshot.hold;
       if (state.patch) {
         if (!snapshot || state.round !== snapshot.round || state.phase !== snapshot.phase) return;
         const gallery = state.gallery;
@@ -141,7 +143,7 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
       } else snapshot = state;
       for (const [key, action] of pending) {
         if (!waitingForAck(action, snapshot)) pending.delete(key);
-        else if (resuming && !snapshot.hold && socket.readyState === 1) socket.send(JSON.stringify(action));
+        else if ((action.type==='forecast'?firstSnapshot:resuming&&!snapshot.hold) && socket.readyState === 1) socket.send(JSON.stringify(action));
       }
       update(snapshot, session.code);
     };
@@ -155,7 +157,10 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
       }
       ws = null;
       failures++;
-      const wait=retryDelay(failures,session.host||session.tutor,event.code===4013);
+      const staff=session.host||session.tutor;
+      const wait=failures===1&&!staff&&pending.size&&event.code!==4013
+        ? 800+returnDelay(false,true)
+        :retryDelay(failures,staff,event.code===4013);
       canRetry=failures>=2&&event.code!==4013;
       status(
         event.code === 4013
@@ -228,7 +233,7 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
     send(data) {
       if (ws?.readyState !== 1) return false;
       ws.send(JSON.stringify(data));
-      if (!session.host && !data.consent && !data.move && ['vote', 'run', 'answer', 'respond', 'solve','contribute'].includes(data.type)) {
+      if (!session.host && !data.consent && !data.move && ['vote', 'run', 'answer', 'respond', 'solve','contribute','forecast'].includes(data.type)) {
         const key = data.type + '-' + (data.system ?? data.part ?? data.attempt ?? 0);
         if (pending.size < 10) pending.set(key, data);
       }

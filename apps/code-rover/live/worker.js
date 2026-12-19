@@ -6,6 +6,8 @@ import {remoteFrame,remotePress} from './remote.js';
 import {tutorFeed,tutorAction,consult} from './tutors.js';
 import {campaignAction, campaignReport, campaignTerm, ownCampaign} from './campaign.js';
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
+import {predict,ownForecast} from './prediction.js';
+import {publicPrediction} from '../src/prediction.js';
 import { finishCheck, teaching, visibleStep, publicLesson, privateLesson, ownLesson } from './seminar.js';
 import { pairInfo, pairAction } from './pairing.js';
 import { monitor, healthStorage } from './monitor.js';
@@ -124,7 +126,7 @@ export class Classroom {
 
   reclaim(now) {
     for (const [id, seat] of this.seats) {
-      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight || seat.submission || seat.proposals || seat.cadet || seat.cipherHelp || this.room?.campaign?.teams?.[seat.id] || this.room?.campaign?.aid?.[seat.id]) continue;
+      if (!seat.offline || now - seat.offline < 60000 || seat.turns.length || seat.forecast || seat.reply || seat.duo || seat.asked || seat.stars || seat.field || seat.flight || seat.submission || seat.proposals || seat.cadet || seat.cipherHelp || this.room?.campaign?.teams?.[seat.id] || this.room?.campaign?.aid?.[seat.id]) continue;
       if (this.ctx.getWebSockets('seat-' + id).some(s => s.readyState === 1)) continue;
       this.keys.delete(seat.key);
       this.seats.delete(id);
@@ -262,6 +264,7 @@ export class Classroom {
     lesson.voyage = voyage.public;
     const campaign=campaignReport(this.room,seats,online);
     lesson.campaign=campaign.public;
+    Object.assign(lesson,publicPrediction(this.room.prediction));
     lesson.hold = this.room.hold || null;
     lesson.pauseId = this.room.pauseId || 0;
     lesson.quiet = !!this.room.quiet;
@@ -302,6 +305,7 @@ export class Classroom {
         report.host.readiness=report.stage.readiness=readiness(clients.map(([,a])=>a));
         if(this.room.remote)report.stage.remoteTag=report.host.remoteTag=remoteFrame(this.room,true).tag;
         if (auth.dashboard) {
+          if(this.room.prediction)report.host.predictCount=this.room.prediction.counts.reduce((a,b)=>a+b,0);
           report.host.remoteStatus=!this.room.remote?'off':sockets.some(([,a])=>a.tutor==='remote')?'connected':'invited';
           report.host.staff=(this.room.tutors||[]).map((key,i)=>!key?'off':sockets.some(([,a])=>a.tutor===i+1)?'online':'invited');
           report.host.campaignDesk=campaign.desk;
@@ -317,13 +321,13 @@ export class Classroom {
         if (!seat) continue;
         const data = report.student(seat);
         Object.assign(data, lesson);
-        Object.assign(data.me, ownLesson(this.room, seat), { duo: pairInfo(this.room, seat, this.seats) });
+        Object.assign(data.me,ownForecast(this.room,seat), ownLesson(this.room, seat), { duo: pairInfo(this.room, seat, this.seats) });
         data.me.pace = paceOf(auth, round);
         Object.assign(data.me,myEvent(this.room,seat,online),myVoyage(this.room,seat),ownCampaign(this.room,seat),{confused:auth.lost===epoch(this.room)});
         send(ws, data);
       } else if (totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall || this.changedPeers.has(id)) {
         const seat=this.seats.get(id);
-        send(ws, { ...patch, me: { ...report.standing(id), ...myEvent(this.room,seat,online), ...(lesson.voyage?myVoyage(this.room,seat):{}),...(lesson.campaign?ownCampaign(this.room,seat):{}) } });
+        send(ws, { ...patch, me: { ...report.standing(id),...ownForecast(this.room,seat), ...myEvent(this.room,seat,online), ...(lesson.voyage?myVoyage(this.room,seat):{}),...(lesson.campaign?ownCampaign(this.room,seat):{}) } });
       }
     }
     this.changedPeers.clear();
@@ -453,6 +457,18 @@ export class Classroom {
         this.queue();
       }
       return;
+    }
+    if(['predictPause','forecast','closePrediction','runCorrection'].includes(msg.type)){
+      const voter=this.seats.get(auth.id);
+      if(!predict(this.room,auth.id,voter,msg,now))return send(ws,{error:'Prediction unavailable. Check the current slide.'});
+      this.save('room',this.room);
+      if(msg.type==='forecast'){
+        this.save(voter.key,voter);
+        this.changedPeers.add(auth.id);
+        return this.queue();
+      }
+      this.schedule();
+      return this.broadcast();
     }
     if (!auth.id && (msg.type==='hold' || msg.type==='quiet')) {
       if(msg.round!==this.room.weeks.length || msg.phase!==this.room.phase ||

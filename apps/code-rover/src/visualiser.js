@@ -1,3 +1,4 @@
+import {traceChange} from './pip-working.js';
 import {motion,predictRun,stepExplanation} from './trace-motion.js';
 import { memoryDiagram } from './clinic.js';
 const $ = id => document.getElementById(id);
@@ -130,6 +131,7 @@ export function visualiser(run) {
       clear();
       steps = result.events;
       const source = code.split('\n');
+      const target=focus?.startsWith('Compare ')&&source.at(-2)==='# Pip · local checkpoint'?traceChange(steps,focus.slice(8),source.length):-1;
       if(focus) {
         guide=item('section','','rover-cell rover-block');
         guide.id='runGuide';
@@ -140,7 +142,7 @@ export function visualiser(run) {
           const output=steps.findIndex(s=>s.output);
           const links=item('div','','rover-choices');
           const probe=source.at(-2)==='# Pip · local checkpoint'?steps.findIndex(s=>s.event==='line'&&s.line===source.length):-1;
-          for(const [label,to] of [['Checkpoint',probe],['First exception',error],['First output',output],['Last recorded step',steps.length-1]]){
+          for(const [label,to] of [['Checkpoint',probe],['Observed change',target],['First exception',error],['First output',output],['Last recorded step',steps.length-1]]){
             if(to<0)continue;
             const b=item('button',label,'nd-btn nd-btn-secondary');
             b.type='button';
@@ -173,7 +175,7 @@ export function visualiser(run) {
         max < source.length ? 'Showing the first 1,000 lines.' : '',
         'Local replay · Up to 12 names per scope. Run the cell normally for checks and plots.',
       ].filter(Boolean).join(' ');
-      seek(result.paused ? steps.length - 1 : result.changed ?? 0);
+      seek(result.paused ? steps.length - 1 : result.changed ?? (target>=0?target:0));
       if (result.error && !steps.length) $('traceEvent').textContent = 'Python could not start this cell.';
       const control = result.paused && !$('traceEdit').hidden ? $('changeName') : steps.length > 1 ? $('traceNext') : $('traceBack');
       control.focus({ preventScroll: true });

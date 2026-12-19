@@ -381,9 +381,10 @@ function buildStudent(e, initial, run, send, read) {
   return { body, update };
 }
 
+import {predictControls,predictionPanel} from './prediction-panel.js';
 import { trafficAdvice } from './venue.js';
 export function liveVoyage({ send, book, notebook, warmed, findings }) {
-  let state, paper, view, student, form, desk, privateKey, job, notice, pilotTest, bank;
+  let state, paper, view, student, form, desk, privateKey, job, notice, pilotTest, bank, poll;
   const read = () => state;
   function launch(kind, week, number, saved) {
     return send({ type: 'expedition', week, kind, number,library:saved, step: state.segment?.id || 0, routes: book.routes() });
@@ -416,7 +417,8 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
         'Open in the lobby or after a round. Close voting to save crew decisions or concept checks. Use the private dashboard for student submissions.',
       ),
     );
-    controls.append(ready, status('techWarning'), group(pause, fallback, quiet, action('flashEvent','Surprise drill',()=>change('drill'))), chooser);
+    poll=predictControls(read,actionState);
+    controls.append(poll.panel,ready, status('techWarning'), group(pause, fallback, quiet, action('flashEvent','Surprise drill',()=>change('drill'))), chooser);
     desk = node('div', '', 'rover-stack');
     pilotTest = pilot(read,findings);
     bank=library(item=>!state.hold&&['lobby','results'].includes(state.phase)&&launch('puzzle',+$('liveWeek').value,undefined,item));
@@ -486,8 +488,8 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
       next.focus({ preventScroll: true });
     }
   }
-  async function run(code, output) {
-    if (job || state.hold) return;
+  async function run(code, output,correction=false) {
+    if (job || (state.hold&&!correction)) return;
     const abort = (job = new AbortController());
     output.textContent = 'Preparing Python…';
     try {
@@ -535,6 +537,7 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
       const connections=s.slowLinks||0;
       const alert = r?.failed||connections ? 'Technical alert · '+(r?.failed||0)+' Python startup failures · '+connections+' slow or recently reconnected. '+trafficAdvice(s) : '';
       if($('techWarning').textContent!==alert)$('techWarning').textContent=alert;
+      poll.refresh();
       $('flashEvent').disabled = !!s.hold;
       $('pauseLive').textContent = s.hold ? 'Resume class' : 'Pause class';
       $('slowLive').setAttribute('aria-pressed', String(!!s.quiet));
@@ -556,7 +559,7 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
       paper = s.pauseId;
       notice.replaceChildren();
       if (s.hold) {
-        notice.append(pausedActivity(s.hold));
+        notice.append(s.prediction?predictionPanel(s.prediction,s,actionState,run):pausedActivity(s.hold));
         if (s.hold.mode === 'paper' && s.host)
           notice.append(
             action('printEmergency', 'Print fallback sheet', () => {
@@ -566,6 +569,7 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
           );
       }
     }
+    notice.firstElementChild?.refreshPrediction?.(s);
     const stage = $('voyageStage');
     stage.hidden = !!s.hold || !e;
     if (!e) {
@@ -604,7 +608,7 @@ export function liveVoyage({ send, book, notebook, warmed, findings }) {
   }
   function clear() {
     reset();
-    state = paper = notice = form = privateKey = desk = pilotTest = null;
+    state = paper = notice = form = poll = privateKey = desk = pilotTest = null;
     $('voyageControl').replaceChildren();
     $('privateVoyage').replaceChildren();
   }

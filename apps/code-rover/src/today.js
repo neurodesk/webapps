@@ -51,10 +51,12 @@ import {reviewList} from './after-class.js';
 import {reviewLabel,reviewLab} from './review-lab.js';
 import {clinic} from './clinic-ui.js';
 import {freight} from './freight.js';
+import {simulationLab} from './simulation-ui.js';
 import {fieldLabs} from './field-labs.js';
 import {practiceBook} from './field-notebook.js';
 const modes = [
   ['fieldwork','Engineering field labs'],
+  ['simulator','Simulation studio · city and racing'],
   ['mistakes','Misconception notebook · adaptive practice'],
   ['after','After class · personal revision'],
   ['clinic','Pip · repair lab and exam rescue'], ['freight','Mars · the supply line'],
@@ -122,6 +124,7 @@ const modes = [
 ];
 const start = {
   fieldwork:fieldLabs,
+  simulator:simulationLab,
   mistakes:practiceBook,
   after:reviewLab,clinic,freight,
   hands,proof,
@@ -298,7 +301,7 @@ function overview(panel, ctx) {
   next.append(personalCoach(ctx),flashcards(ctx),action('myRecord','My independent record',()=>open('proof',w)));
   now.append(featured,lecture);
   layout.append(now,box(dailyCard(ctx),next,practical));
-  panel.append(controls,group(toggle),activityFinder(open,w),layout,directory('Learn · all activities', 'fieldwork studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','mistakes after clinic papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
+  panel.append(controls,group(toggle),activityFinder(open,w),layout,directory('Learn · all activities', 'simulator fieldwork studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','mistakes after clinic papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
   return ()=>{campus.stop();panorama.stop();};
 }
 function directory(title,ids,open){
@@ -315,7 +318,7 @@ function games(panel,ctx){
     disclose('My original settlement · '+completed+' / 14 districts'+(completed===14?' · Launch!':''),settlement(districts,w),note('Mission passes, repairs and live contributions build your districts. Flight systems are separate engineering contracts.')),
     group(action('tryCareer','Engineer a system',()=>open('career')),action('friends','Play with friends',()=>open('friends'))));
   panel.append(node('strong','Play · Mars league','rover-title'),
-    group(action('modelField','Solve an engineering lab',()=>open('fieldwork',w)),action('testTrack','Race Python rovers',()=>open('track')),action('grandPrixRoom','Join a live competition',()=>view('live')),action('garageNow','Build a robot',()=>open('circuit',w)),action('playFootball','Robot football',()=>open('football'))),
+    group(action('openSimulator','City and racing simulator',()=>open('simulator',w)),action('modelField','Solve an engineering lab',()=>open('fieldwork',w)),action('testTrack','Race Python rovers',()=>open('track')),action('grandPrixRoom','Join a live competition',()=>view('live')),action('garageNow','Build a robot',()=>open('circuit',w)),action('playFootball','Robot football',()=>open('football'))),
     story,group(action('growCreature','Code creatures',()=>open('critter')),action('classGames','Class challenges',()=>open('library'))),
     directory('Explore and race','valley creator race robots survey tycoon snapshot',open));
 }
@@ -445,7 +448,7 @@ export function todayPanel(deps) {
     const options=[...selector.options];
     for (const [heading, ids] of [
       ['Start here','home mentor studio papers beginner book hands'],
-      ['Class and projects','fieldwork slides review projects career datasets capstone notes recap library creator showcase ready'],
+      ['Class and projects','simulator fieldwork slides review projects career datasets capstone notes recap library creator showcase ready'],
       ['Play','play freight track circuit football critter world story friends race robots tycoon survey valley drill teach'],
       ['Revision','mistakes after clinic proof mix confidence evidence journey exam weekly daily paper written arena cup mock follow traceLab crossing'],
       ['Explore',''],

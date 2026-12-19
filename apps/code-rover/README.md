@@ -2,6 +2,32 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 17.0 · Simulation studio
+
+**Supervised, ungraded pilot. Venue rehearsal pending.** Run the Week 8 rehearsal with 20–30 people on the venue network before using this edition in a large lecture. Keep the lectern screen private. Use the separate projector window and check the back row, phones, keyboard, Python downloads, voting across a disconnect, paper recovery and both controller replays.
+
+### Run an engineering simulation
+
+Open [Simulation studio](https://engg1001.sciget.org/?today=simulator&week=8) or use **Live → City systems** or **Rover GP**. Choose a model, round and set of conditions in the studio. Run the starter, keep it as A, then edit the controller or load the worked version and test B. Compare the first changed decision and the first change in service or distance. Replay controls, text commentary and blank worksheets work without animation. In this view comparison drafts last until you leave. In the live room send one decision table per stage. The server recomputes a score from the integers and cannot establish how they were produced. Only the student sees their source and personal replay.
+
+* **City systems** simulates eight hours. The battery starts at 2 and stores at most 6. Solar generation plus twice the fuel setting supplies pumps, trains and emergency teams in that order. A water shortfall constrains trains and a trip shortfall constrains rescue. Waiting calls carry forward with oldest first. Points start at the rounded on-time percentage. Deduct a point per three fuel units rounded up, and a point per surplus pump, surplus train and unit of overflow. Aim for 80.
+* **Rover GP** uses 12 turns, or 24 for the final. Each turn lasts one second. The limit starts at five metres per second and loses one for each uphill, bend and weather penalty. Speed, uphill and attack consume charge. Pit instead of moving to refill to 76. Skids consume energy. Passing the pace rover requires an attack. The target is 80% of the ideal distance. The final camera compares distances, with a separate table for championship scores.
+* **Class results** sum each crew’s rounded mean points for each of three rounds. Ties share a place. If any crew has fewer than three entries in any round, the activity finishes as practice without a ranked final. Shared replays show mean progress. Lecturer camera and replay steps synchronise to the projector. Students retain private controls. The 50-minute plans introduce the city in Weeks 7 and 11 and racing in Weeks 6 and 13.
+
+### Pause and teach
+
+In the presenter controls select **Ask for a prediction**. Choose a step from the active simulation or use a stock change with two whole numbers from another activity. **Pause and predict** freezes the room. **Close predictions** releases the distribution only from three replies. A common incorrect rule needs three matching responses. Run the corrected example in the lecturer browser, explain the difference and resume. Students can change their own drafts before submitting. The server accepts only the checked numeric output of a fixed template. The lecturer can resume without a demonstration. Open polls are discarded on resume.
+
+The optional 7- and 28-day check-ins collect self-reports of first attempts. Skip if no result is available. Only the response totals and a per-seat acknowledgement are needed. The lecturer’s semester record keeps up to 42 closed polls per room. **Semester predictions and delayed practice** prepares an unpaired group report, a student tutorial and a separate guide. Different groups can respond each time. Participation and unanimous results can identify individual answers in small groups. The simulated rehearsal is excluded from semester records. Never infer a grade or a learning gain from these counts.
+
+### Private practice and recovery
+
+Pip compares observable calculations and links an available value change to the local trace. Unavailable optional values do not count as incorrect. Steps are recorded, capped at 200 events and may omit the exact cause. Handwritten papers avoid recently scheduled variants where possible. Self-mark four criteria per topic, then print fresh questions for up to three weak topics. Repeated misses in both delayed windows appear in the revision calendar. Missing attempts remain unobserved.
+
+Save offline practice before class. Completed packs serve verified Python runtime files locally. A transient pre-execution download failure during preparation can retry once on a normal link. The shell still checks the network first. A live room needs a connection. During a simulator disconnect use the blank forecast worksheet outside the paused controls, keep the tab open and check the receipt on return. Never use the practice pack as a backup of student work.
+
+Export both backups before changing versions. End rooms, reopen online and use edition 17 on all devices. Progress remains v24. Semester 24 reads the previous semester key without overwriting it on normal upgrade. An older edition cannot import the new semester export. Keep both backups for rollback.
+
 ## Code Rover 16.0 · The changing city
 
 **Supervised, ungraded pilot. Venue rehearsal pending.** Use the separate Week 8 rehearsal room with 20–30 people on campus before using this edition in a large lecture. Verify a cold phone start, the back row, reconnection, keyboard and touch controls and paper fallback.

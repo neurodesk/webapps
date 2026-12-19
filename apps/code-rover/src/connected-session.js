@@ -1,3 +1,5 @@
+import {simKind} from './simulator.js';
+import {problem,mistake} from './prediction.js';
 import { isPresentation, lectureStrip, slotMinutes } from './lecture-run.js';
 import { adaptiveDesk } from './adaptive-desk.js';
 import { node, note, group, box, disclose, action } from './study-tools.js';
@@ -16,7 +18,7 @@ const pilotSteps = [
   '10–25 min · Flood response. Submit for all four desks. Rejoin during a trade and check that it counts once. Pause and resume. Read both replays and the comparison table from the back row.',
   '25–35 min · Design a storm. Approve privately. Check the display before and after the vote. Try a delayed join and a tablet handoff.',
   '35–45 min · Switch to paper without Wi-Fi. Recover the student sheet and restore the projector. Ask for the same column on a different matrix. Record attempts separately from correct answers.',
-  '45–50 min · Collect issues, failures and accessibility barriers. Save the pilot report before ending the room. Leave every unobserved item unchecked. In a separate rehearsal, check colony shortages and race commentary from the back row, save both worksheets and compare the private guide.',
+  '45–50 min · Collect issues, failures and accessibility barriers. Save the pilot report before ending the room. Leave every unobserved item unchecked. In a separate rehearsal, pause City systems, collect predictions, run the correction and resume. Compare two Rover GP strategies and read the photo finish from the back row.',
 ];
 export function pilotBrief() {
   return disclose(
@@ -166,12 +168,15 @@ export function sessionGuide(label, findings, prior, recover) {
       (n >= 3 ? ' · ' + n + ' responses' : '')+
       (ready.admission?' · Seat confirmation p90 '+ready.admission.p90+' s':'')+
       (ready.startup?' · Python preparation p90 '+ready.startup.p90+' s':'');
-    const tag = JSON.stringify([s.term, w, e?.id, !!s.hold, ready.failed >= 3, s.slowLinks >= 3]);
+    const tag = JSON.stringify([s.term, w, e?.id,e?.stage,s.pauseId, !!s.hold, ready.failed >= 3, s.slowLinks >= 3]);
     if (tag !== started) {
       started = tag;
-      recommend.textContent = nextMove(s, findings(s.term || {}), w);
+      const p=s.prediction;
+      const q=p?.closed&&p.topic<3?problem(p.topic,p.x,p.y):null;
+      const error=q?mistake(p):-1;
+      recommend.textContent=q?(error>=0?'Demonstrate this correction. '+q.why[error]:'Ask for the reasoning. '+q.why[q.correct]):nextMove(s, findings(s.term || {}), w);
     }
-    clockPanel.hidden = !plan || cursor < 1;
+    clockPanel.hidden = (!plan || cursor < 1)&&!simKind(e?.kind);
     if (clockPanel.hidden) {
       stop();
       return;

@@ -392,7 +392,7 @@ function displayResult(result,source) {
     explain.id='explainRun';
     explain.onclick=()=>run(true,advice);
     $('errorClinic').append(explain);
-    if(current.week&&!current.hunt)$('errorClinic').append(pipComparison(current.week,player,compareDraft,expr=>run(true,'Compare '+expr,expr),()=>attempt?.abort()));
+    if(current.week&&!current.hunt)$('errorClinic').append(pipComparison(current.week,player,compareDraft,expr=>run({memory:true},'Compare '+expr,expr),()=>attempt?.abort()));
   }
   if (unlock) {
     const paint = button('New paint · ' + unlock.name + ' →');
@@ -411,6 +411,7 @@ async function compareDraft(prepare){
   const controls=['visualise','runButton','quickRun','routeInput'].map($);
   const disabled=controls.map(b=>b.disabled);
   controls.forEach(b=>b.disabled=true);
+  routes.disable(true);
   try {
     const result=await notebook.run({checks:[],telemetry:true,imports:current.imports},prepare(editor.read()),job.signal,()=>{},$('stdin').value);
     if (!job.signal.aborted) live.warmed();
@@ -420,6 +421,7 @@ async function compareDraft(prepare){
   }finally{
     if(attempt===job){
       attempt=null;
+      routes.disable(false);
       controls.forEach((b,i)=>b.disabled=disabled[i]);
     }
   }

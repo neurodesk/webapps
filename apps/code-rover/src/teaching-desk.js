@@ -194,8 +194,15 @@ export function controlPad(read, startDemo) {
   const next = big('padNext','Advance',advance);
   const forward=action('presentNext','Next',advance);
   const hold=action('presentHold','Pause',()=>$('pauseLive').click());
-  const commands=group(forward,hold,action('presentScreen','Open projector',()=>$('openDisplay').click()),action('presentPaper','Paper fallback',()=>paper.click()));
+  const predict=action('presentPredict','Ask for a prediction',()=>{
+    const button=$('predictPause');
+    if(!button)return;
+    button.closest('details').open=true;
+    button.focus();
+  });
+  const commands=group(forward,hold,predict,action('presentScreen','Open projector',()=>$('openDisplay').click()),action('presentPaper','Paper fallback',()=>paper.click()));
   function destination(s) {
+    if(s.prediction)return s.prediction.closed?(!s.prediction.ran&&$('runCorrection'))||$('resumePrediction'):$('closePrediction');
     if (s.hold) return null;
     if (s.campaign && !s.campaign.closed) return $('sealCampaign');
     if (s.voyage && !s.voyage.closed) return $('sealVoyage');
@@ -240,6 +247,15 @@ export function controlPad(read, startDemo) {
     forward.textContent=current?.textContent||'Choose an activity';
     hold.textContent=s.hold?'Resume':'Pause';
     hold.disabled=$('pauseLive').disabled;
+    predict.disabled=!!s.hold;
+    const poll=s.prediction;
+    if(poll){
+      const button=poll.closed?(!poll.ran&&$('runCorrection'))||$('resumePrediction'):$('closePrediction');
+      if(button){
+        forward.disabled=button.disabled;
+        forward.textContent=button.textContent;
+      }
+    }
     commands.lastChild.disabled=!!s.hold;
     if (next.textContent !== forward.textContent) next.firstChild.textContent = forward.textContent;
     next.disabled = forward.disabled;

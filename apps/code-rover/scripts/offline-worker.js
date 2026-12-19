@@ -92,6 +92,15 @@ function practiceCache(files, version) {
         (!page && url.search) || (page && ['room', 'live', 'display'].some(k => url.searchParams.has(k)))) return next();
     const path = url.pathname;
     if (!files[path] && path !== '/coi-serviceworker.js') return next();
+    // Runtime files in the completed pack are pinned to this worker by digest.
+    // Prefer that copy on a slow lecture link. Keep navigation network-first.
+    if (path.startsWith('/kernel/') && await complete(name)) {
+      try {
+        return await digest(await (await caches.open(name)).match(path), files[path]);
+      } catch {
+        return digest(await next(), files[path]);
+      }
+    }
     try {
       const response = await next();
       if (response.status < 500 && response.status !== 404) return response;

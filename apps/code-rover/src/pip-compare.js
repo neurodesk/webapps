@@ -1,4 +1,5 @@
 import { action, box, codeBlock, disclose, group, node, note, status } from './study-tools.js';
+import {intermediate,explainCalculation,targeted} from './pip-working.js';
 import { checkpoints, comparison, comparisonProgram, repairExample } from './pip-checkpoints.js';
 import { readinessRows } from './recall.js';
 
@@ -14,11 +15,13 @@ export function pipComparison(w, player, execute, replay, abort) {
     cancel.hidden = false;
     line.textContent = 'Checking sample values on this device…';
     detail.replaceChildren();
-    const result = await execute((code) => comparisonProgram(code, rows));
+    const extra=intermediate(w,document.getElementById('stdin').value).filter(([expr])=>!rows.some(([q])=>q===expr));
+    const result = await execute((code) => comparisonProgram(code, [...rows,...extra]));
     if (!start.isConnected) return;
     start.disabled = false;
     cancel.hidden = true;
-    const values = comparison(rows, result?.samples);
+    const values = comparison(rows, result?.samples?.slice(0,rows.length*2));
+    const intermediateValues=comparison(extra,result?.samples?.slice(rows.length*2))||[];
     if (!values) {
       line.textContent =
         result?.error || 'No comparison available. Check your code or try again when Python is idle.';
@@ -30,7 +33,10 @@ export function pipComparison(w, player, execute, replay, abort) {
       ? 'First different result · ' + (i + 1) + ' of ' + values.length + ' checkpoints.'
       : 'All sampled values agree. Check the full mission requirements too.';
     if (failed) {
-      detail.append(
+      const prior=intermediateValues.find(r=>r.value!==null&&!r.correct);
+      if(prior)detail.append(node('strong','Earlier intermediate difference'),codeBlock(prior.expr+' → '+prior.value+' · expected '+prior.expected),
+        action('traceIntermediate','Replay this calculation',()=>replay(prior.expr)));
+      detail.append(note(explainCalculation(w,i,prior||failed)),
         codeBlock(failed.expr),
         node(
           'strong',
@@ -58,7 +64,9 @@ export function pipComparison(w, player, execute, replay, abort) {
         ),
       ),
     );
-    if (failed) detail.append(corrective(w, player));
+    if(extra.length)detail.append(disclose('Intermediate calculations',note('Observed after running the cell. Missing optional names do not count against you.'),
+      ...intermediateValues.map(r=>codeBlock(r.expr+' → '+(r.value??'not observed')+' · expected '+r.expected))));
+    if (failed) detail.append(corrective(w, player,i));
   });
   return box(
     group(start, cancel),
@@ -69,15 +77,16 @@ export function pipComparison(w, player, execute, replay, abort) {
     detail,
   );
 }
-function corrective(w, player) {
+function corrective(w, player,index) {
   const section = box();
   const evidence = readinessRows(player.data)[w - 1];
   let help = evidence.hit && evidence.days >= 2 ? 0 : evidence.hit ? 1 : 2;
   let seed = crypto.getRandomValues(new Uint16Array(1))[0] % 20;
   function next() {
-    const q = repairExample(w, seed++),
+    const q = targeted(w,index,seed)??repairExample(w, seed),
       input = node('input'),
       feedback = status('repairFeedback');
+    seed++;
     input.id = 'repairPrediction';
     input.inputMode = 'numeric';
     input.setAttribute('aria-label', 'Predict the new result');

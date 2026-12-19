@@ -44,6 +44,7 @@ export function suspend(room, mode, now, week) {
     room.hold = { mode, week, remaining, ...(mode==='drill'?{event:Math.floor(Math.random()*4)}:{}) };
     room.deadline = 0;
   }
+  delete room.prediction;
   room.pauseId = (room.pauseId || 0) + 1;
   return true;
 }

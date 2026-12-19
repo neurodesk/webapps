@@ -1,4 +1,6 @@
 import {validGates} from '../src/terrain-course.js';
+import {simKind,scenario as simulationScenario} from '../src/simulator.js';
+import {scoreSimulation,settleSimulation} from './simulator.js';
 import {connectedGame} from '../src/connected-games.js';
 import {connectedPrompt,enterConnected,openConnected,closeConnected} from './connected-games.js';
 import {isWorld} from '../src/world.js';
@@ -46,6 +48,7 @@ function prompt(e, roll) {
   e.hits = e.entries = 0;
   e.votes = [0, 0];
   e.roll = roll;
+  if(simKind(e.kind))return simulationScenario(e.kind,i,roll);
   if(connectedGame(e.kind))return connectedPrompt(e,roll);
   if(isWorld(e.kind))return worldPrompt(e);
   if(dispatchGame(e.kind))return dispatchPrompt(e,roll);
@@ -193,7 +196,8 @@ function settle(room, e, random) {
   const broad = e.lanes.every((l) => l.n >= 3);
   const end = i === 2;
   const ranks = () => e.points.map((points, club) => ({ club, points })).sort((a, b) => b.points - a.points);
-  if(connectedGame(e.kind))closeConnected(room,e,broad);
+  if(simKind(e.kind))settleSimulation(e,broad);
+  else if(connectedGame(e.kind))closeConnected(room,e,broad);
   else if(isWorld(e.kind))closeWorld(room,e);
   else if(dispatchGame(e.kind))settleDispatch(e);
   else if(isSystems(e.kind))closeSystem(room,e,broad);
@@ -353,7 +357,10 @@ export function crewAction(room, seat, m, random) {
   const slot = crew(seat.id);
   const lane = e.lanes[e.kind === 'human' ? registersFor(e, seat.id).column : slot];
   let ok;
-  if(connectedGame(e.kind)){
+  if(simKind(e.kind)){
+    ok=scoreSimulation(e,lane,m);
+    if(ok===null)return false;
+  }else if(connectedGame(e.kind)){
     if(m.gates!==undefined && (e.kind!=='roverConvoy'||e.stage!==0||m.consent!==true||!validGates(m.gates)))return false;
     ok=enterConnected(e,lane,slot,m.values);
     if(ok===null)return false;
@@ -404,7 +411,7 @@ export function crewAction(room, seat, m, random) {
     if (!number(m.x, -1000000, 1000000)) return false;
     ok = m.x === e.solution;
   }
-  if(!ok&&e.misreads&&!connectedGame(e.kind)&&!isWorld(e.kind)&&!dispatchGame(e.kind)&&!inLecture(e.kind)&&!inOrbital(e.kind)&&!isSystems(e.kind)){
+  if(!ok&&e.misreads&&!simKind(e.kind)&&!connectedGame(e.kind)&&!isWorld(e.kind)&&!dispatchGame(e.kind)&&!inLecture(e.kind)&&!inOrbital(e.kind)&&!isSystems(e.kind)){
     const category=mistakeIndex(e,m,slot);
     if(category>=0)e.misreads[category]++;
   }

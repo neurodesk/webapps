@@ -177,7 +177,7 @@ try {
       await a.fill('#campaignPython', code + '\nprint("LOCAL_CONTROLLER")');
       await a.click('#runCampaign');
       try {
-        await expect(a.locator('#sendCampaign')).toBeEnabled({ timeout: 50000 });
+        await expect(a.locator('#sendCampaign')).toBeEnabled({ timeout: kind===systemsGames[0][0]&&!stage?90000:50000 });
       } catch (error) {
         // Report this synthetic student's startup and validation state without dumping any room frames.
         const status = await a

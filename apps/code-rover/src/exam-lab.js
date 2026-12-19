@@ -1,3 +1,4 @@
+import {revisionSet} from './exam-focus.js';
 import {handwrittenSet,prepareHandwriting,deliverHandwriting,saveHandwriting} from './handwritten.js';
 import {rehearsalCard} from './pip-path.js';
 import {drill} from './learning-data.js';
@@ -477,7 +478,7 @@ export function personalMock(panel, ctx) {
           saveHandwriting(player.data,session);
           const marked=items.filter(r=>r.written&&['correct','incorrect'].includes(r.paper));
           const practise=marked.filter(r=>r.paper==='incorrect'||r.mark!==7);
-          if(marked.length)form.append(box(node('strong','Your next revision'),
+          if(marked.length)form.append(revisionSet(items,mockQuestion,ctx.open),box(node('strong','Your next revision'),
             note('First-answer checks scheduled in 7 and 28 days for '+marked.length+' marked topics.'),
             ...practise.map(r=>action('rebuildW'+r.w,'Practise W'+r.w+' · '+topic(r.w),()=>ctx.open('mentor',r.w))),
             action('calendarAfterExam','Open revision calendar',()=>ctx.open('mistakes',Math.max(...marked.map(r=>r.w))))));

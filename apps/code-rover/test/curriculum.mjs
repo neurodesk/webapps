@@ -71,10 +71,35 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 import {missions} from '../src/missions.js';
+import {simulations,scenario,examplePlan,sampleCode,controller,simulate as runSimulation} from '../src/simulator.js';
+import {problem} from '../src/prediction.js';
+import {intermediate,targeted} from '../src/pip-working.js';
+for(let week=1;week<=14;week++){
+  for(const [kind] of simulations)for(let stage=0;stage<3;stage++){
+    const e={week,stage,kind,prompt:scenario(kind,stage,week*0x7affffff+stage)};
+    for(const worked of [false,true]){
+       const code=sampleCode(e,controller(e,worked));
+       const v=run(code,'samples')[1];
+       const trial=runSimulation(e,v);
+       assert(trial);
+       if(worked){assert.deepEqual(v,examplePlan(e));assert(trial.ok);}
+    }
+  }
+  for(const j of [0,1,3]){
+    const card=targeted(week,j,week+j);
+    if(card)assert.equal(run(card.code)[0],String(card.answer));
+  }
+}
+for(let k=0;k<3;k++)for(let x=k===0?0:1;x<=5;x++)for(let y=k===1?0:1;y<=3;y++){
+  const q=problem(k,x,y);
+  assert.equal(run(q.code)[0],String(q.options[q.correct]));
+  assert.equal(new Set(q.options).size,3);
+}
+console.log('168 simulator controllers across 14 weeks, targeted repairs and prediction demos passed in Pyodide.');
 import {checkpoints, comparison, comparisonProgram, repairExample} from '../src/pip-checkpoints.js';
 import {retentionCard} from '../src/retention.js';
 for(const m of missions){
-  const w=m.week, rows=checkpoints(w,'42');
+  const w=m.week, rows=[...checkpoints(w,'42'),...intermediate(w,'42')];
   const program=comparisonProgram((w===2?'input=lambda prompt: "42"\n':'')+m.solution,rows);
   const results=comparison(rows,run(program,'samples')[1]);
   assert.deepEqual(results.filter(r=>!r.correct),[],'Checkpoint mismatch W'+w+': '+JSON.stringify(results.filter(r=>!r.correct)));

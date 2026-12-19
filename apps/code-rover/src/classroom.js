@@ -1,3 +1,5 @@
+import {sheetPanel} from './field-sheet.js';
+import {simKind} from './simulator.js';
 import {connectedGame} from './connected-games.js';
 import { isWorld } from './world.js';
 import { classroomEdition, outdated } from './edition.js';
@@ -331,7 +333,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
   };
 
   const classroomImports = (s) =>
-    connectedGame(s.campaign?.kind)?[]:isWorld(s.campaign?.kind) && s.campaign.week >= 8
+    simKind(s.campaign?.kind)||connectedGame(s.campaign?.kind)?[]:isWorld(s.campaign?.kind) && s.campaign.week >= 8
       ? ['numpy']
       : (s.campaign ? activity(s.campaign.week, false) : taskFor(s))?.imports || [];
   function warmed() {
@@ -414,8 +416,12 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     $('arena').inert = !online;
     // Keep the last confirmed lesson available without re-enabling any room actions.
     const fallback = $('offlineTeaching');
-    if (!online && state?.host) {
-      if (fallback.hidden) fallback.replaceChildren(offlineControls(state));
+    if (!online && state && (state.host||simKind(state.campaign?.kind))) {
+      if(fallback.hidden){
+        fallback.replaceChildren();
+        if(state.host)fallback.append(offlineControls(state));
+        if(simKind(state.campaign?.kind))fallback.append(sheetPanel(state.campaign,'saveDisconnectedSheet'));
+      }
       fallback.hidden = false;
     } else if (!fallback.hidden) {
       fallback.hidden = true;
@@ -436,7 +442,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     const term=state?.term;
     if (state?.host && !state.practiceRoom && term && (
       term.units.some(Boolean) || term.modules?.some(Boolean) || term.lessons.length ||
-      term.closedChecks?.length || term.habitat || term.rally?.length || term.heats?.length || term.works
+      term.closedChecks?.length || term.forecasts?.length || term.habitat || term.rally?.length || term.heats?.length || term.works
     ))
       message += ' Export your semester backup from Tutor before leaving this computer.';
     staff.reset();
@@ -483,7 +489,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
 
   function send(action) {
     if (!connected || !state) return false;
-    if (state.hold && !['dashboard','hold','quiet','end','ready','staff'].includes(action.type)) {
+    if (state.hold && !['dashboard','hold','quiet','end','ready','staff','forecast','closePrediction','runCorrection'].includes(action.type)) {
       announce('connection','Class paused. Keep your draft until the lecturer resumes.');
       show('connection',true);
       return false;
@@ -553,7 +559,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     if(s.me||s.host)rememberStage(s);
     if (s.me && !s.host && !s.practiceRoom) recordLesson(player,s);
     const reconnect = !connected;
-    const reheat = reconnect || connectedGame(state?.campaign?.kind)!==connectedGame(s.campaign?.kind) || isWorld(state?.campaign?.kind)!==isWorld(s.campaign?.kind) || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet || !!state?.hold!==!!s.hold;
+    const reheat = reconnect || simKind(state?.campaign?.kind)!==simKind(s.campaign?.kind) || connectedGame(state?.campaign?.kind)!==connectedGame(s.campaign?.kind) || isWorld(state?.campaign?.kind)!==isWorld(s.campaign?.kind) || state?.campaign?.week!==s.campaign?.week || state?.quiet !== s.quiet || !!state?.hold!==!!s.hold;
     const changed = !state || state.phase !== s.phase || state.round !== s.round;
     const justPassed = !state?.me?.passed && s.me?.passed;
     if (changed) custom = s.assignment ? customMission(s.assignment, s) : null;

@@ -1,4 +1,6 @@
 import {stageExercise} from './crew-practice.js';
+import {simKind} from './simulator.js';
+import {simEntry} from './simulation-ui.js';
 import {connectedGame} from './connected-games.js';
 import {connectedEntry} from './connected-stage.js';
 import {isWorld} from './world.js';
@@ -168,6 +170,7 @@ export function catchUp(w, title = 'Need another example?', kind, stage) {
   return v;
 }
 export function enterFestival({ e, me, entry, area, output, run, stop, submit, contribute, player }) {
+  if(simKind(e.kind))return simEntry({e,entry,area,output,run,stop,submit,contribute});
   if(connectedGame(e.kind))return connectedEntry({e,me,entry,area,output,run,stop,submit,contribute,player});
   if(isWorld(e.kind))return worldEntry({e,me,entry,area,output,run,stop,submit,contribute,player});
   if(isCrewGame(e.kind))return gameEntry({e,me,entry,area,output,run,stop,submit,contribute});

@@ -40,7 +40,18 @@ export class Notebook {
     if (this.readyFor(imports)) return 'Python ready';
     const controller = (this.preparer = new AbortController());
     this.warming = Promise.resolve()
-      .then(() => this.request({ imports, checks: [] }, '', controller.signal, null, '', true))
+      .then(async () => {
+        const load=()=>this.request({imports,checks:[]},'',controller.signal,null,'',true);
+        try{
+          return await load();
+        }catch(error){
+          // Only a transient download during preparation. No cell has been sent.
+          if(!error.beforeExecution||controller.signal.aborted||generation!==this.generation||
+            !/failed to fetch|networkerror|network request failed|load failed/i.test(error.message)||
+            globalThis.navigator?.onLine===false||metered(globalThis.navigator?.connection))throw error;
+          return load();
+        }
+      })
       .then(
         () => 'Python ready',
         (error) => (controller.signal.aborted || error?.name === 'AbortError' ? 'Stopped' : failed),

@@ -16,7 +16,7 @@ const cues = [
 ];
 export function lecturePlan(week, discipline = 0) {
   const task =
-    week <= 3 ? 'human' : week === 8 ? 'floodWatch' : week === 14 || week % 2 ? 'relayRescue' : 'roverConvoy';
+    week <= 3 ? 'human' : week === 7 || week === 11 ? 'cityGrid' : week === 6 || week === 13 ? 'pitLane' : week === 8 ? 'floodWatch' : week === 14 || week % 2 ? 'relayRescue' : 'roverConvoy';
   const steps = ['brief', 'check', 'demo', 'explain', task, 'retry', 'paper', 'exit'];
   const pages = steps.map((id) =>
     id === 'brief'

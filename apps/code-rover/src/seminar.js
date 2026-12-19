@@ -6,6 +6,8 @@ import {inStudio} from './live-rescue.js';
 import {screenCampaign} from './campaign.js';
 import {publicCampaign} from './live-campaign.js';
 import qrcode from 'qrcode-generator';
+import {publicPrediction} from './prediction.js';
+import {predictionPanel} from './prediction-panel.js';
 import {screenEvent,pausedActivity,publicRound} from './live-voyage.js';
 import { broadcastGame, planet, seasonLabel } from './live-coach.js';
 import { missions } from './missions.js';
@@ -114,13 +116,14 @@ export function insights(stats, week, intervene) {
 
 // Independent, one-way projection. A new random channel is issued per
 // display and is never a classroom credential. No participant socket.
+import {validFrame} from './simulation-ui.js';
 import { classroomCheck } from './venue.js';
 export function projection(s, room) {
   const identity = s.practiceRoom === true ? { room, practiceRoom: true } : { room };
   const out = { ...identity, online: s.online, phase: s.phase, voted: s.voted, solved: s.solved, hp: s.hp,
     field: s.field?.map(({ name, score }) => ({ name, score })),
     questions: (s.wall || []).map(({ text, votes }) => ({ text, votes })) };
-  if(s.hold)return {...identity,online:s.online,voted:0,solved:0,questions:[],hold:{week:s.hold.week,mode:s.hold.mode,...(s.hold.mode==='drill'?{event:s.hold.event}:{})}};
+  if(s.hold)return {...identity,...publicPrediction(s.prediction),online:s.online,voted:0,solved:0,questions:[],hold:{week:s.hold.week,mode:s.hold.mode,...(s.hold.mode==='drill'?{event:s.hold.event}:{})}};
   if (s.season) out.season=seasonLabel(s.season);
   if (s.campaign) return {...out,quiet:!!s.quiet,campaign:screenCampaign(s.campaign)};
   if (s.voyage) return {...out,voyage:screenEvent(s.voyage)};
@@ -158,6 +161,10 @@ export function projectorPage(token) {
   blank();
   channel.onmessage = ({ data: s }) => {
     if (s === 'probe') { channel.postMessage('ready'); return; }
+    if(s?.simFrame){
+      if(s.view===replay)root.querySelector('[data-sim-replay]')?.setSim?.(s.simFrame);
+      return;
+    }
     if(s?.raceFrame){
       if(s.view===replay)root.querySelector('[data-race-replay]')?.setRaceFrame?.(s.raceFrame);
       return;
@@ -252,7 +259,7 @@ export function projectorPage(token) {
     resize(magnification);
     grid.append(body, join);
     applyWide();
-    if(s.hold)body.append(pausedActivity(s.hold));
+    if(s.hold)body.append(s.prediction?predictionPanel(s.prediction):pausedActivity(s.hold));
     else if(s.campaign){
      if(s.campaign.kind==='commons'){
       city=settlementView(terrain(s.campaign.atlas),true,s.campaign);
@@ -343,6 +350,12 @@ export function seminar(send, joinField) {
   let suspended = false, pendingQuestion, readyTimer;
   // Only settled aggregate comparisons, never private test runs.
   $('campaignStage').addEventListener('race-frame',({detail})=>projectRace(detail));
+  $('campaignStage').addEventListener('sim-frame',({detail})=>projectSim(detail));
+  function projectSim(frame){
+    const e=state?.campaign;
+    if(!state?.host||state.hold||suspended||!channel||!validFrame(e,frame))return;
+    channel.postMessage({view:[e.id,e.stage,true,e.version].join('/'),simFrame:[frame[0],frame[1]]});
+  }
   function projectRace(v){
     const e=state?.campaign;
     if(!state?.host||!e?.closed||e.kind!=='roverConvoy'||state.hold||suspended||!channel)return;
@@ -372,6 +385,7 @@ export function seminar(send, joinField) {
     if (channel && !suspended && state?.host) channel.postMessage(projection(state, room));
   };
   function syncReplay() {
+    projectSim($('campaignStage').querySelector('[data-sim-replay]')?.currentSim?.());
     projectRace($('campaignStage').querySelector('[data-race-replay]')?.raceFrame?.());
     projectFrame($('campaignStage').querySelector('[data-world-replay]')?.currentFrame?.());
   }

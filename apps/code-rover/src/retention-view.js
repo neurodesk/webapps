@@ -1,3 +1,4 @@
+import {recallClinic} from './exam-focus.js';
 import { firstRecall, pendingWindow, retentionCard } from './retention.js';
 import { today, topic } from './study-bank.js';
 import { group, action, node, disclose, note, box, status, codeBlock } from './study-tools.js';
@@ -21,6 +22,7 @@ export function retentionPanel(player, open) {
       'Each fully marked handwritten topic schedules two fresh traces. You can also schedule a topic in Pip. One first answer per window. Days 7–27 and day 28 onwards use the local calendar. Unobserved checks remain blank.',
     ),
   );
+  const clinic=recallClinic(player,open);
   panel.open = !!total;
   panel.id = 'retention';
   for (const { r, w, due } of list.sort((a, b) => b.due - a.due || b.r[0] - a.r[0])) {
@@ -60,6 +62,7 @@ export function retentionPanel(player, open) {
           return;
         }
         player.save();
+        clinic.update();
         input.disabled = check.disabled = true;
         const current = player.data['lens-' + w].follow.find((a) => a[0] === r[0]);
         if (current) describe(current);
@@ -73,5 +76,6 @@ export function retentionPanel(player, open) {
     }
     panel.append(tile);
   }
+  panel.append(clinic.panel);
   return panel;
 }

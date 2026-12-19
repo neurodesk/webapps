@@ -1,3 +1,4 @@
+import {freshVariant} from './exam-focus.js';
 import {followTopic} from './retention.js';
 import { personalPaper } from './adaptive-paper.js';
 import { mergePapers } from './control-review.js';
@@ -17,7 +18,7 @@ export function handwrittenSet(data, through, minutes, seed, now = Date.now()) {
       return {
         w,
         hand: true,
-        v: 1 + ((seed + i * 7) % 20),
+        v: freshVariant(data,w,seed+i*7),
         weight: 1,
         answer: '',
         code: '',

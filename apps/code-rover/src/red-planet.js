@@ -148,7 +148,7 @@ export function renderer(canvas) {
       if (city?.circuit && Math.abs(u) < 11 && Math.abs(v) < 6.5) continue;
       if (Math.hypot(u - x, v - z) > 2) prism(u, 0, v, r, r, r * 0.7, i % 2 ? '#994441' : '#b2553e', 5, 0.45);
     }
-    if (city) city.paint(prism,shadow,groundStrip);
+    if (city) city.paint(prism,shadow,groundStrip,face);
     else {
     // The central spaceport and two modular habitats.
     for (const dir of [-1, 1]) {
