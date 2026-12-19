@@ -34,7 +34,7 @@ export function tournamentPanel(data, active, importRows, feedback) {
   const panel = disclose(
     'Semester Championship · 14 weeks',
     note(
-      'Select Semester Championship in Live and use the same tutorial number each week. Each heat counts equally. Keep the best result per week. Week 14 is the grand final. Equal scores share trophies. Football has its own cup.'
+      'Select Semester Championship in the classroom and use the same tutorial number each week. Each heat counts equally. Keep the best result per week. Week 14 is the grand final. Equal scores share trophies. Football has its own cup.'
     ),
     note('Friendly practice only. Files can be edited. Each heat needs at least three replies.')
   );

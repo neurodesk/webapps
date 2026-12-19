@@ -12,7 +12,7 @@ export function builder({ view, select, busy, notebook }) {
     $('showEditor').textContent = open ? 'Hide editor and answers' : 'Show private editor and answers';
     if (!open) {
       trial?.abort();
-      message.textContent = prepared ? 'Mission prepared. Ready to preview or use in Live.' : '';
+      message.textContent = prepared ? 'Mission prepared. Ready to preview or use in class.' : '';
     }
   }
   $('showEditor').onclick = () => reveal($('buildForm').hidden);
@@ -148,7 +148,7 @@ export function builder({ view, select, busy, notebook }) {
       if (!start.error && start.checks.every(Boolean)) throw new Error('The starter passes all three tests. Give students a fault to repair.');
       if (snapshot !== version || job.signal.aborted) return;
       prepared = lesson;
-      message.textContent = 'Ready · Your solution passed all three cases. The starter needs a repair. Save a private copy or use this mission in Live.';
+      message.textContent = 'Ready · Your solution passed all three cases. The starter needs a repair. Save a private copy or use this mission in class.';
       $('previewLesson').disabled = $('useLesson').disabled = false;
     } catch (error) {
       if (snapshot === version) message.textContent = job.signal.aborted ? 'Check cancelled.' : error.message;

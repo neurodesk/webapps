@@ -285,7 +285,7 @@ export function projectorPage(token) {
       if (s.reason) body.append(node('p', s.reason));
       if (s.comparison) body.append(node('p', 'Correct responses · ' + s.comparison.before + ' → ' + s.comparison.after + ' of ' + s.comparison.n));
       if (s.hp) body.append(node('strong', 'Boss health · ' + Math.max(0, s.hp - s.solved) + ' / ' + s.hp, 'rover-title'));
-    } else body.append(node('strong', 'Join the class rally', 'rover-title'), node('p', 'Scan the code or enter the room code in Live. Prepare Python while everyone joins.'));
+    } else body.append(node('strong', 'Join the class rally', 'rover-title'), node('p', 'Scan the QR code or select Join class and enter the room code. Prepare Python while everyone joins.'));
     for (const entry of s.field || []) body.append(node('div', entry.name + ' · ' + entry.score + ' pts', 'rover-choice'));
     publicNotes=node('div','','rover-stack');
     publicNotes.append(...questions);

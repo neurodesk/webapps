@@ -139,7 +139,7 @@ export function trainingGrid(panel, { player, execute, stop, view, week }) {
     player.save();
     cue();
     if (bay.panel.open) bay.refresh();
-    check.textContent = 'Telemetry verified · ' + q.answer + ' · this repair will be ready in Live.';
+    check.textContent = 'Telemetry verified · ' + q.answer + ' · this repair will be ready in class.';
   });
   const film = box(),
     msg = status('lapStatus');
@@ -261,7 +261,7 @@ export function trainingGrid(panel, { player, execute, stop, view, week }) {
     group(
       run,
       action('stopLap', 'Stop', stop),
-      action('goRace', 'Join Live', () => view('live')),
+      action('goRace', 'Join class', () => view('live')),
     ),
     msg,
     film,

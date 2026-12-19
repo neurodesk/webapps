@@ -470,7 +470,7 @@ export function semester(start, current, active) {
       summary.append(trends);
     }
     const complete=relayStations.filter((_,i)=>relaysCompleted(data)&(1<<i));
-    summary.append(node('strong','Mission Relay · '+complete.length+' / 14 stations'),note(complete.join(' · ')||'Run a relay in Live to power a station.'));
+    summary.append(node('strong','Mission Relay · '+complete.length+' / 14 stations'),note(complete.join(' · ')||'Run a relay in class to power a station.'));
     const gaps=obstacles(data);
     if(gaps.length)summary.append(disclose('Recurring pre-lecture difficulties',note('Sessions with any question below 70% correct. Each check needs at least three responses. Groups can differ between sessions.'),
       ...gaps.map(r=>node('p',r.label+' · '+r.low+' / '+r.sessions+' sessions. '+(r.low>=2?'Recurring. ':'')+(r.low?explain(r.w,'concrete'):'Try an extension.')))));
@@ -527,7 +527,7 @@ export function semester(start, current, active) {
     const pages=dataForWeek.pages||authored.map(()=>null);
     let forks=dataForWeek.forks||dataForWeek.steps.map(()=>null);
     const timing=note('');
-    const describe=()=>timing.textContent='Lecturer Autopilot · '+dataForWeek.steps.reduce((t,id)=>t+minutes(id),0)+' min suggested. Adjust the clock in Live. You choose when to advance.';
+    const describe=()=>timing.textContent='Lecturer Autopilot · '+dataForWeek.steps.reduce((t,id)=>t+minutes(id),0)+' min suggested. Adjust the classroom clock. You choose when to advance.';
     describe();
     const savePlan = () => {
       describe();

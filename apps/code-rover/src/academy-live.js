@@ -151,7 +151,7 @@ function offer({ e, player, workspace, output, contribute, openPractice }) {
       last = row?.parts?.join();
     }
     preview.textContent =
-      row?.tested && t ? t.goal : 'Create and test your design first. Return to Live when ready.';
+      row?.tested && t ? t.goal : 'Create and test your design first. Return to class when ready.';
     send.disabled = !row?.tested || !t || !consent.checked || me.sent || latest.entries >= 12 || me.tries >= 5;
     remove.hidden = !me.sent;
     label.hidden = !!me.sent;

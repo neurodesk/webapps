@@ -141,7 +141,7 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
       if (!current || !entry) return;
       output.textContent = entry.submit(current)
         ? 'Submission sent. Check Live for the team result.'
-        : 'Activity changed or disconnected. Open the new event in Live.';
+        : 'Activity changed or disconnected. Return to class to open the new event.';
     });
     submit.hidden = true;
     const next = action('nextFlight', 'Continue →', () => {
@@ -156,7 +156,7 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
       else launch('colony', (week % 14) + 1);
     });
     next.textContent = entry
-      ? 'Back to Live'
+      ? 'Return to class'
       : mode === 'escape' && lock < 2
       ? 'Next lock →'
       : mode === 'project'

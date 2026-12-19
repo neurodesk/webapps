@@ -14,7 +14,7 @@ export function tutorial(w) {
     ['20–33', 'Code in pairs', m.hints[0] + ' Change driver at minute 26.'],
     ['33–40', 'Check understanding', m.pair],
     ['40–47', 'Transfer to paper', m.paper[0]],
-    ['47–50', 'Exit ticket', 'Open the three predictions in Live. Revisit the least successful step at the next class.'],
+    ['47–50', 'Exit ticket', 'Show the three predictions to the class. Revisit the least successful step at the next class.'],
   ];
   const list = node('div', '', 'rover-stack');
   for (const [time, title, task] of agenda) list.append(box(node('strong', time + ' min · ' + title), node('span', task)));

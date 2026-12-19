@@ -339,7 +339,7 @@ export function creator(panel, { player, week: w, execute, view, stop }) {
     ? t.goal + ' Try ' + t.inputs.join(', ') + ' → ' + t.answer.join(', ')
     : 'Choose a non-constant challenge.';
   const ready =
-    'Tests passed. Join Live and offer this design in Student challenges · Week ' +
+    'Tests passed. Select Join class, then offer this design in Student challenges · Week ' +
     w +
     '. The lecturer chooses what to publish.';
   if (row.tested) result.textContent = ready;
