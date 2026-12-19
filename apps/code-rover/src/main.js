@@ -7,7 +7,6 @@ import {coachPanel} from './lenses.js';
 import { todayPanel } from './today.js';
 import { voyage, companion } from './voyage.js';
 import { noteMistake } from './learning-data.js';
-import { tutorial } from './tutorial.js';
 import { portability, offlineControls } from './portable.js';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createConsole, createViewerToolbar, createInfoDialog, ProgressManager } from '@neurodesk/webapp-components/ui';
@@ -56,7 +55,9 @@ const courseSite=import.meta.env.BASE_URL==='/';
 const join=button('Join class');
 join.id='joinLive';
 join.dataset.view='live';
-const staff=button('Staff');
+const staff = button('Teach');
+staff.id = 'teach';
+staff.setAttribute('aria-controls', 'tutor');
 staff.dataset.view='tutor';
 const tools=button('Tools');
 tools.id='showTools';
@@ -204,6 +205,7 @@ function view(id) {
   for (const name of views) $(name).hidden = id !== name;
   const tab={mission:'mission',study:'mission',map:'mission',voyage:'arcade',mars:'arcade',arcade:'arcade',paper:'paper'};
   toolbar.setActive(id==='today'?launch.destination():tab[id]);
+  staff.setAttribute('aria-pressed', String(id === 'tutor'));
   if(id==='mission')$('lessonDisplay').append(plain);
   if(id==='live'&&!live.context())$('staffRoom').hidden=!(staffEntry||fromTutor);
   if(id!=='live')staffEntry=false;
@@ -227,7 +229,13 @@ function view(id) {
   if (id !== 'tutor') resetTimer();
 }
 let staffEntry=false;
-staff.onclick=()=>{if(courseSite)sidebar(false);view('tutor')};
+staff.onclick = () => {
+  const week = !$('today').hidden ? Number($('todayWeek')?.value) : !$('mission').hidden ? current?.week : null;
+  if (courseSite) sidebar(false);
+  view('tutor');
+  live.teach(null, week);
+  $('tutor').scrollTop = 0;
+};
 join.onclick=()=>{if(courseSite)sidebar(false);staffEntry=false;view('live');$('staffRoom').hidden=true;};
 const openStaff=()=>{staffEntry=true;view('live')};
 $('goLive').onclick=openStaff;
@@ -422,17 +430,6 @@ function openMission(mission,guided=false,choice) {
   $('paperWeek').textContent = caption + ' · ' + mission.topic;
   $('paperPrompt').textContent = mission.paper[0];
   $('paperAnswer').textContent = mission.paper[1];
-  $('tutorWeek').textContent = 'ENGG1001 · ' + caption;
-  $('tutorTitle').textContent = mission.title;
-  $('tutorGoal').textContent = mission.goal;
-  if (mission.week) tutorial(mission.week);
-  else $('teachingPlan').replaceChildren();
-  $('project').textContent = (mission.stdin ? '# Use ' + mission.stdin + ' for the input\n' : '') + mission.starter;
-  $('poll').textContent = mission.predict[0];
-  $('pollOptions').replaceChildren(...mission.predict[1].map((value, i) =>
-    element('span', 'ABC'[i] + ' · ' + value, 'rover-choice')));
-  $('tutorAnswer').textContent = mission.predict[3];
-  $('partner').textContent = 'Discuss in pairs. ' + mission.pair;
   editor.open(record.code ?? mission.starter);
   $('stdin').value = mission.stdin || '';
   $('standardInput').hidden = !/\binput\s*\(/.test(editor.read());
@@ -455,7 +452,7 @@ function openMission(mission,guided=false,choice) {
   else if (asking) $('predictionStep').querySelector('summary').focus({ preventScroll: true });
   $('mission').scrollTop = 0;
   const url = new URL(location.href);
-  for (const key of ['today','arcade','voyage','mars','lab','learn','quiz','builder','project'])url.searchParams.delete(key);
+  for (const key of ['today','arcade','voyage','mars','lab','learn','quiz','builder','project','teach'])url.searchParams.delete(key);
   if (mission.week) url.searchParams.set('week', mission.week);
   else url.searchParams.delete('week');
   if (mission.hunt) url.searchParams.set('hunt', '1');
@@ -796,11 +793,16 @@ if (!games.active() && params.has('learn')) {
 }
 if (params.get('builder') === '1') author.open();
 if (!games.active() && params.has('voyage')) home.open(params.get('voyage'),current.week,Number(params.get('lab')));
-if (!games.active() && (initialParams.has('today') || !['room','live','week','hunt','builder','voyage','learn','arcade','mars'].some(k => initialParams.has(k)))) {
+if (!games.active() && (initialParams.has('today') || !['room','live','week','hunt','builder','teach','voyage','learn','arcade','mars'].some(k => initialParams.has(k)))) {
   launch.open(initialParams.get('today') || 'home', week, Number(initialParams.get('project')) - 1);
 }
 staffEntry=initialParams.has('live')&&!initialParams.has('room');
 live.init();
+if (initialParams.has('teach') && !games.active() && $('live').hidden &&
+    !['room', 'live', 'today', 'builder', 'assist', 'remote', 'display', 'arcade', 'voyage', 'learn', 'mars', 'hunt'].some(k => initialParams.has(k))) {
+  staff.click();
+  live.teach(initialParams.get('teach'));
+}
 window.addEventListener('pagehide', () => {
   live.stop();
   home.hide();

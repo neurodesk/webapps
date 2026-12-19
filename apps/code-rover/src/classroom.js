@@ -278,7 +278,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       target.click();
     }
   });
-  const tools = classroomTools({warmed,project:lecture.display,openPractice,player,awards,send,view,joinFlight,endFlight,current,notebook,startRoom:openRoom,
+  const tools = classroomTools({hosted,warmed,project:lecture.display,openPractice,player,awards,send,view,joinFlight,endFlight,current,notebook,startRoom:openRoom,
     active:()=>Boolean(state || pending)});
   const taskFor = s => s.custom ? custom : activity(s.week, s.hunt);
   const matching = () => state?.week && current() === taskFor(state);
@@ -444,7 +444,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
       term.units.some(Boolean) || term.modules?.some(Boolean) || term.lessons.length ||
       term.closedChecks?.length || term.forecasts?.length || term.habitat || term.rally?.length || term.heats?.length || term.works
     ))
-      message += ' Export your semester backup from Staff before leaving this computer.';
+      message += ' Export your semester backup in Teach → Review a lecture before leaving this computer.';
     staff.reset();
     share.clear();
     tools.clear();
@@ -865,11 +865,16 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
         label: (connected ? 'Classroom · ' : 'Reconnecting · ') + (state.hold ? 'paused' : state.campaign?.kind || state.voyage?.kind || state.phase) };
     },
     onView(id) {
+      if (id === 'live' && !hosted) {
+        $('externalLive').href = 'https://engg1001.sciget.org/?live=1';
+        $('externalLive').textContent = 'Open the online classroom at engg1001.sciget.org';
+      }
       if (id === 'live') {options();tools.refreshOffer();}
       if (!matching()) playing = null;
       if (id === 'live' && !state && current()?.week) $('liveWeek').value = current().week;
       missionView();
     },
+    teach: tools.teach,
     stop: tools.stop,
     warmed,
     capture() {

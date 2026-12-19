@@ -9,7 +9,8 @@ test('Tutorial worksheets and solutions share a set number without leaking the p
 }) => {
   await p.goto('./?week=3');
   await p.locator('[data-view="tutor"]').click();
-  await p.locator('#planner summary').filter({ hasText: 'Tutorial sheets' }).click();
+  await p.click('#teachExtras > summary');
+  await p.locator('#teachLinks summary').filter({ hasText: 'Tutorial sheets' }).click();
   await p.locator('#tutorialWeek').selectOption('3');
   await p.locator('#tutorialLength').selectOption('3');
   await p.locator('#tutorialSet').selectOption('11');

@@ -77,6 +77,7 @@ test('Attempted topics adjust the next paper and the weekly worksheet excludes o
   );
   await p.goto('./?today=home');
   await p.click('[data-view=tutor]');
+  await p.click('#teachReview');
   for (const text of ['Semester analytics', 'Initial, follow-up and delayed recall'])
     await p.locator('#planner summary').filter({ hasText: text }).first().click();
   await p.selectOption('#packWeek', '8');
@@ -92,7 +93,8 @@ test('Staged Week 8 rehearsal · projector, timer, paused cue, reload and isolat
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto('./?today=home');
   await p.click('[data-view=tutor]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).first().click();
+  await p.click('#teachRehearse');
+  await p.click('#venuePilot > summary');
   const [screen] = await Promise.all([p.context().waitForEvent('page'), p.click('#startRehearsal')]);
   try {
     await expect(p.locator('#cueTime')).toBeVisible({ timeout: 15000 });

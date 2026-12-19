@@ -80,7 +80,8 @@ test('Academy rehearses the edited plan, a 1000-seat outage and a tutor consulta
   await p.goto('./?today=home');
   await p.click('[data-view="tutor"]');
   const expand = (text) => p.locator('#planner summary').filter({ hasText: text }).click();
-  await expand('Lecture authoring');
+  await p.click('#teachPrepare');
+  await p.click('#teachTemplates > summary');
   await p.selectOption('#lectureWeek', '8');
   await p.selectOption('#step0', 'spaceport');
   await expand('Full lecture rehearsal');

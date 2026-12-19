@@ -74,7 +74,7 @@ test('present an edited deck, collect a private ballot and send a Python example
   p.on('pageerror', (e) => issues.push(e.message));
   await p.goto('./?week=8');
   await p.click('[data-view="tutor"]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
   await p.selectOption('#lectureWeek', '8');
   const steps = ['brief', 'opinion', 'demo', 'cascade'];
   for (const [i, id] of steps.entries()) await p.selectOption('#step' + i, id);

@@ -71,7 +71,8 @@ test('paper comparison stays in memory and tests the typed Week 8 transcription'
 test('the Week 8 paper fallback separates student questions from the lecturer key', async ({ page: p }) => {
   await p.goto('./?week=8');
   await p.click('[data-view="tutor"]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
+  await p.click('#teachTemplates > summary');
   await p.selectOption('#lectureWeek', '8');
   await p.getByText('Week 8 · Human NumPy pilot for 20–30 students', { exact: true }).click();
   for (const id of ['pilotStudent', 'pilotGuide']) {
@@ -98,7 +99,8 @@ test('Week 9 Friday plots render in local demos, forks and lecture notes only', 
   test.setTimeout(190000);
   await p.goto('./?week=9');
   await p.click('[data-view="tutor"]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
+  await p.click('#teachTemplates > summary');
   await p.selectOption('#lectureWeek', '9');
   await p.selectOption('#sessionStream', '1');
   const pending = p.context().waitForEvent('page');
@@ -144,7 +146,8 @@ test('Friday launch, projected demo and downloadable learner notebook', async ({
   test.setTimeout(95000);
   await p.goto('./?week=8');
   await p.click('[data-view="tutor"]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
+  await p.click('#teachTemplates > summary');
   await p.selectOption('#lectureWeek', '5');
   await p.selectOption('#sessionStream', '1');
   await expect(p.locator('#startSession')).toHaveCount(0);

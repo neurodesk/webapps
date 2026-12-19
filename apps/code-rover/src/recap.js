@@ -140,7 +140,7 @@ export function teachingLinks() {
   return disclose(
     'PowerPoint launches',
     note(
-      'Paste a launch link on a shape in PowerPoint. Use Staff to create a room or Join class to enter one. Links never contain a lecturer key.',
+      'Paste a launch link on a shape in PowerPoint. Use Teach to create a room or Join class to enter one. Links never contain a lecturer key.',
     ),
     link,
     field('launchWeek', 'Slide topic', lessons, week, (v) => {

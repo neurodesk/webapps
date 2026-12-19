@@ -8,9 +8,12 @@ const choose = (p, mode) => p.locator('#todayMode').selectOption(mode);
 test('All 14 plans, editing and restoring the suggested activities', async ({ page: p }) => {
   await p.goto('./?week=8');
   await p.locator('[data-view="tutor"]').click();
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
   for (let w = 1; w <= 14; w++) {
     await p.locator('#lectureWeek').selectOption(String(w));
+    await expect(p.locator('#step0')).toHaveValue('brief');
+    await p.click('#teachReset > summary');
+    await p.click('#resetLecture');
     await expect
       .poll(() => p.locator('select[id^=step]').evaluateAll((list) => list.map((el) => el.value)))
       .toEqual(route(w));
@@ -20,6 +23,7 @@ test('All 14 plans, editing and restoring the suggested activities', async ({ pa
   await p.locator('#lectureWeek').selectOption('14');
   await expect(p.locator('#step0')).toHaveValue('defence');
   p.once('dialog', (d) => d.accept());
+  await p.click('#teachReset > summary');
   await click(p, 'resetLecture');
   await expect(p.locator('#step0')).toHaveValue('diagnose');
 });

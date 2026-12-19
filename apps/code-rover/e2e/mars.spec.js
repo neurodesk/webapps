@@ -23,7 +23,8 @@ test('a second lecturer tab keeps other plans and recorded sessions when editing
   for (const p of [page, other]) {
     await p.goto('./?week=1');
     await go(p, 'tutor');
-    await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+    await p.click('#teachPrepare');
+    await p.click('#teachSchedule > summary');
   }
   await page.locator('#classTarget').fill('7');
   await page.locator('#classTarget').blur();

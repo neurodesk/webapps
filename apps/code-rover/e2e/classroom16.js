@@ -88,7 +88,7 @@ test('Classroom 16 · present a plan, identify a shared prediction privately and
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto('./?today=home');
   await p.click('[data-view=tutor]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).first().click();
+  await p.click('#teachPresent');
   await p.selectOption('#lectureWeek', '8');
   const [screen] = await Promise.all([p.context().waitForEvent('page'), p.click('#presentFifty')]);
   const peers = [];
@@ -140,6 +140,11 @@ test('Classroom 16 · present a plan, identify a shared prediction privately and
     await expect(p.locator('#saveLecturePatterns')).toHaveCount(1);
     const [file] = await Promise.all([p.waitForEvent('download'), p.click('#saveLecturePatterns')]);
     expect(file.suggestedFilename()).toBe('ENGG1001-teaching-notes.txt');
+    await p.evaluate(() => document.getElementById('endClass').click());
+    await expect(p.locator('#arena')).toBeHidden();
+    await p.click('#teach');
+    await p.click('#teachReview');
+    await expect(p.locator('#teachResults')).toContainText('First prediction · 0 / 3 correct');
     expect(errors).toEqual([]);
   } finally {
     p.once('dialog', (d) => d.accept());

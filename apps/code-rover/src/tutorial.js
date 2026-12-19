@@ -4,7 +4,21 @@ import { $, node, action, note, box, group, disclose, field } from './study-tool
 import { insights, slide, slides } from './seminar.js';
 import { responseStats, teaching, prompts } from '../live/seminar.js';
 
-export function tutorial(w) {
+export function teachingExample(mission) {
+  $('debrief').open = false;
+  $('tutorWeek').textContent = 'ENGG1001 · Week ' + mission.week + ' · ' + mission.site;
+  $('tutorTitle').textContent = mission.title;
+  $('tutorGoal').textContent = mission.goal;
+  $('project').textContent = (mission.stdin ? '# Use ' + mission.stdin + ' for the input\n' : '') + mission.starter;
+  $('poll').textContent = mission.predict[0];
+  $('pollOptions').replaceChildren(...mission.predict[1].map((value, i) =>
+    node('span', 'ABC'[i] + ' · ' + value, 'rover-choice')));
+  $('tutorAnswer').textContent = mission.predict[3];
+  $('partner').textContent = 'Discuss in pairs. ' + mission.pair;
+  tutorial(mission.week);
+}
+
+function tutorial(w) {
   const m = missions[w - 1];
   const plan = disclose('Tutor plan · 50 minutes · ' + m.topic);
   const agenda = [

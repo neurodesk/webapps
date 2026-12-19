@@ -11,6 +11,7 @@ import {
 } from './world.js';
 import {validTrials,trialLines} from './odyssey-live.js';
 import { minutes } from './autopilot.js';
+import { isPresentation, slotMinutes } from './lecture-run.js';
 import { stages } from './festival.js';
 import { topic, traceCard } from './study-bank.js';
 import { stageExercise } from './crew-practice.js';
@@ -23,6 +24,7 @@ export function simulationPlan(week) {
   return ['intro', 'check', 'demo', mode, 'explain', 'retry', 'paper', 'exit'];
 }
 export function rehearse(plan, n, accuracy, disruption, incident = 1, works) {
+  const timed = isPresentation(plan);
   let random = (plan.week * 713 + n) >>> 0;
   const draw = () => (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 4294967296;
   const seats = Array.from({ length: n }, (_, i) => ({ desk: i % 4, absent: draw() * 100 < disruption }));
@@ -33,7 +35,7 @@ export function rehearse(plan, n, accuracy, disruption, incident = 1, works) {
     const fork = step === 'fork';
     const id = fork ? plan.forks[i][last < 70 ? 0 : 1] : step;
     const start = elapsed;
-    elapsed += minutes(id);
+    elapsed += timed ? slotMinutes[i] : minutes(id);
     const interrupted = disruption > 0 && i === Math.floor(plan.steps.length / 2);
     const present = seats.filter((s) => !(interrupted && s.absent));
     const count = present.length;

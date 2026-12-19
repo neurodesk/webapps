@@ -171,6 +171,7 @@ export function builder({ view, select, busy, notebook }) {
   };
   function open() {
     view('tutor');
+    $('teachExtras').open = true;
     $('builder').open = true;
     $('buildLabel').focus();
     $('builder').scrollIntoView({ block: 'start' });

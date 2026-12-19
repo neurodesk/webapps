@@ -225,6 +225,7 @@ test('Python errors, stale names, cancellation and restart', async ({ page }) =>
 test('tutor can project the starter, reveal the answer and time paired work', async ({ page }) => {
   await page.goto('./?week=8');
   await page.locator('[data-view="tutor"]').click();
+  await page.click('#teachExtras > summary');
   await expect(page.locator('#project')).toContainText('np.loadtxt');
   await expect(page.locator('#tutorAnswer')).toBeHidden();
   await page.locator('#debrief > summary').click();

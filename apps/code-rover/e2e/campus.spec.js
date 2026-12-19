@@ -152,7 +152,8 @@ test('launch a weekly class and project only the current animation', async ({ pa
   test.setTimeout(75000);
   await p.goto('./?week=8');
   await p.click('[data-view="tutor"]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
+  await p.click('#teachTemplates > summary');
   await p.selectOption('#lectureWeek', '8');
   const pending = p.context().waitForEvent('page');
   await p.click('#launchCampusLecture');

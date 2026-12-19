@@ -1,3 +1,4 @@
+import './teach19.js';
 import './student18.js';
 import './simulator17.js';
 import { test, expect } from '@playwright/test';
@@ -152,6 +153,7 @@ test('tutor library, session labels, evidence boundaries and timed tutorial', as
   await p.goto('./?today=home');
   await p.click('[data-view="tutor"]');
   const expand = (text) => p.locator('#planner summary').filter({ hasText: text }).first().click();
+  await p.click('#teachReview');
   await expand('Semester analytics and backup');
   await expand('Search demos');
   await p.selectOption('#libraryWeek', '8');

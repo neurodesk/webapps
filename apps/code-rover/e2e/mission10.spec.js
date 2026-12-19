@@ -115,6 +115,7 @@ test('teacher can review a flagged topic, save a private guide and plan a follow
   );
   await p.goto('./?today=home');
   await p.locator('[data-view="tutor"]').click();
+  await p.click('#teachReview');
   await p.locator('#planner summary').filter({ hasText: 'Semester analytics and backup' }).click();
   await p.locator('#planner summary').filter({ hasText: 'Semester misconception map' }).click();
   expect(await download(p, '#downloadEvaluation')).toContain('confidence 4.0/5');
@@ -144,6 +145,7 @@ test('teacher can review a flagged topic, save a private guide and plan a follow
   );
   await p.reload();
   await p.locator('[data-view="tutor"]').click();
+  await p.click('#teachReview');
   await p.locator('#planner summary').filter({ hasText: 'Semester analytics and backup' }).click();
   const combined = readTerm(await download(p, '#exportTerm'));
   expect(combined.coop).toEqual({ ...term.coop, stationBits: 3, stars: 5 });

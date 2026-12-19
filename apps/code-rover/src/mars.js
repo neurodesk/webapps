@@ -140,7 +140,7 @@ export function mars({ player, notebook, progress, awards, view, explain }) {
     const submit = action('sendFlight', race ? 'Share speeds with class' : 'Share samples with class', () => {
       if (!current || !entry) return;
       output.textContent = entry.submit(current)
-        ? 'Submission sent. Check Live for the team result.'
+        ? 'Submission sent. Select Return to class for the team result.'
         : 'Activity changed or disconnected. Return to class to open the new event.';
     });
     submit.hidden = true;

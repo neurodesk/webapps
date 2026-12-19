@@ -39,8 +39,10 @@ async function revealThenAdvance() {
 }
 try {
   await host.locator('[data-view="tutor"]').click();
-  await host.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await host.click('#teachPrepare');
   await host.locator('#lectureWeek').selectOption('8');
+  await host.click('#teachReset > summary');
+  await host.click('#resetLecture');
   await click(host, 'runPlan');
   await see(host, 'pilotPanel', 'telemetry');
   await see(host, 'campaignStage', 'Pre-lecture check');

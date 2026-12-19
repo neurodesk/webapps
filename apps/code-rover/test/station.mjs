@@ -33,7 +33,8 @@ const accept = () => host.once('dialog', (d) => d.accept());
 const next = () => click(host, 'sealCampaign');
 try {
   await host.locator('[data-view="tutor"]').click();
-  await host.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await host.click('#teachPrepare');
+  await host.click('#teachTemplates > summary');
   await select(host, 'lectureWeek', 8);
   accept();
   await click(host, 'rescuePlan');

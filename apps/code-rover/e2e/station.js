@@ -77,7 +77,8 @@ test('Aster · change a shared list value and inspect an alias without editing t
 test('Aster · plan branches move with their step and survive a save and reload', async ({ page: p }) => {
   await p.goto('./?week=8');
   await p.locator('[data-view="tutor"]').click();
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
+  await p.click('#teachTemplates > summary');
   await p.selectOption('#lectureWeek', '8');
   p.once('dialog', (d) => d.accept());
   await click(p, 'rescuePlan');
@@ -87,7 +88,7 @@ test('Aster · plan branches move with their step and survive a save and reload'
   await expect(p.locator('#branch2-1')).toHaveValue('paper');
   await p.reload();
   await p.locator('[data-view="tutor"]').click();
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
   await p.selectOption('#lectureWeek', '8');
   await expect(p.locator('#branch2-1')).toHaveValue('paper');
   const plan = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)).plans['8'], semesterKey);

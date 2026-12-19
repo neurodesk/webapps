@@ -38,6 +38,7 @@ test('guide fades, practice tracks earlier quiz topics and the challenge needs a
   await click(page, 'testClaim');
   await expect(page.locator('#testResult')).toContainText('Caught it');
   await page.locator('[data-view="tutor"]').click();
+  await page.click('#teachExtras > summary');
   await page.locator('#teachingPlan summary').last().click();
   await page.locator('#demoSize').selectOption('1000');
   await click(page, 'demo-check');

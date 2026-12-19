@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { isPresentation, lectureDurations, lecturePlan } from '../src/lecture-run.js';
+import { choices, readTerm } from '../src/semester.js';
+import { semesterKey } from '../src/save-keys.js';
+import { classesFor } from '../src/teach.js';
+import { findings } from '../src/teaching-desk.js';
+import { rehearse } from '../src/teaching-simulator.js';
+
+test('Teach · all weekly lectures keep their steps and timings through rehearsal and a semester backup', () => {
+  const plans = {};
+  for (let w = 1; w <= 14; w++) {
+    const plan = lecturePlan(w);
+    const copy = structuredClone(plan);
+    assert.equal(isPresentation(plan), true);
+    assert.ok(plan.steps.every((id) => choices.some(([name]) => name === id)));
+    const run = rehearse(plan, 30, 70, 20);
+    assert.deepEqual(run.map((s) => s.id), plan.steps);
+    assert.deepEqual(run.map((s) => s.end - s.start), lectureDurations(plan));
+    assert.equal(run.at(-1).end, 50);
+    assert.deepEqual(plan, copy);
+    const { week, ...saved } = plan;
+    plans[week] = saved;
+  }
+  const schema = Number(semesterKey.split(':').at(-1));
+  assert.deepEqual(readTerm(JSON.stringify({ schema, plans, records: {}, goal: 5 })).plans, plans);
+});
+
+test('Teach · review separates classes and weeks, replaces repeated questions, and suppresses tiny groups', () => {
+  const records = {
+    1813000000000: { closedChecks: [[8, 2, 2, 1]] },
+    1812000000000: { closedChecks: [[8, 0, 3, 0], [8, 0, 4, 3], [8, 1, 5, 1], [9, 0, 7, 6]] },
+    1811000000000: { closedChecks: [[8, 0, 4, 2]] },
+  };
+  const sessions = classesFor(records, 8, findings);
+  assert.deepEqual(sessions.map((s) => s.id), ['1812000000000', '1811000000000']);
+  assert.deepEqual(sessions[0].rows.map((r) => [r.label, r.hits, r.n]), [
+    ['Second prediction', 1, 5],
+    ['First prediction', 3, 4],
+  ]);
+  assert.equal(sessions[1].rows[0].hits, 2);
+  assert.deepEqual(classesFor(records, 1, findings), []);
+});

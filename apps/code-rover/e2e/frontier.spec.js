@@ -222,7 +222,8 @@ test('Simulated students stay local, recover after a dropout and leave the lates
   );
   await p.reload();
   await p.click('[data-view="tutor"]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
+  await p.click('#teachTemplates > summary');
   await p.locator('#planner summary').filter({ hasText: 'Simulated classroom' }).click();
   await p.click('#loseWifi');
   await p.click('#simulateNext');
@@ -233,6 +234,7 @@ test('Simulated students stay local, recover after a dropout and leave the lates
   await expect(p.locator('#planner')).toContainText('8 waiting for help');
   await p.click('#simulateNext');
   await expect(p.locator('#planner')).toContainText('24 passed');
+  await p.click('#teachReview');
   await p.locator('#planner summary').filter({ hasText: 'Semester analytics' }).click();
   await expect(p.locator('#teachRecovery')).toBeVisible();
   const download = p.waitForEvent('download');

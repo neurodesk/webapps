@@ -160,7 +160,7 @@ export function planet(initial, join, finish) {
   }
   return { body, update, step: c.step };
 }
-export function classroomTools({ warmed, project,openPractice,player,awards, send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
+export function classroomTools({ hosted, warmed, project,openPractice,player,awards, send, view, joinFlight, endFlight, current, startRoom, active, notebook }) {
   let state,
     room,
     pending,
@@ -195,6 +195,14 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
   $('liveWeek').addEventListener('change', () => touch?.refresh());
   function begin(lesson,projected=false,practice=false) {
     if (active() || pending) return;
+    if (!hosted) {
+      view('live');
+      const link = $('externalLive');
+      link.href = 'https://engg1001.sciget.org/?teach=' + (practice ? 'rehearse' : 'present') + '&week=' + lesson.week;
+      link.textContent = 'Open Week ' + lesson.week + ' on the course site. Transfer custom plans with a semester backup.';
+      link.focus();
+      return;
+    }
     if(projected === true){project();launchWeek=lesson.week}
     pending = structuredClone(lesson);
     view('live');
@@ -218,7 +226,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
     if(mode==='demo'&&page)return campaign.launch(mode,week,undefined,{page});
     if(mode==='opinion'||mode==='brief'){
       page??=starterPage(mode);
-      if(!readyPage(mode,page)){alert('Complete this presentation step in Staff before presenting.');return false;}
+      if(!readyPage(mode,page)){alert('Complete this presentation step in Teach before presenting.');return false;}
       return send({type:'slide',week,step,part:mode,page});
     }
     if (titleOf(mode)) return campaign.launch(mode,week);
@@ -295,7 +303,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
         },
       ),
       note(
-        'Uses Round mission and the colony goal in Staff. Students send numeric outputs only. Opening a new event closes the current activity.',
+        'Uses Round mission and the colony goal in Teach. Students send numeric outputs only. Opening a new event closes the current activity.',
       ),
       action('launchGame', 'Launch event', () => play(selected, Number($('liveWeek').value))),
     );
@@ -566,6 +574,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
     refreshCommands:()=>touch?.refreshCommands(),
     refreshOffer:campaign.refreshOffer,
     init: book.init,
+    teach: book.teach,
     stop: () => {voyage.stop();campaign.stop();},
     hideDesk: () => {
       voyage.hideDesk();

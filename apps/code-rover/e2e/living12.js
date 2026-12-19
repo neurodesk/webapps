@@ -81,7 +81,8 @@ test('Semester swap preserves dates, survives return, and rehearses without writ
   await p.goto('./?today=home');
   await p.click('[data-view="tutor"]');
   const expand = async (text) => p.locator('#planner summary').filter({ hasText: text }).first().click();
-  await expand('Lecture authoring');
+  await p.click('#teachPrepare');
+  await p.click('#teachTemplates > summary');
   await expand('Semester designer');
   await p.selectOption('#targetWeek', '8');
   p.once('dialog', (d) => d.accept());

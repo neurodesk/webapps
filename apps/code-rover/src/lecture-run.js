@@ -1,10 +1,11 @@
 import { predictionModel } from './prediction-model.js';
+import { minutes } from './autopilot.js';
 import { topic, traceCard } from './study-bank.js';
 import { action, box, group, note, node, disclose, codeBlock } from './study-tools.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 
 export const slotMinutes = [4, 4, 7, 4, 15, 5, 6, 5];
-const cues = [
+export const cues = [
   'State the question. Give everyone a moment to join.',
   'Collect a prediction before showing any output.',
   'Run the example locally. Change the input and invite a second prediction.',
@@ -35,6 +36,9 @@ export function isPresentation(plan) {
   if (!plan?.pages || plan.steps.length !== slotMinutes.length) return false;
   const sample = lecturePlan(plan.week);
   return sample.steps.every((id, i) => plan.steps[i] === id && plan.pages[i] === sample.pages[i]);
+}
+export function lectureDurations(plan) {
+  return isPresentation(plan) ? slotMinutes : plan.steps.map(minutes);
 }
 export function lectureStrip(plan, cursor, label) {
   const index = Math.max(0, cursor - 1);

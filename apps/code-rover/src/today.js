@@ -324,7 +324,7 @@ function friends(panel, { view, open, player }) {
     ),
     box(
       node('strong', 'Hosting a game'),
-      note('Choose Staff → Create or manage a class. Create a room and share its QR code, then launch a game in Classroom campaign.'),
+      note('Choose Teach → Create or manage a class. Create a room and share its QR code, then launch a game in Classroom campaign.'),
       note(
         'Try Settlement league, Debugging outbreak or the Championship final. A second device can join as a player.',
       ),
@@ -462,6 +462,7 @@ export function todayPanel(deps) {
       'lab',
       'hunt',
       'builder',
+      'teach',
       'live',
       'project',
     ])

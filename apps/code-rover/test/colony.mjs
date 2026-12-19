@@ -55,7 +55,8 @@ const play = async (p, mode, k = 0) => {
 };
 try {
   await host.locator('[data-view="tutor"]').click();
-  await host.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await host.click('#teachPrepare');
+  await host.click('#teachSchedule > summary');
   await host.locator('#classTarget').fill('1');
   await host.locator('#classTarget').blur();
   for (const [i, id] of ['colony', 'race', 'escape', 'vote', 'exit'].entries())

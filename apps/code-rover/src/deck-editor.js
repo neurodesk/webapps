@@ -1,7 +1,7 @@
 import { action, node, note, box, group, disclose, codeBlock } from './study-tools.js';
 import { starterPage, validPage, readyPage } from './deck.js';
 import { traceCard } from './study-bank.js';
-import { minutes } from './autopilot.js';
+import { lectureDurations } from './lecture-run.js';
 
 export function pageEditor(id, i, pages, save, week) {
   const initial = pages[i] ?? starterPage(id);
@@ -57,11 +57,12 @@ export function incomplete(plan) {
 export function storyboard(plan, choices, show, add) {
   const preview = box();
   const render = () => {
+    const lengths = lectureDurations(plan);
     const rows = plan.steps.map((id, i) => {
       const page = plan.pages?.[i] ?? starterPage(id);
       const title = choices.find((c) => c[0] === id)[1];
       return box(
-        node('strong', i + 1 + '. ' + title + ' · ' + minutes(id) + ' min'),
+        node('strong', i + 1 + '. ' + title + ' · ' + lengths[i] + ' min'),
         ...(id === 'demo'
           ? [codeBlock(page || traceCard(plan.week, 4).code)]
           : id === 'brief'

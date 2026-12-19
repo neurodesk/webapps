@@ -121,7 +121,7 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   const edit = async (value) => {
     await page.goto('./?today=home');
     await page.locator('[data-view="tutor"]').click();
-    await page.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+    await page.click('#teachPrepare');
     await page.locator('#step0').selectOption(value);
     return page.evaluate((key) => JSON.parse(localStorage.getItem(key)), v6);
   };
@@ -134,7 +134,7 @@ test('semester plans merge rollback changes only once and keep later edits', asy
   await page.evaluate(([key, term]) => localStorage.setItem(key, JSON.stringify(term)), [v5, old]);
   await page.reload();
   await page.locator('[data-view="tutor"]').click();
-  await page.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await page.click('#teachPrepare');
   await expect(page.locator('#step0')).toHaveValue('cpuRelay');
   await expect(page.locator('#classTarget')).toHaveValue('12');
   const merged = await edit('pulse');
@@ -147,6 +147,7 @@ test('semester plans merge rollback changes only once and keep later edits', asy
     localStorage.setItem('engg1001:semester:9', JSON.stringify(term));
     localStorage.setItem('engg1001:semester:9:previous', 'old');
   }, old);
+  await page.click('#teachReview');
   await page.locator('#planner summary').filter({hasText: 'Semester analytics and backup'}).click();
   await page.click('#clearTerm');
   await page.click('#confirmTerm');

@@ -110,6 +110,7 @@ test('Odyssey · tutorial results merge and plans survive a semester rollback', 
   await p.goto('./?today=home');
   const visit = async () => {
     await p.click('[data-view="tutor"]');
+    await p.click('#teachReview');
     await p.locator('#planner summary').filter({ hasText: 'Semester analytics and backup' }).click();
   };
   const prior = {
@@ -137,7 +138,7 @@ test('Odyssey · tutorial results merge and plans survive a semester rollback', 
   await p.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [previousSemester, prior]);
   await p.reload();
   await visit();
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
   await p.click('#addStep');
   const saved = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)), semesterKey);
   expect(saved.imported).toEqual(cup.rooms);
@@ -151,7 +152,9 @@ test('Odyssey · lecturer launch opens a separate display and private resources'
   test.skip(browserName !== 'chromium', 'Staged Worker integration');
   await p.goto('./?today=home');
   await p.click('[data-view="tutor"]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
+  await p.click('#teachReset > summary');
+  await p.click('#resetLecture');
   const projected = p.context().waitForEvent('page');
   await p.click('#launchLecture');
   const display = await projected;
@@ -176,7 +179,7 @@ test('Odyssey · blocked display and failed room do not strand the next launch',
   await p.route('**/api/class', (route) => route.fulfill({ status: 503 }));
   await p.goto('./?today=home');
   await p.click('[data-view="tutor"]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
   await p.click('#launchLecture');
   await expect(p.locator('#createRoom')).toBeEnabled();
   await p.unroute('**/api/class');
@@ -205,7 +208,7 @@ test('Odyssey · a planned match needs a deliberate tutorial choice and keeps it
   await p.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [semesterKey, prior]);
   await p.reload();
   await p.click('[data-view="tutor"]');
-  await p.locator('#planner summary').filter({ hasText: 'Lecture authoring' }).click();
+  await p.click('#teachPrepare');
   await p.click('#runPlan');
   try {
     await expect(p.locator('#cupNotice')).toContainText('Choose a tutorial');
