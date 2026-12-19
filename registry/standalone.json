@@ -2166,35 +2166,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-linux-x64.tar.gz",
-          "sha256": "622aa8bd46ba5a6504d76a06bad4908d6084d59ddf02ff98e351c539fac02183",
-          "bytes": 1348047171,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.8.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-linux-x64.tar.gz",
+          "sha256": "b98cb371a00b2cea741f27ded4ac2ae87590127709d48d3baa530fb827197815",
+          "bytes": 1348250388,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf seedseg-0.7.20261119-linux-x64.tar.gz\n./seedseg-0.7.20261119-linux-x64/seedseg image.nii.gz results"
+          "command": "tar -xzf seedseg-0.8.20261219-linux-x64.tar.gz\n./seedseg-0.8.20261219-linux-x64/seedseg image.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-macos-arm64.pkg",
-          "sha256": "2374c1e1096c63a9cd106c939cb0e00cc58dcaf84adc4c11f550dbefaf1374d4",
-          "bytes": 1349643111,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.8.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-macos-arm64.pkg",
+          "sha256": "94cbe69f1d432aed3cf20a3c4a870f54d5419970c8acbd3e480b12812999370e",
+          "bytes": 1349870283,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg seedseg-0.7.20261119-macos-arm64.pkg -target /\nseedseg self-check\nseedseg image.nii.gz results"
+          "command": "sudo installer -pkg seedseg-0.8.20261219-macos-arm64.pkg -target /\nseedseg self-check\nseedseg image.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-windows-x64.zip",
-          "sha256": "90d09853a7199c467c4b74555ec63d896df6ba2cb0eec47a495c4e3c8004f909",
-          "bytes": 1350232289,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-windows-x64.zip.validation.txt",
+          "version": "0.8.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-windows-x64.zip",
+          "sha256": "028c12a8e9930d3252a2efedf06b073a1c2399ecdaa600d520e45c22499f3e73",
+          "bytes": 1350465577,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\seedseg-0.7.20261119-windows-x64.zip -DestinationPath .\n.\\seedseg-0.7.20261119-windows-x64\\seedseg.exe image.nii.gz results"
+          "command": "Expand-Archive -Path .\\seedseg-0.8.20261219-windows-x64.zip -DestinationPath .\n.\\seedseg-0.8.20261219-windows-x64\\seedseg.exe image.nii.gz results"
         }
       ],
       "containers": []
