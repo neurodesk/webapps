@@ -2,6 +2,46 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { AbortableTaskPool } from '../src/abortable_task_pool.ts'
 
+test('slow backlogged reads ramp up to a bound and return to the initial limit after draining', async (t) => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const pool = new AbortableTaskPool(2, 4)
+  const signal = new AbortController().signal
+  const pending = []
+  const run = () => pool.run(signal, async () => {
+    const gate = Promise.withResolvers()
+    pending.push(gate)
+    await gate.promise
+  })
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const reads = Array.from({ length: 9 }, run)
+  await tick()
+  assert.equal(pending.length, 2)
+  // A quick response leaves just one slot for the next read.
+  now += 5
+  pending.shift().resolve()
+  await tick()
+  assert.equal(pending.length, 2)
+  for (const expected of [3, 4, 4]) {
+    now += 200
+    pending.shift().resolve()
+    await tick()
+    assert.equal(pending.length, expected)
+  }
+  while (pending.length) {
+    for (const gate of pending.splice(0)) gate.resolve()
+    await tick()
+  }
+  await Promise.all(reads)
+  const fresh = Array.from({ length: 3 }, run)
+  await tick()
+  assert.equal(pending.length, 2)
+  for (const gate of pending.splice(0)) gate.resolve()
+  await tick()
+  pending[0].resolve()
+  await Promise.all(fresh)
+})
+
 test('runs at the configured concurrency and cancels obsolete queued work', async () => {
   const pool = new AbortableTaskPool(2)
   const activeController = new AbortController()

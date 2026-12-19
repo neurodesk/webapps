@@ -13,13 +13,17 @@ interface QueuedTask {
 export class AbortableTaskPool {
   private active = 0
   private readonly pending: QueuedTask[] = []
-  private readonly concurrency: number
+  private readonly initialConcurrency: number
+  private readonly maxConcurrency: number
+  private concurrency: number
   private resumeTimer?: ReturnType<typeof setTimeout>
   private deadlineTimer?: ReturnType<typeof setTimeout>
   private activeStarts = 0
 
-  constructor(concurrency: number) {
-    this.concurrency = Math.max(1, Math.floor(concurrency))
+  constructor(concurrency: number, maxConcurrency = concurrency) {
+    this.initialConcurrency = Math.max(1, Math.floor(concurrency))
+    this.maxConcurrency = Math.max(this.initialConcurrency, Math.floor(maxConcurrency))
+    this.concurrency = this.initialConcurrency
   }
 
   run<Result>(
@@ -87,12 +91,14 @@ export class AbortableTaskPool {
         continue
       }
       this.active++
+      const started = this.concurrency < this.maxConcurrency ? performance.now() : undefined
       let settled = false
       let released = false
       const release = (): void => {
         if (released) return
         released = true
         this.active--
+        if (!this.active && !this.pending.length) this.concurrency = this.initialConcurrency
         this.pump()
       }
       const onActiveAbort = (): void => {
@@ -111,6 +117,12 @@ export class AbortableTaskPool {
           (result) => {
             if (settled) return
             settled = true
+            // Start centre-first. For a queue of slow native reads, overlap
+            // more round trips as each response arrives. Fast local reads,
+            // errors and cancelled requests never increase the limit.
+            if (started !== undefined && this.pending.length && performance.now() - started >= 100) {
+              this.concurrency = Math.min(this.maxConcurrency, this.concurrency + 1)
+            }
             queued.resolve(result)
           },
           (error) => {

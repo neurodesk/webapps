@@ -1,5 +1,5 @@
 import * as zarr from 'zarrita'
-import { chunkScheduler, withChunkScheduler } from './region_reads.ts'
+import { chunkScheduler, withChunkScheduler, type RetainChunk } from './region_reads.ts'
 import { attachAbortableWaiter, type SharedInflight } from './zarr_store.ts'
 
 interface CacheEntry extends SharedInflight<unknown> {
@@ -46,7 +46,7 @@ export class DecodedChunkCache {
   getOrLoad<Value>(
     key: string,
     signal: AbortSignal | undefined,
-    load: (sharedSignal: AbortSignal) => Promise<Value>,
+    load: (sharedSignal: AbortSignal, retain: RetainChunk) => Promise<Value>,
   ): Promise<Value> {
     if (signal?.aborted) {
       return Promise.reject(
@@ -71,8 +71,17 @@ export class DecodedChunkCache {
 
     this.misses++
     const controller = new AbortController()
+    const retain = (until: AbortSignal) => {
+      const current = this.entries.get(key)
+      if (current?.controller !== controller || current.settled) return
+      // Bridge the whole decode. A response arriving between slices must
+      // still populate both caches even while no tile is waiting for it.
+      void attachAbortableWaiter(current, until, () => {
+        if (this.entries.get(key) === current) this.entries.delete(key)
+      }).catch(() => {})
+    }
     const promise = new Promise<Value>((resolve) => {
-      resolve(load(controller.signal))
+      resolve(load(controller.signal, retain))
     })
     const entry: CacheEntry = {
       controller,
@@ -129,15 +138,16 @@ export const withDecodedChunkCaching = zarr.defineArrayExtension(
       return options.cache.getOrLoad(
         key,
         readOptions?.signal,
-        (sharedSignal) =>
+        (sharedSignal, retain) =>
           withChunkScheduler(
             sharedSignal,
-            chunkScheduler(readOptions?.signal),
+            chunkScheduler(readOptions?.signal)?.schedule,
             () => array.getChunk(
               coords,
               { ...readOptions, signal: sharedSignal },
               chunkOptions,
             ),
+            retain,
           ),
       )
     },

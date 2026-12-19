@@ -6,6 +6,7 @@ import {
 } from '@niivue/niivue'
 import './nvslide_view.css'
 import { AbortableTaskPool } from './abortable_task_pool.ts'
+import { SliceReadHandoff, type ScheduleChunk } from './region_reads.ts'
 import { TileDrawBatch } from './tile_draw_batch.ts'
 import type { ColorModel } from './rgb_omezarr.ts'
 import { formatPhysicalLengthMM } from './em_support.ts'
@@ -13,6 +14,7 @@ import {
   PLANE_DEFINITIONS,
   VolumePlaneSource,
   VolumeRgbPlaneSource,
+  planeSliceIndex,
   windowFor,
   type PlaneDefinition,
   type RgbaPlaneChunkSource,
@@ -134,6 +136,7 @@ interface PaneRuntime {
   readonly status: HTMLOutputElement
   readonly cacheBytes: number
   readonly tileDraws: TileDrawBatch
+  readonly sliceReads: SliceReadHandoff
   gl: WebGL2RenderingContext | null
   renderer: SlideRenderer | null
   source: SlideTileSource | null
@@ -147,7 +150,8 @@ interface PaneRuntime {
   slideChange: (() => void) | null
 }
 
-const CHUNK_DOWNLOADS = 8
+const INITIAL_DOWNLOADS = 8
+const MAX_DOWNLOADS = 16
 
 const CACHE_BYTES: Record<VolumePlane, number> = {
   axial: 128 * 1024 * 1024,
@@ -222,7 +226,7 @@ export const mountNvSlideView = (
   let activePlane: VolumePlane = initialNavigation?.activePlane ?? 'axial'
   // NVSlide orders each pane centre-out. Keep that order across the shared
   // transport, favouring the active pane while leaving room for both others.
-  const tileReads = new AbortableTaskPool(CHUNK_DOWNLOADS)
+  const tileReads = new AbortableTaskPool(INITIAL_DOWNLOADS, MAX_DOWNLOADS)
 
   const panes: PaneRuntime[] = (['axial', 'sagittal', 'coronal'] as const).map(
     (plane): PaneRuntime => {
@@ -261,6 +265,7 @@ export const mountNvSlideView = (
         status,
         cacheBytes: CACHE_BYTES[plane],
         tileDraws: new TileDrawBatch(),
+        sliceReads: new SliceReadHandoff(),
         gl: null,
         renderer: null,
         source: null,
@@ -692,6 +697,7 @@ export const mountNvSlideView = (
   const releasePaneResources = (
     pane: PaneRuntime,
     destroyRenderer: boolean,
+    shareReads = false,
   ): void => {
     pane.tileDraws.invalidateView()
     if (pane.frame !== 0) cancelAnimationFrame(pane.frame)
@@ -699,6 +705,8 @@ export const mountNvSlideView = (
     if (pane.slide && pane.slideChange) {
       pane.slide.removeEventListener('change', pane.slideChange)
     }
+    if (shareReads) pane.sliceReads.replace()
+    else pane.sliceReads.cancel()
     pane.source?.dispose?.()
     pane.source = null
     pane.slide?.dispose()
@@ -759,6 +767,18 @@ export const mountNvSlideView = (
     ready: Extract<NvSlideViewState, { kind: 'ready' }>,
     identity: PaneIdentity,
   ): void => {
+    const previous = pane.identity
+    const reslice = previous?.source === identity.source && previous.sourceId === identity.sourceId
+    const level = pane.slide?.lastVisibleTiles?.level?.index
+    const axis = pane.definition.normalAxis
+    const slab = level === undefined ? undefined : ready.source.tileShapes?.[level]?.[axis]
+    let shareReads = false
+    if (reslice && level !== undefined && slab && pane.slide?.pendingCount) {
+      const base = ready.source.levels[0].shape[axis]
+      const size = ready.source.levels[level].shape[axis]
+      const chunk = (index: number) => Math.floor(planeSliceIndex(index, base, size) / slab)
+      shareReads = chunk(previous.normalIndex) === chunk(identity.normalIndex)
+    }
     const overview =
       pane.definition.plane === 'axial' && pane.slide?.pendingCount === 0 && pane.slide.cacheBytes > 0
         ? axialOverviewLevel(ready.source)
@@ -768,7 +788,7 @@ export const mountNvSlideView = (
     const cachedLevel = overview !== null && pane.source instanceof VolumePlaneSource &&
       pane.source.usedStoredPixels(overview) ? null : overview
     checkpointPaneFraming(pane)
-    releasePaneResources(pane, false)
+    releasePaneResources(pane, false, shareReads)
     pane.generation += 1
     if (!ensureRenderer(pane)) return
 
@@ -777,14 +797,10 @@ export const mountNvSlideView = (
       ready.source.fetchRgbaChunk
         ? ready.colorModel
         : 'gray'
-    const sourceOptions: VolumePlaneSourceOptions = {
-      id: `${ready.sourceId}-${pane.definition.plane}-${identity.normalIndex}-g${pane.generation}`,
-      name: `${ready.sourceName} · ${pane.definition.label} ${identity.normalIndex + 1}`,
-      plane: pane.definition.plane,
-      index: identity.normalIndex,
-      window: ready.window,
-      cachedLevel,
-      scheduleForLevel: (level) => async (signal, read) => {
+    // A scheduler identifies one pane and level. Range batches never mix
+    // target tiles with fallback coverage or work from a different pane.
+    const schedules = ready.source.levels.map((_, level): ScheduleChunk =>
+      async (signal, read, retain) => {
         // A new view may request coarse coverage while the target is being
         // assembled from cached chunks. Let one draw cancel that fallback
         // before it takes a download slot. Missing target chunks start now.
@@ -794,11 +810,20 @@ export const mountNvSlideView = (
             requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
           })
         }
-        return tileReads.run(signal, read, () => {
+        return tileReads.run(signal, () => pane.sliceReads.run(retain, read), () => {
           if (level !== target()) return 'fallback'
           return pane.definition.plane === activePlane ? 'active' : 'visible'
         })
       },
+    )
+    const sourceOptions: VolumePlaneSourceOptions = {
+      id: `${ready.sourceId}-${pane.definition.plane}-${identity.normalIndex}-g${pane.generation}`,
+      name: `${ready.sourceName} · ${pane.definition.label} ${identity.normalIndex + 1}`,
+      plane: pane.definition.plane,
+      index: identity.normalIndex,
+      window: ready.window,
+      cachedLevel,
+      scheduleForLevel: level => schedules[level],
     }
     const source: SlideTileSource =
       colorModel !== 'gray'
@@ -810,7 +835,7 @@ export const mountNvSlideView = (
         maxCacheBytes: pane.cacheBytes,
         // Two display tiles can share a native chunk on a translated grid.
         // Keep enough visible work available to fill the shared download pool.
-        maxConcurrentLoads: 2 * CHUNK_DOWNLOADS,
+        maxConcurrentLoads: 2 * MAX_DOWNLOADS,
         maxScale: 64,
         targetScreenPixelsPerTilePixel: 0.75,
         backgroundColor: [0.01, 0.015, 0.015, 1],
@@ -854,9 +879,12 @@ export const mountNvSlideView = (
       pane.element.dataset.generation = String(pane.generation)
       pane.element.dataset.colorModel = colorModel
       applyWindow(pane, ready.window)
-      // A cached slice can be ready for the first draw, without clearing
-      // the displayed image to a frame of placeholders in between.
-      if (cachedLevel !== null) slide.requestVisibleTiles(screen)
+      // Join matching native reads before the next frame. Use the same level
+      // choice as drawPane, including a shared overview in either side pane.
+      if (reslice) {
+        shareAxialOverview(pane, screen)
+        slide.requestVisibleTiles(screen)
+      }
       requestDraw(pane)
     } catch (error) {
       slide?.dispose()
@@ -1059,7 +1087,10 @@ export const mountNvSlideView = (
         pointer.distance,
         Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY),
       )
-      if (dx || dy) tileReads.deferStarts(75, 200)
+      if (dx || dy) {
+        pane.sliceReads.cancel()
+        tileReads.deferStarts(75, 200)
+      }
       pane.slide.panByScreenDelta(dx, dy, screenFor(pane.canvas))
       pointer.lastX = event.clientX
       pointer.lastY = event.clientY
@@ -1143,6 +1174,7 @@ export const mountNvSlideView = (
       setActivePane(pane)
       // Keep rendering cached imagery at every pointer position. Give NVSlide
       // a chance to cancel intermediate zoom levels before starting new I/O.
+      pane.sliceReads.cancel()
       tileReads.deferStarts(110, 500)
       const rect = pane.canvas.getBoundingClientRect()
       pane.slide.zoomBy(

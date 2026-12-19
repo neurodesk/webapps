@@ -6,7 +6,7 @@ import {
   type RangeQuery,
   withMaybeConsolidatedMetadata,
 } from 'zarrita'
-import { chunkScheduler } from './region_reads.ts'
+import { chunkScheduler, type ChunkTask, type ScheduleChunk } from './region_reads.ts'
 
 type ReadResult = Promise<Uint8Array | undefined>
 
@@ -62,6 +62,93 @@ function rangeKey(path: AbsolutePath, range: RangeQuery): string {
   return `${path}\0range:${range.offset}:${range.length}`
 }
 
+type ByteRange = Extract<RangeQuery, { offset: number }>
+interface RangePart extends ByteRange {
+  path: AbsolutePath
+  signal: AbortSignal
+  order: number
+  task: ChunkTask
+  resolve: (value: ReadResult) => void
+  reject: (error: unknown) => void
+}
+
+const MAX_RANGE_BYTES = 1024 * 1024
+
+// Group only touching ranges from the same shard, pane and level. A batch
+// occupies one download slot and keeps the priority of its first visible tile.
+function adjacentRanges(getRange: NonNullable<AsyncReadable['getRange']>) {
+  const batches = new Map<ScheduleChunk, RangePart[]>()
+
+  function enqueue(path: AbsolutePath, range: ByteRange, signal: AbortSignal, task: ChunkTask): ReadResult {
+    return new Promise((resolve, reject) => {
+      const batch = batches.get(task.schedule) ?? []
+      if (!batch.length) {
+        batches.set(task.schedule, batch)
+        queueMicrotask(() => flush(task.schedule, batch))
+      }
+      const { offset, length } = range
+      batch.push({ offset, length, path, signal, task, resolve, reject, order: batch.length })
+    })
+  }
+
+  function flush(schedule: ScheduleChunk, batch: RangePart[]) {
+    batches.delete(schedule)
+    batch.sort((a, b) => {
+      if (a.path === b.path) return a.offset - b.offset
+      return a.path < b.path ? -1 : 1
+    })
+    const groups: Array<ByteRange & { path: AbsolutePath; order: number; parts: RangePart[] }> = []
+    for (const part of batch) {
+      if (part.signal.aborted) {
+        part.reject(part.signal.reason)
+        continue
+      }
+      const last = groups.at(-1)
+      if (last?.path === part.path && last.offset + last.length === part.offset &&
+        last.length + part.length <= MAX_RANGE_BYTES) {
+        last.parts.push(part)
+        last.order = Math.min(last.order, part.order)
+        last.length += part.length
+      } else {
+        const { path, offset, length, order } = part
+        groups.push({ path, offset, length, order, parts: [part] })
+      }
+    }
+    groups.sort((a, b) => a.order - b.order)
+    for (const { path, offset, length, parts } of groups) {
+      const first = parts[0]
+      const read = async (signal: AbortSignal) => {
+        signal.throwIfAborted()
+        return getRange(path, { offset, length }, { signal })
+      }
+      if (parts.length === 1) {
+        first.resolve(schedule(first.signal, () => read(first.signal), first.task.retain))
+        continue
+      }
+      const controller = new AbortController()
+      const promise = schedule(controller.signal, async () => {
+        // A pan may have removed a middle tile while queued. Regroup the
+        // survivors instead of fetching a hole in the new viewport.
+        if (parts.some(part => part.signal.aborted)) return null
+        const data = await read(controller.signal)
+        if (data && data.byteLength !== length) throw new Error('Unexpected Zarr shard range length')
+        return data
+      }, until => {
+        for (const part of parts) part.task.retain?.(until)
+      })
+      const shared = { controller, promise, waiters: 0, settled: false }
+      for (const part of parts) {
+        const result = attachAbortableWaiter(shared, part.signal, () => {})
+        const relative = part.offset - offset
+        part.resolve(result.then(data => data === null
+          ? enqueue(path, part, part.signal, part.task)
+          : data?.slice(relative, relative + part.length)))
+      }
+    }
+  }
+  return enqueue
+}
+
 /** Prefer a single consolidated metadata document, with Zarrita's fallback. */
 const withDefaultSignal = defineStoreExtension(
   (store: AsyncReadable, signal: AbortSignal) => {
@@ -114,6 +201,7 @@ export const withInflightReadDeduplication = defineStoreExtension(
       key: string,
       signal: AbortSignal | undefined,
       read: (sharedSignal: AbortSignal) => ReadResult,
+      shard?: { path: AbsolutePath; range: ByteRange },
     ): ReadResult => {
       if (signal?.aborted) {
         return Promise.reject(signal.reason ?? defaultAbortError())
@@ -122,12 +210,16 @@ export const withInflightReadDeduplication = defineStoreExtension(
       if (!entry || entry.controller.signal.aborted) {
         const controller = new AbortController()
         const promise = new Promise<Uint8Array | undefined>((resolve) => {
-          const schedule = chunkScheduler(signal)
+          const task = chunkScheduler(signal)
+          if (task && shard && readAdjacent) {
+            resolve(readAdjacent(shard.path, shard.range, controller.signal, task))
+            return
+          }
           const start = () => {
             controller.signal.throwIfAborted()
             return read(controller.signal)
           }
-          resolve(schedule ? schedule(controller.signal, start) : start())
+          resolve(task ? task.schedule(controller.signal, start, task.retain) : start())
         })
         const created: SharedInflight<Uint8Array | undefined> = {
           controller,
@@ -149,6 +241,7 @@ export const withInflightReadDeduplication = defineStoreExtension(
       })
     }
     const getRange = store.getRange?.bind(store)
+    const readAdjacent = getRange && adjacentRanges(getRange)
     return {
       get(path: AbsolutePath, options?: GetOptions): ReadResult {
         return share(`get:${path}`, options?.signal, (sharedSignal) =>
@@ -164,8 +257,10 @@ export const withInflightReadDeduplication = defineStoreExtension(
           return share(
             rangeKey(path, range),
             options?.signal,
-            (sharedSignal) =>
-              getRange(path, range, { ...options, signal: sharedSignal }),
+            (sharedSignal) => getRange(path, range, { ...options, signal: sharedSignal }),
+            'offset' in range && Object.keys(options ?? {}).every(key => key === 'signal')
+              ? { path, range }
+              : undefined,
           )
         },
       }),

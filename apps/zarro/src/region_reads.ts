@@ -1,10 +1,49 @@
 import type { ChunkedVolumeFetch } from '@niivue/niivue'
 import type { AbortableTaskPool } from './abortable_task_pool.ts'
 
+export type RetainChunk = (until: AbortSignal) => void
+
 export type ScheduleChunk = <T>(
   signal: AbortSignal,
   read: () => Promise<T>,
+  retain?: RetainChunk,
 ) => Promise<T>
+
+/**
+ * A new slice replaces the old NVSlide before it can join its chunk reads.
+ * Bridge that gap only for reads already on the wire. Queued requests and
+ * obsolete tile decodes still drop immediately. The store matches exact keys.
+ */
+export class SliceReadHandoff {
+  private readonly active = new Set<RetainChunk>()
+  private hold?: AbortController
+  private timer?: ReturnType<typeof setTimeout>
+
+  async run<T>(retain: RetainChunk | undefined, read: () => Promise<T>): Promise<T> {
+    if (!retain) return read()
+    this.active.add(retain)
+    try {
+      return await read()
+    } finally {
+      this.active.delete(retain)
+    }
+  }
+
+  replace(): void {
+    if (!this.active.size) return
+    const next = new AbortController()
+    for (const retain of this.active) retain(next.signal)
+    this.cancel()
+    this.hold = next
+    this.timer = setTimeout(() => this.cancel(), 250)
+  }
+
+  cancel(): void {
+    clearTimeout(this.timer)
+    this.hold?.abort()
+    this.hold = undefined
+  }
+}
 
 export interface RegionRequest extends ChunkedVolumeFetch {
   scheduleChunk?: ScheduleChunk
@@ -13,9 +52,14 @@ export interface RegionRequest extends ChunkedVolumeFetch {
 // Zarrita passes only the abort signal from get() to each native getChunk().
 // Keep the scheduler with that signal, without modifying it or retaining
 // finished requests. The decoded cache creates its own shared signal on a miss.
-const schedulers = new WeakMap<AbortSignal, ScheduleChunk>()
+export interface ChunkTask {
+  schedule: ScheduleChunk
+  retain?: RetainChunk
+}
 
-export function chunkScheduler(signal?: AbortSignal): ScheduleChunk | undefined {
+const schedulers = new WeakMap<AbortSignal, ChunkTask>()
+
+export function chunkScheduler(signal?: AbortSignal): ChunkTask | undefined {
   return signal && schedulers.get(signal)
 }
 
@@ -23,10 +67,11 @@ export async function withChunkScheduler<T>(
   signal: AbortSignal,
   schedule: ScheduleChunk | undefined,
   read: () => Promise<T>,
+  retain?: RetainChunk,
 ): Promise<T> {
   signal.throwIfAborted()
   if (!schedule) return read()
-  schedulers.set(signal, schedule)
+  schedulers.set(signal, { schedule, retain })
   try {
     return await read()
   } finally {
