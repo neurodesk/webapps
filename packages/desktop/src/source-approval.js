@@ -56,8 +56,26 @@ export function addressesIn(value) {
  * address itself for a relative one into the local server's mounts, and nothing to approve for anything else (bundled
  * relative paths, data: and blob: URLs).
  */
+function isNetworkPath(value) {
+  if (typeof value !== 'string') return false;
+  if (value.startsWith('//')) return true;
+  if (/^\\\\\?\\[a-z]:\\/i.test(value) || /^\\\\\.\\[a-z]:\\/i.test(value)) return false;
+  return value.startsWith('\\\\');
+}
+
+function lexicalPathWithin(directory, candidate) {
+  const norm = value => value.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase();
+  const base = norm(directory);
+  const target = norm(candidate);
+  return target === base || target.startsWith(`${base}\\`);
+}
+
 export function sourceOf(value) {
-  if (value.startsWith('file:')) return { path: fileURLToPath(value) };
+  if (/^file:/i.test(value)) return { path: fileURLToPath(value) };
+  if (value.startsWith('//')) {
+    const resolved = URL.parse(value, page);
+    return resolved && ['http:', 'https:'].includes(resolved.protocol) ? { url: resolved.href } : null;
+  }
   if (isAbsolute(value)) return { path: value };
   const url = URL.parse(value);
   if (!url) return reachesMounts(value) ? { url: value } : null;
@@ -93,6 +111,10 @@ export function parseApprovedSources(value) {
   const grants = createSourceGrants();
   try { grants.add(urls); } catch { throw new Error(`NEURODESK_APPROVED_SOURCES entries must be absolute directories or http(s) URLs: ${urls.join(', ')}`); }
   return {
+    /** Whether a raw (un-statted) network path lexically sits under an explicitly approved UNC directory. */
+    permitsNetworkPath(candidate) {
+      return directories.some(entry => isNetworkPath(entry) && lexicalPathWithin(entry, candidate));
+    },
     /** `file` must already be resolved with realpath. Directories resolve now, so they may be created after startup. */
     async permits({ file, url }) {
       if (url) return grants.permits(url);
@@ -123,11 +145,17 @@ export function createSourceGranter({ site, grants, approved, ask }) {
       }
       if (grants.permits(address.href)) return { url, approval: 'existing' };
     }
+    let approval = 'configured';
+    // Never touch the filesystem for UNC/WebDAV network paths before approval: on Windows,
+    // stat()/realpath() triggers outbound SMB/WebDAV connections and leaks NTLM credentials.
+    if (path && isNetworkPath(path) && !(approved.permitsNetworkPath?.(path))) {
+      await ask(path, signal);
+      approval = 'person';
+    }
     const file = path && await realpath(path).catch(() => { throw new Error(`No such file: ${path}`); });
     if (file && !(await stat(file)).isFile()) throw new Error(`Not a file: ${path}`);
     if (file && files.has(file)) return { url: files.get(file), approval: 'existing' };
-    let approval = 'configured';
-    if (!(await approved.permits({ file, url }))) {
+    if (approval !== 'person' && !(await approved.permits({ file, url }))) {
       await ask(file ?? url, signal);
       approval = 'person';
     }

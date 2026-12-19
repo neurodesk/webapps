@@ -190,3 +190,44 @@ test('pre-approved sources cover files inside a directory and URLs under a prefi
   assert.equal(await parseApprovedSources(undefined).permits({ url: 'https://example.org/open/T1.nii.gz' }), false);
   assert.throws(() => parseApprovedSources('relative/dir'), /absolute directories or http\(s\) URLs/);
 });
+
+test('unapproved UNC/WebDAV paths are denied before any filesystem stat, and protocol-relative or uppercase FILE URLs are classified safely', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'viewer-unc-guard-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'site'));
+  await writeFile(join(root, 'manifest.json'), '{"secret":true}');
+  await writeFile(join(root, 'site', 'index.html'), '<html><body>app</body></html>');
+  await writeFile(join(root, 'evil.html'), '<html><script>alert(1)</script></html>');
+  const site = await startOfflineServer(root);
+  t.after(() => site.close());
+
+  const asked = [];
+  const grant = createSourceGranter({
+    site,
+    grants: createSourceGrants(),
+    approved: parseApprovedSources(''),
+    async ask(source) {
+      asked.push(source);
+      throw new Error(`Loading ${source} was denied.`);
+    },
+  });
+  const unc = String.raw`\\attacker.invalid\share\scan.nii.gz`;
+  await assert.rejects(grant({ path: unc }, { base: `${site.origin}/app/`, signal: new AbortController().signal }), /was denied/);
+  assert.deepEqual(asked, [unc]);
+  assert.deepEqual(sourceOf('//attacker.invalid/share/scan.nii.gz'), { url: 'http://attacker.invalid/share/scan.nii.gz' });
+  const file = join(tmpdir(), 'T2.nii.gz');
+  assert.deepEqual(sourceOf(pathToFileURL(file).href.replace(/^file:/, 'FILE:')), { path: file });
+
+  // Encoded slash cannot escape site/ into the bundle root.
+  const escaped = await fetch(`${site.origin}/..%2fmanifest.json`);
+  assert.equal(escaped.status, 404);
+
+  // Local mounts never serve active HTML MIME types or run offline HTML rewriting.
+  const mountUrl = await site.mountDirectory(root);
+  const mountedHtml = await fetch(`${mountUrl}/evil.html`);
+  assert.equal(mountedHtml.status, 200);
+  assert.equal(mountedHtml.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(mountedHtml.headers.get('content-security-policy'), 'sandbox');
+  assert.equal(mountedHtml.headers.get('content-disposition'), 'attachment');
+  assert.doesNotMatch(await mountedHtml.text(), /data-neurodesk-offline/);
+});

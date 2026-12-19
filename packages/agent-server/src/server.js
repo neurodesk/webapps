@@ -21,9 +21,10 @@ const instructions = [
  */
 export function originAllowed(origin, host, allowedOrigins) {
   if (origin === undefined || allowedOrigins.includes(origin)) return true;
-  let hostname;
-  try { hostname = new URL(origin).hostname; } catch { return false; }
-  return loopbackNames.includes(hostname) || hostname === host;
+  let parsed;
+  try { parsed = new URL(origin); } catch { return false; }
+  if (!['http:', 'https:'].includes(parsed.protocol)) return false;
+  return loopbackNames.includes(parsed.hostname) || parsed.hostname === host;
 }
 
 /**
@@ -42,9 +43,13 @@ export function startAgentServer({
     noTabHint: 'Open a Neurodesk webapp in Chrome or Firefox, open an image, and choose "Connect an agent".',
   });
   const hostNames = () => [...new Set([...[...loopbackNames, host].map(name => `${name}:${server.address().port}`), ...allowedHosts])];
-  const sockets = new WebSocketServer({ noServer: true });
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
 
   async function mcp(req, res) {
+    if (req.headers.origin !== undefined && !originAllowed(req.headers.origin, host, allowedOrigins)) {
+      log(`refused an mcp request from origin ${req.headers.origin}`);
+      return send(res, 403, 'Forbidden origin.');
+    }
     const agent = buildServer({ bridge, name: 'neurodesk', version, instructions });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
@@ -86,6 +91,10 @@ export function startAgentServer({
     const pathname = pathOf(req);
     const origin = req.headers.origin;
     if (pathname !== '/app') return refuse(socket, 404, 'Not Found');
+    if (!hostNames().includes(req.headers.host)) {
+      log(`refused a socket to host ${req.headers.host}`);
+      return refuse(socket, 403, 'Forbidden');
+    }
     if (!originAllowed(origin, host, allowedOrigins)) {
       log(`refused a socket from ${origin}`);
       return refuse(socket, 403, 'Forbidden');
