@@ -141,6 +141,37 @@ function json(body, status, headers) {
   });
 }
 
+const MAX_BODY_BYTES = 2048;
+
+async function readBoundedText(request, limit) {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > limit) return null;
+  if (!request.body || typeof request.body.getReader !== "function") {
+    const text = await request.text();
+    return text.length > limit ? null : text;
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
 export async function handle(request, { store, allowedOrigins = [], now = () => new Date(), ipHash = "" }) {
   const origin = request.headers.get("origin");
   const cors = allowOrigin(origin, allowedOrigins)
@@ -164,8 +195,8 @@ export async function handle(request, { store, allowedOrigins = [], now = () => 
   }
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, cors);
   if (origin && !allowOrigin(origin, allowedOrigins)) return json({ error: "Origin not allowed." }, 403, cors);
-  const text = await request.text();
-  if (text.length > 2048) return json({ error: "Request too large." }, 413, cors);
+  const text = await readBoundedText(request, MAX_BODY_BYTES);
+  if (text === null) return json({ error: "Request too large." }, 413, cors);
   let entry;
   try {
     entry = validateEntry(JSON.parse(text));

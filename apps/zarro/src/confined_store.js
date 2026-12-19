@@ -13,9 +13,12 @@
 export function confinedRequest(root, request) {
   const base = new URL(root)
   const url = new URL(request.url)
+  if (/%(?:2e|2f|5c)/i.test(url.pathname)) {
+    throw new Error(`${url.href} contains encoded path separators or traversal segments`)
+  }
   const inside = url.origin === base.origin && (url.pathname === base.pathname || url.pathname.startsWith(`${base.pathname.replace(/\/$/, '')}/`))
   if (!inside) throw new Error(`${url.href} lies outside ${root}, the store the person allowed the agent to open`)
-  return new Request(request, { redirect: 'manual' })
+  return new Request(request, { redirect: 'manual', credentials: 'omit' })
 }
 
 /**

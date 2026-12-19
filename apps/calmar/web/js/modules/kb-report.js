@@ -289,7 +289,8 @@ function countsText(counts) {
 /** A citation key as a DOI link when the bibliography has one, with the full reference in the title. */
 function citationNode(doc, kb, key) {
   const full = kb.citations?.[key] || '';
-  const link = kb.citationLinks?.[key];
+  const rawLink = kb.citationLinks?.[key];
+  const link = typeof rawLink === 'string' && /^https?:\/\//i.test(rawLink) ? rawLink : null;
   const code = el(doc, 'code', { class: 'kb-cite', title: full, text: key });
   return link ? el(doc, 'a', { href: link, target: '_blank', rel: 'noopener noreferrer', title: full }, [code]) : code;
 }

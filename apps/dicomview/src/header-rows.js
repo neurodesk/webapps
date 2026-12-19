@@ -144,7 +144,13 @@ export function filterRows(rows, { query = '', varyingOnly = false } = {}) {
     || (bare && row.tag.replace(/[(),]/g, '').toLowerCase().includes(bare))));
 }
 
-const csvCell = (value) => (/[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+const FORMULA_PREFIX = /^[\t\r ]*[=+\-@]|^[\t\r]/;
+
+const csvCell = (raw) => {
+  let value = String(raw ?? '');
+  if (FORMULA_PREFIX.test(value)) value = `'${value}`;
+  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+};
 
 export function rowsToCsv(rows) {
   const lines = [['tag', 'keyword', 'vr', 'value', 'depth', 'varies'].join(',')];

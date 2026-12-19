@@ -92,3 +92,17 @@ test('rows export as CSV with quoted values and a sidecar becomes rows of its ke
   ]);
   assert.equal(rowsToCsv(sidecar.slice(2)), 'tag,keyword,vr,value,depth,varies\n,SeriesDescription,,"T1, ""sag""",0,false\n');
 });
+
+test('CSV export neutralizes spreadsheet formula prefixes in untrusted DICOM tags', () => {
+  const rows = [
+    { tag: '(0010,0010)', keyword: 'PatientName', vr: 'PN', value: '=CMD|" /C calc"!A0', depth: 0, varies: false },
+    { tag: '(0008,103E)', keyword: 'SeriesDescription', vr: 'LO', value: '+SUM(1,2)', depth: 0, varies: false },
+    { tag: '(0020,4000)', keyword: 'ImageComments', vr: 'LT', value: '@HYPERLINK("https://example.test")', depth: 0, varies: false },
+    { tag: '(0008,1030)', keyword: 'StudyDescription', vr: 'LO', value: '\t=1+1', depth: 0, varies: false },
+  ];
+  const csv = rowsToCsv(rows);
+  assert.match(csv, /"\(0010,0010\)",PatientName,PN,"'=CMD\|"" \/C calc""!A0",0,false/);
+  assert.match(csv, /"\(0008,103E\)",SeriesDescription,LO,"'\+SUM\(1,2\)",0,false/);
+  assert.match(csv, /"\(0020,4000\)",ImageComments,LT,"'@HYPERLINK\(""https:\/\/example\.test""\)",0,false/);
+  assert.match(csv, /"\(0008,1030\)",StudyDescription,LO,'\t=1\+1,0,false/);
+});

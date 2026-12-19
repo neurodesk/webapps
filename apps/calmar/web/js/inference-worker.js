@@ -209,13 +209,23 @@ async function _openModelCache() {
   return caches.open(MODEL_CACHE_NAME);
 }
 
-async function fetchModel(url, modelName, progressBase, progressSpan, localFallbackUrl = null) {
+function _buildIntegrity({ checksum, sizeBytes } = {}) {
+  const sha256 = typeof checksum === 'string' ? checksum.replace(/^sha256:/i, '').toLowerCase() : '';
+  const bytes = Number.isInteger(sizeBytes) && sizeBytes > 0 ? sizeBytes : undefined;
+  if (/^[0-9a-f]{64}$/.test(sha256)) {
+    return { sha256, ...(bytes ? { bytes } : {}) };
+  }
+  return { minBytes: 100001 };
+}
+
+async function fetchModel(url, modelName, progressBase, progressSpan, localFallbackUrl = null, expected = null) {
   const displayName = modelName || url.split("/").pop();
   const cacheKey = self._modelCacheKey || `${url}?v=${self._appVersion || ""}`;
   const store = await _openModelCache();
   const urls = localFallbackUrl ? [localFallbackUrl, url, url] : [url, url];
+  const integrity = _buildIntegrity(expected || {});
   const bytes = await fetchModelAsset(
-    { url, urls, cacheKey, integrity: { minBytes: 100001 } },
+    { url, urls, cacheKey, integrity },
     {
       cache: store ? cacheStorageCache(store) : null,
       onInvalidCache: error => postLog(`Discarding cached model: ${error.message}`),
@@ -318,7 +328,7 @@ async function stepInference(params) {
   // Download + create ONNX session.
   self._modelCacheKey = cacheKey || `${taskId}:${modelAssetId}:${self._appVersion || ''}`;
   const modelUrl = `${modelBaseUrl}/${modelName}`;
-  const modelData = await fetchModel(modelUrl, modelName, 0.05, 0.15);
+  const modelData = await fetchModel(modelUrl, modelName, 0.05, 0.15, null, { checksum: params.checksum, sizeBytes: params.sizeBytes });
   self._modelCacheKey = null;
 
   postProgress(0.22, 'Loading ONNX model...');
@@ -498,7 +508,7 @@ async function stepDeepIslesInference(params) {
     postLog('Brain extraction on DWI/TRACE (SynthStrip)...');
     const ras = prepareRasWorkerInput(dwi);
     self._modelCacheKey = synthStrip.cacheKey || null;
-    const synthStripModel = await fetchModel(`${synthStrip.modelBaseUrl}/${synthStrip.modelName}`, synthStrip.modelName, 0.03, 0.05);
+    const synthStripModel = await fetchModel(`${synthStrip.modelBaseUrl}/${synthStrip.modelName}`, synthStrip.modelName, 0.03, 0.05, null, { checksum: synthStrip.checksum, sizeBytes: synthStrip.sizeBytes });
     self._modelCacheKey = null;
     const { mask } = await runSynthStrip({
       rasData: ras.rasData,
@@ -515,7 +525,7 @@ async function stepDeepIslesInference(params) {
   }
 
   self._modelCacheKey = cacheKey || `${taskId}:${modelAssetId}:${self._appVersion || ''}`;
-  const modelData = await fetchModel(`${modelBaseUrl}/${modelName}`, modelName, 0.18, 0.12);
+  const modelData = await fetchModel(`${modelBaseUrl}/${modelName}`, modelName, 0.18, 0.12, null, { checksum: params.checksum, sizeBytes: params.sizeBytes });
   self._modelCacheKey = null;
   postProgress(0.30, 'Loading DeepISLES ONNX model...');
   const session = await ort.InferenceSession.create(modelData, {
@@ -587,7 +597,7 @@ async function stepSynthStrip(params = {}) {
   self._currentTaskId = modelAssetId;
   self._modelCacheKey = cacheKey || `${modelAssetId}:${self._appVersion || ''}`;
   const modelUrl = `${modelBaseUrl}/${modelName}`;
-  const modelArrayBuffer = await fetchModel(modelUrl, modelName, 0.02, 0.10);
+  const modelArrayBuffer = await fetchModel(modelUrl, modelName, 0.02, 0.10, null, { checksum: params.checksum, sizeBytes: params.sizeBytes });
 
   const { mask, voxelCount, coveragePct } = await runSynthStrip({
     rasData: workerState.rasData,
@@ -691,7 +701,7 @@ async function stepRegister(params = {}) {
   // Fetch + decode the MNI reference target (cached).
   postProgress(0.10, 'Fetching MNI reference...');
   self._modelCacheKey = referenceCacheKey || `${referenceAssetId}:${self._appVersion || ''}`;
-  const refBytes = await fetchModel(referenceUrl, 'lnm-mni160.nii.gz', 0.10, 0.10);
+  const refBytes = await fetchModel(referenceUrl, 'lnm-mni160.nii.gz', 0.10, 0.10, null, { checksum: params.referenceChecksum, sizeBytes: params.referenceSizeBytes });
   const refUint8 = new Uint8Array(refBytes);
   let refBuf = refBytes;
   if (refUint8[0] === 0x1f && refUint8[1] === 0x8b) {
@@ -753,7 +763,7 @@ async function stepRegister(params = {}) {
   postProgress(0.20, 'Fetching SynthMorph model...');
   self._modelCacheKey = modelCacheKey || `${modelAssetId}:${self._appVersion || ''}`;
   const modelArrayBuffer = await fetchModel(
-    `${modelBaseUrl}/${modelName}`, modelName, 0.20, 0.30, modelLocalUrl
+    `${modelBaseUrl}/${modelName}`, modelName, 0.20, 0.30, modelLocalUrl, { checksum: params.modelChecksum, sizeBytes: params.modelSizeBytes }
   );
 
   const providerOrder = normaliseSynthMorphExecutionProviders(executionProviders);
