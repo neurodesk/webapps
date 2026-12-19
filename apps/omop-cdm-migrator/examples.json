@@ -1,0 +1,50 @@
+[
+  {
+    "id": "eunomia-gibleed-53-to-54",
+    "label": "OHDSI Eunomia GiBleed · Migrate CDM v5.3.1 → v5.4",
+    "description": "Audits all 37 tables in OHDSI EunomiaDatasets GiBleed v5.3.1 (Apache-2.0), renames 9 visit columns, adds 21 v5.4 columns, generates migration SQL and builds a v5.4 ZIP.",
+    "expectedResult": "Emits a schema-diff audit table (12 modified tables, 9 renames, 21 additions), migration SQL and a downloadable v5.4 ZIP archive.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "targetVersion": "5.4",
+        "includeEmptyV54Tables": true,
+        "exportMigratedZip": true,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  },
+  {
+    "id": "eunomia-synthea-54-to-53",
+    "label": "OHDSI Eunomia Synthea · Reverse audit v5.4 → v5.3.1",
+    "description": "Audits OHDSI Eunomia Synthea v5.4 Parquet (Apache-2.0) for backward compatibility with legacy v5.3.1 OHDSI tools.",
+    "expectedResult": "Identifies v5.4-only columns and visit renames needed to downgrade to v5.3.1.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "targetVersion": "5.3",
+        "includeEmptyV54Tables": false,
+        "exportMigratedZip": false,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "Synthea27NjParquet_5.4.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/Synthea27NjParquet_5.4.zip",
+        "sha256": "456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48",
+        "bytes": 2717412
+      }
+    ]
+  }
+]

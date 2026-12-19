@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clinical Note De-ID &amp; NLP — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP notes &amp; NLP</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP notes archive or text CSV" />
+            <span>Choose OMOP ZIP or notes CSV</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP note / note_nlp archive or raw clinical text CSV.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Safe Harbor text scrubbing</summary>
+        <div class="nd-section-content">
+          <label class="nd-check" for="redactDates">
+            <input id="redactDates" type="checkbox" checked />
+            <span>Redact calendar dates (month &amp; day)</span>
+          </label>
+          <label class="nd-check" for="redactNames">
+            <input id="redactNames" type="checkbox" checked />
+            <span>Redact honorific names (Dr./Mr./Ms.)</span>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Audit &amp; scrub notes</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP note / note_nlp archive or clinical text CSV here, or choose an example to audit and scrub Safe Harbor text PHI.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Clinical Note De-ID and NLP workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Clinical note PHI scanning and Safe Harbor redaction run strictly inside your browser; no note text is transmitted externally. Aggregate counts use small-cell suppression and never echo raw PHI. The optional scrubbed notes CSV is a row-level export (up to 50,000 notes) and both outputs are excluded from cross-app handoff.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

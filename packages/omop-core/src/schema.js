@@ -363,7 +363,10 @@ export function detectCdmVersion(tables) {
   if (cdmSource?.rows?.length) {
     const versionIdx = cdmSource.columns.indexOf('cdm_version');
     if (versionIdx >= 0) {
-      const raw = String(cdmSource.rows[0][versionIdx] ?? '').trim();
+      const raw = Array.from(String(cdmSource.rows[0][versionIdx] ?? ''), ch => {
+        const code = ch.charCodeAt(0);
+        return (code <= 31 || code === 127 || code === 0x2028 || code === 0x2029) ? ' ' : ch;
+      }).join('').replace(/\s+/g, ' ').trim().slice(0, 64);
       if (raw) {
         const match = raw.match(/v?(\d+\.\d+(?:\.\d+)?)/i);
         return { version: match ? `v${match[1]}` : raw, source: 'cdm_source' };

@@ -1322,6 +1322,38 @@
       "users": 0,
       "pageViews": 0,
       "countries": []
+    },
+    {
+      "id": "omop-cdm-migrator",
+      "path": "omop-cdm-migrator",
+      "title": "CDM v5.3 ↔ v5.4 Migrator",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-survival",
+      "path": "omop-survival",
+      "title": "Survival & Competing Risks",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-utilization",
+      "path": "omop-utilization",
+      "title": "Healthcare Utilization & LOS",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
+    },
+    {
+      "id": "omop-note-deid",
+      "path": "omop-note-deid",
+      "title": "Clinical Note De-ID & NLP",
+      "users": 0,
+      "pageViews": 0,
+      "countries": []
     }
   ]
 }

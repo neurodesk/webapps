@@ -1,0 +1,25 @@
+[
+  {
+    "id": "mimic-iv-demo-clinical-notes",
+    "label": "MIMIC-IV Clinical Demo v2.2 · 18,454 clinical lab notes",
+    "description": "Real Beth Israel Deaconess Medical Center clinical pathologist and lab comments from PhysioNet MIMIC-IV Clinical Database Demo v2.2 (DOI 10.13026/dp1f-ex47, ODbL 1.0) formatted as OMOP note.csv.",
+    "expectedResult": "Verifies 18,454 notes against HIPAA Safe Harbor text PHI rules, detects 4,425 notes with pre-existing de-ID redaction markers and exports scrubbed notes CSV.",
+    "license": "ODbL-1.0",
+    "automation": {
+      "parameters": {
+        "redactDates": true,
+        "redactNames": true,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_clinical_notes.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_clinical_notes.zip",
+        "sha256": "a366102fbcd487eed6ac358fa7e88fb82fbbc2f29a2ea1137533f933a5eaed35",
+        "bytes": 230290
+      }
+    ]
+  }
+]

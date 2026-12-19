@@ -456,12 +456,138 @@ function drawForestPlot(canvas, plot, palette) {
   setCanvasHitRegions(canvas, { regions });
 }
 
+function drawStepCurves(canvas, plot, palette) {
+  const series = plot.series ?? [];
+  const padBottom = 40;
+  const padLeft = 58;
+  const padRight = 24;
+  // Measure tentative legend layout to wrap across rows cleanly on narrow canvases
+  const probeWidth = Math.max(320, Math.round(canvas.getBoundingClientRect().width) || 640);
+  const maxLegendWidth = Math.max(160, probeWidth - padLeft - padRight);
+  const legendEntries = series.map((s, sIdx) => {
+    const lbl = truncate(s.label ?? `Arm ${sIdx + 1}`, 26);
+    const w = Math.max(88, Math.ceil(lbl.length * 6.5) + 28);
+    return { lbl, w };
+  });
+  let legendRow = 0;
+  let curX = 0;
+  const legendPos = legendEntries.map(entry => {
+    if (curX > 0 && curX + entry.w > maxLegendWidth) {
+      legendRow += 1;
+      curX = 0;
+    }
+    const pos = { x: padLeft + curX, row: legendRow, lbl: entry.lbl };
+    curX += entry.w;
+    return pos;
+  });
+  const legendRows = legendRow + 1;
+  const padTop = 30 + legendRows * 16;
+  const { ctx, width, height } = setupCanvas(canvas, 290 + legendRows * 16);
+  const plotW = Math.max(160, width - padLeft - padRight);
+  const plotH = Math.max(120, height - padTop - padBottom);
+
+  const allPts = series.flatMap(s => s.points ?? []);
+  const maxX = Math.max(1, plot.maxX ?? Math.max(...allPts.map(p => p.t), 1));
+  const rawMaxY = Math.max(0.05, ...allPts.map(p => p.y));
+  const maxY = plot.maxY ?? Math.min(1, Math.ceil(rawMaxY * 10) / 10);
+  const xOf = t => padLeft + (Math.max(0, Math.min(maxX, t)) / maxX) * plotW;
+  const yOf = y => padTop + (1 - Math.max(0, Math.min(maxY, y)) / maxY) * plotH;
+
+  ctx.fillStyle = palette.surface;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = palette.text;
+  ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(plot.title ?? 'Cumulative Incidence', 14, 22);
+
+  // Horizontal grid + Y ticks
+  ctx.font = '11px system-ui, -apple-system, sans-serif';
+  for (let i = 0; i <= 4; i += 1) {
+    const val = (maxY * i) / 4;
+    const y = yOf(val);
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, y);
+    ctx.lineTo(padLeft + plotW, y);
+    ctx.stroke();
+
+    ctx.fillStyle = palette.textMuted;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${(val * 100).toFixed(val < 0.1 && val > 0 ? 1 : 0)}%`, padLeft - 8, y + 4);
+  }
+
+  // X ticks
+  ctx.textAlign = 'center';
+  for (let i = 0; i <= 4; i += 1) {
+    const day = Math.round((maxX * i) / 4);
+    ctx.fillStyle = palette.textMuted;
+    ctx.fillText(`${day}d`, xOf(day), height - 18);
+  }
+  ctx.fillText(plot.xLabel ?? 'Follow-up (days)', padLeft + plotW / 2, height - 4);
+
+  const colors = [palette.primary, palette.sigUp, palette.strandFwd, palette.qualityHigh];
+  const regions = [];
+
+  series.forEach((s, sIdx) => {
+    const color = colors[sIdx % colors.length];
+    const pts = (s.points ?? []).slice().sort((a, b) => a.t - b.t);
+    const lPos = legendPos[sIdx];
+    const ly = 30 + lPos.row * 16;
+    // Legend swatch
+    ctx.fillStyle = color;
+    ctx.fillRect(lPos.x, ly, 12, 3);
+    ctx.fillStyle = palette.textMuted;
+    ctx.textAlign = 'left';
+    ctx.font = '11px system-ui, -apple-system, sans-serif';
+    ctx.fillText(lPos.lbl, lPos.x + 16, ly + 5);
+
+    if (!pts.length) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    if (s.dashed) ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    let prevX = xOf(pts[0].t);
+    let prevY = yOf(pts[0].y);
+    ctx.moveTo(prevX, prevY);
+    for (let i = 1; i < pts.length; i += 1) {
+      const nx = xOf(pts[i].t);
+      const ny = yOf(pts[i].y);
+      ctx.lineTo(nx, prevY);
+      ctx.lineTo(nx, ny);
+      prevX = nx;
+      prevY = ny;
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    const step = Math.max(1, Math.floor(pts.length / 25));
+    const sampleIdx = new Set();
+    for (let i = 0; i < pts.length; i += step) sampleIdx.add(i);
+    sampleIdx.add(pts.length - 1);
+    for (const i of sampleIdx) {
+      const p = pts[i];
+      regions.push({
+        kind: 'point',
+        x: xOf(p.t),
+        y: yOf(p.y),
+        r: 7,
+        label: `${s.label} · Day ${p.t}: ${(p.y * 100).toFixed(2)}%${p.atRisk !== undefined ? ` (at risk: ${p.atRisk})` : ''}`,
+      });
+    }
+  });
+
+  setCanvasHitRegions(canvas, { regions });
+}
+
 export function drawOmopChart(canvas, plot) {
   if (!canvas || !plot) return;
   const palette = readGenomicsPalette(canvas.ownerDocument);
   if (plot.kind === 'love') drawLovePlot(canvas, plot, palette);
   else if (plot.kind === 'timeline') drawTimeline(canvas, plot, palette);
   else if (plot.kind === 'forest') drawForestPlot(canvas, plot, palette);
+  else if (plot.kind === 'step') drawStepCurves(canvas, plot, palette);
   else drawHbar(canvas, plot, palette);
 }
 

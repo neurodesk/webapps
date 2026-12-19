@@ -6593,3 +6593,108 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: omop-cdm-migrator
+    path: omop-cdm-migrator
+    catalog: omop
+    title: CDM v5.3 ↔ v5.4 Migrator
+    description: Audit and migrate OMOP CDM tables between v5.3.1 and v5.4.
+    categories: [cdm-validation]
+    keywords: [OMOP, CDM, v5.3, v5.4, schema migration, DDL, DuckDB, upgrade, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-survival
+    path: omop-survival
+    catalog: omop
+    title: Survival & Competing Risks
+    description: Fit Cox PH, Schoenfeld tests, RMST and Aalen-Johansen CIF.
+    categories: [clinical-analytics]
+    keywords: [OMOP, survival, Cox PH, hazard ratio, Schoenfeld, RMST, Aalen-Johansen, competing risks, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-utilization
+    path: omop-utilization
+    catalog: omop
+    title: Healthcare Utilization & LOS
+    description: Profile OMOP visit rates, length of stay and readmissions.
+    categories: [clinical-analytics]
+    keywords: [OMOP, utilization, visit_occurrence, length of stay, LOS, readmission, Byar CI, cost, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-note-deid
+    path: omop-note-deid
+    catalog: omop
+    title: Clinical Note De-ID & NLP
+    description: Audit and scrub HIPAA Safe Harbor PHI from OMOP note text.
+    categories: [privacy-sharing]
+    keywords: [OMOP, note, note_nlp, de-identification, HIPAA, Safe Harbor, PHI, clinical NLP, redaction]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    local_mounts: disabled
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

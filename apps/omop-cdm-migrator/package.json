@@ -1,0 +1,22 @@
+{
+  "name": "omop-cdm-migrator",
+  "version": "0.1.20261219",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app omop-cdm-migrator",
+    "preview": "vite preview",
+    "test": "node ../../scripts/check-app-js.mjs .",
+    "lint": "node ../../scripts/lint.mjs --workspace",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@neurodesk/omop-core": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.59.1",
+    "vite": "6.4.3"
+  }
+}

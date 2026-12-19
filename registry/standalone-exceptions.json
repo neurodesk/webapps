@@ -167,5 +167,9 @@
   "omop-plp": "Patient-Level Prediction runs through the browser OMOP workspace and its automation contract",
   "omop-meta-calibration": "Network Meta & Calibration runs through the browser OMOP workspace and its automation contract",
   "omop-lab-harmonizer": "Measurement & Unit Auditor runs through the browser OMOP workspace and its automation contract",
-  "cartilage-t1rho": "Cartilage T1rho runs through the browser analysis workspace and its automation contract"
+  "cartilage-t1rho": "Cartilage T1rho runs through the browser analysis workspace and its automation contract",
+  "omop-cdm-migrator": "CDM v5.3 ↔ v5.4 Migrator runs through the browser OMOP workspace and its automation contract",
+  "omop-survival": "Survival & Competing Risks runs through the browser OMOP workspace and its automation contract",
+  "omop-utilization": "Healthcare Utilization & LOS runs through the browser OMOP workspace and its automation contract",
+  "omop-note-deid": "Clinical Note De-ID & NLP runs through the browser OMOP workspace and its automation contract"
 }

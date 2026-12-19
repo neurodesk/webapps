@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-cdm-migrator",
+  "title": "CDM v5.3 ↔ v5.4 Migrator",
+  "description": "Audit and migrate OMOP CDM v5.3/v5.4 schemas and SQL.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Audit and migrate OMOP CDM schema between v5.3.1 and v5.4",
+      "description": "Evaluates loaded OMOP CDM tables against the official OHDSI CommonDataModel v5.4 specification, generates reproducible PostgreSQL/DuckDB migration SQL, and optionally exports a migrated OMOP ZIP archive.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "OMOP CDM archive (ZIP, CSV, TSV or Parquet).",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "targetVersion": {
+          "type": "string",
+          "enum": [
+            "5.4",
+            "5.3"
+          ],
+          "default": "5.4",
+          "description": "Target OMOP CDM schema version (5.4 or 5.3)."
+        },
+        "includeEmptyV54Tables": {
+          "type": "boolean",
+          "default": true,
+          "description": "Add empty v5.4 episode and episode_event table headers when migrating to v5.4."
+        },
+        "exportMigratedZip": {
+          "type": "boolean",
+          "default": true,
+          "description": "Package a migrated OMOP CDM ZIP archive in the browser."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for aggregate table row counts."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "migrationSql": {
+          "type": "file:text",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "migratedZip": {
+          "type": "file:dataset",
+          "mediaType": "application/zip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

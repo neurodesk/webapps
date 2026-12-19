@@ -1,0 +1,523 @@
+import { buildConceptLookup, tableAccessor } from './loader.js';
+import {
+  formatSuppressedPercent,
+  isSuppressedCount,
+  suppressSmallCell,
+  toCsv,
+} from './privacy.js';
+
+// Compact census-derived given-name lexicon for catching untitled person names (e.g. "John Smith", "Jane Q. Doe")
+// without corrupting standard clinical terminology.
+const COMMON_GIVEN_NAMES = new Set([
+  'aaron', 'abigail', 'adam', 'alan', 'albert', 'alexander', 'alexis', 'alice', 'amanda', 'amber', 'amy', 'andrea',
+  'andrew', 'angela', 'ann', 'anna', 'anthony', 'arthur', 'ashley', 'austin', 'barbara', 'benjamin', 'betty',
+  'beverly', 'billy', 'bobby', 'brandon', 'brenda', 'brian', 'brittany', 'bruce', 'bryan', 'carl', 'carol',
+  'carolyn', 'catherine', 'charles', 'charlotte', 'cheryl', 'christian', 'christina', 'christine', 'christopher',
+  'cynthia', 'daniel', 'danielle', 'david', 'deborah', 'debra', 'denise', 'dennis', 'diana', 'diane', 'donald',
+  'donna', 'doris', 'dorothy', 'douglas', 'dylan', 'edward', 'elijah', 'elizabeth', 'emily', 'emma', 'eric',
+  'ethan', 'eugene', 'evelyn', 'frances', 'frank', 'gabriel', 'gary', 'george', 'gerald', 'gloria', 'grace',
+  'gregory', 'hannah', 'harold', 'heather', 'helen', 'henry', 'isabella', 'jack', 'jacob', 'jacqueline', 'james',
+  'jane', 'janet', 'janice', 'jason', 'jean', 'jeffrey', 'jennifer', 'jeremy', 'jerry', 'jesse', 'jessica', 'joan',
+  'joe', 'john', 'jonathan', 'jordan', 'jose', 'joseph', 'joshua', 'joyce', 'juan', 'judith', 'judy', 'julia',
+  'julie', 'justin', 'karen', 'katherine', 'kathleen', 'kathryn', 'kayla', 'keith', 'kelly', 'kenneth', 'kevin',
+  'kimberly', 'kyle', 'larry', 'laura', 'lauren', 'lawrence', 'linda', 'lisa', 'logan', 'louis', 'madison',
+  'margaret', 'maria', 'marie', 'marilyn', 'mark', 'martha', 'mary', 'mason', 'matthew', 'megan', 'melissa',
+  'michael', 'michelle', 'nancy', 'natalie', 'nathan', 'nicholas', 'nicole', 'noah', 'olivia', 'pamela', 'patricia',
+  'patrick', 'paul', 'peter', 'philip', 'rachel', 'ralph', 'randy', 'raymond', 'rebecca', 'richard', 'robert',
+  'roger', 'ronald', 'rose', 'roy', 'russell', 'ruth', 'ryan', 'samantha', 'samuel', 'sandra', 'sara', 'sarah',
+  'scott', 'sean', 'sharon', 'shirley', 'sophia', 'stephanie', 'stephen', 'steven', 'susan', 'teresa', 'terry',
+  'theresa', 'thomas', 'timothy', 'tyler', 'victoria', 'vincent', 'virginia', 'walter', 'wayne', 'william',
+  'willie', 'zachary',
+]);
+
+// Words and clinical eponyms/phrases that must never be treated as a person's surname when paired with a given name
+const NON_SURNAME_WORDS = new Set([
+  'am', 'pm', 'and', 'are', 'at', 'by', 'clinic', 'day', 'days', 'department', 'disease', 'dose', 'for', 'from',
+  'had', 'has', 'have', 'hospital', 'in', 'is', 'lab', 'may', 'mg', 'ml', 'no', 'not', 'of', 'on', 'or', 'patient',
+  'per', 'pt', 'result', 'results', 'sample', 'seen', 'service', 'specimen', 'stable', 'status', 'syndrome', 'test',
+  'the', 'to', 'unit', 'visit', 'was', 'were', 'with',
+  // Common clinical findings & medical eponyms (e.g., Austin Flint murmur, Charles Bonnet syndrome, Frank Blood, Rose Bengal, Jack Knife)
+  'bengal', 'blood', 'bonnet', 'flint', 'knife', 'murmur', 'noted', 'position', 'reflex', 'sign', 'stain', 'titer',
+]);
+
+const CLINICAL_EPONYM_FOLLOWERS = /^\s+(?:murmur|syndrome|stain|position|sign|test|score|scale|index|disease|phenomenon|triad|criteria|classification|reflex|maneuver|titer|assay)\b/i;
+
+const MONTH_CAP = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)';
+
+const NON_DATE_FRACTION_PREFIX = /\b(?:titer|titre|dilution|ratio|bp|blood\s+pressure|score|grade|strength|pain|gcs|vision|va|os|od|ou|apgar|scale)\s*[:#-]?\s*$/i;
+
+/**
+ * HIPAA Safe Harbor (45 CFR 164.514(b)(2)) clinical-text PHI detection & redaction patterns.
+ * All patterns use bounded quantifiers / linear-time structure to prevent ReDoS on long notes.
+ * Order matters: specific identifiers (SSN, email, URL, MRN, phone, date) run before names.
+ */
+const PHI_TEXT_RULES = [
+  {
+    id: 'ssn',
+    label: 'Social Security Number',
+    severity: 'HIGH',
+    token: '[REDACTED_SSN]',
+    // Catches 123-45-6789, 123 45 6789, and labeled undelimited SSN: 123456789
+    regex: /\b(?:(?:SSN|Social\s+Security(?:\s+Number)?)\s*[:#-]?\s*(?!000|666|9\d\d)\d{3}(?!00)\d{2}(?!0000)\d{4}|(?!000|666|9\d\d)\d{3}([- ])(?!00)\d{2}\1(?!0000)\d{4})\b/gi,
+  },
+  {
+    id: 'email',
+    label: 'Email address',
+    severity: 'HIGH',
+    token: '[REDACTED_EMAIL]',
+    fastCheck: s => s.includes('@'),
+    // Bounded local & domain lengths guarantee O(N) time even on 200 KB dotted/base64 strings
+    regex: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g,
+  },
+  {
+    id: 'url_ip',
+    label: 'URL or IP address',
+    severity: 'MEDIUM',
+    token: '[REDACTED_URL]',
+    fastCheck: s => s.includes('://') || s.includes('www.') || s.includes('WWW.') || /\d\.\d/.test(s),
+    regex: /(?:https?:\/\/[^\s,;)]{1,256}|\bwww\.[A-Za-z0-9.-]{1,200}\.[A-Za-z]{2,24}(?:\/[^\s,;)]{0,200})?|(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.]))/gi,
+  },
+  {
+    id: 'mrn_account',
+    label: 'MRN / medical record or account ID',
+    severity: 'HIGH',
+    token: '[REDACTED_MRN]',
+    // Catches MRN, MR#, Med Rec #, Unit No, Acct #, Patient ID number ... and requires >=1 digit so "Patient identified" never matches
+    regex: /\b(?:MRN|MR(?=\s*[:#-])|Med(?:ical)?\.?\s+Rec(?:ord)?\.?(?:\s*(?:Number|Num\.?|No\.?|#))?|Unit\s+(?:Number|Num\.?|No\.?|#)|Acct\.?(?:\s*(?:Number|Num\.?|No\.?|#))?|Account(?:\s*(?:Number|Num\.?|No\.?|#))?|Patient\s+ID(?:\s*(?:Number|Num\.?|No\.?|#))?)\s*(?:[:#-]+\s*)?(?=[A-Z0-9-]{4,18}\b)(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,18}\b/gi,
+  },
+  {
+    id: 'phone_fax',
+    label: 'Phone or fax number',
+    severity: 'HIGH',
+    token: '[REDACTED_PHONE]',
+    // Catches (617) 555-1234, 617-555-1234, +1 617.555.1234, 5551234567, and 7-digit local 555-1234 (excluding ranges like "250-1000 mL" or "Lot 345-6789A")
+    regex: /(?<!\d)(?:(?:\+?1[-.\s]?)?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}|[2-9]\d{9}|(?<!-)[2-9]\d{2}-\d{4}(?![-\w])(?!\s*(?:ml|mg|mcg|ug|g|l|cc|units?|iu)\b))(?!\d)/gi,
+  },
+  {
+    id: 'date_full',
+    label: 'Calendar date (month/day)',
+    severity: 'MEDIUM',
+    token: '[REDACTED_DATE]',
+    customScrub(text) {
+      let count = 0;
+      // 1-5: Unambiguous calendar date formats (ISO with -/./, ISO datetime, MDY/DMY, Day-Mon-Year, Month Day/Year)
+      const explicitDateRe = new RegExp(
+        '(?:'
+        + '\\b(?:19|20)\\d{2}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\\d|3[01])(?:[T ]\\d{2}:\\d{2}(?::\\d{2})?(?:Z|[+-]\\d{2}:?\\d{2})?)?\\b'
+        + '|\\b(?:(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\\d|3[01])|(?:1[3-9]|2\\d|3[01])[-/](?:0?[1-9]|1[0-2]))[-/](?:19|20)\\d{2}\\b'
+        + '|\\b(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\\d|3[01])[-/]\\d{2}\\b(?!\\s*(?:mg|mcg|ug|g|ml|l|meq|mmol|iu|u|units?|tabs?|caps?|drops?|puffs?|%)\\b)'
+        + `|\\b(?:0?[1-9]|[12]\\d|3[01])[\\s-]+${MONTH_CAP}\\.?(?:[\\s,-]+(?:19|20)\\d{2})\\b`
+        + `|\\b${MONTH_CAP}\\.?\\s+(?:(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?(?:,?\\s+(?:19|20)\\d{2})?|(?:19|20)\\d{2})\\b`
+        + ')',
+        'g',
+      );
+      let out = text.replace(explicitDateRe, () => {
+        count += 1;
+        return '[REDACTED_DATE]';
+      });
+      // 6: Short numeric M/D (e.g. 3/15) — exclude clinical titers ("titer 1/16"), ratios ("Ratio 12/14"), BP ("BP 11/13"), and dosing units
+      const shortMdRe = /(?<![\d/])(?:0?[1-9]|1[0-2])\/(?:1[1-9]|2\d|3[01])(?![\d/])(?!\s*(?:mg|mcg|ug|g|ml|mmhg|hz|bpm|%|of)\b)/g;
+      out = out.replace(shortMdRe, (match, offset, fullStr) => {
+        const prefix = fullStr.slice(Math.max(0, offset - 28), offset);
+        if (NON_DATE_FRACTION_PREFIX.test(prefix)) return match;
+        count += 1;
+        return '[REDACTED_DATE]';
+      });
+      return { text: out, matches: count };
+    },
+  },
+  {
+    id: 'age_over_89',
+    label: 'Age > 89 years',
+    severity: 'HIGH',
+    token: '[REDACTED_AGE_90+]',
+    // Catches "92-year-old", "102-year-old", "92 year old", "Age: 95", "aged 93", "92 y.o.", "93 y/o"
+    regex: /\b(?:age(?:d)?\s*(?:[:#-]|\bof\b)?\s*(?:9\d|1[01]\d)\b|(?:9\d|1[01]\d)[-\s]*(?:year(?:s)?(?:[-\s]*old)?|yr(?:s)?\.?(?:[-\s]*old)?|y\/o|y\.o\.|yo)(?=\s|$|[,;.)\]]))/gi,
+  },
+  {
+    id: 'zip_code',
+    label: 'US 5/9-digit ZIP code',
+    severity: 'MEDIUM',
+    token: '[REDACTED_ZIP]',
+    regex: /\b(?:ZIP(?:\s*code)?\s*[:#-]?\s*\d{5}(?:-\d{4})?|(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\s+\d{5}(?:-\d{4})?)\b/g,
+  },
+  {
+    id: 'street_address',
+    label: 'Street address',
+    severity: 'HIGH',
+    token: '[REDACTED_ADDRESS]',
+    // Supports optional cardinal direction prefix ("123 N. Main St.") and trailing abbreviation period ("45 Oak St.", "12 Elm Ave.")
+    regex: /\b\d{1,5}\s+(?:(?:(?:N|S|E|W)\.?|NE|NW|SE|SW|North|South|East|West)\s+)?[A-Z][A-Za-z'-]{1,24}(?:\s+[A-Z][A-Za-z'-]{1,24}){0,2}\s+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Lane|Ln\.?|Drive|Dr\.?|Court|Ct\.?|Way|Parkway|Pkwy\.?)(?=\s|$|[,;)\]])/g,
+  },
+  {
+    id: 'honorific_name',
+    label: 'Person / clinician name',
+    severity: 'HIGH',
+    token: '[REDACTED_NAME]',
+    customScrub(text) {
+      let out = text;
+      let count = 0;
+      // 1. Honorific + name (requires a period for all-caps DR./MR./MRS./MS./PROF. so radiology "MR Brain" / "MS Relapse" are preserved)
+      const honorificRe = /\b(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)(?:\.\s*|\s+)|(?:DR|MR|MRS|MS|PROF)\.\s*)(?:[A-Z]\.?\s+){0,2}[A-Z][A-Za-z'-]{1,24}(?:\s+(?:[A-Z]\.?\s+)?[A-Z][A-Za-z'-]{1,24})?(?=\s|$|[,;.)\]!?:])/g;
+      out = out.replace(honorificRe, () => {
+        count += 1;
+        return '[REDACTED_NAME]';
+      });
+      // 2. Context-labeled person name (supports BOTH "Last, First [M.]" and "First [M.] Last")
+      // Case-insensitive on the label, but strictly requires Title/ALL-CAPS tokens on the name so lowercase prose ("Patient: has been") is NEVER matched!
+      const labelPrefix = '(?:Patient(?:\\s+Name)?|Pt\\.?\\s+Name|Pt|Name|Signed\\s+by|Dictated\\s+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father|Emergency\\s+Contact|Discharge\\s+summary)';
+      const labelNameRe = new RegExp(
+        `(\\b${labelPrefix}\\s*[:–-]\\s*)([A-Za-z][A-Za-z'-]{1,20}(?:,\\s*[A-Za-z][A-Za-z'-]{1,20}(?:\\s+[A-Za-z]\\.?)?|(?:\\s+[A-Za-z]\\.)?\\s+[A-Za-z][A-Za-z'-]{1,20}))(?=\\s|$|[,;.)\\]!?:])`,
+        'gi',
+      );
+      out = out.replace(labelNameRe, (full, prefix, namePart) => {
+        const tokens = namePart.split(/[\s,]+/).filter(Boolean);
+        if (tokens.length < 2) return full;
+        // Every captured name token must start with an uppercase ASCII letter (blocks "Patient: has been", "Provider: please review", etc.)
+        if (!tokens.every(tok => /^[A-Z]/.test(tok))) return full;
+        if (tokens.some(tok => NON_SURNAME_WORDS.has(tok.toLowerCase()))) return full;
+        count += 1;
+        return `${prefix}[REDACTED_NAME]`;
+      });
+      // 3. Common given name + optional middle initial + capitalized surname (e.g., "John Smith is...", "Jane Q. Doe")
+      // Excludes clinical eponyms and phrases (e.g. "Austin Flint murmur", "Charles Bonnet syndrome", "Frank Blood", "Rose Bengal stain", "Jack Knife position")
+      const givenSurnameRe = /\b([A-Z][a-z]{1,18})(?:\s+([A-Z]\.))?\s+([A-Z][A-Za-z'-]{1,22})(?=\s|$|[,;.)\]!?:])/g;
+      out = out.replace(givenSurnameRe, (full, first, _mid, last, offset, fullStr) => {
+        if (!COMMON_GIVEN_NAMES.has(first.toLowerCase())) return full;
+        if (NON_SURNAME_WORDS.has(last.toLowerCase())) return full;
+        const after = fullStr.slice(offset + full.length, offset + full.length + 32);
+        if (CLINICAL_EPONYM_FOLLOWERS.test(after)) return full;
+        count += 1;
+        return '[REDACTED_NAME]';
+      });
+      return { text: out, matches: count };
+    },
+  },
+  {
+    id: 'existing_deid_marker',
+    label: 'Pre-existing de-ID marker (___ / [**...**])',
+    severity: 'INFO',
+    token: null, // informational audit marker; preserved as already redacted
+    fastCheck: s => s.includes('___') || s.includes('[**'),
+    regex: /(?:\[\*\*[^\]]{1,120}\*\*\]|(?<!\w)_{3,}(?!\w))/g,
+  },
+];
+
+const MAX_SCRUBBED_EXPORT_ROWS = 50_000;
+
+function suppressPartition(counts, minCellCount) {
+  const supIdx = new Set();
+  if (minCellCount <= 0) return { supIdx, suppressTotal: false };
+  counts.forEach((v, idx) => {
+    if (isSuppressedCount(v, minCellCount)) supIdx.add(idx);
+  });
+  let supSum = 0;
+  let posCount = 0;
+  for (const idx of supIdx) {
+    supSum += counts[idx];
+    if (counts[idx] > 0) posCount += 1;
+  }
+  const needsMore = () => {
+    if (supIdx.size === 0) return false;
+    if (supIdx.size === 1) return true;
+    if (posCount > 0 && supSum < minCellCount + posCount - 1) return true;
+    return isSuppressedCount(supSum, minCellCount);
+  };
+  while (needsMore()) {
+    let minVal = Infinity;
+    let minIdx = -1;
+    counts.forEach((v, idx) => {
+      if (!supIdx.has(idx) && v > 0 && v < minVal) {
+        minVal = v;
+        minIdx = idx;
+      }
+    });
+    if (minIdx < 0) break;
+    supIdx.add(minIdx);
+    supSum += counts[minIdx];
+    posCount += 1;
+  }
+  const total = counts.reduce((a, b) => a + b, 0);
+  return { supIdx, suppressTotal: isSuppressedCount(total, minCellCount) || needsMore() };
+}
+
+/**
+ * Scan and scrub a single clinical note string against HIPAA Safe Harbor patterns.
+ * Returns the scrubbed text and per-rule match counts (never returns raw PHI text!).
+ */
+export function scrubClinicalNoteText(text, { redactDates = true, redactNames = true } = {}) {
+  let scrubbed = String(text ?? '');
+  const hitsByRule = new Map();
+  let phiCount = 0;
+
+  for (const rule of PHI_TEXT_RULES) {
+    if (rule.id === 'date_full' && !redactDates) continue;
+    if (rule.id === 'honorific_name' && !redactNames) continue;
+    if (rule.fastCheck && !rule.fastCheck(scrubbed)) continue;
+
+    let matches = 0;
+    if (rule.customScrub) {
+      const res = rule.customScrub(scrubbed);
+      scrubbed = res.text;
+      matches = res.matches;
+    } else {
+      rule.regex.lastIndex = 0;
+      if (rule.token) {
+        scrubbed = scrubbed.replace(rule.regex, () => {
+          matches += 1;
+          return rule.token;
+        });
+      } else {
+        while (rule.regex.exec(scrubbed) !== null) matches += 1;
+      }
+    }
+    if (matches > 0) {
+      hitsByRule.set(rule.id, matches);
+      if (rule.severity !== 'INFO') phiCount += matches;
+    }
+  }
+  return { scrubbed, hitsByRule, phiCount };
+}
+
+function findNoteSource(tables) {
+  if (tables.note && tables.note.rows.length) {
+    return { name: 'note', acc: tableAccessor(tables.note) };
+  }
+  for (const [name, tbl] of Object.entries(tables)) {
+    const acc = tableAccessor(tbl);
+    if (!acc || !acc.rows.length) continue;
+    const hasText = ['note_text', 'text', 'comments', 'clinical_text', 'narrative'].some(c => acc.has(c));
+    if (hasText) return { name, acc };
+  }
+  return null;
+}
+
+/**
+ * OMOP Clinical Note De-ID & `note_nlp` Audit Engine:
+ * Audits OMOP `note` (or raw clinical text CSVs) for HIPAA Safe Harbor text PHI and existing
+ * de-identification markers, scrubs both note titles and note text locally into a downloadable
+ * row-level CSV, and summarizes optional OMOP `note_nlp` standard-concept extraction coverage
+ * without ever echoing raw `lexical_variant` strings in aggregate tables.
+ */
+export function runNoteDeidAudit(bundle, params = {}) {
+  const { tables } = bundle;
+  const redactDates = params.redactDates !== false;
+  const redactNames = params.redactNames !== false;
+  const minCellCount = Math.max(0, Number(params.minCellCount ?? 5));
+
+  const src = findNoteSource(tables);
+  const nlpAcc = tableAccessor(tables.note_nlp);
+  if (!src && (!nlpAcc || !nlpAcc.rows.length)) {
+    throw new Error('Load an OMOP archive with a populated note or note_nlp table, or a CSV with a note_text / comments column.');
+  }
+
+  const ruleTotals = new Map();
+  const ruleNotes = new Map();
+  for (const rule of PHI_TEXT_RULES) {
+    ruleTotals.set(rule.id, 0);
+    ruleNotes.set(rule.id, 0);
+  }
+
+  let totalNotes = 0;
+  let notesWithPhi = 0;
+  let notesWithPreDeid = 0;
+  let totalPhiMatches = 0;
+  const uniquePersons = new Set();
+  const scrubbedRows = [];
+
+  if (src) {
+    const { acc } = src;
+    const idIdx = ['note_id', 'id', 'labevent_id'].map(c => acc.index(c)).find(i => i >= 0) ?? -1;
+    const pidIdx = ['person_id', 'subject_id', 'patient_id'].map(c => acc.index(c)).find(i => i >= 0) ?? -1;
+    const dtIdx = ['note_date', 'date', 'charttime'].map(c => acc.index(c)).find(i => i >= 0) ?? -1;
+    const titleIdx = ['note_title', 'title', 'label', 'category'].map(c => acc.index(c)).find(i => i >= 0) ?? -1;
+    const textIdx = ['note_text', 'text', 'comments', 'clinical_text', 'narrative'].map(c => acc.index(c)).find(i => i >= 0) ?? -1;
+
+    for (let rIdx = 0; rIdx < acc.rows.length; rIdx += 1) {
+      const r = acc.rows[rIdx];
+      const rawText = textIdx >= 0 && r[textIdx] !== null ? String(r[textIdx]).trim() : '';
+      const rawTitle = titleIdx >= 0 && r[titleIdx] !== null ? String(r[titleIdx]).trim() : '';
+      if (!rawText && !rawTitle) continue;
+      totalNotes += 1;
+      if (pidIdx >= 0 && r[pidIdx] !== null) uniquePersons.add(String(r[pidIdx]));
+
+      const textRes = scrubClinicalNoteText(rawText, { redactDates, redactNames });
+      const titleRes = rawTitle
+        ? scrubClinicalNoteText(rawTitle, { redactDates, redactNames })
+        : { scrubbed: '', hitsByRule: new Map(), phiCount: 0 };
+
+      const combinedPhi = textRes.phiCount + titleRes.phiCount;
+      const combinedHits = new Map(textRes.hitsByRule);
+      for (const [rid, cnt] of titleRes.hitsByRule.entries()) {
+        combinedHits.set(rid, (combinedHits.get(rid) ?? 0) + cnt);
+      }
+
+      if (combinedPhi > 0) {
+        notesWithPhi += 1;
+        totalPhiMatches += combinedPhi;
+      }
+      if ((combinedHits.get('existing_deid_marker') ?? 0) > 0) {
+        notesWithPreDeid += 1;
+      }
+      for (const [rid, cnt] of combinedHits.entries()) {
+        ruleTotals.set(rid, (ruleTotals.get(rid) ?? 0) + cnt);
+        ruleNotes.set(rid, (ruleNotes.get(rid) ?? 0) + 1);
+      }
+
+      if (scrubbedRows.length < MAX_SCRUBBED_EXPORT_ROWS) {
+        scrubbedRows.push([
+          idIdx >= 0 && r[idIdx] !== null ? String(r[idIdx]) : String(rIdx + 1),
+          pidIdx >= 0 && r[pidIdx] !== null ? String(r[pidIdx]) : '',
+          dtIdx >= 0 && r[dtIdx] !== null ? (redactDates ? String(r[dtIdx]).slice(0, 4) : String(r[dtIdx])) : '',
+          titleRes.scrubbed,
+          textRes.scrubbed,
+          combinedPhi,
+        ]);
+      }
+    }
+  }
+
+  // Optional note_nlp coverage summary — NEVER echo raw lexical_variant / snippet strings!
+  let nlpRowsTotal = 0;
+  let nlpNegated = 0;
+  let nlpMapped = 0;
+  const nlpConceptCounts = new Map();
+  const concepts = buildConceptLookup(tables);
+  if (nlpAcc && nlpAcc.rows.length) {
+    const cidCol = nlpAcc.index('note_nlp_concept_id');
+    const exCol = nlpAcc.index('term_exists');
+    for (const r of nlpAcc.rows) {
+      nlpRowsTotal += 1;
+      const cid = cidCol >= 0 && r[cidCol] !== null ? Number(r[cidCol]) : 0;
+      if (cid > 0) {
+        nlpMapped += 1;
+        const name = concepts.get(String(cid))?.concept_name ?? `OMOP Concept ${cid}`;
+        nlpConceptCounts.set(`${cid}\t${name}`, (nlpConceptCounts.get(`${cid}\t${name}`) ?? 0) + 1);
+      }
+      if (exCol >= 0 && r[exCol] !== null && /^(n|no|false|0)$/i.test(String(r[exCol]).trim())) {
+        nlpNegated += 1;
+      }
+    }
+  }
+
+  // Complementary suppression on PHI summary stats (avoid `notesWithPhi` or `totalNotes - notesWithPhi` leaks)
+  const phiNotesSup = isSuppressedCount(notesWithPhi, minCellCount) || isSuppressedCount(totalNotes - notesWithPhi, minCellCount);
+  const preDeidSup = isSuppressedCount(notesWithPreDeid, minCellCount) || isSuppressedCount(totalNotes - notesWithPreDeid, minCellCount);
+
+  const headers = ['category_id', 'phi_category', 'severity', 'notes_affected', 'total_matches', 'share_of_notes_pct', 'action'];
+  const rows = [];
+  let anyCategorySuppressed = false;
+
+  for (const rule of PHI_TEXT_RULES) {
+    const nAff = ruleNotes.get(rule.id) ?? 0;
+    const mTot = ruleTotals.get(rule.id) ?? 0;
+    if (nAff === 0 && mTot === 0) continue;
+    const sup = isSuppressedCount(nAff, minCellCount) || isSuppressedCount(mTot, minCellCount);
+    if (sup) anyCategorySuppressed = true;
+    rows.push([
+      rule.id,
+      rule.label,
+      rule.severity,
+      sup ? '[suppressed]' : String(nAff),
+      sup ? '[suppressed]' : String(mTot),
+      sup || totalNotes === 0 ? '—' : formatSuppressedPercent(nAff, totalNotes, minCellCount, 1),
+      rule.token ? `Redacted -> ${rule.token}` : 'Pre-existing de-ID marker detected',
+    ]);
+  }
+  if (!rows.length) {
+    rows.push([
+      'none',
+      'No HIPAA Safe Harbor text PHI patterns detected',
+      'PASS',
+      '0',
+      '0',
+      '0.0%',
+      'Verified clean against configured text PHI rules',
+    ]);
+  }
+
+  // Complementary suppression across all note_nlp concepts + unmapped remainder
+  const sortedNlpEntries = [...nlpConceptCounts.entries()].sort((a, b) => b[1] - a[1]);
+  const topNlpEntries = sortedNlpEntries.slice(0, 25);
+  const tailNlpCount = sortedNlpEntries.slice(25).reduce((s, [, c]) => s + c, 0);
+  const nlpUnmapped = Math.max(0, nlpRowsTotal - nlpMapped);
+  const nlpPartitionCounts = topNlpEntries.map(([, cnt]) => cnt);
+  if (tailNlpCount > 0) nlpPartitionCounts.push(tailNlpCount);
+  const nlpPart = suppressPartition(nlpPartitionCounts, minCellCount);
+  const nlpMappedSup = nlpPart.suppressTotal
+    || isSuppressedCount(nlpMapped, minCellCount)
+    || isSuppressedCount(nlpUnmapped, minCellCount);
+  const nlpTotalSup = isSuppressedCount(nlpRowsTotal, minCellCount) || (nlpUnmapped > 0 && nlpMappedSup);
+
+  const nlpHeaders = ['concept_id', 'concept_name', 'mentions'];
+  const nlpRows = topNlpEntries.map(([key, cnt], idx) => {
+    const [cid, name] = key.split('\t');
+    return [Number(cid), name, nlpPart.supIdx.has(idx) ? '[suppressed]' : String(cnt)];
+  });
+  if (tailNlpCount > 0) {
+    const tailIdx = topNlpEntries.length;
+    nlpRows.push([0, 'Other concepts', nlpPart.supIdx.has(tailIdx) ? '[suppressed]' : String(tailNlpCount)]);
+  }
+
+  const scrubbedHeaders = ['note_id', 'person_id', 'note_year_or_date', 'note_title', 'scrubbed_note_text', 'phi_matches_redacted'];
+  // Raw OMOP row-level export: keep spreadsheetSafe: false so leading '-' or '+' in clinical text are not altered
+  const scrubbedCsv = scrubbedRows.length
+    ? toCsv(scrubbedHeaders, scrubbedRows, { spreadsheetSafe: false })
+    : '';
+  const scrubbedTruncated = totalNotes > MAX_SCRUBBED_EXPORT_ROWS;
+
+  const displayPhiMatches = (anyCategorySuppressed || phiNotesSup)
+    ? '[suppressed]'
+    : suppressSmallCell(totalPhiMatches, minCellCount);
+  const displayNotesWithPhi = phiNotesSup
+    ? '[suppressed]'
+    : `${notesWithPhi} (${formatSuppressedPercent(notesWithPhi, totalNotes, minCellCount, 1)})`;
+
+  const chartItems = PHI_TEXT_RULES
+    .map(r => ({ label: r.label, value: ruleNotes.get(r.id) ?? 0, tot: ruleTotals.get(r.id) ?? 0 }))
+    .filter(item => item.value > 0 && !isSuppressedCount(item.value, minCellCount) && !isSuppressedCount(item.tot, minCellCount))
+    .sort((a, b) => b.value - a.value)
+    .map(({ label, value }) => ({ label, value }));
+
+  return {
+    headers,
+    rows,
+    count: rows.length,
+    csv: toCsv(headers, rows, { spreadsheetSafe: true }),
+    transferCsv: null, // Block handoff of privacy audit findings
+    scrubbedCsv,
+    stats: {
+      'Notes Audited': suppressSmallCell(totalNotes, minCellCount),
+      'Notes with Text PHI': totalNotes ? displayNotesWithPhi : '0',
+      'Total PHI Redacted': displayPhiMatches,
+      'Pre-Redacted Notes': preDeidSup ? '[suppressed]' : String(notesWithPreDeid),
+      'NLP Entities (note_nlp)': nlpTotalSup ? '[suppressed]' : String(nlpRowsTotal),
+      'NLP Negated': isSuppressedCount(nlpNegated, minCellCount) || isSuppressedCount(nlpRowsTotal - nlpNegated, minCellCount)
+        ? '[suppressed]'
+        : (nlpRowsTotal ? `${nlpNegated} (${formatSuppressedPercent(nlpNegated, nlpRowsTotal, minCellCount, 1)})` : '0'),
+    },
+    details: {
+      sourceTable: src?.name ?? 'note_nlp',
+      totalNotes: suppressSmallCell(totalNotes, minCellCount),
+      uniquePersons: suppressSmallCell(uniquePersons.size, minCellCount),
+      notesWithPhi: phiNotesSup ? '[suppressed]' : String(notesWithPhi),
+      totalPhiMatches: displayPhiMatches,
+      notesWithPreDeid: preDeidSup ? '[suppressed]' : String(notesWithPreDeid),
+      nlpRowsTotal: nlpTotalSup ? '[suppressed]' : String(nlpRowsTotal),
+      nlpMapped: nlpMappedSup ? '[suppressed]' : String(nlpMapped),
+      nlpNegated: isSuppressedCount(nlpNegated, minCellCount) || isSuppressedCount(nlpRowsTotal - nlpNegated, minCellCount) ? '[suppressed]' : String(nlpNegated),
+      scrubbedTruncated,
+      minCellCount,
+      table: nlpRows.length ? { headers: nlpHeaders, rows: nlpRows, count: nlpRows.length } : null,
+    },
+    plot: chartItems.length
+      ? {
+          kind: 'hbar',
+          title: 'Notes affected by HIPAA Safe Harbor text PHI / de-ID category',
+          xLabel: 'Notes',
+          items: chartItems,
+        }
+      : null,
+    note: `Audited ${suppressSmallCell(totalNotes, minCellCount)} clinical note(s) (${displayPhiMatches} Safe Harbor PHI matches redacted across titles and text; ${preDeidSup ? '[suppressed]' : notesWithPreDeid} notes containing pre-existing de-ID markers; ${nlpTotalSup ? '[suppressed]' : nlpRowsTotal} note_nlp records). Rule- and lexicon-based scrubbing is a first-pass Safe Harbor aid and does not replace human review or certified NLP de-identification. No raw PHI or note_nlp lexical_variant values appear in this aggregate report; the downloadable scrubbed notes CSV is row-level and excluded from cross-app handoff${scrubbedTruncated ? ` (capped at ${MAX_SCRUBBED_EXPORT_ROWS.toLocaleString('en-US')} notes)` : ''}.`,
+  };
+}
