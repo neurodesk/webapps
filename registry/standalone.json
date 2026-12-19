@@ -3264,12 +3264,12 @@
         "name": "neurodesk-compute",
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
         "download": {
-          "filename": "neurodesk-compute-0.1.20260930-linux-x64.tar.gz",
-          "version": "0.1.20260930",
-          "url": "https://github.com/neurodesk/webapps/releases/download/nesvor-v0.3.20260930/neurodesk-compute-0.1.20260930-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/nesvor-v0.3.20260930/neurodesk-compute-0.1.20260930-linux-x64.tar.gz.sha256",
-          "bytes": 10490150,
-          "sha256": "6c2bf4eb4294666cf1dee063a1204665d4bb28ab0dadca9317362cd92da6b244"
+          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "version": "0.4.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
+          "bytes": 14696272,
+          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
         }
       }
     },
@@ -4319,12 +4319,12 @@
         "runner": "slurm",
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server#hpc-single-owner-mode-and-slurm",
         "download": {
-          "filename": "neurodesk-compute-0.3.20261111-linux-x64.tar.gz",
-          "version": "0.3.20261111",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.3.20261111/neurodesk-compute-0.3.20261111-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.3.20261111/neurodesk-compute-0.3.20261111-linux-x64.tar.gz.sha256",
-          "bytes": 12925749,
-          "sha256": "2fab6b011b7c72642c5da7cd897ea1ae674f9ea67f71d3d3b455a384e5c62c68"
+          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "version": "0.4.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
+          "bytes": 14696272,
+          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
         }
       }
     },
