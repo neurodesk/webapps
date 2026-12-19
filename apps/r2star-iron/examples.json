@@ -1,0 +1,62 @@
+[
+  {
+    "id": "abdomen-inphase-3t",
+    "label": "3T abdomen nominal in-phase 12-echo GRE (UKRIN-MAPS)",
+    "description": "In-vivo 3T (2.894 T Siemens Prisma) breath-hold coronal abdominal multi-echo GRE (128x128x5x12, 3.0x3.0x5.0 mm, 12 nominal in-phase echoes 4.61-55.32 ms) from Zenodo 4762501 (CC BY 4.0, losslessly stacked to 4D int16 NIfTI with scrubbed header).",
+    "expectedResult": "Produces 70,334 valid whole-abdomen voxels (70,336 eligible) with mono-exponential median R2* = 52.61 s^-1 (IQR 35.41 s^-1), median T2* = 19.01 ms, and median R^2 = 0.973.",
+    "source": "Zenodo 4762501 (UKRIN-MAPS Siemens 3T abdominal T2* dataset)",
+    "license": "CC BY 4.0",
+    "citation": "Daniel AJ. Example T2* data acquired on a Siemens scanner [Data set]. Zenodo. 2021. doi:10.5281/zenodo.4762501",
+    "attributionUrl": "https://doi.org/10.5281/zenodo.4762501",
+    "files": [
+      {
+        "role": "image",
+        "name": "abdomen_inphase_3t_12echo.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/abdomen_inphase_3t_12echo.nii.gz",
+        "sha256": "2900574d06af65b0caaa695d104550707388c12eb5ace602dda9e3bed6ede62c",
+        "bytes": 1103981
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "echoTimesMs": "4.61, 9.22, 13.83, 18.44, 23.05, 27.66, 32.27, 36.88, 41.49, 46.10, 50.71, 55.32",
+        "model": "mono_exp",
+        "licCalibration": "none",
+        "maskThresholdPct": 8,
+        "r2MaxS1": 2000,
+        "minR2": 0
+      }
+    }
+  },
+  {
+    "id": "iron-fecl3-vials-3t",
+    "label": "3T 12-vial FeCl3/NiCl2 calibration vials 11-echo GRE",
+    "description": "Siemens Prisma_fit 3T 11-echo GRE (128x128x1x11, 0.977x0.977x6.0 mm, TE 4-24 ms) of 12 SI-traceable aqueous NiCl2/FeCl3 calibration vials spanning slow water bath to high-iron signal-floor vials from Zenodo 10868361 (CC BY 4.0, losslessly converted from DICOM to 4D int16 NIfTI with scrubbed header).",
+    "expectedResult": "Produces 8,092 valid voxels (8,172 eligible) under SQEXP with whole-volume median R2* = 6.32 s^-1 (IQR 16.55 s^-1), median R^2 = 0.940, and five high-iron vial cores spanning 81 to 377 s^-1.",
+    "source": "Zenodo 10868361 (qsgrc Quantitative Study Group T2* calibration vials)",
+    "license": "CC BY 4.0",
+    "citation": "Tatman B. Quantitative Study Group: T2* [Data set]. Zenodo. 2024. doi:10.5281/zenodo.10868361",
+    "attributionUrl": "https://doi.org/10.5281/zenodo.10868361",
+    "files": [
+      {
+        "role": "image",
+        "name": "iron_fecl3_vials_3t_11echo.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/iron_fecl3_vials_3t_11echo.nii.gz",
+        "sha256": "6624fcc282f635d716a75936b2fca159718377839c648206e28f499c83c6fa3a",
+        "bytes": 217218
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "echoTimesMs": "4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24",
+        "model": "sqexp",
+        "licCalibration": "none",
+        "maskThresholdPct": 8,
+        "r2MaxS1": 2000,
+        "minR2": 0
+      }
+    }
+  }
+]

@@ -1,0 +1,8 @@
+# r2star-iron agent instructions
+
+- Core physics and fitting kernels live in `packages/r2star-iron` (`@neurodesk/r2star-iron`, zero runtime dependencies, zero network in `test`). Keep the app (`apps/r2star-iron`) thin: NIfTI decoding (`readNiftiFlex`), parameter wiring, and `@neurodesk/analysis-workspace` presentation only.
+- All nonlinear models (`mono_exp`, `sqexp`, `offset`, `truncation`) use scale-invariant 1D Variable Projection (VarPro) with centered 2-variable NNLS (`solveCentered2Nnls`) and explicit endpoint evaluation so exact-bound optima are never missed.
+- LIC calibrations are explicitly labeled with their scanner field strength (`1.5 T`, `2.89 T`, `3.0 T`) and emit a B0 confirmation warning (NIfTI headers do not record B0); never convert zero-rate flat voxels (`R2* = 0`) into finite `T2*` or LIC values, and keep `licCalibration: "none"` in both shipped example presets.
+- Exported `.nii` maps from `@neurodesk/analysis-workspace` must be strictly finite (zero-filled outside `validityMask === 1`), paired with `usable_mask.nii` and `validity_mask.nii`.
+- Primary scan replacement must clear any companion ROI mask, blank `echoTimesMs`, and reset `licCalibration` to `"none"` unless loading an example preset; attaching/removing the optional ROI mask must preserve a loaded example's primary scan and parameters; Undo must work on page drops, slot drops, and file-picker replacements and be withdrawn when analysis starts.
+- Verify numerical changes against the pinned container oracle (`packages/r2star-iron/validation/verify_reference.py`) and keep `docs/quality/r2star-iron-parity.md` synchronized.

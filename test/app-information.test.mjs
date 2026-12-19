@@ -696,6 +696,20 @@ const REQUIRED_METHODS = {
     '10.1038/s41597-019-0113-7',
     '10.1016/j.jneumeth.2016.03.001',
   ],
+  'r2star-iron': [
+    '10.1137/0710036',
+    '10.1002/mrm.24607',
+    '10.1002/jmri.23780',
+    '10.1002/mrm.21744',
+    '10.1148/radiol.213256',
+    '10.1148/radiol.221856',
+    '10.1182/blood-2004-10-3982',
+    '10.1182/blood-2008-12-191643',
+    '10.1186/1532-429X-16-40',
+    '10.5281/zenodo.4762501',
+    '10.5281/zenodo.10868361',
+    '10.1016/j.jneumeth.2016.03.001',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

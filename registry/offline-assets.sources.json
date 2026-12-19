@@ -15075,6 +15075,20 @@
         "bytes": 2577,
         "kind": "attribution"
       }
+    ],
+    "r2star-iron": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/abdomen_inphase_3t_12echo.nii.gz",
+        "sha256": "2900574d06af65b0caaa695d104550707388c12eb5ace602dda9e3bed6ede62c",
+        "bytes": 1103981,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/iron_fecl3_vials_3t_11echo.nii.gz",
+        "sha256": "6624fcc282f635d716a75936b2fca159718377839c648206e28f499c83c6fa3a",
+        "bytes": 217218,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],

@@ -1947,6 +1947,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#tr2Ms')).toHaveValue('120');
   });
+  await check('r2star-iron', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#r2MaxS1')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#r2MaxS1').fill('1800');
+    await advanced.tap();
+    await expect(page.locator('#r2MaxS1')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#r2MaxS1')).toHaveValue('1800');
+    await page.locator('#echoTimesMs').fill('4, 8, 12, 16');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#echoTimesMs')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#echoTimesMs')).toHaveValue('4, 8, 12, 16');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

@@ -318,7 +318,7 @@ test('every app belongs to exactly one declared catalogue', async () => {
   for (const app of registry.apps) assert.ok(ids.has(app.catalog), `${app.id} must name a declared catalogue`);
   assert.deepEqual(
     registry.apps.filter(({ catalog }) => catalog === 'msk').map(({ id }) => id).sort(),
-    ['carotid-flow', 'cartilage-t1rho', 'dixon-fat', 'limbstack', 'msk-measures', 'musclemap', 'seedseg', 'totalsegmentator'],
+    ['carotid-flow', 'cartilage-t1rho', 'dixon-fat', 'limbstack', 'msk-measures', 'musclemap', 'r2star-iron', 'seedseg', 'totalsegmentator'],
   );
 });
 

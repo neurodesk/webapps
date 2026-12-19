@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>R2* &amp; Iron — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="imageInput">Multi-echo GRE (4D NIfTI)</label>
+            <div id="imageSlot"></div>
+            <p class="nd-file-info" id="imageFiles" hidden></p>
+            <button id="imageClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear series</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional ROI label mask</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="echoTimesMs">
+              Echo times (ms)
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About echo times"
+                data-tooltip="Comma-separated strictly increasing echo times in milliseconds matching the 4th dimension of the NIfTI series."
+              >i</span>
+            </label>
+            <input id="echoTimesMs" type="text" placeholder="e.g. 4.61, 9.22, 13.83, ..." value="" />
+          </div>
+
+          <div class="nd-field">
+            <label for="model">
+              Decay model
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About decay models"
+                data-tooltip="mono_exp: 2-param NLLS; sqexp: second-moment noise floor (Feng 2013); offset: constant offset (Wood 2005); truncation: R2-guided tail truncation (He 2013); wls_loglin: fast y^2-weighted log-linear."
+              >i</span>
+            </label>
+            <select id="model">
+              <option value="mono_exp" selected>Mono-exponential (2-param NLLS)</option>
+              <option value="sqexp">Second-moment noise floor (SQEXP, Feng 2013)</option>
+              <option value="offset">Constant noise offset (Wood 2005)</option>
+              <option value="truncation">Automated R² tail truncation (He 2013)</option>
+              <option value="wls_loglin">Weighted log-linear (WLS)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="licCalibration">
+              Liver iron (LIC) calibration
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About LIC calibrations"
+                data-tooltip="Optional field-matched hepatic R2*-to-LIC calibration (mg Fe/g dw). Match scanner field strength exactly and supply a liver ROI mask. Research use only."
+              >i</span>
+            </label>
+            <select id="licCalibration">
+              <option value="none" selected>None (R2* / T2* only)</option>
+              <option value="hernando_2023_15t">Hernando 2023 (1.5 T)</option>
+              <option value="hernando_2023_289t">Hernando 2023 (2.89 T, Siemens 3T)</option>
+              <option value="hernando_2023_30t">Hernando 2023 (3.0 T)</option>
+              <option value="wood_2005_15t">Wood 2005 (1.5 T)</option>
+              <option value="hankins_2009_15t">Hankins 2009 (1.5 T)</option>
+              <option value="garbowski_2014_15t">Garbowski 2014 (1.5 T)</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="maskThresholdPct">Auto-mask threshold (% p99 TE1)</label>
+                <input id="maskThresholdPct" type="number" min="0" max="95" step="1" value="8" />
+              </div>
+              <div class="nd-field">
+                <label for="r2MaxS1">Max R2* bound (s⁻¹)</label>
+                <input id="r2MaxS1" type="number" min="100" max="5000" step="50" value="2000" />
+              </div>
+              <div class="nd-field">
+                <label for="minR2">Minimum R² filter (0 = off)</label>
+                <input id="minR2" type="number" min="0" max="0.99" step="0.05" value="0" />
+              </div>
+              <div class="nd-field">
+                <label for="truncationR2Target">Truncation target R²</label>
+                <input id="truncationR2Target" type="number" min="0.8" max="0.9999" step="0.001" value="0.995" />
+              </div>
+              <div class="nd-field">
+                <label for="minEchoes">Truncation minimum echoes</label>
+                <input id="minEchoes" type="number" min="3" max="32" step="1" value="3" />
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute R2* map</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="R2* map slice viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose a 4D multi-echo scan or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="R2* and iron results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All multi-echo R2*, T2*, and liver iron concentration (LIC) calculations run locally in your
+        browser inside a Web Worker. No MRI volumes, masks, or outputs leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

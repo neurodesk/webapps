@@ -9058,6 +9058,20 @@
       "contentType": "text/plain; charset=utf-8",
       "kind": "attribution",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/abdomen_inphase_3t_12echo.nii.gz": {
+      "sha256": "2900574d06af65b0caaa695d104550707388c12eb5ace602dda9e3bed6ede62c",
+      "bytes": 1103981,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/iron_fecl3_vials_3t_11echo.nii.gz": {
+      "sha256": "6624fcc282f635d716a75936b2fca159718377839c648206e28f499c83c6fa3a",
+      "bytes": 217218,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -11916,6 +11930,10 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_phasediff.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_magnitude1.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/README.md"
+    ],
+    "r2star-iron": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/abdomen_inphase_3t_12echo.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5c077a639d649198db711ae2a51fc4f00b8417e5/r2star-iron/examples/iron_fecl3_vials_3t_11echo.nii.gz"
     ]
   }
 }
