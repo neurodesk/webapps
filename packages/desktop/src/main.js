@@ -88,6 +88,7 @@ try {
    */
   const isolate = (ses, viewer) => {
     ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    ses.setPermissionCheckHandler(() => false);
     ses.webRequest.onBeforeRequest((details, callback) => {
       const url = new URL(details.url);
       const localRequest = url.origin === viewer.origin;
@@ -105,7 +106,7 @@ try {
     // net.fetch's default one, so a cookie a host sets stays with this viewer and is cleared with it.
     if (ses.protocol.isProtocolHandled('https')) ses.protocol.unhandle('https');
     ses.protocol.handle('https', async request => {
-      if (computeRequest(new URL(request.url))) return ses.fetch(request, { bypassCustomProtocolHandlers: true });
+      if (computeRequest(new URL(request.url))) return ses.fetch(request, { bypassCustomProtocolHandlers: true, redirect: 'manual' });
       const asset = bundle.assets[canonicalUrl(request.url)];
       if (!asset) {
         if (['GET', 'HEAD'].includes(request.method) && viewer.grants.permits(request.url)) {
@@ -132,9 +133,22 @@ try {
       width: 1440, height: 960, show: false,
       webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
+    const isAllowedNavigation = url => {
+      try {
+        const parsed = new URL(url);
+        return parsed.origin === origin && !decodeURIComponent(parsed.pathname).startsWith('/_local/');
+      } catch {
+        return false;
+      }
+    };
     target.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     target.webContents.on('will-navigate', (event, url) => {
-      if (new URL(url).origin !== origin) event.preventDefault();
+      if (!isAllowedNavigation(url)) event.preventDefault();
+    });
+    target.webContents.on('will-frame-navigate', details => {
+      if (details.url !== 'about:blank' && !details.url.startsWith('blob:') && !isAllowedNavigation(details.url)) {
+        details.preventDefault();
+      }
     });
     return target;
   };
@@ -161,7 +175,12 @@ try {
       if (!target.isDestroyed()) target.destroy();
       // The session goes back to the pool only once nothing of this viewer is left in it. Quitting waits for both
       // clears to settle, even when one fails.
-      const cleared = Promise.allSettled([viewerSession.clearStorageData(), viewerSession.clearCache()]).then(results => {
+      const cleared = Promise.allSettled([
+        viewerSession.clearStorageData(),
+        viewerSession.clearCache(),
+        viewerSession.clearAuthCache(),
+        viewerSession.clearHostResolverCache(),
+      ]).then(results => {
         const errors = results.filter(result => result.status === 'rejected').map(result => result.reason.message);
         if (errors.length) console.error(`A viewer session could not be cleared and is not reused: ${errors.join('; ')}`);
         else partitions.push(viewerSession);

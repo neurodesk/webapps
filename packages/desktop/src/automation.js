@@ -93,7 +93,7 @@ export function createAutomationService({ contracts, outputRoot, execute, native
   };
   // Writes one at a time, so a later source approval cannot be overwritten by an earlier, slower save.
   const persist = run => run.saving = (run.saving ?? Promise.resolve()).catch(() => {})
-    .then(() => writeFile(join(run.directory, 'run.json'), `${JSON.stringify(run.snapshot, null, 2)}\n`));
+    .then(() => writeFile(join(run.directory, 'run.json'), `${JSON.stringify(run.snapshot, null, 2)}\n`, { mode: 0o600 }));
   const recordSource = async (sessionId, entry) => {
     const run = [...runs.values()].find(candidate => candidate.snapshot.session?.id === sessionId);
     if (!run) return;
@@ -143,7 +143,8 @@ export function createAutomationService({ contracts, outputRoot, execute, native
         let sessionInfo;
         let accepted;
         try {
-          await mkdir(outputDirectory, { recursive: true });
+          await mkdir(directory, { recursive: true, mode: 0o700 });
+          await mkdir(outputDirectory, { recursive: true, mode: 0o700 });
           await persist(run);
           controller.signal.throwIfAborted();
           run.snapshot.phase = 'processing';

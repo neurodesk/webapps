@@ -34,10 +34,17 @@ export async function startOfflineServer(root, { port = 0, resolveFile } = {}) {
         response.writeHead(405).end();
         return;
       }
+      const boundPort = server.address()?.port;
+      const hostHeader = request.headers.host;
+      if (boundPort && hostHeader && !new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`]).has(hostHeader)) {
+        response.writeHead(403, { 'Content-Type': 'text/plain' }).end('Forbidden host.');
+        return;
+      }
       const url = new URL(request.url, 'http://localhost');
       const pathname = decodeURIComponent(url.pathname);
+      const isLocalMount = pathname.startsWith('/_local/');
       let path;
-      if (pathname.startsWith('/_local/')) {
+      if (isLocalMount) {
         const [, , token, ...parts] = pathname.split('/');
         const { directory, file } = mounts.get(token) ?? {};
         if (file) {
@@ -51,20 +58,33 @@ export async function startOfflineServer(root, { port = 0, resolveFile } = {}) {
           if (child === '..' || child.startsWith(`..${sep}`) || isAbsolute(child)) throw new Error('Path escapes selected directory');
         }
       } else {
-        const file = `site/${pathname.replace(/^\/+/, '')}${pathname.endsWith('/') ? 'index.html' : ''}`;
-        path = resolveFile ? await resolveFile(file) : bundlePath(root, file);
+        const segments = pathname.split('/');
+        if (segments.includes('..') || pathname.includes('\\') || pathname.includes('\0')) {
+          throw new Error('Path escapes site root');
+        }
+        const relPath = `${pathname.replace(/^\/+/, '')}${pathname.endsWith('/') ? 'index.html' : ''}`;
+        const file = `site/${relPath}`;
+        path = resolveFile ? await resolveFile(file) : bundlePath(join(root, 'site'), relPath);
       }
       const details = await stat(path);
       if (!details.isFile()) throw new Error('Not a file');
       const headers = {
-        'Content-Type': mimeType(path),
+        'Content-Type': isLocalMount
+          ? (extname(path).toLowerCase() === '.json' ? 'application/json' : 'application/octet-stream')
+          : mimeType(path),
         'Cross-Origin-Opener-Policy': 'same-origin',
         'Cross-Origin-Embedder-Policy': 'credentialless',
         'Cross-Origin-Resource-Policy': 'same-origin',
         'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'SAMEORIGIN',
+        'Referrer-Policy': 'no-referrer',
         'Cache-Control': 'no-store',
       };
-      if (path.endsWith('.html')) {
+      if (isLocalMount) {
+        headers['Content-Security-Policy'] = 'sandbox';
+        headers['Content-Disposition'] = 'attachment';
+      }
+      if (!isLocalMount && path.endsWith('.html')) {
         const html = (await readFile(path, 'utf8')).replace(/<html\b/, '<html data-neurodesk-offline');
         response.writeHead(200, headers).end(request.method === 'HEAD' ? undefined : html);
       } else {
