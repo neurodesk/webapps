@@ -86,7 +86,9 @@ test('Lecturer map · prior teaching evidence stays private, approved recovery a
     await expect(projector.locator('[data-demo]')).toHaveText(code);
     await expect(projector.locator('#displaySize')).toHaveValue('150');
     await expect(projector.locator('body')).not.toContainText('Lecturer key');
-    await expect(projector.locator('#lessonPulse,#saveImprovement,#signalWeek8,#quickExplain,#packguide')).toHaveCount(0);
+    await expect(
+      projector.locator('#lessonPulse,#saveImprovement,#signalWeek8,#quickExplain,#packguide'),
+    ).toHaveCount(0);
     await p.locator('summary').filter({ hasText: 'Lecture theatre pilot' }).click();
     const output = await download(p, '#saveImprovement');
     expect(output).toContain('Teaching review');

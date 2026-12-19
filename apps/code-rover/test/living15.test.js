@@ -19,6 +19,7 @@ import { practiceRoute, rehearsalCard } from '../src/pip-path.js';
 import { commentary } from '../src/race-call.js';
 import { handwrittenSet, saveHandwriting, handwritingClock } from '../src/handwritten.js';
 import { mockQuestion, readMock } from '../src/exam-lab.js';
+import { traceCard } from '../src/study-bank.js';
 import { lessonPack } from '../src/lesson-pack.js';
 import { recovery, weekSignals } from '../src/adaptive-desk.js';
 import { readiness } from '../live/expedition.js';
@@ -219,6 +220,14 @@ test('Follow-up sheets use eligible closed checks and keep the solution, advice 
   assert.match(pack.guide, /Lecturer guide/);
   assert.doesNotMatch(pack.tutorial + pack.revision, /private|confidential|Lecturer|1 \/ 4|Week 5/);
   assert.equal(lessonPack([{ n: 2, hits: 0, week: 1 }], recovery), null);
+  for (const week of [1, 2]) {
+    const early = lessonPack([{ n: 3, hits: 2, week }], recovery);
+    const q = traceCard(week, 7);
+    assert(early.revision.includes(q.code));
+    assert(!early.tutorial.includes(q.code));
+    assert(early.guide.endsWith('Seven days · ' + q.answer));
+    assert.doesNotMatch(early.revision, /def /);
+  }
 });
 test('Seat confirmation excludes staff, does not expose single connections, and measures separately from Python startup', () => {
   const samples = [

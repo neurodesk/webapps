@@ -232,7 +232,7 @@ export function controlPad(read, startDemo) {
     local,
     heat,
   );
-  function refresh() {
+  function refreshCommands() {
     const s = read();
     if (!s?.host) return;
     const current=destination(s);
@@ -241,17 +241,20 @@ export function controlPad(read, startDemo) {
     hold.textContent=s.hold?'Resume':'Pause';
     hold.disabled=$('pauseLive').disabled;
     commands.lastChild.disabled=!!s.hold;
+    if (next.textContent !== forward.textContent) next.firstChild.textContent = forward.textContent;
+    next.disabled = forward.disabled;
+    pause.firstChild.textContent = hold.textContent;
+    paper.disabled = $('padDrill').disabled = !!s.hold;
+  }
+  function refresh() {
+    const s = read();
+    if (!s?.host) return;
+    refreshCommands();
     if (!$('desk').open || !pad.open) {
       heat.replaceChildren();
       previous = null;
       return;
     }
-    const target = destination(s);
-    const label = target?.textContent || 'Choose an activity';
-    if (next.textContent !== label) next.firstChild.textContent = label;
-    next.disabled = !target || target.disabled || target.hidden;
-    pause.firstChild.textContent = s.hold ? 'Resume' : 'Pause';
-    paper.disabled = $('padDrill').disabled = !!s.hold;
     const count = (s.slowLinks || 0) + (s.readiness?.failed || 0);
     hint.textContent =
       s.online +
@@ -274,5 +277,5 @@ export function controlPad(read, startDemo) {
     }
   }
   pad.ontoggle = refresh;
-  return { pad, commands, refresh };
+  return { pad, commands, refresh, refreshCommands };
 }

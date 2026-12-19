@@ -30,6 +30,7 @@ export function lessonPack(rows, example) {
       later = traceCard(w, 13),
       next = traceCard(w, 18);
     const task = w > 2 ? writing(w, 12) : null;
+    const delayed = task ? null : traceCard(w, 7);
     tutorial.push(
       '',
       title,
@@ -46,7 +47,7 @@ export function lessonPack(rows, example) {
       'Tomorrow · Predict the output and justify each change.',
       later.code,
       'In seven days · ' +
-        (task ? task.prompt : 'Write the calculations on paper. What is printed?\n' + next.code),
+        (task ? task.prompt : 'Write the calculations on paper. What is printed?\n' + delayed.code),
     );
     const advice =
       2 * r.hits < r.n
@@ -61,7 +62,7 @@ export function lessonPack(rows, example) {
       'Tutorial · ' + q.answer + ' · ' + q.why,
       'Second trace · ' + next.answer + ' · ' + next.steps.map((s) => s[1]).join(' '),
       'Tomorrow · ' + later.answer + ' · ' + later.steps.map((s) => s[1]).join(' '),
-      'Seven days · ' + (task ? task.code + '\n' + task.marks.join('\n') : next.answer),
+      'Seven days · ' + (task ? task.code + '\n' + task.marks.join('\n') : delayed.answer),
     );
     sections.push(title);
   }

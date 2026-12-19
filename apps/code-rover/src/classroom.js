@@ -300,6 +300,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     if (state?.host && ['lobby', 'results'].includes(state.phase)) {
       $('roundControl').disabled = guarded || state.round >= 28 || (own && !ready);
     }
+    if (state?.host) tools.refreshCommands();
   }
   for (const id of ['roundActivity', 'pairMode', 'bossMode', 'liveWeek']) $(id).onchange = options;
   $('paceButtons').replaceChildren(...paceLabels.map((label, i) => {
@@ -408,7 +409,11 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     focus(null);
     $('followRoom').checked=false;
     announce('followHint','Open new class activities automatically from saved work. Timed exercises stay in place.');
-    if (state?.host && state.term && (state.term.units.some(Boolean) || state.term.modules?.some(Boolean) || state.term.lessons.length || state.term.closedChecks?.length))
+    const term=state?.term;
+    if (state?.host && !state.practiceRoom && term && (
+      term.units.some(Boolean) || term.modules?.some(Boolean) || term.lessons.length ||
+      term.closedChecks?.length || term.habitat || term.rally?.length || term.heats?.length || term.works
+    ))
       message += ' Export your semester backup from Tutor before leaving this computer.';
     staff.reset();
     share.clear();
@@ -750,6 +755,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       pair: $('pairMode').checked, boss: $('bossMode').checked, lesson: own ? lesson() : undefined,
       minutes: Number($('liveMinutes').value) })) {
       $('roundControl').disabled = true;
+      tools.refreshCommands();
     }
   };
   $('finishQuestion').onsubmit = e => {

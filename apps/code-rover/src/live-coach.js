@@ -342,6 +342,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
     if (!next.hidden)
       next.textContent = state.segment?.part==='opinion'?'Close poll and reveal':
         'Step ' + (cursor + 1) + ' / ' + plan.steps.length + ' · ' + label(plan.steps[cursor]) + ' →';
+    touch?.refreshCommands();
   }
   function dashboard(s) {
     twin.update(s,book.timeline(s.expires),s.campaign?.week||s.voyage?.week||s.segment?.week||s.week||plan?.week||1);
@@ -562,6 +563,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
     update,
     clear,
     suspend:guide.suspend,
+    refreshCommands:()=>touch?.refreshCommands(),
     refreshOffer:campaign.refreshOffer,
     init: book.init,
     stop: () => {voyage.stop();campaign.stop();},

@@ -70,3 +70,31 @@ test('Living 15 · reading, writing, expiry, a restored rubric and a separate se
   expect(data['cadet-' + w]?.evidence).toBeUndefined();
   expect(await p.evaluate((k) => sessionStorage.getItem(k), key)).toBeNull();
 });
+
+test('Living 15 · presenter advances classic rounds after each double-tap guard without another vote', async ({
+  page: p,
+}) => {
+  test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the staged Worker');
+  await p.goto('./?live=1');
+  await p.click('#createRoom');
+  try {
+    await p.check('#pairMode');
+    await p.click('#deskLabel');
+    await p.click('#roundControl');
+    const button = p.locator('#presentNext');
+    for (const label of [
+      'Start pair discussion',
+      'Open second vote',
+      'Reveal both votes and start coding',
+      'Finish round',
+    ]) {
+      await expect(button).toHaveText(label);
+      await expect(button).toBeEnabled();
+      await button.click();
+    }
+    await expect(p.locator('#roundLabel')).toHaveText('Round results');
+  } finally {
+    p.once('dialog', (d) => d.accept());
+    await p.evaluate(() => document.querySelector('#endClass')?.click()).catch(() => {});
+  }
+});

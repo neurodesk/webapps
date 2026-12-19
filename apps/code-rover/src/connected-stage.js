@@ -38,7 +38,7 @@ export function cityModel(e) {
       grid:e.grid,
       weather:rover?[0,3,1][e.stage]:e.kind==='relayRescue'?[2,0,3][e.stage]:undefined,
       carry: e.carry,
-      residents:rover?0:census(e.habitat,e.closed?e.week:e.week-1).residents,
+      residents:e.carry?census(e.habitat,e.closed?e.week:e.week-1).residents:0,
       ...(rover ? { sites: start, crewLabels: garages } : {}),
     });
   const steps = (e.history || []).flatMap((v, i) =>
@@ -49,7 +49,7 @@ export function cityModel(e) {
     model.panel,
     legend,
     note(
-      (rover?'':'One greenhouse per twelve residents. Freight advances each hour with power and no transit backlog. ')+
+      (e.carry?'One greenhouse per twelve residents. Freight advances each hour with power and no transit backlog. ':'')+
         'Weekly batteries · ' +
         [...e.works].join(' · ') +
         ' / three levels each. North and south stacks show Weeks 1–7 and 8–14.',
