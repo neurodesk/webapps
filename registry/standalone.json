@@ -2708,35 +2708,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.8.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.8.20261119/dwi2trx-0.8.20261119-linux-x64.tar.gz",
-          "sha256": "8972b3d83d4296ed7747a92f6ce875687ab4a30bf229fea28d33766703cdecb1",
-          "bytes": 55862540,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.8.20261119/dwi2trx-0.8.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.10.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.10.20261219/dwi2trx-0.10.20261219-linux-x64.tar.gz",
+          "sha256": "e2f14d89bb12d44a20d7e1cdba3f7122ff1cd59b7d7008843c312e3088c2e646",
+          "bytes": 59388145,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.10.20261219/dwi2trx-0.10.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf dwi2trx-0.8.20261119-linux-x64.tar.gz\n./dwi2trx-0.8.20261119-linux-x64/dwi2trx dwi.nii.gz dwi.bval dwi.bvec results"
+          "command": "tar -xzf dwi2trx-0.10.20261219-linux-x64.tar.gz\n./dwi2trx-0.10.20261219-linux-x64/dwi2trx dwi.nii.gz dwi.bval dwi.bvec results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.8.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.8.20261119/dwi2trx-0.8.20261119-macos-arm64.pkg",
-          "sha256": "016f4ba6a3d6a8878bebf091546f11d372783f950dee2ce38df8b73a49ffb6ef",
-          "bytes": 49573319,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.8.20261119/dwi2trx-0.8.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.10.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.10.20261219/dwi2trx-0.10.20261219-macos-arm64.pkg",
+          "sha256": "994b659ebd4a25080c4e473f29b2d869cb218edcfd6f6cafa150f180e4b7af66",
+          "bytes": 53140951,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.10.20261219/dwi2trx-0.10.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg dwi2trx-0.8.20261119-macos-arm64.pkg -target /\ndwi2trx self-check\ndwi2trx dwi.nii.gz dwi.bval dwi.bvec results"
+          "command": "sudo installer -pkg dwi2trx-0.10.20261219-macos-arm64.pkg -target /\ndwi2trx self-check\ndwi2trx dwi.nii.gz dwi.bval dwi.bvec results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.8.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.8.20261119/dwi2trx-0.8.20261119-windows-x64.zip",
-          "sha256": "a8b86d49d448f54dabe4b550e55e30c94ad09d55bb96dc06ec08ac80a75c8351",
-          "bytes": 46631942,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.8.20261119/dwi2trx-0.8.20261119-windows-x64.zip.validation.txt",
+          "version": "0.10.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.10.20261219/dwi2trx-0.10.20261219-windows-x64.zip",
+          "sha256": "462d41d11059037e7dbaef0e6c634fbe4e680585c7ae3cfa5e1539324810a8f8",
+          "bytes": 50257341,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.10.20261219/dwi2trx-0.10.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\dwi2trx-0.8.20261119-windows-x64.zip -DestinationPath .\n.\\dwi2trx-0.8.20261119-windows-x64\\dwi2trx.exe dwi.nii.gz dwi.bval dwi.bvec results"
+          "command": "Expand-Archive -Path .\\dwi2trx-0.10.20261219-windows-x64.zip -DestinationPath .\n.\\dwi2trx-0.10.20261219-windows-x64\\dwi2trx.exe dwi.nii.gz dwi.bval dwi.bvec results"
         }
       ],
       "containers": []
