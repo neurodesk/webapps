@@ -115,7 +115,10 @@ import {
   type NvSlideViewHandle,
   type NvSlideViewState,
 } from './nvslide_view.ts'
-import { formatMeasuredDistance } from './nvslide_measurement.ts'
+import {
+  formatMeasuredDistance,
+  pickMeasurementAnnotationOnTiles,
+} from './nvslide_measurement.ts'
 import {
   buildDandiZarrAssetHierarchy,
   isDandiZarrStore,
@@ -5003,21 +5006,59 @@ function removeMeasurement(index: number): void {
   syncNvSlideView()
 }
 
+const MEASUREMENT_PICK_TOLERANCE_PX = 12
+
 function handleMeasurementContextMenu(event: MouseEvent): void {
   if (!nv || event.shiftKey) return
   const point = nv.clientToCanvas(event.clientX, event.clientY)
   if (!point) return
+  const measurements = measurementAnnotations()
+  if (measurements.length === 0) return
   const picked = nv.pickAnnotation(point[0], point[1], {
-    tolerancePx: 12,
+    tolerancePx: MEASUREMENT_PICK_TOLERANCE_PX,
     accept: (annotation) => annotation.shape?.type === 'measureLine',
   })
-  if (!picked) return
-  const index = measurementAnnotations().findIndex(
-    (annotation) => annotation.id === picked.annotation.id,
+  let bestIndex = picked
+    ? measurements.findIndex((annotation) => annotation.id === picked.annotation.id)
+    : -1
+  let bestDistance = bestIndex >= 0 && picked ? picked.distance : Infinity
+  // NiiVue's pickAnnotation only inspects the last rendered frame's screen
+  // shapes. A measurement committed right before a right-click is already in
+  // nv.annotations while its screen shape still waits for the next
+  // requestAnimationFrame render (or shows the superseded drag preview ID).
+  const renderedIds = new Set(nv.annotationScreenShapes.map((shape) => shape.id))
+  const isHidden = nv.annotationIsHidden
+  const unrendered = measurements.filter(
+    (annotation) => !renderedIds.has(annotation.id) && !isHidden?.(annotation),
   )
-  if (index < 0) return
+  if (unrendered.length > 0) {
+    const pixDims = nv.volumes[0]?.pixDimsRAS
+    const voxelSpacingMM: readonly [number, number, number] | null =
+      pixDims &&
+      pixDims.length >= 4 &&
+      pixDims[1] > 0 &&
+      pixDims[2] > 0 &&
+      pixDims[3] > 0
+        ? [pixDims[1], pixDims[2], pixDims[3]]
+        : (activeSource?.spacing ?? null)
+    const fallback = pickMeasurementAnnotationOnTiles(
+      { x: point[0], y: point[1] },
+      unrendered,
+      nv.getScreenTiles(),
+      MEASUREMENT_PICK_TOLERANCE_PX * nv.effectiveDevicePixelRatio,
+      voxelSpacingMM,
+    )
+    if (fallback && fallback.distance < bestDistance) {
+      const target = unrendered[fallback.index]
+      if (target) {
+        bestIndex = measurements.findIndex((annotation) => annotation.id === target.id)
+        bestDistance = fallback.distance
+      }
+    }
+  }
+  if (bestIndex < 0) return
   event.preventDefault()
-  removeMeasurement(index)
+  removeMeasurement(bestIndex)
 }
 
 function resetRenderCropForSourceChange(): void {
