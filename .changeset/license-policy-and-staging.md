@@ -2,8 +2,6 @@
 "@neurodesk/nii2tvx": patch
 "disconnectome": patch
 "me-ica": patch
-"dwicorrect": patch
-"fastprep": patch
 "spinalcordtoolbox": patch
 ---
 

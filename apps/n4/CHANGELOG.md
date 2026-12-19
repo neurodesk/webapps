@@ -1,5 +1,22 @@
 # n4
 
+## 0.8.20261219
+
+### Minor Changes
+
+- Keep application navigation compact on small screens, show file guidance beside the input picker, and keep progress and cancellation visible on phones. Add desktop sidebar resizing, a full-screen viewer, inline field feedback, clearer result formats and catalogue filters. N4, Cellpose and Dermoscope offer grouped result downloads. N4 also offers synchronized original and corrected views for 3D images.
+
+  Calcium Imaging shows the registered movie’s TIFF format without encoding the movie until download.
+
+- Add shared collapsible image contrast (window/level) controls to `nd-viewer-toolbar` via `<nd-contrast-control>` and `createNiivueContrastAdapter` (supporting NiiVue 1.0, NiiVue 0.x, and multi-panel grids), with `Min/Max` and `W/L` modes, an outlier-safe dual-thumb slider with middle-bar Level panning, `Auto` (calibrated per-frame 2nd–98th percentile order statistics), and `Reset` (preserving initial header/app and asymmetric or partial negative-overlay bounds). Harden `computeAutoWindow` (also used by VesselBoost) to skip non-finite values and use deterministic reservoir-sampled sorted order statistics immune to extreme outliers and 3D/4D grid-stride aliasing, and enable the shared contrast controls in N4, ANTs, StarDist, and NiiMath.
+
+### Patch Changes
+
+- Integrate `<nd-contrast-control>` inline directly into the default `<nd-viewer-toolbar>` row on desktop when fine-pointer single-row space allows (compact `W/L` toggle, 60px numeric fields, dual-thumb slider with middle-bar Level pan, `Auto`, and `Reset` disabled until modified; hidden until a scalar volume loads), while automatically falling back to the `Contrast` button and collapsible second row on coarse touch pointers or narrow/crowded toolbars via `ResizeObserver`. Add `sampleOrderStatsAsync` and `adapter.ensureTargetStats` to refine outlier-safe 2nd–98th percentile statistics for the active target in ~8 ms time-sliced background chunks without blocking volume load, sharing the in-flight scan with `Auto`.
+- Updated dependencies
+- Updated dependencies
+  - @neurodesk/n4@0.8.20261219
+
 ## 0.7.20261124
 
 ### Minor Changes

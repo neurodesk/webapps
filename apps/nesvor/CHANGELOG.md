@@ -1,5 +1,15 @@
 # nesvor
 
+## 0.4.20261219
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+
+### Patch Changes
+
+- @neurodesk/nesvor@0.4.20261219
+
 ## 0.3.20261216
 
 ### Patch Changes

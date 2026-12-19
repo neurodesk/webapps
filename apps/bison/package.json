@@ -1,6 +1,6 @@
 {
   "name": "bison",
-  "version": "0.2.20261124",
+  "version": "0.3.20261219",
   "private": true,
   "type": "module",
   "scripts": {

@@ -1,5 +1,18 @@
 # bison
 
+## 0.3.20261219
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+
+### Patch Changes
+
+- 711a8f8: Undo restores the original T1 and FLAIR pair and its segmentation mode after a replacement. Undoing the first drop also clears the viewer and frees the input for the next scan.
+- Open a selected result directly in another app on the same site. The result picker lists apps that accept the file format, leaves original inputs out and keeps individual downloads available. Table transfers preserve the original cell text while downloaded CSV files keep their spreadsheet protection.
+- Updated dependencies
+  - @neurodesk/bison@0.3.20261219
+
 ## 0.2.20261124
 
 ### Patch Changes

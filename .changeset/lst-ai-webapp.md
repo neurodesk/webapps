@@ -1,6 +1,4 @@
 ---
-"lst-ai": minor
-"@neurodesk/lst-ai": minor
 "@neurodesk/runtime-support": minor
 ---
 

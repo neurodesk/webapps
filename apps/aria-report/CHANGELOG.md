@@ -1,5 +1,19 @@
 # aria-report
 
+## 0.2.20261219
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies [4522745]
+- Updated dependencies
+- Updated dependencies [d9f0974]
+  - @neurodesk/synthsr@0.7.20261219
+  - @neurodesk/tumour-report@0.2.20261219
+  - @neurodesk/white-matter-lesions@0.7.20261219
+  - @neurodesk/aria-report@0.2.20261219
+
 ## 0.2.20261218
 
 ### Minor Changes

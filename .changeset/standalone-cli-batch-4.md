@@ -9,8 +9,6 @@
 "@neurodesk/stitching": minor
 "microscope-qc": minor
 "@neurodesk/microscope-qc": minor
-"histo2mri": minor
-"@neurodesk/histo2mri": minor
 ---
 
 Add portable standalone command-line packages (via `exes/node-cli`) for six microscopy apps:

@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/brainchop",
-  "version": "0.1.20261124",
+  "version": "0.2.20261219",
   "description": "Whole-brain T1 MRI segmentation and tissue fraction maps (@brainchop/core) for browsers and portable command lines",
   "type": "module",
   "license": "MIT",

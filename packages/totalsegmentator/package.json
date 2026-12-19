@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/totalsegmentator",
-  "version": "0.1.20261124",
+  "version": "0.2.20261219",
   "description": "TotalSegmentator v2 (CT & MRI) whole-body, vertebrae and abdominal muscle segmentation for browsers and the command line",
   "type": "module",
   "license": "Apache-2.0",
