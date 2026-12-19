@@ -1,4 +1,4 @@
-export const VERSION = '0.9.20261124';
+export const VERSION = '0.10.20261219';
 
 // Model - relative path (served from same origin)
 export const MODEL_BASE_URL = './models';

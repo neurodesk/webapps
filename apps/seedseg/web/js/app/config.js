@@ -1,4 +1,4 @@
-export const VERSION = '0.7.20261213';
+export const VERSION = '0.8.20261219';
 export { FOLDS, INFERENCE_DEFAULTS } from '../../vendor/seedseg/src/assets.js';
 
 export const VIEWER_CONFIG = {

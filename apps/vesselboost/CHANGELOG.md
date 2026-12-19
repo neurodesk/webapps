@@ -1,5 +1,17 @@
 # vesselboost
 
+## 0.7.20261219
+
+### Minor Changes
+
+- 174e42d: Add an **Open in VesselCharter** action to VesselBoost's Results section to hand off the active vessel segmentation mask (including post-BET masked or manually edited segmentations) directly to VesselCharter via `@neurodesk/webapp-components/handoff`.
+
+### Patch Changes
+
+- Add shared collapsible image contrast (window/level) controls to `nd-viewer-toolbar` via `<nd-contrast-control>` and `createNiivueContrastAdapter` (supporting NiiVue 1.0, NiiVue 0.x, and multi-panel grids), with `Min/Max` and `W/L` modes, an outlier-safe dual-thumb slider with middle-bar Level panning, `Auto` (calibrated per-frame 2nd–98th percentile order statistics), and `Reset` (preserving initial header/app and asymmetric or partial negative-overlay bounds). Harden `computeAutoWindow` (also used by VesselBoost) to skip non-finite values and use deterministic reservoir-sampled sorted order statistics immune to extreme outliers and 3D/4D grid-stride aliasing, and enable the shared contrast controls in N4, ANTs, StarDist, and NiiMath.
+- Updated dependencies [18cbb2c]
+  - @neurodesk/vesselboost@0.7.20261219
+
 ## 0.6.20261124
 
 ### Patch Changes

@@ -1,6 +1,5 @@
 ---
 "@neurodesk/webapp-components": minor
-"ants": patch
 "stardist": patch
 "niimath": patch
 ---

@@ -73,6 +73,7 @@ export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/stardist': 'stardist',
   '@neurodesk/stitching': 'stitching',
   '@neurodesk/structure-tensor': 'structure-tensor',
+  '@neurodesk/study-deidentify': 'study-deidentify',
   '@neurodesk/synthseg': 'synthseg',
   '@neurodesk/synthsr': 'synthsr',
   '@neurodesk/nesvor': 'nesvor',

@@ -3,7 +3,6 @@
 "omezarr-convert": minor
 "dicomview": minor
 "samsrf": patch
-"study-deidentify": patch
 ---
 
 Add local folder mounts across the shared shell and imaging apps:

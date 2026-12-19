@@ -1,5 +1,17 @@
 # edgereg
 
+## 0.6.20261219
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+
+### Patch Changes
+
+- Open a selected result directly in another app on the same site. The result picker lists apps that accept the file format, leaves original inputs out and keeps individual downloads available. Table transfers preserve the original cell text while downloaded CSV files keep their spreadsheet protection.
+- Updated dependencies [18cbb2c]
+  - @neurodesk/edgereg@0.6.20261219
+
 ## 0.5.20261124
 
 ### Patch Changes

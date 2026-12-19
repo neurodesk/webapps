@@ -1,11 +1,13 @@
 {
   "name": "@neurodesk/study-deidentify",
-  "version": "0.1.20261215",
+  "version": "0.2.20261219",
   "description": "Local study indexing, research ID mapping, defacing and checked NIfTI export",
   "type": "module",
   "license": "MIT",
   "private": true,
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "exports": {
     ".": "./src/index.js",
     "./sinks": "./src/sinks.js"
