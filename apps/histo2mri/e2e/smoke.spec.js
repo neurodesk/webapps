@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { readTiffStack, writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { parseNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti";
@@ -1787,4 +1788,19 @@ test("MRI preprocessing hides the brain mask, exports --preprocess-mri, and wait
   const plain = await downloadText(page, "command");
   expect(plain.text).toContain(`  --mri-mask ${brainMask.name} \\`);
   expect(plain.text).not.toContain("--preprocess-mri");
+});
+
+test("the desktop offline verifier exports the command on the standalone fixture", async ({ page }) => {
+  const { verifyOffline } = await import("../test/offline.mjs");
+  const fixture = fileURLToPath(new URL("../../../exes/synthseg/test/fixtures/small.nii.gz", import.meta.url));
+  await open(page);
+  const download = async (selector) => {
+    const pending = page.waitForEvent("download");
+    await page.locator(selector).click();
+    const file = await pending;
+    return { filename: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
+  };
+  const result = await verifyOffline(page, { fixture, download });
+  expect(result.filename).toBe("histo2mri_register.sh");
+  expect(result.bytes).toBeGreaterThan(0);
 });
