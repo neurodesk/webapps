@@ -554,30 +554,47 @@ fn load_volumes(paths: &[PathBuf]) -> Result<Vec<Volume>, String> {
     Ok(volumes)
 }
 
+const MAX_SIMULATE_NIFTI_BYTES: u64 = 512 * 1024 * 1024;
+
 fn load_volume(path: &Path) -> Result<Volume, String> {
     let mut file = File::open(path).map_err(|error| error.to_string())?;
     let mut magic = [0u8; 2];
     let read = file.read(&mut magic).map_err(|error| error.to_string())?;
     let gzipped = read == 2 && nifti::is_gzip(&magic);
-    let mut file = File::open(path).map_err(|error| error.to_string())?;
+    let file = File::open(path).map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();
     if gzipped {
         GzDecoder::new(file)
+            .take(MAX_SIMULATE_NIFTI_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|error| error.to_string())?;
     } else {
-        file.read_to_end(&mut bytes)
+        file.take(MAX_SIMULATE_NIFTI_BYTES + 1)
+            .read_to_end(&mut bytes)
             .map_err(|error| error.to_string())?;
+    }
+    if (bytes.len() as u64) > MAX_SIMULATE_NIFTI_BYTES {
+        return Err("NIfTI volume exceeds simulated runner size limit".to_string());
     }
     if bytes.len() < HEADER_LEN {
         return Err("file shorter than a NIfTI-1 header".to_string());
     }
     let header = Header::parse(&bytes)?;
-    let count = header.voxel_count() as usize;
-    let offset = header.vox_offset.max(HEADER_LEN as f32) as usize;
+    if !header.vox_offset.is_finite() || header.vox_offset < 0.0 {
+        return Err("invalid NIfTI vox_offset".to_string());
+    }
+    let count = usize::try_from(header.voxel_count())
+        .map_err(|_| "voxel count overflows addressable memory".to_string())?;
+    let offset = (header.vox_offset.max(HEADER_LEN as f32)) as usize;
     let bytes_per_voxel = (header.bitpix.max(0) as usize) / 8;
+    let payload_len = count
+        .checked_mul(bytes_per_voxel)
+        .ok_or_else(|| "voxel byte size overflows".to_string())?;
+    let end = offset
+        .checked_add(payload_len)
+        .ok_or_else(|| "voxel offset overflows".to_string())?;
     let data = bytes
-        .get(offset..offset + count * bytes_per_voxel)
+        .get(offset..end)
         .ok_or_else(|| "voxel data is truncated".to_string())?;
     let mut voxels = decode_voxels(data, header.datatype, header.little_endian)?;
     if header.scl_slope != 0.0 && (header.scl_slope != 1.0 || header.scl_inter != 0.0) {

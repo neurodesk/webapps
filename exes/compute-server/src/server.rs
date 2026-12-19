@@ -67,20 +67,28 @@ pub fn app_with_pacs(
     store: Arc<JobStore>,
     tools: Vec<Arc<dyn Tool>>,
 ) -> io::Result<(Router, Option<Arc<PacsStore>>)> {
-    let (router, pacs, _sessions) = app_with_pacs_and_sessions(config, store, tools)?;
+    let (router, pacs, _sessions, _pairing_token) =
+        app_with_pacs_and_sessions(config, store, tools)?;
     Ok((router, pacs))
 }
 
+#[allow(clippy::type_complexity)]
 fn app_with_pacs_and_sessions(
     config: Arc<ServeConfig>,
     store: Arc<JobStore>,
     tools: Vec<Arc<dyn Tool>>,
-) -> io::Result<(Router, Option<Arc<PacsStore>>, Arc<crate::auth::Sessions>)> {
+) -> io::Result<(
+    Router,
+    Option<Arc<PacsStore>>,
+    Arc<crate::auth::Sessions>,
+    Arc<std::sync::RwLock<String>>,
+)> {
     let policy = crate::auth::SessionPolicy {
         single_owner: config.single_owner,
         idle: config.session_idle,
     };
     let sessions = Arc::new(crate::auth::Sessions::load(&config.data_dir, policy)?);
+    let pairing_token = Arc::new(std::sync::RwLock::new(config.token.clone()));
     let pacs = match &config.pacs {
         Some(pacs_config) => Some(PacsStore::start(
             &config.data_dir,
@@ -94,6 +102,8 @@ fn app_with_pacs_and_sessions(
     let state = AppState {
         sessions: sessions.clone(),
         submissions: Arc::new(api::SubmissionLocks::default()),
+        pairing_token: pairing_token.clone(),
+        pair_failures: Arc::new(std::sync::Mutex::new(Vec::new())),
         config: config.clone(),
         store,
         tools: Arc::new(tools),
@@ -107,7 +117,7 @@ fn app_with_pacs_and_sessions(
         .nest("/api/v1", api::router(state))
         .merge(www_router)
         .layer(tower_http::trace::TraceLayer::new_for_http());
-    Ok((router, pacs, sessions))
+    Ok((router, pacs, sessions, pairing_token))
 }
 
 /// Creates the job store for a configuration, recovers it and starts it.
@@ -204,13 +214,15 @@ pub async fn start_with_tools(
     }
     let config = Arc::new(config);
     let store = store(&config, tools.clone())?;
-    let (app, pacs, sessions) = app_with_pacs_and_sessions(config.clone(), store.clone(), tools)?;
+    let (app, pacs, sessions, pairing_token) =
+        app_with_pacs_and_sessions(config.clone(), store.clone(), tools)?;
     let shutdown = CancellationToken::new();
     if pacs.is_some() {
         crate::pacs::operator::start_listener(
             &config.data_dir,
             sessions,
             pacs.clone(),
+            pairing_token,
             shutdown.clone(),
         )?;
     }

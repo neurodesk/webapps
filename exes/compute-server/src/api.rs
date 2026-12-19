@@ -40,6 +40,10 @@ pub const MAX_SPEC_BYTES: usize = 1024 * 1024;
 pub struct AppState {
     /// Server configuration.
     pub config: Arc<ServeConfig>,
+    /// Live pairing code (updated atomically on `pacs rotate-pairing-code`).
+    pub pairing_token: Arc<std::sync::RwLock<String>>,
+    /// Sliding window of failed `POST /api/v1/pair` timestamps for brute-force throttling.
+    pub pair_failures: Arc<std::sync::Mutex<Vec<std::time::Instant>>>,
     /// The job store.
     pub store: Arc<JobStore>,
     /// Registered tools.
@@ -545,13 +549,44 @@ async fn serve_file(path: PathBuf, content_type: &str, name: &str) -> Result<Res
     Ok(response)
 }
 
+const PAIR_RATE_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+const PAIR_MAX_FAILURES_PER_WINDOW: usize = 20;
+
 async fn pair(
     State(state): State<AppState>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
+    let now = std::time::Instant::now();
+    {
+        let mut failures = state
+            .pair_failures
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        failures.retain(|ts| now.duration_since(*ts) < PAIR_RATE_WINDOW);
+        if failures.len() >= PAIR_MAX_FAILURES_PER_WINDOW {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate-limited",
+                "too many failed pairing attempts; retry later",
+            ));
+        }
+    }
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
-    if !auth::constant_time_eq(code, &state.config.token) {
+    let expected = state
+        .pairing_token
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if !auth::constant_time_eq(code, &expected) {
+        let mut failures = state
+            .pair_failures
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        failures.push(now);
         return Err(ApiError::unauthorized("invalid pairing code"));
+    }
+    if let Ok(mut failures) = state.pair_failures.lock() {
+        failures.clear();
     }
     let (token, client_id) = state
         .sessions

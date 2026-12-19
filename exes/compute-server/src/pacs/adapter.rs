@@ -6,12 +6,75 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rand::RngCore;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::config::{AdapterConfig, PacsNodeConfig, RetrieveMethod};
-use super::dicom::parse_dicom;
+use super::dicom::{is_valid_uid, parse_dicom};
+
+const MAX_PACS_JSON_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
+const MULTIPART_HEADER_OVERHEAD_BYTES: u64 = 64 * 1024;
+
+fn validate_orthanc_id<'a>(id: &'a str, label: &str) -> Result<&'a str, String> {
+    if !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        Ok(id)
+    } else {
+        Err(format!("PACS adapter returned invalid {label} identifier"))
+    }
+}
+
+fn validate_dicom_uid<'a>(uid: &'a str, label: &str) -> Result<&'a str, String> {
+    if is_valid_uid(uid) {
+        Ok(uid)
+    } else {
+        Err(format!("invalid DICOM {label} UID"))
+    }
+}
+
+async fn read_bounded_response(
+    mut resp: reqwest::Response,
+    max_bytes: u64,
+) -> Result<Vec<u8>, String> {
+    if let Some(len) = resp.content_length() {
+        if len > max_bytes {
+            return Err("limit-exceeded".to_string());
+        }
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|_| "read-failed".to_string())? {
+        let next_len = (out.len() as u64).saturating_add(chunk.len() as u64);
+        if next_len > max_bytes {
+            return Err("limit-exceeded".to_string());
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+fn generate_stow_boundary(payload: &[u8]) -> String {
+    let mut rng = rand::rng();
+    for _ in 0..8 {
+        let mut raw = [0u8; 16];
+        rng.fill_bytes(&mut raw);
+        let hex: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+        let candidate = format!("nd-pacs-stow-{hex}");
+        let needle = candidate.as_bytes();
+        if !payload.windows(needle.len()).any(|w| w == needle) {
+            return candidate;
+        }
+    }
+    let mut raw = [0u8; 24];
+    rng.fill_bytes(&mut raw);
+    let hex: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    format!("nd-pacs-stow-{hex}")
+}
 
 /// Study-level search filters supplied by the client (after policy checks).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -722,10 +785,12 @@ impl OrthancAdapter {
                 "PACS adapter request failed".to_string()
             })?;
         let status = resp.status();
-        let bytes = resp.bytes().await.map_err(|e| {
-            tracing::warn!(%path, %e, "Orthanc GET body read failed");
-            "PACS adapter response read failed".to_string()
-        })?;
+        let bytes = read_bounded_response(resp, MAX_PACS_JSON_RESPONSE_BYTES)
+            .await
+            .map_err(|e| {
+                tracing::warn!(%path, %e, "Orthanc GET body read failed");
+                "PACS adapter response read failed".to_string()
+            })?;
         if !status.is_success() {
             tracing::warn!(%path, %status, "Orthanc GET returned error status");
             return Err(format!("PACS adapter returned HTTP {status}"));
@@ -749,10 +814,12 @@ impl OrthancAdapter {
                 "PACS adapter request failed".to_string()
             })?;
         let status = resp.status();
-        let bytes = resp.bytes().await.map_err(|e| {
-            tracing::warn!(%path, %e, "Orthanc POST body read failed");
-            "PACS adapter response read failed".to_string()
-        })?;
+        let bytes = read_bounded_response(resp, MAX_PACS_JSON_RESPONSE_BYTES)
+            .await
+            .map_err(|e| {
+                tracing::warn!(%path, %e, "Orthanc POST body read failed");
+                "PACS adapter response read failed".to_string()
+            })?;
         if !status.is_success() {
             tracing::warn!(%path, %status, "Orthanc POST returned error status");
             return Err(format!("PACS adapter returned HTTP {status}"));
@@ -783,14 +850,17 @@ impl OrthancAdapter {
     async fn run_query(&self, level: &str, query: Value) -> Result<Vec<Value>, String> {
         let created = self
             .post_json(
-                &format!("/modalities/{}/query", self.modality),
+                &format!("/modalities/{}/query", url_encode(&self.modality)),
                 &json!({ "Level": level, "Query": query }),
             )
             .await?;
-        let qid = created
-            .get("ID")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "PACS adapter query response missing ID".to_string())?;
+        let qid = validate_orthanc_id(
+            created
+                .get("ID")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "PACS adapter query response missing ID".to_string())?,
+            "query",
+        )?;
         let indices = self
             .get_json(&format!("/queries/{qid}/answers"))
             .await?
@@ -804,6 +874,7 @@ impl OrthancAdapter {
                 Value::Number(n) => n.to_string(),
                 _ => continue,
             };
+            let idx = validate_orthanc_id(&idx, "answer index")?;
             let content = self
                 .get_json(&format!("/queries/{qid}/answers/{idx}/content?simplify"))
                 .await?;
@@ -1105,6 +1176,9 @@ impl OrthancAdapter {
                     received_ids,
                 ));
             };
+            let orthanc_id = validate_orthanc_id(&orthanc_id, "instance")
+                .map_err(|msg| fail("retrieve-failed", msg, received_ids.clone()))?
+                .to_string();
             received_ids.push(orthanc_id.clone());
             let resp = self
                 .apply_auth(
@@ -1131,17 +1205,28 @@ impl OrthancAdapter {
                     received_ids,
                 ));
             }
-            let bytes = resp
-                .bytes()
+            let remaining = spool_limit_bytes.saturating_sub(
+                out.iter()
+                    .map(|inst: &RetrievedInstance| inst.bytes.len() as u64)
+                    .sum::<u64>(),
+            );
+            let bytes = read_bounded_response(resp, remaining)
                 .await
-                .map_err(|_| {
-                    fail(
-                        "retrieve-failed",
-                        "PACS adapter instance body read failed".into(),
-                        received_ids.clone(),
-                    )
-                })?
-                .to_vec();
+                .map_err(|err| {
+                    if err == "limit-exceeded" {
+                        fail(
+                            "quota-exceeded",
+                            "gateway receiver spool limit exceeded during Orthanc retrieve".into(),
+                            received_ids.clone(),
+                        )
+                    } else {
+                        fail(
+                            "retrieve-failed",
+                            "PACS adapter instance body read failed".into(),
+                            received_ids.clone(),
+                        )
+                    }
+                })?;
             out.push(RetrievedInstance {
                 sop_instance_uid: sop_uid.clone(),
                 bytes,
@@ -1215,6 +1300,7 @@ impl OrthancAdapter {
             });
         };
 
+        let jid = validate_orthanc_id(&jid, "job")?.to_string();
         for _ in 0..600 {
             let job = match self.get_json(&format!("/jobs/{jid}")).await {
                 Ok(j) => j,
@@ -1290,6 +1376,7 @@ impl OrthancAdapter {
 
     async fn delete_local(&self, local_ids: &[String]) -> Result<(), String> {
         for id in local_ids {
+            let id = validate_orthanc_id(id, "instance")?;
             self.delete_path(&format!("/instances/{id}")).await?;
         }
         Ok(())
@@ -1327,14 +1414,16 @@ impl OrthancAdapter {
     ) -> Result<(), String> {
         let mut deleted = std::collections::BTreeSet::new();
         for id in extra_local_ids {
-            if deleted.insert(id.clone()) {
+            let id = validate_orthanc_id(id, "instance")?;
+            if deleted.insert(id.to_string()) {
                 self.delete_path(&format!("/instances/{id}")).await?;
             }
         }
         for sop_uid in sop_uids {
             let ids = self.find_all_local_ids_for_sop(sop_uid).await?;
             for id in ids {
-                if deleted.insert(id.clone()) {
+                let id = validate_orthanc_id(&id, "instance")?;
+                if deleted.insert(id.to_string()) {
                     self.delete_path(&format!("/instances/{id}")).await?;
                 }
             }
@@ -1359,6 +1448,9 @@ impl OrthancAdapter {
         let mut out = Vec::with_capacity(instances.len());
         for item in instances {
             let Some(id) = item.as_str() else { continue };
+            let Ok(id) = validate_orthanc_id(id, "instance") else {
+                continue;
+            };
             let Ok(tags) = self
                 .get_json(&format!("/instances/{id}/simplified-tags"))
                 .await
@@ -1603,8 +1695,7 @@ impl DicomWebAdapter {
             return Ok(Vec::new());
         }
         let status = resp.status();
-        let bytes = resp
-            .bytes()
+        let bytes = read_bounded_response(resp, MAX_PACS_JSON_RESPONSE_BYTES)
             .await
             .map_err(|_| "PACS adapter read failed".to_string())?;
         if !status.is_success() {
@@ -1664,7 +1755,7 @@ impl DicomWebAdapter {
         let mut out = Vec::new();
         for item in studies_json.into_iter().take(fetch_limit) {
             let study_uid = dicom_json_str(&item, "0020000D");
-            if study_uid.is_empty() {
+            if !is_valid_uid(&study_uid) {
                 continue;
             }
             let series_json = self
@@ -1674,7 +1765,7 @@ impl DicomWebAdapter {
                 .iter()
                 .filter_map(|s| {
                     let suid = dicom_json_str(s, "0020000E");
-                    if suid.is_empty() {
+                    if !is_valid_uid(&suid) {
                         return None;
                     }
                     Some(RemoteSeriesSummary {
@@ -1707,6 +1798,8 @@ impl DicomWebAdapter {
         study_uid: &str,
         series_uid: &str,
     ) -> Result<Vec<String>, String> {
+        let study_uid = validate_dicom_uid(study_uid, "study")?;
+        let series_uid = validate_dicom_uid(series_uid, "series")?;
         let items = self
             .qido_get(&format!(
                 "{}/studies/{study_uid}/series/{series_uid}/instances",
@@ -1716,7 +1809,7 @@ impl DicomWebAdapter {
         let mut uids: Vec<String> = items
             .iter()
             .map(|i| dicom_json_str(i, "00080018"))
-            .filter(|u| !u.is_empty())
+            .filter(|u| is_valid_uid(u))
             .collect();
         uids.sort();
         uids.dedup();
@@ -1730,11 +1823,29 @@ impl DicomWebAdapter {
         sop_uids: &[String],
         spool_limit_bytes: u64,
     ) -> Result<Vec<RetrievedInstance>, RetrieveFailure> {
+        let study_uid =
+            validate_dicom_uid(study_uid, "study").map_err(|message| RetrieveFailure {
+                code: "retrieve-failed",
+                message,
+                partial_local_ids: Vec::new(),
+            })?;
+        let series_uid =
+            validate_dicom_uid(series_uid, "series").map_err(|message| RetrieveFailure {
+                code: "retrieve-failed",
+                message,
+                partial_local_ids: Vec::new(),
+            })?;
         let mut out = Vec::with_capacity(sop_uids.len());
         let mut total_bytes = 0u64;
         for sop_uid in sop_uids {
+            let sop_uid_str =
+                validate_dicom_uid(sop_uid, "SOP instance").map_err(|message| RetrieveFailure {
+                    code: "retrieve-failed",
+                    message,
+                    partial_local_ids: Vec::new(),
+                })?;
             let url = format!(
-                "{}/studies/{study_uid}/series/{series_uid}/instances/{sop_uid}",
+                "{}/studies/{study_uid}/series/{series_uid}/instances/{sop_uid_str}",
                 self.wado_url
             );
             let resp = self
@@ -1773,11 +1884,28 @@ impl DicomWebAdapter {
                     partial_local_ids: Vec::new(),
                 });
             }
-            let raw = resp.bytes().await.map_err(|_| RetrieveFailure {
-                code: "retrieve-failed",
-                message: "PACS adapter WADO-RS body read failed".into(),
-                partial_local_ids: Vec::new(),
-            })?;
+            let remaining = spool_limit_bytes
+                .saturating_sub(total_bytes)
+                .saturating_add(MULTIPART_HEADER_OVERHEAD_BYTES);
+            let raw = read_bounded_response(resp, remaining)
+                .await
+                .map_err(|err| {
+                    if err == "limit-exceeded" {
+                        RetrieveFailure {
+                            code: "quota-exceeded",
+                            message:
+                                "gateway receiver spool limit exceeded during WADO-RS retrieve"
+                                    .into(),
+                            partial_local_ids: Vec::new(),
+                        }
+                    } else {
+                        RetrieveFailure {
+                            code: "retrieve-failed",
+                            message: "PACS adapter WADO-RS body read failed".into(),
+                            partial_local_ids: Vec::new(),
+                        }
+                    }
+                })?;
             let bytes =
                 extract_multipart_dicom(&content_type, &raw).map_err(|e| RetrieveFailure {
                     code: "retrieve-failed",
@@ -1802,7 +1930,7 @@ impl DicomWebAdapter {
     }
 
     async fn store_object(&self, sop_uid: &str, bytes: &[u8]) -> Result<StoreReceipt, String> {
-        let boundary = "nd-pacs-stow-boundary";
+        let boundary = generate_stow_boundary(bytes);
         let mut body = Vec::with_capacity(bytes.len() + 128);
         body.extend_from_slice(
             format!("--{boundary}\r\nContent-Type: application/dicom\r\n\r\n").as_bytes(),
@@ -1827,7 +1955,7 @@ impl DicomWebAdapter {
         match resp {
             Ok(r) => {
                 let status = r.status().as_u16();
-                match r.bytes().await {
+                match read_bounded_response(r, MAX_PACS_JSON_RESPONSE_BYTES).await {
                     Ok(resp_bytes) => Ok(classify_stow_response(status, &resp_bytes, sop_uid)),
                     Err(e) => {
                         tracing::warn!(%e, status, "STOW-RS response body read failed");

@@ -1195,6 +1195,20 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
             let path = data_dir.join("token");
             tls::write_private(&path, token.as_bytes())
                 .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            if let Some(resp) = compute_server::pacs::operator::try_send(
+                &data_dir,
+                &compute_server::pacs::operator::OperatorRequest::RotatePairingCode {
+                    token: token.clone(),
+                },
+            )
+            .await?
+            {
+                if !resp.ok {
+                    return Err(resp
+                        .error
+                        .unwrap_or_else(|| "live pairing code rotation failed".to_string()));
+                }
+            }
             println!("{token}");
             Ok(())
         }

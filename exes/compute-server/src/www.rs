@@ -24,6 +24,18 @@ pub fn router(dir: &Path) -> Router {
             axum::http::HeaderName::from_static("cross-origin-embedder-policy"),
             HeaderValue::from_static("credentialless"),
         ))
+        .layer(SetResponseHeaderLayer::overriding(
+            axum::http::HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            axum::http::HeaderName::from_static("x-frame-options"),
+            HeaderValue::from_static("DENY"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            axum::http::HeaderName::from_static("referrer-policy"),
+            HeaderValue::from_static("no-referrer"),
+        ))
 }
 
 /// The router used when no `www` directory is configured.
