@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
 
@@ -44,6 +46,7 @@ try {
       threads: { type: 'string' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
   if (values.version) {
@@ -86,6 +89,18 @@ try {
         ...(values.offline && { offline: true }),
         onProgress,
       });
+      if (values.report) {
+        const artifacts = (report.files ?? [])
+          .filter((name) => name.endsWith('.nii') || name.endsWith('.nii.gz'))
+          .map((name) => ({ role: 'segmentation', path: join(report.output, name) }));
+        await writeFile(resolve(values.report), `${JSON.stringify({
+          schemaVersion: 1,
+          app: 'spinalcordtoolbox',
+          operation: 'segment',
+          artifacts,
+          metrics: { task: report.task, measurements: report.measurements },
+        }, null, 2)}\n`);
+      }
     } else {
       throw new Error(`Unknown command "${positionals.join(' ')}". Run sct-webapp --help.`);
     }

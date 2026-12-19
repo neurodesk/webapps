@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 process.env.ORT_DISABLE_TELEMETRY ??= '1';
 const { checkInstallation, downloadModels, segment, MODEL_SEEDS } = await import('../src/node.js');
@@ -42,7 +44,7 @@ try {
   const { values, positionals, tokens } = parseArgs({ allowPositionals: true, tokens: true, options: {
     help: { type: 'boolean', short: 'h' }, pipeline: { type: 'string' }, folds: { type: 'string' }, model: { type: 'string' }, mirror: { type: 'boolean' }, ensemble: { type: 'string' }, models: { type: 'string' },
     threshold: { type: 'string' }, 'top-n': { type: 'string' }, markers: { type: 'string' },
-    threads: { type: 'string' }, 'cache-dir': { type: 'string' }, offline: { type: 'boolean' },
+    threads: { type: 'string' }, 'cache-dir': { type: 'string' }, offline: { type: 'boolean' }, report: { type: 'string' },
   } });
   const seen = new Set();
   for (const token of tokens) {
@@ -65,12 +67,30 @@ try {
   } else {
     if (positionals.length !== 2) throw new Error('Provide an input image and a new output directory; use --help for options');
     if (seen.has('markers') && seen.has('top-n')) throw new Error('Choose one of --markers and --top-n.');
-    console.log(JSON.stringify(await segment({ input: positionals[0], output: positionals[1],
+    const result = await segment({ input: positionals[0], output: positionals[1],
       pipeline: values.pipeline, folds: values.folds?.split(',').map(fold => fold.trim()), model: values.model, mirror: values.mirror,
       models: values.models?.split(',').map(seed => seed.trim()), ensemble: values.ensemble,
       threshold: values.threshold, nMarkers: values['top-n'] ?? values.markers,
       threads: values.threads, cacheDir: values['cache-dir'], offline: values.offline,
-      onProgress: reportProgress() })));
+      onProgress: reportProgress() });
+    if (values.report) {
+      const artifacts = [];
+      for (const name of result.files ?? []) {
+        if (name.startsWith('markers') && (name.endsWith('.nii') || name.endsWith('.nii.gz'))) {
+          artifacts.push({ role: 'markers', path: join(result.output, name) });
+        } else if (name.startsWith('probability') && (name.endsWith('.nii') || name.endsWith('.nii.gz'))) {
+          artifacts.push({ role: 'probability', path: join(result.output, name) });
+        }
+      }
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'seedseg',
+        operation: 'segment',
+        artifacts,
+        metrics: { markerVoxels: result.markerVoxels, detections: result.detections },
+      }, null, 2)}\n`);
+    }
+    console.log(JSON.stringify(result));
   }
 } catch (error) {
   console.error(error.message);

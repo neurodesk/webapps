@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 // Disable ONNX Runtime telemetry before importing node.js.
@@ -65,6 +67,7 @@ try {
       threads: { type: 'string' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -105,6 +108,19 @@ try {
       offline: values.offline,
       onProgress: reportProgress(),
     });
+    if (values.report) {
+      const artifacts = [];
+      if (result.files?.mask) artifacts.push({ role: 'mask', path: join(result.output, result.files.mask) });
+      if (result.files?.annotated) artifacts.push({ role: 'annotated', path: join(result.output, result.files.annotated) });
+      if (result.files?.probability) artifacts.push({ role: 'probability', path: join(result.output, result.files.probability) });
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'lst-ai',
+        operation: 'segment',
+        artifacts,
+        metrics: { count: result.count, totalMl: result.totalMl, maskVoxels: result.maskVoxels, regions: result.regions },
+      }, null, 2)}\n`);
+    }
     console.log(JSON.stringify(result));
   }
 } catch (error) {

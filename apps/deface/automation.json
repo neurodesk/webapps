@@ -48,7 +48,59 @@
       "title": "Deface an image",
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Deface",
+        "description": "Automated structural head MRI defacing",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 3072
+        },
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--offline",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "method": [
+              "--method",
+              "{opt:method}"
+            ]
+          },
+          "timeoutSecs": 1200,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "T1w"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "image",
+            "encoding": "intensity-image",
+            "seriesDescription": "Defaced MRI",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\DEFACED",
+            "derivationDescription": "Derived from Neurodesk Deface facial de-identification on the native MRI grid",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   },
   "title": "Deface"

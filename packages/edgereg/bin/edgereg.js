@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkInstallation, register } from '../src/node.js';
 
@@ -33,6 +34,7 @@ try {
       help: { type: 'boolean', short: 'h' },
       'robust-fov': { type: 'boolean' },
       'cache-dir': { type: 'string' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -51,6 +53,16 @@ try {
     if (positionals.length !== 3) throw new Error('Provide a moving image, a fixed image and a new output directory. Use --help for details.');
     const [moving, fixed, output] = positionals;
     const result = await register({ moving, fixed, output, robustFov: values['robust-fov'] ?? false });
+    if (values.report) {
+      const reg = (result.files ?? []).find((name) => name.endsWith('_registered.nii') || name.endsWith('_registered.nii.gz'));
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'edgereg',
+        operation: 'register',
+        artifacts: reg ? [{ role: 'registered', path: join(result.output, reg) }] : [],
+        metrics: result.provenance,
+      }, null, 2)}\n`);
+    }
     process.stderr.write(`${JSON.stringify(result.provenance)}\n`);
     for (const name of result.files) console.log(join(result.output, name));
   }

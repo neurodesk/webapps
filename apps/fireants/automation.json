@@ -66,7 +66,66 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "FireANTs",
+        "description": "Multi-scale diffeomorphic 3D MRI registration (Greedy/SyN)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 2048
+        },
+        "invocation": {
+          "args": [
+            "{input:moving}",
+            "{input:fixed}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "transform": [
+              "--transform",
+              "{opt:transform}"
+            ]
+          },
+          "timeoutSecs": 1800,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "fixed",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "FIXED"
+          },
+          {
+            "role": "moving",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "MOVING"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "registered",
+            "encoding": "intensity-image",
+            "seriesDescription": "FireANTs registered",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\FIREANTS_REG",
+            "derivationDescription": "Derived from FireANTs diffeomorphic registration resliced onto the fixed reference MRI grid",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TRANSFORMS, checkInstallation, registerImages } from '../src/node.js';
 
@@ -37,6 +38,7 @@ try {
       threads: { type: 'string' },
       verbose: { type: 'boolean' },
       'cache-dir': { type: 'string' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -61,6 +63,16 @@ try {
       verbose: values.verbose ? 2 : 1,
       onLog: (line) => process.stderr.write(`${line}\n`),
     });
+    if (values.report) {
+      const reg = (result.files ?? []).find((name) => name.endsWith('_registered.nii.gz') || name.endsWith('_registered.nii'));
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'fireants',
+        operation: 'register',
+        artifacts: reg ? [{ role: 'registered', path: join(result.output, reg) }] : [],
+        metrics: { transform: result.transform, ncc: result.ncc, engineSeconds: result.engineSeconds },
+      }, null, 2)}\n`);
+    }
     process.stderr.write(`${result.transform} registration on ${result.threads} CPU thread${result.threads === 1 ? "" : "s"} in ${result.engineSeconds.toFixed(1)} s, final NCC ${result.ncc}\n`);
     console.log(join(result.output, result.files[0]));
   }

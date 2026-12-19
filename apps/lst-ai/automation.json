@@ -118,7 +118,111 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "LST-AI",
+        "description": "MS lesion segmentation & McDonald region annotation (FLAIR + T1w)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "optionOverrides": {
+          "annotate": {
+            "enum": [
+              "atlas",
+              "none"
+            ],
+            "default": "atlas"
+          }
+        },
+        "invocation": {
+          "args": [
+            "--t1",
+            "{input:t1}",
+            "--flair",
+            "{input:flair}",
+            "--output",
+            "{output_dir}",
+            "--offline",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "mode": [
+              "--mode",
+              "{opt:mode}"
+            ],
+            "annotate": [
+              "--annotate",
+              "{opt:annotate}"
+            ],
+            "skullStripped": {
+              "true": [
+                "--stripped"
+              ],
+              "false": []
+            },
+            "threshold": [
+              "--threshold",
+              "{opt:threshold}"
+            ],
+            "lesionThresholdMm3": [
+              "--lesion-threshold",
+              "{opt:lesionThresholdMm3}"
+            ]
+          },
+          "timeoutSecs": 2400,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "flair",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "FLAIR"
+          },
+          {
+            "role": "t1",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "T1w"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "mask",
+            "encoding": "label-map",
+            "seriesDescription": "LST-AI MS lesion mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\LSTAI_MASK",
+            "derivationDescription": "Derived from LST-AI MS lesion segmentation in native FLAIR space; binary lesion mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true
+          },
+          {
+            "role": "annotated",
+            "encoding": "label-map",
+            "seriesDescription": "LST-AI McDonald regions",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\LSTAI_REGIONS",
+            "derivationDescription": "Derived from LST-AI McDonald anatomical region lesion annotation in native FLAIR space",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

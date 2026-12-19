@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 process.env.ORT_DISABLE_TELEMETRY ??= '1';
 try {
@@ -19,6 +21,7 @@ try {
       'minimum-component-size': { type: 'string' },
       'brain-extraction': { type: 'string' },
       'brain-threshold': { type: 'string' },
+      report: { type: 'string' },
     },
   });
   if (values.help) {
@@ -83,6 +86,23 @@ try {
       parameters,
       ...(values.threads && { threads: Number(values.threads) }),
     });
+    if (values.report) {
+      const artifacts = [];
+      for (const name of report.files ?? []) {
+        if (name === 'segmentation.nii' || name === 'segmentation.nii.gz') {
+          artifacts.push({ role: 'vessels', path: join(report.output, name) });
+        } else if (name === 'brain-mask.nii' || name === 'brain-mask.nii.gz') {
+          artifacts.push({ role: 'brainMask', path: join(report.output, name) });
+        }
+      }
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'vesselboost',
+        operation: 'segment',
+        artifacts,
+        metrics: { vesselVoxels: report.vesselVoxels },
+      }, null, 2)}\n`);
+    }
   }
   console.log(JSON.stringify(report));
 } catch (error) {
