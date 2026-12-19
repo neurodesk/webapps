@@ -1,0 +1,74 @@
+[
+  {
+    "id": "mouse-9t-cine",
+    "label": "Mouse 9.4 T short-axis cine (ED + ES LV & myocardium)",
+    "description": "Preclinical 9.4 T Agilent spoiled-GRE short-axis mouse cardiac cine stack (128x128x10x20, 0.1x0.1x1.0 mm, TR 5.0 ms) with expert manual ED (frame 0) and ES (frame 8) LV blood-pool and myocardial masks (Mouse1, Shah et al. JCMR 2026).",
+    "expectedResult": "Whole-stack disk summation gives EDV 74.67 uL, ESV 22.68 uL, SV 51.99 uL, EF 69.63%, ED LV mass 114.06 mg, ES LV mass 124.76 mg, radial wall thickness 0.995 -> 1.487 mm (+49.42% thickening), and endocardial equiv-radius shortening -45.34%.",
+    "source": "mrphys/Open-Source_Pre-Clinical_Segmentation@97252ef6bbb06cf255c438dae1375959ec4972a4 (Data/Mouse1.h5), converted to NIfTI with published spacing and lossless crop [35:163, 35:163]",
+    "license": "GPL-3.0-only",
+    "citation": "Shah W, Stuckey DJ, Yao T, Wrobel M, Deniszczyc E, Feng Z, Anderson S, Campbell R, Muthurangu V, Steeden J. Open-source pre-clinical image segmentation: mouse cardiac magnetic resonance imaging datasets with a deep learning segmentation framework. J Cardiovasc Magn Reson. 2026;102706. doi:10.1016/j.jocmr.2026.102706",
+    "attributionUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/tree/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine",
+    "files": [
+      {
+        "role": "cine",
+        "name": "mouse_9t_cine.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/mouse_9t_cine.nii.gz",
+        "sha256": "1f3bc261a41429522e70d74d5df32dde759965909ceaf09bae242c76c0f73ac6",
+        "bytes": 4733504
+      },
+      {
+        "role": "mask",
+        "name": "mouse_9t_mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/mouse_9t_mask.nii.gz",
+        "sha256": "b160eef88f32e18cde3828c8a7219dbf80bce0240332cd719897b973eeb894e1",
+        "bytes": 5968
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "labelConvention": "standard_lv",
+        "unitScale": "preclinical",
+        "heartRateBpm": "",
+        "sliceOrder": "apex_to_base",
+        "anatomicalAha": "off"
+      }
+    }
+  },
+  {
+    "id": "human-sunnybrook-cine",
+    "label": "Human 1.5 T short-axis cine (Sunnybrook normal)",
+    "description": "Clinical 1.5 T short-axis cardiac cine stack (128x128x9x20, 1.37x1.37x8.0 mm, HR 67 bpm, oblique DICOM RAS affine) with expert manual ED endocardial/epicardial and ES endocardial contours (SC-N-11, Sunnybrook Cardiac Data).",
+    "expectedResult": "Whole-stack disk summation gives EDV 112.39 mL, ESV 43.62 mL, SV 68.77 mL, EF 61.19%, CO 4.61 L/min, ED LV mass 90.61 g, ED radial wall thickness 7.34 mm, and endocardial equiv-radius shortening -32.86% (ES myocardium absent; basal descent flagged on slice 8).",
+    "source": "Sunnybrook Cardiac Data (Cardiac Atlas Project, subject SCD0004401 / SC-N-11, series CINESAX_9), rasterized with winding-invariant closed-boundary rule and lossless crop [79:207, 60:188]",
+    "license": "CC0-1.0",
+    "citation": "Radau P, Lu Y, Connelly K, Paul G, Dick AJ, Wright GA. Evaluation Framework for Algorithms Segmenting Short Axis Cardiac MRI. The MIDAS Journal - Cardiac MR Left Ventricle Segmentation Challenge. 2009. http://hdl.handle.net/10380/3070",
+    "attributionUrl": "https://www.cardiacatlas.org/sunnybrook-cardiac-data/",
+    "files": [
+      {
+        "role": "cine",
+        "name": "human_sunnybrook_cine.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/human_sunnybrook_cine.nii.gz",
+        "sha256": "62aa359570168018b07022b76096fc07922117338cc5554e6f483039ee34ea22",
+        "bytes": 3194768
+      },
+      {
+        "role": "mask",
+        "name": "human_sunnybrook_mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/human_sunnybrook_mask.nii.gz",
+        "sha256": "33fb61f4037ce3e4cc40ddcc34360499efdf8d25bff828edcbfa5dfc2be859c2",
+        "bytes": 4648
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "labelConvention": "standard_lv",
+        "unitScale": "clinical",
+        "heartRateBpm": "67",
+        "sliceOrder": "apex_to_base",
+        "anatomicalAha": "off"
+      }
+    }
+  }
+]

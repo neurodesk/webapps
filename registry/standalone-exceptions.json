@@ -179,5 +179,6 @@
   "omop-oncology": "Oncology Episodes & Regimens runs through the browser OMOP workspace and its automation contract",
   "b1-b0-mapping": "B1+ & B0 Field Mapping runs through the browser analysis workspace and its automation contract",
   "r2star-iron": "R2* & Iron runs through the browser analysis workspace and its automation contract",
-  "pc-flow": "PC-MRI Flow Quantification runs through the browser analysis workspace and its automation contract"
+  "pc-flow": "PC-MRI Flow Quantification runs through the browser analysis workspace and its automation contract",
+  "cardiac-cine": "Cardiac Cine runs through the browser analysis workspace and its automation contract"
 }
