@@ -25,7 +25,7 @@ export const headersFile = `/*\n${Object.entries({
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
 })
   .map(([name, value]) => `  ${name}: ${value}`)
-  .join('\n')}\n`;
+  .join('\n')}\n\n/catalog.json\n  Access-Control-Allow-Origin: *\n`;
 
 function emitHeadersFile() {
   return {

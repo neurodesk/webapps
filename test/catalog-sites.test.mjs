@@ -79,6 +79,16 @@ for (const catalog of registry.site.catalogs) {
     assert.deepEqual([...listed].sort(), apps.map(({ id }) => id).sort());
     const report = JSON.parse(await readFile(join(site, 'analytics.json'), 'utf8'));
     assert.deepEqual(report.apps.map(({ id }) => id).sort(), apps.map(({ id }) => id).sort());
+    const catalogJson = JSON.parse(await readFile(join(site, 'catalog.json'), 'utf8'));
+    assert.equal(catalogJson.schemaVersion, 1);
+    assert.equal(catalogJson.catalog.id, catalog.id);
+    assert.equal(catalogJson.catalog.host, catalog.host);
+    assert.deepEqual(catalogJson.apps.map(({ id }) => id).sort(), apps.map(({ id }) => id).sort());
+    for (const entry of catalogJson.apps) {
+      assert.equal('support_status' in entry, false, `${catalog.host} catalog.json must omit support_status`);
+      assert.equal('experimental' in entry, false, `${catalog.host} catalog.json must omit experimental`);
+      assert.match(entry.url, new RegExp(`^https://${catalog.host.replaceAll('.', '\\.')}/[a-z0-9-]+/$`));
+    }
   });
 
   test(`${catalog.host} serves every runtime family its files reference, and no other`, async () => {
