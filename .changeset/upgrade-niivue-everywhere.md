@@ -4,7 +4,6 @@
 "@neurodesk/agent-server": patch
 "@neurodesk/desktop": patch
 "niimath": patch
-"spinalcordtoolbox": patch
 "topofit": patch
 ---
 

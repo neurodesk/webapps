@@ -2,7 +2,6 @@
 "@neurodesk/nii2tvx": patch
 "disconnectome": patch
 "me-ica": patch
-"spinalcordtoolbox": patch
 ---
 
 - Add app-level `LICENSE` and `NOTICE` files for `zarro`, `disconnectome` (including HCP1065 CC BY-SA 4.0 and WU-Minn HCP acknowledgment terms), `me-ica`, `dwicorrect`, and `fastprep`, and commit the accompanying GPL-3.0 text beside `apps/spinalcordtoolbox/vendor/sct/LICENSE`.

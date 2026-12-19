@@ -11,13 +11,9 @@
 "cellpose": minor
 "cryo-em": minor
 "deconvolution": minor
-"deface": minor
 "denoise": minor
 "disconnectome": minor
 "dwi2trx": minor
-"edgereg": minor
-"elastix": minor
-"fireants": minor
 "greedy": minor
 "hmc": minor
 "instanseg": minor

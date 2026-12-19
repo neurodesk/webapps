@@ -2,16 +2,12 @@
 "@neurodesk/webapp-components": minor
 "@neurodesk/analysis-workspace": patch
 "@neurodesk/datascience-core": patch
-"ants": patch
 "ants-denoise": patch
 "aurora": patch
 "blastct": patch
 "brainqcnet": patch
 "deconvolution": patch
 "denoise": patch
-"edgereg": patch
-"elastix": patch
-"fireants": patch
 "greedy": patch
 "laynii": patch
 "petpvc": patch

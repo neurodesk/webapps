@@ -1,5 +1,12 @@
 # lst-ai
 
+## 0.3.20261219
+
+### Patch Changes
+
+- Updated dependencies [18cbb2c]
+  - @neurodesk/lst-ai@0.3.20261219
+
 ## 0.2.20261219
 
 ### Minor Changes

@@ -55,7 +55,7 @@
     "yaml": "2.9.0"
   },
   "name": "spinalcordtoolbox",
-  "version": "0.9.20261124",
+  "version": "0.10.20261219",
   "private": true,
   "type": "module",
   "license": "MIT AND LGPL-3.0-only",

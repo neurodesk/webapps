@@ -1,5 +1,27 @@
 # seedseg
 
+## 0.8.20261219
+
+### Patch Changes
+
+- 33b176e: Merge upstream astewartau/prostate c60b3e4..8d4a612:
+
+  - Figures 2 and 3: label the 10 mm scale bars
+  - Merge pull request #15 from astewartau/fig-scalebar-label
+
+- 4789696: Merge upstream astewartau/prostate 5629326..c60b3e4:
+
+  - Self-contained uv environments pinned to the October versions (#11)
+  - Switch v2 scripts to the uv envs in $SCR/projects/prostate/env (#12)
+  - Paper figures: T1-to-refinement arrow, no flag box, legible overlays
+  - Figure 3: one heading over the grid instead of six panel titles
+  - Merge pull request #13 from astewartau/paper-figures-legibility
+  - Figure 1: two training inputs (labels and images)
+  - Merge pull request #14 from astewartau/figure1-training-arrows
+
+- Updated dependencies [18cbb2c]
+  - @neurodesk/seedseg@0.8.20261219
+
 ## 0.7.20261213
 
 ### Patch Changes
