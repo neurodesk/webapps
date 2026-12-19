@@ -1890,35 +1890,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.31.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.31.20261119/qsmbly-0.31.20261119-linux-x64.tar.gz",
-          "sha256": "936a7c08fd8565efc3637ea63353d1b258710066dbba0aaac80e780a70d432cb",
-          "bytes": 63647767,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.31.20261119/qsmbly-0.31.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.32.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.32.20261219/qsmbly-0.32.20261219-linux-x64.tar.gz",
+          "sha256": "02d303bd9310dcef41b2ede5ae51041d36499bd43411887ca49e9be8a262a2be",
+          "bytes": 63655532,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.32.20261219/qsmbly-0.32.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": false,
-          "command": "tar -xzf qsmbly-0.31.20261119-linux-x64.tar.gz\n./qsmbly-0.31.20261119-linux-x64/qsmbly run BIDS_DIR OUTPUT_DIR"
+          "command": "tar -xzf qsmbly-0.32.20261219-linux-x64.tar.gz\n./qsmbly-0.32.20261219-linux-x64/qsmbly run BIDS_DIR OUTPUT_DIR"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.31.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.31.20261119/qsmbly-0.31.20261119-macos-arm64.pkg",
-          "sha256": "1dfd16d62ded406a8bbec4697e3d7073213919ea9ad6c60696ce14acf88e7250",
-          "bytes": 54938321,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.31.20261119/qsmbly-0.31.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.32.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.32.20261219/qsmbly-0.32.20261219-macos-arm64.pkg",
+          "sha256": "744c9e6cd4bd0a7b359ef05cc801e824a3be18626fa6967d10e69f3426af7202",
+          "bytes": 54941007,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.32.20261219/qsmbly-0.32.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": false,
-          "command": "sudo installer -pkg qsmbly-0.31.20261119-macos-arm64.pkg -target /\nqsmbly self-check\nqsmbly run BIDS_DIR OUTPUT_DIR"
+          "command": "sudo installer -pkg qsmbly-0.32.20261219-macos-arm64.pkg -target /\nqsmbly self-check\nqsmbly run BIDS_DIR OUTPUT_DIR"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.31.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.31.20261119/qsmbly-0.31.20261119-windows-x64.zip",
-          "sha256": "a630b9e7f943aa53ba601d57cccdaf014fccaf4d8ed473e4d77f51f446a3b7a4",
-          "bytes": 50616754,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.31.20261119/qsmbly-0.31.20261119-windows-x64.zip.validation.txt",
+          "version": "0.32.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.32.20261219/qsmbly-0.32.20261219-windows-x64.zip",
+          "sha256": "2d8867df787ca5535de3019f10ac2816f92b9791d33512ef2ffe4de04ad978b1",
+          "bytes": 50614228,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/qsmbly-v0.32.20261219/qsmbly-0.32.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": false,
-          "command": "Expand-Archive -Path .\\qsmbly-0.31.20261119-windows-x64.zip -DestinationPath .\n.\\qsmbly-0.31.20261119-windows-x64\\qsmbly.exe run BIDS_DIR OUTPUT_DIR"
+          "command": "Expand-Archive -Path .\\qsmbly-0.32.20261219-windows-x64.zip -DestinationPath .\n.\\qsmbly-0.32.20261219-windows-x64\\qsmbly.exe run BIDS_DIR OUTPUT_DIR"
         }
       ],
       "containers": [
