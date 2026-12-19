@@ -4370,35 +4370,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.1.20261124/totalsegmentator-0.1.20261124-linux-x64.tar.gz",
-          "sha256": "460ed6af57f4387399b4c45bf2efc05082260d3aff2937c2f1caeb6dca9ff9e6",
-          "bytes": 648551591,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.1.20261124/totalsegmentator-0.1.20261124-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261219/totalsegmentator-0.2.20261219-linux-x64.tar.gz",
+          "sha256": "ba757bb46a10c868c4a30e7d6931ce1860010ba2bf88ef7f45b2e9125c473f6c",
+          "bytes": 648709250,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261219/totalsegmentator-0.2.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf totalsegmentator-0.1.20261124-linux-x64.tar.gz\n./totalsegmentator-0.1.20261124-linux-x64/totalsegmentator scan.nii.gz out"
+          "command": "tar -xzf totalsegmentator-0.2.20261219-linux-x64.tar.gz\n./totalsegmentator-0.2.20261219-linux-x64/totalsegmentator scan.nii.gz out"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.1.20261124/totalsegmentator-0.1.20261124-macos-arm64.pkg",
-          "sha256": "8423f2c39ba49d3f3f3d2795de03744013a303a1607cbd2659d3cacc117a3237",
-          "bytes": 650154907,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.1.20261124/totalsegmentator-0.1.20261124-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261219/totalsegmentator-0.2.20261219-macos-arm64.pkg",
+          "sha256": "dad35c3697c4784ef4bff2b756c36137b37e420f68833a7a740f923633ad256d",
+          "bytes": 650325247,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261219/totalsegmentator-0.2.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg totalsegmentator-0.1.20261124-macos-arm64.pkg -target /\ntotalsegmentator self-check\ntotalsegmentator scan.nii.gz out"
+          "command": "sudo installer -pkg totalsegmentator-0.2.20261219-macos-arm64.pkg -target /\ntotalsegmentator self-check\ntotalsegmentator scan.nii.gz out"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.1.20261124/totalsegmentator-0.1.20261124-windows-x64.zip",
-          "sha256": "8821af92b30f311911e83cd6746a379dea4390a8b279aecb66d454e70ad40af9",
-          "bytes": 650891919,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.1.20261124/totalsegmentator-0.1.20261124-windows-x64.zip.validation.txt",
+          "version": "0.2.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261219/totalsegmentator-0.2.20261219-windows-x64.zip",
+          "sha256": "2f3698de6d00f7267276c66893b4387a5a07b4d36dfe33829577e30318d6fe2b",
+          "bytes": 651084283,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261219/totalsegmentator-0.2.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\totalsegmentator-0.1.20261124-windows-x64.zip -DestinationPath .\n.\\totalsegmentator-0.1.20261124-windows-x64\\totalsegmentator.exe scan.nii.gz out"
+          "command": "Expand-Archive -Path .\\totalsegmentator-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\totalsegmentator-0.2.20261219-windows-x64\\totalsegmentator.exe scan.nii.gz out"
         }
       ],
       "containers": [
