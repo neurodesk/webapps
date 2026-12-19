@@ -56,7 +56,8 @@ test('Classroom 16 · full paper, first delayed answer, reload and rollback edit
     .filter({ has: p.locator('#retention') })
     .last();
   if (!(await p.locator('#retention').isVisible())) await calendar.locator('summary').first().click();
-  await expect(p.locator('#retention summary')).toContainText('2 due');
+  await expect(p.locator('#retention > summary')).toContainText('2 due');
+  await expect(p.locator('#retention summary').filter({hasText:'Patterns across both practice windows'})).toBeVisible();
   await expect(p.locator('#retention input')).toHaveCount(2);
   await p.getByLabel('Week 3 · predict the printed integer').fill('-999');
   await p
