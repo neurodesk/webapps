@@ -176,7 +176,17 @@ try {
             : 'answer = -999';
       await a.fill('#campaignPython', code + '\nprint("LOCAL_CONTROLLER")');
       await a.click('#runCampaign');
-      await expect(a.locator('#sendCampaign')).toBeEnabled({ timeout: 50000 });
+      try {
+        await expect(a.locator('#sendCampaign')).toBeEnabled({ timeout: 50000 });
+      } catch (error) {
+        // Report this synthetic student's startup and validation state without dumping any room frames.
+        const status = await a
+          .locator('#pythonReady, #campaignFeedback, #systemRunSummary')
+          .allTextContents()
+          .catch(() => []);
+        console.error('Send unavailable', kind, stage, status.map((line) => line.slice(0, 180)));
+        throw error;
+      }
       await see(a, '#campaignFeedback', 'LOCAL_CONTROLLER');
       await see(a, '#systemRunSummary', kind === 'autoRover' ? 'Trial distance' : 'Ready to send');
       await a.click('#sendCampaign');

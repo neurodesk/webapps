@@ -85,7 +85,9 @@ try {
   await expect(screen.locator('body')).toContainText('Answer', { timeout: 20000 });
   await launch('demo');
   await see(a, 'campaignStage', 'Code along');
-  await teacher.locator('#campaignStage summary').click();
+  const demo = teacher.locator('#campaignStage');
+  await expect(demo.locator('summary').filter({ hasText: 'Try another input' })).toBeVisible();
+  await demo.getByText('Record a coding replay · private screen', { exact: true }).click();
   await click(teacher, 'recordDemo');
   await teacher.locator('#codeAlong').fill('print(759)');
   await click(teacher, 'broadcastDemo');
