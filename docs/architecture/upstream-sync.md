@@ -62,9 +62,7 @@ command again, and delete the old key there.
 
 ## Reviewing a sync pull request
 
-A pull request with conflicts opens as a draft and lists the files. Resolve the
-markers on `upstream/<id>` and mark it ready. Once a person has pushed to the
-branch, the workflow leaves it alone until it is merged or deleted.
+Every sync pull request opens as a draft (and any refresh converts an open PR back to draft before pushing) so unreviewed upstream code never triggers ready-only CI or native workflows automatically. Review the diff (and resolve any conflict markers on `upstream/<id>`), wait for draft `ci` and `quality` to pass, then mark it ready. Once a person has pushed to the branch, the workflow leaves it alone until it is merged or deleted.
 
 Upstream changes to files the monorepo replaced with shared code are listed under
 "Not imported" and are not applied. Port anything relevant by hand.

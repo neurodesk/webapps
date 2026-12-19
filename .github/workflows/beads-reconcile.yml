@@ -15,13 +15,16 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: read
+  contents: read
 
 jobs:
   reconcile:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 2

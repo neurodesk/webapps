@@ -170,7 +170,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   bison-native:
     needs: gate
@@ -181,7 +180,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   brain-extraction-native:
     needs: gate
@@ -192,7 +190,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   brain2print-native:
     needs: gate
@@ -203,7 +200,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   brainchomp-native:
     needs: gate
@@ -214,7 +210,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   brainchop-native:
     needs: gate
@@ -225,7 +220,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   browserqc-native:
     needs: gate
@@ -236,7 +230,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   calcium-imaging-native:
     needs: gate
@@ -247,7 +240,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   calmar-native:
     needs: gate
@@ -258,7 +250,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   carotid-flow-native:
     needs: gate
@@ -269,7 +260,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   cellpose-native:
     needs: gate
@@ -280,7 +270,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   compute-server-native:
     needs: gate
@@ -290,7 +279,6 @@ jobs:
       actions: read
       contents: write
       pull-requests: read
-    secrets: inherit
 
   coverage-qc-native:
     needs: gate
@@ -301,7 +289,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   deconvolution-native:
     needs: gate
@@ -312,7 +299,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   deface-native:
     needs: gate
@@ -323,7 +309,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   degibbs-native:
     needs: gate
@@ -334,7 +319,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   denoise-native:
     needs: gate
@@ -345,7 +329,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   derm-compare-native:
     needs: gate
@@ -356,7 +339,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   dermoscope-native:
     needs: gate
@@ -367,7 +349,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   dermvit-native:
     needs: gate
@@ -378,7 +359,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   dicompare-native:
     needs: gate
@@ -389,7 +369,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   dwi-native:
     needs: gate
@@ -399,7 +378,6 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    secrets: inherit
 
   dwi2trx-native:
     needs: gate
@@ -410,7 +388,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   dwidenoise-native:
     needs: gate
@@ -421,7 +398,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   easy-mp2rage-native:
     needs: gate
@@ -432,7 +408,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   edgereg-native:
     needs: gate
@@ -443,7 +418,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   elastix-native:
     needs: gate
@@ -454,7 +428,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   expression-de-native:
     needs: gate
@@ -465,7 +438,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   fastq-qc-native:
     needs: gate
@@ -476,7 +448,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   hmc-native:
     needs: gate
@@ -487,7 +458,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   hmc-registration:
     needs: gate
@@ -497,7 +467,6 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    secrets: inherit
 
   interval-tools-native:
     needs: gate
@@ -508,7 +477,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   lcmodel-native:
     needs: gate
@@ -519,7 +487,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   lightsheet-atlas-native:
     needs: gate
@@ -530,7 +497,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   lst-ai-native:
     needs: gate
@@ -541,7 +507,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   microscope-qc-native:
     needs: gate
@@ -552,7 +517,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   mri2vid-native:
     needs: gate
@@ -563,7 +527,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   musclemap-native:
     needs: gate
@@ -574,7 +537,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   musclemap-parity:
     needs: gate
@@ -584,7 +546,6 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    secrets: inherit
 
   n4-native:
     needs: gate
@@ -595,4 +556,3 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit

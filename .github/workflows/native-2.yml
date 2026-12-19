@@ -130,7 +130,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   noddi-native:
     needs: gate
@@ -141,7 +140,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   node-drivers:
     needs: gate
@@ -151,7 +149,6 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    secrets: inherit
 
   omezarr-convert-native:
     needs: gate
@@ -162,7 +159,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   plasmid-verify-native:
     needs: gate
@@ -173,7 +169,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   read-mapper-native:
     needs: gate
@@ -184,7 +179,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   sdc-native:
     needs: gate
@@ -195,7 +189,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   seedseg-native:
     needs: gate
@@ -206,7 +199,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   skin-chromophore-native:
     needs: gate
@@ -217,7 +209,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   spinalcordtoolbox-native:
     needs: gate
@@ -228,7 +219,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   spot-detection-native:
     needs: gate
@@ -239,7 +229,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   stardist-native:
     needs: gate
@@ -250,7 +239,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   stitching-native:
     needs: gate
@@ -261,7 +249,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   structure-tensor-native:
     needs: gate
@@ -272,7 +259,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   synthseg-native:
     needs: gate
@@ -282,7 +268,6 @@ jobs:
       actions: read
       contents: write
       pull-requests: read
-    secrets: inherit
 
   synthseg-portable:
     needs: gate
@@ -293,7 +278,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   totalsegmentator-native:
     needs: gate
@@ -304,7 +288,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   tumour-report-native:
     needs: gate
@@ -315,7 +298,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   variant-effects-native:
     needs: gate
@@ -326,7 +308,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   vcf-inspect-native:
     needs: gate
@@ -337,7 +318,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   vesselboost-native:
     needs: gate
@@ -348,7 +328,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   vesselcharter-native:
     needs: gate
@@ -359,7 +338,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   white-matter-lesions-native:
     needs: gate
@@ -370,7 +348,6 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit
 
   wound-planimetry-native:
     needs: gate
@@ -381,4 +358,3 @@ jobs:
       contents: write
       id-token: write
       pull-requests: read
-    secrets: inherit

@@ -124,7 +124,7 @@ async function extractScannerJsonFromZip(archivePath, archiveLayout) {
       const compressed = Buffer.alloc(compSize);
       await fh.read(compressed, 0, compSize, dataOffset);
       if (method === 0) return compressed;
-      if (method === 8) return inflateRawSync(compressed);
+      if (method === 8) return inflateRawSync(compressed, { maxOutputLength: MAX_DESCRIPTOR_BYTES });
       throw new Error(`Unsupported ZIP compression method ${method} for ${name} in ${archivePath}`);
     }
     return null;
@@ -427,10 +427,13 @@ export function signScannerCatalog(catalog, privateKeyPem, { keyId = catalog.key
 }
 
 export function verifyScannerCatalog(catalog, signatureRecord, publicKeyPem) {
-  if (!signatureRecord || signatureRecord.algorithm !== 'ed25519' || typeof signatureRecord.signature !== 'string') {
+  if (!catalog || catalog.schemaVersion !== 1 || typeof catalog.keyId !== 'string' || !catalog.keyId) {
+    throw new Error('Invalid scanner catalog envelope');
+  }
+  if (!signatureRecord || signatureRecord.schemaVersion !== 1 || signatureRecord.algorithm !== 'ed25519' || typeof signatureRecord.signature !== 'string' || typeof signatureRecord.keyId !== 'string' || !signatureRecord.keyId) {
     throw new Error('Invalid scanner catalog signature envelope');
   }
-  if (catalog?.keyId && signatureRecord.keyId && signatureRecord.keyId !== catalog.keyId) {
+  if (signatureRecord.keyId !== catalog.keyId) {
     throw new Error(`Signature keyId "${signatureRecord.keyId}" does not match catalog keyId "${catalog.keyId}"`);
   }
   const payload = canonicalJsonBytes(catalog);

@@ -53,11 +53,24 @@ jobs:
           REQUESTED: ${{ inputs.releases }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
+          set -f
           case "$EVENT" in
             release) node scripts/catalog-update.mjs --out update.json --tag "$TAG" ;;
-            repository_dispatch) node scripts/catalog-update.mjs --out update.json --partial-ok $DISPATCHED ;;
+            repository_dispatch)
+              read -r -a rels <<< "$DISPATCHED"
+              for rel in "${rels[@]}"; do
+                [[ "$rel" =~ ^[a-z0-9][a-z0-9-]*@[0-9A-Za-z._+-]+$ ]] || { echo "Invalid release spec: $rel" >&2; exit 1; }
+              done
+              node scripts/catalog-update.mjs --out update.json --partial-ok -- "${rels[@]}"
+              ;;
             schedule) node scripts/catalog-update.mjs --out update.json --missing ;;
-            *) node scripts/catalog-update.mjs --out update.json $REQUESTED ;;
+            *)
+              read -r -a rels <<< "$REQUESTED"
+              for rel in "${rels[@]}"; do
+                [[ "$rel" =~ ^[a-z0-9][a-z0-9-]*@[0-9A-Za-z._+-]+$ ]] || { echo "Invalid release spec: $rel" >&2; exit 1; }
+              done
+              node scripts/catalog-update.mjs --out update.json -- "${rels[@]}"
+              ;;
           esac
           echo "changed=$(node -p "require('./update.json').length > 0")" >> "$GITHUB_OUTPUT"
       - name: Validate the updated catalog
@@ -101,8 +114,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          remote="${GITHUB_SERVER_URL%/}/${GITHUB_REPOSITORY}.git"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
           for attempt in 1 2 3 4 5; do
+            GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL%/}/.extraheader" \
+            GIT_CONFIG_VALUE_0="${AUTH_HEADER}" \
             git fetch --quiet "$remote" main
             git reset --quiet --hard FETCH_HEAD
             cp registry/standalone.json "$BASE_CATALOG"
@@ -119,7 +136,10 @@ jobs:
             fi
             releases=$(node -p "require(process.env.UPDATE).map((entry) => entry.id + ' ' + entry.version).join(', ')")
             git commit --quiet -m "chore(standalone): publish ${releases} downloads" registry/standalone.json
-            if git push --quiet "$remote" HEAD:main; then
+            if GIT_CONFIG_COUNT=1 \
+              GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL%/}/.extraheader" \
+              GIT_CONFIG_VALUE_0="${AUTH_HEADER}" \
+              git push --quiet "$remote" HEAD:main; then
               echo "pushed=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
