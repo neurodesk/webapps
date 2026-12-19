@@ -16,9 +16,22 @@ import { getVolumeThumbnail, getVolumeThumbnailFromFile } from './niivueThumbnai
 import { runDcm2niix } from '@niivue/dcm2niix';
 import { formatFieldDisplay, buildValidationRuleFromField } from './fieldFormatters';
 
+const REPORT_CSP = "default-src 'none'; img-src 'self' https: data:; style-src 'unsafe-inline';";
+
+function safeReportUrl(href: string | null | undefined, { allowDataImage = false } = {}): string | null {
+  if (typeof href !== 'string') return null;
+  const trimmed = href.trim();
+  if (!trimmed) return null;
+  if (allowDataImage && /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return null;
+}
+
 /**
- * Create a custom marked renderer that demotes headers by a specified number of levels.
- * This ensures markdown content headers are subordinate to the section title.
+ * Create a custom marked renderer that demotes headers by a specified number of levels
+ * and strips raw HTML / non-HTTP(S) link schemes from untrusted schema markdown.
  */
 function createDemotedHeaderRenderer(demoteBy: number = 2): Renderer {
   const renderer = new Renderer();
@@ -26,6 +39,19 @@ function createDemotedHeaderRenderer(demoteBy: number = 2): Renderer {
     const newDepth = Math.min(depth + demoteBy, 6); // Cap at H6
     const originalClass = `readme-h${depth}`; // Track original level for styling
     return `<h${newDepth} class="${originalClass}">${text}</h${newDepth}>\n`;
+  };
+  renderer.html = ({ text }: { text: string }) => escapeHtml(text);
+  renderer.link = ({ href, title, text }: { href: string; title?: string | null; text: string }) => {
+    const safeHref = safeReportUrl(href);
+    if (!safeHref) return text;
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+    return `<a href="${escapeHtml(safeHref)}"${titleAttr} target="_blank" rel="noopener noreferrer">${text}</a>`;
+  };
+  renderer.image = ({ href, title, text }: { href: string; title?: string | null; text: string }) => {
+    const safeHref = safeReportUrl(href, { allowDataImage: true });
+    if (!safeHref) return escapeHtml(text || '');
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+    return `<img src="${escapeHtml(safeHref)}" alt="${escapeHtml(text || '')}"${titleAttr} />`;
   };
   return renderer;
 }
@@ -316,6 +342,8 @@ export async function generateSchemaViewerPrintHtml(options: SchemaViewerPrintOp
     <!DOCTYPE html>
     <html>
       <head>
+        <meta charset="utf-8" />
+        <meta http-equiv="Content-Security-Policy" content="${REPORT_CSP}" />
         <title>${escapeHtml(schemaName)} - Schema Report</title>
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         <link rel="icon" href="/favicon.ico" sizes="32x32" />
@@ -374,6 +402,7 @@ export function openPrintWindow(html: string): boolean {
   if (!printWindow) {
     return false;
   }
+  printWindow.opener = null;
   printWindow.document.write(html);
   printWindow.document.close();
   printWindow.focus();
@@ -477,7 +506,7 @@ function buildFieldsHtml(
       <tr>
         <td>${isDataOnly ? '' : renderSeverityDot(f.severity)}<span class="field-name">${escapeHtml(fieldName)}</span>${tag ? ` <code>${escapeHtml(tag)}</code>` : ''}${renderNote(f.notes)}</td>
         <td>${expectedValue}</td>
-        ${isComplianceMode ? `<td>${actualDisplay}</td><td class="${statusClass}">${status}</td>` : ''}
+        ${isComplianceMode ? `<td>${actualDisplay}</td><td class="${statusClass}">${escapeHtml(status)}</td>` : ''}
       </tr>
     `;
   }).join('');
@@ -1051,6 +1080,8 @@ function buildFullHtml(
     <!DOCTYPE html>
     <html>
       <head>
+        <meta charset="utf-8" />
+        <meta http-equiv="Content-Security-Policy" content="${REPORT_CSP}" />
         <title>${escapeHtml(schemaName)} - Acquisition Details</title>
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         <link rel="icon" href="/favicon.ico" sizes="32x32" />
