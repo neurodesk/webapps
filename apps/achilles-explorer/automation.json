@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "app": "achilles-explorer",
+  "title": "Achilles Explorer",
+  "description": "Explore or compute OHDSI Achilles database summaries.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run Achilles database characterization",
+      "description": "Visualize precomputed OHDSI achilles_results / achilles_results_dist CSVs or compute core Achilles summaries locally (demographics, observation duration, calendar-year enrollment and top concepts per clinical domain).",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM archive/tables or precomputed achilles_results CSV.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "focusDomain": {
+          "type": "string",
+          "default": "Condition",
+          "enum": [
+            "Condition",
+            "Drug",
+            "Visit",
+            "Procedure",
+            "Measurement"
+          ],
+          "description": "Clinical domain highlighted in the prevalence chart."
+        },
+        "topN": {
+          "type": "integer",
+          "default": 12,
+          "minimum": 3,
+          "maximum": 50,
+          "description": "Maximum top concepts reported per clinical domain."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress non-zero strata counts strictly below this threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

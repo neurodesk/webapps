@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Drug &amp; Condition Eras — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or exposure tables" />
+            <span>Choose OMOP bundle or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP drug_exposure or condition_occurrence with optional vocabulary.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Era construction</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="eraType">
+            <span>Target era table</span>
+            <select id="eraType">
+              <option value="drug_era">Drug Era (drug_exposure)</option>
+              <option value="condition_era">Condition Era (condition_occurrence)</option>
+            </select>
+          </label>
+          <label class="nd-field" for="persistenceDays">
+            <span>Persistence gap window (days)</span>
+            <input id="persistenceDays" type="number" min="0" max="365" step="1" value="30" />
+          </label>
+          <label class="nd-check" for="rollupToIngredient">
+            <input id="rollupToIngredient" type="checkbox" checked />
+            <span>Roll up drugs to Ingredient (concept_ancestor)</span>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Stockpiling, filter &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-check" for="stockpile">
+                <input id="stockpile" type="checkbox" />
+                <span>Shift overlapping refills (stockpiling)</span>
+              </label>
+              <label class="nd-field" for="maxStockpileDays">
+                <span>Max stockpile shift (days)</span>
+                <input id="maxStockpileDays" type="number" min="0" max="365" step="1" value="90" />
+              </label>
+              <label class="nd-field" for="conceptIds">
+                <span>Filter concept IDs (optional)</span>
+                <input id="conceptIds" type="text" placeholder="All concepts if blank" value="" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="0" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Build eras &amp; adherence</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP archive or exposure tables here, or choose an example to build drug or condition eras.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Drug and Condition Eras workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Your OMOP exposure tables and generated era CSVs stay strictly in this browser. Exported era tables contain person_id and dates; apply small-cell suppression before sharing adherence summaries.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

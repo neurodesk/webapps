@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy &amp; Disclosure Audit — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables to audit" />
+            <span>Choose OMOP bundle or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">Audits stay in memory; local folder mounts are disabled.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Privacy &amp; suppression rules</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="kThreshold">
+            <span>Minimum k-anonymity threshold</span>
+            <input id="kThreshold" type="number" min="2" max="100" step="1" value="5" />
+          </label>
+          <label class="nd-field" for="minCellCount">
+            <span>Primary/secondary cell suppression</span>
+            <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+          </label>
+          <label class="nd-check" for="generalizeBirthYear">
+            <input id="generalizeBirthYear" type="checkbox" checked />
+            <span>Generalize birth year to decades for k-anonymity</span>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">De-identification export</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="maxDateShiftDays">
+                <span>Max per-person date shift (± days)</span>
+                <input id="maxDateShiftDays" type="number" min="0" max="365" step="1" value="30" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Run privacy &amp; disclosure audit</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to run HIPAA Safe Harbor, k-anonymity and complementary suppression checks.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Privacy and Disclosure Audit workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Privacy audits, identifier scans and date shifting run strictly inside browser memory. Local folder persistence and cross-app handoff are disabled. Raw matched identifier strings are never echoed to tables, logs or exports.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

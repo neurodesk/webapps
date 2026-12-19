@@ -6865,3 +6865,330 @@ apps:
         title: Mouse thorax bilateral lung annotations (Zenodo 5121272, CC BY 4.0)
         reference: "Malimban J, Lathouwers D, Qian H, Verhaegen F, Wiedemann J, Brandenberg O, et al. Deep learning-based segmentation of the thorax in mouse micro-CT scans. Scientific Reports. 2022;12:1822."
         doi: 10.1038/s41598-022-05868-7
+
+  omop-inspector:
+    about:
+      - "OMOP CDM Inspector audits local OMOP Common Data Model (v5.3 and v5.4) extracts in your browser without uploading patient data. It detects the CDM version from cdm_source or structural schema signatures, inventories row and unique-person counts, reports missing required columns, checks clinical date spans and measures unmapped concept_id = 0 rates."
+      - "Supports OMOP ZIP archives, multi-file CSV/TSV folders and Parquet bundles (via DuckDB-WASM), with optional OHDSI small-cell suppression on summary exports."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local OMOP CDM schema inspection and parsing" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+      - { name: "fflate", url: https://github.com/101arrowz/fflate, role: "local ZIP and GZIP decompression" }
+    citations:
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+      - group: OMOP Common Data Model
+        title: Validation of a common data model for active safety surveillance research
+        reference: "Overhage JM, Ryan PB, Reich CG, Hartzema AG, Stang PE. Validation of a common data model for active safety surveillance research. Journal of the American Medical Informatics Association. 2012;19(1):54–60."
+        doi: 10.1136/amiajnl-2011-000376
+      - group: Runtime
+        title: DuckDB analytical database engine
+        reference: "Raasveldt M, Mühleisen H. DuckDB: an Embeddable Analytical Database. Proceedings of the 2019 International Conference on Management of Data (SIGMOD). 2019:1981–1984."
+        doi: 10.1145/3299869.3320212
+
+  omop-dqd:
+    about:
+      - "OMOP Data Quality evaluates relational conformance, completeness and temporal/atemporal plausibility checks across local OMOP CDM extracts following the Kahn harmonized data quality framework. It also opens and summarizes exported OHDSI DataQualityDashboard JSON reports."
+      - "All checks execute locally in a browser worker with configurable unmapped-concept thresholds and optional small-cell suppression."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "Kahn-framework OMOP data quality checks" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Data Quality Framework
+        title: Harmonized data quality assessment terminology and framework
+        reference: "Kahn MG, Callahan TJ, Barnard J, Bauck AE, Brown J, Davidson BN, et al. A Harmonized Data Quality Assessment Terminology and Framework for the Secondary Use of Electronic Health Record Data. eGEMs. 2016;4(1):1244."
+        doi: 10.13063/2327-9214.1244
+      - group: Data Quality Framework
+        title: Increasing trust in real-world evidence through evaluation of observational data quality
+        reference: "Blacketer C, Defalco FJ, Ryan PB, Rijnbeek PR. Increasing trust in real-world evidence through evaluation of observational data quality. Journal of the American Medical Informatics Association. 2021;28(10):2251–2257."
+        doi: 10.1093/jamia/ocab132
+
+  omop-vocab:
+    about:
+      - "Concept Set Explorer searches local OMOP vocabulary tables and resolves ATLAS-compatible Concept Set expressions using concept_ancestor hierarchies, Maps to relationships and exclusions."
+      - "Licensed Athena vocabularies are never uploaded or redistributed; load your own local Athena export (tab-delimited CSV or Parquet; browser loading is capped at 500,000 rows per table) alongside open Eunomia examples."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local vocabulary search and concept set resolution" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: OMOP Standardized Vocabularies
+        title: OHDSI Standardized Vocabularies
+        reference: "Reich C, Ostropolets A, Ryan P, Rijnbeek P, Schuemie M, Davydov A, et al. OHDSI Standardized Vocabularies—a large-scale centralized reference ontology for international data harmonization. Journal of the American Medical Informatics Association. 2024;31(3):583–590."
+        doi: 10.1093/jamia/ocad247
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+
+  omop-cohort-builder:
+    about:
+      - "OMOP Cohort Builder constructs patient cohorts from local OMOP CDM tables using entry events, concept_ancestor descendant expansion, prior observation washout, age bounds, relative inclusion/exclusion windows and exit strategies, or imported OHDSI Circe JSON definitions."
+      - "Exports the standard OMOP cohort table CSV, attrition counts, reproducible DuckDB/PostgreSQL SQL and Circe JSON."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local cohort evaluation, Circe import and SQL generation" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Observational Cohort Studies
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+      - group: Observational Cohort Studies
+        title: Validation of a common data model for active safety surveillance research
+        reference: "Overhage JM, Ryan PB, Reich CG, Hartzema AG, Stang PE. Validation of a common data model for active safety surveillance research. Journal of the American Medical Informatics Association. 2012;19(1):54–60."
+        doi: 10.1136/amiajnl-2011-000376
+
+  omop-patient-viewer:
+    about:
+      - "Patient Timeline Viewer assembles a chronological multi-domain clinical profile for an individual OMOP person_id across visits, conditions, drug exposures, drug eras, procedures, measurements, observations and death, aligned to Day 0 for phenotype verification."
+      - "Patient identifiers and records remain strictly in browser memory and are never uploaded or written to browser storage."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "multi-domain OMOP patient timeline reconstruction" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Observational Cohort Studies
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+      - group: Phenotype Evaluation
+        title: Validation of a common data model for active safety surveillance research
+        reference: "Overhage JM, Ryan PB, Reich CG, Hartzema AG, Stang PE. Validation of a common data model for active safety surveillance research. Journal of the American Medical Informatics Association. 2012;19(1):54–60."
+        doi: 10.1136/amiajnl-2011-000376
+
+  omop-table1:
+    about:
+      - "Cohort Table 1 & Features builds comparative Target vs Comparator baseline summaries with Austin Standardized Mean Differences (SMD), Charlson (1987) comorbidity indices, baseline utilization counts and follow-up time-to-event outcomes censored at observation period end or death."
+      - "Exports both a comparative Table 1 CSV and a flat patient-level feature matrix CSV that transfers directly into Survival Analysis, Logistic Regression or Contingency Tables via Open in another webapp."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local cohort feature extraction, Charlson scoring and SMD balance" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Covariate Balance & Comorbidity
+        title: Balance diagnostics for comparing baseline covariates
+        reference: "Austin PC. Balance diagnostics for comparing the distribution of baseline covariates between treatment groups in propensity-score matched samples. Statistics in Medicine. 2009;28(25):3083–3107."
+        doi: 10.1002/sim.3697
+      - group: Covariate Balance & Comorbidity
+        title: A new method of classifying prognostic comorbidity in longitudinal studies (Charlson Comorbidity Index)
+        reference: "Charlson ME, Pompei P, Ales KL, MacKenzie CR. A new method of classifying prognostic comorbidity in longitudinal studies: development and validation. Journal of Chronic Diseases. 1987;40(5):373–383."
+        doi: 10.1016/0021-9681(87)90171-8
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+
+  omop-source-scan:
+    about:
+      - "Source Schema Scanner profiles raw clinical CSV, TSV, Parquet or ZIP tables locally in your browser before OMOP ETL, following the OHDSI WhiteRabbit pattern. It infers column types and date formats, identifies key candidates, censors rare value frequencies below a configurable threshold for safe sharing, and exports a starter mapping JSON and DuckDB ETL SQL."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local pre-ETL schema profiler and frequency censoring" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+      - group: OMOP Common Data Model
+        title: Validation of a common data model for active safety surveillance research
+        reference: "Overhage JM, Ryan PB, Reich CG, Hartzema AG, Stang PE. Validation of a common data model for active safety surveillance research. Journal of the American Medical Informatics Association. 2012;19(1):54–60."
+        doi: 10.1136/amiajnl-2011-000376
+      - group: Runtime
+        title: DuckDB analytical database engine
+        reference: "Raasveldt M, Mühleisen H. DuckDB: an Embeddable Analytical Database. Proceedings of the 2019 International Conference on Management of Data (SIGMOD). 2019:1981–1984."
+        doi: 10.1145/3299869.3320212
+
+  omop-code-mapper:
+    about:
+      - "Code Mapping Reviewer matches local clinical source codes or OMOP *_source_value strings to standard OMOP concepts locally in your browser using exact concept_code lookups, Maps to resolution and TF-IDF cosine/Jaccard lexical similarity (Usagi-style workflow), exporting a standard OMOP source_to_concept_map CSV."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local TF-IDF lexical and concept_code matcher" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: OMOP Standardized Vocabularies
+        title: OHDSI Standardized Vocabularies
+        reference: "Reich C, Ostropolets A, Ryan P, Rijnbeek P, Schuemie M, Davydov A, et al. OHDSI Standardized Vocabularies—a large-scale centralized reference ontology for international data harmonization. Journal of the American Medical Informatics Association. 2024;31(3):583–590."
+        doi: 10.1093/jamia/ocad247
+      - group: Lexical Matching
+        title: Term-weighting approaches in automatic text retrieval (TF-IDF)
+        reference: "Salton G, Buckley C. Term-weighting approaches in automatic text retrieval. Information Processing & Management. 1988;24(5):513–523."
+        doi: 10.1016/0306-4573(88)90021-0
+
+  achilles-explorer:
+    about:
+      - "Achilles Explorer visualizes precomputed OHDSI achilles_results and achilles_results_dist CSV exports or computes core Achilles characterization summaries (demographics, observation duration quantiles, calendar-year enrollment and top concepts per clinical domain) locally on an OMOP CDM extract."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local Achilles characterization and export reader" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Database Characterization
+        title: Multisite evaluation of a data quality tool for patient-level clinical data sets (Achilles)
+        reference: "Huser V, DeFalco FJ, Schuemie M, Ryan PB, Shang N, Velez M, et al. Multisite evaluation of a data quality tool for patient-level clinical data sets. eGEMs. 2016;4(1):1239."
+        doi: 10.13063/2327-9214.1239
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+
+  omop-cohort-diagnostics:
+    about:
+      - "Cohort Diagnostics evaluates local OMOP cohorts or precomputed OHDSI CohortDiagnostics CSV bundles, reporting index event breakdown, 5-window temporal characterization (-365..-31, -30..-1, 0, 1..30, 31..365 days), target-vs-comparator overlap and age/sex-stratified incidence rates per 1,000 person-years with Byar 95% Poisson confidence intervals."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local temporal characterization, overlap and incidence rate diagnostics" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Cohort Diagnostics
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+      - group: Cohort Diagnostics
+        title: Validation of a common data model for active safety surveillance research
+        reference: "Overhage JM, Ryan PB, Reich CG, Hartzema AG, Stang PE. Validation of a common data model for active safety surveillance research. Journal of the American Medical Informatics Association. 2012;19(1):54–60."
+        doi: 10.1136/amiajnl-2011-000376
+      - group: Incidence Rate Confidence Intervals
+        title: Statistical Methods in Cancer Research, Volume II (Byar Poisson interval)
+        reference: "Breslow NE, Day NE. Statistical Methods in Cancer Research, Volume II: The Design and Analysis of Cohort Studies. IARC Scientific Publications No. 82. 1987."
+        url: https://publications.iarc.fr/Book-And-Report-Series/Iarc-Scientific-Publications/Statistical-Methods-In-Cancer-Research-Volume-II-The-Design-And-Analysis-Of-Cohort-Studies-1987
+
+  omop-era-builder:
+    about:
+      - "Drug & Condition Eras builds OHDSI-standard drug_era (with RxNorm Ingredient rollup via concept_ancestor, configurable persistence gap window and optional refill stockpiling) and condition_era tables locally in your browser, computing exact interval-union Proportion of Days Covered (PDC) and Medication Possession Ratio (MPR) adherence summaries."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local drug_era/condition_era construction and PDC/MPR adherence" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Adherence Metrics
+        title: Measurement of adherence in pharmacy administrative databases (MPR and PDC)
+        reference: "Hess LM, Raebel MA, Conner DA, Malone DC. Measurement of adherence in pharmacy administrative databases: a proposal for standard definitions and preferred measures. Annals of Pharmacotherapy. 2006;40(7–8):1280–1288."
+        doi: 10.1345/aph.1H018
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+
+  omop-propensity:
+    about:
+      - "Propensity & Balance runs a CohortMethod-Lite comparative-effectiveness workflow locally in your browser: L2-regularized logistic propensity score estimation, Walker preference-score equipoise, 1:1 or 1:k logit-PS caliper matching and stabilized ATE/ATT IPTW, before/after Austin SMD Love plots, and weighted CSV export for Survival Analysis or Logistic Regression."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local L2 logistic propensity score, caliper matching, IPTW and SMD engine" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Propensity Scores
+        title: The central role of the propensity score in observational studies for causal effects
+        reference: "Rosenbaum PR, Rubin DB. The central role of the propensity score in observational studies for causal effects. Biometrika. 1983;70(1):41–55."
+        doi: 10.1093/biomet/70.1.41
+      - group: Covariate Balance & Caliper Matching
+        title: Balance diagnostics for comparing the distribution of baseline covariates
+        reference: "Austin PC. Balance diagnostics for comparing the distribution of baseline covariates between treatment groups in propensity-score matched samples. Statistics in Medicine. 2009;28(25):3083–3107."
+        doi: 10.1002/sim.3697
+      - group: Covariate Balance & Caliper Matching
+        title: Optimal caliper widths for propensity-score matching
+        reference: "Austin PC. Optimal caliper widths for propensity-score matching when estimating differences in means and differences in proportions in observational studies. Pharmaceutical Statistics. 2011;10(2):150–161."
+        doi: 10.1002/pst.433
+      - group: Clinical Equipoise
+        title: A tool for assessing the feasibility of comparative effectiveness research (Preference score)
+        reference: "Walker AM, Patrick AR, Lauer MS, Hornbrook MC, Marin MG, Platt R, et al. A tool for assessing the feasibility of comparative effectiveness research. Comparative Effectiveness Research. 2013;3:11–20."
+        doi: 10.2147/CER.S40357
+
+  omop-disclosure-audit:
+    about:
+      - "Privacy & Disclosure Audit evaluates local OMOP CDM extracts in browser memory for HIPAA Safe Harbor indicators (ages > 89, birth date elements, full-schema zero-echo direct-identifier scanning), quasi-identifier k-anonymity, primary and secondary complementary small-cell suppression (on aggregate audit reports), and re-keyed / date-shifted row-level exports (date-shifted tables retain month and day, matching limited-dataset or expert-determination workflows rather than strict Safe Harbor). Local folder mounts and cross-app handoff are disabled."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local HIPAA Safe Harbor audit, k-anonymity and complementary suppression" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Disclosure Control & Privacy
+        title: "k-Anonymity: A model for protecting privacy"
+        reference: "Sweeney L. k-Anonymity: A model for protecting privacy. International Journal of Uncertainty, Fuzziness and Knowledge-Based Systems. 2002;10(5):557–570."
+        doi: 10.1142/S0218488502001648
+      - group: OMOP Common Data Model
+        title: Observational Health Data Sciences and Informatics (OHDSI)
+        reference: "Hripcsak G, Duke JD, Shah NH, Reich CG, Huser V, Schuemie MJ, et al. Observational Health Data Sciences and Informatics (OHDSI): Opportunities for Observational Researchers. Studies in Health Technology and Informatics. 2015;216:574–578."
+        doi: 10.3233/978-1-61499-564-7-574
+
+  omop-treatment-pathways:
+    about:
+      - "Treatment Pathways traces ordered first- through nth-line therapy sequences after target cohort entry locally in your browser, grouping overlapping eras starting within a configurable combination window (without splitting eras), computing time-to-switch metrics and exporting Sankey-ready transition tables with per-layer complementary small-cell roll-up."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local sequential pathway tracing, combination merging and transition counts" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Treatment Pathways
+        title: Characterizing treatment pathways at scale using the OHDSI network
+        reference: "Hripcsak G, Ryan PB, Duke JD, Shah NH, Park RW, Huser V, et al. Characterizing treatment pathways at scale using the OHDSI network. Proceedings of the National Academy of Sciences. 2016;113(27):7329–7336."
+        doi: 10.1073/pnas.1510502113
+      - group: Treatment Pathways
+        title: "TreatmentPatterns: An R package to facilitate the standardized development and analysis of treatment patterns"
+        reference: "Markus AF, Verhamme KMC, Kors JA, Rijnbeek PR. TreatmentPatterns: An R package to facilitate the standardized development and analysis of treatment patterns. Computer Methods and Programs in Biomedicine. 2022;225:107081."
+        doi: 10.1016/j.cmpb.2022.107081
+
+  omop-sccs:
+    about:
+      - "Self-Controlled Case Series fits Farrington conditional Poisson regression models locally in your browser using cases only to control for all time-invariant confounders. Splits observed person-time into mutually exclusive unexposed baseline, optional pre-exposure diagnostic and exposed risk windows, reporting IRRs, 95% confidence intervals, p-values and a forest plot."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local Farrington conditional Poisson SCCS solver and interval algebra" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Self-Controlled Case Series
+        title: Relative incidence estimation from case series for vaccine safety evaluation
+        reference: "Farrington CP. Relative incidence estimation from case series for vaccine safety evaluation. Biometrics. 1995;51(1):228–235."
+        doi: 10.2307/2533328
+      - group: Self-Controlled Case Series
+        title: "Self controlled case series methods: an alternative to standard epidemiological study designs"
+        reference: "Petersen I, Douglas I, Whitaker H. Self controlled case series methods: an alternative to standard epidemiological study designs. BMJ. 2016;354:i4515."
+        doi: 10.1136/bmj.i4515
+
+  omop-plp:
+    about:
+      - "Patient-Level Prediction implements the OHDSI PatientLevelPrediction framework locally in your browser: stratified train/test splitting, zero-leakage train-only feature selection and standardization, L2-regularized logistic regression, held-out DeLong AUROC with 95% confidence intervals, tie-aware AUPRC, Brier score, calibration slope/E:O and risk-bin calibration."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local L2 logistic prediction, DeLong AUROC CI and calibration engine" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Patient-Level Prediction
+        title: Design and implementation of a standardized framework to generate and evaluate patient-level prediction models using observational healthcare data
+        reference: "Reps JM, Schuemie MJ, Suchard MA, Ryan PB, Rijnbeek PR. Design and implementation of a standardized framework to generate and evaluate patient-level prediction models using observational healthcare data. Journal of the American Medical Informatics Association. 2018;25(8):969–975."
+        doi: 10.1093/jamia/ocy032
+      - group: Discrimination & Calibration
+        title: "Comparing the areas under two or more correlated receiver operating characteristic curves: a nonparametric approach"
+        reference: "DeLong ER, DeLong DM, Clarke-Pearson DL. Comparing the areas under two or more correlated receiver operating characteristic curves: a nonparametric approach. Biometrics. 1988;44(3):837–845."
+        doi: 10.2307/2531595
+      - group: Discrimination & Calibration
+        title: "Assessing the performance of prediction models: a framework for traditional and novel measures"
+        reference: "Steyerberg EW, Vickers AJ, Cook NR, Gerds T, Gonen M, Obuchowski N, et al. Assessing the performance of prediction models: a framework for traditional and novel measures. Epidemiology. 2010;21(1):128–138."
+        doi: 10.1097/EDE.0b013e3181c30fb2
+
+  omop-meta-calibration:
+    about:
+      - "Network Meta & Calibration pools multi-site OMOP effect estimates locally via fixed-effect inverse-variance and DerSimonian–Laird random-effects meta-analysis (Q, I², τ²) and implements OHDSI empirical null calibration over negative-control outcomes to calibrate effect estimates, 95% confidence intervals and two-sided p-values."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local DerSimonian-Laird meta-analysis and OHDSI empirical calibration" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Meta-Analysis
+        title: Meta-analysis in clinical trials
+        reference: "DerSimonian R, Laird N. Meta-analysis in clinical trials. Controlled Clinical Trials. 1986;7(3):177–188."
+        doi: 10.1016/0197-2456(86)90046-2
+      - group: Empirical Calibration
+        title: "Interpreting observational studies: why empirical calibration is needed to correct p-values"
+        reference: "Schuemie MJ, Ryan PB, DuMouchel W, Suchard MA, Madigan D. Interpreting observational studies: why empirical calibration is needed to correct p-values. Statistics in Medicine. 2014;33(2):209–218."
+        doi: 10.1002/sim.5925
+      - group: Empirical Calibration
+        title: Empirical confidence interval calibration for population-level effect estimation studies in observational healthcare data
+        reference: "Schuemie MJ, Hripcsak G, Ryan PB, Madigan D, Suchard MA. Empirical confidence interval calibration for population-level effect estimation studies in observational healthcare data. Proceedings of the National Academy of Sciences. 2018;115(11):2571–2577."
+        doi: 10.1073/pnas.1708282114
+
+  omop-lab-harmonizer:
+    about:
+      - "Measurement & Unit Auditor inspects OMOP measurement tables or raw lab CSVs locally for missing numeric values, missing unit_concept_id, multi-unit mixing, reference-range excursions and physiological plausibility, and exports UCUM-harmonized values in conventional or SI units without altering original source columns."
+    packages:
+      - { name: "@neurodesk/omop-core", url: https://github.com/neurodesk/webapps/tree/main/packages/omop-core, role: "local OMOP measurement audit and UCUM unit conversion engine" }
+      - { name: "@duckdb/duckdb-wasm", url: https://duckdb.org/, role: "in-browser Parquet table reading" }
+    citations:
+      - group: Laboratory Standards
+        title: "LOINC, a universal standard for identifying laboratory observations: a 5-year update"
+        reference: "McDonald CJ, Huff SM, Suico JG, Hill G, Leavelle D, Aller R, et al. LOINC, a universal standard for identifying laboratory observations: a 5-year update. Clinical Chemistry. 2003;49(4):624–633."
+        doi: 10.1373/49.4.624
+      - group: Units of Measure
+        title: Units of measure in clinical information systems
+        reference: "Schadow G, McDonald CJ, Suico JG, Föhring U, Tolxdorff T. Units of measure in clinical information systems. Journal of the American Medical Informatics Association. 1999;6(2):151–162."
+        doi: 10.1136/jamia.1999.0060151

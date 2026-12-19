@@ -1,0 +1,602 @@
+import { buildConceptLookup, tableAccessor } from './loader.js';
+import {
+  daysBetween,
+  formatSuppressedPercent,
+  isSuppressedCount,
+  parseIsoDate,
+  suppressSmallCell,
+  toCsv,
+} from './privacy.js';
+import { GENDER_LABELS } from './schema.js';
+
+const Z_95 = 1.959963984540054;
+
+const DOMAIN_CONFIG = {
+  drug_era: { table: 'drug_era', conceptCol: 'drug_concept_id', startCol: 'drug_era_start_date', sourceCol: null },
+  drug_exposure: { table: 'drug_exposure', conceptCol: 'drug_concept_id', startCol: 'drug_exposure_start_date', sourceCol: 'drug_source_value' },
+  condition_occurrence: { table: 'condition_occurrence', conceptCol: 'condition_concept_id', startCol: 'condition_start_date', sourceCol: 'condition_source_value' },
+  procedure_occurrence: { table: 'procedure_occurrence', conceptCol: 'procedure_concept_id', startCol: 'procedure_date', sourceCol: 'procedure_source_value' },
+  cohort: { table: 'cohort', conceptCol: 'cohort_definition_id', startCol: 'cohort_start_date', sourceCol: null },
+};
+
+const TEMPORAL_WINDOWS = [
+  { id: 'long_prior', label: 'prior_365_31d', lo: -365, hi: -31 },
+  { id: 'short_prior', label: 'prior_30_1d', lo: -30, hi: -1 },
+  { id: 'index', label: 'day_0', lo: 0, hi: 0 },
+  { id: 'short_post', label: 'post_1_30d', lo: 1, hi: 30 },
+  { id: 'long_post', label: 'post_31_365d', lo: 31, hi: 365 },
+];
+
+function parseIdList(text) {
+  if (Array.isArray(text)) return [...new Set(text.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  if (!text) return [];
+  return [...new Set(String(text).split(/[\s,;]+/).map(s => Number(s.trim())).filter(n => Number.isInteger(n) && n > 0))];
+}
+
+function expandValidIds(tables, seedIds, includeDescendants = true) {
+  const out = new Set(seedIds);
+  if (!includeDescendants || !seedIds.length) return out;
+  const anc = tableAccessor(tables.concept_ancestor);
+  if (!anc) return out;
+  const concept = tableAccessor(tables.concept);
+  const invalidIds = new Set();
+  if (concept) {
+    const idIdx = concept.index('concept_id');
+    const invIdx = concept.index('invalid_reason');
+    if (idIdx >= 0 && invIdx >= 0) {
+      for (const r of concept.rows) {
+        if (r[invIdx]) invalidIds.add(Number(r[idIdx]));
+      }
+    }
+  }
+  const aIdx = anc.index('ancestor_concept_id');
+  const dIdx = anc.index('descendant_concept_id');
+  if (aIdx < 0 || dIdx < 0) return out;
+  for (const r of anc.rows) {
+    if (out.has(Number(r[aIdx]))) {
+      const d = Number(r[dIdx]);
+      if (Number.isFinite(d) && !invalidIds.has(d)) out.add(d);
+    }
+  }
+  return out;
+}
+
+/**
+ * Exact Byar (1979) / Breslow & Day (1987) Poisson 95% confidence interval per 1,000 person-years.
+ */
+export function byarPoissonRateCi(events, personYears) {
+  if (!Number.isFinite(personYears) || personYears <= 0) {
+    return { rate: 0, lower: 0, upper: 0 };
+  }
+  const o = Math.max(0, Number(events) || 0);
+  const scale = 1000 / personYears;
+  if (o === 0) {
+    return { rate: 0, lower: 0, upper: Number((3.6888794541139363 * scale).toFixed(2)) };
+  }
+  const lowerCount = o * (1 - 1 / (9 * o) - Z_95 / (3 * Math.sqrt(o))) ** 3;
+  const upperCount = (o + 1) * (1 - 1 / (9 * (o + 1)) + Z_95 / (3 * Math.sqrt(o + 1))) ** 3;
+  return {
+    rate: Number((o * scale).toFixed(2)),
+    lower: Number((Math.max(0, lowerCount) * scale).toFixed(2)),
+    upper: Number((upperCount * scale).toFixed(2)),
+  };
+}
+
+function formatImportedCount(raw, minCellCount) {
+  if (!Number.isFinite(raw)) return '—';
+  if (raw < 0) {
+    const threshold = Math.max(Math.abs(raw), minCellCount);
+    return `<${threshold}`;
+  }
+  return suppressSmallCell(raw, minCellCount);
+}
+
+function isImportedSuppressed(raw, minCellCount) {
+  if (!Number.isFinite(raw)) return true;
+  if (raw < 0) return true;
+  return isSuppressedCount(raw, minCellCount);
+}
+
+function summarizeImportedDiagnostics(tables, minCellCount) {
+  const irAcc = tableAccessor(tables.incidence_rate);
+  const cntAcc = tableAccessor(tables.cohort_count);
+  const ovlAcc = tableAccessor(tables.cohort_overlap);
+  const rows = [];
+  const headers = ['section', 'cohort_id', 'stratum', 'subjects_or_cases', 'person_years', 'rate_per_1000_py'];
+
+  if (cntAcc) {
+    const cId = cntAcc.index('cohort_id');
+    const cSub = cntAcc.index('cohort_subjects');
+    const cEnt = cntAcc.index('cohort_entries');
+    for (const r of cntAcc.rows) {
+      const subs = cSub >= 0 ? Number(r[cSub]) : 0;
+      const ents = cEnt >= 0 ? Number(r[cEnt]) : subs;
+      rows.push([
+        'cohort_count',
+        cId >= 0 ? (r[cId] ?? '—') : '—',
+        `Entries: ${formatImportedCount(ents, minCellCount)}`,
+        formatImportedCount(subs, minCellCount),
+        '—',
+        '—',
+      ]);
+    }
+  }
+  if (irAcc) {
+    const cId = irAcc.index('cohort_id');
+    const age = irAcc.index('age_group');
+    const gen = irAcc.index('gender');
+    const cases = irAcc.index('cohort_count');
+    const py = irAcc.index('person_years');
+    const ir = irAcc.index('incidence_rate');
+    for (const r of irAcc.rows) {
+      const nCases = cases >= 0 ? Number(r[cases]) : 0;
+      const nPy = py >= 0 ? Number(r[py]) : 0;
+      const rateSuppressed = isImportedSuppressed(nCases, minCellCount);
+      rows.push([
+        'incidence_rate',
+        cId >= 0 ? (r[cId] ?? '—') : '—',
+        `${age >= 0 ? (r[age] ?? 'All ages') : 'All ages'} · ${gen >= 0 ? (r[gen] ?? 'All sex') : 'All sex'}`,
+        formatImportedCount(nCases, minCellCount),
+        rateSuppressed ? '—' : (Number.isFinite(nPy) ? Number(nPy.toFixed(1)) : '—'),
+        rateSuppressed ? '—' : (ir >= 0 ? (r[ir] ?? '—') : '—'),
+      ]);
+    }
+  }
+  if (ovlAcc) {
+    const tId = ovlAcc.index('target_cohort_id');
+    const cId = ovlAcc.index('comparator_cohort_id');
+    const both = ovlAcc.index('either_subjects');
+    const same = ovlAcc.index('both_subjects');
+    for (const r of ovlAcc.rows) {
+      const b = same >= 0 ? Number(r[same]) : 0;
+      const e = both >= 0 ? Number(r[both]) : 0;
+      const pctSuppressed = isImportedSuppressed(b, minCellCount) || isImportedSuppressed(e, minCellCount);
+      rows.push([
+        'cohort_overlap',
+        `${tId >= 0 ? r[tId] : '?'} vs ${cId >= 0 ? r[cId] : '?'}`,
+        `Either: ${formatImportedCount(e, minCellCount)}`,
+        formatImportedCount(b, minCellCount),
+        '—',
+        !pctSuppressed && e > 0 ? formatSuppressedPercent(b, e, minCellCount, 1) : '—',
+      ]);
+    }
+  }
+
+  return {
+    headers,
+    rows: rows.slice(0, 500),
+    count: rows.length,
+    csv: toCsv(headers, rows, { spreadsheetSafe: true }),
+    transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
+    stats: {
+      'Mode': 'Imported CohortDiagnostics',
+      'Rows': rows.length,
+      'Count Rows': cntAcc ? cntAcc.rows.length : 0,
+      'Incidence Rows': irAcc ? irAcc.rows.length : 0,
+      'Overlap Rows': ovlAcc ? ovlAcc.rows.length : 0,
+    },
+    details: { mode: 'imported-cohort-diagnostics', minCellCount },
+    plot: null,
+    note: `Summarized ${rows.length} rows from imported OHDSI CohortDiagnostics CSV tables.`,
+  };
+}
+
+function ageBand(age) {
+  if (!Number.isFinite(age)) return 'Unknown';
+  if (age < 30) return '<30';
+  if (age < 50) return '30–49';
+  if (age < 65) return '50–64';
+  if (age < 80) return '65–79';
+  return '80+';
+}
+
+/**
+ * Cohort Diagnostics: runs OHDSI CohortDiagnostics-style evaluation on local OMOP cohorts
+ * (index event breakdown, 5-window temporal characterization, cohort overlap, and age/sex-stratified
+ * incidence rates with Byar Poisson 95% CIs) or imports precomputed CohortDiagnostics CSV bundles.
+ */
+export function runCohortDiagnostics(bundle, params = {}) {
+  const { tables } = bundle;
+  const minCellCount = Math.max(0, Number(params.minCellCount ?? 0));
+
+  if (!tables.person && (tables.incidence_rate || tables.cohort_count || tables.cohort_overlap)) {
+    return summarizeImportedDiagnostics(tables, minCellCount);
+  }
+  if (!tables.person) {
+    throw new Error('Load either an OMOP CDM dataset (with person.csv) or OHDSI CohortDiagnostics CSV tables.');
+  }
+
+  const cohortDomain = String(params.cohortDomain ?? 'drug_era');
+  const domainCfg = DOMAIN_CONFIG[cohortDomain];
+  if (!domainCfg) throw new Error(`Unsupported cohort domain: ${cohortDomain}`);
+  const entryTable = tableAccessor(tables[domainCfg.table]);
+  if (!entryTable) throw new Error(`Table ${domainCfg.table} is not present in the loaded dataset.`);
+
+  const includeDescendants = params.includeDescendants !== false;
+  const targetSeeds = parseIdList(params.targetConceptIds);
+  const compSeeds = parseIdList(params.comparatorConceptIds);
+  if (!targetSeeds.length) throw new Error('Specify at least one target concept_id (or cohort_definition_id).');
+
+  const isCohortMode = cohortDomain === 'cohort';
+  const targetSet = isCohortMode ? new Set(targetSeeds) : expandValidIds(tables, targetSeeds, includeDescendants);
+  const compSet = isCohortMode ? new Set(compSeeds) : expandValidIds(tables, compSeeds, includeDescendants);
+  const concepts = buildConceptLookup(tables);
+
+  const personTable = tableAccessor(tables.person);
+  const demo = new Map();
+  const pIdIdx = personTable.index('person_id');
+  const gIdx = personTable.index('gender_concept_id');
+  const yIdx = personTable.index('year_of_birth');
+  for (const r of personTable.rows) {
+    if (r[pIdIdx] === null) continue;
+    demo.set(String(r[pIdIdx]), {
+      sex: GENDER_LABELS[Number(r[gIdx] ?? 0)] ?? 'Unknown',
+      yob: yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : null,
+    });
+  }
+
+  // Build observation period lookup & death lookup for exact person-years at risk
+  const obsByPerson = new Map();
+  const obsTable = tableAccessor(tables.observation_period);
+  if (obsTable) {
+    const opP = obsTable.index('person_id');
+    const opS = obsTable.index('observation_period_start_date');
+    const opE = obsTable.index('observation_period_end_date');
+    for (const r of obsTable.rows) {
+      const pid = r[opP];
+      const s = parseIsoDate(r[opS]);
+      const e = parseIsoDate(r[opE]);
+      if (pid === null || s === null || e === null || e < s) continue;
+      let list = obsByPerson.get(String(pid));
+      if (!list) {
+        list = [];
+        obsByPerson.set(String(pid), list);
+      }
+      list.push([s, e]);
+    }
+    for (const list of obsByPerson.values()) {
+      list.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    }
+  }
+
+  const deathByPerson = new Map();
+  const deathTable = tableAccessor(tables.death);
+  if (deathTable) {
+    const dp = deathTable.index('person_id');
+    const dd = deathTable.index('death_date');
+    for (const r of deathTable.rows) {
+      if (r[dp] === null) continue;
+      const ms = parseIsoDate(r[dd]);
+      if (ms !== null) deathByPerson.set(String(r[dp]), ms);
+    }
+  }
+
+  // Earliest entry per person for target & comparator, plus index event concept breakdown
+  const pidCol = entryTable.index(isCohortMode ? 'subject_id' : 'person_id');
+  const cidCol = entryTable.index(domainCfg.conceptCol);
+  const startCol = entryTable.index(domainCfg.startCol);
+  const srcCol = domainCfg.sourceCol ? entryTable.index(domainCfg.sourceCol) : -1;
+
+  const targetFirst = new Map();
+  const compFirst = new Map();
+  const indexConceptCounts = new Map();
+
+  for (const r of entryTable.rows) {
+    if (r[pidCol] === null) continue;
+    const pid = String(r[pidCol]);
+    const cid = Number(r[cidCol]);
+    const ms = parseIsoDate(r[startCol]);
+    if (!Number.isFinite(cid) || ms === null) continue;
+    const srcVal = srcCol >= 0 && r[srcCol] !== null ? String(r[srcCol]) : '';
+
+    if (targetSet.has(cid)) {
+      const prev = targetFirst.get(pid);
+      if (!prev || ms < prev.ms) targetFirst.set(pid, { ms, cid, srcVal });
+    }
+    if (compSet.has(cid)) {
+      const prev = compFirst.get(pid);
+      if (!prev || ms < prev.ms) compFirst.set(pid, { ms, cid, srcVal });
+    }
+  }
+
+  if (!targetFirst.size) {
+    throw new Error('No subjects matched the target cohort criteria.');
+  }
+
+  for (const { cid } of targetFirst.values()) {
+    indexConceptCounts.set(cid, (indexConceptCounts.get(cid) ?? 0) + 1);
+  }
+
+  // 1) Cohort overlap (Target vs Comparator)
+  let targetOnly = 0;
+  let compOnly = 0;
+  let bothCount = 0;
+  let targetFirstCount = 0;
+  let compFirstCount = 0;
+  let sameDayCount = 0;
+  for (const [pid, t] of targetFirst.entries()) {
+    const c = compFirst.get(pid);
+    if (!c) {
+      targetOnly += 1;
+    } else {
+      bothCount += 1;
+      if (t.ms < c.ms) targetFirstCount += 1;
+      else if (c.ms < t.ms) compFirstCount += 1;
+      else sameDayCount += 1;
+    }
+  }
+  for (const pid of compFirst.keys()) {
+    if (!targetFirst.has(pid)) compOnly += 1;
+  }
+  const unionN = targetOnly + compOnly + bothCount;
+  const jaccard = unionN > 0 ? Number((bothCount / unionN).toFixed(3)) : 0;
+
+  // Complementary suppression for overlap breakdown so published targetN / comparatorN cannot reconstruct hidden cells
+  const overlapPrimarySup = compSeeds.length > 0 && minCellCount > 0 && (
+    isSuppressedCount(bothCount, minCellCount)
+    || isSuppressedCount(targetOnly, minCellCount)
+    || isSuppressedCount(compOnly, minCellCount)
+  );
+  const orderTriple = [targetFirstCount, compFirstCount, sameDayCount];
+  const orderSupFlags = orderTriple.map(v => isSuppressedCount(v, minCellCount));
+  const orderSupCount = orderSupFlags.filter(Boolean).length;
+  const orderHideAll = overlapPrimarySup || orderSupCount > 0;
+  const overlapDisplay = {
+    targetOnly: overlapPrimarySup ? '[suppressed]' : suppressSmallCell(targetOnly, minCellCount),
+    comparatorOnly: overlapPrimarySup ? '[suppressed]' : suppressSmallCell(compOnly, minCellCount),
+    both: overlapPrimarySup ? '[suppressed]' : suppressSmallCell(bothCount, minCellCount),
+    targetFirst: orderHideAll ? '[suppressed]' : suppressSmallCell(targetFirstCount, minCellCount),
+    comparatorFirst: orderHideAll ? '[suppressed]' : suppressSmallCell(compFirstCount, minCellCount),
+    sameDay: orderHideAll ? '[suppressed]' : suppressSmallCell(sameDayCount, minCellCount),
+    jaccard: overlapPrimarySup || isSuppressedCount(bothCount, minCellCount) ? '—' : jaccard,
+  };
+
+  // 2) Stratified incident rates for target cohort across observed, post-washout person-time at risk.
+  // Prevalent subjects (first target event before observation start + washout) are excluded from time-at-risk,
+  // events outside observation or after death are never counted as incident cases, and each person's
+  // time-at-risk is split across calendar years so aging during follow-up never creates age-migration bias.
+  const washoutDays = Math.max(0, Number(params.washoutDays ?? 0));
+  const washoutMs = washoutDays * 86_400_000;
+  let prevalentExcluded = 0;
+  const strata = new Map();
+  const ensureStratum = key => {
+    let s = strata.get(key);
+    if (!s) {
+      s = { key, personsSet: new Set(), cases: 0, personDays: 0 };
+      strata.set(key, s);
+    }
+    return s;
+  };
+
+  for (const [pid, d] of demo.entries()) {
+    const spans = obsByPerson.get(pid);
+    if (!spans || !spans.length) continue;
+    const tEv = targetFirst.get(pid);
+    const deathMs = deathByPerson.get(pid) ?? null;
+
+    // Exclude prevalent cases occurring prior to first eligible risk start
+    if (tEv && tEv.ms < spans[0][0] + washoutMs) {
+      prevalentExcluded += 1;
+      continue;
+    }
+
+    for (const [lo, hi] of spans) {
+      const tarStart = lo + washoutMs;
+      if (tarStart > hi) continue;
+      if (deathMs !== null && deathMs < tarStart) break;
+      if (tEv && tEv.ms < tarStart) break;
+      let end = hi;
+      if (deathMs !== null && deathMs < end) end = deathMs;
+      let isIncidentInSpan = false;
+      if (tEv && tEv.ms >= tarStart && tEv.ms <= end) {
+        end = tEv.ms;
+        isIncidentInSpan = true;
+      }
+      if (end >= tarStart) {
+        const yStart = new Date(tarStart).getUTCFullYear();
+        const yEnd = new Date(end).getUTCFullYear();
+        for (let yr = yStart; yr <= yEnd; yr += 1) {
+          const yrLo = Math.max(tarStart, Date.UTC(yr, 0, 1));
+          const yrHi = Math.min(end, Date.UTC(yr, 11, 31));
+          if (yrHi < yrLo) continue;
+          const daysInYear = Math.max(1, (daysBetween(yrLo, yrHi) ?? 0) + 1);
+          const age = d.yob !== null ? yr - d.yob : NaN;
+          const band = ageBand(age);
+          const key = `${band} · ${d.sex}`;
+          const s = ensureStratum(key);
+          s.personsSet.add(pid);
+          s.personDays += daysInYear;
+          if (isIncidentInSpan && tEv.ms >= yrLo && tEv.ms <= yrHi) {
+            s.cases += 1;
+          }
+        }
+      }
+      if (isIncidentInSpan || (deathMs !== null && deathMs <= hi)) break;
+    }
+  }
+
+  const sortedStrata = [...strata.values()]
+    .map(s => ({
+      key: s.key,
+      personsAtRisk: s.personsSet.size,
+      cases: s.cases,
+      personDays: s.personDays,
+    }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+
+  // Primary + secondary complementary suppression across incidence strata so overall totals/CIs never leak a hidden stratum
+  const suppressedStrataIdx = new Set();
+  if (minCellCount > 0) {
+    sortedStrata.forEach((s, idx) => {
+      if (isSuppressedCount(s.cases, minCellCount) || isSuppressedCount(s.personsAtRisk, minCellCount)) {
+        suppressedStrataIdx.add(idx);
+      }
+    });
+    if (suppressedStrataIdx.size === 1) {
+      let bestIdx = -1;
+      let bestCases = Infinity;
+      sortedStrata.forEach((s, idx) => {
+        if (!suppressedStrataIdx.has(idx) && s.cases > 0 && s.cases < bestCases) {
+          bestCases = s.cases;
+          bestIdx = idx;
+        }
+      });
+      if (bestIdx < 0) {
+        let bestRisk = Infinity;
+        sortedStrata.forEach((s, idx) => {
+          if (!suppressedStrataIdx.has(idx) && s.personsAtRisk > 0 && s.personsAtRisk < bestRisk) {
+            bestRisk = s.personsAtRisk;
+            bestIdx = idx;
+          }
+        });
+      }
+      if (bestIdx >= 0) suppressedStrataIdx.add(bestIdx);
+    }
+  }
+
+  let totalCases = 0;
+  let totalPy = 0;
+  const irRows = [];
+  sortedStrata.forEach((s, idx) => {
+    const py = s.personDays / 365.25;
+    totalCases += s.cases;
+    totalPy += py;
+    const ci = byarPoissonRateCi(s.cases, py);
+    const sup = suppressedStrataIdx.has(idx);
+    irRows.push([
+      s.key,
+      sup ? '[suppressed]' : String(s.personsAtRisk),
+      sup ? '[suppressed]' : String(s.cases),
+      sup ? '—' : Number(py.toFixed(1)),
+      sup ? '—' : ci.rate,
+      sup ? '—' : `${ci.lower}–${ci.upper}`,
+    ]);
+  });
+  const overallCi = byarPoissonRateCi(totalCases, totalPy);
+  // Hide overall IR/Byar CI whenever totalCases is small OR any stratum is suppressed
+  // (prevents inverting lower/rate ratio to recover totalCases and back-calculate suppressed strata)
+  const overallSup = isSuppressedCount(totalCases, minCellCount) || suppressedStrataIdx.size > 0;
+
+  // 3) 5-window temporal characterization of top conditions in the target cohort
+  const condTable = tableAccessor(tables.condition_occurrence);
+  const conceptWinCounts = new Map();
+  if (condTable) {
+    const cp = condTable.index('person_id');
+    const cc = condTable.index('condition_concept_id');
+    const cs = condTable.index('condition_start_date');
+    for (const r of condTable.rows) {
+      if (r[cp] === null) continue;
+      const pid = String(r[cp]);
+      const tEv = targetFirst.get(pid);
+      if (!tEv) continue;
+      const cid = Number(r[cc]);
+      const ms = parseIsoDate(r[cs]);
+      if (!Number.isFinite(cid) || cid === 0 || ms === null) continue;
+      const delta = daysBetween(tEv.ms, ms);
+      const win = TEMPORAL_WINDOWS.find(w => delta >= w.lo && delta <= w.hi);
+      if (!win) continue;
+      let byWin = conceptWinCounts.get(cid);
+      if (!byWin) {
+        byWin = Object.fromEntries(TEMPORAL_WINDOWS.map(w => [w.id, new Set()]));
+        conceptWinCounts.set(cid, byWin);
+      }
+      byWin[win.id].add(pid);
+    }
+  }
+
+  const temporalHeaders = [
+    'concept_id',
+    'concept_name',
+    'domain',
+    ...TEMPORAL_WINDOWS.map(w => w.label),
+    'total_target_persons',
+  ];
+  const temporalScored = [...conceptWinCounts.entries()].map(([cid, byWin]) => {
+    const anyPersons = new Set();
+    for (const set of Object.values(byWin)) {
+      for (const pid of set) anyPersons.add(pid);
+    }
+    return {
+      cid,
+      name: concepts.get(String(cid))?.concept_name ?? `Concept ${cid}`,
+      byWin,
+      total: anyPersons.size,
+    };
+  }).sort((a, b) => b.total - a.total);
+
+  const targetN = targetFirst.size;
+  const temporalRows = temporalScored.slice(0, 100).map(item => [
+    item.cid,
+    item.name,
+    'Condition',
+    ...TEMPORAL_WINDOWS.map(w => {
+      const cnt = item.byWin[w.id].size;
+      if (cnt === 0) return '0%';
+      return formatSuppressedPercent(cnt, targetN, minCellCount, 1);
+    }),
+    suppressSmallCell(item.total, minCellCount),
+  ]);
+
+  // Index breakdown rows (fallback when no condition_occurrence rows exist)
+  const indexRows = [...indexConceptCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 15)
+    .map(([cid, cnt]) => [
+      cid,
+      concepts.get(String(cid))?.concept_name ?? `Concept ${cid}`,
+      suppressSmallCell(cnt, minCellCount),
+      formatSuppressedPercent(cnt, targetN, minCellCount, 1),
+    ]);
+
+  // Summary detail table: stratified incidence + overlap
+  const detailHeaders = ['Stratum (Age · Sex)', 'At Risk', 'Target Events', 'Person-Years', 'IR / 1,000 PY', '95% Byar CI'];
+  const chartItems = sortedStrata
+    .filter((s, idx) => !suppressedStrataIdx.has(idx) && s.personDays > 0)
+    .map(s => ({ label: s.key, value: byarPoissonRateCi(s.cases, s.personDays / 365.25).rate }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 12);
+
+  const mainHeaders = temporalRows.length ? temporalHeaders : ['index_concept_id', 'concept_name', 'subjects', 'share_pct'];
+  const mainRows = temporalRows.length ? temporalRows : indexRows;
+
+  return {
+    headers: mainHeaders,
+    rows: mainRows.slice(0, 500),
+    count: mainRows.length,
+    csv: toCsv(mainHeaders, mainRows, { spreadsheetSafe: true }),
+    transferCsv: toCsv(mainHeaders, mainRows, { spreadsheetSafe: false }),
+    incidenceCsv: toCsv(detailHeaders, irRows, { spreadsheetSafe: true }),
+    stats: {
+      'Target Subjects': suppressSmallCell(targetN, minCellCount),
+      'Comparator Subjects': compSeeds.length ? suppressSmallCell(compFirst.size, minCellCount) : '—',
+      'Cohort Overlap': compSeeds.length
+        ? `${overlapDisplay.both} (Jaccard ${overlapDisplay.jaccard})`
+        : '—',
+      'Overall IR / 1,000 PY': overallSup ? '—' : `${overallCi.rate} (${overallCi.lower}–${overallCi.upper})`,
+      'Index Concepts': indexConceptCounts.size,
+      'Temporal Features': temporalScored.length,
+    },
+    details: {
+      mode: 'local-cohort-diagnostics',
+      targetN: suppressSmallCell(targetN, minCellCount),
+      comparatorN: compSeeds.length ? suppressSmallCell(compFirst.size, minCellCount) : '0',
+      prevalentExcluded: suppressSmallCell(prevalentExcluded, minCellCount),
+      washoutDays,
+      overlap: overlapDisplay,
+      overallIncidence: overallSup ? null : overallCi,
+      minCellCount,
+      table: irRows.length
+        ? { headers: detailHeaders, rows: irRows, count: irRows.length }
+        : null,
+    },
+    plot: chartItems.length
+      ? {
+          kind: 'hbar',
+          title: 'Target incidence rate per 1,000 person-years by age & sex',
+          xLabel: 'Incidence rate / 1,000 PY',
+          items: chartItems,
+        }
+      : null,
+    note: `Diagnosed ${suppressSmallCell(targetN, minCellCount)} target subjects${compSeeds.length ? ` vs ${suppressSmallCell(compFirst.size, minCellCount)} comparator subjects (${overlapDisplay.both} overlapping)` : ''} across 5 temporal windows and incident-only age/sex-stratified rates (Byar 95% CIs; ${suppressSmallCell(prevalentExcluded, minCellCount)} prevalent excluded).`,
+  };
+}

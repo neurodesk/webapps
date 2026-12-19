@@ -1,0 +1,360 @@
+import {
+  formatSuppressedPercent,
+  isSuppressedCount,
+  suppressSmallCell,
+  toCsv,
+} from './privacy.js';
+import { OMOP_TABLES } from './schema.js';
+
+const INT_RE = /^-?\d+$/;
+const FLOAT_RE = /^-?(?:\d+\.\d+|\.\d+|\d+[eE][+-]?\d+)$/;
+const BOOL_RE = /^(?:true|false|yes|no|y|n|0|1)$/i;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const COMPACT_DATE_RE = /^\d{8}$/;
+const SLASH_DATE_RE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
+const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
+
+// Identifier columns whose raw values should never be echoed in top-value frequency lists
+const IDENTIFIER_COL_RE = /(?:^id$|_id$|person_source_value|mrn|ssn|email|phone|mobile|patient_name|first_name|last_name|full_name|address|street)/i;
+
+const OMOP_TABLE_HINTS = [
+  { pattern: /(?:patient|person|demo|subject)/i, target: 'person' },
+  { pattern: /(?:obs.*period|enroll|eligib|member)/i, target: 'observation_period' },
+  { pattern: /(?:visit|encounter|admit|inpatient|outpatient)/i, target: 'visit_occurrence' },
+  { pattern: /(?:cond|diag|icd|problem|disease)/i, target: 'condition_occurrence' },
+  { pattern: /(?:drug|med|rx|prescrip|dispens|pharm)/i, target: 'drug_exposure' },
+  { pattern: /(?:proc|cpt|surg|oper)/i, target: 'procedure_occurrence' },
+  { pattern: /(?:meas|lab|vital|loinc|result|test)/i, target: 'measurement' },
+  { pattern: /(?:observ|survey|social|allerg|immun)/i, target: 'observation' },
+  { pattern: /(?:death|mortal|deceas)/i, target: 'death' },
+  { pattern: /(?:device|implant)/i, target: 'device_exposure' },
+  { pattern: /(?:note|clinical_text|report)/i, target: 'note' },
+  { pattern: /(?:provider|clinician|physician|doctor)/i, target: 'provider' },
+  { pattern: /(?:care_site|hospital|clinic|facility|org)/i, target: 'care_site' },
+  { pattern: /(?:location|address|zip)/i, target: 'location' },
+];
+
+const OMOP_COLUMN_HINTS = [
+  { pattern: /^(?:person_id|patient_id|subject_id|patid|mrn|patient|id)$/i, target: 'person_id' },
+  { pattern: /(?:gender|sex)/i, target: 'gender_concept_id / gender_source_value' },
+  { pattern: /(?:year_of_birth|birth_year|yob|dob|birth.?date)/i, target: 'year_of_birth / birth_datetime' },
+  { pattern: /(?:race)/i, target: 'race_concept_id / race_source_value' },
+  { pattern: /(?:ethnic)/i, target: 'ethnicity_concept_id / ethnicity_source_value' },
+  { pattern: /(?:death.?date|dod|date_of_death)/i, target: 'death_date' },
+  { pattern: /(?:start.?date|onset|admit.?date|visit.?date|service.?date)/i, target: '*_start_date' },
+  { pattern: /(?:end.?date|stop.?date|discharge.?date)/i, target: '*_end_date' },
+  { pattern: /(?:code|icd|snomed|rxnorm|ndc|loinc|cpt|concept_id)/i, target: '*_concept_id / *_source_value' },
+  { pattern: /(?:days_supply|supply)/i, target: 'days_supply' },
+  { pattern: /(?:quantity|qty|dose)/i, target: 'quantity' },
+  { pattern: /(?:value|result|reading|numeric)/i, target: 'value_as_number / value_as_string' },
+  { pattern: /(?:unit)/i, target: 'unit_source_value' },
+  { pattern: /(?:visit|encounter)/i, target: 'visit_occurrence_id' },
+  { pattern: /(?:zip|postal|state|city|county)/i, target: 'location.*' },
+];
+
+function inferColumnType(values) {
+  let nInt = 0;
+  let nFloat = 0;
+  let nBool = 0;
+  let nIsoDate = 0;
+  let nCompactDate = 0;
+  let nSlashDate = 0;
+  let slashFirstGt12 = false;
+  let slashSecondGt12 = false;
+  let nDateTime = 0;
+  let total = 0;
+
+  for (const v of values) {
+    if (v === null || v === undefined || v === '') continue;
+    const s = String(v).trim();
+    if (!s) continue;
+    total += 1;
+    if (ISO_DATETIME_RE.test(s)) {
+      nDateTime += 1;
+    } else if (ISO_DATE_RE.test(s)) {
+      nIsoDate += 1;
+    } else if (SLASH_DATE_RE.test(s)) {
+      const m = s.match(SLASH_DATE_RE);
+      const p1 = Number(m[1]);
+      const p2 = Number(m[2]);
+      if (p1 >= 1 && p2 >= 1 && p1 <= 31 && p2 <= 31 && !(p1 > 12 && p2 > 12)) {
+        nSlashDate += 1;
+        if (p1 > 12) slashFirstGt12 = true;
+        if (p2 > 12) slashSecondGt12 = true;
+      }
+    } else if (COMPACT_DATE_RE.test(s)) {
+      const yr = Number(s.slice(0, 4));
+      const mo = Number(s.slice(4, 6));
+      const dy = Number(s.slice(6, 8));
+      if (yr >= 1850 && yr <= 2100 && mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) {
+        nCompactDate += 1;
+      } else {
+        nInt += 1;
+      }
+    } else if (INT_RE.test(s)) {
+      nInt += 1;
+      if (s === '0' || s === '1') nBool += 1;
+    } else if (FLOAT_RE.test(s)) {
+      nFloat += 1;
+    } else if (BOOL_RE.test(s)) {
+      nBool += 1;
+    }
+  }
+  if (!total) return { type: 'empty', dateFormat: '' };
+  if (nDateTime / total >= 0.9) return { type: 'datetime', dateFormat: 'ISO-8601' };
+  if (nIsoDate / total >= 0.9) return { type: 'date', dateFormat: 'YYYY-MM-DD' };
+  if (nSlashDate / total >= 0.9) {
+    const fmt = slashFirstGt12 && !slashSecondGt12
+      ? 'DD/MM/YYYY'
+      : (slashSecondGt12 && !slashFirstGt12 ? 'MM/DD/YYYY' : 'MM/DD or DD/MM/YYYY');
+    return { type: 'date', dateFormat: fmt };
+  }
+  if (nCompactDate / total >= 0.9) return { type: 'date', dateFormat: 'YYYYMMDD' };
+  if ((nIsoDate + nDateTime) / total >= 0.9) return { type: 'date/datetime', dateFormat: 'ISO-8601' };
+  if (nBool / total >= 0.95 && nInt < total) return { type: 'boolean', dateFormat: '' };
+  if (nInt / total >= 0.98) return { type: 'integer', dateFormat: '' };
+  if ((nInt + nFloat) / total >= 0.98) return { type: 'float', dateFormat: '' };
+  return { type: 'string', dateFormat: '' };
+}
+
+function suggestOmopTable(tableName) {
+  if (OMOP_TABLES[tableName]) return tableName;
+  for (const h of OMOP_TABLE_HINTS) {
+    if (h.pattern.test(tableName)) return h.target;
+  }
+  return 'unmapped';
+}
+
+function suggestOmopColumn(colName, targetTable) {
+  const spec = OMOP_TABLES[targetTable];
+  if (spec && (spec.required?.includes(colName) || spec.recommended?.includes(colName))) {
+    return `${targetTable}.${colName}`;
+  }
+  for (const h of OMOP_COLUMN_HINTS) {
+    if (h.pattern.test(colName)) return h.target;
+  }
+  return '';
+}
+
+function sqlIdent(name) {
+  return `"${String(name).replace(/[\r\n\0]/g, ' ').replaceAll('"', '""')}"`;
+}
+
+function sqlStringLiteral(value) {
+  return `'${String(value).replace(/[\r\n\0]/g, '').replaceAll("'", "''")}'`;
+}
+
+function sqlCommentSafe(value) {
+  return String(value).replace(/[\r\n\0]/g, ' ');
+}
+
+/**
+ * WhiteRabbit-style local schema & value-frequency profiler for raw clinical or OMOP extracts.
+ * Censors rare values below minCellCount and omits raw values for direct-identifier columns.
+ */
+export function scanSourceSchema(bundle, params = {}) {
+  const { tables, tableNames } = bundle;
+  if (!tableNames.length) {
+    throw new Error('Load at least one CSV, TSV, Parquet or ZIP table to scan.');
+  }
+  const minCellCount = Math.max(0, Number(params.minCellCount ?? 5));
+  const maxValuesPerColumn = Math.max(1, Math.min(50, Number(params.maxValuesPerColumn ?? 10)));
+  const maxSampleRows = Math.max(100, Number(params.maxSampleRows ?? 50000));
+
+  const headers = [
+    'table_name',
+    'column_name',
+    'inferred_type',
+    'date_format',
+    'rows_total',
+    'rows_scanned',
+    'non_null_scanned',
+    'missing_pct',
+    'distinct_values',
+    'key_candidate',
+    'suggested_omop',
+    'top_values_censored',
+  ];
+
+  const rows = [];
+  const tableSummaries = [];
+  const mappingTables = [];
+  const sqlBlocks = [
+    '-- Starter DuckDB ETL Skeleton generated by Source Schema Scanner',
+    '-- Review inferred column types, date formats, and OMOP concept lookups before running.',
+  ];
+  let totalColumns = 0;
+  let dateColumns = 0;
+  let keyCandidates = 0;
+  let mappedTablesCount = 0;
+
+  for (const tableName of tableNames) {
+    const tbl = tables[tableName];
+    const rowCount = tbl.rows.length;
+    const sampleLen = Math.min(rowCount, maxSampleRows);
+    const targetTable = suggestOmopTable(tableName);
+    if (targetTable !== 'unmapped') mappedTablesCount += 1;
+    const colSpecs = [];
+
+    for (let c = 0; c < tbl.columns.length; c += 1) {
+      totalColumns += 1;
+      const colName = tbl.columns[c];
+      const freq = new Map();
+      const sampleVals = [];
+      let nonNull = 0;
+
+      for (let r = 0; r < sampleLen; r += 1) {
+        const val = tbl.rows[r][c];
+        if (val === null || val === undefined || val === '') continue;
+        nonNull += 1;
+        const s = String(val);
+        sampleVals.push(s);
+        freq.set(s, (freq.get(s) ?? 0) + 1);
+      }
+
+      const missing = sampleLen - nonNull;
+      const { type, dateFormat } = inferColumnType(sampleVals);
+      if (dateFormat) dateColumns += 1;
+      const distinct = freq.size;
+      const isKey = nonNull > 0 && missing === 0 && distinct === nonNull && (type === 'integer' || type === 'string') && /(?:^id$|_id$|key|code|mrn)/i.test(colName);
+      if (isKey) keyCandidates += 1;
+      const isIdentifierColumn = isKey || IDENTIFIER_COL_RE.test(colName);
+
+      const safeTop = [];
+      if (isIdentifierColumn) {
+        safeTop.push('[identifier values omitted]');
+      } else {
+        const sortedFreq = [...freq.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+        let censoredCount = 0;
+        for (const [val, cnt] of sortedFreq) {
+          if (isSuppressedCount(cnt, minCellCount)) {
+            censoredCount += 1;
+            continue;
+          }
+          if (safeTop.length < maxValuesPerColumn) {
+            const safeVal = val.length > 36 ? `${val.slice(0, 35)}…` : val;
+            safeTop.push(`${safeVal} (${cnt})`);
+          }
+        }
+        if (!safeTop.length && distinct > 0) {
+          safeTop.push(minCellCount > 0 ? `[all ${distinct} distinct values <${minCellCount}]` : '—');
+        } else if (censoredCount > 0 && safeTop.length < maxValuesPerColumn) {
+          safeTop.push(`+${censoredCount} rare (<${minCellCount})`);
+        }
+      }
+
+      const suggested = suggestOmopColumn(colName, targetTable);
+      rows.push([
+        tableName,
+        colName,
+        type,
+        dateFormat || '—',
+        suppressSmallCell(rowCount, minCellCount),
+        suppressSmallCell(sampleLen, minCellCount),
+        suppressSmallCell(nonNull, minCellCount),
+        sampleLen ? formatSuppressedPercent(missing, sampleLen, minCellCount, 1) : '—',
+        suppressSmallCell(distinct, minCellCount),
+        isKey ? 'Yes' : 'No',
+        suggested || (targetTable !== 'unmapped' ? `${targetTable}.*` : '—'),
+        safeTop.join('; '),
+      ]);
+
+      colSpecs.push({
+        sourceColumn: colName,
+        inferredType: type,
+        dateFormat: dateFormat || null,
+        distinctCount: suppressSmallCell(distinct, minCellCount),
+        missingPct: sampleLen ? formatSuppressedPercent(missing, sampleLen, minCellCount, 1) : null,
+        keyCandidate: isKey,
+        suggestedOmop: suggested || null,
+      });
+    }
+
+    tableSummaries.push([
+      tableName,
+      suppressSmallCell(rowCount, minCellCount),
+      tbl.columns.length,
+      targetTable,
+      tbl.format,
+    ]);
+
+    mappingTables.push({
+      sourceTable: tableName,
+      suggestedOmopTable: targetTable,
+      rowCount: suppressSmallCell(rowCount, minCellCount),
+      columns: colSpecs,
+    });
+
+    if (targetTable !== 'unmapped') {
+      const mappedCols = colSpecs.filter(cs => cs.suggestedOmop).slice(0, 12);
+      const selectLines = mappedCols.length
+        ? mappedCols.map((cs, idx) => {
+            const comma = idx < mappedCols.length - 1 ? ',' : '';
+            return `  ${sqlIdent(cs.sourceColumn)}${comma} -- -> ${sqlCommentSafe(cs.suggestedOmop)}`;
+          })
+        : ['  *'];
+      const safeViewName = `stg_${tableName.replace(/[^a-z0-9_]/gi, '_')}`;
+      sqlBlocks.push(
+        '',
+        `-- Source: ${sqlCommentSafe(tableName)} -> Suggested OMOP target: ${sqlCommentSafe(targetTable)}`,
+        `CREATE OR REPLACE VIEW ${sqlIdent(safeViewName)} AS`,
+        'SELECT',
+        selectLines.join('\n'),
+        `FROM read_csv_auto(${sqlStringLiteral(`${tableName}.csv`)});`,
+      );
+    }
+  }
+
+  const chartItems = tableNames
+    .map(name => ({ label: name, value: tables[name].columns.length }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 14);
+
+  const mappingSpecJson = {
+    schema: 'omop-source-scan-v1',
+    minCellCount,
+    scannedTables: tableNames.length,
+    scannedColumns: totalColumns,
+    tables: mappingTables,
+  };
+
+  return {
+    headers,
+    rows: rows.slice(0, 500),
+    count: rows.length,
+    csv: toCsv(headers, rows, { spreadsheetSafe: true }),
+    transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
+    mappingSpecJson,
+    sql: `${sqlBlocks.join('\n')}\n`,
+    stats: {
+      'Tables Scanned': tableNames.length,
+      'Columns Profiled': totalColumns,
+      'Date Columns': dateColumns,
+      'Key Candidates': keyCandidates,
+      'OMOP Table Matches': `${mappedTablesCount} / ${tableNames.length}`,
+      'Min Cell Freq': minCellCount > 0 ? `>= ${minCellCount}` : 'None',
+    },
+    details: {
+      tablesScanned: tableNames.length,
+      columnsProfiled: totalColumns,
+      dateColumns,
+      keyCandidates,
+      mappedTablesCount,
+      minCellCount,
+      table: {
+        headers: ['Source Table', 'Rows', 'Columns', 'Suggested OMOP Table', 'Format'],
+        rows: tableSummaries,
+        count: tableSummaries.length,
+      },
+    },
+    plot: chartItems.length
+      ? {
+          kind: 'hbar',
+          title: 'Columns profiled per source table',
+          xLabel: 'Columns',
+          items: chartItems,
+        }
+      : null,
+    note: `Profiled ${totalColumns} columns across ${tableNames.length} table(s).${minCellCount > 0 ? ` Value frequencies <${minCellCount} and identifier columns are censored for safe WhiteRabbit-style sharing.` : ''} Download scan CSV, mapping JSON or starter DuckDB ETL SQL.`,
+  };
+}

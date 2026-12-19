@@ -14249,6 +14249,510 @@
         "bytes": 2177,
         "kind": "attribution"
       }
+    ],
+    "omop-inspector": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/Synthea27NjParquet_5.4.zip",
+        "sha256": "456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48",
+        "bytes": 2717412,
+        "kind": "example"
+      }
+    ],
+    "omop-dqd": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/Synthea27NjParquet_5.4.zip",
+        "sha256": "456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48",
+        "bytes": 2717412,
+        "kind": "example"
+      }
+    ],
+    "omop-vocab": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-cohort-builder": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-patient-viewer": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-table1": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-source-scan": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_ehr_tables.zip",
+        "sha256": "b8fd6c752d75a69a11ac00495969dd8c2c7fbaa89070bb4751b3cf96b85c2fe8",
+        "bytes": 660492,
+        "kind": "example"
+      }
+    ],
+    "omop-code-mapper": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_lab_codes.zip",
+        "sha256": "58be3130e47d6cb049143f9f2ef46e477a3507ba638dcf41eb6dbae9292aab0a",
+        "bytes": 25283,
+        "kind": "example"
+      }
+    ],
+    "achilles-explorer": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-cohort-diagnostics": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-era-builder": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-propensity": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-disclosure-audit": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-treatment-pathways": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-sccs": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-plp": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      }
+    ],
+    "omop-meta-calibration": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/ohdsi_schuemie2018_dabigatran_calibration.csv",
+        "sha256": "9cda4932fd607defb4e628a45c3615105cb29014c1cc8481199756856c7fa07a",
+        "bytes": 25991,
+        "kind": "example"
+      }
+    ],
+    "omop-lab-harmonizer": [
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/+esm",
+        "kind": "runtime-cdn",
+        "sha256": "dafc0c81f18d85686264cd081af9a2053d0b291a55241ff1c9367d86663ff4a1",
+        "bytes": 26815
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
+        "kind": "runtime-cdn",
+        "sha256": "107f554b8311552239b5cc4d6f2ab9a76a3d62eab588943cafe924cca1cec23f",
+        "bytes": 771557
+      },
+      {
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
+        "kind": "runtime-cdn",
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/mimic_iv_demo_labs.zip",
+        "sha256": "14ff1617a93f7e25b1545fee0d84b447839501a29558826bb65112cd3e9dea0d",
+        "bytes": 764576,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],

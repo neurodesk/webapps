@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-treatment-pathways",
+  "title": "Treatment Pathways",
+  "description": "Trace sequential therapy pathways and switching patterns.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Trace sequential OMOP treatment pathways",
+      "description": "Treatment pathway workflow inspired by OHDSI TreatmentPatterns: traces first- through nth-line therapy sequences after target cohort entry, groups overlapping eras starting within a configurable combination window (without splitting eras), computes switching times and exports per-layer rolled-up transition counts.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM ZIP archive or table files.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "targetDomain": {
+          "type": "string",
+          "default": "condition_occurrence",
+          "enum": [
+            "condition_occurrence",
+            "drug_era",
+            "drug_exposure",
+            "cohort",
+            "all_persons"
+          ],
+          "description": "OMOP domain defining target cohort entry."
+        },
+        "targetConceptIds": {
+          "type": "string",
+          "default": "80180",
+          "description": "Target condition or cohort concept_id values."
+        },
+        "eventDomain": {
+          "type": "string",
+          "default": "drug_era",
+          "enum": [
+            "drug_era",
+            "drug_exposure",
+            "procedure_occurrence"
+          ],
+          "description": "OMOP domain table containing treatment events."
+        },
+        "eventConceptIds": {
+          "type": "string",
+          "default": "1118084,1124300,1125315,1177480,1112807",
+          "description": "Comma-separated treatment concept_id values (leave blank for top 8)."
+        },
+        "combinationWindow": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 0,
+          "maximum": 365,
+          "description": "Maximum overlap start-date gap (days) merged into a combination therapy."
+        },
+        "minEraDuration": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 365,
+          "description": "Minimum duration (days) for a treatment era to enter the pathway."
+        },
+        "maxPathLength": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 8,
+          "description": "Maximum sequential lines tracked per person."
+        },
+        "collapseRepeats": {
+          "type": "boolean",
+          "default": true,
+          "description": "Collapse consecutive identical treatment lines."
+        },
+        "allowBeforeIndex": {
+          "type": "boolean",
+          "default": false,
+          "description": "Include treatment eras starting before target cohort index date."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand concepts via concept_ancestor."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Roll up rare pathways strictly below this threshold with complementary protection."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "transitions": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

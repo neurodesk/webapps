@@ -1,0 +1,493 @@
+import { tableAccessor } from './loader.js';
+import {
+  formatPercent,
+  formatSuppressedPercent,
+  isSuppressedCount,
+  suppressSmallCell,
+  toCsv,
+} from './privacy.js';
+import { isKnownOmopTable } from './schema.js';
+
+const SOURCE_VALUE_TABLES = [
+  { table: 'condition_occurrence', domain: 'Condition', conceptCol: 'condition_concept_id', sourceCol: 'condition_source_value' },
+  { table: 'drug_exposure', domain: 'Drug', conceptCol: 'drug_concept_id', sourceCol: 'drug_source_value' },
+  { table: 'procedure_occurrence', domain: 'Procedure', conceptCol: 'procedure_concept_id', sourceCol: 'procedure_source_value' },
+  { table: 'measurement', domain: 'Measurement', conceptCol: 'measurement_concept_id', sourceCol: 'measurement_source_value' },
+  { table: 'observation', domain: 'Observation', conceptCol: 'observation_concept_id', sourceCol: 'observation_source_value' },
+  { table: 'device_exposure', domain: 'Device', conceptCol: 'device_concept_id', sourceCol: 'device_source_value' },
+  { table: 'visit_occurrence', domain: 'Visit', conceptCol: 'visit_concept_id', sourceCol: 'visit_source_value' },
+];
+
+const STOP_WORDS = new Set(['of', 'the', 'and', 'or', 'in', 'with', 'without', 'for', 'to', 'by', 'on', 'a', 'an', 'nos', 'unspecified']);
+
+function tokenize(text) {
+  if (!text) return [];
+  return String(text)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(tok => tok.length >= 2 && !STOP_WORDS.has(tok));
+}
+
+/**
+ * Preserve punctuation (like LOINC hyphens `2345-7` or ICD-10 dots `K92.2`) so distinct
+ * coding systems never collide by stripping delimiters.
+ */
+function normalizeCode(code) {
+  return String(code ?? '').trim().toLowerCase();
+}
+
+function extractSourceEntries(tables, { includeMappedSources = true } = {}) {
+  // Mode A: Dedicated raw source code CSV (ONLY non-OMOP tables — never CDM metadata/vocabulary tables!)
+  for (const [name, tbl] of Object.entries(tables)) {
+    if (isKnownOmopTable(name)) continue;
+    const acc = tableAccessor(tbl);
+    const codeCol = ['source_code', 'code', 'local_code', 'icd_code', 'source_value'].find(c => acc.has(c));
+    const descCol = ['source_code_description', 'source_name', 'description', 'name', 'label', 'term'].find(c => acc.has(c));
+    const freqCol = ['frequency', 'count', 'n', 'rows'].find(c => acc.has(c));
+    const domCol = ['domain_id', 'domain'].find(c => acc.has(c));
+    const vocCol = ['source_vocabulary_id', 'vocabulary_id', 'vocabulary', 'coding_system'].find(c => acc.has(c));
+    if (!codeCol && !descCol) continue;
+
+    const cIdx = codeCol ? acc.index(codeCol) : -1;
+    const dIdx = descCol ? acc.index(descCol) : -1;
+    const fIdx = freqCol ? acc.index(freqCol) : -1;
+    const domIdx = domCol ? acc.index(domCol) : -1;
+    const vocIdx = vocCol ? acc.index(vocCol) : -1;
+    const entries = [];
+    for (const r of acc.rows) {
+      const code = cIdx >= 0 && r[cIdx] !== null ? String(r[cIdx]).trim() : '';
+      const desc = dIdx >= 0 && r[dIdx] !== null ? String(r[dIdx]).trim() : '';
+      if (!code && !desc) continue;
+      const freq = fIdx >= 0 && r[fIdx] !== null && Number.isFinite(Number(r[fIdx])) ? Math.max(1, Number(r[fIdx])) : 1;
+      const dom = domIdx >= 0 && r[domIdx] ? String(r[domIdx]).trim() : '';
+      const voc = vocIdx >= 0 && r[vocIdx] ? String(r[vocIdx]).trim() : '';
+      entries.push({
+        sourceTable: name,
+        sourceCode: code || desc,
+        sourceDescription: desc || code,
+        sourceDomain: dom,
+        sourceVocabulary: voc,
+        frequency: freq,
+        existingConceptId: 0,
+      });
+    }
+    if (entries.length) return { mode: 'source-code-list', entries };
+  }
+
+  // Mode B: Extract distinct *_source_value codes from OMOP clinical tables
+  const agg = new Map();
+  for (const cfg of SOURCE_VALUE_TABLES) {
+    const acc = tableAccessor(tables[cfg.table]);
+    if (!acc) continue;
+    const sIdx = acc.index(cfg.sourceCol);
+    const cIdx = acc.index(cfg.conceptCol);
+    if (sIdx < 0) continue;
+    for (const r of acc.rows) {
+      const rawVal = r[sIdx];
+      if (rawVal === null || rawVal === '') continue;
+      const cid = cIdx >= 0 && r[cIdx] !== null ? Number(r[cIdx]) : 0;
+      if (!includeMappedSources && cid > 0) continue;
+      const code = String(rawVal).trim();
+      if (!code) continue;
+      const key = `${cfg.domain}\t${code}`;
+      let entry = agg.get(key);
+      if (!entry) {
+        entry = {
+          sourceTable: cfg.table,
+          sourceCode: code,
+          sourceDescription: code,
+          sourceDomain: cfg.domain,
+          frequency: 0,
+          unmappedFrequency: 0,
+          existingConceptId: cid > 0 ? cid : 0,
+        };
+        agg.set(key, entry);
+      }
+      entry.frequency += 1;
+      if (!cid) entry.unmappedFrequency += 1;
+      if (!entry.existingConceptId && cid > 0) entry.existingConceptId = cid;
+    }
+  }
+  return { mode: 'omop-source-values', entries: [...agg.values()] };
+}
+
+/**
+ * Usagi-style local lexical (TF-IDF cosine + Jaccard) and domain-checked exact concept_code matcher.
+ * All automated candidates are marked SUGGESTED / NEEDS_REVIEW (never silently human-approved)
+ * and exported as a draft OMOP CDM `source_to_concept_map.csv` for human review before ETL.
+ */
+export function mapSourceCodes(bundle, params = {}) {
+  const { tables } = bundle;
+  const conceptTable = tableAccessor(tables.concept);
+  if (!conceptTable || !conceptTable.rows.length) {
+    throw new Error('OMOP concept table is required to match source codes.');
+  }
+
+  const domainFilter = String(params.domain ?? 'all').trim();
+  const minScore = Math.max(0, Math.min(1, Number(params.minScore ?? 0.6)));
+  const unmappedOnly = Boolean(params.unmappedOnly);
+  const sourceVocabularyId = String(params.sourceVocabularyId ?? 'LOCAL_SOURCE').trim() || 'LOCAL_SOURCE';
+  const minCellCount = Math.max(0, Number(params.minCellCount ?? 0));
+
+  const idIdx = conceptTable.index('concept_id');
+  const nameIdx = conceptTable.index('concept_name');
+  const domIdx = conceptTable.index('domain_id');
+  const vocIdx = conceptTable.index('vocabulary_id');
+  const stdIdx = conceptTable.index('standard_concept');
+  const codeIdx = conceptTable.index('concept_code');
+  const invIdx = conceptTable.index('invalid_reason');
+
+  const mapsTo = new Map();
+  const relTable = tableAccessor(tables.concept_relationship);
+  if (relTable) {
+    const c1 = relTable.index('concept_id_1');
+    const c2 = relTable.index('concept_id_2');
+    const rIdx = relTable.index('relationship_id');
+    const rInv = relTable.index('invalid_reason');
+    if (c1 >= 0 && c2 >= 0 && rIdx >= 0) {
+      for (const r of relTable.rows) {
+        if (r[rIdx] !== 'Maps to') continue;
+        if (rInv >= 0 && r[rInv]) continue;
+        const src = Number(r[c1]);
+        const dst = Number(r[c2]);
+        if (Number.isFinite(src) && Number.isFinite(dst) && !mapsTo.has(src)) {
+          mapsTo.set(src, dst);
+        }
+      }
+    }
+  }
+
+  const byId = new Map();
+  const byExactCode = new Map();
+  const knownVocabularies = new Set();
+  const standardConcepts = [];
+
+  for (const r of conceptTable.rows) {
+    const cid = Number(r[idIdx]);
+    if (!Number.isFinite(cid)) continue;
+    const inv = invIdx >= 0 ? (r[invIdx] ?? '') : '';
+    const c = {
+      concept_id: cid,
+      concept_name: nameIdx >= 0 ? (r[nameIdx] ?? '') : '',
+      domain_id: domIdx >= 0 ? (r[domIdx] ?? '') : '',
+      vocabulary_id: vocIdx >= 0 ? (r[vocIdx] ?? '') : '',
+      standard_concept: stdIdx >= 0 ? (r[stdIdx] ?? '') : '',
+      concept_code: codeIdx >= 0 ? (r[codeIdx] ?? '') : '',
+      invalid_reason: inv,
+    };
+    byId.set(cid, c);
+    if (c.vocabulary_id) knownVocabularies.add(c.vocabulary_id.toLowerCase());
+    if (c.concept_code) {
+      const norm = normalizeCode(c.concept_code);
+      if (norm) {
+        let list = byExactCode.get(norm);
+        if (!list) {
+          list = [];
+          byExactCode.set(norm, list);
+        }
+        list.push(c);
+      }
+    }
+    if (c.standard_concept === 'S' && !inv) {
+      if (domainFilter !== 'all' && c.domain_id.toLowerCase() !== domainFilter.toLowerCase()) continue;
+      standardConcepts.push(c);
+    }
+  }
+
+  // Inverted TF-IDF index over valid standard concept names
+  const docFreq = new Map();
+  const conceptVecs = standardConcepts.map(c => {
+    const toks = tokenize(c.concept_name);
+    const tf = new Map();
+    for (const t of toks) tf.set(t, (tf.get(t) ?? 0) + 1);
+    for (const t of tf.keys()) docFreq.set(t, (docFreq.get(t) ?? 0) + 1);
+    return { concept: c, tf, norm: 0 };
+  });
+
+  const N = Math.max(1, standardConcepts.length);
+  const inverted = new Map();
+  for (let i = 0; i < conceptVecs.length; i += 1) {
+    const entry = conceptVecs[i];
+    let sumSq = 0;
+    for (const [tok, count] of entry.tf.entries()) {
+      const idf = Math.log((N + 1) / ((docFreq.get(tok) ?? 0) + 1)) + 1;
+      const w = count * idf;
+      entry.tf.set(tok, w);
+      sumSq += w * w;
+      let postings = inverted.get(tok);
+      if (!postings) {
+        postings = [];
+        inverted.set(tok, postings);
+      }
+      postings.push(i);
+    }
+    entry.norm = Math.sqrt(sumSq) || 1;
+  }
+
+  const extracted = extractSourceEntries(tables, { includeMappedSources: !unmappedOnly });
+  let entries = extracted.entries;
+  if (domainFilter !== 'all') {
+    entries = entries.filter(e => !e.sourceDomain || e.sourceDomain.toLowerCase() === domainFilter.toLowerCase());
+  }
+  entries.sort((a, b) => b.frequency - a.frequency || a.sourceCode.localeCompare(b.sourceCode));
+
+  if (!entries.length) {
+    throw new Error(unmappedOnly
+      ? 'No unmapped source codes (concept_id = 0) found in the selected domain. Uncheck "Unmapped codes only" to audit all source codes.'
+      : 'No source codes found. Load an OMOP dataset with *_source_value columns or a CSV with source_code / description alongside concept.csv.');
+  }
+
+  const scored = [];
+  let suggestedCount = 0;
+  let reviewCount = 0;
+  let unmappedOutCount = 0;
+  let exactCodeMatches = 0;
+  let suppressedRareCount = 0;
+
+  for (const item of entries) {
+    // When small-cell suppression is enabled, redact rare raw source values so unique/rare free-text identifiers never leak
+    const isRareSource = isSuppressedCount(item.frequency, minCellCount);
+    if (isRareSource) suppressedRareCount += 1;
+
+    let best = null;
+    let bestScore = 0;
+    let matchMethod = 'none';
+
+    const domainMatches = target => (
+      (!item.sourceDomain || target.domain_id.toLowerCase() === item.sourceDomain.toLowerCase())
+      && (domainFilter === 'all' || target.domain_id.toLowerCase() === domainFilter.toLowerCase())
+    );
+
+    // 1. Exact concept_code lookup (preserving punctuation, enforcing vocabulary/domain/description agreement!)
+    const normCode = normalizeCode(item.sourceCode);
+    const codeHits = byExactCode.get(normCode) ?? [];
+    const declaredVocab = (
+      item.sourceVocabulary
+      || (knownVocabularies.has(sourceVocabularyId.toLowerCase()) ? sourceVocabularyId : '')
+    ).toLowerCase();
+    const hasIndependentDesc = Boolean(
+      item.sourceDescription
+      && normalizeCode(item.sourceDescription) !== normCode
+      && /[a-z]{2,}/i.test(item.sourceDescription),
+    );
+    const descTokens = hasIndependentDesc ? new Set(tokenize(item.sourceDescription)) : null;
+
+    for (const hit of codeHits) {
+      // If a source vocabulary is declared (or sourceVocabularyId is a real OMOP vocabulary), never cross vocabularies
+      if (declaredVocab && hit.vocabulary_id.toLowerCase() !== declaredVocab) continue;
+
+      let target = hit;
+      let via = 'exact_code';
+      if (hit.standard_concept !== 'S') {
+        const mappedId = mapsTo.get(hit.concept_id);
+        if (mappedId && byId.has(mappedId)) {
+          target = byId.get(mappedId);
+          via = 'code_maps_to';
+        }
+      }
+      if (target.standard_concept !== 'S' || target.invalid_reason || !domainMatches(target)) continue;
+
+      // When no vocabulary was declared and an independent textual description exists, require lexical agreement
+      // so a local code like "23457" ("serum glucose") cannot cross vocabularies onto an unrelated SNOMED condition.
+      if (!declaredVocab && descTokens && descTokens.size > 0) {
+        const candToks = new Set([...tokenize(hit.concept_name), ...tokenize(target.concept_name)]);
+        let shared = 0;
+        for (const tok of descTokens) {
+          if (candToks.has(tok)) shared += 1;
+        }
+        if (shared === 0) continue;
+      }
+
+      // Without vocabulary, domain, OR description evidence, an exact code match is ambiguous -> NEEDS_REVIEW only
+      const hasContext = Boolean(declaredVocab || item.sourceDomain || domainFilter !== 'all' || hasIndependentDesc);
+      const score = hasContext ? 1.0 : 0.5;
+      if (score > bestScore) {
+        best = target;
+        bestScore = score;
+        matchMethod = via;
+      }
+    }
+
+    // 2. Lexical TF-IDF cosine + Jaccard similarity over source description/name (domain-enforced)
+    const queryText = item.sourceDescription !== item.sourceCode
+      ? item.sourceDescription
+      : (byId.get(item.existingConceptId)?.concept_name ?? item.sourceCode);
+    const qToks = tokenize(queryText);
+    if (bestScore < 0.95 && qToks.length) {
+      const qTf = new Map();
+      for (const t of qToks) qTf.set(t, (qTf.get(t) ?? 0) + 1);
+      let qNormSq = 0;
+      const candDots = new Map();
+      for (const [tok, cnt] of qTf.entries()) {
+        const idf = Math.log((N + 1) / ((docFreq.get(tok) ?? 0) + 1)) + 1;
+        const qw = cnt * idf;
+        qTf.set(tok, qw);
+        qNormSq += qw * qw;
+        for (const cIdx of inverted.get(tok) ?? []) {
+          const cw = conceptVecs[cIdx].tf.get(tok) ?? 0;
+          candDots.set(cIdx, (candDots.get(cIdx) ?? 0) + qw * cw);
+        }
+      }
+      const qNorm = Math.sqrt(qNormSq) || 1;
+      for (const [cIdx, dot] of candDots.entries()) {
+        const entry = conceptVecs[cIdx];
+        if (!domainMatches(entry.concept)) continue;
+        const cosine = dot / (qNorm * entry.norm);
+        let inter = 0;
+        for (const tok of qTf.keys()) {
+          if (entry.tf.has(tok)) inter += 1;
+        }
+        const jaccard = inter / (qTf.size + entry.tf.size - inter);
+        const combined = Math.min(0.99, 0.7 * cosine + 0.3 * jaccard);
+        if (combined > bestScore) {
+          best = entry.concept;
+          bestScore = combined;
+          matchMethod = 'tfidf_lexical';
+        }
+      }
+    }
+
+    if (matchMethod === 'exact_code' || matchMethod === 'code_maps_to') {
+      exactCodeMatches += 1;
+    }
+
+    const roundedScore = Number(bestScore.toFixed(3));
+    let status = 'UNMAPPED';
+    if (best && roundedScore >= minScore) {
+      status = 'SUGGESTED';
+      suggestedCount += 1;
+    } else if (best && roundedScore >= Math.max(0.25, minScore * 0.5)) {
+      status = 'NEEDS_REVIEW';
+      reviewCount += 1;
+    } else {
+      unmappedOutCount += 1;
+    }
+
+    scored.push({
+      ...item,
+      safeSourceCode: isRareSource ? '[redacted rare value]' : item.sourceCode,
+      safeSourceDescription: isRareSource ? '[redacted rare value]' : item.sourceDescription,
+      isRareSource,
+      status,
+      score: roundedScore,
+      matchMethod,
+      target: best,
+    });
+  }
+
+  const headers = [
+    'source_code',
+    'source_description',
+    'source_table',
+    'frequency',
+    'status',
+    'match_score',
+    'match_method',
+    'target_concept_id',
+    'target_concept_name',
+    'target_domain',
+    'target_vocabulary',
+  ];
+
+  const rows = scored.map(s => [
+    s.safeSourceCode,
+    s.safeSourceDescription,
+    s.sourceTable,
+    suppressSmallCell(s.frequency, minCellCount),
+    s.status,
+    s.score,
+    s.matchMethod,
+    s.target ? s.target.concept_id : 0,
+    s.target ? s.target.concept_name : 'No matching concept',
+    s.target ? s.target.domain_id : '—',
+    s.target ? s.target.vocabulary_id : '—',
+  ]);
+
+  // Draft OMOP CDM source_to_concept_map CSV (human review required before ETL!)
+  const stcmHeaders = [
+    'source_code',
+    'source_concept_id',
+    'source_vocabulary_id',
+    'source_code_description',
+    'target_concept_id',
+    'target_vocabulary_id',
+    'valid_start_date',
+    'valid_end_date',
+    'invalid_reason',
+  ];
+  const stcmRows = scored
+    .filter(s => s.status === 'SUGGESTED' && s.target && !s.isRareSource)
+    .map(s => [
+      s.sourceCode,
+      0,
+      sourceVocabularyId,
+      s.sourceDescription,
+      s.target.concept_id,
+      s.target.vocabulary_id,
+      '1970-01-01',
+      '2099-12-31',
+      '',
+    ]);
+
+  // Complementary suppression on status buckets so Total - other buckets cannot recover a masked bucket
+  const rawBuckets = [
+    { label: `Suggested (>= ${minScore})`, value: suggestedCount },
+    { label: 'Needs review', value: reviewCount },
+    { label: 'Unmapped', value: unmappedOutCount },
+  ];
+  const bucketSup = rawBuckets.map(b => isSuppressedCount(b.value, minCellCount));
+  if (bucketSup.filter(Boolean).length === 1) {
+    let minVal = Infinity;
+    let minIdx = -1;
+    rawBuckets.forEach((b, idx) => {
+      if (!bucketSup[idx] && b.value > 0 && b.value < minVal) {
+        minVal = b.value;
+        minIdx = idx;
+      }
+    });
+    if (minIdx >= 0) bucketSup[minIdx] = true;
+  }
+  const statusBuckets = rawBuckets.filter((_, idx) => !bucketSup[idx]);
+
+  return {
+    headers,
+    rows: rows.slice(0, 500),
+    count: rows.length,
+    csv: toCsv(headers, rows, { spreadsheetSafe: true }),
+    transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
+    stcmCsv: toCsv(stcmHeaders, stcmRows, { spreadsheetSafe: true }),
+    stats: {
+      'Source Codes': suppressSmallCell(scored.length, minCellCount),
+      'Suggested': bucketSup[0] ? `[suppressed]` : String(suggestedCount),
+      'Needs Review': bucketSup[1] ? `[suppressed]` : String(reviewCount),
+      'Unmapped': bucketSup[2] ? `[suppressed]` : String(unmappedOutCount),
+      'Match Rate': minCellCount > 0
+        ? formatSuppressedPercent(suggestedCount, scored.length, minCellCount)
+        : formatPercent(suggestedCount, scored.length),
+      'Exact Code Hits': suppressSmallCell(exactCodeMatches, minCellCount),
+    },
+    details: {
+      mode: extracted.mode,
+      totalCodes: suppressSmallCell(scored.length, minCellCount),
+      suggestedCount: bucketSup[0] ? '[suppressed]' : String(suggestedCount),
+      reviewCount: bucketSup[1] ? '[suppressed]' : String(reviewCount),
+      unmappedCount: bucketSup[2] ? '[suppressed]' : String(unmappedOutCount),
+      suppressedRareSources: suppressedRareCount,
+      stcmCount: stcmRows.length,
+      minScore,
+      domainFilter,
+      minCellCount,
+    },
+    plot: statusBuckets.length
+      ? {
+          kind: 'hbar',
+          title: 'Usagi-style source code mapping suggestions',
+          xLabel: 'Source codes',
+          items: statusBuckets,
+        }
+      : null,
+    note: `Matched ${suppressSmallCell(scored.length, minCellCount)} source codes against ${standardConcepts.length.toLocaleString('en-US')} standard concepts (${bucketSup[0] ? '[suppressed]' : suggestedCount} suggested at score >= ${minScore}). Review all suggested mappings in draft source_to_concept_map.csv before loading into ETL.`,
+  };
+}

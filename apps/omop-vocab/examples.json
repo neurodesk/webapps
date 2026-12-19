@@ -1,0 +1,25 @@
+[
+  {
+    "id": "eunomia-acetaminophen-set",
+    "label": "OHDSI Eunomia GiBleed · Acetaminophen concept set (1125315)",
+    "description": "Expands RxNorm ingredient Acetaminophen (1125315) across 65,690 concept_ancestor links in OHDSI EunomiaDatasets GiBleed (Apache-2.0).",
+    "expectedResult": "Resolves 7 Acetaminophen drug concepts and exports an ATLAS-compatible Concept Set JSON.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "seedConceptIds": "1125315",
+        "includeDescendants": true,
+        "includeMapped": true
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

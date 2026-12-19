@@ -1,0 +1,49 @@
+[
+  {
+    "id": "ohdsi-schuemie2018-calibration",
+    "label": "OHDSI EmpiricalCalibration (Schuemie 2018) · Dabigatran vs Warfarin",
+    "description": "Published Optum US claims observational study estimates (Graham 2015 PS-adjusted and Southworth 2013 unadjusted) for Dabigatran vs Warfarin and GI hemorrhage with 98 negative controls from OHDSI/EmpiricalCalibration (Apache-2.0; Schuemie et al., PNAS 2018).",
+    "expectedResult": "Pools both study arms via DerSimonian-Laird random effects (I^2 = 95.4%), applies per-site empirical null calibration across 98 negative controls (excluding positive controls) and plots calibrated vs uncalibrated estimates.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "ohdsi_schuemie2018_dabigatran_calibration.csv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bfc6742372b707ed1edd59dd03dc1394cbf75c9f/omop/clinical-examples-v1/ohdsi_schuemie2018_dabigatran_calibration.csv",
+        "sha256": "9cda4932fd607defb4e628a45c3615105cb29014c1cc8481199756856c7fa07a",
+        "bytes": 25991
+      }
+    ]
+  },
+  {
+    "id": "eunomia-meta-empirical-calibration",
+    "label": "OHDSI Eunomia GiBleed · Local CDM era demo",
+    "description": "Estimates calendar-era Celecoxib (1118084) vs Diclofenac (1124300) GI Hemorrhage (192671) rate ratios alongside 7 negative controls in GiBleed (Apache-2.0) and runs DerSimonian-Laird pooling plus Schuemie empirical null calibration.",
+    "expectedResult": "Reports fixed and random-effects pooled RRs, I^2/tau heterogeneity, empirical null (mu, sigma), calibrated RR/CI/p-value and a forest plot.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "targetConceptIds": "1118084",
+        "comparatorConceptIds": "1124300",
+        "outcomeConceptIds": "192671",
+        "negativeControlIds": "40481087,4112343,260139,372328,28060,81151,378001",
+        "followUpDays": 365,
+        "minCellCount": 5
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

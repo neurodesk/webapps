@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-sccs",
+  "title": "Self-Controlled Case Series",
+  "description": "Estimate incidence rate ratios via Farrington SCCS models.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Fit Farrington SCCS conditional Poisson model",
+      "description": "Self-Controlled Case Series (Farrington 1995) safety workflow: uses cases only to control for all time-invariant confounders, splits observed person-time into baseline, optional pre-exposure and exposed risk windows, and estimates IRRs, 95% CIs and p-values via conditional Poisson MLE.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM ZIP archive or table files.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "exposureDomain": {
+          "type": "string",
+          "default": "drug_era",
+          "enum": [
+            "drug_era",
+            "drug_exposure"
+          ],
+          "description": "OMOP domain table defining exposure risk windows."
+        },
+        "exposureConceptIds": {
+          "type": "string",
+          "default": "1118084",
+          "description": "Exposure concept_id values."
+        },
+        "outcomeDomain": {
+          "type": "string",
+          "default": "condition_occurrence",
+          "enum": [
+            "condition_occurrence",
+            "procedure_occurrence",
+            "drug_exposure"
+          ],
+          "description": "OMOP domain table defining outcome events."
+        },
+        "outcomeConceptIds": {
+          "type": "string",
+          "default": "192671",
+          "description": "Outcome concept_id values."
+        },
+        "riskWindowStartOffset": {
+          "type": "integer",
+          "default": 0,
+          "minimum": -90,
+          "maximum": 365,
+          "description": "Days offset from exposure start date for risk window start."
+        },
+        "riskWindowEndOffset": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 0,
+          "maximum": 365,
+          "description": "Days added after exposure end date for risk window end."
+        },
+        "preExposureDays": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 180,
+          "description": "Optional pre-exposure diagnostic window length (days before exposure start)."
+        },
+        "naivePeriodDays": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 730,
+          "description": "Initial observation period washout excluded from risk and events (days)."
+        },
+        "firstOutcomeOnly": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use only each case's first observed outcome event."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand concepts via concept_ancestor."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress non-zero event counts strictly below this threshold with complementary protection."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "personWindows": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

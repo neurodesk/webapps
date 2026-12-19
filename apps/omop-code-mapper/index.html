@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Code Mapping Reviewer — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Source codes &amp; vocabulary</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or source codes with concept table" />
+            <span>Choose OMOP ZIP or source CSV + concept</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP archive or raw source code CSV alongside Athena concept.csv.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Matching settings</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="domain">
+            <span>Target OMOP domain</span>
+            <select id="domain">
+              <option value="all">All domains</option>
+              <option value="Condition">Condition</option>
+              <option value="Drug">Drug</option>
+              <option value="Measurement">Measurement</option>
+              <option value="Procedure">Procedure</option>
+              <option value="Observation">Observation</option>
+              <option value="Device">Device</option>
+              <option value="Visit">Visit</option>
+            </select>
+          </label>
+          <label class="nd-field" for="minScore">
+            <span>Suggestion score threshold (0–1)</span>
+            <input id="minScore" type="number" min="0" max="1" step="0.05" value="0.6" />
+          </label>
+          <label class="nd-check" for="unmappedOnly">
+            <input id="unmappedOnly" type="checkbox" />
+            <span>Unmapped codes only (concept_id = 0)</span>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Export &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="sourceVocabularyId">
+                <span>Source vocabulary ID</span>
+                <input id="sourceVocabularyId" type="text" value="LOCAL_SOURCE" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Match source codes</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP archive or local source code CSV with Athena concept.csv here, or choose an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Code Mapping Reviewer workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Your source code lists and Athena vocabulary tables stay in this browser. Licensed vocabularies are never uploaded or redistributed.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

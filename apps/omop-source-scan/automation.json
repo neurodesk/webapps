@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-source-scan",
+  "title": "Source Schema Scanner",
+  "description": "Profile raw clinical tables with small-cell censoring.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Scan clinical source schema",
+      "description": "Profile local clinical CSV, TSV, Parquet or ZIP tables before OMOP ETL: infer data types, date formats, missingness, key candidates, small-cell-censored value frequencies, starter OMOP mapping JSON and DuckDB ETL SQL.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "Raw clinical or OMOP source tables (CSV, TSV, Parquet or ZIP archive).",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Censor value frequencies strictly below this threshold for safe sharing."
+        },
+        "maxValuesPerColumn": {
+          "type": "integer",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Maximum top frequent values listed per column."
+        },
+        "maxSampleRows": {
+          "type": "integer",
+          "default": 50000,
+          "minimum": 100,
+          "maximum": 500000,
+          "description": "Maximum rows profiled per table."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mappingSpec": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sql": {
+          "type": "file:text",
+          "mediaType": "text/sql",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

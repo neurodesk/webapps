@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-propensity",
+  "title": "Propensity & Balance",
+  "description": "Fit propensity scores, match or weight cohorts and SMDs.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Fit propensity score model and balance cohorts",
+      "description": "CohortMethod-Lite comparative-effectiveness workflow: fits L2-regularized logistic propensity scores over baseline demographics, Charlson index, utilization and top conditions, evaluates Walker preference-score equipoise, runs 1:1/1:k caliper matching or stabilized ATE/ATT IPTW, and plots before/after Austin SMDs.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM ZIP archive or table files.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "cohortDomain": {
+          "type": "string",
+          "default": "drug_era",
+          "enum": [
+            "drug_era",
+            "drug_exposure",
+            "condition_occurrence",
+            "procedure_occurrence",
+            "cohort"
+          ],
+          "description": "OMOP domain table defining target and comparator entry."
+        },
+        "targetConceptIds": {
+          "type": "string",
+          "default": "1118084",
+          "description": "Target concept_id or cohort_definition_id values."
+        },
+        "comparatorConceptIds": {
+          "type": "string",
+          "default": "1124300",
+          "description": "Comparator concept_id or cohort_definition_id values."
+        },
+        "outcomeConceptIds": {
+          "type": "string",
+          "default": "192671",
+          "description": "Optional outcome concept_id values carried into the adjusted feature CSV."
+        },
+        "method": {
+          "type": "string",
+          "default": "match_1_to_1",
+          "enum": [
+            "match_1_to_1",
+            "match_1_to_k",
+            "iptw_ate",
+            "iptw_att"
+          ],
+          "description": "Propensity score adjustment strategy."
+        },
+        "caliperSd": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0.01,
+          "maximum": 2,
+          "description": "Caliper width in standard deviations of logit(PS)."
+        },
+        "matchRatio": {
+          "type": "integer",
+          "default": 2,
+          "minimum": 2,
+          "maximum": 5,
+          "description": "Maximum comparator matches per target in 1:k matching."
+        },
+        "trimPct": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 10,
+          "description": "Upper-tail percentile cap applied to IPTW weights (comparator weights only for ATT)."
+        },
+        "regularization": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0.01,
+          "maximum": 100,
+          "description": "L2 ridge penalty lambda for logistic regression."
+        },
+        "topCovariates": {
+          "type": "integer",
+          "default": 8,
+          "minimum": 0,
+          "maximum": 15,
+          "description": "Number of top prevalent baseline binary conditions included in the PS model."
+        },
+        "lookbackDays": {
+          "type": "integer",
+          "default": 365,
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "Baseline covariate lookback window in days."
+        },
+        "followUpDays": {
+          "type": "integer",
+          "default": 365,
+          "minimum": 1,
+          "maximum": 3650,
+          "description": "Outcome follow-up horizon in days."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand concepts via concept_ancestor."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress non-zero summary counts strictly below this threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "balance": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Measurement &amp; Unit Auditor — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP measurements</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or lab CSV" />
+            <span>Choose OMOP ZIP or lab CSV</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP measurement table or raw lab CSV with value and unit columns.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">UCUM harmonization</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="targetUnitSystem">
+            <span>Target unit system</span>
+            <select id="targetUnitSystem">
+              <option value="conventional">Conventional (mg/dL, g/dL, °C, kg, cm)</option>
+              <option value="si">SI (mmol/L, umol/L, g/L, °C, kg, cm)</option>
+            </select>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Filter &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="conceptIds">
+                <span>Measurement concept IDs (blank = all)</span>
+                <input id="conceptIds" type="text" placeholder="e.g. 3004501,3016723" value="" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Audit &amp; harmonize units</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive or lab CSV here, or choose an example to audit measurement units and UCUM conversions.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Measurement and Unit Auditor workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Measurement unit auditing and UCUM conversions run locally inside your browser. Small-cell suppression applies to the aggregate unit-audit report only; the downloadable UCUM-harmonized measurements CSV is a row-level export (up to 50,000 rows) that preserves individual source values and is excluded from cross-app handoff.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

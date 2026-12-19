@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Propensity &amp; Balance — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables" />
+            <span>Choose OMOP bundle or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP CDM ZIP, CSV, TSV or Parquet tables for PS balancing.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Propensity score &amp; adjustment</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="cohortDomain">
+            <span>Exposure / entry domain</span>
+            <select id="cohortDomain">
+              <option value="drug_era">Drug Era</option>
+              <option value="drug_exposure">Drug Exposure</option>
+              <option value="condition_occurrence">Condition Occurrence</option>
+              <option value="procedure_occurrence">Procedure Occurrence</option>
+              <option value="cohort">Cohort table (cohort_definition_id)</option>
+            </select>
+          </label>
+          <label class="nd-field" for="targetConceptIds">
+            <span>Target concept or cohort IDs</span>
+            <input id="targetConceptIds" type="text" placeholder="e.g. 1118084" value="1118084" />
+          </label>
+          <label class="nd-field" for="comparatorConceptIds">
+            <span>Comparator concept or cohort IDs</span>
+            <input id="comparatorConceptIds" type="text" placeholder="e.g. 1124300" value="1124300" />
+          </label>
+          <label class="nd-field" for="method">
+            <span>Adjustment method</span>
+            <select id="method">
+              <option value="match_1_to_1">1:1 Caliper matching (logit PS)</option>
+              <option value="match_1_to_k">1:k Caliper matching (logit PS)</option>
+              <option value="iptw_ate">Stabilized IPTW (ATE)</option>
+              <option value="iptw_att">IPTW (ATT)</option>
+            </select>
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Model, caliper &amp; outcome</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="outcomeConceptIds">
+                <span>Outcome concept IDs (optional)</span>
+                <input id="outcomeConceptIds" type="text" placeholder="e.g. 192671" value="192671" />
+              </label>
+              <label class="nd-field" for="caliperSd">
+                <span>Caliper (× SD of logit PS)</span>
+                <input id="caliperSd" type="number" min="0.01" max="2" step="any" value="0.2" />
+              </label>
+              <label class="nd-field" for="matchRatio">
+                <span>Max controls per target (1:k)</span>
+                <input id="matchRatio" type="number" min="2" max="5" step="1" value="2" />
+              </label>
+              <label class="nd-field" for="trimPct">
+                <span>Upper-tail IPTW weight cap (%)</span>
+                <input id="trimPct" type="number" min="0" max="10" step="0.5" value="1" />
+              </label>
+              <label class="nd-field" for="regularization">
+                <span>L2 ridge penalty (λ)</span>
+                <input id="regularization" type="number" min="0.01" max="100" step="any" value="1" />
+              </label>
+              <label class="nd-field" for="topCovariates">
+                <span>Top baseline conditions in PS model</span>
+                <input id="topCovariates" type="number" min="0" max="15" step="1" value="8" />
+              </label>
+              <label class="nd-field" for="lookbackDays">
+                <span>Baseline lookback (days)</span>
+                <input id="lookbackDays" type="number" min="0" max="3650" step="1" value="365" />
+              </label>
+              <label class="nd-field" for="followUpDays">
+                <span>Outcome follow-up (days)</span>
+                <input id="followUpDays" type="number" min="1" max="3650" step="1" value="365" />
+              </label>
+              <label class="nd-check" for="includeDescendants">
+                <input id="includeDescendants" type="checkbox" checked />
+                <span>Expand concepts via concept_ancestor</span>
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="0" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Fit PS &amp; balance cohorts</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to fit propensity scores and evaluate covariate balance.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Propensity and Balance workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Propensity score modeling, matching and weighting run strictly in this browser. Patient-level adjusted CSVs contain subject_id and index dates; apply small-cell suppression before sharing balance diagnostics.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

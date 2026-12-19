@@ -56,6 +56,7 @@ export const MODALITIES = new Map([
   ['genetic-association', 'Genetic association'],
   ['tabular', 'Tabular data'],
   ['measurements', 'Measurements'],
+  ['clinical-ehr', 'Clinical EHR / OMOP'],
 ]);
 export const INPUT_FORMATS = new Map([
   ['dicom', 'DICOM'],
@@ -83,6 +84,10 @@ export const INPUT_FORMATS = new Map([
   ['tsv', 'TSV'],
   ['csv', 'CSV'],
   ['table', 'CSV/TSV'],
+  ['parquet', 'Parquet'],
+  ['omop-cdm', 'OMOP CDM'],
+  ['json', 'JSON'],
+  ['zip', 'ZIP'],
   ['tractogram', 'TRX/TRK/TCK'],
   ['transform', 'ANTs/affine'],
 ]);

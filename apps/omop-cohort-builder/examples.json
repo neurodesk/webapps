@@ -1,0 +1,29 @@
+[
+  {
+    "id": "eunomia-celecoxib-new-users",
+    "label": "OHDSI Eunomia GiBleed · Celecoxib new users (1118084)",
+    "description": "Adult new users of celecoxib (RxNorm 1118084) with at least 365 days prior observation in OHDSI EunomiaDatasets GiBleed (Apache-2.0).",
+    "expectedResult": "Identifies 1,800 qualifying celecoxib cohort subjects with attrition funnel, SQL and Circe JSON.",
+    "license": "Apache-2.0",
+    "automation": {
+      "parameters": {
+        "cohortDefinitionId": 1,
+        "entryDomain": "drug_era",
+        "entryConceptIds": "1118084",
+        "priorObsDays": 365,
+        "minAge": 18,
+        "maxAge": 120,
+        "firstEventOnly": true
+      }
+    },
+    "files": [
+      {
+        "role": "dataset",
+        "name": "GiBleed_5.3.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/8bdba903904a33857a4efd3499be2cc12e12be35/omop/eunomia-v1/GiBleed_5.3.zip",
+        "sha256": "081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9",
+        "bytes": 6861852
+      }
+    ]
+  }
+]

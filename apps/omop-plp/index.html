@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Patient-Level Prediction — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables" />
+            <span>Choose OMOP bundle or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP CDM ZIP, CSV, TSV or Parquet archive for clinical prediction.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Prediction problem</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="targetDomain">
+            <span>Target population domain</span>
+            <select id="targetDomain">
+              <option value="condition_occurrence">Condition Occurrence</option>
+              <option value="drug_era">Drug Era</option>
+              <option value="drug_exposure">Drug Exposure</option>
+              <option value="procedure_occurrence">Procedure Occurrence</option>
+              <option value="cohort">Cohort table (cohort_definition_id)</option>
+            </select>
+          </label>
+          <label class="nd-field" for="targetConceptIds">
+            <span>Target concept or cohort IDs</span>
+            <input id="targetConceptIds" type="text" placeholder="e.g. 80180" value="80180" />
+          </label>
+          <label class="nd-field" for="outcomeConceptIds">
+            <span>Outcome concept IDs</span>
+            <input id="outcomeConceptIds" type="text" placeholder="e.g. 192671" value="192671" />
+          </label>
+          <label class="nd-field" for="tarEndDays">
+            <span>Prediction horizon (days)</span>
+            <input id="tarEndDays" type="number" min="1" max="3650" step="1" value="365" />
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Model, split &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="testFraction">
+                <span>Held-out test fraction</span>
+                <input id="testFraction" type="number" min="0.1" max="0.5" step="any" value="0.25" />
+              </label>
+              <label class="nd-field" for="regularization">
+                <span>L2 ridge penalty (λ)</span>
+                <input id="regularization" type="number" min="0.01" max="100" step="any" value="1" />
+              </label>
+              <label class="nd-field" for="topCovariates">
+                <span>Top baseline binary predictors</span>
+                <input id="topCovariates" type="number" min="0" max="25" step="1" value="10" />
+              </label>
+              <label class="nd-field" for="lookbackDays">
+                <span>Baseline lookback (days)</span>
+                <input id="lookbackDays" type="number" min="0" max="3650" step="1" value="365" />
+              </label>
+              <label class="nd-field" for="priorObsDays">
+                <span>Minimum prior observation (days)</span>
+                <input id="priorObsDays" type="number" min="0" max="3650" step="1" value="0" />
+              </label>
+              <label class="nd-field" for="seed">
+                <span>Random split seed</span>
+                <input id="seed" type="number" min="0" max="999999" step="1" value="42" />
+              </label>
+              <label class="nd-check" for="requireTimeAtRisk">
+                <input id="requireTimeAtRisk" type="checkbox" checked />
+                <span>Require full time-at-risk for non-cases</span>
+              </label>
+              <label class="nd-check" for="excludePriorOutcome">
+                <input id="excludePriorOutcome" type="checkbox" checked />
+                <span>Exclude subjects with prior outcome</span>
+              </label>
+              <label class="nd-check" for="includeDescendants">
+                <input id="includeDescendants" type="checkbox" checked />
+                <span>Expand concepts via concept_ancestor</span>
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Train &amp; validate model</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to train and validate a patient-level prediction model.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Patient-Level Prediction workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Model training, held-out validation and calibration run strictly inside this browser. Small-cell suppression applies to aggregate metrics and calibration bins only; the optional held-out test predictions CSV is patient-level and unsuppressed.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

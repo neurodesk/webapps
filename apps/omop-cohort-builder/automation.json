@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-cohort-builder",
+  "title": "OMOP Cohort Builder",
+  "description": "Build OMOP cohorts, attrition funnels, SQL and Circe JSON.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Build OMOP cohort",
+      "description": "Define entry events, washout period, age bounds, relative inclusion/exclusion windows and exit strategy, or import an OHDSI Circe JSON definition. Outputs the standard OMOP cohort table, attrition counts, SQL and Circe JSON.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet",
+            "json"
+          ],
+          "description": "An OMOP CDM ZIP archive or table files, optionally paired with a Circe JSON file.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "cohortDefinitionId": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 999999,
+          "description": "Numeric cohort_definition_id written to the output cohort table."
+        },
+        "entryDomain": {
+          "type": "string",
+          "default": "drug_era",
+          "enum": [
+            "drug_era",
+            "drug_exposure",
+            "condition_occurrence",
+            "condition_era",
+            "procedure_occurrence",
+            "measurement",
+            "visit_occurrence"
+          ],
+          "description": "OMOP domain table containing qualifying index events."
+        },
+        "entryConceptIds": {
+          "type": "string",
+          "default": "",
+          "description": "Comma-separated entry concept_id values (leave blank to use an attached Circe JSON)."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand entry and inclusion concepts using concept_ancestor."
+        },
+        "priorObsDays": {
+          "type": "integer",
+          "default": 365,
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "Required continuous observation days prior to index date."
+        },
+        "firstEventOnly": {
+          "type": "boolean",
+          "default": true,
+          "description": "Retain only the earliest qualifying index event per person."
+        },
+        "minAge": {
+          "type": "integer",
+          "default": 18,
+          "minimum": 0,
+          "maximum": 120,
+          "description": "Minimum patient age at index date."
+        },
+        "maxAge": {
+          "type": "integer",
+          "default": 120,
+          "minimum": 0,
+          "maximum": 120,
+          "description": "Maximum patient age at index date."
+        },
+        "inclusionMode": {
+          "type": "string",
+          "default": "none",
+          "enum": [
+            "none",
+            "require",
+            "exclude"
+          ],
+          "description": "Whether to require or exclude an additional clinical criterion."
+        },
+        "inclusionDomain": {
+          "type": "string",
+          "default": "condition_occurrence",
+          "enum": [
+            "condition_occurrence",
+            "drug_era",
+            "drug_exposure",
+            "procedure_occurrence",
+            "measurement"
+          ],
+          "description": "OMOP domain table for the optional inclusion or exclusion criterion."
+        },
+        "inclusionConceptIds": {
+          "type": "string",
+          "default": "",
+          "description": "Comma-separated concept_id values for the optional criterion."
+        },
+        "inclusionWindowStart": {
+          "type": "integer",
+          "default": -365,
+          "minimum": -3650,
+          "maximum": 3650,
+          "description": "Relative start day for the optional criterion window."
+        },
+        "inclusionWindowEnd": {
+          "type": "integer",
+          "default": 0,
+          "minimum": -3650,
+          "maximum": 3650,
+          "description": "Relative end day for the optional criterion window."
+        },
+        "exitStrategy": {
+          "type": "string",
+          "default": "observation_period",
+          "enum": [
+            "observation_period",
+            "fixed_days",
+            "event_end"
+          ],
+          "description": "Rule for assigning cohort_end_date."
+        },
+        "fixedExitDays": {
+          "type": "integer",
+          "default": 365,
+          "minimum": 1,
+          "maximum": 3650,
+          "description": "Duration in days when exitStrategy is fixed_days."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Suppress non-zero attrition counts strictly below this threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sql": {
+          "type": "file:text",
+          "mediaType": "text/sql",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "circe": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

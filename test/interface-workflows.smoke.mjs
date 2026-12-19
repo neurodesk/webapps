@@ -7,6 +7,7 @@ import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
 import { analysisApps } from '../test-utils/analysis-workflows.mjs';
+import { buildCohortMiniOmopZip, buildMiniOmopZip } from '../test-utils/omop-workflow.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { openMobileZarro } from '../test-utils/mobile-imaging.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
@@ -202,6 +203,34 @@ try {
       await run.tap();
       await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
       await expect(page.locator('#resultList .nd-download-btn')).toHaveCount(2);
+      await expect(page.locator('#statusText')).toHaveText('Analysis complete');
+    });
+  }
+  const miniOmopZip = buildMiniOmopZip();
+  const cohortMiniOmopZip = buildCohortMiniOmopZip();
+  for (const { id } of apps.filter(app => app.catalog === 'omop')) {
+    await check(id, async page => {
+      const fixtureZip = id === 'omop-plp' || id === 'omop-meta-calibration' ? cohortMiniOmopZip : miniOmopZip;
+      await page.locator('#datasetInput').setInputFiles(fixtureZip);
+      const run = page.locator('#runButton');
+      await expect(page.locator('#fileInfo')).toHaveText(fixtureZip.name, { timeout: 30_000 });
+      await expect(run).toBeEnabled();
+      const input = page.locator('#inputSection > summary');
+      await input.tap();
+      await expect(page.locator('#fileInfo')).toBeHidden();
+      await input.tap();
+      await expect(page.locator('#fileInfo')).toHaveText(fixtureZip.name);
+      const task = page.locator('#taskSection > summary');
+      await task.tap();
+      await expect(run).toBeHidden();
+      await task.tap();
+      await expect(run).toBeEnabled();
+      if (id === 'omop-cohort-builder') {
+        await page.locator('#entryConceptIds').fill('1118084');
+      }
+      await run.tap();
+      await expect(page.locator('#outputSection')).toHaveAttribute('open', '', { timeout: 30_000 });
+      await expect(page.locator('#resultList .nd-download-btn').first()).toBeVisible();
       await expect(page.locator('#statusText')).toHaveText('Analysis complete');
     });
   }

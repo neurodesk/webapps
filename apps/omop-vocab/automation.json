@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-vocab",
+  "title": "Concept Set Explorer",
+  "description": "Search OMOP vocabularies and resolve ATLAS concept sets.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Resolve OMOP concept set",
+      "description": "Search local OMOP concept tables or expand seed concept IDs and ATLAS Concept Set JSON using concept_ancestor descendants, Maps to relationships and exclusions.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet",
+            "json"
+          ],
+          "description": "An OMOP ZIP archive, Athena vocabulary tables or an ATLAS Concept Set JSON file.",
+          "minimum": 1,
+          "maximum": 32
+        }
+      },
+      "parameters": {
+        "seedConceptIds": {
+          "type": "string",
+          "default": "",
+          "description": "Comma-separated OMOP concept_id seeds to expand."
+        },
+        "excludeConceptIds": {
+          "type": "string",
+          "default": "",
+          "description": "Comma-separated OMOP concept_id values to exclude."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand descendants through concept_ancestor."
+        },
+        "excludeDescendants": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also exclude descendants of excluded concept IDs via concept_ancestor."
+        },
+        "includeMapped": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include non-standard concepts linked via Maps to."
+        },
+        "query": {
+          "type": "string",
+          "default": "",
+          "description": "Case-insensitive text filter when seedConceptIds is empty."
+        },
+        "domain": {
+          "type": "string",
+          "default": "all",
+          "description": "Optional OMOP domain_id filter for text search (e.g. Condition, Drug, Device, Spec Anatomic Site, or all)."
+        },
+        "standardOnly": {
+          "type": "boolean",
+          "default": false,
+          "description": "Limit text search results to standard concepts (S)."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "conceptSet": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

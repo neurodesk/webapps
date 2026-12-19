@@ -180,6 +180,25 @@ site:
         app_id: org.sciget.datascience
         release: datascience-webapps
         executable: datascience-webapps
+    - id: omop
+      host: omopapps.sciget.org
+      webmcp_origin_trial: ''
+      hosting: worker
+      title: OMOP Webapps
+      heading: Run OMOP CDM Tools in Your Browser
+      description: Inspect, validate, map, cohort and analyse OMOP CDM clinical data locally in your browser without uploading patient records.
+      brand:
+        name: SciGet
+        logo: sciget-logo.svg
+        icon: sciget-icon.svg
+        theme: sciget
+        home: https://sciget.org/
+        more_apps: More OMOP web apps
+      desktop:
+        product_name: OMOP Webapps
+        app_id: org.sciget.omop
+        release: omop-webapps
+        executable: omop-webapps
   analytics:
     measurement_id: G-4Z9774J59Y
     period_days: 30
@@ -280,6 +299,21 @@ site:
     - id: scientific-analysis
       title: Scientific Analysis
       description: Assess agreement, explore signals and study networks.
+    - id: cdm-validation
+      title: CDM Validation & Quality
+      description: Inspect OMOP CDM schemas, coverage, completeness and Kahn data quality checks.
+    - id: etl-vocabulary
+      title: ETL & Vocabularies
+      description: Search Athena vocabularies and resolve ATLAS concept sets locally.
+    - id: cohort-phenotyping
+      title: Cohorts & Phenotyping
+      description: Define OMOP patient cohorts, audit attrition and inspect patient timelines.
+    - id: clinical-analytics
+      title: Clinical Analytics
+      description: Extract baseline Table 1 summaries, comorbidity scores and analysis-ready features.
+    - id: privacy-sharing
+      title: Privacy & Safe Sharing
+      description: Audit HIPAA Safe Harbor risk, k-anonymity and complementary small-cell suppression.
     - id: pipelines
       title: Workflows
       description: Run preprocessing pipelines or compose workflows for the desktop suite.
@@ -3972,7 +4006,7 @@ apps:
   - id: table-profile
     path: table-profile
     catalog: datascience
-    also_in: [neuro, msk, dental, preclinical, microscopy, dermatology]
+    also_in: [neuro, msk, dental, preclinical, microscopy, dermatology, omop]
     title: Table Profile
     description: Check column types, missing values and duplicate rows.
     categories: [data-preparation]
@@ -4081,7 +4115,7 @@ apps:
   - id: histogram
     path: histogram
     catalog: datascience
-    also_in: [neuro, msk, dental, preclinical, microscopy, dermatology]
+    also_in: [neuro, msk, dental, preclinical, microscopy, dermatology, omop]
     title: Histogram
     description: Explore a distribution and export its bin counts.
     categories: [exploratory-analysis]
@@ -4324,7 +4358,7 @@ apps:
   - id: cohort-explorer
     path: cohort-explorer
     catalog: neuro
-    also_in: [msk, preclinical, microscopy, dermatology, dental, datascience]
+    also_in: [msk, preclinical, microscopy, dermatology, dental, datascience, omop]
     title: Cohort Explorer
     description: Compare measurements, outliers and visits across subjects.
     categories: [quality-control]
@@ -4662,6 +4696,7 @@ apps:
   - id: table-join
     path: table-join
     catalog: datascience
+    also_in: [omop]
     title: Table Join
     description: Join two tables by key and inspect unmatched rows.
     categories: [data-preparation]
@@ -4714,6 +4749,7 @@ apps:
   - id: data-wrangler
     path: data-wrangler
     catalog: datascience
+    also_in: [omop]
     title: Data Wrangler
     description: Filter, sort, rename and calculate columns.
     categories: [data-preparation]
@@ -4741,6 +4777,7 @@ apps:
   - id: pivot-tables
     path: pivot-tables
     catalog: datascience
+    also_in: [omop]
     title: Pivot Tables
     description: Reshape a grouped summary into a wide table.
     categories: [data-preparation]
@@ -4768,6 +4805,7 @@ apps:
   - id: missing-data
     path: missing-data
     catalog: datascience
+    also_in: [omop]
     title: Missing Data
     description: Inspect gaps and fill missing measurements by column.
     categories: [data-preparation]
@@ -4795,6 +4833,7 @@ apps:
   - id: format-converter
     path: format-converter
     catalog: datascience
+    also_in: [omop]
     title: Format Converter
     description: Convert Excel, CSV, TSV, JSON and Parquet tables.
     categories: [data-preparation]
@@ -4984,6 +5023,7 @@ apps:
   - id: contingency-tables
     path: contingency-tables
     catalog: datascience
+    also_in: [omop]
     title: Contingency Tables
     description: Run chi-square and Fisher tests on categorical counts.
     categories: [statistical-models]
@@ -5038,6 +5078,7 @@ apps:
   - id: logistic-regression
     path: logistic-regression
     catalog: datascience
+    also_in: [omop]
     title: Logistic Regression
     description: Estimate binary outcome probabilities and odds ratios.
     categories: [statistical-models]
@@ -5065,6 +5106,7 @@ apps:
   - id: mixed-effects
     path: mixed-effects
     catalog: datascience
+    also_in: [omop]
     title: Mixed Effects Models
     description: Fit random intercepts to repeated observations.
     categories: [statistical-models]
@@ -5092,6 +5134,7 @@ apps:
   - id: survival-analysis
     path: survival-analysis
     catalog: datascience
+    also_in: [omop]
     title: Survival Analysis
     description: Estimate Kaplan–Meier survival curves and Cox hazard ratios.
     categories: [statistical-models]
@@ -5119,6 +5162,7 @@ apps:
   - id: power-calculator
     path: power-calculator
     catalog: datascience
+    also_in: [omop]
     title: Power Calculator
     description: Plan sample size and estimate power for a two-sample test.
     categories: [statistical-models]
@@ -5145,6 +5189,7 @@ apps:
   - id: meta-analysis
     path: meta-analysis
     catalog: datascience
+    also_in: [omop]
     title: Meta-Analysis
     description: Pool estimates and plot study confidence intervals.
     categories: [statistical-models]
@@ -5469,6 +5514,7 @@ apps:
   - id: roc-explorer
     path: roc-explorer
     catalog: datascience
+    also_in: [omop]
     title: ROC Explorer
     description: Inspect ROC, precision–recall curves and thresholds.
     categories: [scientific-analysis]
@@ -5919,6 +5965,7 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+
   - id: mt-mri
     path: mt-mri
     catalog: neuro
@@ -6038,6 +6085,476 @@ apps:
     hardware: cpu
     legacy_domain: null
     runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+
+  - id: omop-inspector
+    path: omop-inspector
+    catalog: omop
+    title: OMOP CDM Inspector
+    description: Audit OMOP CDM tables, dates, schemas and unmapped rates.
+    categories: [cdm-validation]
+    keywords: [OMOP, CDM, OHDSI, v5.3, v5.4, schema, inventory, unmapped, EHR, observational]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-dqd
+    path: omop-dqd
+    catalog: omop
+    title: OMOP Data Quality
+    description: Run Kahn conformance, completeness and plausibility checks.
+    categories: [cdm-validation]
+    keywords: [OMOP, DQD, DataQualityDashboard, Kahn, conformance, completeness, plausibility, OHDSI, QC]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet, json]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-vocab
+    path: omop-vocab
+    catalog: omop
+    title: Concept Set Explorer
+    description: Search OMOP vocabularies and resolve ATLAS concept sets.
+    categories: [etl-vocabulary]
+    keywords: [OMOP, Athena, vocabulary, concept set, ATLAS, SNOMED, RxNorm, LOINC, concept_ancestor, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet, json]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-cohort-builder
+    path: omop-cohort-builder
+    catalog: omop
+    title: OMOP Cohort Builder
+    description: Build OMOP cohorts, attrition funnels, SQL and Circe JSON.
+    categories: [cohort-phenotyping]
+    keywords: [OMOP, cohort, Circe, ATLAS, phenotype, attrition, washout, DuckDB, SQL, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet, json]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-patient-viewer
+    path: omop-patient-viewer
+    catalog: omop
+    title: Patient Timeline Viewer
+    description: Inspect chronological OMOP clinical histories by person.
+    categories: [cohort-phenotyping]
+    keywords: [OMOP, patient profile, timeline, chart review, phenotype validation, longitudinal, EHR, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-table1
+    path: omop-table1
+    catalog: omop
+    title: Cohort Table 1 & Features
+    description: Extract Table 1, SMDs, Charlson scores and feature CSVs.
+    categories: [clinical-analytics]
+    keywords: [OMOP, Table 1, SMD, covariate balance, Charlson, comorbidity, feature extraction, epidemiology, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-source-scan
+    path: omop-source-scan
+    catalog: omop
+    title: Source Schema Scanner
+    description: Profile raw clinical tables with small-cell censoring.
+    categories: [etl-vocabulary]
+    keywords: [OMOP, WhiteRabbit, schema scan, ETL, pre-ETL, profiling, date formats, censoring, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-code-mapper
+    path: omop-code-mapper
+    catalog: omop
+    title: Code Mapping Reviewer
+    description: Map local source codes to OMOP concepts with TF-IDF.
+    categories: [etl-vocabulary]
+    keywords: [OMOP, Usagi, code mapping, source_to_concept_map, TF-IDF, ICD10, SNOMED, RxNorm, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: achilles-explorer
+    path: achilles-explorer
+    catalog: omop
+    title: Achilles Explorer
+    description: Explore or compute OHDSI Achilles database summaries.
+    categories: [cdm-validation]
+    keywords: [OMOP, Achilles, achilles_results, database characterization, demographics, prevalence, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-cohort-diagnostics
+    path: omop-cohort-diagnostics
+    catalog: omop
+    title: Cohort Diagnostics
+    description: Inspect incidence rates, overlap and temporal profiles.
+    categories: [cohort-phenotyping]
+    keywords: [OMOP, CohortDiagnostics, incidence rate, Byar CI, cohort overlap, temporal characterization, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-era-builder
+    path: omop-era-builder
+    catalog: omop
+    title: Drug & Condition Eras
+    description: Build OMOP drug/condition eras and compute PDC/MPR.
+    categories: [cohort-phenotyping]
+    keywords: [OMOP, drug_era, condition_era, ingredient rollup, stockpiling, PDC, MPR, adherence, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-propensity
+    path: omop-propensity
+    catalog: omop
+    title: Propensity & Balance
+    description: Fit propensity scores, match or weight cohorts and SMDs.
+    categories: [clinical-analytics]
+    keywords: [OMOP, propensity score, CohortMethod, caliper matching, IPTW, preference score, equipoise, Love plot, SMD, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-disclosure-audit
+    path: omop-disclosure-audit
+    catalog: omop
+    title: Privacy & Disclosure Audit
+    description: Audit HIPAA Safe Harbor, k-anonymity and cell suppression.
+    categories: [privacy-sharing]
+    keywords: [OMOP, HIPAA, Safe Harbor, k-anonymity, small-cell suppression, complementary suppression, de-identification, privacy]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    local_mounts: disabled
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-treatment-pathways
+    path: omop-treatment-pathways
+    catalog: omop
+    title: Treatment Pathways
+    description: Trace sequential therapy pathways and switching patterns.
+    categories: [cohort-phenotyping]
+    keywords: [OMOP, TreatmentPatterns, CohortPathways, treatment pathways, switching, combination therapy, lines of therapy, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-sccs
+    path: omop-sccs
+    catalog: omop
+    title: Self-Controlled Case Series
+    description: Estimate incidence rate ratios via Farrington SCCS models.
+    categories: [clinical-analytics]
+    keywords: [OMOP, SCCS, SelfControlledCaseSeries, Farrington, conditional Poisson, IRR, pharmacovigilance, safety, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-plp
+    path: omop-plp
+    catalog: omop
+    title: Patient-Level Prediction
+    description: Train and validate L2 logistic clinical prediction models.
+    categories: [clinical-analytics]
+    keywords: [OMOP, PatientLevelPrediction, PLP, AUROC, DeLong, AUPRC, Brier, calibration, risk prediction, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-meta-calibration
+    path: omop-meta-calibration
+    catalog: omop
+    title: Network Meta & Calibration
+    description: Pool multi-site OMOP estimates and calibrate p-values.
+    categories: [clinical-analytics]
+    keywords: [OMOP, EvidenceSynthesis, EmpiricalCalibration, meta-analysis, DerSimonian-Laird, negative controls, forest plot, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: omop-lab-harmonizer
+    path: omop-lab-harmonizer
+    catalog: omop
+    title: Measurement & Unit Auditor
+    description: Audit OMOP measurement units, ranges and UCUM conversions.
+    categories: [cdm-validation]
+    keywords: [OMOP, measurement, LOINC, UCUM, units, lab harmonization, reference range, plausibility, OHDSI]
+    anatomy: [any]
+    modalities: [clinical-ehr, tabular]
+    inputs: [omop-cdm, zip, csv, tsv, parquet]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
     model_manifest: null
     asset_manifest_schema: null
     source: neurodesk/webapps@local

@@ -105,8 +105,8 @@ async function acquire(source) {
     const children = [];
     if (bytes < 8_000_000 && (url.endsWith('.js') || url.endsWith('.mjs') || url.endsWith('/+esm'))) {
       const text = await readFile(path, 'utf8');
-      // Static imports plus worker/dynamic-import relative module filenames.
-      for (const match of text.matchAll(/['"]((?:\.\.?\/|\/npm\/)[^'"\s]+\.(?:m?js)(?:\?[^'"\s]*)?)['"]/g)) {
+      // Static imports plus worker/dynamic-import relative module filenames and jsDelivr /+esm entries.
+      for (const match of text.matchAll(/['"]((?:\.\.?\/|\/npm\/)[^'"\s]+(?:\.(?:m?js)|\/\+esm)(?:\?[^'"\s]*)?)['"]/g)) {
         children.push({ url: new URL(match[1], url).href, kind: 'runtime' });
       }
     }

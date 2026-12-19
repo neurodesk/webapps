@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-meta-calibration",
+  "title": "Network Meta & Calibration",
+  "description": "Pool multi-site OMOP estimates and calibrate p-values.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Pool multi-site estimates and calibrate against empirical null",
+      "description": "OHDSI EvidenceSynthesis and EmpiricalCalibration workflow: pools multi-site log-RR estimates via fixed-effect inverse-variance and DerSimonian-Laird random-effects meta-analysis (Q, I^2, tau^2) and calibrates effect estimates, 95% CIs and p-values against an empirical null fitted over negative-control outcomes.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "Multi-site estimates CSV (site, estimate_type, log_rr, se_log_rr) or an OMOP CDM archive.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "targetConceptIds": {
+          "type": "string",
+          "default": "1118084",
+          "description": "Target drug concept_id values (local OMOP CDM mode)."
+        },
+        "comparatorConceptIds": {
+          "type": "string",
+          "default": "1124300",
+          "description": "Comparator drug concept_id values (local OMOP CDM mode)."
+        },
+        "outcomeConceptIds": {
+          "type": "string",
+          "default": "192671",
+          "description": "Primary outcome concept_id values (local OMOP CDM mode)."
+        },
+        "negativeControlIds": {
+          "type": "string",
+          "default": "40481087,4112343,260139,372328,28060,81151,378001",
+          "description": "Negative-control condition concept_id values for empirical null calibration (local CDM mode)."
+        },
+        "followUpDays": {
+          "type": "integer",
+          "default": 365,
+          "minimum": 1,
+          "maximum": 3650,
+          "description": "Follow-up horizon in days for local OMOP CDM rate-ratio estimation."
+        },
+        "includeDescendants": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expand concepts via concept_ancestor."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Exclude local OMOP target and negative-control strata with arm event counts strictly below this threshold."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "negativeControls": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

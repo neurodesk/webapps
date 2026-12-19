@@ -1,0 +1,43 @@
+{
+  "name": "@neurodesk/omop-core",
+  "version": "0.1.20261218",
+  "private": true,
+  "description": "Local OMOP CDM v5.3/v5.4 inspection, data quality, vocabulary, cohorting and feature extraction for the OMOP catalogue",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./schema": "./src/schema.js",
+    "./privacy": "./src/privacy.js",
+    "./loader": "./src/loader.js",
+    "./inspector": "./src/inspector.js",
+    "./dqd": "./src/dqd.js",
+    "./vocab": "./src/vocab.js",
+    "./cohort": "./src/cohort.js",
+    "./patient": "./src/patient.js",
+    "./table1": "./src/table1.js",
+    "./source-scan": "./src/source-scan.js",
+    "./code-mapper": "./src/code-mapper.js",
+    "./achilles": "./src/achilles.js",
+    "./diagnostics": "./src/diagnostics.js",
+    "./eras": "./src/eras.js",
+    "./propensity": "./src/propensity.js",
+    "./disclosure": "./src/disclosure.js",
+    "./pathways": "./src/pathways.js",
+    "./sccs": "./src/sccs.js",
+    "./plp": "./src/plp.js",
+    "./meta-calibration": "./src/meta-calibration.js",
+    "./lab-harmonizer": "./src/lab-harmonizer.js",
+    "./charts": "./src/charts.js",
+    "./worker": "./src/worker.js",
+    "./workspace": "./src/workspace.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/genomics-core": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*",
+    "fflate": "0.8.3"
+  }
+}

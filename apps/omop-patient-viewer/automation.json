@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-patient-viewer",
+  "title": "Patient Timeline Viewer",
+  "description": "Inspect chronological OMOP clinical histories by person.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Build patient clinical timeline",
+      "description": "Assemble a chronological multi-domain timeline (visits, conditions, drug exposures and eras, procedures, measurements, observations and death) for one OMOP person_id relative to an index date.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "An OMOP CDM ZIP archive or table files, optionally paired with cohort.csv.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "personId": {
+          "type": "string",
+          "default": "",
+          "description": "OMOP person_id to inspect (defaults to first person in person table)."
+        },
+        "indexConceptId": {
+          "type": "string",
+          "default": "",
+          "description": "Optional concept_id whose earliest event defines Day 0."
+        },
+        "cohortDefinitionId": {
+          "type": "string",
+          "default": "",
+          "description": "Optional cohort_definition_id in cohort.csv used to pick Day 0 when multiple cohorts are present."
+        },
+        "domains": {
+          "type": "string",
+          "default": "all",
+          "enum": [
+            "all",
+            "Visit",
+            "Condition",
+            "Drug Era",
+            "Drug",
+            "Procedure",
+            "Measurement",
+            "Observation",
+            "Death"
+          ],
+          "description": "Clinical domain filter."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
