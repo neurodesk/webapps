@@ -78,7 +78,7 @@ try {
       bval = values.bval ?? `${stem}.bval`;
       bvec = values.bvec ?? `${stem}.bvec`;
     } else {
-      throw new Error('Provide a diffusion image, optional bval/bvec files, and a new output directory. Use --help for details.');
+      throw new Error('Provide a diffusion image, its bval and bvec files and a new output directory (or DWI and OUTPUT_DIR with --bval/--bvec). Use --help for details.');
     }
     if (values.mask !== undefined && values['no-mask']) throw new Error('Give --mask or --no-mask, not both.');
     const result = await fit({ dwi, bval, bvec, output, maskFile: values.mask, noMask: values['no-mask'] ?? false, onProgress: (line) => process.stderr.write(`${line}\n`) });
