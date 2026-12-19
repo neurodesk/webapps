@@ -99,7 +99,114 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "BrowserQC",
+        "description": "Automated brain MRI quality control & tissue segmentation",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "t1w"
+          },
+          {
+            "role": "sidecar",
+            "kind": "sidecar",
+            "required": false
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--offline",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "sidecar": [
+              "--bids",
+              "{input:sidecar}"
+            ]
+          },
+          "optionArgs": {
+            "model": [
+              "--model",
+              "{opt:model}"
+            ]
+          },
+          "timeoutSecs": 900,
+          "capabilities": [
+            "input.3d-nifti",
+            "input.json-sidecar",
+            "output.qc-report"
+          ],
+          "reportFlag": "--report"
+        },
+        "outputs": [
+          {
+            "role": "mask",
+            "encoding": "label-map",
+            "seriesDescription": "BrowserQC Brain Mask",
+            "derivationDescription": "MindGrab brain mask produced by Neurodesk BrowserQC",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": true
+          },
+          {
+            "role": "labels",
+            "encoding": "label-map",
+            "seriesDescription": "BrowserQC Labels",
+            "derivationDescription": "Brain tissue label segmentation produced by Neurodesk BrowserQC",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": false
+          },
+          {
+            "role": "csf",
+            "encoding": "intensity-image",
+            "seriesDescription": "BrowserQC CSF Fraction",
+            "derivationDescription": "CSF partial-volume fraction produced by Neurodesk BrowserQC",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": false
+          },
+          {
+            "role": "gm",
+            "encoding": "intensity-image",
+            "seriesDescription": "BrowserQC GM Fraction",
+            "derivationDescription": "Grey-matter partial-volume fraction produced by Neurodesk BrowserQC",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": false
+          },
+          {
+            "role": "wm",
+            "encoding": "intensity-image",
+            "seriesDescription": "BrowserQC WM Fraction",
+            "derivationDescription": "White-matter partial-volume fraction produced by Neurodesk BrowserQC",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": false
+          },
+          {
+            "role": "qc",
+            "encoding": "qc-report",
+            "seriesDescription": "BrowserQC Report",
+            "derivationDescription": "MRIQC-style image-quality metrics report produced by Neurodesk BrowserQC",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

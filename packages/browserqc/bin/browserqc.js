@@ -1,6 +1,7 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { join } from 'node:path';
 import { checkInstallation, downloadModels, runQc } from '../src/node.js';
 import { DEFAULT_MODEL, MODELS } from '../src/pipeline.js';
 
@@ -24,6 +25,7 @@ Options:
   --cache-dir DIR   Air template directory (default NEURODESK_BROWSERQC_MODEL_DIR or
                     ~/.cache/neurodesk/browserqc/<release>)
   --offline         Never download; fail if the air template is missing
+  --report FILE     Write a JSON run report for automation / scanner hosts
   -h, --help        Show this help
 
 OUTPUT_DIR must be new or empty. The air template downloads once and is SHA-256
@@ -39,6 +41,7 @@ try {
       bids: { type: 'string' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -64,6 +67,29 @@ try {
       onProgress: progress,
     });
     progress(`BrowserQC finished in ${result.seconds.toFixed(1)} s`);
+    if (values.report) {
+      const roleFor = (name) => {
+        if (name === 'brain-mask.nii') return 'mask';
+        if (name === 'labels.nii') return 'labels';
+        if (name === 'csf.nii') return 'csf';
+        if (name === 'gm.nii') return 'gm';
+        if (name === 'wm.nii') return 'wm';
+        if (name === 'qc.json') return 'qc';
+        return null;
+      };
+      const outputs = result.files
+        .map((name) => ({ role: roleFor(name), path: resolve(join(result.output, name)) }))
+        .filter((entry) => entry.role);
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'browserqc',
+        operation: 'quality-control',
+        ok: true,
+        outputs,
+        metrics: { seconds: Number(result.seconds.toFixed(2)) },
+        warnings: [],
+      }, null, 2)}\n`, 'utf8');
+    }
     for (const name of result.files) console.log(join(result.output, name));
   }
 } catch (error) {

@@ -196,6 +196,20 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
     return descriptor
 
 
+def resolve_scanner_operation(contract: dict) -> tuple[str, dict] | None:
+    operations = contract.get("operations") or {}
+    default_name = contract.get("defaultOperation")
+    if default_name and isinstance(operations.get(default_name), dict) and operations[default_name].get("scanner"):
+        return default_name, operations[default_name]
+    matches = [(name, op) for name, op in operations.items() if isinstance(op, dict) and op.get("scanner")]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        names = ", ".join(name for name, _ in matches)
+        raise ValueError(f"{contract.get('app')}: multiple operations declare scanner bindings ({names})")
+    return None
+
+
 def build_scanner_descriptor_from_repo(
     repo: pathlib.Path,
     *,
@@ -211,10 +225,10 @@ def build_scanner_descriptor_from_repo(
     if not automation_path.is_file():
         return None
     contract = json.loads(automation_path.read_text(encoding="utf8"))
-    op_name = contract.get("defaultOperation")
-    op = (contract.get("operations") or {}).get(op_name or "")
-    if not isinstance(op, dict) or not op.get("scanner"):
+    resolved = resolve_scanner_operation(contract)
+    if resolved is None:
         return None
+    op_name, op = resolved
     s = op["scanner"]
 
     inputs = []

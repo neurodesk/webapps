@@ -213,7 +213,73 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Easy MP2RAGE",
+        "description": "MP2RAGE robust-combination background-noise-suppressed UNI",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 2048
+        },
+        "inputs": [
+          {
+            "role": "uni",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "mp2rage-uni"
+          },
+          {
+            "role": "inv1",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "mp2rage-inv1"
+          },
+          {
+            "role": "inv2",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "mp2rage-inv2"
+          }
+        ],
+        "invocation": {
+          "args": [
+            "denoise",
+            "--uni",
+            "{input:uni}",
+            "--inv1",
+            "{input:inv1}",
+            "--inv2",
+            "{input:inv2}",
+            "--report",
+            "{report}",
+            "{output_dir}"
+          ],
+          "optionArgs": {
+            "regularization": [
+              "--regularization",
+              "{opt:regularization}"
+            ]
+          },
+          "timeoutSecs": 600,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "outputs": [
+          {
+            "role": "unic",
+            "encoding": "intensity-image",
+            "seriesDescription": "MP2RAGE Denoised UNI",
+            "derivationDescription": "O'Brien robust-combination denoised MP2RAGE UNI produced by Neurodesk Easy MP2RAGE",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

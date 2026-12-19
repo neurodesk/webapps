@@ -182,6 +182,23 @@ export function validateScannerDescriptor(descriptor) {
   return descriptor;
 }
 
+export function resolveScannerOperation(contract) {
+  const operations = contract?.operations ?? {};
+  const defaultName = contract?.defaultOperation;
+  if (defaultName && operations[defaultName]?.scanner) {
+    return { opName: defaultName, op: operations[defaultName] };
+  }
+  const matches = Object.entries(operations).filter(([, op]) => Boolean(op?.scanner));
+  if (matches.length === 1) {
+    const [opName, op] = matches[0];
+    return { opName, op };
+  }
+  if (matches.length > 1) {
+    throw new Error(`${contract?.app}: multiple operations declare scanner bindings (${matches.map(([name]) => name).join(', ')})`);
+  }
+  return null;
+}
+
 export function buildScannerDescriptor({
   contract,
   version,
@@ -190,9 +207,11 @@ export function buildScannerDescriptor({
   archiveLayout = 'single-top-dir',
   notices = ['LICENSE', 'NOTICE'],
 }) {
-  const opName = contract.defaultOperation;
-  const op = contract.operations[opName];
-  if (!op?.scanner) throw new Error(`${contract.app}: automation.json default operation "${opName}" lacks a scanner binding`);
+  const resolved = resolveScannerOperation(contract);
+  if (!resolved) {
+    throw new Error(`${contract.app}: automation.json lacks a scanner binding`);
+  }
+  const { opName, op } = resolved;
   const s = op.scanner;
 
   const inputs = s.inputs.map((entry) => {

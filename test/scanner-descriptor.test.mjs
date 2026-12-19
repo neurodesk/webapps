@@ -14,6 +14,7 @@ import {
   canonicalJsonBytes,
   descriptorSha256,
   expandScannerCommand,
+  resolveScannerOperation,
   validateScannerDescriptor,
 } from '../scripts/lib/scanner-descriptor.mjs';
 import {
@@ -28,17 +29,23 @@ const SCANNER_APPS = [
   'ants',
   'bison',
   'brain-extraction',
+  'brain2print',
   'brainchomp',
   'brainchop',
+  'browserqc',
   'deface',
   'degibbs',
+  'dwi2trx',
   'dwidenoise',
+  'easy-mp2rage',
   'edgereg',
   'elastix',
   'fireants',
+  'hmc',
   'lst-ai',
   'musclemap',
   'n4',
+  'noddi',
   'seedseg',
   'spinalcordtoolbox',
   'synthseg',
@@ -49,11 +56,11 @@ const SCANNER_APPS = [
   'white-matter-lesions',
 ];
 
-test('all 22 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
+test('all 28 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
   for (const appId of SCANNER_APPS) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
-    assert.ok(contract.operations[contract.defaultOperation].scanner, `${appId}: missing scanner binding`);
+    assert.ok(resolveScannerOperation(contract)?.op?.scanner, `${appId}: missing scanner binding`);
     for (const target of ['linux-x64', 'windows-x64']) {
       const exe = target === 'windows-x64' ? `${appId}.exe` : appId;
       const descriptor = buildScannerDescriptor({
@@ -167,7 +174,7 @@ test('expandScannerCommand drives all 4 pilot descriptors into exact literal arg
   assert.ok(!beArgv.includes('--no-csf'));
 });
 
-test('scanner-catalog.json binds all 22 apps and verifies Ed25519 signatures (rejecting tampering)', async () => {
+test('scanner-catalog.json binds all 28 apps and verifies Ed25519 signatures (rejecting tampering)', async () => {
   const catalog = await buildScannerCatalog();
   assert.deepEqual(Object.keys(catalog.apps).sort(), SCANNER_APPS);
   for (const appId of SCANNER_APPS) {
