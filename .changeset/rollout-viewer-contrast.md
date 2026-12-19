@@ -2,10 +2,8 @@
 "ants-denoise": minor
 "aurora": minor
 "blastct": minor
-"brain2print": minor
 "brainqcnet": minor
 "brkraw": minor
-"browserqc": minor
 "calcium-imaging": minor
 "carotid-flow": minor
 "cellpose": minor
@@ -13,9 +11,7 @@
 "deconvolution": minor
 "denoise": minor
 "disconnectome": minor
-"dwi2trx": minor
 "greedy": minor
-"hmc": minor
 "instanseg": minor
 "laynii": minor
 "lightsheet-atlas": minor
@@ -23,7 +19,6 @@
 "medsam2": minor
 "microscope-qc": minor
 "neuromorph": minor
-"noddi": minor
 "omezarr-convert": minor
 "openads": minor
 "reproin": minor

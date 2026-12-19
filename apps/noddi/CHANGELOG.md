@@ -1,5 +1,18 @@
 # noddi
 
+## 0.9.20261219
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement) across 53 NiiVue webapps.
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies [5f9182d]
+  - @neurodesk/noddi@0.9.20261219
+  - @neurodesk/dwi2trx@0.10.20261219
+
 ## 0.8.20261212
 
 ### Patch Changes
