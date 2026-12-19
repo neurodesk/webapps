@@ -123,11 +123,10 @@ export function courseReport(data) {
     ),
   );
 }
-export function teachingLinks() {
+export function teachingLinks(week = 1) {
   const output = codeBlock(''),
     copied = status('slideCopied');
-  let week = 1,
-    route = 'live=1';
+  let route = 'live=1';
   function render() {
     output.textContent = home + '?week=' + week + '&' + route;
     copied.textContent = '';

@@ -1,6 +1,6 @@
 import { node, action, box, note, field, group, disclose, codeBlock, status } from './study-tools.js';
 import { topic } from './study-bank.js';
-import { minutes } from './autopilot.js';
+import { lectureDurations } from './lecture-run.js';
 import { faults } from './world.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import {
@@ -42,14 +42,21 @@ export function semesterBoard(plans, current, choices, edit, commit, readWorks) 
       return;
     commit({ [a]: { ...right, when: left.when }, [b]: { ...left, when: right.when } });
   }
+  const rows = new Map();
+  function refresh(week) {
+    for (const [w, { row, title, sequence }] of rows) {
+      if (week && week !== w) continue;
+      const p = plans(w);
+      const duration = lectureDurations(p).reduce((n, t) => n + t, 0);
+      row.firstElementChild.textContent = title + ' · ' + duration + ' min' + (p.when ? ' · ' + p.when : '');
+      sequence.textContent = p.steps.map(label).join(' → ');
+    }
+  }
   for (const [w, title] of weeks) {
-    const p = plans(w);
     const editWeek = action('planWeek' + w, title, () => edit(w));
-    const row = disclose(
-      title + ' · ' + p.steps.reduce((n, id) => n + minutes(id), 0) + ' min' + (p.when ? ' · ' + p.when : ''),
-      note(p.steps.map(label).join(' → ')),
-      editWeek,
-    );
+    const sequence = note('');
+    const row = disclose('', sequence, editWeek);
+    rows.set(w, { row, title, sequence });
     row.draggable = true;
     row.ondragstart = (e) => e.dataTransfer.setData('application/x-course-week', String(w));
     row.ondragover = (e) => {
@@ -62,6 +69,7 @@ export function semesterBoard(plans, current, choices, edit, commit, readWorks) 
     };
     table.append(row);
   }
+  refresh();
   const replace = action('networkSequence', 'Use the network sequence this week', () => {
     const p = plans(current);
     if (
@@ -104,7 +112,7 @@ export function semesterBoard(plans, current, choices, edit, commit, readWorks) 
     }
     message.textContent = 'Rehearsal complete. No live room or records created.';
   });
-  return disclose(
+  const panel = disclose(
     'Semester designer and classroom digital twin',
     note(
       'Drag one week onto another to swap activities, or use the selectors. Review copied slides and week-specific examples.',
@@ -149,6 +157,7 @@ export function semesterBoard(plans, current, choices, edit, commit, readWorks) 
     message,
     result,
   );
+  return { panel, refresh };
 }
 export function classHeat(items, week, prefix = 'desk') {
   const rows = latestEvidence(items);

@@ -208,7 +208,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     view('live');
     startRoom(practice);
   }
-  $('startScheduled').onclick = () => begin(book.nearest());
+  $('startScheduled').onclick = () => book.startScheduled(() => view('tutor'));
   function play(mode, week, project = discipline,page) {
     if (!state?.host) return false;
     const step = state.segment?.id || 0;

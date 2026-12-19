@@ -257,7 +257,7 @@ export function semester(start, current, active) {
   templates.id = 'teachTemplates';
   const library = node('div', '', 'rover-stack');
   templates.append(library);
-  let workspace;
+  let workspace, designer;
   const memoryOnly = 'Working in memory. Export before leaving. The saved file could not be opened.';
   let stamp;
   function readStored() {
@@ -356,7 +356,10 @@ export function semester(start, current, active) {
       data = next;
       if (!ready) return;
       if (changed) configure(planWeek);
-      else $('classTarget').value = data.goal;
+      else {
+        $('classTarget').value = data.goal;
+        designer.refresh();
+      }
       report();
     } catch {
       available = false;
@@ -379,7 +382,10 @@ export function semester(start, current, active) {
     dates.sort(
       (a, b) => Math.abs(Date.parse(data.plans[a].when) - now) - Math.abs(Date.parse(data.plans[b].when) - now),
     );
-    return plan(Number(dates[0]) || current()?.week || 1);
+    return draft(Number(dates[0]) || planWeek);
+  }
+  function updateSchedule() {
+    $('startScheduled').textContent = 'Start planned lecture · Week ' + nearest().week;
   }
   const league=skip=>combineTables(...Object.entries(data.records).filter(([id])=>id!==String(skip)).map(([,r])=>r.league));
   const shieldHistory=skip=>shields(...Object.entries(data.records).filter(([id])=>id!==String(skip)).map(([,r])=>r.shields));
@@ -530,10 +536,15 @@ export function semester(start, current, active) {
         'Only completed weekly rounds with three or more votes count. Repeat attempts in different rounds count again. Activity totals do not identify unique people or measure learning gains.',
       ),
     );
-    if ($('startScheduled')) $('startScheduled').textContent = 'Start planned lecture · Week ' + nearest().week;
+    updateSchedule();
+  }
+  function clearStepWarning() {
+    if (feedback.textContent.startsWith('Complete step ')) feedback.textContent = '';
   }
   function configure(week) {
+    clearStepWarning();
     planWeek = week;
+    updateSchedule();
     const dataForWeek = draft(week);
     const authored=dataForWeek.steps;
     const pages=dataForWeek.pages||authored.map(()=>null);
@@ -545,7 +556,7 @@ export function semester(start, current, active) {
     };
     describe();
     const savePlan = () => {
-      if (available && feedback.textContent.startsWith('Complete step ')) feedback.textContent = '';
+      clearStepWarning();
       const { steps, discipline, when } = dataForWeek;
       if(steps===authored&&pages.some(p=>p!==null))dataForWeek.pages=structuredClone(pages);
       else delete dataForWeek.pages;
@@ -554,6 +565,7 @@ export function semester(start, current, active) {
       data.plans[week] = { ...(dataForWeek.pages?{pages:dataForWeek.pages}:{}),steps: [...steps], discipline, when,...(dataForWeek.forks?{forks:dataForWeek.forks}:{}) };
       save({ week });
       workspace.edited();
+      designer.refresh(week);
       describe();
       builder.refresh();
       report();
@@ -649,18 +661,22 @@ export function semester(start, current, active) {
       list();savePlan();$('step'+(authored.length-1)).focus();
     });
     const run = action('runPlan', 'Start without projector', () => present());
+    designer = semesterBoard(draft, week, choices, configure, swap => {
+      if (active()) {
+        feedback.textContent = 'Finish the current lecture before swapping plans.';
+        return;
+      }
+      save({ swap });
+      configure(week);
+      report();
+    }, () => savedWorks());
     library.replaceChildren(
       group(action('connectedLaunch','Teach Week '+week+' with timed cues',()=>{
         if(active()){feedback.textContent='Finish the current class first.';return}
         start({week,steps:connectedPlan(week),discipline:dataForWeek.discipline,when:''},true);
       })),
       note(connectedPlan(week).map(id=>choices.find(c=>c[0]===id)?.[1]||id).join(' → ')),
-      semesterBoard(draft,week,choices,configure,swap=>{
-        if(active()){feedback.textContent='Finish the current lecture before swapping plans.';return;}
-        save({swap});
-        configure(week);
-        report();
-      },()=>savedWorks()),
+      designer.panel,
       presentation(week,choices,steps=>{
         if(active()){feedback.textContent='Finish the current class first.';return}
         start({week,steps,discipline:dataForWeek.discipline,when:''},true);
@@ -752,7 +768,7 @@ export function semester(start, current, active) {
     );
     workspace.configurePlan(dataForWeek);
     teachingExample(current()?.week === week ? current() : missions[week - 1]);
-    $('teachLinks').replaceChildren(teachingLinks(), classStudio(week));
+    $('teachLinks').replaceChildren(teachingLinks(week), classStudio(week));
   }
   function launch(sequence, practice, projected = true) {
     if (active()) {
@@ -885,7 +901,15 @@ export function semester(start, current, active) {
     receive,
     completed:id=>Object.keys(data.records).sort().filter(k=>k!==String(id)).map(k=>data.records[k]),
     timeline:id=>timeline(data.records[String(id)]||{}),
-    nearest,
+    startScheduled(openEditor) {
+      if (active()) return;
+      const next = nearest();
+      if (incomplete(next) >= 0) {
+        openEditor();
+        configure(next.week);
+      }
+      launch(next, false, false);
+    },
     plan,
     league,
     grid:circuits,
