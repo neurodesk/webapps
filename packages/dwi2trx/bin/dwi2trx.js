@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkInstallation, fit } from '../src/node.js';
 
-const HELP = `Usage: dwi2trx DWI.nii[.gz] BVAL BVEC OUTPUT_DIR [--mask MASK.nii[.gz] | --no-mask]
+const HELP = `Usage: dwi2trx DWI.nii[.gz] [BVAL BVEC] OUTPUT_DIR [--bval FILE] [--bvec FILE] [--mask MASK.nii[.gz] | --no-mask]
        dwi2trx self-check
        dwi2trx download-models [--cache-dir DIR]
 
@@ -24,8 +25,11 @@ Writes every dtifit map to OUTPUT_DIR, named after the diffusion image:
 all as .nii.gz. <dwi>_FA and <dwi>_V1 are the web app's "Save maps" downloads.
 
 Options:
+  --bval FILE   Explicit bval file (default: sibling .bval beside DWI when omitted)
+  --bvec FILE   Explicit bvec file (default: sibling .bvec beside DWI when omitted)
   --mask FILE   Use this brain mask (on the diffusion grid) instead of MindGrab
   --no-mask     Fit every voxel, without a brain mask
+  --report FILE Write a JSON run report for automation / scanner hosts
   -h, --help    Show this help
 
 Tractography is not included: the app tracks streamlines with WebGPU compute
@@ -43,9 +47,12 @@ try {
     allowPositionals: true,
     options: {
       help: { type: 'boolean', short: 'h' },
+      bval: { type: 'string' },
+      bvec: { type: 'string' },
       mask: { type: 'string' },
       'no-mask': { type: 'boolean' },
       'cache-dir': { type: 'string' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -59,11 +66,55 @@ try {
     console.log('DWI2TRX needs no model downloads: MindGrab\'s weights are part of the package.');
   } else {
     if (values['cache-dir'] !== undefined) throw new Error('--cache-dir applies only to download-models.');
-    if (positionals.length !== 4) throw new Error('Provide a diffusion image, its bval and bvec files and a new output directory. Use --help for details.');
+    let dwi;
+    let bval;
+    let bvec;
+    let output;
+    if (positionals.length === 4) {
+      [dwi, bval, bvec, output] = positionals;
+    } else if (positionals.length === 2) {
+      [dwi, output] = positionals;
+      const stem = dwi.replace(/\.nii(\.gz)?$/i, '');
+      bval = values.bval ?? `${stem}.bval`;
+      bvec = values.bvec ?? `${stem}.bvec`;
+    } else {
+      throw new Error('Provide a diffusion image, its bval and bvec files and a new output directory (or DWI and OUTPUT_DIR with --bval/--bvec). Use --help for details.');
+    }
     if (values.mask !== undefined && values['no-mask']) throw new Error('Give --mask or --no-mask, not both.');
-    const [dwi, bval, bvec, output] = positionals;
     const result = await fit({ dwi, bval, bvec, output, maskFile: values.mask, noMask: values['no-mask'] ?? false, onProgress: (line) => process.stderr.write(`${line}\n`) });
     process.stderr.write(`${JSON.stringify(result.provenance)}\n`);
+    if (values.report) {
+      const suffixRoles = [
+        ['_FA.nii.gz', 'fa'],
+        ['_MD.nii.gz', 'md'],
+        ['_L1.nii.gz', 'l1'],
+        ['_L2.nii.gz', 'l2'],
+        ['_L3.nii.gz', 'l3'],
+        ['_V1.nii.gz', 'v1'],
+        ['_V2.nii.gz', 'v2'],
+        ['_V3.nii.gz', 'v3'],
+        ['_S0.nii.gz', 's0'],
+        ['_MO.nii.gz', 'mo'],
+        ['_tensor.nii.gz', 'tensor'],
+        ['_mask.nii.gz', 'mask'],
+      ];
+      const outputs = result.files
+        .map((name) => {
+          const hit = suffixRoles.find(([suffix]) => name.endsWith(suffix));
+          return hit ? { role: hit[1], path: resolve(join(result.output, name)) } : null;
+        })
+        .filter(Boolean);
+      const warnings = result.provenance.maskFailure ? [result.provenance.maskFailure] : [];
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'dwi2trx',
+        operation: 'fit',
+        ok: true,
+        outputs,
+        metrics: { fitSeconds: result.provenance.fitSeconds, masked: result.provenance.masked },
+        warnings,
+      }, null, 2)}\n`, 'utf8');
+    }
     for (const name of result.files) console.log(join(result.output, name));
   }
 } catch (error) {

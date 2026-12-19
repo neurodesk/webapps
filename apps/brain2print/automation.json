@@ -93,7 +93,55 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Brain2Print",
+        "description": "MindGrab cortical brain segmentation & surface meshing",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "t1w"
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "model": [
+              "--model",
+              "{opt:model}"
+            ]
+          },
+          "timeoutSecs": 900,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "outputs": [
+          {
+            "role": "segmentation",
+            "encoding": "intensity-image",
+            "seriesDescription": "Brain2Print Segmentation",
+            "derivationDescription": "MindGrab brain fraction / label segmentation produced by Neurodesk Brain2Print",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

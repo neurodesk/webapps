@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { MP2RAGE_PARAMETERS, SA2RAGE_PARAMETERS, checkInstallation, correct, denoise, parseAcquisition } from '../src/node.js';
 
@@ -29,6 +31,7 @@ correct options:
 denoise options:
   --uni, --inv1, --inv2 FILE  UNI and both inversion images (required, same grid)
   --regularization N          Robust-combination strength, at least 1 (default 6)
+  --report FILE               Write a JSON run report for automation / scanner hosts
 
 Inputs are NIfTI (.nii or .nii.gz). Convert DICOM with dcm2niix first, or use the
 web app, which also reads parameters from DICOM headers and BIDS sidecars.
@@ -55,11 +58,12 @@ const OPTIONS = {
   'fallback-uncorrected': { type: 'boolean' },
   regularization: { type: 'string' },
   'cache-dir': { type: 'string' },
+  report: { type: 'string' },
 };
 
 const ALLOWED = {
-  correct: ['uni', 'inv2', 'b1', 'b1-type', 'reference-angle', 'extend-fov', 'sa2rage', 'sa2rage-params', 'mp2rage', 'fallback-uncorrected'],
-  denoise: ['uni', 'inv1', 'inv2', 'regularization'],
+  correct: ['uni', 'inv2', 'b1', 'b1-type', 'reference-angle', 'extend-fov', 'sa2rage', 'sa2rage-params', 'mp2rage', 'fallback-uncorrected', 'report'],
+  denoise: ['uni', 'inv1', 'inv2', 'regularization', 'report'],
   'self-check': [],
   'download-models': ['cache-dir'],
 };
@@ -110,6 +114,28 @@ try {
           output,
         });
       for (const file of result.files) process.stderr.write(`wrote ${file}\n`);
+      if (values.report) {
+        const roleFor = (name) => {
+          if (name === 'UNI_denoised.nii.gz' || name === 'UNI_corrected.nii.gz') return 'unic';
+          if (name === 'T1map.nii.gz') return 't1';
+          if (name === 'T1map_uncorrected.nii.gz') return 't1u';
+          if (name === 'B1map.nii.gz') return 'b1';
+          if (name === 'parameters.json') return 'parameters';
+          return null;
+        };
+        const outputs = result.files
+          .map((name) => ({ role: roleFor(name), path: resolve(join(result.output, name)) }))
+          .filter((entry) => entry.role);
+        await writeFile(resolve(values.report), `${JSON.stringify({
+          schemaVersion: 1,
+          app: 'easy-mp2rage',
+          operation: command,
+          ok: true,
+          outputs,
+          metrics: {},
+          warnings: [],
+        }, null, 2)}\n`, 'utf8');
+      }
       console.log(result.output);
     }
   }

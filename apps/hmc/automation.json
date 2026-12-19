@@ -129,7 +129,101 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "HMC",
+        "description": "DWI head-motion correction (GP / b0-template)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "dwi",
+            "minContrasts": 7
+          },
+          {
+            "role": "bval",
+            "kind": "sidecar",
+            "required": false
+          },
+          {
+            "role": "bvec",
+            "kind": "sidecar",
+            "required": false
+          },
+          {
+            "role": "sidecar",
+            "kind": "sidecar",
+            "required": false
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "bval": [
+              "--bval",
+              "{input:bval}"
+            ],
+            "bvec": [
+              "--bvec",
+              "{input:bvec}"
+            ],
+            "sidecar": [
+              "--sidecar",
+              "{input:sidecar}"
+            ],
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "optionArgs": {
+            "method": [
+              "--method",
+              "{opt:method}"
+            ],
+            "workers": [
+              "--workers",
+              "{opt:workers}"
+            ]
+          },
+          "timeoutSecs": 1800,
+          "capabilities": [
+            "input.4d-dwi",
+            "input.bval",
+            "input.bvec",
+            "input.json-sidecar"
+          ],
+          "reportFlag": "--report"
+        },
+        "outputs": [
+          {
+            "role": "image",
+            "encoding": "dwi-4d",
+            "seriesDescription": "HMC Motion-Corrected DWI",
+            "derivationDescription": "Head-motion-corrected 4D DWI produced by Neurodesk HMC",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

@@ -91,7 +91,143 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "NODDI",
+        "description": "Diffusion tensor & NODDI microstructure maps (FA, MD, ICVF, ODI)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "dwi",
+            "minContrasts": 7
+          },
+          {
+            "role": "bval",
+            "kind": "sidecar",
+            "required": false
+          },
+          {
+            "role": "bvec",
+            "kind": "sidecar",
+            "required": false
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--threads",
+            "{threads}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "bval": [
+              "--bval",
+              "{input:bval}"
+            ],
+            "bvec": [
+              "--bvec",
+              "{input:bvec}"
+            ],
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "optionArgs": {
+            "noddi": {
+              "false": [
+                "--no-noddi"
+              ]
+            },
+            "method": [
+              "--method",
+              "{opt:method}"
+            ],
+            "tensorFit": [
+              "--tensor-fit",
+              "{opt:tensorFit}"
+            ]
+          },
+          "timeoutSecs": 1800,
+          "capabilities": [
+            "input.4d-dwi",
+            "input.bval",
+            "input.bvec"
+          ],
+          "reportFlag": "--report"
+        },
+        "outputs": [
+          {
+            "role": "tensor-fa",
+            "encoding": "intensity-image",
+            "seriesDescription": "NODDI Tensor FA",
+            "derivationDescription": "Fractional anisotropy map computed by Neurodesk NODDI",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": true
+          },
+          {
+            "role": "tensor-md",
+            "encoding": "intensity-image",
+            "seriesDescription": "NODDI Tensor MD",
+            "derivationDescription": "Mean diffusivity map computed by Neurodesk NODDI",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": true
+          },
+          {
+            "role": "noddi-icvf",
+            "encoding": "intensity-image",
+            "seriesDescription": "NODDI ICVF",
+            "derivationDescription": "Intracellular volume fraction (ICVF) computed by Neurodesk NODDI",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": false
+          },
+          {
+            "role": "noddi-isovf",
+            "encoding": "intensity-image",
+            "seriesDescription": "NODDI ISOVF",
+            "derivationDescription": "Isotropic volume fraction (ISOVF) computed by Neurodesk NODDI",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": false
+          },
+          {
+            "role": "noddi-odi",
+            "encoding": "intensity-image",
+            "seriesDescription": "NODDI ODI",
+            "derivationDescription": "Orientation dispersion index (ODI) computed by Neurodesk NODDI",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": false
+          },
+          {
+            "role": "mask",
+            "encoding": "intensity-image",
+            "seriesDescription": "NODDI Brain Mask",
+            "derivationDescription": "DWI brain mask computed by Neurodesk NODDI",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": true
+          }
+        ]
+      }
     }
   }
 }

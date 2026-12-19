@@ -146,7 +146,108 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "DWI2TRX",
+        "description": "Diffusion tensor imaging (DTI: FA, MD, AD, S0)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "kind": "volume",
+            "required": true,
+            "modalityHint": "dwi",
+            "minContrasts": 7
+          },
+          {
+            "role": "bval",
+            "kind": "sidecar",
+            "required": false
+          },
+          {
+            "role": "bvec",
+            "kind": "sidecar",
+            "required": false
+          },
+          {
+            "role": "mask",
+            "kind": "volume",
+            "required": false
+          }
+        ],
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionalArgs": {
+            "bval": [
+              "--bval",
+              "{input:bval}"
+            ],
+            "bvec": [
+              "--bvec",
+              "{input:bvec}"
+            ],
+            "mask": [
+              "--mask",
+              "{input:mask}"
+            ]
+          },
+          "timeoutSecs": 1200,
+          "capabilities": [
+            "input.4d-dwi",
+            "input.bval",
+            "input.bvec"
+          ],
+          "reportFlag": "--report"
+        },
+        "outputs": [
+          {
+            "role": "fa",
+            "encoding": "intensity-image",
+            "seriesDescription": "DWI2TRX FA Map",
+            "derivationDescription": "Fractional anisotropy map computed by Neurodesk DWI2TRX (niimath dtifit)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": true
+          },
+          {
+            "role": "md",
+            "encoding": "intensity-image",
+            "seriesDescription": "DWI2TRX MD Map",
+            "derivationDescription": "Mean diffusivity map computed by Neurodesk DWI2TRX (niimath dtifit)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": true
+          },
+          {
+            "role": "l1",
+            "encoding": "intensity-image",
+            "seriesDescription": "DWI2TRX AD (L1) Map",
+            "derivationDescription": "Axial diffusivity (L1) map computed by Neurodesk DWI2TRX (niimath dtifit)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": false
+          },
+          {
+            "role": "s0",
+            "encoding": "intensity-image",
+            "seriesDescription": "DWI2TRX S0 Map",
+            "derivationDescription": "Fitted b0 signal map computed by Neurodesk DWI2TRX (niimath dtifit)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "required": false
+          }
+        ]
+      }
     },
     "tractography": {
       "title": "Fit tensor and track streamlines",

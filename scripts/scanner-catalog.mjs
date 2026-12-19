@@ -23,6 +23,7 @@ import {
   buildScannerDescriptor,
   canonicalJsonBytes,
   descriptorSha256,
+  resolveScannerOperation,
   validateScannerDescriptor,
 } from './lib/scanner-descriptor.mjs';
 
@@ -312,8 +313,9 @@ export async function buildScannerCatalog({
         if (error.code === 'ENOENT') continue;
         throw error;
       }
-      const op = contract.operations?.[contract.defaultOperation];
-      if (!op?.scanner) continue;
+      const resolvedOp = resolveScannerOperation(contract);
+      if (!resolvedOp) continue;
+      const { op } = resolvedOp;
 
       const sources = natives.get(appId) ?? [];
       const archives = [];

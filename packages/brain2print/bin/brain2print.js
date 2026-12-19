@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PARAMETERS, checkInstallation, createBrainMesh, optionName } from '../src/node.js';
 
@@ -22,6 +23,7 @@ inward, whatever the image's handedness.
 
 Settings:
 ${settingsHelp}
+  --report FILE                             Write a JSON run report for automation / scanner hosts.
   -h, --help                                Show this help
 
 Writes the web app's downloads: brain-fraction.nii (pve) or segmentation.nii,
@@ -39,7 +41,7 @@ try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     allowNegative: true,
-    options: { help: { type: 'boolean', short: 'h' }, 'cache-dir': { type: 'string' }, ...options },
+    options: { help: { type: 'boolean', short: 'h' }, 'cache-dir': { type: 'string' }, report: { type: 'string' }, ...options },
   });
   const [command] = positionals;
   if (values['cache-dir'] !== undefined && command !== 'download-models') throw new Error('--cache-dir only applies to download-models.');
@@ -64,6 +66,26 @@ try {
     });
     const { triangles, manifold, consistent, windingCorrected } = result.measurements;
     process.stderr.write(`Mesh complete: ${triangles} triangles, ${manifold && consistent ? 'closed manifold' : 'non-manifold'}, ${windingCorrected ? 'winding corrected' : 'winding preserved'}\n`);
+    if (values.report) {
+      const roleFor = (name) => {
+        if (name === 'brain-fraction.nii' || name === 'segmentation.nii') return 'segmentation';
+        if (name.endsWith('.stl')) return 'mesh';
+        if (name.endsWith('.mz3')) return 'geometry';
+        return null;
+      };
+      const outputs = result.files
+        .map((name) => ({ role: roleFor(name), path: resolve(join(result.output, name)) }))
+        .filter((entry) => entry.role);
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'brain2print',
+        operation: 'create-mesh',
+        ok: true,
+        outputs,
+        metrics: result.measurements,
+        warnings: [],
+      }, null, 2)}\n`, 'utf8');
+    }
     console.log(JSON.stringify(result));
   }
 } catch (error) {
