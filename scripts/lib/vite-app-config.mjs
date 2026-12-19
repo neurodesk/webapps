@@ -13,12 +13,17 @@ export const isolationHeaders = Object.freeze({
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Embedder-Policy': 'credentialless',
   'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), payment=()',
 });
 
-// Cloudflare Pages `_headers` file with the same policy, for standalone dists.
-// (Only the root file is honoured in the composite; these keep standalone
-// bundles isolated the way the composite already is.)
-export const headersFile = `/*\n${Object.entries(isolationHeaders)
+// Cloudflare Workers / Pages `_headers` file with the same policy plus HSTS
+// (HSTS is omitted from `isolationHeaders` so Vite dev/preview on localhost is not pinned to HTTPS).
+export const headersFile = `/*\n${Object.entries({
+  ...isolationHeaders,
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+})
   .map(([name, value]) => `  ${name}: ${value}`)
   .join('\n')}\n`;
 

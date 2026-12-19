@@ -151,8 +151,8 @@ export function niivueParameterIssues(method, params = {}) {
   return refused.length ? [`${method} over WebMCP does not take ${refused.join(', ')}: it takes only ${allowed.join(', ') || 'no parameters'}`] : [];
 }
 
-// set_volume and add_overlay take a label table's address in `labels`; a name without a slash is built in.
-const isAddress = (key, value) => typeof value === 'string' && (key === 'url' || (key === 'labels' && value.includes('/')));
+// set_volume and add_overlay take a label table's address in `labels`; a built-in name has neither `/` nor `:`.
+const isAddress = (key, value) => typeof value === 'string' && (key === 'url' || (key === 'labels' && (value.includes('/') || value.includes(':'))));
 
 /** The addresses a call would fetch: every `url`, at any depth, and a `labels` table's address. */
 export function niivueAddresses(params = {}) {

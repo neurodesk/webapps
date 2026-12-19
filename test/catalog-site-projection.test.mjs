@@ -9,6 +9,7 @@ import { SHARED_ROOT_DIRECTORIES, SHARED_ROOT_FILES, hostedThemeOptions, project
 import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
 import { loadNotFoundTemplate } from '../scripts/lib/not-found-page.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
+import { isolationHeaders } from '../scripts/lib/vite-app-config.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
 
 const full = await loadAppsRegistry();
@@ -122,7 +123,13 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   const report = JSON.parse(await readFile(join(mskDir, 'analytics.json'), 'utf8'));
   assert.deepEqual(report.apps.map(({ id }) => id), msk.apps);
   assert.equal(report.catalogs, undefined);
-  assert.match(await readFile(join(mskDir, '_headers'), 'utf8'), /Cross-Origin-Embedder-Policy: credentialless/);
+  const mskHeaders = await readFile(join(mskDir, '_headers'), 'utf8');
+  assert.match(mskHeaders, /Cross-Origin-Embedder-Policy: credentialless/);
+  assert.match(mskHeaders, /X-Frame-Options: SAMEORIGIN/);
+  assert.match(mskHeaders, /Referrer-Policy: strict-origin-when-cross-origin/);
+  assert.match(mskHeaders, /Permissions-Policy: camera=\(\)/);
+  assert.match(mskHeaders, /Strict-Transport-Security: max-age=31536000; includeSubDomains/);
+  assert.equal('Strict-Transport-Security' in isolationHeaders, false, 'dev/preview localhost headers omit HSTS');
 });
 
 for (const [script, message] of [
