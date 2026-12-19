@@ -232,6 +232,8 @@ try {
       await student.getByRole('slider',{name:'Replay settled shifts'}).press('Home');
       await see(student,'#campaignStage','hour 1');
       await student.locator('#campaignStage canvas').first().press('ArrowRight');
+    }else{
+      await expect(student.locator('#campaignStage canvas').first()).toHaveAttribute('aria-label',/Cobalt.*Amber.*Jade.*Coral/);
     }
     assert(await student.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),kind+' overflow');
     console.log(kind,'settled with private Python and projector in',Math.round((Date.now()-start)/1000),'s');

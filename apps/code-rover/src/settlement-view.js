@@ -118,7 +118,10 @@ export function settlementView(world, compact = false, live) {
     const [x, z] = point(pos);
     const title =
       'Mars · ' + describe(world[4 + pos], pos) + ' · ' + world.slice(4).filter(Boolean).length + ' buildings';
-    const nearby=live?.sites?' · '+condition(live)[0]+' · '+live.sites.map((v,i)=>crews[i]+' ('+(v%7)+', '+Math.floor(v/7)+')').join(' · '):'';
+    const nearby = live?.sites
+      ? ' · ' + (live.crewLabels ? 'Rover convoy' : condition(live)[0]) + ' · ' +
+        live.sites.map((v, i) => (live.crewLabels ?? crews)[i] + ' (' + (v % 7) + ', ' + Math.floor(v / 7) + ')').join(' · ')
+      : '';
     if(label.textContent!==title+nearby)label.textContent = title+nearby;
     canvas.setAttribute('aria-label', title+nearby);
     draw(clock, [], [0, 1, 1, 0, 1], [x, z - (world[4 + pos] ? 1.95 : 0)], angle, null, { paint, close,weather:live?.weather,hideRover:!!centres });

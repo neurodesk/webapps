@@ -32,7 +32,7 @@ export function cityModel(e) {
     model = settlementView(map, false, {
       works: e.works,
       carry: e.carry,
-      ...(rover ? { sites: start } : {}),
+      ...(rover ? { sites: start, crewLabels: garages } : {}),
     });
   const steps = (e.history || []).flatMap((v, i) =>
     Array.from({ length: rover ? 16 : 6 }, (_, t) => [i, t, rover ? v.map((r) => r[t]) : v[t]]),
@@ -68,7 +68,11 @@ export function cityModel(e) {
       model.update(
         map,
         rover
-          ? { works: e.works, sites: row.map((x, j) => j * 7 + Math.round((6 * x) / 64)) }
+          ? {
+              works: e.works,
+              crewLabels: garages,
+              sites: row.map((x, j) => j * 7 + Math.round((6 * x) / 64)),
+            }
           : { carry: row },
       );
     }

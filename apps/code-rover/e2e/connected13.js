@@ -97,6 +97,7 @@ test('Staged Week 8 rehearsal · projector, timer, paused cue, reload and isolat
   try {
     await expect(p.locator('#cueTime')).toBeVisible({ timeout: 15000 });
     await expect(p.locator('#lessonParticipation')).toContainText('Rehearsal · excluded');
+    await expect(screen.locator('.rover-header')).toContainText('Rehearsal · Room');
     await expect(screen.locator('#lessonPulse,#cueTime')).toHaveCount(0);
     const code = (await p.innerText('#classCode')).split(' ')[1];
     const student = await p.context().browser().newPage({ serviceWorkers: 'block' });

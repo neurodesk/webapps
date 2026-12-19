@@ -138,7 +138,12 @@ test('pause and extension never advance the plan or manufacture advice', () => {
   c.extend();
   assert.equal(c.update('a', 90, false, 100000), 147);
   assert.equal(c.update('a', 90, false, 300000), 0);
-  assert.equal(c.update('b', 23, false, 300001), 23);
+  c.extend(300000);
+  assert.equal(c.update('a', 90, false, 300000), 60);
+  assert.equal(c.update('a', 90, true, 400000), 0);
+  c.extend(500000);
+  assert.equal(c.update('a', 90, false, 550000), 60);
+  assert.equal(c.update('b', 23, false, 550001), 23);
   assert.match(nextMove({}, [{ week: 2, n: 2, hits: 0 }], 2), /Wait/);
   assert.match(
     nextMove({}, [{ week: 2, n: 3, hits: 0, label: 'Example', advice: 'Try again' }], 2),
@@ -161,6 +166,9 @@ test('Missed-rule variants, calendar windows, recovery and first outcomes surviv
     const b = [...r.slice(0, 5), 109, -129];
     assert.deepEqual(mergeReturns([r], [b]), [r]);
     assert(!validReturns([[...r.slice(0, 5), 106, 128]]));
+    assert(validReturns([[...r.slice(0, 5), -127, 128]]));
+    assert(!validReturns([[...r.slice(0, 5), 128, 0]]));
+    assert(!validReturns([[...r.slice(0, 5), -128, 129]]));
   }
   const sample = { 'lens-1': { papers: [[12, 4, 2]] } };
   assert.equal(paperSupport(sample, 1), 1);

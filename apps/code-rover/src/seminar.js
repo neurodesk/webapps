@@ -116,10 +116,11 @@ export function insights(stats, week, intervene) {
 // display and is never a classroom credential. No participant socket.
 import { classroomCheck } from './venue.js';
 export function projection(s, room) {
-  const out = { room, online: s.online, phase: s.phase, voted: s.voted, solved: s.solved, hp: s.hp,
+  const identity = s.practiceRoom === true ? { room, practiceRoom: true } : { room };
+  const out = { ...identity, online: s.online, phase: s.phase, voted: s.voted, solved: s.solved, hp: s.hp,
     field: s.field?.map(({ name, score }) => ({ name, score })),
     questions: (s.wall || []).map(({ text, votes }) => ({ text, votes })) };
-  if(s.hold)return {room,online:s.online,voted:0,solved:0,questions:[],hold:{week:s.hold.week,mode:s.hold.mode,...(s.hold.mode==='drill'?{event:s.hold.event}:{})}};
+  if(s.hold)return {...identity,online:s.online,voted:0,solved:0,questions:[],hold:{week:s.hold.week,mode:s.hold.mode,...(s.hold.mode==='drill'?{event:s.hold.event}:{})}};
   if (s.season) out.season=seasonLabel(s.season);
   if (s.campaign) return {...out,quiet:!!s.quiet,campaign:screenCampaign(s.campaign)};
   if (s.voyage) return {...out,voyage:screenEvent(s.voyage)};
@@ -222,7 +223,7 @@ export function projectorPage(token) {
     }
     const header = node('div', '', 'rover-header');
     headerText=node('span',tally,'rover-goal');
-    header.append(node('strong', 'ENGG1001 · Room ' + s.room, 'rover-title'),
+    header.append(node('strong', 'ENGG1001 · ' + (s.practiceRoom ? 'Rehearsal · ' : '') + 'Room ' + s.room, 'rover-title'),
       headerText,
       action('fullScreen', 'Full screen', () => {if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>{});}));
     const grid = node('div', '', 'rover-grid');

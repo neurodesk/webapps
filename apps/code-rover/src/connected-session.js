@@ -72,8 +72,8 @@ export function cueClock() {
       }
       return Math.max(0, Math.ceil((due - (frozen ?? now)) / 1000));
     },
-    extend() {
-      if (key) due += 60000;
+    extend(now = Date.now()) {
+      if (key) due = Math.max(due, frozen ?? now) + 60000;
     },
   };
 }

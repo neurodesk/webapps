@@ -24,6 +24,7 @@ export function validReturns(list) {
         natural(Math.abs(v), [9, 4, 4, 1000000][type]) &&
         (type === 3 || v >= 0) &&
         stamp(seven, 7) &&
+        Math.abs(seven) < day + 28 &&
         stamp(month, 28) &&
         (!seven || !month || Math.abs(month) > Math.abs(seven))
       );
