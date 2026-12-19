@@ -2384,13 +2384,13 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.11.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.11.20261119/synthseg-0.11.20261119-linux-x64.tar.gz",
-          "sha256": "5356dd66aac3d76ded19929e015011f6eb5121d47fa0d479005373e68cac46a9",
-          "bytes": 114267337,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.11.20261119/synthseg-0.11.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.12.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.12.20261219/synthseg-0.12.20261219-linux-x64.tar.gz",
+          "sha256": "1ced508545304a5fdace360b54dac6c7f07f9b6e7aa691c2f0340884e7d44f94",
+          "bytes": 114474807,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.12.20261219/synthseg-0.12.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf synthseg-0.11.20261119-linux-x64.tar.gz\n./synthseg-0.11.20261119-linux-x64/synthseg input.nii.gz results"
+          "command": "tar -xzf synthseg-0.12.20261219-linux-x64.tar.gz\n./synthseg-0.12.20261219-linux-x64/synthseg input.nii.gz results"
         },
         {
           "kind": "cli",
@@ -2405,13 +2405,13 @@
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.11.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.11.20261119/synthseg-0.11.20261119-windows-x64.zip",
-          "sha256": "af03fcffd3d33195ab3b880d805a34c65fd35edf5a5644b24a6e9c235677e509",
-          "bytes": 116574373,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.11.20261119/synthseg-0.11.20261119-windows-x64.zip.validation.txt",
+          "version": "0.12.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.12.20261219/synthseg-0.12.20261219-windows-x64.zip",
+          "sha256": "60b1060c12727f9699ebf22646d62eb6793e342b5c8b0250ed7792ba1db4e1e3",
+          "bytes": 116806072,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.12.20261219/synthseg-0.12.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\synthseg-0.11.20261119-windows-x64.zip -DestinationPath .\n.\\synthseg-0.11.20261119-windows-x64\\synthseg.exe input.nii.gz results"
+          "command": "Expand-Archive -Path .\\synthseg-0.12.20261219-windows-x64.zip -DestinationPath .\n.\\synthseg-0.12.20261219-windows-x64\\synthseg.exe input.nii.gz results"
         }
       ],
       "containers": [
