@@ -272,7 +272,7 @@ export function classroom({ player,awards,onRoomChange,canFollow,openPractice,vi
   }, consultAck:share.ack,tutorFile:staff.file,update, status, exit, pairEvent: pairs.incoming,
     press(button){
       if(!connected||!state?.host)return;
-      const target=$(({pause:'pauseLive',next:'advancePlan',round:'roundControl',seal:'sealCampaign'})[button]);
+      const target=$(({pause:'pauseLive',next:'advancePlan',illustrate:'classFigureNext',round:'roundControl',seal:'sealCampaign'})[button]);
       if(!target||target.disabled||target.hidden||target.closest('[inert]'))return;
       if(button==='next'&&(state.colony&&!state.colony.closed||state.voyage&&!state.voyage.closed))return;
       target.click();

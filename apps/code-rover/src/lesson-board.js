@@ -64,7 +64,7 @@ export function boardControls(segment, prefix, move) {
 
 // A self-paced copy for planning, self-study and offline use. The live
 // lecturer view instead waits for a server-confirmed change before rendering.
-export function exploreBoard(segment, prefix, execute) {
+export function exploreBoard(segment, prefix, execute, cancel) {
   const root = node('div', '', 'rover-stack');
   const frame = node('div');
   frame.setAttribute('aria-live', 'polite');
@@ -73,6 +73,7 @@ export function exploreBoard(segment, prefix, execute) {
   const output = node('div', '', 'rover-stack');
   root.append(frame, nav, output);
   function show(index) {
+    cancel?.();
     const seg = { ...segment, frame: index };
     const back = index < segment.frame;
     segment = seg;
@@ -87,10 +88,14 @@ export function exploreBoard(segment, prefix, execute) {
     output.replaceChildren();
     if (execute) {
       const target = box();
+      target.setAttribute('role', 'status');
       const run = action(prefix + 'Run', 'Run this example', async () => {
         run.disabled = true;
-        await execute(exampleCode(lessons[seg.week - 1][seg.board], index >= 3), target);
-        run.disabled = false;
+        try {
+          await execute(exampleCode(lessons[seg.week - 1][seg.board], index >= 3), target);
+        } finally {
+          run.disabled = false;
+        }
       });
       output.append(run, target);
     }
@@ -99,10 +104,25 @@ export function exploreBoard(segment, prefix, execute) {
   return root;
 }
 
-export function studyBoards(week, execute) {
+export function studyBoards(week, { execute, stop, running }) {
   const area = node('div');
+  // A week can also have a separate exercise running in the shared notebook.
+  // Only cancel a job launched by this example.
+  let active;
+  function cancel() {
+    if (active) stop();
+    active = null;
+  }
+  async function run(code, target) {
+    if (running()) {
+      target.textContent = 'Wait for the current Python run to finish, then try again.';
+      return;
+    }
+    active = target;
+    try { await execute(code, target); } finally { if (active === target) active = null; }
+  }
   function select(index) {
-    area.replaceChildren(exploreBoard({ week, part: 'brief', board: Number(index), frame: 0 }, 'studyFigure', execute));
+    area.replaceChildren(exploreBoard({ week, part: 'brief', board: Number(index), frame: 0 }, 'studyFigure', run, cancel));
   }
   const choice = field('studyCase', 'Worked example', lessons[week - 1].map((item, i) => [i, item.title]), 0, select);
   const panel = disclose('Illustrated examples · predict, trace and run', choice, area);

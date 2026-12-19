@@ -61,7 +61,7 @@ export function illustration(week, board, frame) {
   function links(a, b, original, edited, separate) {
     const split = separate && (guide || changed);
     cell(96, 58, 142, a);
-    cell(96, 154, 142, b);
+    cell(96, 154, 142, b, guide && !show);
     const top = split ? 58 : 106;
     arrow(175, 58, 274, top);
     arrow(175, 154, 274, split ? 154 : top);
@@ -77,22 +77,26 @@ export function illustration(week, board, frame) {
     arrow(62, 166, 62, 22);
     label(130, 23, unit, 17);
     label(475, 192, 's', 17);
+    // Leave the sample to be predicted off both the plot and its spoken description.
+    const missing = !lift && !guide;
     xs.forEach((v, i) => {
+      if (missing && i === 1) return;
       label(x(v), 191, v, 19);
       label(33, y(ys[i]) + 6, ys[i], 19);
       if (ys[i]) {
         line(x(v), 165, x(v), y(ys[i]), 1.5, false, '5 6');
         line(63, y(ys[i]), x(v), y(ys[i]), 1.5, false, '5 6');
       }
-      if (i) line(x(xs[i - 1]), y(ys[i - 1]), x(v), y(ys[i]), 4, guide);
+      if (i && !missing) line(x(xs[i - 1]), y(ys[i - 1]), x(v), y(ys[i]), 4, guide);
       dot(x(v), y(ys[i]), 7);
     });
     if (guide && lift) {
       arrow(x(xs[0]), y(ys[0]), x(xs[1]), y(ys[0]));
-      label((x(xs[0]) + x(xs[1])) / 2, y(ys[0]) + 22, 'Δt', 17, true);
+      label((x(xs[0]) + x(xs[1])) / 2, y(ys[0]) - 10, 'Δt', 17, true);
       arrow(x(xs[1]), y(ys[0]), x(xs[1]), y(ys[1]) + 7);
     }
-    return unit + ' against time. ' + xs.map((v, i) => v + ' s at ' + ys[i] + ' m').join(', ');
+    return unit + ' against time. ' + xs.map((v, i) =>
+      missing && i === 1 ? 'middle point to predict' : v + ' s at ' + ys[i] + ' m').join(', ');
   }
   function plot() {
     switch (week * 10 + board) {
@@ -107,6 +111,7 @@ export function illustration(week, board, frame) {
         label(x(0), 110, 'Base', 18);
         dot(x(start), 138);
         label(x(start), 110, 'Start', 18, true);
+        if (guide) line(x(start), 138, x(start + 6), 138, 5, true);
         for (let i = 0; i < 3; i++) {
           const left = x(start + i * 2);
           arrow(left, 65, left + 56);
@@ -185,9 +190,10 @@ export function illustration(week, board, frame) {
           141: ['Inside total(xs)', ['Read 2', 'Read 5', 'Read 1'], changed ? [2, 7, 8] : ['return 2', '—', '—']],
         }[week * 10 + board];
         label(250, 34, title, 22, true);
-        row(84, inputs, (i) => week === 7 && (changed ? i === 1 : i === 2));
+        row(84, inputs, (i) => guide && week === 7 && (changed ? i === 1 : i === 2));
         const result = values.map((v, i) => show || (guide && i < 2 && week !== 7) ? v : '?');
-        row(163, result, (i) => show && (week === 7 ? i === (changed ? 1 : 2) : i === 2));
+        const focus = week === 7 && changed ? 1 : values.findLastIndex((v) => v !== '—');
+        row(163, result, (i) => show && i === focus);
         return title + '. ' + inputs.join(', ') + '. Trace ' + result.join(', ');
       }
       case 61:
@@ -213,9 +219,10 @@ export function illustration(week, board, frame) {
         arrow(312, 116, 350);
         label(412, 82, changed ? (csv ? '[:, 0]' : '[1, :]') : '[:, 1]', 23, true);
         const values = data.flatMap((pair, r) => pair.filter((_, c) => selected(r, c)));
-        label(412, 134, guide ? '[' + values.join(', ') + ']' : '?', 21);
+        const list = csv ? guide : show;
+        label(412, 134, list ? '[' + values.join(', ') + ']' : '?', 21);
         return 'Array with rows ' + data.map((v) => v.join(', ')).join(' then ') +
-          (guide ? '. Selected values ' + values.join(', ') : '.');
+          (list ? '. Selected values ' + values.join(', ') : '.');
       }
       case 90:
       case 131: {
@@ -238,7 +245,7 @@ export function illustration(week, board, frame) {
           block(157, y - 20, v * 7.6, 42, i === Number(changed));
           label(264, y + 9, v + ' m', 22, true);
         }
-        line(431, 90, 461, 90, 4);
+        if (guide) line(431, 90, 461, 90, 5, true);
         label(250, 197, 'Reference · ' + (changed ? 'measurement' : 'prediction'), 19);
         return 'Predicted 40 metres. Measured 36 metres. Reference is the ' + (changed ? 'measurement' : 'prediction');
       case 101:

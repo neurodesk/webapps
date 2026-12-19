@@ -487,9 +487,14 @@ export function seminar(send, joinField) {
       area.replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me?.answered)] : []));
       if (diagram && s.host) {
         const { id: step, frame: from } = s.segment;
+        // All three entry points share these controls. Ignore repeat presses
+        // until the new frame arrives, with a bounded retry for lost messages.
+        let retryAt = 0;
         area.append(boardControls(s.segment, 'classFigure', (to) => {
-          if (state?.host && !state.hold && state.segment?.id === step && state.segment.frame === from)
-            send({ type: 'illustrate', step, from, to, pauseId: state.pauseId || 0 });
+          if (performance.now() < retryAt || !state?.host || state.hold ||
+              state.segment?.id !== step || state.segment.frame !== from) return;
+          if (send({ type: 'illustrate', step, from, to, pauseId: state.pauseId || 0 }))
+            retryAt = performance.now() + 3500;
         }));
         if (focus === 'classFigureNext' || focus === 'classFigureBack') {
           const button = $(focus);

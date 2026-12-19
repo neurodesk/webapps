@@ -245,11 +245,13 @@ export function controlPad(read, startDemo) {
     if (!s?.host) return;
     const current=destination(s);
     const nextFrame = $('classFigureNext');
+    const completed = !s.hold && nextFrame?.disabled && document.activeElement === diagram;
     diagram.hidden = !nextFrame;
     diagram.disabled = !!s.hold || !nextFrame || nextFrame.disabled || !!current?.disabled;
     if (nextFrame) diagram.textContent = nextFrame.textContent;
     forward.disabled=!current||current.disabled||current.hidden;
     forward.textContent=current?.textContent||'Choose an activity';
+    if (completed && !forward.disabled) forward.focus({ preventScroll: true });
     hold.textContent=s.hold?'Resume':'Pause';
     hold.disabled=$('pauseLive').disabled;
     predict.disabled=!!s.hold;

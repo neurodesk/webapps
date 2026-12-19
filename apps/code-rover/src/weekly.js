@@ -342,6 +342,6 @@ export function interactiveSlides(panel, ctx) {
       stage = passed ? 2 : 1;
     }
   }
-  panel.append(studyBoards(w, execute), path, message);
+  panel.append(studyBoards(w, ctx), path, message);
   show();
 }

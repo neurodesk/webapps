@@ -442,7 +442,8 @@ export function todayPanel(deps) {
       url.searchParams.set('project', i + 1);
       history.replaceState(null, '', url);
     }
-    cleanup = (mode==='home'?home:start[mode])(panel, { ...deps, week, index, mode, execute, open, stop, selectedStudio, selectStudio });
+    cleanup = (mode==='home'?home:start[mode])(panel, { ...deps, week, index, mode, execute, open, stop,
+      running: () => Boolean(job), selectedStudio, selectStudio });
     // A notebook may have resumed a different project from the one suggested by the week.
     panel.oninput = (event) => {
       if (event.target.id === 'studioSelect') return;

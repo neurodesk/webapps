@@ -10,6 +10,25 @@ import { teaching, finishCheck, publicLesson, responseStats } from '../live/semi
 import { readTerm } from '../src/semester.js';
 import { semesterKey } from '../src/save-keys.js';
 import { sessionPlan } from '../src/session-bank.js';
+import { remoteFrame, remotePress } from '../live/remote.js';
+
+test('Remote requests one frame at a time through the lecturer and cannot skip a paused or stale example', () => {
+  const room = { phase: 'lobby', weeks: [], segment: { week: 8, id: 1, part: 'explain', board: 1, frame: -1 } };
+  for (let from = -1; from < lastFrame; from++) {
+    const { tag, next } = remoteFrame(room, true);
+    assert.equal(next, 'illustrate');
+    const msg = { type: 'press', tag, button: next };
+    assert.equal(remotePress(room, { ...msg, button: 'next' }), null);
+    room.hold = { mode: 'paper' };
+    assert.equal(remotePress(room, msg), null);
+    delete room.hold;
+    assert.deepEqual(remotePress(room, msg), { tag, remotePress: next });
+    assert.equal(room.segment.frame, from);
+    room.segment.frame++;
+    assert.equal(remotePress(room, msg), null);
+  }
+  assert.equal(remoteFrame(room, true).next, 'next');
+});
 
 test('Timetable examples follow the taught material, including earlier weeks for applied classes and practicals', () => {
   let scheduled = 0;

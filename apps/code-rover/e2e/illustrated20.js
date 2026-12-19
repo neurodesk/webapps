@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { boardPage, exampleCode, lessons } from '../src/illustrated-lessons.js';
+import { sessionPlan } from '../src/session-bank.js';
+import { topic } from '../src/study-bank.js';
 
 async function download(page, selector) {
   const [file] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
@@ -17,6 +19,8 @@ test('Illustrated 20 · preview and private guide stay separate from the student
   await page.locator('#previewFigureNext').press('Enter');
   await expect(page.locator('#previewFigureNext')).toBeFocused();
   await expect(preview).toContainText(first.rule);
+  await expect(preview.getByRole('img')).not.toHaveAccessibleName(/Selected values/);
+  await expect(preview.locator('svg')).not.toContainText('[8, 5, 9]');
   await page.locator('#previewFigureBack').press('Enter');
   await expect(preview).toContainText(first.ask);
   await page.click('#teachStep3');
@@ -44,11 +48,18 @@ test('Illustrated 20 · students can predict, change inputs and run an example a
   const panel = page.locator('details').filter({ has: page.locator('#studyCase') }).last();
   await page.locator('summary').filter({ hasText: 'Illustrated examples' }).click();
   await expect(panel).toContainText(lessons[0][0].ask);
+  // Switch cases and step forward during startup. Neither detached result
+  // should block or overwrite the run of the edited program.
+  await page.click('#studyFigureRun');
+  await page.selectOption('#studyCase', '1');
+  await page.click('#studyFigureRun');
+  await page.selectOption('#studyCase', '0');
   for (let i = 0; i < 3; i++) await page.click('#studyFigureNext');
   await expect(panel.locator('mark')).toHaveText('start = 8');
   await page.click('#studyFigureRun');
   await expect(panel.locator('#studyFigureRun')).toBeEnabled({ timeout: 110000 });
   await expect(panel.locator('#studyFigureRun + div')).toHaveText('14');
+  await expect(panel.locator('#studyFigureRun + div')).toHaveRole('status');
   await page.selectOption('#studyCase', '1');
   await expect(panel).toContainText(lessons[0][1].ask);
   await expect(panel.locator('mark')).toHaveCount(0);
@@ -63,6 +74,14 @@ test('Illustrated 20 · all diagrams, programs and results fit a presentation sc
       week: i + 1, part: board ? 'explain' : 'brief', board, frame: n - board,
       page: board ? null : boardPage(i + 1, board),
     }))));
+  for (let w = 1; w <= 14; w++) {
+    slides.push({ week: w, part: 'brief', board: 0, frame: 0, page: 'Week ' + w + ' · ' + topic(w) +
+      '\nPredict what changes when we alter one input. Explain the rule, test it in Python and apply it to the class challenge.' });
+    for (let slot = 0; slot < 4; slot++) {
+      const s = sessionPlan(w, slot);
+      if (s) slides.push({ week: s.plan.week, part: 'brief', board: slot === 1 ? 1 : 0, frame: 0, page: s.plan.pages[0] });
+    }
+  }
   for (const [width, height] of [[1280, 720], [1024, 768]]) {
     await page.setViewportSize({ width, height });
     const problems = await page.evaluate(async (segments) => {
@@ -81,6 +100,12 @@ test('Illustrated 20 · all diagrams, programs and results fit a presentation sc
           if (mode.getAttribute('aria-pressed') !== 'true') mode.click();
           const card = main.querySelector('[data-lesson]');
           const tag = card.dataset.lesson;
+          const svg = card.querySelector('svg');
+          if (seg.week === 9 && seg.board === 1 && svg) {
+            const predict = seg.frame === 0 || seg.frame === 3;
+            if (svg.querySelectorAll('circle').length !== (predict ? 2 : 3) ||
+                svg.getAttribute('aria-label').includes('s at 4 m') === predict) errors.push([tag, 'middle point']);
+          }
           const { bottom, right } = card.getBoundingClientRect();
           if (bottom > innerHeight + 1 || right > innerWidth + 1) errors.push([tag, bottom, right]);
           for (const el of card.querySelectorAll('svg text')) {
@@ -101,14 +126,21 @@ test('Illustrated 20 · all diagrams, programs and results fit a presentation sc
 test('Illustrated 20 · frame changes survive a pause and sync to the projector and a late student', async ({ page, browser }) => {
   test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the course Worker');
   test.setTimeout(80000);
+  let moves = 0;
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    if (typeof payload === 'string' && payload.includes('"type":"illustrate"')) moves++;
+  }));
   await page.goto('./?teach=rehearse&week=8');
   const [screen] = await Promise.all([page.context().waitForEvent('page'), page.click('#rehearseLecture')]);
   const student = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 320, height: 760 } });
+  const tablet = await browser.newPage({ serviceWorkers: 'block' });
   const [first, second] = lessons[7];
   const viewers = [screen, student];
   try {
     await expect(screen.locator('[data-lesson="8/0/0"]')).toContainText(first.ask);
-    await page.click('#classFigureNext');
+    await page.locator('#classFigureNext').evaluate(el => { el.click(); el.click(); });
+    await expect(screen.locator('[data-lesson="8/0/1"]')).toBeVisible();
+    expect(moves).toBe(1);
     const room = (await page.innerText('#classCode')).split(' ')[1];
     await student.goto(new URL('?room=' + room, page.url()).href);
     await student.check('#lowData');
@@ -125,8 +157,20 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     await expect(screen.locator('[data-lesson]')).toHaveCount(0);
     await page.click('#pauseLive');
     await expect(student.locator('[data-lesson="8/0/1"]')).toBeVisible();
-    await page.click('#classFigureNext');
+    if (!await page.locator('#desk').evaluate(el => el.open)) await page.click('#deskLabel');
+    await page.locator('summary').filter({ hasText: 'Lecturer remote' }).click();
+    const file = await download(page, '#inviteRemote');
+    await tablet.goto(new URL('?remote=1', page.url()).href);
+    await tablet.locator('#remoteKey').setInputFiles({ name: 'clicker.json', mimeType: 'application/json', buffer: Buffer.from(file) });
+    await expect(tablet.locator('#remoteNext')).toHaveText('Next example frame');
+    await tablet.click('#remoteNext');
     for (const viewer of viewers) await expect(viewer.locator('[data-lesson="8/0/2"]')).toContainText(first.why);
+    await page.locator('#presentFigure').press('Enter');
+    await expect(screen.locator('[data-lesson="8/0/3"]')).toBeVisible();
+    await page.locator('#presentFigure').press('Enter');
+    await expect(screen.locator('[data-lesson="8/0/4"]')).toBeVisible();
+    await expect(page.locator('#presentNext')).toBeFocused();
+    await expect(tablet.locator('#remoteNext')).toContainText('Next planned activity');
     await page.click('#advancePlan');
     await expect(student.locator('#responseCard0')).toBeVisible();
     await expect(screen.locator('[data-lesson]')).toHaveCount(0);
@@ -146,6 +190,6 @@ test('Illustrated 20 · frame changes survive a pause and sync to the projector 
     for (const viewer of viewers) await expect(viewer.locator('[data-lesson="8/1/0"]')).toContainText(second.ask);
   } finally {
     await page.evaluate(() => document.getElementById('endClass')?.click()).catch(() => {});
-    for (const viewer of viewers) await viewer.close();
+    for (const viewer of [...viewers, tablet]) await viewer.close();
   }
 });

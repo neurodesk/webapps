@@ -4,6 +4,7 @@ import {advanceControl} from '../src/mission-control.js';
 import { manifest } from './academy.js';
 import { more } from '../src/league.js';
 import { visibleStep } from './seminar.js';
+import { hasBoard, lastFrame } from '../src/deck.js';
 import { continuing } from '../src/fleet.js';
 
 // A remote is a revocable clicker for the connected lecturer. It has no room
@@ -16,8 +17,11 @@ export function remoteFrame(room, connected) {
   const workshop = e?.kind === 'makers' && !e.stage && !e.closed;
   const final = e?.kind === 'spaceport' && e.week === 14 && !e.closed;
   const blocked = !!((e?.kind==='grandprix'&&!e.stage&&e.offers.length)||(workshop && e.proposals.length) || (final && manifest(room, e).includes(0)));
-  const tag = [round, phase, step, room.pauseId || 0, e?.stage, !!e?.closed, blocked].join('/');
-  const next = e && !e.closed ? 'seal' : !['lobby', 'results'].includes(phase) ? 'round' : 'next';
+  const frame = step && hasBoard(room.segment) ? room.segment.frame : null;
+  const tag = [round, phase, step, room.pauseId || 0, e?.stage, !!e?.closed, blocked].join('/') +
+    (frame === null ? '' : '/frame/' + frame);
+  const next = frame !== null && frame < lastFrame ? 'illustrate' :
+    e && !e.closed ? 'seal' : !['lobby', 'results'].includes(phase) ? 'round' : 'next';
   const label = e?.kind==='roverConvoy'&&e.group!==undefined&&e.stage===2&&!e.closed?'Confirm tutorial on lecturer screen':festival(e?.kind)&&!e.closed?nextFestival(e):inStudio(e?.kind)&&!e.closed?(blocked?'Review courses on lecturer screen':studioButton(e)):e?.kind==='football'&&!e.closed?'Confirm tutorial on lecturer screen':workshop
     ? blocked
       ? 'Review designs on the lecturer screen'
@@ -33,6 +37,8 @@ export function remoteFrame(room, connected) {
       (!e.stage && ['court', 'auction', 'compare'].includes(e.kind))
       ? 'Next stage'
       : 'Close and reveal'
+    : next === 'illustrate'
+    ? frame === -1 ? 'Open second example' : 'Next example frame'
     : next === 'next'
     ? 'Next planned activity · check lecturer screen for confirmation'
     : { vote: 'Advance vote', pair: 'Open second vote', revote: 'Reveal vote', code: 'Finish coding' }[phase];
