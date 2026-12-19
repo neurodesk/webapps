@@ -278,14 +278,14 @@ function tryExtractEstimateCsv(tables) {
       }
       if (!Number.isFinite(logRr) || !Number.isFinite(se) || se <= 0) return;
 
-      const site = sIdx >= 0 && r[sIdx] !== null ? String(r[sIdx]).trim() : `Site ${rowNum + 1}`;
+      const siteName = sIdx >= 0 && r[sIdx] !== null ? String(r[sIdx]).trim() : `Site ${rowNum + 1}`;
       const outcome = oIdx >= 0 && r[oIdx] !== null ? String(r[oIdx]).trim() : 'Primary outcome';
       const rawType = tIdx >= 0 && r[tIdx] !== null ? String(r[tIdx]).trim().toLowerCase() : 'target';
       // Explicitly exclude positive controls from BOTH the empirical null and primary target pooling
       // (anchored so words like "composite", "exposure" or "purpose" are NOT dropped!)
       if (/^(?:pos|positive|pc)(?:$|[_ -])|positive[_ -]?control|\bpc\b/.test(rawType)) return;
       const isNc = /^(?:neg|negative|null|nc)(?:$|[_ -])|negative[_ -]?control|\bnc\b/.test(rawType);
-      const rec = { site, outcome, logRr, se, isNegativeControl: isNc };
+      const rec = { siteName, outcome, logRr, se, isNegativeControl: isNc };
       if (isNc) negEsts.push(rec);
       else targetEsts.push(rec);
     });
@@ -447,24 +447,24 @@ function computeLocalOmopEstimates(bundle, params) {
   const targetEsts = [];
   if (cut1 < cut2) {
     const bins = [
-      { site: `Index <= ${cut1}`, list: subjects.filter(s => s.year <= cut1) },
-      { site: `Index ${cut1 + 1}–${cut2}`, list: subjects.filter(s => s.year > cut1 && s.year <= cut2) },
-      { site: `Index > ${cut2}`, list: subjects.filter(s => s.year > cut2) },
+      { siteName: `Index <= ${cut1}`, list: subjects.filter(s => s.year <= cut1) },
+      { siteName: `Index ${cut1 + 1}–${cut2}`, list: subjects.filter(s => s.year > cut1 && s.year <= cut2) },
+      { siteName: `Index > ${cut2}`, list: subjects.filter(s => s.year > cut2) },
     ];
     for (const bin of bins) {
       const est = calcIrr(bin.list, primaryEvents);
-      if (est) targetEsts.push({ site: bin.site, outcome: outcomeGroups[0].name, ...est, isNegativeControl: false });
+      if (est) targetEsts.push({ siteName: bin.siteName, outcome: outcomeGroups[0].name, ...est, isNegativeControl: false });
     }
   }
   if (!targetEsts.length) {
     const overall = calcIrr(subjects, primaryEvents);
-    if (overall) targetEsts.push({ site: 'Local CDM', outcome: outcomeGroups[0].name, ...overall, isNegativeControl: false });
+    if (overall) targetEsts.push({ siteName: 'Local CDM', outcome: outcomeGroups[0].name, ...overall, isNegativeControl: false });
   }
 
   const negEsts = [];
   for (const g of outcomeGroups.slice(1)) {
     const est = calcIrr(subjects, firstEventByGroup.get(g.id));
-    if (est) negEsts.push({ site: 'Local CDM', outcome: g.name, ...est, isNegativeControl: true });
+    if (est) negEsts.push({ siteName: 'Local CDM', outcome: g.name, ...est, isNegativeControl: true });
   }
 
   if (!targetEsts.length) {
@@ -514,14 +514,14 @@ export function runMetaCalibration(bundle, params = {}) {
   // otherwise fit a single study-level empirical null and clearly label pooled-level calibration.
   const ncsBySite = new Map();
   for (const nc of activeNegs) {
-    let list = ncsBySite.get(nc.site);
+    let list = ncsBySite.get(nc.siteName);
     if (!list) {
       list = [];
-      ncsBySite.set(nc.site, list);
+      ncsBySite.set(nc.siteName, list);
     }
     list.push(nc);
   }
-  const canCalibratePerSite = activeTargets.length >= 2 && activeTargets.every(t => (ncsBySite.get(t.site)?.length ?? 0) >= 3);
+  const canCalibratePerSite = activeTargets.length >= 2 && activeTargets.every(t => (ncsBySite.get(t.siteName)?.length ?? 0) >= 3);
 
   let empNull = fitEmpiricalNull(activeNegs);
   let calRandom = null;
@@ -529,7 +529,7 @@ export function runMetaCalibration(bundle, params = {}) {
   if (canCalibratePerSite) {
     const calibratedSites = [];
     for (const t of activeTargets) {
-      const siteNull = fitEmpiricalNull(ncsBySite.get(t.site));
+      const siteNull = fitEmpiricalNull(ncsBySite.get(t.siteName));
       if (siteNull) calibratedSites.push(calibrateEstimate(t.logRr, t.se, siteNull));
     }
     if (calibratedSites.length === activeTargets.length) {
@@ -566,8 +566,8 @@ export function runMetaCalibration(bundle, params = {}) {
     const lo = Math.exp(e.logRr - Z_95 * e.se);
     const hi = Math.exp(e.logRr + Z_95 * e.se);
     const p = normalTwoSidedP(e.logRr / e.se);
-    rows.push(fmtRow('Site estimate', e.site, e.outcome, { logRr: e.logRr, se: e.se, rr, lower: lo, upper: hi, p }, 'Uncalibrated'));
-    forestItems.push({ label: e.site, estimate: rr, lower: lo, upper: hi, summary: false });
+    rows.push(fmtRow('Site estimate', e.siteName, e.outcome, { logRr: e.logRr, se: e.se, rr, lower: lo, upper: hi, p }, 'Uncalibrated'));
+    forestItems.push({ label: e.siteName, estimate: rr, lower: lo, upper: hi, summary: false });
   }
 
   const primaryOutcome = activeTargets[0]?.outcome ?? 'Primary outcome';
@@ -589,11 +589,11 @@ export function runMetaCalibration(bundle, params = {}) {
     const lo = Math.exp(e.logRr - Z_95 * e.se);
     const hi = Math.exp(e.logRr + Z_95 * e.se);
     const uP = normalTwoSidedP(e.logRr / e.se);
-    const nullToUse = canCalibratePerSite ? fitEmpiricalNull(ncsBySite.get(e.site)) : empNull;
+    const nullToUse = canCalibratePerSite ? fitEmpiricalNull(ncsBySite.get(e.siteName)) : empNull;
     const cP = nullToUse ? calibrateEstimate(e.logRr, e.se, nullToUse).p : null;
     return [
       e.outcome,
-      e.site,
+      e.siteName,
       Number(rr.toFixed(3)),
       Number(lo.toFixed(3)),
       Number(hi.toFixed(3)),
