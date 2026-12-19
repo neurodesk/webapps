@@ -1,3 +1,5 @@
+import {handwrittenSet,prepareHandwriting,deliverHandwriting,saveHandwriting} from './handwritten.js';
+import {rehearsalCard} from './pip-path.js';
 import {drill} from './learning-data.js';
 import {mockTopics} from './paper-partner.js';
 import { secondAnswer } from './paper-partner.js';
@@ -227,10 +229,10 @@ export function clearMock() {
     /* no storage */
   }
 }
-export function mockQuestion({w,v,issue}){
+export function mockQuestion({w,v,issue,hand}){
   const q=paperQuestion(w,v);
   if(issue===undefined)return q;
-  const trace=drill(issue,w,v);
+  const trace=hand?rehearsalCard(w,issue,v):drill(issue,w,v);
   return {...q,trace:{...trace,steps:[[0,trace.why]]}};
 }
 export function readMock(raw, now = Date.now()) {
@@ -239,10 +241,12 @@ export function readMock(raw, now = Date.now()) {
     const s = JSON.parse(raw);
     const full = [60, 90, 120, 150, 180].includes(s.minutes);
     if (s.minutes !== undefined && !full) return null;
+    const hand=s.hand===true;
+    if(hand&&(!full||s.end<(s.minutes+5)*60000))return null;
     if (
       !Number.isInteger(s.end) ||
       s.end <= 0 ||
-      s.end > now + (full ? s.minutes * 60000 : 3600000) + 300000 ||
+      s.end > now + (full ? (s.minutes+(hand?5:0)) * 60000 : 3600000) + 300000 ||
       !Array.isArray(s.items) ||
       !s.items.length ||
       s.items.length > (full ? 14 : 5) ||
@@ -256,7 +260,8 @@ export function readMock(raw, now = Date.now()) {
           r.w > 0 &&
           r.w <= 14 &&
           (!full || [1, 2, 3].includes(r.weight)) &&
-          (r.issue===undefined||(!full&&Number.isInteger(r.issue)&&r.issue>=0&&r.issue<=9)) &&
+          (!hand || (r.answer==='' && r.code==='' && r.weight===1)) &&
+          (r.issue===undefined||((!full||hand)&&Number.isInteger(r.issue)&&r.issue>=0&&r.issue<=9)) &&
           Number.isInteger(r.v) &&
           r.v >= 1 &&
           r.v <= 20 &&
@@ -270,9 +275,11 @@ export function readMock(raw, now = Date.now()) {
       return null;
     return {
       end: s.end,
+      ...(hand?{hand}:{}),
       ...(full ? { minutes: s.minutes } : {}),
       submitted: s.submitted === true,
       items: s.items.map(({ w, v, c, answer, code, mark, weight, paper, written,issue }) => ({
+        ...(hand?{hand}:{}),
         ...(issue!==undefined?{issue}:{}),
         ...(full ? { weight } : {}),
         w,
@@ -419,6 +426,17 @@ export function personalMock(panel, ctx) {
         disclose('One solution', codeBlock(task.code)),
         disclose('Another approach', codeBlock(secondAnswer(w,v)), note(task.marks.slice(1).join(' '))),
       );
+      if(session.hand){
+        const marking=status('sectionMark'+w);
+        const update=()=>{
+          const complete=attempted.checked&&['correct','incorrect'].includes(item.paper);
+          const score=Number(item.paper==='correct')+[...criteria].filter(c=>c.checked).length;
+          marking.textContent=score+' / 4 · '+(complete?'Both parts marked.': 'Mark both attempted parts to add this topic to your paper history.');
+        };
+        card.addEventListener('change',update);
+        card.append(marking);
+        update();
+      }
       if (code.trim())
         card.append(
           action('tryMock' + w, 'Test my own answer on one example', async () => {
@@ -446,12 +464,13 @@ export function personalMock(panel, ctx) {
       ...results,
       action('saveMarks', 'Record my self-marks', () => {
         const { correct, syntax, logic, weighted, traces, programs } = recordMarks(player.data, items);
+        if(session.hand)saveHandwriting(player.data,session);
         player.save();
         clearMock();
         form.querySelectorAll('input, select, #saveMarks').forEach((input) => (input.disabled = true));
         form.querySelector('#closeMockReview').hidden = true;
         message.textContent =
-          (session.minutes ? 'Weighted practice score ' + weighted + ' / ' + totalMarks(items) + ' · ' : '') +
+          (session.minutes ? (session.hand?'Handwritten self-mark ':'Weighted practice score ') + weighted + ' / ' + totalMarks(items) + ' · ' : '') +
           'Traces ' +
           correct +
           ' / ' +
@@ -472,9 +491,16 @@ export function personalMock(panel, ctx) {
         }
       }),
       action('', 'Review my evidence', () => ctx.open('readiness')),
+      ...(session.hand?[action('afterWriting','Open my semester record',()=>ctx.open('proof')),action('repairWriting','Practise with Pip',()=>ctx.open('mentor'))]:[]),
     );
   }
   function write() {
+    if (session.hand) {
+      stop=deliverHandwriting(session,mockQuestion,form,clock,message,review,action('discardMock','Discard draft',()=>{
+        if(confirm('Discard this practice paper?')){clearMock();ctx.open('readiness')}
+      }));
+      return;
+    }
     form.replaceChildren(
       note(
         (session.minutes
@@ -567,6 +593,11 @@ export function personalMock(panel, ctx) {
       ),
       list,
       action('mockStart', 'Start my timed paper', () => start(through)),
+      prepareHandwriting((minutes,limit)=>{
+        session=handwrittenSet(player.data,limit,minutes,crypto.getRandomValues(new Uint16Array(1))[0]);
+        save();
+        write();
+      },()=>through),
       fullPaper(ctx, (paper) => {
         if (!paper) return;
         session = paper;

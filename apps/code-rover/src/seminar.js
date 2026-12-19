@@ -158,6 +158,10 @@ export function projectorPage(token) {
   blank();
   channel.onmessage = ({ data: s }) => {
     if (s === 'probe') { channel.postMessage('ready'); return; }
+    if(s?.raceFrame){
+      if(s.view===replay)root.querySelector('[data-race-replay]')?.setRaceFrame?.(s.raceFrame);
+      return;
+    }
     if(s?.networkFrame){
       if(s.view===replay)root.querySelector('[data-world-replay]')?.showFrame?.(s.networkFrame);
       return;
@@ -337,7 +341,15 @@ export function seminar(send, joinField) {
   const projectorNote=note('');
   projectorNote.id='displayStatus';projectorNote.setAttribute('role','status');
   let suspended = false, pendingQuestion, readyTimer;
-  // Only the five public replay dials cross to the same-browser display.
+  // Only settled aggregate comparisons, never private test runs.
+  $('campaignStage').addEventListener('race-frame',({detail})=>projectRace(detail));
+  function projectRace(v){
+    const e=state?.campaign;
+    if(!state?.host||!e?.closed||e.kind!=='roverConvoy'||state.hold||suspended||!channel)return;
+    if(!Array.isArray(v)||v.length!==3||!v.every((n,i)=>Number.isInteger(n)&&n>=0&&n<(i?4:e.history.length*16)))return;
+    channel.postMessage({view:[e.id,e.stage,true,e.version].join('/'),raceFrame:[...v]});
+  }
+  // Only the five public network replay dials cross to the same-browser display.
   $('campaignStage').addEventListener('network-frame', ({detail}) => projectFrame(detail));
   function projectFrame(v) {
     const e=state?.campaign;
@@ -360,6 +372,7 @@ export function seminar(send, joinField) {
     if (channel && !suspended && state?.host) channel.postMessage(projection(state, room));
   };
   function syncReplay() {
+    projectRace($('campaignStage').querySelector('[data-race-replay]')?.raceFrame?.());
     projectFrame($('campaignStage').querySelector('[data-world-replay]')?.currentFrame?.());
   }
   function revoke() {

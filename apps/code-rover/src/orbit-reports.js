@@ -1,5 +1,6 @@
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { action, box, disclose, group, node, note, status, codeBlock, printSheet } from './study-tools.js';
+import { mergeLeague, mergeSeason, validLeague, validSeason, tutorialRanks } from './outpost-season.js';
 import { cityBrief,mergeHeats,validHeats } from './city-season.js';
 import { united,validWorks } from './world.js';
 import { requires, combineAtlas, validAtlas, emptyAtlas } from './mission-control.js';
@@ -11,8 +12,9 @@ const integer = (x, hi) => Number.isInteger(x) && x >= 0 && x <= hi;
 const total = (r) => r.slice(2).reduce((a, b) => a + b, 0);
 export function validPortfolio(v) {
   return (
-    (v?.format === 'ENGG1001-orbit-1' || v?.format === 'ENGG1001-orbit-2'||v?.format==='ENGG1001-orbit-3') &&
-    (v.format==='ENGG1001-orbit-3'?validWorks(v.works)&&validHeats(v.heats):v.works===undefined&&v.heats===undefined) &&
+    (v?.format === 'ENGG1001-orbit-1' || v?.format === 'ENGG1001-orbit-2'||v?.format==='ENGG1001-orbit-3'||v?.format==='ENGG1001-orbit-4') &&
+    (v.format==='ENGG1001-orbit-4'?validLeague(v.rally)&&validSeason(v.habitat):v.rally===undefined&&v.habitat===undefined) &&
+    (['ENGG1001-orbit-3','ENGG1001-orbit-4'].includes(v.format)?validWorks(v.works)&&validHeats(v.heats):v.works===undefined&&v.heats===undefined) &&
     (v.format === 'ENGG1001-orbit-1' ? v.grid === undefined : validGrid(v.grid)) &&
     integer(v.stationBits, 63) &&
     integer(v.stars, 16383) &&
@@ -47,11 +49,16 @@ export function portfolio(records) {
         best.set(key, row.slice());
     }
   }
-  if(records.some(r=>r?.works||r?.heats)){
+  if(records.some(r=>r?.works||r?.heats||r?.habitat||r?.rally)){
     out.format='ENGG1001-orbit-3';
     out.grid=joinGrid(out.grid);
     out.works=records.reduce((a,r)=>united(a,r?.works),united());
     out.heats=mergeHeats(...records.map(r=>r?.heats));
+  }
+  if(records.some(r=>r?.habitat||r?.rally)){
+    out.format='ENGG1001-orbit-4';
+    out.habitat=mergeSeason(...records.map(r=>r?.habitat));
+    out.rally=mergeLeague(...records.map(r=>r?.rally));
   }
   out.meet = [...best.values()].sort((a, b) => a[0] - b[0] || total(b) - total(a) || a[1] - b[1]);
   return out;
@@ -87,7 +94,7 @@ export function tournamentTools(data, merge, active) {
       const next = portfolio([book, raw]);
       if (
         confirm(
-          'Merge city links, the shared map, batteries, rover results, systems and ' +
+          'Merge population records, city links, the shared map, batteries, '+(raw.rally?.length||0)+' rover races, systems and ' +
             raw.meet.length +
             ' results? The combined book will hold ' +
             next.meet.length +
@@ -104,6 +111,9 @@ export function tournamentTools(data, merge, active) {
   };
   return disclose(
     'Engineering Olympics and space station',
+    node('strong','Inter-tutorial rover league'),
+    note('In Autonomous rover league, pick a tutorial before launch. The four crew scores count equally. Best three qualifier weeks divided by three, plus twice the best Week 14 final. Missing weeks score zero. Ties share a place.'),
+    ...(book.rally?.length?tutorialRanks(book.rally).map(r=>note('#'+r.place+' · Tutorial '+(r.group+1)+' · '+r.points+'/900 · '+r.qualifying+' from '+(r.top.map(([w,,n])=>'W'+w+' ('+n+')').join(', ')||'no qualifiers')+' + 2 × '+r.finish+' final')):[note('No qualifying races yet. Combine tutorial files here after class.')]),
     node('strong','Tutorial network · '+cityTotals(joinGrid(book.grid))),
     node('strong','Construction challenge · '+cityBrief(book.grid)),
     note('Run the four tutorial cities in the same teaching week. Each successful link builds one span. Combine the four results files here to open the viaduct. It softens later dam surges in the Mars emergency.'),

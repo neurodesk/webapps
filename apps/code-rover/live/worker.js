@@ -173,6 +173,7 @@ export class Classroom {
       return new Response(null,{status:101,webSocket:client,headers:{'Sec-WebSocket-Protocol':'rover-v1'}});
     }
     let id = role === 'host' ? 0 : this.keys.get(key);
+    const firstJoin=id===undefined&&!this.seats.size;
     const away=this.seats.get(id)?.offline;
     if (id === undefined) {
       if (this.room.locked) return this.reject('Joining is locked. Ask your lecturer to unlock the room.');
@@ -198,7 +199,12 @@ export class Classroom {
     const [client, socket] = Object.values(new globalThis.WebSocketPair());
     this.ctx.acceptWebSocket(socket, [label]);
     socket.serializeAttachment({ id, since: now, joinedAt:now, ...(away?{rejoined:Math.max(1,Math.ceil((now-away)/1000))}:{}), messages: 0, fresh: true });
-    this.queue();
+    // Give the very first seat and an empty lectern a short shared batch.
+    // A lecture burst and reconnects still use the normal coalescing window.
+    if(firstJoin||(id===0&&!this.seats.size)){
+      clearTimeout(this.pending);
+      this.pending=setTimeout(()=>this.broadcast(),100);
+    }else this.queue();
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'rover-v1' } });
   }
 
@@ -288,7 +294,7 @@ export class Classroom {
       if (id === 0) {
         const term = {...termReport(this.room,report.host.history),...termExtras(this.room),...campaignTerm(this.room)};
         report.host.term = report.stage.term = term;
-        if(['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(lesson.campaign?.kind)){
+        if(['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(lesson.campaign?.kind)||(lesson.campaign?.kind==='roverConvoy'&&this.room.campaign.group!==undefined)){
           // Only the authenticated host can confirm this tutorial, including after tab recovery.
           report.host.cupGroup=report.stage.cupGroup=this.room.campaign.group;
         }
@@ -437,6 +443,7 @@ export class Classroom {
     }
     if(auth.id && msg.type==='ready' && ['ready','waiting','paper','failed'].includes(msg.value)) {
       if(auth.ready!==msg.value) {
+        if(auth.joinedAt&&!auth.admission)auth.admission=Math.max(1,Math.ceil((now-auth.joinedAt)/1000));
         if(msg.value==='waiting'&&!auth.preparing)auth.preparing=now;
         if(msg.value==='ready'&&auth.preparing&&!auth.startup)
           auth.startup=Math.max(1,Math.ceil((now-auth.preparing)/1000));

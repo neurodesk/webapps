@@ -241,7 +241,7 @@ export function pilot(read, findings=()=>[]) {
   const essentialList = list.filter((_,i)=>core.has(i));
   const tech=note(''), plan=box(), extraProgress=note('');
   extra.querySelector('summary').after(extraProgress);
-  let startup, recovery, highestFailures=0,lastReview;
+  let admission, startup, recovery, highestFailures=0,lastReview;
   const journalKey = 'engg1001:observations:' + read().expires;
   const numbers = [target,...measures.map(m=>m.el)];
   const storageNote = note('Observations resume in this tab until you leave the room. Download before ending.');
@@ -256,6 +256,7 @@ export function pilot(read, findings=()=>[]) {
       list.forEach((el,i)=>{el.checked=saved.checked?.[i]===true});
       const valid=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
       const sample=s=>s&&valid(s.n,1200)&&s.n>=3&&valid(s.median,10800)&&valid(s.p90,10800)&&s.median<=s.p90?s:undefined;
+      admission=sample(saved.admission);
       startup=sample(saved.startup);
       recovery=sample(saved.recovery);
       highestFailures=valid(saved.highestFailures,1200)?saved.highestFailures:0;
@@ -269,7 +270,7 @@ export function pilot(read, findings=()=>[]) {
     }
   } catch { /* Keep the paper report available even with blocked storage. */ }
   function persist(){
-    const text=JSON.stringify({schema:1,values:numbers.map(el=>el.valueAsNumber),checked:list.map(el=>el.checked),startup,recovery,highestFailures,peak,worst,start,firstReady,times:[...crossings].slice(-10)});
+    const text=JSON.stringify({schema:1,values:numbers.map(el=>el.valueAsNumber),checked:list.map(el=>el.checked),admission,startup,recovery,highestFailures,peak,worst,start,firstReady,times:[...crossings].slice(-10)});
     if(text===priorText)return;
     try{sessionStorage.setItem(journalKey,text);priorText=text}
     catch{storageNote.textContent='Tab recovery unavailable. Download observations before leaving.'}
@@ -313,11 +314,12 @@ export function pilot(read, findings=()=>[]) {
     const s = read(),
       r = s.readiness || {};
     if(s.online)start??=Date.now();
+    if(r.admission)admission=r.admission;
     if(r.startup)startup=r.startup;
     if(r.rejoined)recovery=r.rejoined;
     highestFailures=Math.max(highestFailures,r.failed||0);
     const metricLine=(label,sample)=>label+' · '+(sample?'median '+sample.median+' s, p90 '+sample.p90+' s, '+sample.n+' connections':'waiting for three timings');
-    tech.textContent=metricLine('First successful Python preparation',startup)+' · '+metricLine('Time away before rejoining',recovery)+'. Latest eligible connected sample, including network delay.';
+    tech.textContent=metricLine('Seat assigned to first browser readiness message',admission)+' · '+metricLine('First successful Python preparation',startup)+' · '+metricLine('Time away before rejoining',recovery)+'. Latest eligible connected sample, including network delay.';
     const reviewTag=JSON.stringify([s.term,highestFailures>=3,worst>=3,s.slowLinks>=3]);
     if(reviewTag!==lastReview){
       lastReview=reviewTag;

@@ -149,12 +149,13 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
       }
       ws = null;
       failures++;
+      const wait=retryDelay(failures,session.host||session.tutor,event.code===4013);
       status(
         event.code === 4013
           ? 'Busy classroom. Retrying automatically…'
-          : 'Connection lost. Reconnecting automatically…',
+          : 'Connection lost. Reconnecting automatically… Next attempt in '+Math.ceil(wait/1000)+' s. Keep this tab open.',
       );
-      retry = setTimeout(connect, retryDelay(failures,session.host||session.tutor,event.code===4013));
+      retry = setTimeout(connect, wait);
     };
   }
   function join(code, key = crypto.randomUUID(), host = false,tutor=false) {

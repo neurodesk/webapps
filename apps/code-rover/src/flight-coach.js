@@ -1,3 +1,4 @@
+import {semesterRecord} from './pip-path.js';
 import { flashcards,forecastView } from './revision-room.js';
 import { notebookQueue, drill } from './learning-data.js';
 import { readinessRows, names, explain } from './recall.js';
@@ -100,7 +101,7 @@ export function proof(panel, ctx) {
     note(
       'A star requires correct first predictions on two separate days, a correct latest prediction and a successful first seven-day application. A visual badge belongs to its model and appears in each week using it. Everything here is private practice.',
     ),
-    forecastView(ctx),flashcards(ctx),personalCoach(ctx),
+    semesterRecord(ctx),forecastView(ctx),flashcards(ctx),personalCoach(ctx),
     group(
       action('proofCheck', 'Daily check', () => ctx.open('daily', ctx.week)),
       action('proofMix', 'Due challenges', () => ctx.open('mix', ctx.week)),

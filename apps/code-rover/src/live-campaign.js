@@ -294,6 +294,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
       setup.atlas=book.atlas(state.expires);
       setup.grid=book.grid();
       if(kind==='roverConvoy')setup.seasonBook=book.races(state.expires);
+      else setup.habitat=book.habitat(state.expires);
     }
     if(kind==='marsWorks'||connectedGame(kind))setup.works=book.works(state.expires);
     if(kind==='universe')setup.road=book.horizon(state.expires);
@@ -383,14 +384,16 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
       try{sessionStorage.setItem('engg1001:tutorial',JSON.stringify([state.expires,v]))}catch{ /* This screen still has the choice. */ }
     });
     tutorial.append(status('cupNotice'));
+    const raceTutorial=field('raceTutorial','Inter-tutorial rover league',[['','Crew race only'],...tutorials],'',()=>{});
+    raceTutorial.hidden=selected!=='roverConvoy';
     tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(selected);
     settings.hidden=selected!=='duel';
     const go = action('launchCampaign', 'Launch activity', () => launch(selected, Number($('liveWeek').value),undefined,
-      selected==='duel'?{edit:+$('duelEdit').value,rule:+$('duelRule').value,limit:+$('duelLimit').value}:{}));
+      selected==='roverConvoy'&&$('raceTutorial').value!==''?{raceGroup:Number($('raceTutorial').value)}:selected==='duel'?{edit:+$('duelEdit').value,rule:+$('duelRule').value,limit:+$('duelLimit').value}:{}));
     controls = disclose(
       'Classroom campaign',
-      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(v);settings.hidden=v!=='duel';formulaBox.hidden=v!=='duelLive';plant.hidden=v!=='operations';bug.hidden=v!=='proveLab';}),
-      settings,formulaBox,tutorial,plant,bug,
+      field('campaignGame', 'Activity', campaigns, selected, (v) => {selected=v;raceTutorial.hidden=v!=='roverConvoy';tutorial.hidden=!['football','decathlon','fieldMeet','orbitalBuild','districts'].includes(v);settings.hidden=v!=='duel';formulaBox.hidden=v!=='duelLive';plant.hidden=v!=='operations';bug.hidden=v!=='proveLab';}),
+      settings,formulaBox,tutorial,raceTutorial,plant,bug,
       note('Uses Round mission for the week. Launch between rounds. Starting another activity replaces this one.'),
       go,
     );
@@ -446,10 +449,10 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
         () => {
           if(sealing())return;
           const confirmGroup=state.cupGroup;
-          const finalMatch=e.kind==='football'||(['decathlon','fieldMeet','orbitalBuild','districts'].includes(e.kind)&&e.stage===2);
+          const finalMatch=(e.kind==='roverConvoy'&&e.stage===2&&confirmGroup!=null)||e.kind==='football'||(['decathlon','fieldMeet','orbitalBuild','districts'].includes(e.kind)&&e.stage===2);
           if(finalMatch){
             const tutorial=tutorials[confirmGroup]?.[1];
-            const rule=e.kind==='districts'
+            const rule=e.kind==='roverConvoy'?'All four crews need three entries in every heat. The mean of the four crew totals counts for this tutorial.':e.kind==='districts'
               ? 'Each heat needs at least three entries and at least half correct to connect '+cities[confirmGroup%4]+'.'
               : 'At least three entries will record the result permanently.';
             if(!tutorial || !confirm('Close Week '+e.week+(e.kind==='football'?' football':e.kind==='districts'?' city connection':e.kind==='orbitalBuild'?' station build':e.kind==='fieldMeet'?' engineering relay':' championship')+' for '+tutorial+'? '+rule+' If the tutorial is wrong, cancel, select the right tutorial and relaunch. Students will need to resubmit.'))return;
@@ -903,7 +906,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
     desk.replaceChildren();
     if (priv.shortlist && stormPanel) desk.append(stormPanel(priv.shortlist));
     if(e&&inStudio(e.kind))privateStudio(e,priv,desk,send);
-    if(priv.tutorial!=null)desk.append(node('strong',(e?.kind==='districts'?'City connection · ':e?.kind==='orbitalBuild'?'Station module · ':'Cup entry · ')+tutorials[priv.tutorial][1]));
+    if(priv.tutorial!=null)desk.append(node('strong',(e?.kind==='roverConvoy'?'Rover league · ':e?.kind==='districts'?'City connection · ':e?.kind==='orbitalBuild'?'Station module · ':'Cup entry · ')+tutorials[priv.tutorial][1]));
     if(priv.turnout)desk.append(note('Optional comparison · '+priv.turnout[0]+' started'+(e.stage?' · '+priv.turnout[1]+' completed':'')));
     if(priv.trial)desk.append(compareDesk(priv.trial));
     else if(e?.kind==='compare'&&e.closed)desk.append(note('Matched comparison withheld. Each explanation needs five complete pairs.'));

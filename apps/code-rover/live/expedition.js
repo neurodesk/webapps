@@ -252,7 +252,7 @@ export function readiness(connections) {
   for (const a of connections) if (a.id) states[a.ready || 'waiting']++;
   const times=connections.filter(a=>a.id&&a.firstRun).map(a=>a.firstRun).sort((a,b)=>a-b);
   if(times.length>=3)states.execution={n:times.length,median:times[Math.ceil(times.length/2)-1],p90:times[Math.ceil(times.length*.9)-1]};
-  for(const key of ['startup','rejoined']){
+  for(const key of ['startup','rejoined','admission']){
     const values=connections.filter(a=>a.id&&a[key]>0).map(a=>a[key]).sort((a,b)=>a-b);
     if(values.length>=3)states[key]={n:values.length,median:values[Math.ceil(values.length/2)-1],p90:values[Math.ceil(.9*values.length)-1]};
   }

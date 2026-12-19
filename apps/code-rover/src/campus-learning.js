@@ -1,4 +1,5 @@
 import { action, box, codeBlock, disclose, field, group, node, note, status } from './study-tools.js';
+import {pipRoute} from './pip-path.js';
 import {debugTalk} from './review-lab.js';
 import {traceProblem} from './trace-clinic.js';
 import {paperCamera} from './paper-camera.js';
@@ -130,7 +131,7 @@ export function coaching(data, w, query, turn = 0, last = -1, variant = turn) {
 
 // This conversation deliberately keeps only the current turn and local topic.
 // No prompts or code are sent, executed or stored as conversation history.
-export function mentor(panel, { player, week: w, open }) {
+export function mentor(panel, { player, week: w, open,execute,stop }) {
   const answer = box();
   const question = node('input', '', 'rover-notes');
   question.id = 'askLocal';
@@ -204,6 +205,7 @@ export function mentor(panel, { player, week: w, open }) {
   panel.append(
     target,
     answer,
+    pipRoute(player,w,open,execute,stop),
     debugTalk(w,player.data['lens-'+w]?.mistake,open),
     box(
       node('strong', 'Foundation  /  ' + aim(prereq)),

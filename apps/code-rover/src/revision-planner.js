@@ -204,6 +204,7 @@ export function revisionPlanner(player, w, open) {
     area,
     group(field('paperLength','Topics per paper', [...new Set([2,4,8,14].map(n=>Math.min(n,w)))].map(n=>[n,n+' · '+5*n+' min']), Math.min(w,length),v=>length=+v),
     action('networkMock', 'Generate a new handwritten mock', paper)),
+    group(action('timedWriting','Timed handwritten exam',()=>open('mock',w)),action('myEvidence','My semester record',()=>open('proof',w))),
     note('The workbook leaves out your history and hints. Finish writing to open the separate guide.'),
     mock,
     feedback,

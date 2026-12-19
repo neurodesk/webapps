@@ -70,6 +70,12 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+import {rehearsalCard} from '../src/pip-path.js';
+for(let w=1;w<=14;w++)for(let issue=0;issue<10;issue++)for(let seed=1;seed<=20;seed++){
+ const card=rehearsalCard(w,issue,seed);
+ assert.equal(run(card.code)[0],String(card.answer),'Pip practice week '+w+', category '+issue+', version '+seed);
+}
+console.log('2,800 Pip examples and handwritten predictions match the shipped Python runtime.');
 import {programme as connectedProgram,starter as connectedStarter,validPolicy,baseline as servicePlan,limit as safeLimit,drive as driveConnected} from '../src/connected-games.js';
 for(let week=1;week<=14;week++)for(let stage=0;stage<3;stage++)for(const kind of ['relayRescue','roverConvoy']){
  const rover=kind==='roverConvoy', e={kind,week,stage,prompt:{demand:rover?Array.from({length:16},(_,i)=>i%12):[1,3,5,6,7,8]}};

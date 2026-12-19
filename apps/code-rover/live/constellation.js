@@ -335,6 +335,7 @@ export function crewAction(room, seat, m, random) {
   if (!seat) {
     if (m.type !== 'sealCampaign' || m.extract !== undefined) return false;
     if(['decathlon','fieldMeet','orbitalBuild','districts'].includes(e.kind)&&e.stage===2&&e.group!==m.confirmGroup)return false;
+    if(e.kind==='roverConvoy' && e.group!==undefined && e.stage===2 && e.group!==m.confirmGroup)return false;
     if(!inject(e,m))return false;
     if(isWorld(e.kind)&&!permitWorld(e,m))return false;
     settle(room, e, random);

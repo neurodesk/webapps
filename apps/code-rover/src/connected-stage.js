@@ -1,3 +1,5 @@
+import {lifePanel,disruption} from './colony-life.js';
+import {census} from './outpost-season.js';
 import {playback,duelPanel,privateDuel} from './race-review.js';
 import {cityBrief} from './city-season.js';
 import { action, box, codeBlock, disclose, group, node, note, status } from './study-tools.js';
@@ -36,6 +38,7 @@ export function cityModel(e) {
       grid:e.grid,
       weather:rover?[0,3,1][e.stage]:e.kind==='relayRescue'?[2,0,3][e.stage]:undefined,
       carry: e.carry,
+      residents:rover?0:census(e.habitat,e.closed?e.week:e.week-1).residents,
       ...(rover ? { sites: start, crewLabels: garages } : {}),
     });
   const steps = (e.history || []).flatMap((v, i) =>
@@ -46,14 +49,36 @@ export function cityModel(e) {
     model.panel,
     legend,
     note(
-      'Weekly batteries · ' +
+      (rover?'':'One greenhouse per twelve residents. Freight advances each hour with power and no transit backlog. ')+
+        'Weekly batteries · ' +
         [...e.works].join(' · ') +
         ' / three levels each. North and south stacks show Weeks 1–7 and 8–14.',
     ),
   );
   if (steps.length) {
-    const duel=rover?duelPanel(e):null;
     const scrub = node('input');
+    const duel=rover?duelPanel(e,(heat,t)=>{
+      scrub.value=String(heat*16+t+1);
+      scrub.oninput();
+    },share):null;
+    let receiving=false;
+    function share(){
+      if(!receiving&&panel.isConnected&&panel.raceFrame)
+        panel.dispatchEvent(new CustomEvent('race-frame',{bubbles:true,detail:panel.raceFrame()}));
+    }
+    if(duel&&e.closed){
+      panel.dataset.raceReplay='';
+      panel.raceFrame=()=>[+scrub.value-1,...duel.pair()];
+      panel.setRaceFrame=v=>{
+        if(!Array.isArray(v)||v.length!==3||!v.every((n,i)=>Number.isInteger(n)&&n>=0&&n<(i?4:steps.length)))return;
+        receiving=true;
+        try{
+          duel.select(v[1],v[2]);
+          scrub.value=String(1+v[0]);
+          scrub.oninput();
+        } finally{receiving=false}
+      };
+    }
     scrub.type = 'range';
     scrub.min = '1';
     scrub.max = scrub.value = String(steps.length);
@@ -64,12 +89,13 @@ export function cityModel(e) {
       (rover ? 'second ' : 'hour ') +
       (t + 1) +
       ' · ' +
-      (rover ? row.map((x, j) => garages[j] + ' ' + x + ' m').join(' · ') : stateLine(row));
+      (rover ? row.map((x, j) => garages[j] + ' ' + x + ' m').join(' · ') : stateLine(row)+' · '+disruption(row));
     function show() {
       const frame = steps[+scrub.value - 1],
         row = frame[2];
       legend.textContent = label(frame);
       duel?.show(frame[0],frame[1]);
+      share();
       // Each lane runs along one row. Position is scaled to the 64 m physical maximum.
       model.update(
         map,
@@ -79,7 +105,8 @@ export function cityModel(e) {
               crewLabels: garages,grid:e.grid, heat:frame[0], distances:row, weather:[0,3,1][frame[0]],
               sites: row.map((x, j) => j * 7 + Math.round((6 * x) / 64)),
             }
-          : { carry: row, weather:[2,0,3][frame[0]], hour:frame[1] },
+          : { carry: row, weather:[2,0,3][frame[0]], hour:frame[1],
+              transit:e.history[frame[0]].slice(0,frame[1]+1).filter(([power,,delay])=>power>0&&!delay).length },
       );
     }
     panel.prepend(
@@ -127,6 +154,7 @@ export function connectedBoard(e) {
         ),
       ),
     );
+  if(!rover)card.append(lifePanel(e));
   card.append(note('Tutorial construction · '+cityBrief(e.grid)),cityModel(e));
   return card;
 }

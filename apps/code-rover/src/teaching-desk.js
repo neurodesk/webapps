@@ -184,13 +184,17 @@ export function controlPad(read, startDemo) {
     b.append(node('strong', label, 'rover-title'));
     return b;
   }
-  const next = big('padNext', 'Advance', () => {
+  function advance() {
     if (Date.now() < lock) return;
     const target = destination(read());
     if (!target || target.disabled || target.hidden) return;
     lock = Date.now() + 1100;
     target.click();
-  });
+  }
+  const next = big('padNext','Advance',advance);
+  const forward=action('presentNext','Next',advance);
+  const hold=action('presentHold','Pause',()=>$('pauseLive').click());
+  const commands=group(forward,hold,action('presentScreen','Open projector',()=>$('openDisplay').click()),action('presentPaper','Paper fallback',()=>paper.click()));
   function destination(s) {
     if (s.hold) return null;
     if (s.campaign && !s.campaign.closed) return $('sealCampaign');
@@ -231,6 +235,12 @@ export function controlPad(read, startDemo) {
   function refresh() {
     const s = read();
     if (!s?.host) return;
+    const current=destination(s);
+    forward.disabled=!current||current.disabled||current.hidden;
+    forward.textContent=current?.textContent||'Choose an activity';
+    hold.textContent=s.hold?'Resume':'Pause';
+    hold.disabled=$('pauseLive').disabled;
+    commands.lastChild.disabled=!!s.hold;
     if (!$('desk').open || !pad.open) {
       heat.replaceChildren();
       previous = null;
@@ -264,5 +274,5 @@ export function controlPad(read, startDemo) {
     }
   }
   pad.ontoggle = refresh;
-  return { pad, refresh };
+  return { pad, commands, refresh };
 }

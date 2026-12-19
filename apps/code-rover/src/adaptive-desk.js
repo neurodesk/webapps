@@ -1,3 +1,4 @@
+import {classMaterials} from './lesson-pack.js';
 import { topic, traceCard } from './study-bank.js';
 import { stageExercise } from './crew-practice.js';
 import { action, group, box, codeBlock, disclose, node, note, status } from './study-tools.js';
@@ -80,7 +81,7 @@ export function debrief(rows) {
     ]);
 }
 export function adaptiveDesk(extract, prior, launch) {
-  const pace = note(''),
+  const pack=node('div'), quick=node('div'), pace = note(''),
     grid = node('div', '', 'rover-choices'),
     detail = node('div'),
     msg = status('adaptiveNotice');
@@ -111,7 +112,7 @@ export function adaptiveDesk(extract, prior, launch) {
     choice,
     previousWeek,
     enabled,
-    options = [];
+    options = [], fast = [];
   function show() {
     for (const [i, { button }] of cells.entries()) button.setAttribute('aria-pressed', String(i === choice));
     const w = choice + 1,
@@ -122,7 +123,7 @@ export function adaptiveDesk(extract, prior, launch) {
         if (!mayLaunch(current) || !enabled) return;
         if (launch(id === 'recoverDemo' ? 'demo' : 'diagnose', w, q.code)) {
           enabled = false;
-          for (const b of options) b.disabled = true;
+          for (const b of [...options,...fast]) b.disabled = true;
           msg.textContent = 'Opening Week ' + w + '. The planned next step stays in place.';
         }
       });
@@ -150,7 +151,7 @@ export function adaptiveDesk(extract, prior, launch) {
     (!s.colony || s.colony.closed) &&
     !['check', 'retry', 'opinion', 'exit'].includes(s.segment?.part);
   function refresh() {
-    for (const b of options) b.disabled = !enabled;
+    for (const b of [...options,...fast]) b.disabled = !enabled;
     msg.textContent = enabled
       ? 'Launching an example shares only its code. Continue the plan when finished.'
       : 'Finish or reveal the current activity and resume before starting a recovery lesson.';
@@ -172,6 +173,29 @@ export function adaptiveDesk(extract, prior, launch) {
           rows: s.practiceRoom ? Array(14).fill(null) : weekSignals(prior(s.expires), extract),
         };
       const now = weekSignals([s.term || {}], extract);
+      pack.replaceChildren(classMaterials(now,recovery));
+      const active=now[w-1];
+      const demo=recovery(active,w);
+      const alternate=traceCard(w,12);
+      const example=action('quickExample','Launch worked demo',()=>send(demo.code));
+      const another=action('quickVariation','Launch a variation',()=>send(alternate.code));
+      function send(code){
+        if(!mayLaunch(current)||!enabled||!launch('demo',w,code))return;
+        enabled=false;
+        refresh();
+      }
+      fast=[example,another];
+      const rule=note(demo.why);
+      const explain=action('quickExplain','Explain the rule',()=>{
+        rule.hidden=!rule.hidden;
+        explain.setAttribute('aria-expanded',String(!rule.hidden));
+      });
+      rule.id='quickRule';
+      explain.setAttribute('aria-controls',rule.id);
+      explain.setAttribute('aria-expanded','false');
+      rule.hidden=true;
+      quick.replaceChildren(node('strong',active?description(active):'Week '+w+' · no completed check with three replies yet'),
+        group(explain,...fast),rule,disclose('Private preview · only the code is shared',codeBlock(demo.code),note('Output · '+demo.answer),codeBlock(alternate.code),note('Output · '+alternate.answer)));
       rows = now.map((r, i) => r || priorRows.rows[i]);
       for (const [i, { button, meter }] of cells.entries()) {
         const r = rows[i];
@@ -189,7 +213,7 @@ export function adaptiveDesk(extract, prior, launch) {
     } else refresh();
   }
   return {
-    panel,
+    panel,pack,quick,
     pace,
     update,
     clear() {

@@ -10,6 +10,9 @@ export class Notebook {
   prepared = new Set();
   booted = false;
   generation = 0;
+  startPhase = '';
+  lastStartup = '';
+
 
   readyFor(imports = []) {
     return this.booted && !!this.worker && imports.every((name) => this.prepared.has(name));
@@ -99,6 +102,8 @@ export class Notebook {
         if (this.cancelActive !== cancel) return;
         this.cancelActive = null;
         clearTimeout(timer);
+        this.lastStartup=error&&error.name!=='AbortError'&&!began?this.startPhase:'';
+        this.startPhase='';
         signal.removeEventListener('abort', abort);
         worker.onmessage = worker.onerror = null;
         if (error) {
@@ -116,19 +121,36 @@ export class Notebook {
         if (!preload) this.running = null;
         finish(null, signal.reason);
       };
-      let timer = setTimeout(
-        () => finish(null, new Error('Python took too long to start. Try running again.')),
-        90000,
-      );
+      const start=Date.now();
+      this.startPhase=this.booted?'preparing the workspace':'opening the Python worker';
+      this.lastStartup='';
+      const timeout=()=>finish(null,new Error('Python took too long to start while '+this.startPhase+'. Your draft is unchanged. Retry or use the paper exercise.'));
+      let timer=setTimeout(timeout,90000);
+      let stage=-1;
       signal.addEventListener('abort', abort, { once: true });
       worker.onerror = (event) => finish(null, new Error(event.message || 'Python could not start.'));
       let began = false;
       worker.onmessage = ({ data }) => {
         if (this.cancelActive !== cancel) return;
+        if (!began && data.type==='bootStage') {
+          const at=['interpreter','packages','workspace'].indexOf(data.stage);
+          if(at<=stage)return;
+          stage=at;
+          this.startPhase=['loading Python and its initial packages','checking extra packages','preparing the workspace'][at];
+          // A slow interpreter can leave almost no time for a second load.
+          // Allow 30s for a real transition, bounded to 120s overall.
+          const elapsed=Date.now()-start;
+          if(at>0 && elapsed>60000){
+            clearTimeout(timer);
+            timer=setTimeout(timeout,Math.max(0,Math.min(30000,120000-elapsed)));
+          }
+          return;
+        }
         if (data.type === 'startupError')
           finish(null, Object.assign(new Error(data.message), { beforeExecution: !began }));
         if (data.type === 'running') {
           began = true;
+          this.startPhase='';
           onRunning();
           clearTimeout(timer);
           // A project rebuilds up to four cells and their checks in a fresh

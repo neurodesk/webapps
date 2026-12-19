@@ -227,7 +227,7 @@ import {metered} from './kernel.js';
 import {recordLesson} from './after-class.js';
 export function classroom({ player,awards,canFollow,openPractice,view, select, current, notebook, earn, lesson, joinField, joinFlight, endFlight }) {
   let state, room, playing, pending, custom, offset = 0, connected = false, runNumber = 0;
-  let warmup, finishGuard, guarded = false;
+  let warmup, progressTimer, finishGuard, guarded = false;
   const lowData=$('lowData');
   lowData.checked=metered(navigator.connection);
   lowData.onchange=()=>{if(connected&&state)preheat(state)};
@@ -317,12 +317,18 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       : (s.campaign ? activity(s.campaign.week, false) : taskFor(s))?.imports || [];
   function warmed() {
     if (connected && state?.me && notebook.readyFor(classroomImports(state))) {
+      show('warmPython',false);
       announce('pythonReady','Python ready');
       send({type:'ready',value:'ready'});
     }
   }
-  function preheat(s) {
+  $('warmPython').onclick=()=>{
+    if(connected&&state?.me&&!state.hold)preheat(state,true);
+  };
+  function preheat(s,requested=false) {
     clearTimeout(warmup);
+    clearInterval(progressTimer);
+    show('warmPython',false);
     show('pythonReady', !s.host);
     if (s.host) return;
     warmup=null;
@@ -331,7 +337,8 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
       warmed();
       return;
     }
-    if (lowData.checked || s.quiet || s.hold) {
+    if ((!requested && (lowData.checked || s.quiet)) || s.hold) {
+      show('warmPython',!s.hold);
       announce('pythonReady', s.hold?'Room paused · preparation on hold.':'Low bandwidth · Python loads on Run.');
       send({type:'ready',value:'paper'});
       return;
@@ -339,13 +346,21 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     send({type:'ready',value:'waiting'});
     announce('pythonReady', 'Preparing Python on this device…');
     // Stagger the course downloads while the class gathers and votes.
-    const delay = s.phase === 'code' ? 0 : Math.random() * (s.phase === 'lobby' ? 8000 : 3500);
+    const delay = requested || s.phase === 'code' ? 0 : Math.random() * (s.phase === 'lobby' ? 8000 : 3500);
     const timer = warmup = setTimeout(async () => {
+      const started=Date.now();
+      progressTimer=setInterval(()=>{
+        if(timer===warmup&&notebook.startPhase&&!notebook.readyFor(imports))
+          announce('pythonReady','Preparing Python · '+notebook.startPhase+' · '+Math.floor((Date.now()-started)/1000)+' s. Keep this tab open or continue on paper.');
+      },5000);
       const message = await notebook.prepare(imports);
       if (timer === warmup) {
+        clearInterval(progressTimer);
         const ready=notebook.readyFor(imports);
         const cancelled = message === 'Stopped' || message === 'Python ready';
-        announce('pythonReady',ready ? 'Python ready' : 'Start Python with Run when you’re ready.');
+        show('warmPython',!ready);
+        const detail=!cancelled&&notebook.lastStartup?' Could not finish '+notebook.lastStartup+'.':'';
+        announce('pythonReady',ready ? 'Python ready' : 'Start Python with Run when you’re ready.'+detail);
         send({type:'ready',value:ready?'ready':cancelled?'paper':'failed'});
       }
     }, delay);
@@ -393,7 +408,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     focus(null);
     $('followRoom').checked=false;
     announce('followHint','Open new class activities automatically from saved work. Timed exercises stay in place.');
-    if (state?.host && state.term && (state.term.units.some(Boolean) || state.term.modules?.some(Boolean) || state.term.lessons.length))
+    if (state?.host && state.term && (state.term.units.some(Boolean) || state.term.modules?.some(Boolean) || state.term.lessons.length || state.term.closedChecks?.length))
       message += ' Export your semester backup from Tutor before leaving this computer.';
     staff.reset();
     share.clear();
@@ -411,6 +426,8 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     custom = null;
     show('bossStrip', false);
     clearTimeout(warmup);
+    clearInterval(progressTimer);
+    warmup=null;
     clearTimeout(finishGuard);
     guarded = false;
     runNumber = 0;

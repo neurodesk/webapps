@@ -1,3 +1,4 @@
+import { commentary } from './race-call.js';
 import { node, note, group, action, field, box, disclose } from './study-tools.js';
 import { garages } from './festival.js';
 import { limit, sensors } from './connected-games.js';
@@ -75,7 +76,7 @@ function chart(names, values, t) {
   return plot;
 }
 // Settled crew paths are means. No per-student trace or policy is projected.
-export function duelPanel(e) {
+export function duelPanel(e, jump,changed) {
   let a = 0,
     b = 1,
     heat = 0,
@@ -83,7 +84,19 @@ export function duelPanel(e) {
   const dest = node('div'),
     detail = node('p'),
     options = garages.map((g, i) => [i, g]);
+  const call=node('strong','','rover-title'),summary=note('');
+  const pass=action('jumpPass','Next overtake',()=>seek(true));
+  const turning=action('jumpGain','Largest change in gap',()=>seek(false));
+  let analysis;
+  function seek(overtake){
+    if(!analysis||!jump)return;
+    if(!overtake)return jump(heat,analysis.pivot);
+    const target=analysis.rows.findIndex((row,i)=>row.pass&&i>t);
+    jump(heat,target>=0?target:analysis.rows.findIndex(row=>row.pass));
+  }
   const refresh = () => {
+    pass.disabled=turning.disabled=true;
+    call.textContent=summary.textContent='';
     if (a === b) {
       dest.replaceChildren();
       detail.textContent = 'Select two different crews.';
@@ -92,6 +105,12 @@ export function duelPanel(e) {
     const [left, right] = [e.history[heat][a], e.history[heat][b]];
     dest.replaceChildren(chart([garages[a], garages[b]], [left, right], t));
     detail.textContent = telemeter(e, heat, t, a, b);
+    if(!e.courses?.[heat])return;
+    analysis=commentary(e.courses[heat],heat,[left,right],[garages[a],garages[b]]);
+    call.textContent=analysis.rows[t].line;
+    summary.textContent='Heat summary · '+analysis.margin+' Overtakes · '+analysis.passes+'.';
+    pass.disabled=!analysis.passes;
+    turning.disabled=!analysis.rows[analysis.pivot].gain;
   };
   const panel = box(
     node('strong', 'Head to head · mean distance and speed'),
@@ -99,20 +118,27 @@ export function duelPanel(e) {
       field('watchFirst', 'Solid line', options, a, (id) => {
         a = +id;
         refresh();
+        changed?.();
       }),
       field('watchOther', 'Dashed line', options, b, (id) => {
         b = +id;
         refresh();
+        changed?.();
       }),
     ),
-    dest,
-    detail,
+    call, dest, detail, group(pass,turning),summary,
     note(
       'Each crew follows the same terrain. Changes in rounded distance approximate speed. The graph uses crew averages.',
     ),
   );
   return {
     panel,
+    pair:()=>[a,b],
+    select(first,other) {
+      a=first;b=other;
+      panel.querySelector('#watchFirst').value=String(a);
+      panel.querySelector('#watchOther').value=String(b);
+    },
     show(i, second) {
       heat = i;
       t = second;
@@ -124,10 +150,16 @@ export function privateDuel(current, prior) {
   const a = current.rows.map((r) => r[3]);
   const b = (prior || current).rows.map((r) => r[prior ? 3 : 4]);
   const names = ['This run', prior ? 'Last test' : 'Ideal run'];
+  const duel=commentary(current.rows.map(r=>r[0]),current.heat,[a,b],names);
   const title = prior ? 'Compare my last two tests' : 'Compare with the ideal run';
   return disclose(
     title,
     chart(names, [a, b], 15),
+    node('strong',duel.margin),
+    ...duel.rows.map((r,i)=>[r,i]).filter(([r,i])=>r.pass||i===duel.pivot&&r.gain).map(([r,i])=>{
+      const [,requested,safe]=current.rows[i];
+      return note(r.line+' You requested '+requested+' m/s. '+(requested>safe?'Over the limit, so you lost the whole second.':'You moved '+requested+' m.')+(prior?' Earlier request '+prior.rows[i][1]+' m/s.':''));
+    }),
     ...a.map((v, i) =>
       note(
         i +

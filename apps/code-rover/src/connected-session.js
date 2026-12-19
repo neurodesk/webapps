@@ -11,11 +11,11 @@ export function connectedPlan(week) {
 const pilotSteps = [
   'Before entry · 20–30 volunteers, a tutor and a back-row observer. Prepare printed student sheets, separate keys and a low-end phone without a warm Python session.',
   '0–5 min · Open Live and the projector. Scan the QR from the back row. In Lecture theatre pilot, enter expected and actual attendance. Run Check classroom.',
-  '5–10 min · Ask for the second column of a sensor matrix. Record attempts and correct predictions. Time a first NumPy run on the phone. Try the keyboard and a screen reader.',
+  '5–10 min · Ask for the second column of a sensor matrix. Record attempts and correct predictions. Record seat confirmation, Python startup and a first NumPy run separately on the phone. Try loading on demand. Try the keyboard and a screen reader.',
   '10–25 min · Flood response. Submit for all four desks. Rejoin during a trade and check that it counts once. Pause and resume. Read both replays and the comparison table from the back row.',
   '25–35 min · Design a storm. Approve privately. Check the display before and after the vote. Try a delayed join and a tablet handoff.',
   '35–45 min · Switch to paper without Wi-Fi. Recover the student sheet and restore the projector. Ask for the same column on a different matrix. Record attempts separately from correct answers.',
-  '45–50 min · Collect issues, failures and accessibility barriers. Save the pilot report before ending the room. Leave every unobserved item unchecked. Arrange separate follow-up checks before scaling up.',
+  '45–50 min · Collect issues, failures and accessibility barriers. Save the pilot report before ending the room. Leave every unobserved item unchecked. In a separate rehearsal, check colony shortages and race commentary from the back row, save both worksheets and compare the private guide.',
 ];
 export function pilotBrief() {
   return disclose(
@@ -96,7 +96,7 @@ export function sessionGuide(label, findings, prior, recover) {
     tick();
   });
   const clockPanel = box(header, bar, group(timing, more));
-  const desk = box(node('strong', 'Current lesson · private'), metrics, assist.pace, recommend, assist.panel);
+  const desk = box(node('strong', 'Presenter controls · private'), metrics, assist.pace, recommend, assist.quick, assist.pack, assist.panel);
   desk.id = 'lessonPulse';
   let clock = cueClock(),
     started,
@@ -154,7 +154,9 @@ export function sessionGuide(label, findings, prior, recover) {
       ' on demand · ' +
       (ready.failed || 0) +
       ' need help' +
-      (n >= 3 ? ' · ' + n + ' responses' : '');
+      (n >= 3 ? ' · ' + n + ' responses' : '')+
+      (ready.admission?' · Seat confirmation p90 '+ready.admission.p90+' s':'')+
+      (ready.startup?' · Python preparation p90 '+ready.startup.p90+' s':'');
     const tag = JSON.stringify([s.term, w, e?.id, !!s.hold, ready.failed >= 3, s.slowLinks >= 3]);
     if (tag !== started) {
       started = tag;

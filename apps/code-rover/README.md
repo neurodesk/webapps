@@ -2,11 +2,34 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
-## Code Rover 14.0 · The adaptive classroom
+## Code Rover 15.0 · Living on Mars
+
+**Supervised, ungraded pilot. Venue rehearsal pending.** The lecturer carries class results between rooms on the same device or in a semester backup. Run a separate rehearsal with 20–30 people in the Week 8 venue before use at lecture scale.
+
+### A week on Mars
+
+Use **Mars · cascading emergency**. Each fully functioning hour grows two rations. The settlement starts with 24 people and 30 rations. After three six-hour shifts, each resident uses one ration. Store up to 72. At least 15 healthy hours and six remaining rations attract four settlers, up to 60. Each missing ration moves one resident to orbit, with 12 staff remaining. The next week's opening reserve is three below six rations, six at 36 or more, otherwise four. Watch the freight train advance during hours with power and clear transit. Explore other outcomes with the food supply slider.
+
+Each desk needs three submissions in every shift to record a harvest. The lecturer retains the best eligible result per teaching week. Missing weeks consume nothing. The model recalculates in teaching order. A lower score in a replay cannot erase an earlier best. This is a simplified exercise in feedback, resource limits and recovery.
+
+### Compare two rovers
+
+Select **Autonomous rover league**. Choose a tutorial in the manual launch controls to enter the optional inter-tutorial competition. The default and planned launches keep crew results only. Check the tutorial before confirming the last heat. Reopen the race with the correct group if the number is wrong. Students will need to resubmit. Each tutorial gets the rounded mean of four crew totals. Keep its best result per week and apply the same qualifying and final rules as for the crews. Merge tutorial files between rooms. Format 4 includes the weekly service hours and tutorial scores and accepts formats 1–3.
+
+Choose two crews in the settled race replay. Jump to the next overtake or the largest change in their gap. The separate projector follows the lecturer's final race controls. The commentary compares rounded mean distances. Private tests compare the student's last two runs or their current run and the ideal path.
+
+### Teach and revise
+
+- Open **Live → Lecturer desk → Presenter controls** for pacing, the current rule and two demo choices. The private explanation stays on the desk. A demo shares code only after the lecturer clicks. **Follow-up tutorial and revision** selects up to three topics from this class, with three or more replies to a closed task. The pair tutorial and individual revision download separately from the lecturer guide. The latest saved class is also available in Tutor.
+- Open **Ask Pip → Pip’s practice path**. Local error categories, missed predictions, due dates and self-marks determine up to three topics. Predict an output, animate variable changes and try another input. These guided retries do not earn independent passes. Pip uses bounded Python examples and cannot infer why a particular student made an error.
+- Open **Personalised practice paper** in Today and select **Start reading time**. Allow five minutes to read, followed by 60–180 minutes on paper. Reloading in the same tab preserves the deadline and the questions. After hand-in, use the criteria and two worked approaches. Only fully marked topics enter the handwritten history. **My independent record → Semester record** separates first predictions, guided retries and the latest six handwritten self-marks per topic. The timers and self-marks are unofficial.
+- **Load Python now** prepares the interpreter on demand without running a draft. If preparation stalls, the message identifies the last startup phase. A real change of phase can extend the 90-second startup allowance up to 120 seconds. A timeout never replays a cell automatically. The private pilot report separates seat assignment to the first browser readiness message from preparation and time away. These timings exclude the time before the server accepts a socket and need three samples each.
+
+## Classroom guide
 
 ### Run a class
 
-Open **Live → Lecturer desk → Current lesson → Misconception map**. Each week shows the weakest completed task in the latest class with eligible evidence. A repeated task replaces its earlier result for this comparison. A dash means insufficient evidence. First checks, second checks and exit tickets enter the record on transition, with at least three replies. An exit hit requires all three predictions. Groups can change, and unanimous results can identify responses in a small class.
+Open **Live → Lecturer desk → Presenter controls → Misconception map**. Each week shows the weakest completed task in the latest class with eligible evidence. A repeated task replaces its earlier result for this comparison. A dash means insufficient evidence. First checks, second checks and exit tickets enter the record on transition, with at least three replies. An exit hit requires all three predictions. Groups can change, and unanimous results can identify responses in a small class.
 
 Select a week to see its rule, Python example and private explanation. **Teach this example** shares the code. **Run a diagnostic instead** opens a new question. The lecturer chooses when to launch and the scheduled next step stays in place. Pacing suggestions consider service problems and responses relative to current attendance. Nothing advances on a timer. Use the separate projector window and adjust **Display size** for the back row.
 
@@ -29,7 +52,7 @@ For an incorrect mission, select **Explain this run step by step**. For a Python
 
 The private desk displays median and 90th percentile timings when at least three current student connections have a sample. Startup measures a waiting-to-ready transition. Time away measures a detected disconnect through rejoining. Both include network delay, omit unobserved transitions and can change as devices leave. Pending submissions and staff reconnect promptly on network return. Other devices spread their retries. Keep the class open long enough to check receipts.
 
-Export both backups before upgrading or rolling back. End active rooms and reopen the course online after a release. Classroom edition 14 uses semester key 22 and preserves 21 on normal upgrade. The earlier app cannot read the new export. Returning from a rollback merges compatible edits. Student progress stays on version 23 because the new study tools use the existing fields. No Blackboard connection is required.
+Export both backups before upgrading or rolling back. End active rooms and reopen the course online after a release. Classroom edition 15 uses semester key 23 and preserves 22 on normal upgrade. The earlier app cannot read the new export. Returning from a rollback merges compatible edits. Student progress stays on version 23 because the new study tools use the existing fields. No Blackboard connection is required.
 
 ## Code Rover 13.0 · Connected classroom
 

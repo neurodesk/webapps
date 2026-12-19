@@ -447,7 +447,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
           if(!e?.closed||e.id!==s.campaign.id||!state.host||state.hold||waiting)return;
           campaign.launch('demo',e.week,undefined,{page:code});
         });
-        $('touchSurface').replaceChildren(guide.desk,touch.pad);
+        $('touchSurface').replaceChildren(touch.commands,guide.desk,touch.pad);
         const prior = book.prior(s.expires);
         if (!s.season && prior.some(Boolean))
           send({ type: 'carry', goal: book.goal(), prior, cups: book.cups(s.expires) });

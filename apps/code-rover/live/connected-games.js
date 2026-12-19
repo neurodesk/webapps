@@ -1,3 +1,4 @@
+import {census, emptySeason, mergeSeason, serviceHours, mergeLeague} from '../src/outpost-season.js';
 import {joinGrid} from '../src/systems-lab.js';
 import {mergeHeats,rankings,shock,bridges} from '../src/city-season.js';
 import { combineAtlas, emptyAtlas } from '../src/mission-control.js';
@@ -9,10 +10,14 @@ export function openConnected(room, e, m) {
   e.grid=joinGrid(m.grid,room.grid);
   e.history = [];
   if(e.kind==='roverConvoy'){
+    if (m.raceGroup !== undefined) e.group = m.raceGroup;
     e.courses=[];
     e.seasonBook=mergeHeats(m.seasonBook,room.heats);
   }
-  if (e.kind === 'relayRescue') e.carry = [4, 0, 0, 0];
+  if (e.kind === 'relayRescue') {
+    e.habitat = mergeSeason(m.habitat,room.habitat);
+    e.carry = [census(e.habitat,e.week-1).reserve, 0, 0, 0];
+  }
 }
 export function connectedPrompt(e, roll) {
   const title = connectedRounds[e.kind][e.stage];
@@ -80,6 +85,10 @@ export function closeConnected(room, e, broad) {
     }
     if(e.stage===2&&!e.friendly){
       room.heats=mergeHeats(room.heats,[[e.week,...e.points]]);
+      if(e.group!==undefined){
+        const mean=Math.round(e.points.reduce((a,b)=>a+b,0)/4);
+        room.rally=mergeLeague(room.rally,[[e.week,e.group,mean]]);
+      }
       const season=mergeHeats(e.seasonBook,room.heats);
       e.podium=rankings(season.filter(([w])=>w<=e.week));
     }
@@ -89,6 +98,7 @@ export function closeConnected(room, e, broad) {
         : 'Finish · ' + e.board[0].points + ' points leads the field.';
     return;
   }
+  if(!broad) e.reserveCrew=true;
   const plans = e.lanes.map((l, j) => (l.n < 3 ? baseline(e, j) : l.path.map((x) => Math.round(x / l.n))));
   const result = cascade(e, plans);
   e.carry = result.rows.at(-1);
@@ -110,6 +120,16 @@ export function closeConnected(room, e, broad) {
       ' units. Outstanding faults · ' +
       e.carry.slice(1).reduce((a, b) => a + b, 0) +
       '.';
+  if(e.stage===2){
+    if(!e.reserveCrew){
+      const week=[...emptySeason];
+      const hours=serviceHours(e.history);
+      week[e.week-1]=hours.toString(19);
+      room.habitat=mergeSeason(room.habitat,week.join(''));
+      e.habitat=mergeSeason(e.habitat,room.habitat);
+      e.ending+=' '+hours+'/18 hours with all services online. Best week retained.';
+    } else e.ending+=' Reserve crew used. No population change.';
+  }
   if(e.stage===2&&e.week===14){
     const batteries=[...e.works].filter(Number).length,links=bridges(e.grid).filter(Boolean).length;
     e.ending+=' Semester finale · '+(result.ok?(earned?'City online':'Reserve crews online'):'Repair crews dispatched')+' · '+(e.restored||0)+' / 3 shifts secured · '+batteries+' battery sites and '+links+' viaducts. '+(14-batteries)+' temporary generators and '+(14-links)+' shuttle links cover missing weeks.';

@@ -55,8 +55,23 @@ export function settlementView(world, compact = false, live) {
         // Tank depth, signal lamps and train position follow the settled readings.
         for(let j=0;j<power;j++)prism(-10.25,.12+j*.23,2,.54,.56,.18,gold,8);
         for(let j=0;j<2;j++)prism(10.3,0,3+j*1.55,1.05,1.05,.14+.35*(4-water),glass,10);
-        const tx=-8+3*(live.hour??0);
-        for(let j=0;j<3;j++)prism(tx-j*.88,.1,7.2,.8,.58,.49,traffic>1?signal[2]:ivory);
+        const tx=-8+3*(live.transit??live.hour??0);
+        // A greenhouse lights up for each group of twelve residents. The
+        // freight train follows the settled transit trace, including stops.
+        for(let i=0;i<Math.ceil((live.residents||0)/12);i++){
+          const x=-6.4+i*3.2,z=-7;
+          prism(x,.02,z,1.48,.74,.18,metal);
+          prism(x,.2,z,1.34,.63,.65,power&&!water?glass:metal,8,.6);
+          prism(x,.85,z,.38,.29,.16,radio?gold:ivory,8);
+        }
+        groundStrip(0,7.2,20,.56,metal);
+        for(let i=-9;i<=9;i++)groundStrip(i,7.2,.06,.68,ivory);
+        for(let j=0;j<3;j++){
+          const x=tx-j*.88;
+          prism(x,.1,7.2,.8,.58,.49,traffic>1?signal[2]:ivory);
+          prism(x,.59,7.2,.58,.46,.24,traffic?gold:glass);
+          for(const d of [-1,1])prism(x+d*.24,0,7.2,.19,.63,.23,metal);
+        }
         for(let j=0;j<4;j++)prism(-10.65,1+j*.53,-1,.38,.38,.23,j<radio?signal[3]:glass,8);
       }
       for(const side of [-1,1]){
@@ -165,7 +180,22 @@ export function settlementView(world, compact = false, live) {
   }
   const update = (a,next) => {
     if (a !== world&&!live) pos = a[0];
-    if(next?.carry&&live){Object.assign(live,next);clock=next.hour||0;}
+    if(next?.carry&&live){
+      const from=live.transit??0,to=next.transit;
+      Object.assign(live,next);clock=next.hour||0;
+      cancelAnimationFrame(frame);
+      if(to>from&&canvas.isConnected&&!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        const start=performance.now();
+        live.transit=from;
+        const moveTrain=now=>{
+          const t=canvas.isConnected&&!document.hidden?Math.min(1,Math.max(0,(now-start)/950)):1;
+          live.transit=from+(to-from)*t*t*(3-2*t);
+          redraw();
+          if(t<1)frame=requestAnimationFrame(moveTrain);
+        };
+        frame=requestAnimationFrame(moveTrain);
+      }
+    }
     if(next?.sites){
       const from=live?.heat===next.heat?centres:null,to=raceLanes(next);
       live=next;

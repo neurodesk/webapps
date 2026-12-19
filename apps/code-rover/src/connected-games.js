@@ -16,6 +16,7 @@ export const connectedView = (e) => {
     atlas,
     works,
     carry: carry?.slice(),
+    ...(e.kind==='relayRescue'&&e.habitat?{habitat:e.habitat}:{}),
     grid:e.grid?.slice(),
     ...(e.kind==='roverConvoy'&&e.history.length?{courses:e.courses?.map(r=>r.slice())}:{}),
     ...(e.closed&&e.board&&e.podium?{podium:e.podium.map(({club,qualifying,finish,points})=>({club,qualifying,finish,points}))}:{}),
@@ -91,7 +92,7 @@ export function drive(e, v) {
     distance += speed > safe ? 0 : speed;
     return [i, speed, safe, distance, best];
   });
-  return { rows, points: Math.round((100 * distance) / best), ok: 10 * distance >= 9 * best };
+  return { rows, heat:e.stage, points: Math.round((100 * distance) / best), ok: 10 * distance >= 9 * best };
 }
 export function baseline(e, j) {
   return e.prompt.demand.map((x) => service(x, j, e.stage));

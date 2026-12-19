@@ -112,13 +112,16 @@ async function project(cells) {
 
 async function run({ indexUrl, code, cells, setup, checks, position, imports, stdin, preload, trace, telemetry }) {
   try {
+    if (!ready) self.postMessage({type:'bootStage',stage:'interpreter'});
     ready ??= start(indexUrl, imports);
     await ready;
+    self.postMessage({type:'bootStage',stage:'packages'});
     await kernel.prepare(imports, stdin);
   } catch (error) {
     throw Object.assign(new Error(String(error)), { beforeExecution: true });
   }
   if (preload) return;
+  self.postMessage({type:'bootStage',stage:'workspace'});
   const reset = await cell('%reset -f\n' + (setup || ''));
   if (reset.error) throw new Error(reset.error);
   self.postMessage({ type: 'running' });

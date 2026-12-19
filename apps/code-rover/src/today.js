@@ -379,7 +379,7 @@ export function todayPanel(deps) {
     if (job) return;
     const run = (job = new AbortController());
     // Imported recordings get a disposable interpreter. Local exercises can reuse the warm kernel.
-    const isolated = mode === 'clinic' || mode === 'notes' || mode === 'recording' || mode === 'compare' || !!cells;
+    const isolated = mode === 'clinic' || mode === 'mentor' || mode === 'notes' || mode === 'recording' || mode === 'compare' || !!cells;
     const lab = isolated ? new Notebook() : deps.notebook;
     target.textContent = 'Preparing Python…';
     try {

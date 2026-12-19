@@ -74,6 +74,8 @@ test('Ending and expiring a room deliver the last eligible slide once, even befo
           seat.reply = { step: 2, correct: part === 'exit' ? [true, true, id !== 1] : [id !== 1] };
           c.add('key' + id, seat);
         }
+        c.queue();
+        assert.ok(c.pending);
         if (expiry) {
           c.room.expires = Date.now() - 1;
           await c.alarm();
