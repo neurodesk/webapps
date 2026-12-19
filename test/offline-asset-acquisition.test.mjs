@@ -197,3 +197,29 @@ test('targeted refresh preserves higher-priority model kind across shared URL de
   assert.equal(lock.assets[url].kind, 'model');
   assert.equal(lock.assets[url].license, 'Apache-2.0');
 });
+
+test('targeted refresh prunes replaced asset records that no other app references', async t => {
+  const replaced = 'https://example.invalid/old.js';
+  const replacedChild = 'https://example.invalid/old-child.js';
+  const shared = 'https://example.invalid/shared.bin';
+  const f = await fixture(t, {
+    app: [pin],
+    other: [{ url: unrelatedUrl }, { url: shared }],
+  }, {
+    previous: {
+      assets: {
+        [replaced]: { sha256: badHash, bytes: 10, kind: 'runtime', dependencies: [replacedChild] },
+        [replacedChild]: { sha256: badHash, bytes: 12, kind: 'runtime', dependencies: [] },
+        [shared]: { sha256: badHash, bytes: 20, kind: 'example', dependencies: [] },
+        [unrelatedUrl]: { sha256: badHash, bytes: 99, kind: 'example', dependencies: [] },
+      },
+      apps: { app: [replaced, shared], other: [unrelatedUrl, shared] },
+    },
+    files: { [sha256]: payload },
+  });
+  const result = await f.run('--refresh', '--app', 'app');
+  assert.equal(result.status, 0, result.stderr);
+  const lock = JSON.parse(await f.readLock());
+  assert.deepEqual(lock.apps, { app: [url], other: [unrelatedUrl, shared] });
+  assert.deepEqual(Object.keys(lock.assets).sort(), [url, unrelatedUrl, shared].sort());
+});

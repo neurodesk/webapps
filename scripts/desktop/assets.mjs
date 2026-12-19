@@ -152,6 +152,17 @@ for (const [id, entries] of selected) {
   }
   console.log(`${id}: ${apps[id].length}/${entries.length} source assets`);
 }
+if (refresh && !failures.length) {
+  // Drop lock records no app references anymore so targeted refreshes do not
+  // leave orphaned assets that widen the CI app planner to the whole catalogue.
+  const reachable = new Set(Object.values(apps).flat());
+  for (const url of reachable) {
+    for (const dependency of assets[url]?.dependencies ?? []) reachable.add(dependency);
+  }
+  for (const url of Object.keys(assets)) {
+    if (!reachable.has(url)) delete assets[url];
+  }
+}
 const lock = { schemaVersion: 1, assets: Object.fromEntries(Object.entries(assets).sort(([a], [b]) => a.localeCompare(b))), apps };
 if (refresh && !failures.length) await writeFile(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
 await writeFile(join(cache, 'failures.json'), `${JSON.stringify(failures, null, 2)}\n`);

@@ -2,8 +2,10 @@
 // It answers as `gh api --jq` prints the report's queries, appends each call's
 // arguments as one JSON line to GH_STUB_LOG, and changes its answers by the
 // words in GH_STUB_MODE:
-//   over          three whole-catalogue runs of one pull request: over budget
-//   fail-jobs     job listings answer as a secondary rate limit does
+//   over           three whole-catalogue runs of one pull request: over budget
+//   action-req     adds an unapproved fork run (`conclusion: 'action_required'`) whose jobs must not be listed
+//   skipped-deploy replaces deploys with one in-window scheduled refresh whose `deploy` job was skipped
+//   fail-jobs      job listings answer as a secondary rate limit does
 //   fallback-502  per_page=100 job listings for run 1 steadily answer HTTP 502
 //   hang-jobs     job listings never answer
 //   retry         the first job listing of run 4 answers HTTP 502 once
@@ -52,6 +54,7 @@ if (args[0] === 'api' && args[1] === 'graphql') {
   print({ count: 45, plans: [{ name: 'app-plan', steps: [{ name: 'Whole catalogue selected', conclusion: 'success' }] }] });
 } else if (/\/runs\/\d+\/jobs\?/.test(path)) {
   const id = Number(/\/runs\/(\d+)\//.exec(path)[1]);
+  if (modes.has('action-req') && id === 9) fail('unexpected job listing for action_required run 9');
   const perPage = Number(/[?&]per_page=(\d+)/.exec(path)?.[1] ?? 30);
   if (modes.has('fail-jobs')) fail('gh: You have exceeded a secondary rate limit (HTTP 403)');
   if (modes.has('hang-jobs')) hang();
@@ -62,19 +65,29 @@ if (args[0] === 'api' && args[1] === 'graphql') {
       writeFileSync(marker, '');
       fail('gh: Server Error (HTTP 502)');
     }
+    if (modes.has('skipped-deploy') && id === 1000) {
+      print({ total: 1, items: [{ name: 'release / deploy', status: 'completed', conclusion: 'skipped', run_attempt: 1, started_at: null, completed_at: null, runner_name: null, steps: null }] });
+      process.exit(0);
+    }
     // Run 1 lists 105 jobs (two pages of 100, or four pages of 30 on fallback); every other run one job.
     listing(id === 1 ? 105 : 1, perPage, job);
   }
 } else if (path.includes('/workflows/deploy-pages.yml/runs?')) {
   if (modes.has('break-summary') || modes.has('fifo-summary')) breakSummary();
   if (modes.has('slow-deploys') && page === 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
-  // 250 deploys, three pages of 100.
-  listing(250, 100, (index) => run({ id: 1000 + index, name: 'deploy-github-pages', event: 'push', head_branch: 'main', head_sha: 'd'.repeat(40), pull_requests: [], created_at: '2026-11-18T10:59:00Z', updated_at: '2026-11-18T11:10:00Z' }));
+  if (modes.has('skipped-deploy')) {
+    // One in-window scheduled refresh on main that succeeded after skipping its deploy job.
+    listing(1, 100, () => run({ id: 1000, name: 'deploy-github-pages', event: 'schedule', head_branch: 'main', head_sha: 'd'.repeat(40), pull_requests: [], created_at: '2026-11-18T10:00:00Z', updated_at: '2026-11-18T10:10:00Z' }));
+  } else {
+    // 250 deploys, three pages of 100.
+    listing(250, 100, (index) => run({ id: 1000 + index, name: 'deploy-github-pages', event: 'push', head_branch: 'main', head_sha: 'd'.repeat(40), pull_requests: [], created_at: '2026-11-18T10:59:00Z', updated_at: '2026-11-18T11:10:00Z' }));
+  }
 } else if (args.includes('--paginate') && path.startsWith('repos/neurodesk/webapps/actions/runs?')) {
   // The budgets' listing of the window: the pull request's ci runs and five push runs.
   const ids = modes.has('over') ? [1, 2, 3] : [1];
   for (const id of ids) print(run({ id }));
   for (const id of [4, 5, 6, 7, 8]) print(run({ id, name: 'ants-native', event: 'push', head_branch: 'main', head_sha: 'b'.repeat(40), pull_requests: [], updated_at: '2026-11-18T09:05:00Z' }));
+  if (modes.has('action-req')) print(run({ id: 9, name: 'noddi-native', event: 'pull_request', conclusion: 'action_required', head_repository: 'fork/webapps', pull_requests: [], updated_at: '2026-11-18T09:00:00Z' }));
 } else if (path.startsWith('repos/neurodesk/webapps/actions/runs?') && path.includes('branch=feature')) {
   // #864's run before the window.
   listing(1, 100, () => run({ id: 20, created_at: '2026-11-17T10:00:00Z', run_started_at: '2026-11-17T10:00:00Z', updated_at: '2026-11-17T10:20:00Z' }));

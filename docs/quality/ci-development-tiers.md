@@ -408,8 +408,9 @@ the merged pull requests and their runs outside the window, and the jobs of
 every run that was not skipped. Every one of these reads goes through one
 runner, `limitedReads` in `scripts/lib/github-actions.mjs`. It reads listings
 a page at a time (trying pages of 100 jobs and falling back to 30 on an HTTP
-5xx or transport error, while reading window, late and deploy jobs before
-earlier pull request history) and charges each page and each retry before sending it, so the
+5xx or transport error, skipping `skipped` and `action_required` runs, and
+reading `ci`, late, deploy and `cancelled` jobs before other window workflows
+and earlier pull request history) and charges each page and each retry before sending it, so the
 measures send at most 600 requests (`--max-requests`) however many listings run
 at once. That is well below the 1,000 an hour a workflow token may make, which
 other workflows share. The runner also kills every request 10 minutes after the
