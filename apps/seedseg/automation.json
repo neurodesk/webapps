@@ -124,7 +124,70 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "SeedSeg",
+        "description": "Prostate fiducial marker localization on 3D MRI",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--offline",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "threshold": [
+              "--threshold",
+              "{opt:threshold}"
+            ],
+            "markers": [
+              "--markers",
+              "{opt:markers}"
+            ],
+            "mirror": {
+              "true": [
+                "--mirror"
+              ],
+              "false": []
+            }
+          },
+          "timeoutSecs": 1800,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "T2w"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "markers",
+            "encoding": "label-map",
+            "seriesDescription": "SeedSeg fiducials",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SEEDSEG_MARKERS",
+            "derivationDescription": "Derived from SeedSeg prostate fiducial marker segmentation; discrete marker labels",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true
+          }
+        ]
+      }
     }
   }
 }

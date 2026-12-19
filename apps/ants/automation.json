@@ -68,7 +68,60 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "ANTs SyN",
+        "description": "3D deformable MRI registration (moving resliced onto fixed grid)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 3584
+        },
+        "invocation": {
+          "args": [
+            "{input:moving}",
+            "{input:fixed}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "timeoutSecs": 2400,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "fixed",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "FIXED"
+          },
+          {
+            "role": "moving",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "MOVING"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "registered",
+            "encoding": "intensity-image",
+            "seriesDescription": "ANTs registered",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\ANTS_REG",
+            "derivationDescription": "Derived from ANTs SyN deformable registration resliced onto the fixed reference MRI grid",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

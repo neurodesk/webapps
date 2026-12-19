@@ -129,7 +129,101 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "VesselBoost",
+        "description": "Cerebral blood vessel segmentation on 3D TOF-MRA / T2*",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "optionOverrides": {
+          "brainExtraction": {
+            "enum": [
+              "none",
+              "synthstrip",
+              "synthstrip-fast"
+            ],
+            "default": "none"
+          }
+        },
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--offline",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "model": [
+              "--model",
+              "{opt:model}"
+            ],
+            "downsample": [
+              "--downsample",
+              "{opt:downsample}"
+            ],
+            "biasCorrection": {
+              "true": [
+                "--bias-correction"
+              ],
+              "false": [
+                "--no-bias-correction"
+              ]
+            },
+            "denoise": [
+              "--denoise",
+              "{opt:denoise}"
+            ],
+            "overlap": [
+              "--overlap",
+              "{opt:overlap}"
+            ],
+            "threshold": [
+              "--threshold",
+              "{opt:threshold}"
+            ],
+            "minimumComponentSize": [
+              "--minimum-component-size",
+              "{opt:minimumComponentSize}"
+            ],
+            "brainExtraction": [
+              "--brain-extraction",
+              "{opt:brainExtraction}"
+            ]
+          },
+          "timeoutSecs": 2400,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "MRA"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "vessels",
+            "encoding": "label-map",
+            "seriesDescription": "VesselBoost vessels",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\VESSELBOOST",
+            "derivationDescription": "Derived from VesselBoost cerebral vessel segmentation; binary integer mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

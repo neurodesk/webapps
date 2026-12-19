@@ -68,7 +68,74 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Spinal Cord Toolbox",
+        "description": "Automated spinal cord MRI segmentation (SCT)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 4096
+        },
+        "optionOverrides": {
+          "task": {
+            "enum": [
+              "spinalcord"
+            ],
+            "default": "spinalcord"
+          }
+        },
+        "invocation": {
+          "args": [
+            "segment",
+            "{input:image}",
+            "{output_dir}",
+            "--offline",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "task": [
+              "--task",
+              "{opt:task}"
+            ],
+            "testTimeAugmentation": {
+              "true": [
+                "--test-time-augmentation"
+              ],
+              "false": []
+            }
+          },
+          "timeoutSecs": 1800,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "T2w"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "segmentation",
+            "encoding": "label-map",
+            "seriesDescription": "SCT spinal cord mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\SCT_CORD",
+            "derivationDescription": "Derived from Spinal Cord Toolbox automated cord segmentation; binary integer mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

@@ -53,7 +53,68 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "EdgeReg",
+        "description": "Fast affine 3D MRI registration (AFNI 3dAllineate) onto fixed grid",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 2048
+        },
+        "invocation": {
+          "args": [
+            "{input:moving}",
+            "{input:fixed}",
+            "{output_dir}",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "robustFov": {
+              "true": [
+                "--robust-fov"
+              ],
+              "false": []
+            }
+          },
+          "timeoutSecs": 1200,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "fixed",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "FIXED"
+          },
+          {
+            "role": "moving",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "MOVING"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "registered",
+            "encoding": "intensity-image",
+            "seriesDescription": "EdgeReg registered",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\EDGEREG_REG",
+            "derivationDescription": "Derived from EdgeReg affine registration resliced onto the fixed reference MRI grid",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

@@ -59,7 +59,71 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Brainchomp",
+        "description": "Rodent / preclinical brain extraction (mask & skull-stripped MRI)",
+        "selfCheck": {
+          "args": [
+            "self-check"
+          ],
+          "minFreeRamMiB": 2048
+        },
+        "invocation": {
+          "args": [
+            "{input:image}",
+            "{output_dir}",
+            "--offline",
+            "--report",
+            "{report}"
+          ],
+          "optionArgs": {
+            "opening": [
+              "--opening",
+              "{opt:opening}"
+            ]
+          },
+          "timeoutSecs": 900,
+          "capabilities": [
+            "input.3d-nifti"
+          ],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          {
+            "role": "image",
+            "required": true,
+            "allowEnhancedMr": true,
+            "minContrasts": 1,
+            "modalityHint": "MRI"
+          }
+        ],
+        "outputs": [
+          {
+            "role": "brain",
+            "encoding": "intensity-image",
+            "seriesDescription": "Brainchomp brain",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\BRAINCHOMP",
+            "derivationDescription": "Derived from Brainchomp rodent brain extraction on the input voxel grid",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          },
+          {
+            "role": "mask",
+            "encoding": "label-map",
+            "seriesDescription": "Brainchomp mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\BRAINCHOMP_MASK",
+            "derivationDescription": "Derived from Brainchomp rodent brain mask; binary integer mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

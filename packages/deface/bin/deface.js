@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_METHOD, METHODS, checkInstallation, defaceImage, downloadModels } from '../src/node.js';
 
@@ -41,6 +43,7 @@ try {
       method: { type: 'string' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -75,6 +78,23 @@ try {
       offline: values.offline,
       onProgress: (message) => process.stderr.write(`${message}\n`),
     });
+    if (values.report) {
+      const artifacts = [];
+      for (const name of result.files ?? []) {
+        if (name === 'defaced.nii' || name === 'defaced.nii.gz') {
+          artifacts.push({ role: 'image', path: join(result.output, name) });
+        } else if (name === 'brain-mask.nii' || name === 'brain-mask.nii.gz') {
+          artifacts.push({ role: 'brainMask', path: join(result.output, name) });
+        }
+      }
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'deface',
+        operation: 'deface',
+        artifacts,
+        metrics: result.provenance,
+      }, null, 2)}\n`);
+    }
     console.log(JSON.stringify(result));
   }
 } catch (error) {

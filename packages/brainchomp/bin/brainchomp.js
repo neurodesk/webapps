@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_OPENING_RADIUS, MAX_OPENING_RADIUS } from '../src/pipeline.js';
 
@@ -64,6 +66,7 @@ try {
       overwrite: { type: 'boolean' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
 
@@ -104,7 +107,7 @@ try {
     }
     assertAllowedOptions(
       values,
-      ['opening', 'no-fill-holes', 'threads', 'overwrite', 'offline'],
+      ['opening', 'no-fill-holes', 'threads', 'overwrite', 'offline', 'report'],
       'brainchomp',
     );
     const input = requireNonEmptyOption(positionals[0], 'input');
@@ -125,6 +128,23 @@ try {
       ...(values.overwrite ? { overwrite: true } : {}),
       onProgress: (text) => console.error(text),
     });
+    if (values.report) {
+      const artifacts = [];
+      for (const name of report.files ?? []) {
+        if (name.endsWith('_mask.nii') || name.endsWith('_mask.nii.gz')) {
+          artifacts.push({ role: 'mask', path: join(report.output, name) });
+        } else if (name.endsWith('.nii') || name.endsWith('.nii.gz')) {
+          artifacts.push({ role: 'brain', path: join(report.output, name) });
+        }
+      }
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'brainchomp',
+        operation: 'extract',
+        artifacts,
+        metrics: { maskVoxels: report.maskVoxels, brainVolumeMm3: report.brainVolumeMm3 },
+      }, null, 2)}\n`);
+    }
   }
 
   console.log(JSON.stringify(report));

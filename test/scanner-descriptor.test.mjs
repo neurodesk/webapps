@@ -25,21 +25,31 @@ import {
 } from '../scripts/scanner-catalog.mjs';
 
 const SCANNER_APPS = [
+  'ants',
   'bison',
   'brain-extraction',
+  'brainchomp',
   'brainchop',
+  'deface',
   'degibbs',
   'dwidenoise',
+  'edgereg',
+  'elastix',
+  'fireants',
+  'lst-ai',
   'musclemap',
   'n4',
+  'seedseg',
+  'spinalcordtoolbox',
   'synthseg',
   'synthsr',
   'totalsegmentator',
   'tumour-report',
+  'vesselboost',
   'white-matter-lesions',
 ];
 
-test('all 12 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
+test('all 22 scanner apps parse through automation.json and produce valid scanner.json descriptors', async () => {
   for (const appId of SCANNER_APPS) {
     const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
     const contract = await loadAppContract({ id: appId }, pkg.version);
@@ -157,7 +167,7 @@ test('expandScannerCommand drives all 4 pilot descriptors into exact literal arg
   assert.ok(!beArgv.includes('--no-csf'));
 });
 
-test('scanner-catalog.json binds all 12 apps and verifies Ed25519 signatures (rejecting tampering)', async () => {
+test('scanner-catalog.json binds all 22 apps and verifies Ed25519 signatures (rejecting tampering)', async () => {
   const catalog = await buildScannerCatalog();
   assert.deepEqual(Object.keys(catalog.apps).sort(), SCANNER_APPS);
   for (const appId of SCANNER_APPS) {

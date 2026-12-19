@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkInstallation, registerImages } from '../src/node.js';
 
@@ -40,6 +41,7 @@ try {
     options: {
       help: { type: 'boolean', short: 'h' },
       'cache-dir': { type: 'string' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -56,6 +58,16 @@ try {
     if (positionals.length !== 3) throw new Error('Provide a moving image, a fixed image and a new output directory. Use --help for details.');
     const [moving, fixed, output] = positionals;
     const result = await registerImages({ moving, fixed, output, onLog: (line) => process.stderr.write(`${line}\n`) });
+    if (values.report) {
+      const reg = (result.files ?? []).find((name) => name.endsWith('_registered.nii.gz') || name.endsWith('_registered.nii'));
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'ants',
+        operation: 'register',
+        artifacts: reg ? [{ role: 'registered', path: join(result.output, reg) }] : [],
+        metrics: { seconds: result.seconds },
+      }, null, 2)}\n`);
+    }
     process.stderr.write(`ANTs SyN registration in ${result.seconds.toFixed(1)} s, ${(result.heapBytes / 1e9).toFixed(2)} GB WebAssembly heap\n`);
     for (const name of result.files) console.log(join(result.output, name));
   }

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkInstallation, registerImages } from '../src/node.js';
 
@@ -53,6 +54,7 @@ try {
       'grid-spacing': { type: 'string' },
       'parameter-file': { type: 'string', multiple: true },
       'cache-dir': { type: 'string' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -83,6 +85,16 @@ try {
       parameterFiles,
       onLog: (line) => process.stderr.write(`${line}\n`),
     });
+    if (values.report) {
+      const reg = (result.files ?? []).find((name) => name.endsWith('_registered.nii.gz') || name.endsWith('_registered.nii'));
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'elastix',
+        operation: 'register',
+        artifacts: reg ? [{ role: 'registered', path: join(result.output, reg) }] : [],
+        metrics: { seconds: result.seconds, stages: result.stages },
+      }, null, 2)}\n`);
+    }
     process.stderr.write(`elastix ${result.stages.join(' -> ')} (${result.parameterSource}) in ${result.seconds.toFixed(1)} s\n`);
     for (const name of result.files) console.log(join(result.output, name));
   }
