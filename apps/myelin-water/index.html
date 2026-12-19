@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Myelin Water Imaging — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="imageInput">Multi-echo T2 series (4D)</label>
+            <div id="imageSlot"></div>
+            <p class="nd-file-info" id="imageFiles" hidden></p>
+            <button id="imageClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear series</button>
+          </div>
+          <div class="nd-field">
+            <label for="b1mapInput">Transmit B1+ map</label>
+            <div id="b1mapSlot"></div>
+            <p class="nd-file-info" id="b1mapFiles" hidden></p>
+            <button id="b1mapClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear B1+ map</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Optional ROI label mask</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="model">Signal model</label>
+            <select id="model">
+              <option value="epg" selected>EPG stimulated-echo (DECAES)</option>
+              <option value="exponential">Multi-exponential (no EPG)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="flipAngleMode">Refocusing flip angle (α)</label>
+            <select id="flipAngleMode">
+              <option value="optimize" selected>Optimize per voxel</option>
+              <option value="fixed">Fixed flip angle</option>
+              <option value="b1map">External B1+ map</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="echoSpacingMs">Echo spacing ΔTE (ms)</label>
+            <input id="echoSpacingMs" type="number" min="0.5" max="500" step="any" value="6" />
+          </div>
+          <div class="nd-field">
+            <label for="regularization">Regularization</label>
+            <select id="regularization">
+              <option value="chi2" selected>Chi-squared (χ²)</option>
+              <option value="lcurve">L-curve (Cultrera-Callegaro)</option>
+              <option value="none">Unregularized NNLS</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="chi2Factor">χ² inflation factor</label>
+                <input id="chi2Factor" type="number" min="1.001" max="2" step="any" value="1.02" />
+              </div>
+              <div class="nd-field">
+                <label for="t1Ms">Assumed T1 (ms)</label>
+                <input id="t1Ms" type="number" min="100" max="5000" step="any" value="1000" />
+              </div>
+              <div class="nd-field">
+                <label for="fixedFlipAngleDeg">Fixed flip angle (°)</label>
+                <input id="fixedFlipAngleDeg" type="number" min="1" max="359" step="any" value="180" />
+              </div>
+              <div class="nd-field">
+                <label for="minRefAngleDeg">Min flip angle (°)</label>
+                <input id="minRefAngleDeg" type="number" min="1" max="179" step="any" value="90" />
+              </div>
+              <div class="nd-field">
+                <label for="refConAngleDeg">Control angle β (°)</label>
+                <input id="refConAngleDeg" type="number" min="1" max="180" step="any" value="180" />
+              </div>
+              <div class="nd-field">
+                <label for="b1Units">B1+ map units</label>
+                <select id="b1Units">
+                  <option value="relative" selected>Relative (1 = 180°)</option>
+                  <option value="degrees">Degrees (0–360°)</option>
+                  <option value="percent">Percent (100 = 180°)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="t2MinMs">T2 grid min (ms)</label>
+                <input id="t2MinMs" type="number" min="1" max="500" step="any" value="10" />
+              </div>
+              <div class="nd-field">
+                <label for="t2MaxMs">T2 grid max (ms)</label>
+                <input id="t2MaxMs" type="number" min="50" max="10000" step="any" value="2000" />
+              </div>
+              <div class="nd-field">
+                <label for="nT2">T2 bins</label>
+                <input id="nT2" type="number" min="10" max="120" step="1" value="40" />
+              </div>
+              <div class="nd-field">
+                <label for="spMinMs">Myelin T2 min (ms)</label>
+                <input id="spMinMs" type="number" min="1" max="200" step="any" value="10" />
+              </div>
+              <div class="nd-field">
+                <label for="spMaxMs">Myelin T2 max (ms)</label>
+                <input id="spMaxMs" type="number" min="5" max="200" step="any" value="40" />
+              </div>
+              <div class="nd-field">
+                <label for="mpMinMs">IE water T2 min (ms)</label>
+                <input id="mpMinMs" type="number" min="10" max="500" step="any" value="40" />
+              </div>
+              <div class="nd-field">
+                <label for="mpMaxMs">IE water T2 max (ms)</label>
+                <input id="mpMaxMs" type="number" min="20" max="2000" step="any" value="200" />
+              </div>
+              <div class="nd-field">
+                <label for="sigmoidWidthMs">Sigmoid transition (ms)</label>
+                <input id="sigmoidWidthMs" type="number" min="0" max="50" step="any" value="0" />
+              </div>
+              <div class="nd-field">
+                <label for="maskThresholdPct">First-echo threshold (%)</label>
+                <input id="maskThresholdPct" type="number" min="0" max="95" step="any" value="10" />
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute MWF maps</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose inputs or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Analysis results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All Extended Phase Graph (EPG), NNLS regularization, and myelin water fraction calculations run locally
+        in your browser inside a Web Worker. No MRI volumes, B1+ maps, masks, or parameter maps leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

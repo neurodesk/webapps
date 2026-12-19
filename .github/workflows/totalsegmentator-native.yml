@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/totalsegmentator-native.yml'
       - 'packages/totalsegmentator/**'
+      - 'apps/totalsegmentator/automation.json'
       - 'apps/totalsegmentator/examples.json'
       - 'apps/totalsegmentator/package.json'
       - 'packages/synthsr/**'
@@ -18,6 +19,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/totalsegmentator/**'
+      - 'apps/totalsegmentator/automation.json'
       - 'apps/totalsegmentator/examples.json'
       - 'apps/totalsegmentator/package.json'
       - 'packages/synthsr/**'
@@ -66,6 +68,7 @@ jobs:
     with:
       package: packages/totalsegmentator
       allowed_app_paths: |
+        apps/totalsegmentator/automation.json
         apps/totalsegmentator/examples.json
         apps/totalsegmentator/package.json
       targets: >-

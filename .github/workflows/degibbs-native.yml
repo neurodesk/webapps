@@ -46,6 +46,7 @@ jobs:
     with:
       workflow: degibbs-native
       portable_app_paths: |
+        apps/degibbs/automation.json
         apps/degibbs/examples.json
         apps/degibbs/package.json
       shared_paths: |
@@ -96,6 +97,7 @@ jobs:
     with:
       package: packages/degibbs
       allowed_app_paths: |
+        apps/degibbs/automation.json
         apps/degibbs/examples.json
         apps/degibbs/package.json
       targets: >-

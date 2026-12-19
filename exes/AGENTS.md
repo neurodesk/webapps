@@ -56,4 +56,6 @@ mirrors the shared WebGPU executor in
 `exes/synthseg/src/metal.rs` mirrors that same executor including its `Concat`
 and `Softmax` kernels and the padded classifier head.
 
+`exes/qiba-msk` (`neurodesk-qiba-msk`, binary `qiba-msk`) is the cross-platform pure-Rust QIBA MSK cartilage segmentation, `for-identity`/`rigid` registration, and T1rho/T2 relaxometry CLI (`make build test lint fmt`), consolidated from `neurodesk/pride`'s parity-verified `pride-qiba` crate so Philips PRIDE and GE SIGNAWorks share one scientific implementation with zero external DLLs.
+
 See also [exes/compute-server/AGENTS.md](compute-server/AGENTS.md), [exes/nii2tvx/AGENTS.md](nii2tvx/AGENTS.md), [exes/lcmodel/AGENTS.md](lcmodel/AGENTS.md), [exes/fida/AGENTS.md](fida/AGENTS.md), and any `apps/<id>/AGENTS.md` for app-paired Rust/WASM crates (`deconvolution`, `samsrf`, `fastprep`).

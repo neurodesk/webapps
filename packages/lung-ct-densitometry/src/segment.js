@@ -1,0 +1,436 @@
+/**
+ * Deterministic, memory-budgeted automatic CT lung segmentation:
+ * 1. Detect superior-inferior axial slice axis via normalized affine direction cosines
+ *    so exterior-air flood-fill NEVER seeds superior/inferior volume caps where the trachea exits.
+ * 2. Slice-wise 4-connected BFS from the 4 in-plane borders of each axial slice on (HU <= autoUpperHu)
+ *    to remove exterior air, then retain internal air in [autoLowerHu, autoUpperHu].
+ * 3. 3D 6-connected component labeling keeping the largest component plus the second-largest
+ *    component if count2 >= minSecondComponentRatio * count1.
+ * 4. Optional slice-wise 4-connected 2D hole filling to include internal vessels and bronchial walls.
+ */
+
+/**
+ * Determine which array axis (0, 1, or 2) is most closely aligned with the world
+ * superior-inferior (Z) axis using normalized direction cosines from the 3x3 affine.
+ * Ties break deterministically to axis 2.
+ *
+ * @param {number[][] | null | undefined} affine 4x4 (or 3x3) NIfTI affine matrix
+ * @returns {{ axialAxis: number, maxAbsCosZ: number, isStronglyOblique: boolean }}
+ */
+export function detectAxialAxis(affine) {
+  if (!affine || affine.length < 3) {
+    return { axialAxis: 2, maxAbsCosZ: 1, isStronglyOblique: false };
+  }
+  const cosZ = [0, 0, 0];
+  for (let j = 0; j < 3; j++) {
+    const a0 = Number(affine[0]?.[j] ?? 0);
+    const a1 = Number(affine[1]?.[j] ?? 0);
+    const a2 = Number(affine[2]?.[j] ?? 0);
+    const norm = Math.hypot(a0, a1, a2);
+    cosZ[j] = norm > 0 ? Math.abs(a2) / norm : 0;
+  }
+
+  let bestAxis = 2;
+  let bestVal = cosZ[2];
+  for (const j of [0, 1]) {
+    if (cosZ[j] > bestVal + 1e-12) {
+      bestVal = cosZ[j];
+      bestAxis = j;
+    }
+  }
+  return {
+    axialAxis: bestAxis,
+    maxAbsCosZ: bestVal,
+    isStronglyOblique: bestVal < Math.SQRT1_2 - 1e-6,
+  };
+}
+
+/**
+ * Compute exact physical voxel volume |det(A_3x3)| in mm^3 from a 4x4 affine matrix,
+ * or fallback to spacing product dx * dy * dz.
+ *
+ * @param {number[][] | null | undefined} affine
+ * @param {number[] | null | undefined} spacingMm
+ * @returns {number}
+ */
+export function computeVoxelVolumeMm3(affine, spacingMm) {
+  if (affine && affine.length >= 3) {
+    const a00 = affine[0][0];
+    const a01 = affine[0][1];
+    const a02 = affine[0][2];
+    const a10 = affine[1][0];
+    const a11 = affine[1][1];
+    const a12 = affine[1][2];
+    const a20 = affine[2][0];
+    const a21 = affine[2][1];
+    const a22 = affine[2][2];
+    const det =
+      a00 * (a11 * a22 - a12 * a21) -
+      a01 * (a10 * a22 - a12 * a20) +
+      a02 * (a10 * a21 - a11 * a20);
+    const absDet = Math.abs(det);
+    if (Number.isFinite(absDet) && absDet > 0) return absDet;
+  }
+  if (spacingMm && spacingMm.length >= 3) {
+    const vol = Math.abs(spacingMm[0] * spacingMm[1] * spacingMm[2]);
+    if (Number.isFinite(vol) && vol > 0) return vol;
+  }
+  throw new Error("Valid NIfTI affine or positive 3D voxel spacing (mm) is required.");
+}
+
+/**
+ * Map a 2D slice coordinate (u, v) on slice s along axialAxis to flat Fortran-order
+ * NIfTI index: x + nx * (y + ny * z).
+ */
+function sliceGeometry(dims, axialAxis) {
+  const [nx, ny, nz] = dims;
+  const strideX = 1;
+  const strideY = nx;
+  const strideZ = nx * ny;
+  if (axialAxis === 0) {
+    return { nSlices: nx, nu: ny, nv: nz, strideS: strideX, strideU: strideY, strideV: strideZ };
+  }
+  if (axialAxis === 1) {
+    return { nSlices: ny, nu: nx, nv: nz, strideS: strideY, strideU: strideX, strideV: strideZ };
+  }
+  return { nSlices: nz, nu: nx, nv: ny, strideS: strideZ, strideU: strideX, strideV: strideY };
+}
+
+/**
+ * Perform deterministic automatic CT lung segmentation on a 3D HU volume.
+ *
+ * @param {ArrayLike<number>} huData Flat Fortran-order 3D CT array (x + nx*(y + ny*z))
+ * @param {[number, number, number]} dims [nx, ny, nz]
+ * @param {object} [opts]
+ * @param {number[][]} [opts.affine] 4x4 NIfTI affine matrix
+ * @param {number} [opts.autoUpperHu=-200] Upper HU cutoff for lung air/parenchyma
+ * @param {number} [opts.autoLowerHu=-1050] Lower HU cutoff (excludes scanner FOV padding)
+ * @param {number} [opts.minSecondComponentRatio=0.35] Keep 2nd largest 3D component if >= ratio * largest
+ * @param {boolean} [opts.fillHoles2d=true] Fill enclosed 2D axial holes (vessels/bronchial walls)
+ * @param {(frac: number) => void} [opts.onProgress]
+ * @returns {{
+ *   mask: Uint8Array,
+ *   axialAxis: number,
+ *   maxAbsCosZ: number,
+ *   isStronglyOblique: boolean,
+ *   componentCount: number,
+ *   keptComponents: number[],
+ *   topComponents: number[],
+ *   segmentedVoxels: number,
+ * }}
+ */
+export function segmentLungAuto(huData, dims, opts = {}) {
+  const [nx, ny, nz] = dims;
+  const nVoxels = nx * ny * nz;
+  const autoUpperHu = Number(opts.autoUpperHu ?? -200);
+  const autoLowerHu = Number(opts.autoLowerHu ?? -1050);
+  const minSecondComponentRatio = Number(opts.minSecondComponentRatio ?? 0.35);
+  const fillHoles2d = opts.fillHoles2d !== false && opts.fillHoles2d !== "no";
+  const onProgress = typeof opts.onProgress === "function" ? opts.onProgress : null;
+
+  if (!Number.isFinite(autoUpperHu) || !Number.isFinite(autoLowerHu) || autoLowerHu >= autoUpperHu) {
+    throw new Error(
+      `Invalid automatic lung HU thresholds: lower (${autoLowerHu}) must be strictly less than upper (${autoUpperHu}).`
+    );
+  }
+  if (!Number.isFinite(minSecondComponentRatio) || minSecondComponentRatio <= 0 || minSecondComponentRatio > 1) {
+    throw new Error(`minSecondComponentRatio must be in (0, 1] (got ${minSecondComponentRatio}).`);
+  }
+
+  const { axialAxis, maxAbsCosZ, isStronglyOblique } = detectAxialAxis(opts.affine);
+  const { nSlices, nu, nv, strideS, strideU, strideV } = sliceGeometry(dims, axialAxis);
+  const sliceSize = nu * nv;
+
+  // Step 1: Slice-wise 4-connected exterior-air removal -> internal air mask in Uint8Array (0 or 1).
+  // Reuses a single 2D slice flag buffer + Int32Array BFS queue across all slices (~2 MB on 512x512).
+  const internal = new Uint8Array(nVoxels);
+  const sliceAir = new Uint8Array(sliceSize);
+  const sliceExt = new Uint8Array(sliceSize);
+  const q2d = new Int32Array(sliceSize);
+  let internalCount = 0;
+
+  for (let s = 0; s < nSlices; s++) {
+    const baseS = s * strideS;
+    let qTail = 0;
+    sliceExt.fill(0);
+
+    for (let v = 0; v < nv; v++) {
+      const rowOff = v * nu;
+      const baseSV = baseS + v * strideV;
+      const isBorderV = v === 0 || v === nv - 1;
+      for (let u = 0; u < nu; u++) {
+        const idx3 = baseSV + u * strideU;
+        const h = huData[idx3];
+        const isAir = Number.isFinite(h) && h <= autoUpperHu ? 1 : 0;
+        const p = rowOff + u;
+        sliceAir[p] = isAir;
+        if (isAir && (isBorderV || u === 0 || u === nu - 1)) {
+          sliceExt[p] = 1;
+          q2d[qTail++] = p;
+        }
+      }
+    }
+
+    // 4-connected BFS on exterior air
+    let qHead = 0;
+    while (qHead < qTail) {
+      const p = q2d[qHead++];
+      const u = p % nu;
+      const v = (p - u) / nu;
+      if (u > 0) {
+        const np = p - 1;
+        if (sliceAir[np] && !sliceExt[np]) {
+          sliceExt[np] = 1;
+          q2d[qTail++] = np;
+        }
+      }
+      if (u + 1 < nu) {
+        const np = p + 1;
+        if (sliceAir[np] && !sliceExt[np]) {
+          sliceExt[np] = 1;
+          q2d[qTail++] = np;
+        }
+      }
+      if (v > 0) {
+        const np = p - nu;
+        if (sliceAir[np] && !sliceExt[np]) {
+          sliceExt[np] = 1;
+          q2d[qTail++] = np;
+        }
+      }
+      if (v + 1 < nv) {
+        const np = p + nu;
+        if (sliceAir[np] && !sliceExt[np]) {
+          sliceExt[np] = 1;
+          q2d[qTail++] = np;
+        }
+      }
+    }
+
+    // Retain internal air strictly within [autoLowerHu, autoUpperHu]
+    for (let v = 0; v < nv; v++) {
+      const rowOff = v * nu;
+      const baseSV = baseS + v * strideV;
+      for (let u = 0; u < nu; u++) {
+        const p = rowOff + u;
+        if (sliceAir[p] && !sliceExt[p]) {
+          const idx3 = baseSV + u * strideU;
+          if (huData[idx3] >= autoLowerHu) {
+            internal[idx3] = 1;
+            internalCount++;
+          }
+        }
+      }
+    }
+
+    if (onProgress && (s & 15) === 0) onProgress(0.35 * ((s + 1) / nSlices));
+  }
+
+  if (internalCount === 0) {
+    throw new Error(
+      "Automatic lung segmentation found no enclosed internal air voxels. " +
+        "Check that the volume is HU-calibrated and not cropped open across the chest wall, or supply an anatomical lung mask."
+    );
+  }
+
+  // Step 2: 3D 6-connected component labeling with compact BFS queue sized only to internalCount!
+  // Mark visited voxels in-place: internal[i] = 1 (unvisited), 2 (visited).
+  // Track top-2 component seed indices and sizes so we never need a 200 MB Int32Array label volume!
+  const q3d = new Int32Array(internalCount);
+  const compRecords = [];
+  const nxy = nx * ny;
+
+  for (let i = 0; i < nVoxels; i++) {
+    if (internal[i] !== 1) continue;
+    let qHead = 0;
+    let qTail = 0;
+    internal[i] = 2;
+    q3d[qTail++] = i;
+
+    while (qHead < qTail) {
+      const idx = q3d[qHead++];
+      const x = idx % nx;
+      const yz = (idx - x) / nx;
+      const y = yz % ny;
+      const z = (yz - y) / ny;
+
+      if (x > 0 && internal[idx - 1] === 1) {
+        internal[idx - 1] = 2;
+        q3d[qTail++] = idx - 1;
+      }
+      if (x + 1 < nx && internal[idx + 1] === 1) {
+        internal[idx + 1] = 2;
+        q3d[qTail++] = idx + 1;
+      }
+      if (y > 0 && internal[idx - nx] === 1) {
+        internal[idx - nx] = 2;
+        q3d[qTail++] = idx - nx;
+      }
+      if (y + 1 < ny && internal[idx + nx] === 1) {
+        internal[idx + nx] = 2;
+        q3d[qTail++] = idx + nx;
+      }
+      if (z > 0 && internal[idx - nxy] === 1) {
+        internal[idx - nxy] = 2;
+        q3d[qTail++] = idx - nxy;
+      }
+      if (z + 1 < nz && internal[idx + nxy] === 1) {
+        internal[idx + nxy] = 2;
+        q3d[qTail++] = idx + nxy;
+      }
+    }
+
+    compRecords.push({ seed: i, size: qTail });
+  }
+
+  if (onProgress) onProgress(0.65);
+
+  compRecords.sort((a, b) => b.size - a.size || a.seed - b.seed);
+  const maxSize = compRecords[0].size;
+  const keptSeeds = [compRecords[0].seed];
+  const keptComponents = [maxSize];
+  if (compRecords.length > 1 && compRecords[1].size >= maxSize * minSecondComponentRatio) {
+    keptSeeds.push(compRecords[1].seed);
+    keptComponents.push(compRecords[1].size);
+  }
+  const topComponents = compRecords.slice(0, 5).map((r) => r.size);
+
+  // Re-flood only the 1 or 2 kept components from internal===2 -> mask===1 (zero extra label array!)
+  const mask = new Uint8Array(nVoxels);
+  for (const seed of keptSeeds) {
+    let qHead = 0;
+    let qTail = 0;
+    mask[seed] = 1;
+    q3d[qTail++] = seed;
+
+    while (qHead < qTail) {
+      const idx = q3d[qHead++];
+      const x = idx % nx;
+      const yz = (idx - x) / nx;
+      const y = yz % ny;
+      const z = (yz - y) / ny;
+
+      if (x > 0 && internal[idx - 1] === 2 && mask[idx - 1] === 0) {
+        mask[idx - 1] = 1;
+        q3d[qTail++] = idx - 1;
+      }
+      if (x + 1 < nx && internal[idx + 1] === 2 && mask[idx + 1] === 0) {
+        mask[idx + 1] = 1;
+        q3d[qTail++] = idx + 1;
+      }
+      if (y > 0 && internal[idx - nx] === 2 && mask[idx - nx] === 0) {
+        mask[idx - nx] = 1;
+        q3d[qTail++] = idx - nx;
+      }
+      if (y + 1 < ny && internal[idx + nx] === 2 && mask[idx + nx] === 0) {
+        mask[idx + nx] = 1;
+        q3d[qTail++] = idx + nx;
+      }
+      if (z > 0 && internal[idx - nxy] === 2 && mask[idx - nxy] === 0) {
+        mask[idx - nxy] = 1;
+        q3d[qTail++] = idx - nxy;
+      }
+      if (z + 1 < nz && internal[idx + nxy] === 2 && mask[idx + nxy] === 0) {
+        mask[idx + nxy] = 1;
+        q3d[qTail++] = idx + nxy;
+      }
+    }
+  }
+
+  if (onProgress) onProgress(0.8);
+
+  // Step 3: Optional slice-wise 2D 4-connected hole filling (matches scipy.ndimage.binary_fill_holes)
+  let segmentedVoxels = 0;
+  if (fillHoles2d) {
+    for (let s = 0; s < nSlices; s++) {
+      const baseS = s * strideS;
+      let qTail = 0;
+      let hasAnyFg = false;
+      sliceExt.fill(0);
+
+      for (let v = 0; v < nv; v++) {
+        const rowOff = v * nu;
+        const baseSV = baseS + v * strideV;
+        const isBorderV = v === 0 || v === nv - 1;
+        for (let u = 0; u < nu; u++) {
+          const mVal = mask[baseSV + u * strideU];
+          const p = rowOff + u;
+          sliceAir[p] = mVal;
+          if (mVal) {
+            hasAnyFg = true;
+          } else if (isBorderV || u === 0 || u === nu - 1) {
+            sliceExt[p] = 1;
+            q2d[qTail++] = p;
+          }
+        }
+      }
+
+      if (!hasAnyFg) continue;
+
+      let qHead = 0;
+      while (qHead < qTail) {
+        const p = q2d[qHead++];
+        const u = p % nu;
+        const v = (p - u) / nu;
+        if (u > 0) {
+          const np = p - 1;
+          if (!sliceAir[np] && !sliceExt[np]) {
+            sliceExt[np] = 1;
+            q2d[qTail++] = np;
+          }
+        }
+        if (u + 1 < nu) {
+          const np = p + 1;
+          if (!sliceAir[np] && !sliceExt[np]) {
+            sliceExt[np] = 1;
+            q2d[qTail++] = np;
+          }
+        }
+        if (v > 0) {
+          const np = p - nu;
+          if (!sliceAir[np] && !sliceExt[np]) {
+            sliceExt[np] = 1;
+            q2d[qTail++] = np;
+          }
+        }
+        if (v + 1 < nv) {
+          const np = p + nu;
+          if (!sliceAir[np] && !sliceExt[np]) {
+            sliceExt[np] = 1;
+            q2d[qTail++] = np;
+          }
+        }
+      }
+
+      // Any voxel NOT reached from the 2D border becomes foreground (filled hole)
+      for (let v = 0; v < nv; v++) {
+        const rowOff = v * nu;
+        const baseSV = baseS + v * strideV;
+        for (let u = 0; u < nu; u++) {
+          const p = rowOff + u;
+          if (!sliceExt[p]) {
+            mask[baseSV + u * strideU] = 1;
+            segmentedVoxels++;
+          }
+        }
+      }
+    }
+  } else {
+    for (let i = 0; i < nVoxels; i++) {
+      if (mask[i]) segmentedVoxels++;
+    }
+  }
+
+  if (onProgress) onProgress(1.0);
+
+  return {
+    mask,
+    axialAxis,
+    maxAbsCosZ,
+    isStronglyOblique,
+    componentCount: compRecords.length,
+    keptComponents,
+    topComponents,
+    segmentedVoxels,
+  };
+}

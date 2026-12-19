@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "app": "bad-placeholder",
+  "version": "0.1.20261218",
+  "target": "linux-x64",
+  "executable": "app",
+  "archiveLayout": "single-top-dir",
+  "displayName": "Bad Placeholder",
+  "description": "Disallowed placeholder fixture",
+  "notices": ["LICENSE"],
+  "selfCheck": { "args": ["self-check"], "minFreeRamMiB": 512 },
+  "invocation": {
+    "args": ["{shell:id}", "{output_dir}", "--report", "{report}"],
+    "timeoutSecs": 60,
+    "capabilities": ["input.3d-nifti"],
+    "reportFlag": "--report"
+  },
+  "inputs": [{ "role": "image", "required": true }],
+  "outputs": [{
+    "role": "out",
+    "encoding": "intensity-image",
+    "seriesDescription": "Bad",
+    "derivationDescription": "Bad",
+    "gridMode": "source-slices",
+    "gridCheck": "exact-input"
+  }]
+}

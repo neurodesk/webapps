@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "app": "bad-quant",
+  "version": "0.1.20261218",
+  "target": "linux-x64",
+  "executable": "app",
+  "archiveLayout": "single-top-dir",
+  "displayName": "Bad Quantitative",
+  "description": "Missing UCUM unit fixture",
+  "notices": ["LICENSE"],
+  "selfCheck": { "args": ["self-check"], "minFreeRamMiB": 512 },
+  "invocation": {
+    "args": ["{input:image}", "{output_dir}", "--report", "{report}"],
+    "timeoutSecs": 60,
+    "capabilities": ["input.3d-nifti"],
+    "reportFlag": "--report"
+  },
+  "inputs": [{ "role": "image", "required": true }],
+  "outputs": [{
+    "role": "map",
+    "encoding": "quantitative-map",
+    "seriesDescription": "Bad Map",
+    "derivationDescription": "Bad Map",
+    "gridMode": "source-slices",
+    "gridCheck": "exact-input"
+  }]
+}

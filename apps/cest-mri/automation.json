@@ -1,0 +1,206 @@
+{
+  "schemaVersion": 2,
+  "app": "cest-mri",
+  "title": "CEST-MRI",
+  "description": "Compute B0-corrected CEST Z-spectra, MTRasym, inverse MTRrex, and multi-pool Lorentzian maps from 4D CEST-MRI.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute CEST maps",
+      "description": "Normalize a 4D CEST-MRI Z-spectrum by M0 reference frames, estimate or apply voxelwise B0 shift correction (Reinsch cubic smoothing spline csaps, 1-pool water Lorentzian, external B0 map in ppm, or none), and compute either MTRasym/MTRrex maps at a target offset or 3-pool/4-pool Lorentzian decomposition maps (Water, Amide, rNOE, Semisolid MT).",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D CEST-MRI Z-spectrum volume (NIfTI-1, >= 6 frames: M0 reference plus saturation offsets)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "b0map": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D external B0 shift map in ppm on the same voxel grid (required when b0Method is external)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D integer ROI or brain label mask on the same voxel grid (NIfTI-1)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "analysisMode": {
+          "type": "string",
+          "enum": [
+            "asymmetry",
+            "lorentzian"
+          ],
+          "default": "asymmetry",
+          "description": "Quantification mode: B0-corrected MTRasym/MTRrex asymmetry analysis or 3-pool/4-pool multi-pool Lorentzian fitting"
+        },
+        "offsetsPpm": {
+          "type": "string",
+          "default": "",
+          "description": "Comma- or whitespace-separated saturation frequency offsets in ppm, one per 4D frame"
+        },
+        "b0Method": {
+          "type": "string",
+          "enum": [
+            "smoothing_spline",
+            "lorentzian_water",
+            "external",
+            "none"
+          ],
+          "default": "smoothing_spline",
+          "description": "B0 shift estimation method: Reinsch smoothing spline (csaps), 1-pool water Lorentzian, external 3D B0 map (ppm), or none"
+        },
+        "targetOffsetPpm": {
+          "type": "number",
+          "default": 3.5,
+          "minimum": 0.1,
+          "maximum": 20,
+          "description": "Positive target frequency offset (ppm) for MTRasym and MTRrex quantification (e.g. 3.5 ppm amide/APTw, 2.0 ppm creatine, 1.2 ppm hydroxyl)"
+        },
+        "lorentzianModel": {
+          "type": "string",
+          "enum": [
+            "4pool",
+            "3pool"
+          ],
+          "default": "4pool",
+          "description": "Multi-pool Lorentzian pool count: 4-pool (Water, Amide, rNOE, Semisolid MT; requires |offset| >= 20 ppm) or 3-pool (Water, Amide, rNOE; requires +-5 ppm)"
+        },
+        "m0OffsetMinPpm": {
+          "type": "number",
+          "default": 200,
+          "minimum": 5,
+          "maximum": 1000,
+          "description": "Minimum |offset| (ppm) identifying unsaturated M0 reference frames"
+        },
+        "smoothingParam": {
+          "type": "number",
+          "default": 0.95,
+          "minimum": 0.01,
+          "maximum": 1,
+          "description": "Reinsch cubic smoothing spline parameter p in (0, 1] (1 = exact natural cubic interpolating spline)"
+        },
+        "b0SearchRangePpm": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0.1,
+          "maximum": 10,
+          "description": "Maximum |Delta B0| search range (ppm) around 0 ppm"
+        },
+        "maskThresholdPct": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 95,
+          "description": "Automatic M0 foreground threshold (% of maximum finite positive M0) when no ROI mask is uploaded"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "spectra": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mtr_asym_pct": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mtr_rex_pct": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "b0_ppm": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "z_target": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "m0": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "amide_amp_pct": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "noe_amp_pct": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mt_amp_pct": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mtr_rex_amide_pct": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "water_fwhm_ppm": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fit_rmse": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

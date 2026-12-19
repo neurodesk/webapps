@@ -49,6 +49,7 @@ jobs:
     with:
       workflow: brain-extraction-native
       portable_app_paths: |
+        apps/brain-extraction/automation.json
         apps/brain-extraction/examples.json
         apps/brain-extraction/package.json
         apps/brain-extraction/validation/browser-reference.json
@@ -85,6 +86,7 @@ jobs:
     with:
       package: packages/brain-extraction
       allowed_app_paths: |
+        apps/brain-extraction/automation.json
         apps/brain-extraction/examples.json
         apps/brain-extraction/package.json
         apps/brain-extraction/validation/browser-reference.json

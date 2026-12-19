@@ -46,6 +46,7 @@ jobs:
     with:
       workflow: edgereg-native
       portable_app_paths: |
+        apps/edgereg/automation.json
         apps/edgereg/examples.json
         apps/edgereg/package.json
       shared_paths: |
@@ -125,6 +126,7 @@ jobs:
     with:
       package: packages/edgereg
       allowed_app_paths: |
+        apps/edgereg/automation.json
         apps/edgereg/examples.json
         apps/edgereg/package.json
       targets: >-

@@ -1,0 +1,249 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  schneiderDensityGPerCm3,
+  voxelAirFraction,
+  computeRegionDensitometry,
+  detectAxialAxis,
+  computeVoxelVolumeMm3,
+  segmentLungAuto,
+  analyzeLungCtVolume,
+} from "../src/index.js";
+
+describe("Schneider mass density, CIP thresholds, and exact percentiles", () => {
+  it("matches all four Schneider (2000) / CIP mass branches including -1000 clamp and discontinuities", () => {
+    // Low branch clamped at -1000 HU: density = 1.21e-3 g/cm^3
+    assert.ok(Math.abs(schneiderDensityGPerCm3(-1000) - 1.21e-3) < 1e-12);
+    assert.ok(Math.abs(schneiderDensityGPerCm3(-1200) - 1.21e-3) < 1e-12);
+    // Just below -98 HU approaches 0.93 g/cm^3
+    assert.ok(Math.abs(schneiderDensityGPerCm3(-98.000001) - 0.93) < 1e-5);
+    // [-98, 18] branch
+    assert.ok(Math.abs(schneiderDensityGPerCm3(-98) - (1.018 + 0.893 * (-0.098))) < 1e-12);
+    assert.ok(Math.abs(schneiderDensityGPerCm3(18) - (1.018 + 0.893 * 0.018)) < 1e-12);
+    // (18, 100] branch (preserves CIP discontinuity at 18 HU)
+    assert.ok(Math.abs(schneiderDensityGPerCm3(18.5) - (1.003 + 1.169 * 0.0185)) < 1e-12);
+    assert.ok(Math.abs(schneiderDensityGPerCm3(100) - (1.003 + 1.169 * 0.1)) < 1e-12);
+    // > 100 branch (preserves CIP discontinuity at 100 HU)
+    assert.ok(Math.abs(schneiderDensityGPerCm3(101) - (1.017 + 0.592 * 0.101)) < 1e-12);
+  });
+
+  it("enforces strict < for LAA, strict > for HAA, exact integer vs float percentile parity, and SciPy small-sample moments", () => {
+    // Exact boundary values: -950 must NOT count in LAA-950 (< -950), -700 must NOT count in HAA-700 (> -700)
+    const vals = new Float64Array([-1020, -951, -950, -900, -856, -700, -600, -500, -250, -100, 0, 250]);
+    const idx = Array.from({ length: vals.length }, (_, i) => i);
+    const thresholds = { hyperHu: -900, normUpperHu: -500, nonAeratedHu: -100 };
+    const rInt = computeRegionDensitometry(vals, idx, 1.0, thresholds, { includeHistogram: true });
+
+    // Integer fast path vs non-integer sort fallback (+1e-9 perturbation inside same bins)
+    const valsFloat = Float64Array.from(vals, (v) => v + 1e-7);
+    const rFloat = computeRegionDensitometry(valsFloat, idx, 1.0, thresholds);
+
+    assert.ok(Math.abs(rInt.laa950Pct - (2 / 12) * 100) < 1e-12); // -1020, -951 only
+    assert.ok(Math.abs(rInt.haa700Pct - (6 / 12) * 100) < 1e-12); // -600, -500, -250, -100, 0, 250
+    assert.ok(Math.abs(rInt.hyperinflatedPct - (3 / 12) * 100) < 1e-12); // < -900: -1020, -951, -950
+    assert.ok(Math.abs(rInt.normallyAeratedPct - (4 / 12) * 100) < 1e-12); // [-900, -500): -900, -856, -700, -600
+    assert.ok(Math.abs(rInt.poorlyAeratedPct - (2 / 12) * 100) < 1e-12); // [-500, -100): -500, -250
+    assert.ok(Math.abs(rInt.nonAeratedPct - (3 / 12) * 100) < 1e-12); // >= -100: -100, 0, 250
+
+    // Integer fast-path percentiles match float sort fallback
+    assert.ok(Math.abs(rInt.perc15Hu - rFloat.perc15Hu) < 1e-6);
+    assert.ok(Math.abs(rInt.medianHu - rFloat.medianHu) < 1e-6);
+
+    // Histogram accounting reconciles exactly (underflow + 122 bins + overflow == total voxels)
+    const histSum = rInt.histogram.bins.reduce((acc, b) => acc + b.voxelCount, 0);
+    assert.equal(histSum, vals.length);
+    assert.equal(rInt.histogram.overflowCount, 1); // +250 > +200
+    assert.ok(Math.abs(rInt.histogram.bins.at(-1).cumulativePct - 100) < 1e-12);
+
+    // SciPy small-sample rules: [1, 2] -> skew=0, kurt=-2; [1, 2, 3] -> skew=0, kurt=-1.5
+    const r2 = computeRegionDensitometry(new Float64Array([-800, -700]), [0, 1], 1.0, thresholds);
+    assert.ok(Math.abs(r2.skewness - 0) < 1e-12);
+    assert.ok(Math.abs(r2.kurtosis - -2) < 1e-12);
+    const r3 = computeRegionDensitometry(new Float64Array([-800, -700, -600]), [0, 1, 2], 1.0, thresholds);
+    assert.ok(Math.abs(r3.skewness - 0) < 1e-12);
+    assert.ok(Math.abs(r3.kurtosis - -1.5) < 1e-12);
+
+    // Air fraction clamping outside [-1000, 0]
+    assert.equal(voxelAirFraction(-1200), 1);
+    assert.equal(voxelAirFraction(-500), 0.5);
+    assert.equal(voxelAirFraction(150), 0);
+  });
+});
+
+describe("axial axis orientation, sheared affine volume, and automatic lung segmentation", () => {
+  it("selects axial axis via normalized direction cosines independent of anisotropic spacing and computes sheared |det(A)|", () => {
+    // Axis 1 is world Z (coronal storage) with thin 0.5 mm spacing vs 2.0 mm in-plane
+    const coronalAffine = [
+      [2.0, 0, 0, 0],
+      [0, 0, 2.0, 0],
+      [0, 0.5, 0, 0],
+      [0, 0, 0, 1],
+    ];
+    const orient = detectAxialAxis(coronalAffine);
+    assert.equal(orient.axialAxis, 1);
+    assert.equal(orient.isStronglyOblique, false);
+
+    // Sheared gantry-tilted affine: |det(A)| = 1 * 1 * 2 = 2.0 mm^3 (while column norm product is 1 * sqrt(2) * 2 = 2.828)
+    const sheared = [
+      [1, 0, 0, 0],
+      [0, 1, 0.5, 0],
+      [0, 1, 2.0, 0],
+      [0, 0, 0, 1],
+    ];
+    assert.ok(Math.abs(computeVoxelVolumeMm3(sheared) - 1.5) < 1e-12);
+  });
+
+  it("segments bilateral enclosed lungs on coronal-permuted storage, fills internal vessel holes, rejects small bowel gas, and excludes non-finite voxels", () => {
+    // Build a 24 x 16 x 24 phantom where axis 1 (ny=16) is superior-inferior!
+    // Exterior = -1000 HU; body cylinder = +50 HU; two lungs = -700 HU with an internal +40 HU vessel hole;
+    // plus a small 8-voxel bowel gas pocket = -800 HU (< 0.35 ratio) and a trachea opening to y=15!
+    const nx = 24;
+    const ny = 16;
+    const nz = 24;
+    const n = nx * ny * nz;
+    const data = new Float32Array(n).fill(-1000);
+    const idx = (x, y, z) => x + nx * (y + ny * z);
+
+    for (let y = 0; y < ny; y++) {
+      for (let z = 3; z < 21; z++) {
+        for (let x = 3; x < 21; x++) {
+          data[idx(x, y, z)] = 50; // soft-tissue torso
+        }
+      }
+    }
+    // Right lung (x=5..10, y=4..12, z=6..18) and Left lung (x=13..18, y=4..12, z=6..18)
+    for (let y = 4; y <= 12; y++) {
+      for (let z = 6; z <= 18; z++) {
+        for (let x = 5; x <= 10; x++) data[idx(x, y, z)] = -700;
+        for (let x = 13; x <= 18; x++) data[idx(x, y, z)] = -720;
+      }
+    }
+    // Internal pulmonary vessel (+40 HU) inside right lung -> must be recovered by 2D hole-filling
+    data[idx(7, 8, 12)] = 40;
+    // Trachea exiting y=13..15 into top cap (must NOT leak exterior air into lungs because y is axialAxis!)
+    for (let y = 12; y <= 15; y++) data[idx(10, y, 12)] = -980;
+    // Small abdominal bowel gas bubble at y=1..2 (8 voxels, far below 0.35 ratio -> must be rejected!)
+    for (let y = 1; y <= 2; y++) {
+      for (let z = 10; z <= 11; z++) {
+        for (let x = 10; x <= 11; x++) data[idx(x, y, z)] = -850;
+      }
+    }
+    // One NaN voxel inside left lung -> must be excluded gracefully from statistics
+    data[idx(15, 8, 12)] = Number.NaN;
+
+    const coronalAffine = [
+      [1, 0, 0, 0],
+      [0, 0, 1, 0],
+      [0, 1, 0, 0],
+      [0, 0, 0, 1],
+    ];
+
+    const seg = segmentLungAuto(data, [nx, ny, nz], {
+      affine: coronalAffine,
+      autoUpperHu: -200,
+      autoLowerHu: -1050,
+      minSecondComponentRatio: 0.35,
+      fillHoles2d: true,
+    });
+
+    assert.equal(seg.axialAxis, 1);
+    assert.equal(seg.keptComponents.length, 2); // Both separated lungs kept
+    assert.equal(seg.mask[idx(7, 8, 12)], 1); // Vessel hole filled
+    assert.equal(seg.mask[idx(10, 1, 10)], 0); // Bowel gas rejected
+    assert.equal(seg.mask[idx(0, 8, 0)], 0); // Exterior air rejected
+
+    const res = analyzeLungCtVolume(
+      { data, dims: [nx, ny, nz], affine: coronalAffine },
+      { aerationPreset: "clinical_gattinoni", fillHoles2d: "yes" }
+    );
+    assert.equal(res.diagnostics.autoSegmented, true);
+    assert.equal(res.diagnostics.preliminaryThresholdMask, true);
+    assert.equal(res.diagnostics.nonFiniteVoxels, 1);
+    assert.ok(res.warnings.some((w) => /Preliminary automatic HU-threshold mask/.test(w)));
+    assert.ok(res.warnings.some((w) => /Excluded 1 non-finite/.test(w)));
+  });
+
+  it("rejects non-HU positive-only volumes and invalid custom threshold ordering", () => {
+    const posVol = new Float32Array(8 * 8 * 8).fill(500);
+    assert.throws(
+      () => analyzeLungCtVolume({ data: posVol, dims: [8, 8, 8], spacingMm: [1, 1, 1] }),
+      /no negative Hounsfield Unit values/
+    );
+
+    const huVol = new Float32Array(8 * 8 * 8).fill(-1000);
+    assert.throws(
+      () =>
+        analyzeLungCtVolume(
+          { data: huVol, dims: [8, 8, 8], spacingMm: [1, 1, 1] },
+          { aerationPreset: "custom", hyperHu: -400, normUpperHu: -500, nonAeratedHu: -100 }
+        ),
+      /must satisfy hyperHu/
+    );
+  });
+
+  it("handles histogram 199.99999999999997 boundary, near-constant SciPy moments, >255 ROI labels, and dropped-lung warning", () => {
+    // 1. Histogram near +200 HU boundary must reconcile 5/5 voxels (100%)
+    const edgeVals = new Float64Array([-900, -500, 0, 199.99999999999997, 200]);
+    const rEdge = computeRegionDensitometry(
+      edgeVals,
+      [0, 1, 2, 3, 4],
+      1.0,
+      { hyperHu: -900, normUpperHu: -500, nonAeratedHu: -100 },
+      { includeHistogram: true }
+    );
+    const total = rEdge.histogram.bins.reduce((s, b) => s + b.voxelCount, 0);
+    assert.equal(total, 5);
+    assert.ok(Math.abs(rEdge.histogram.bins.at(-1).cumulativePct - 100) < 1e-12);
+
+    // 2. Near-constant float array matches SciPy FinFo eps guard (finite skewness & kurtosis, not NaN)
+    const tinySpread = new Float64Array([-800, -800 + 1e-12, -800 + 2e-12]);
+    const rTiny = computeRegionDensitometry(tinySpread, [0, 1, 2], 1.0, {
+      hyperHu: -900,
+      normUpperHu: -500,
+      nonAeratedHu: -100,
+    });
+    assert.ok(Number.isFinite(rTiny.skewness));
+    assert.ok(Number.isFinite(rTiny.kurtosis));
+
+    // 3. Large ROI labels (255, 256, 65535) must not clamp to 255 in maps.lungMask
+    const ct = new Int16Array(8 * 8 * 8).fill(-1000);
+    const mask = new Int32Array(8 * 8 * 8).fill(0);
+    ct[10] = -800; mask[10] = 255;
+    ct[11] = -700; mask[11] = 256;
+    ct[12] = -600; mask[12] = 65535;
+    const resLbl = analyzeLungCtVolume(
+      { data: ct, dims: [8, 8, 8], spacingMm: [1, 1, 1], mask },
+      { aerationPreset: "clinical_gattinoni" }
+    );
+    assert.equal(resLbl.maps.lungMask[10], 255);
+    assert.equal(resLbl.maps.lungMask[11], 256);
+    assert.equal(resLbl.maps.lungMask[12], 65535);
+
+    // 4. Dropped secondary component (>= 5% of largest, < 0.35 ratio) emits an explicit warning
+    const dims = [20, 16, 12];
+    const body = new Int16Array(20 * 16 * 12).fill(-1000);
+    const ix = (x, y, z) => x + 20 * (y + 16 * z);
+    for (let z = 0; z < 12; z++) {
+      for (let y = 2; y < 14; y++) {
+        for (let x = 2; x < 18; x++) body[ix(x, y, z)] = 50;
+      }
+    }
+    // Large right lung: 6*8*6 = 288 voxels
+    for (let z = 3; z < 9; z++) {
+      for (let y = 4; y < 12; y++) {
+        for (let x = 4; x < 10; x++) body[ix(x, y, z)] = -750;
+      }
+    }
+    // Smaller collapsed left lung: 3*4*4 = 48 voxels (16.7% of largest -> >= 5%, < 35%)
+    for (let z = 4; z < 8; z++) {
+      for (let y = 6; y < 10; y++) {
+        for (let x = 13; x < 16; x++) body[ix(x, y, z)] = -700;
+      }
+    }
+    const resDrop = analyzeLungCtVolume(
+      { data: body, dims, spacingMm: [1, 1, 1] },
+      { aerationPreset: "clinical_gattinoni", minSecondComponentRatio: 0.35 }
+    );
+    assert.ok(resDrop.warnings.some((w) => /excluded a second component/.test(w)));
+  });
+});

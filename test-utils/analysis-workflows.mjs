@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import { parseTable } from "../packages/analysis-workspace/src/tables.js";
 import { readNiftiVolume } from "../packages/components/src/file-io/nifti-volume.js";
+import { readNiftiFrames } from "../packages/components/src/file-io/NiftiUtils.js";
 
 // Measurements from the pinned studies in docs/quality/analysis-examples.md.
 const near = (value, target, tolerance = 0.001) =>
@@ -158,6 +159,39 @@ const checks = {
     near(rows[0].inv_ratio_median, 2.1052, 0.001);
     near(rows[0].fit_r2_median, 0.9649, 0.001);
   },
+  "mt-mri": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "Foreground (auto-thresholded)");
+    near(rows[0].masked_voxels, 899674, 1);
+    near(rows[0].valid_mtsat_voxels, 886334, 1);
+    near(rows[0].valid_t1_voxels, 886808, 1);
+    near(rows[0].mtsat_median_pu, 2.6020, 0.002);
+    near(rows[0].t1_median_s, 1.0822, 0.001);
+    near(rows[0].r1_median_s1, 0.9241, 0.001);
+    near(rows[0].mtr_median_pct, 46.5553, 0.01);
+  },
+  "myelin-water": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "foreground");
+    near(rows[0].eligible_voxels, 5080, 1);
+    near(rows[0].valid_voxels, 5080, 1);
+    near(rows[0].mwf_median_pct, 8.085, 0.02);
+    near(rows[0].ie_gmt2_median_ms, 78.192, 0.05);
+    near(rows[0].alpha_median_deg, 164.99, 0.1);
+    near(rows[0].chi2_median, 1.02, 0.005);
+  },
+  "dsc-mri": (rows) => {
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].region, "Whole slab mask");
+    near(rows[0].masked_voxels, 19348, 1);
+    near(rows[0].valid_voxels, 17304, 1);
+    near(rows[0].rcbv_norm_median, 1.039, 0.01);
+    near(rows[0].rcbv_median_ml_100g_rel, 34.78, 0.15);
+    near(rows[0].rcbf_median_ml_100g_min_rel, 210.0, 0.5);
+    near(rows[0].mtt_median_s, 9.8, 0.05);
+    near(rows[0].tmax_median_s, 2.0, 0.05);
+    near(rows[0].ttp_median_s, 38.0, 0.05);
+  },
   "msk-measures": (rows) => {
     assert.deepEqual(rows.map((r) => r.label), ["7101", "7102"]);
     near(rows[0].volume_ml, 127.099419);
@@ -193,6 +227,36 @@ const checks = {
     near(rows[0].first, 26);
     near(rows[0].last, 31);
     near(rows[0].change, 5);
+  },
+  "cest-mri": (rows) => {
+    assert.equal(rows.length, 5);
+    assert.equal(rows[0].region, "Whole Mask");
+    near(rows[0].valid_voxels, 1059, 1);
+    near(rows[0].rex_valid_voxels, 1059, 1);
+    near(rows[0].mtr_asym_median_pct, 0.626, 0.01);
+    near(rows[0].b0_median_ppm, -0.02, 0.005);
+    const roi1 = rows.find((r) => r.region === "ROI 1");
+    const roi3 = rows.find((r) => r.region === "ROI 3");
+    near(roi1.mtr_asym_mean_pct, 2.322, 0.02);
+    near(roi3.mtr_asym_mean_pct, -1.272, 0.02);
+  },
+  "lung-ct-densitometry": (rows) => {
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].region, "Whole Lung");
+    near(rows[0].voxels, 134931, 1);
+    near(rows[0].volume_ml, 0.3703, 0.001);
+    near(rows[0].mass_g, 0.2341, 0.001);
+    near(rows[0].mean_hu, -386.7, 0.1);
+    near(rows[0].perc15_hu, -493.0, 0.5);
+    near(rows[0].normally_aerated_pct, 38.78, 0.05);
+    near(rows[0].poorly_aerated_pct, 57.8, 0.05);
+    near(rows[0].non_aerated_pct, 3.41, 0.05);
+    const roi1 = rows.find((r) => r.region === "ROI 1");
+    const roi2 = rows.find((r) => r.region === "ROI 2");
+    near(roi1.voxels, 84918, 1);
+    near(roi1.mean_hu, -394.07, 0.1);
+    near(roi2.voxels, 50013, 1);
+    near(roi2.mean_hu, -374.2, 0.1);
   },
 };
 
@@ -295,6 +359,43 @@ const imageReferences = {
     fit_r2: [[10, 0], [33703, 0.992524], [34798, 0.980823]],
     valid_mask: [[10, 0], [33703, 1], [34798, 1]],
   },
+  "mt-mri": {
+    dims: [128, 128, 96],
+    mtsat: [[0, 0], [794688, 2.130603], [793678, 2.802349]],
+    t1_s: [[0, 0], [794688, 1.820827], [793678, 1.52517]],
+    r1_s1: [[0, 0], [794688, 0.549201], [793678, 0.655665]],
+    mtr: [[0, 0], [794688, 50.54945], [793678, 54.054054]],
+    valid_mask: [[0, 0], [794688, 1], [793678, 1]],
+  },
+  "myelin-water": {
+    dims: [80, 80, 2],
+    mwf_pct: [[0, 0], [3380, 8.622705], [9157, 17.736841]],
+    ie_gmt2_ms: [[0, 0], [3380, 97.260658], [9157, 78.121803]],
+    alpha_deg: [[0, 0], [3380, 130.470795], [9157, 175.610962]],
+    valid_mask: [[0, 0], [3380, 1], [9157, 1]],
+  },
+  "dsc-mri": {
+    dims: [128, 128, 3],
+    rcbv: [[0, 0], [20703, 16.038429], [31672, 31.576193]],
+    rcbv_norm: [[0, 0], [20703, 0.479152], [31672, 0.943346]],
+    rcbf: [[0, 0], [20703, 141.754028], [31672, 217.483246]],
+    mtt: [[0, 0], [20703, 6.78856], [31672, 8.711345]],
+    k2: [[0, 0], [20703, -0.038226], [31672, 0.004207]],
+    valid_mask: [[0, 0], [20703, 1], [31672, 1]],
+  },
+  "cest-mri": {
+    dims: [64, 64, 1],
+    mtr_asym_pct: [[0, 0], [2014, 2.235766], [984, -1.054706]],
+    mtr_rex_pct: [[0, 0], [2014, 11.210068], [984, -6.671993]],
+    b0_ppm: [[0, 0], [2014, -0.039316], [984, -0.175122]],
+    z_target: [[0, 0], [2014, 0.435551], [984, 0.402901]],
+  },
+  "lung-ct-densitometry": {
+    dims: [134, 105, 126],
+    aeration_map: [[0, 0], [256140, 2], [327321, 3]],
+    air_fraction_map: [[0, 0], [256140, 0.484], [327321, 0.143]],
+    lung_mask: [[0, 0], [256140, 1], [327321, 2]],
+  },
 };
 
 async function checkExports(id, rows, download) {
@@ -306,7 +407,8 @@ async function checkExports(id, rows, download) {
   if (imageReferences[id]) {
     const { dims, ...maps } = imageReferences[id];
     for (const [role, samples] of Object.entries(maps)) {
-      const image = readNiftiVolume(await read(role, "nii"));
+      const raw = await read(role, "nii");
+      const image = dims.some((d) => d < 2) ? readNiftiFrames(raw) : readNiftiVolume(raw);
       assert.deepEqual(image.dims, dims, role);
       for (const [index, expected] of samples) near(image.data[index], expected);
     }

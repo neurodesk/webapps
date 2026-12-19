@@ -8,6 +8,7 @@ on:
       - 'exes/nii2tvx/**'
       - 'packages/nii2tvx/**'
       - 'models/disconnectome.manifest.json'
+      - 'apps/disconnectome/automation.json'
       - 'apps/disconnectome/examples.json'
       - 'apps/disconnectome/package.json'
   push:
@@ -19,6 +20,7 @@ on:
       - 'exes/nii2tvx/**'
       - 'packages/nii2tvx/**'
       - 'models/disconnectome.manifest.json'
+      - 'apps/disconnectome/automation.json'
       - 'apps/disconnectome/examples.json'
       - 'apps/disconnectome/package.json'
   workflow_dispatch:
@@ -58,6 +60,7 @@ jobs:
     with:
       package: packages/nii2tvx
       allowed_app_paths: |
+        apps/disconnectome/automation.json
         apps/disconnectome/examples.json
         apps/disconnectome/package.json
       targets: >-

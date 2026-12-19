@@ -29,6 +29,37 @@ export interface NvSlideMeasurementSegment {
   end: NvSlidePoint
 }
 
+export interface SliceTileProjection {
+  axCorSag: number
+  leftTopWidthHeight?: ArrayLike<number>
+  mvpMatrix?: ArrayLike<number>
+  planeNormal?: ArrayLike<number>
+  planePoint?: ArrayLike<number>
+}
+
+export interface SliceMeasureAnnotation {
+  id: string
+  sliceType: number
+  slicePosition: number
+  anchorMM?: readonly [number, number, number]
+  shape?: {
+    type: string
+    start: NvSlidePoint
+    end: NvSlidePoint
+  }
+}
+
+export interface MeasurementAnnotationPick {
+  index: number
+  distance: number
+}
+
+const SLICE_WORLD_AXES = [
+  [0, 1, 2], // axial: X/Y in-plane, Z normal
+  [0, 2, 1], // coronal: X/Z in-plane, Y normal
+  [1, 2, 0], // sagittal: Y/Z in-plane, X normal
+] as const
+
 const clampedFraction = (coordinate: number, extent: number): number => {
   if (!Number.isFinite(coordinate) || !Number.isFinite(extent) || extent <= 0) {
     return 0
@@ -189,4 +220,173 @@ export function formatMeasuredDistance(distanceMM: number): string {
     return `${micrometres.toFixed(micrometres < 10 ? 1 : 0)} µm`
   }
   return `${distanceMM.toFixed(distanceMM < 10 ? 2 : 1)} mm`
+}
+
+function slice2DToWorldMM(
+  point2D: NvSlidePoint,
+  slicePosition: number,
+  axes: readonly [number, number, number],
+): [number, number, number] {
+  const [uAxis, vAxis, normalAxis] = axes
+  const mm: [number, number, number] = [0, 0, 0]
+  mm[uAxis] = point2D.x
+  mm[vAxis] = point2D.y
+  mm[normalAxis] = slicePosition
+  return mm
+}
+
+function slice2DToPlaneMM(
+  point2D: NvSlidePoint,
+  axes: readonly [number, number, number],
+  planeNormal: ArrayLike<number>,
+  planePoint: ArrayLike<number>,
+): [number, number, number] {
+  const [uAxis, vAxis, normalAxis] = axes
+  const mm: [number, number, number] = [0, 0, 0]
+  mm[uAxis] = point2D.x
+  mm[vAxis] = point2D.y
+  const normalComponent = planeNormal[normalAxis]
+  if (Math.abs(normalComponent) > 1e-10) {
+    const offset =
+      planeNormal[uAxis] * (point2D.x - planePoint[uAxis]) +
+      planeNormal[vAxis] * (point2D.y - planePoint[vAxis])
+    mm[normalAxis] = planePoint[normalAxis] - offset / normalComponent
+  } else {
+    mm[normalAxis] = planePoint[normalAxis]
+  }
+  return mm
+}
+
+function projectWorldMMToTileCanvas(
+  mm: readonly [number, number, number],
+  mvp: ArrayLike<number>,
+  ltwh: ArrayLike<number>,
+): NvSlidePoint | null {
+  const x = mvp[0] * mm[0] + mvp[4] * mm[1] + mvp[8] * mm[2] + mvp[12]
+  const y = mvp[1] * mm[0] + mvp[5] * mm[1] + mvp[9] * mm[2] + mvp[13]
+  const w = mvp[3] * mm[0] + mvp[7] * mm[1] + mvp[11] * mm[2] + mvp[15]
+  if (!Number.isFinite(w) || Math.abs(w) < 1e-12) return null
+  const ndcX = x / w
+  const ndcY = y / w
+  if (!Number.isFinite(ndcX) || !Number.isFinite(ndcY)) return null
+  return {
+    x: ltwh[0] + (ndcX + 1) * 0.5 * ltwh[2],
+    y: ltwh[1] + (1 - ndcY) * 0.5 * ltwh[3],
+  }
+}
+
+function slicePlaneToleranceMM(
+  planeNormal: ArrayLike<number>,
+  voxelSpacingMM?: readonly [number, number, number] | null,
+): number {
+  if (
+    !voxelSpacingMM ||
+    !(voxelSpacingMM[0] > 0) ||
+    !(voxelSpacingMM[1] > 0) ||
+    !(voxelSpacingMM[2] > 0)
+  ) {
+    return 0.5
+  }
+  // Match NiiVue's slice-plane tolerance (`0.5 / |grad_k · n|` along the voxel
+  // axis best aligned with the plane normal), assuming axis-aligned voxel axes.
+  let bestAlignment = -1
+  let bestInvSpacing = 0
+  for (let axis = 0; axis < 3; axis++) {
+    const alignment = Math.abs(planeNormal[axis])
+    if (alignment > bestAlignment) {
+      bestAlignment = alignment
+      bestInvSpacing = alignment / voxelSpacingMM[axis]
+    }
+  }
+  if (!Number.isFinite(bestInvSpacing) || bestInvSpacing <= 0) return 0.5
+  return (0.5 / bestInvSpacing) * (1 + 1e-6) + Number.EPSILON
+}
+
+/**
+ * Pick the nearest visible measureLine annotation on the given 2D slice tiles.
+ * Used as a fallback when an annotation was committed after the last rendered
+ * frame and NiiVue's cached `annotationScreenShapes` has not caught up yet.
+ * Measures to the segment centre line within the clicked tile rect (slightly
+ * stricter than NiiVue's stroked-polygon hit test).
+ */
+export function pickMeasurementAnnotationOnTiles(
+  point: NvSlidePoint,
+  annotations: readonly SliceMeasureAnnotation[],
+  tiles: readonly SliceTileProjection[],
+  hitRadiusPx: number,
+  voxelSpacingMM?: readonly [number, number, number] | null,
+): MeasurementAnnotationPick | null {
+  if (!Number.isFinite(hitRadiusPx) || hitRadiusPx < 0) return null
+  let best: MeasurementAnnotationPick | null = null
+  for (const tile of tiles) {
+    const axes = SLICE_WORLD_AXES[tile.axCorSag]
+    const ltwh = tile.leftTopWidthHeight
+    const mvp = tile.mvpMatrix
+    const planeNormal = tile.planeNormal
+    const planePoint = tile.planePoint
+    if (
+      !axes ||
+      !ltwh ||
+      ltwh.length < 4 ||
+      !mvp ||
+      mvp.length < 16 ||
+      !planeNormal ||
+      planeNormal.length < 3 ||
+      !planePoint ||
+      planePoint.length < 3
+    ) {
+      continue
+    }
+    const left = ltwh[0]
+    const top = ltwh[1]
+    const width = ltwh[2]
+    const height = ltwh[3]
+    if (!(width > 0) || !(height > 0)) continue
+    if (
+      point.x < left ||
+      point.x > left + width ||
+      point.y < top ||
+      point.y > top + height
+    ) {
+      continue
+    }
+    const planeTolerance = slicePlaneToleranceMM(planeNormal, voxelSpacingMM)
+    for (const [index, annotation] of annotations.entries()) {
+      if (
+        annotation.sliceType !== tile.axCorSag ||
+        annotation.shape?.type !== 'measureLine'
+      ) {
+        continue
+      }
+      const { start: shapeStart, end: shapeEnd } = annotation.shape
+      if (shapeStart.x === shapeEnd.x && shapeStart.y === shapeEnd.y) {
+        continue
+      }
+      const anchorMM =
+        annotation.anchorMM ??
+        slice2DToWorldMM(shapeStart, annotation.slicePosition, axes)
+      const planeDistance = Math.abs(
+        (anchorMM[0] - planePoint[0]) * planeNormal[0] +
+          (anchorMM[1] - planePoint[1]) * planeNormal[1] +
+          (anchorMM[2] - planePoint[2]) * planeNormal[2],
+      )
+      if (planeDistance > planeTolerance) continue
+      const start = projectWorldMMToTileCanvas(
+        slice2DToPlaneMM(shapeStart, axes, planeNormal, planePoint),
+        mvp,
+        ltwh,
+      )
+      const end = projectWorldMMToTileCanvas(
+        slice2DToPlaneMM(shapeEnd, axes, planeNormal, planePoint),
+        mvp,
+        ltwh,
+      )
+      if (!start || !end) continue
+      const distance = distanceToSegment(point, { start, end })
+      if (distance <= hitRadiusPx && (!best || distance < best.distance)) {
+        best = { index, distance }
+      }
+    }
+  }
+  return best
 }

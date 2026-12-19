@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webapps.neurodesk.org/schemas/scanner-descriptor.v1.schema.json",
+  "title": "Neurodesk Scanner CLI Descriptor (scanner.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "app",
+    "operation",
+    "version",
+    "target",
+    "executable",
+    "archiveLayout",
+    "displayName",
+    "description",
+    "notices",
+    "selfCheck",
+    "invocation",
+    "inputs",
+    "options",
+    "outputs"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "app": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "operation": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "target": { "enum": ["linux-x64", "windows-x64", "macos-arm64"] },
+    "executable": { "type": "string", "pattern": "^(?![/\\\\])(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+$" },
+    "archiveLayout": { "enum": ["single-top-dir", "flat"] },
+    "displayName": { "type": "string", "minLength": 1 },
+    "description": { "type": "string", "minLength": 1 },
+    "notices": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^(?![/\\\\])(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+$" }
+    },
+    "selfCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["args", "minFreeRamMiB"],
+      "properties": {
+        "args": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "minFreeRamMiB": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "invocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["args", "timeoutSecs", "capabilities", "reportFlag"],
+      "properties": {
+        "args": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "optionalArgs": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+        },
+        "optionArgs": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "true": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+                  "false": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+                }
+              }
+            ]
+          }
+        },
+        "timeoutSecs": { "type": "integer", "minimum": 1, "maximum": 86400 },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "input.3d-nifti",
+              "input.4d-dwi",
+              "input.bval",
+              "input.bvec",
+              "input.json-sidecar",
+              "output.nifti-grid",
+              "output.qc-report"
+            ]
+          }
+        },
+        "reportFlag": { "type": "string", "pattern": "^--[a-z][a-z0-9-]*$" }
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "required", "type", "formats", "description", "allowEnhancedMr", "minContrasts"],
+        "properties": {
+          "role": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_-]*$" },
+          "required": { "type": "boolean" },
+          "type": { "type": "string" },
+          "formats": { "type": "array", "items": { "type": "string" } },
+          "description": { "type": "string", "minLength": 1 },
+          "allowEnhancedMr": { "type": "boolean" },
+          "minContrasts": { "type": "integer", "minimum": 1 },
+          "modalityHint": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "type", "description"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_-]*$" },
+          "type": { "enum": ["string", "number", "integer", "boolean"] },
+          "description": { "type": "string" },
+          "enum": { "type": "array", "minItems": 1 },
+          "minimum": { "type": "number" },
+          "maximum": { "type": "number" },
+          "default": {}
+        }
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "encoding",
+          "mediaType",
+          "space",
+          "seriesDescription",
+          "derivationDescription",
+          "gridMode",
+          "gridCheck",
+          "minInBoundsPercent",
+          "requireNonzeroVoxels",
+          "allowEmptyMask",
+          "required"
+        ],
+        "properties": {
+          "role": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_-]*$" },
+          "encoding": { "enum": ["intensity-image", "label-map", "quantitative-map", "dwi-4d", "qc-report"] },
+          "mediaType": { "type": "string", "minLength": 1 },
+          "space": { "type": "string", "minLength": 1 },
+          "labelSystem": { "type": "string" },
+          "seriesDescription": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "imageType": { "type": "string", "minLength": 1 },
+          "derivationDescription": { "type": "string", "minLength": 1 },
+          "ucumUnit": { "type": "string", "minLength": 1 },
+          "gridMode": { "enum": ["source-slices", "nifti-grid", "none"] },
+          "gridCheck": { "enum": ["exact-input", "none"] },
+          "minInBoundsPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+          "requireNonzeroVoxels": { "type": "boolean" },
+          "allowEmptyMask": { "type": "boolean" },
+          "required": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

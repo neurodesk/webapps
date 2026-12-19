@@ -64,7 +64,10 @@ test('every link a Standalone dialog offers is checked, with where the catalog n
       if (container.apptainerUrl) assert.ok(where(container.apptainerUrl).includes(`$.apps.${id}.containers[${index}].apptainerUrl`), `${id}: ${container.apptainerUrl}`);
       if (container.dockerImage) assert.ok(where(dockerImageUrl(container.dockerImage)).includes(`$.apps.${id}.containers[${index}].dockerImage`), `${id}: ${container.dockerImage}`);
     }
-    if (app.openrecon) assert.ok(links.has(`https://github.com/neurodesk/openrecon/tree/main/recipes/${app.openrecon.recipe}`), id);
+    if (app.scanners?.openrecon) assert.ok(links.has(`https://github.com/neurodesk/openrecon/tree/main/recipes/${app.scanners.openrecon.recipe}`), id);
+    for (const platformId of ['pride', 'signaworks']) {
+      if (app.scanners?.[platformId]?.download?.url) assert.ok(links.has(app.scanners[platformId].download.url), `${id}: ${platformId}`);
+    }
     if (app.computeServer?.download) assert.ok(links.has(app.computeServer.download.url), id);
   }
   const simcortexImage = catalog.apps.simcortex.containers[0].dockerImage;

@@ -1,0 +1,55 @@
+[
+  {
+    "id": "mouse-thorax-microct-bilateral-mask",
+    "label": "Mouse Thorax Micro-CT + Bilateral Lung Mask (140 µm, M01)",
+    "license": "CC-BY-4.0",
+    "description": "Preclinical 140 µm isotropic in-vivo mouse thorax micro-CT M01_002h (Rosenhain et al., Scientific Data 2018, doi:10.1038/sdata.2018.294, Figshare 7058615, CC0) paired with the expert bilateral lung mask (1 = Right Lung, 2 = Left Lung, remapped from labels 3 and 4) and ±16-voxel thorax crop derived from Malimban et al., Scientific Reports 2022 (doi:10.1038/s41598-022-05868-7, Zenodo 5121272, CC BY 4.0); analyzed with the Mecozzi et al. (2020) murine aeration preset (−860 / −435 / −121 HU).",
+    "expectedResult": "Whole Lung spans 134,931 voxels (0.3703 mL, Schneider mass 0.2341 g, gas fraction 38.71%, MLD −386.7 HU, Perc15 −493.0 HU; Mecozzi aeration: 38.78% normal, 57.80% poor, 3.41% non-aerated), with ROI 1 (Right Lung, 84,918 vox, 0.2330 mL, MLD −394.1 HU) and ROI 2 (Left Lung, 50,013 vox, 0.1372 mL, MLD −374.2 HU).",
+    "files": [
+      {
+        "role": "image",
+        "name": "mouse_thorax_m01_ct140.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_ct140.nii.gz",
+        "sha256": "6bd404161f7ada9eb075989de0ab6571dc64227fb04629b507884a0ae7dc7872",
+        "bytes": 2507749
+      },
+      {
+        "role": "mask",
+        "name": "mouse_thorax_m01_lung_mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m01_lung_mask.nii.gz",
+        "sha256": "fe7e3986c581348bd00893e68169aff6b0fb87db79d582514deef2af27d8d0da",
+        "bytes": 37878
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "aerationPreset": "preclinical_murine"
+      }
+    }
+  },
+  {
+    "id": "mouse-thorax-microct-auto-seg",
+    "label": "Mouse Thorax Micro-CT — Automatic Lung Mask (140 µm, M02)",
+    "license": "CC-BY-4.0",
+    "description": "Preclinical 140 µm isotropic in-vivo mouse thorax micro-CT M02_002h (Rosenhain et al., Scientific Data 2018, Figshare 7058615, CC0; ±16-voxel thorax crop derived from Malimban et al., Zenodo 5121272, CC BY 4.0) with no mask supplied, exercising preliminary slice-wise exterior-air flood-fill + 3D connected-component + 2D hole-filling lung segmentation (−1050 to −200 HU) and Mecozzi et al. (2020) murine aeration.",
+    "expectedResult": "Preliminary automatic lung segmentation recovers 132,544 voxels (0.3637 mL, Dice 0.9256 vs expert mask, Schneider mass 0.2309 g, MLD −384.7 HU, Perc15 −485.0 HU) and flags the dense-tissue threshold caveat (non-aerated 0.70% auto vs 4.98% manual).",
+    "files": [
+      {
+        "role": "image",
+        "name": "mouse_thorax_m02_ct140.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/55c1f410397cfbf38ff09b81b4476d7c71b5b68c/lung-ct-densitometry/examples/mouse_thorax_m02_ct140.nii.gz",
+        "sha256": "82f34add5ab80a3007692e4da5eb0b66fdecdf41c06fc9476f166a6dc9bcc223",
+        "bytes": 2641419
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "aerationPreset": "preclinical_murine",
+        "autoUpperHu": -200,
+        "autoLowerHu": -1050,
+        "fillHoles2d": "yes",
+        "minSecondComponentRatio": 0.35
+      }
+    }
+  }
+]

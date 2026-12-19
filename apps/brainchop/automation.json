@@ -60,7 +60,41 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "Brainchop",
+        "description": "Brain tissue & 104-region parcellation (WASM)",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": ["{input:image}", "{output_dir}", "--offline", "--report", "{report}"],
+          "optionArgs": {
+            "model": ["--model", "{opt:model}"],
+            "saveConform": { "true": ["--save-conform"] }
+          },
+          "timeoutSecs": 1800,
+          "capabilities": ["input.3d-nifti"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1, "modalityHint": "T1w" }
+        ],
+        "outputs": [
+          {
+            "role": "segmentation",
+            "encoding": "label-map",
+            "seriesDescription": "Brainchop parcellation",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\BRAINCHOP_LABELS",
+            "derivationDescription": "Derived from Brainchop brain parcellation; discrete integer labels",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     },
     "tissue-fractions": {
       "title": "Compute tissue fraction maps",

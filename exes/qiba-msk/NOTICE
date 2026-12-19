@@ -1,0 +1,13 @@
+Neurodesk QIBA-MSK CLI (`neurodesk-qiba-msk`)
+Copyright 2026 Neurodesk Contributors
+
+This clean-room Rust command-line executable is licensed under the Apache
+License, Version 2.0 (see LICENSE). It was ported from `neurodesk/pride`'s
+`pride-qiba` crate so Philips PRIDE and GE SIGNAWorks wrappers share one
+parity-verified implementation.
+
+External Model Weights (NOT bundled in this repository):
+The QIBA-MSK knee cartilage segmentation workflow runs user-supplied ONNX
+models via `tract-onnx` (e.g., DOSMA `goyal_sagittal.onnx`). Pretrained
+DOSMA model weights are distributed separately under GPL-3.0-only by their
+upstream authors and are not stored in this repository.

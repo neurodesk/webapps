@@ -83,7 +83,52 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "TotalSegmentator",
+        "description": "Whole-body & abdominal MRI segmentation",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 6144
+        },
+        "invocation": {
+          "args": ["{input:image}", "{output_dir}", "--offline", "--report", "{report}"],
+          "optionArgs": {
+            "task": ["--task", "{opt:task}"],
+            "resolution": ["--resolution", "{opt:resolution}"],
+            "subset": ["--subset", "{opt:subset}"]
+          },
+          "timeoutSecs": 3600,
+          "capabilities": ["input.3d-nifti"],
+          "reportFlag": "--report"
+        },
+        "optionOverrides": {
+          "task": {
+            "default": "total_mr",
+            "enum": ["total_mr", "vertebrae_mr"]
+          },
+          "subset": {
+            "default": "all",
+            "enum": ["all", "muscles", "organs"]
+          }
+        },
+        "inputs": [
+          { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "segmentation",
+            "encoding": "label-map",
+            "seriesDescription": "TotalSegmentator MR",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\TOTALSEG_LABELS",
+            "derivationDescription": "Derived from TotalSegmentator v2 anatomical MRI segmentation; integer class labels",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

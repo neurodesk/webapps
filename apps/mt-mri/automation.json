@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 2,
+  "app": "mt-mri",
+  "title": "Magnetization Transfer MRI",
+  "description": "Compute MTsat, T1, R1, and MTR maps from 3D FLASH MRI.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute MT maps",
+      "description": "Compute voxelwise Magnetization Transfer Saturation (MTsat, p.u.), apparent longitudinal relaxation (T1 in s, R1 in s⁻¹), and Magnetization Transfer Ratio (MTR, %) from 3D multi-echo FLASH volumes (MTw, PDw, T1w) with optional B1+ inhomogeneity correction (Helms 2015/2021 or Lipp 2023) and ROI summary statistics.",
+      "mode": "batch",
+      "inputs": {
+        "mtw": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "3D MT-weighted (MT-on) FLASH volume (NIfTI / DICOM)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "pdw": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "3D PD-weighted (MT-off) FLASH volume (NIfTI / DICOM)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "t1w": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "3D T1-weighted FLASH volume (required for MTsat mode)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "b1map": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D transmit B1+ map on the same voxel grid (NIfTI)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D ROI label mask on the same voxel grid (NIfTI)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "mtsat",
+            "mtr"
+          ],
+          "default": "mtsat",
+          "description": "Analysis mode: MTsat (3-volume Helms/hMRI MTsat + T1 + R1 + optional MTR) or MTR (2-volume conventional ratio)"
+        },
+        "mtFlipDeg": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0.5,
+          "maximum": 170,
+          "description": "MTw nominal excitation flip angle (°)"
+        },
+        "mtTrMs": {
+          "type": "number",
+          "default": 28,
+          "minimum": 0.5,
+          "maximum": 5000,
+          "description": "MTw repetition time TR (ms)"
+        },
+        "pdFlipDeg": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0.5,
+          "maximum": 170,
+          "description": "PDw nominal excitation flip angle (°)"
+        },
+        "pdTrMs": {
+          "type": "number",
+          "default": 28,
+          "minimum": 0.5,
+          "maximum": 5000,
+          "description": "PDw repetition time TR (ms)"
+        },
+        "t1FlipDeg": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0.5,
+          "maximum": 170,
+          "description": "T1w nominal excitation flip angle (°)"
+        },
+        "t1TrMs": {
+          "type": "number",
+          "default": 18,
+          "minimum": 0.5,
+          "maximum": 5000,
+          "description": "T1w repetition time TR (ms)"
+        },
+        "angleApprox": {
+          "type": "string",
+          "enum": [
+            "tangent",
+            "small_angle"
+          ],
+          "default": "tangent",
+          "description": "Flip-angle approximation for R1 and A: Edwards (2026) 2·tan(b·α/2) (hMRI default) or Helms (2008) small-angle b·α (qMRLab parity)"
+        },
+        "b1Units": {
+          "type": "string",
+          "enum": [
+            "relative",
+            "percent"
+          ],
+          "default": "relative",
+          "description": "Units of optional B1+ map: relative (1 = nominal) or BIDS percent (100 = nominal)"
+        },
+        "b1CorrectionModel": {
+          "type": "string",
+          "enum": [
+            "helms",
+            "lipp"
+          ],
+          "default": "helms",
+          "description": "Residual B1+ MTsat correction model: Helms (2015/2021, 3T default C=0.4) or Lipp (2023, 7T C=1.2)"
+        },
+        "b1Factor": {
+          "type": "number",
+          "default": 0.4,
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Empirical B1+ MTsat correction factor C (default 0.4 for Helms 3T 220° 4ms 2kHz, max 0.99; set 1.2 for Lipp 7T)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mtsat": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "t1_s": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "r1_s1": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mtr": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "valid_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

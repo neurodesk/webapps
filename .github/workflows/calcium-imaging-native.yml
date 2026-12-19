@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/calcium-imaging-native.yml'
       - 'packages/calcium-imaging/**'
+      - 'apps/calcium-imaging/automation.json'
       - 'apps/calcium-imaging/examples.json'
       - 'apps/calcium-imaging/package.json'
       - 'apps/calcium-imaging/validation/caiman-rigid-shifts.json'
@@ -16,6 +17,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/calcium-imaging/**'
+      - 'apps/calcium-imaging/automation.json'
       - 'apps/calcium-imaging/examples.json'
       - 'apps/calcium-imaging/package.json'
       - 'apps/calcium-imaging/validation/caiman-rigid-shifts.json'
@@ -63,6 +65,7 @@ jobs:
     with:
       package: packages/calcium-imaging
       allowed_app_paths: |
+        apps/calcium-imaging/automation.json
         apps/calcium-imaging/examples.json
         apps/calcium-imaging/package.json
         apps/calcium-imaging/validation/caiman-rigid-shifts.json

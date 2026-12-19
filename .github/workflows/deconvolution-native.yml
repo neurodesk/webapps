@@ -58,6 +58,7 @@ jobs:
     with:
       workflow: deconvolution-native
       portable_app_paths: |
+        apps/deconvolution/automation.json
         apps/deconvolution/e2e/expected.json
         apps/deconvolution/examples.json
         apps/deconvolution/package.json
@@ -129,6 +130,7 @@ jobs:
     with:
       package: packages/deconvolution
       allowed_app_paths: |
+        apps/deconvolution/automation.json
         apps/deconvolution/e2e/expected.json
         apps/deconvolution/examples.json
         apps/deconvolution/package.json

@@ -107,7 +107,45 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "N4",
+        "description": "N4ITK bias field inhomogeneity correction (WASM)",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": ["{input:image}", "{output_dir}", "--report", "{report}"],
+          "optionalArgs": {
+            "bval": ["--bval", "{input:bval}"],
+            "bvec": ["--bvec", "{input:bvec}"],
+            "sidecar": ["--json", "{input:sidecar}"]
+          },
+          "timeoutSecs": 1800,
+          "capabilities": ["input.3d-nifti"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "bval", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "bvec", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "sidecar", "required": false, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "image",
+            "encoding": "intensity-image",
+            "seriesDescription": "N4 bias-corrected",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\N4_CORRECTED",
+            "derivationDescription": "Derived from N4ITK bias field correction; Classic MR intensity image",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

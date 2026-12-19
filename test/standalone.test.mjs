@@ -12,29 +12,97 @@ import { prepareWorkflow, workflowApps } from '../scripts/desktop/workflows.mjs'
 import { openStandalone } from '../packages/components/src/ui/renderStandalone.js';
 import { portableCommand, releasePlatform } from '../scripts/lib/portable-command.mjs';
 import { externalCatalog, nativeReleases, portableSpecs } from '../scripts/lib/native-releases.mjs';
+import { applyScannerReleases, importScannerRelease, loadScannerReleases, scannerEntriesByApp, scannerPlatforms } from '../scripts/lib/scanner-releases.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
-test('scanner packages link the supported apps to their OpenRecon recipes', async () => {
-  const catalog = await loadStandalone(await loadAppsRegistry());
-  const expected = { 'easy-mp2rage': 'mp2ragedenoise', musclemap: 'musclemap', qsmbly: 'qsmxt', spinalcordtoolbox: 'spinalcordtoolbox', synthseg: 'synthseg', topofit: 'topofit', vesselboost: 'vesselboost' };
-  assert.deepEqual(Object.fromEntries(Object.entries(catalog.apps).filter(([, app]) => app.openrecon).map(([id, app]) => [id, app.openrecon.recipe])), expected);
+test('scanner packages match pinned scanner-releases.json and render unified MRI scanner console rows', async () => {
+  const registry = await loadAppsRegistry();
+  const catalog = await loadStandalone(registry);
+  const pins = await loadScannerReleases();
+  assert.deepEqual(catalog.scanners, scannerPlatforms(pins), 'top-level scanners table matches registry/scanner-releases.json');
+  const expectedByApp = scannerEntriesByApp(pins);
+  for (const [id, app] of Object.entries(catalog.apps)) {
+    assert.equal(Object.hasOwn(app, 'openrecon'), false, `${id}: legacy openrecon key must be removed`);
+    assert.deepEqual(app.scanners ?? null, expectedByApp.get(id) ?? null, `${id}: regenerate scanners from registry/scanner-releases.json`);
+  }
+  const expectedOpenRecon = { 'easy-mp2rage': 'mp2ragedenoise', musclemap: 'musclemap', qsmbly: 'qsmxt', spinalcordtoolbox: 'spinalcordtoolbox', synthseg: 'synthseg', topofit: 'topofit', vesselboost: 'vesselboost' };
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(catalog.apps).filter(([, app]) => app.scanners?.openrecon).map(([id, app]) => [id, app.scanners.openrecon.recipe])),
+    expectedOpenRecon,
+  );
+  const expectedScannerApps = ['bison', 'brain-extraction', 'brainchop', 'degibbs', 'dwidenoise', 'musclemap', 'n4', 'qsmbly', 'synthseg', 'synthsr', 'totalsegmentator', 'tumour-report', 'white-matter-lesions'];
+  assert.deepEqual(Object.entries(catalog.apps).filter(([, app]) => app.scanners?.pride).map(([id]) => id).sort(), expectedScannerApps);
+  assert.deepEqual(Object.entries(catalog.apps).filter(([, app]) => app.scanners?.signaworks).map(([id]) => id).sort(), expectedScannerApps);
+  assert.equal(catalog.apps['white-matter-lesions'].scanners.pride.packageId, 'flames');
+  assert.equal(catalog.apps['white-matter-lesions'].scanners.signaworks.packageId, 'flames');
+  assert.equal(catalog.apps.qsmbly.scanners.pride.relationship, 'related');
+  assert.equal(catalog.apps.qsmbly.scanners.signaworks.relationship, 'related');
+
   const dom = new JSDOM('<html><body></body></html>');
-  const dialog = openStandalone({ title: 'QSMbly', app: catalog.apps.qsmbly }, dom.window.document);
+  const dialog = openStandalone({ title: 'QSMbly', app: catalog.apps.qsmbly, scanners: catalog.scanners }, dom.window.document);
   const sections = [...dialog.root.querySelectorAll('section > h3')].map(node => node.textContent);
-  assert.deepEqual(sections.filter(name => name !== 'Command line'), ['Neurodesk containers', 'OpenRecon · MRI scanner console']);
-  const scanner = dialog.root.querySelector('section[aria-labelledby="standalone-openrecon"]');
+  assert.deepEqual(sections.filter(name => name !== 'Command line'), ['Neurodesk containers', 'MRI scanner console']);
+  const scanner = dialog.root.querySelector('section[aria-labelledby="standalone-scanners"]');
+  assert.deepEqual(
+    [...scanner.querySelectorAll('h4')].map(node => node.textContent.replace(/ · \d+ MB$/, '')),
+    ['Siemens Healthineers · OpenRecon', 'Philips · PRIDE · Windows · x64', 'GE HealthCare · SIGNAWorks · Linux · x64'],
+  );
   assert.match(scanner.textContent, /Run the QSMxT container on the MRI scanner console/);
-  assert.match(scanner.textContent, /official OpenRecon package/);
-  assert.deepEqual([...scanner.querySelectorAll('a')].map(node => node.href), ['https://webclient.us.api.teamplay.siemens-healthineers.com/c2p', 'https://github.com/neurodesk/openrecon/', 'https://github.com/neurodesk/openrecon/tree/main/recipes/qsmxt']);
+  assert.match(scanner.textContent, /Related scanner implementation \(QSMxT\)/);
+  assert.ok([...scanner.querySelectorAll('a')].some(node => node.href === 'https://webclient.us.api.teamplay.siemens-healthineers.com/c2p'));
+  assert.ok([...scanner.querySelectorAll('a')].some(node => node.href === 'https://github.com/neurodesk/openrecon/tree/main/recipes/qsmxt'));
+  assert.ok([...scanner.querySelectorAll('a')].some(node => node.href === catalog.apps.qsmbly.scanners.pride.download.url));
+  assert.ok([...scanner.querySelectorAll('a')].some(node => node.href === catalog.apps.qsmbly.scanners.signaworks.download.url));
   dom.window.close();
+
+  // Scanner-only app (no CLI downloads) must not show the empty-state fallback, and checksum lines are filtered.
+  const dom2 = new JSDOM('<html><body></body></html>');
+  const scannerOnly = {
+    downloads: [],
+    containers: [],
+    scanners: {
+      signaworks: {
+        packageId: 'demo',
+        label: 'Demo',
+        relationship: 'direct',
+        distribution: 'bundle',
+        download: {
+          platform: 'linux-x64',
+          version: 'v0.1.6',
+          url: 'https://github.com/neurodesk/gedataapps/releases/download/v0.1.6/neurodesk-gedataapps-demo-v0.1.6-linux-x64.tar.gz',
+          sha256: 'a'.repeat(64),
+          bytes: 5_000_000,
+          command: 'sha256sum -c demo.tar.gz.sha256\ntar -xzf demo.tar.gz\nsudo ./install.sh',
+        },
+      },
+    },
+  };
+  const d2 = openStandalone({ title: 'Demo', app: scannerOnly, scanners: catalog.scanners }, dom2.window.document);
+  assert.doesNotMatch(d2.root.textContent, /Standalone downloads have not been published yet/);
+  assert.doesNotMatch(d2.root.textContent, DIALOG_FORBIDDEN);
+  assert.match(d2.root.textContent, /sudo \.\/install\.sh/);
+  dom2.window.close();
+
+  // Importer rejects drafts, missing digests, and unknown unmapped packages.
+  const validRelease = {
+    draft: false,
+    prerelease: false,
+    assets: [{ name: 'neurodesk-pride-n4-v0.1.0-windows-x64.zip', size: 100, digest: `sha256:${'a'.repeat(64)}`, browser_download_url: 'https://github.com/neurodesk/pride/releases/download/v0.1.0/neurodesk-pride-n4-v0.1.0-windows-x64.zip' }],
+  };
+  const imported = importScannerRelease({ platformId: 'pride', repository: 'neurodesk/pride', tag: 'v0.1.0', release: validRelease, appIds: ['n4'], appTitles: { n4: 'N4' } });
+  assert.equal(imported.n4.app, 'n4');
+  assert.throws(() => importScannerRelease({ platformId: 'pride', repository: 'neurodesk/pride', tag: 'v0.1.0', release: { ...validRelease, draft: true }, appIds: ['n4'] }), /not released yet/);
+  assert.throws(() => importScannerRelease({ platformId: 'pride', repository: 'neurodesk/pride', tag: 'v0.1.0', release: validRelease, appIds: [] }), /unknown webapps app/);
+  assert.throws(() => validateStandalone({ ...catalog, apps: { ...catalog.apps, n4: { ...catalog.apps.n4, openrecon: { label: 'N4', recipe: 'n4' } } } }, registry), /list OpenRecon under scanners\.openrecon/);
+  assert.ok(typeof applyScannerReleases === 'function');
 });
 
 test('no Standalone dialog shows build or checksum instructions', async () => {
   const catalog = await loadStandalone(await loadAppsRegistry());
   const dom = new JSDOM('<html><body></body></html>');
   for (const [id, app] of Object.entries(catalog.apps)) {
-    const dialog = openStandalone({ title: id, app }, dom.window.document);
+    const dialog = openStandalone({ title: id, app, scanners: catalog.scanners }, dom.window.document);
     assert.doesNotMatch(dialog.root.textContent, DIALOG_FORBIDDEN, id);
     dialog.root.remove();
   }
@@ -180,7 +248,7 @@ test('each hosted offline workflow runs once, in its home catalogue suite, and e
   const sources = JSON.parse(await readFile(new URL('../registry/offline-assets.sources.json', import.meta.url), 'utf8'));
   const runs = registry.site.catalogs.flatMap(catalog => catalogWorkflowApps(registry, catalog));
   assert.deepEqual([...runs].sort(), ciWorkflowApps(registry).sort());
-  assert.deepEqual(catalogWorkflowApps(registry, registry.site.catalogs.find(catalog => catalog.id === 'preclinical')), ['brainchomp', 'brkraw', 'rodent-atlas', 'microct-bone'], 'preclinical runs its home app workflows');
+  assert.deepEqual(catalogWorkflowApps(registry, registry.site.catalogs.find(catalog => catalog.id === 'preclinical')), ['brainchomp', 'brkraw', 'rodent-atlas', 'microct-bone', 'cest-mri', 'lung-ct-densitometry'], 'preclinical runs its home app workflows');
   for (const catalog of registry.site.catalogs) {
     const hasModels = catalogApps(registry, catalog).some(app => sources.apps[app.id]?.some(source => source.kind === 'model'));
     const tested = modelWorkflowApps(registry, catalog, sources);

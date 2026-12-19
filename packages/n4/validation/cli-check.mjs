@@ -47,13 +47,42 @@ const self = spawnSync(command[0], [...command.slice(1), "self-check"], { encodi
 check(self.status === 0, `self-check passes: ${(self.stdout || self.stderr).trim().slice(0, 300)}`);
 
 const work = await mkdtemp(join(process.env.TMPDIR || tmpdir(), "n4-cli-check-"));
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+const automation = JSON.parse(await readFile(join(repoRoot, "apps/n4/automation.json"), "utf8"));
+const op = automation.operations?.[automation.defaultOperation];
+const invocation = op?.scanner?.invocation;
+if (!invocation?.args?.length || !invocation.reportFlag) {
+  throw new Error("apps/n4/automation.json is missing operations[defaultOperation].scanner.invocation");
+}
+function expandN4ScannerArgs({ imagePath, outputDir, reportPath }) {
+  let sawReport = false;
+  const args = invocation.args.map((token) => {
+    if (token === "{input:image}") return imagePath;
+    if (token === "{output_dir}") return outputDir;
+    if (token === "{report}") {
+      sawReport = true;
+      return reportPath;
+    }
+    return token;
+  });
+  return sawReport ? args : [...args, invocation.reportFlag, reportPath];
+}
 try {
   for (const example of examples) {
     const was = reference.browser.cases[example.id];
-    // The example's .bval, .bvec and .json share the image's stem, so the command line pairs them itself.
+    // Drive the CLI through its automation.json scanner binding + --report contract so any drift fails validation.
     const output = join(work, example.id);
-    const cli = run([example.files.image.path, output]);
+    const reportPath = join(work, `${example.id}-report.json`);
+    const descriptorArgs = expandN4ScannerArgs({
+      imagePath: example.files.image.path,
+      outputDir: output,
+      reportPath,
+    });
+    const cli = run(descriptorArgs);
     check(cli.stdout.trim() === output, `${example.id}: prints the output directory (${cli.seconds.toFixed(1)} s)`);
+    const report = JSON.parse(await readFile(reportPath, "utf8"));
+    const reportByRole = Object.fromEntries((report.artifacts ?? []).map((a) => [a.role, a.path]));
+    check(Boolean(reportByRole.image), `${example.id}: --report emits image artifact path (${reportByRole.image ?? "missing"})`);
     check(
       JSON.stringify(sharedProvenance(cli.provenance)) === JSON.stringify(sharedProvenance(was.provenance)),
       `${example.id}: ${cli.provenance.method}, ${cli.provenance.procedure}, -s ${cli.provenance.shrink} -b [${cli.provenance.bspline}] -c [${cli.provenance.convergence}], as the web app corrected`,

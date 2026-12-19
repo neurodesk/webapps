@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/lst-ai-native.yml'
       - 'packages/lst-ai/**'
+      - 'apps/lst-ai/automation.json'
       - 'apps/lst-ai/examples.json'
       - 'apps/lst-ai/package.json'
       - 'packages/greedy/**'
@@ -21,6 +22,7 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/lst-ai/**'
+      - 'apps/lst-ai/automation.json'
       - 'apps/lst-ai/examples.json'
       - 'apps/lst-ai/package.json'
       - 'packages/greedy/**'
@@ -73,6 +75,7 @@ jobs:
     with:
       package: packages/lst-ai
       allowed_app_paths: |
+        apps/lst-ai/automation.json
         apps/lst-ai/examples.json
         apps/lst-ai/package.json
       targets: >-

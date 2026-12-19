@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { AXES, checkInstallation, removeRinging } from '../src/node.js';
 import { DEFAULTS } from '../src/wasm.js';
@@ -52,6 +53,7 @@ try {
       nshifts: { type: 'string' },
       'min-w': { type: 'string' },
       'max-w': { type: 'string' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -78,6 +80,15 @@ try {
       maxW: values['max-w'],
       onProgress: (done, total) => process.stderr.write(`Volume ${done} of ${total}\n`),
     });
+    if (values.report) {
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'degibbs',
+        operation: 'degibbs',
+        artifacts: result.files.map(({ role, name }) => ({ role, path: join(result.output, name) })),
+        metrics: result.provenance,
+      }, null, 2)}\n`);
+    }
     process.stderr.write(`${JSON.stringify(result.provenance)}\n`);
     console.log(result.output);
   }

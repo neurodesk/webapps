@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { resolve } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULTS } from "../src/index.js";
 import { checkInstallation, correct } from "../src/node.js";
@@ -58,6 +59,7 @@ try {
       bval: { type: "string" },
       bvec: { type: "string" },
       json: { type: "string" },
+      report: { type: "string" },
     },
   });
   const [command] = positionals;
@@ -81,6 +83,15 @@ try {
       json: values.json,
       onProgress: (line) => process.stderr.write(`${line}\n`),
     });
+    if (values.report) {
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: "n4",
+        operation: "correct",
+        artifacts: result.files.map(({ role, name }) => ({ role, path: join(result.output, name) })),
+        metrics: result.provenance,
+      }, null, 2)}\n`);
+    }
     process.stderr.write(`${JSON.stringify(result.provenance)}\n`);
     console.log(result.output);
   }

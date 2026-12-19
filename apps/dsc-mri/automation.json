@@ -1,0 +1,215 @@
+{
+  "schemaVersion": 2,
+  "app": "dsc-mri",
+  "title": "DSC-MRI Brain Perfusion",
+  "description": "Map cerebral blood volume (rCBV), flow (rCBF), MTT, Tmax, and BBB leakage (K2) from 4D DSC-MRI.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Compute perfusion maps",
+      "description": "Estimate voxelwise relative cerebral blood volume (rCBV, mL/100 g nominal), slab-normalized rCBV_norm, relative cerebral blood flow (rCBF, mL/100 g/min nominal), Central Volume Principle mean transit time (MTT, s), residue delay (Tmax, s), bolus time-to-peak (TTP, s), and optional Boxerman-Schmainda-Weisskoff BBB leakage coefficient (K2, s^-1) from a 4D T2*-weighted GRE-EPI DSC-MRI series using oSVD, cSVD, or sSVD deconvolution.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D T2*-weighted GRE-EPI DSC-MRI series (NIfTI-1, >= 12 frames)",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D brain or ROI label mask on the same voxel grid (NIfTI-1)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "aifMask": {
+          "source": "files",
+          "type": "neuro:label-map",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D arterial input function (AIF) ROI mask on the same voxel grid (NIfTI-1)",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "deconvolutionMethod": {
+          "type": "string",
+          "enum": [
+            "oSVD",
+            "cSVD",
+            "sSVD"
+          ],
+          "default": "oSVD",
+          "description": "SVD deconvolution kernel: block-circulant adaptive oscillation-index (oSVD), block-circulant fixed cutoff (cSVD), or causal Toeplitz (sSVD)"
+        },
+        "leakageCorrection": {
+          "type": "string",
+          "enum": [
+            "bsw",
+            "none"
+          ],
+          "default": "bsw",
+          "description": "Boxerman-Schmainda-Weisskoff (2006) one-sided WBNE BBB leakage correction applied to rCBV and K2, or none"
+        },
+        "teMs": {
+          "type": "number",
+          "default": 45,
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Echo time TE (ms) used to convert signal intensity to Delta R2*(t)"
+        },
+        "trSec": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0.05,
+          "maximum": 30,
+          "description": "Repetition time TR (s) between dynamic volumes"
+        },
+        "oiThreshold": {
+          "type": "number",
+          "default": 0.065,
+          "minimum": 0.01,
+          "maximum": 0.5,
+          "description": "Target oscillation index (OI) threshold for oSVD adaptive truncation"
+        },
+        "svdThreshold": {
+          "type": "number",
+          "default": 0.15,
+          "minimum": 0.01,
+          "maximum": 0.8,
+          "description": "Fixed relative singular-value truncation cutoff for cSVD or sSVD"
+        },
+        "baselineMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "manual"
+          ],
+          "default": "auto",
+          "description": "Pre-bolus baseline frame selection: automatic motion-outlier-filtered or manual range"
+        },
+        "baselineStart": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 500,
+          "description": "Start frame index (0-based) for manual pre-bolus baseline"
+        },
+        "baselineEnd": {
+          "type": "integer",
+          "default": 10,
+          "minimum": 2,
+          "maximum": 500,
+          "description": "Inclusive end frame index (0-based) for manual pre-bolus baseline"
+        },
+        "maskThresholdPct": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 95,
+          "description": "Baseline S0 threshold (% of 95th percentile) when no ROI mask is provided"
+        },
+        "aifVoxelCount": {
+          "type": "integer",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Number of arterial voxels averaged for automatic AIF extraction when no AIF mask is provided"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "curves": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "rcbv": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "rcbv_norm": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "rcbf": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mtt": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "tmax": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "ttp": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "k2": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "svd_threshold": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "aif_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "valid_mask": {
+          "type": "neuro:volume",
+          "mediaType": "application/x-nifti",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -46,6 +46,7 @@ jobs:
     with:
       workflow: browserqc-native
       portable_app_paths: |
+        apps/browserqc/automation.json
         apps/browserqc/examples.json
         apps/browserqc/package.json
         apps/browserqc/src/models.json
@@ -98,6 +99,7 @@ jobs:
     with:
       package: packages/browserqc
       allowed_app_paths: |
+        apps/browserqc/automation.json
         apps/browserqc/examples.json
         apps/browserqc/package.json
         apps/browserqc/src/models.json

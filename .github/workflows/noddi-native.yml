@@ -48,6 +48,7 @@ jobs:
     with:
       workflow: noddi-native
       portable_app_paths: |
+        apps/noddi/automation.json
         apps/noddi/examples.json
         apps/noddi/package.json
       shared_paths: |
@@ -99,6 +100,7 @@ jobs:
     with:
       package: packages/noddi
       allowed_app_paths: |
+        apps/noddi/automation.json
         apps/noddi/examples.json
         apps/noddi/package.json
       targets: >-

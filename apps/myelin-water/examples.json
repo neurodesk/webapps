@@ -1,0 +1,82 @@
+[
+  {
+    "id": "calipr-3t-brain-mese",
+    "label": "3T human brain 56-echo CALIPR MESE (Zenodo 8049179)",
+    "description": "Two adjacent axial slices (z = 50–51, 3x in-plane stride-decimated to 80 × 80 × 2 × 56, 3.0 × 3.0 × 1.0 mm, Delta TE = 6.0 ms, TR = 1252 ms) from a 3T Philips human brain CALIPR 3D GRASE scan (Dvorak et al. 2023 Science Advances, Zenodo 8049179, CC BY 4.0). Not skull-stripped; 10% first-echo threshold includes scalp unless an ROI mask is provided.",
+    "expectedResult": "Produces 5,080 valid voxels matching DECAES v0.7.1 with median MWF = 8.09%, IE-water gmT2 = 78.19 ms, and fitted refocusing flip angle alpha = 165.0°.",
+    "files": [
+      {
+        "role": "image",
+        "name": "calipr_3t_brain_mese.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/calipr_3t_brain_mese.nii.gz",
+        "sha256": "d6f9b2d905ce004819b37126ff9dff4c512e9c54b46e541b8c9857c09b0e5676",
+        "bytes": 722316
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "model": "epg",
+        "flipAngleMode": "optimize",
+        "echoSpacingMs": 6,
+        "regularization": "chi2",
+        "chi2Factor": 1.02,
+        "t1Ms": 1000,
+        "minRefAngleDeg": 90,
+        "refConAngleDeg": 180,
+        "t2MinMs": 10,
+        "t2MaxMs": 2000,
+        "nT2": 40,
+        "spMinMs": 10,
+        "spMaxMs": 40,
+        "mpMinMs": 40,
+        "mpMaxMs": 200,
+        "sigmoidWidthMs": 0,
+        "maskThresholdPct": 10
+      }
+    }
+  },
+  {
+    "id": "qmrlab-32echo-mwf",
+    "label": "qMRLab 32-echo MWF software demo + mask (OSF bes6f)",
+    "description": "32-echo multi-spin-echo software demo slice (64 × 64 × 1 × 32, Delta TE = 10.0 ms, nominal 1 mm geometry) with paired binary ROI mask (2,540 voxels) from qMRLab (OSF bes6f v3 / tmdfu, CC BY 4.0). Demonstrates masked EPG stimulated-echo correction (alpha ~ 154°); not a physiological healthy brain myelin reference.",
+    "expectedResult": "Produces 2,540 valid masked voxels matching DECAES v0.7.1 with median MWF = 25.60%, IE-water gmT2 = 84.99 ms, and fitted refocusing flip angle alpha = 153.9°.",
+    "files": [
+      {
+        "role": "image",
+        "name": "qmrlab_32echo_mwf.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/qmrlab_32echo_mwf.nii.gz",
+        "sha256": "e36ce0010b586447cc3ddb000af0bdbb45c4569b38ecef846ce7fa7f971b668e",
+        "bytes": 481871
+      },
+      {
+        "role": "mask",
+        "name": "qmrlab_32echo_mask.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f92d72ea4aba3cb3774dfa84cfda5f88996dd798/myelin-water/examples/qmrlab_32echo_mask.nii.gz",
+        "sha256": "303fdb74c8982f9399c37643b509064ddb9e4b83f5158250e1db7aa823b1a1fb",
+        "bytes": 259
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "model": "epg",
+        "flipAngleMode": "optimize",
+        "echoSpacingMs": 10,
+        "regularization": "chi2",
+        "chi2Factor": 1.02,
+        "t1Ms": 1000,
+        "minRefAngleDeg": 90,
+        "refConAngleDeg": 180,
+        "t2MinMs": 10,
+        "t2MaxMs": 2000,
+        "nT2": 40,
+        "spMinMs": 10,
+        "spMaxMs": 40,
+        "mpMinMs": 40,
+        "mpMaxMs": 200,
+        "sigmoidWidthMs": 0
+      }
+    }
+  }
+]

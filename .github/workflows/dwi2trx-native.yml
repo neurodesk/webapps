@@ -50,6 +50,7 @@ jobs:
     with:
       workflow: dwi2trx-native
       portable_app_paths: |
+        apps/dwi2trx/automation.json
         apps/dwi2trx/examples.json
         apps/dwi2trx/package.json
       shared_paths: |
@@ -101,6 +102,7 @@ jobs:
     with:
       package: packages/dwi2trx
       allowed_app_paths: |
+        apps/dwi2trx/automation.json
         apps/dwi2trx/examples.json
         apps/dwi2trx/package.json
       targets: >-

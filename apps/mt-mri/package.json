@@ -1,0 +1,25 @@
+{
+  "name": "mt-mri",
+  "version": "0.1.20261218",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app mt-mri",
+    "preview": "vite preview",
+    "lint": "node ../../scripts/lint.mjs --workspace",
+    "test": "pnpm --filter @neurodesk/mt-mri test && node --test test/*.test.js",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@neurodesk/analysis-workspace": "workspace:*",
+    "@neurodesk/mt-mri": "workspace:*",
+    "@neurodesk/runtime-support": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "vite": "^6.4.1"
+  }
+}

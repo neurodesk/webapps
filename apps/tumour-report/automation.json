@@ -113,7 +113,67 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "TumourReport",
+        "description": "Neuro-oncology tumour & brain segmentation + QC report",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 6144
+        },
+        "invocation": {
+          "args": ["{input:t1c}", "{output_dir}", "--offline", "--report", "{report}"],
+          "optionArgs": {
+            "tumourType": ["--tumour-type", "{opt:tumourType}"],
+            "computeMniReport": { "false": ["--no-mni"] },
+            "deformableMni": { "true": ["--deformable-mni"] },
+            "skullStripped": { "true": ["--skull-stripped"] }
+          },
+          "timeoutSecs": 3600,
+          "capabilities": ["input.3d-nifti", "output.qc-report"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "t1c", "required": true, "allowEnhancedMr": true, "minContrasts": 1, "modalityHint": "T1c" }
+        ],
+        "outputs": [
+          {
+            "role": "tumourMask",
+            "encoding": "label-map",
+            "seriesDescription": "Tumour mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\TUMOUR_MASK",
+            "derivationDescription": "Derived from Raidionics v1.3 tumour segmentation; binary mask (empty mask valid when no tumour detected)",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": false,
+            "allowEmptyMask": true
+          },
+          {
+            "role": "brainMask",
+            "encoding": "label-map",
+            "seriesDescription": "TumourReport brain mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\BRAIN_MASK",
+            "derivationDescription": "Derived from Raidionics brain extraction mask",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
+            "role": "qcReport",
+            "encoding": "qc-report",
+            "seriesDescription": "TumourReport QC",
+            "derivationDescription": "Derived Raidionics morphometry and RADS QC report",
+            "gridMode": "none",
+            "gridCheck": "none",
+            "minInBoundsPercent": 0,
+            "requireNonzeroVoxels": false,
+            "required": false
+          }
+        ]
+      }
     }
   }
 }

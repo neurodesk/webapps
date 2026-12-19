@@ -83,7 +83,45 @@
       },
       "engines": [
         "browser"
-      ]
+      ],
+      "scanner": {
+        "displayName": "DWIDenoise",
+        "description": "4D diffusion MRI denoising (DIPY Patch2Self WASM)",
+        "selfCheck": {
+          "args": ["self-check"],
+          "minFreeRamMiB": 4096
+        },
+        "invocation": {
+          "args": ["{input:image}", "{output_dir}", "--report", "{report}"],
+          "optionalArgs": {
+            "bval": ["--bval", "{input:bval}"],
+            "bvec": ["--bvec", "{input:bvec}"],
+            "sidecar": ["--json", "{input:sidecar}"]
+          },
+          "timeoutSecs": 1800,
+          "capabilities": ["input.4d-dwi", "input.bval"],
+          "reportFlag": "--report"
+        },
+        "inputs": [
+          { "role": "image", "required": true, "allowEnhancedMr": true, "minContrasts": 1, "modalityHint": "DWI" },
+          { "role": "bval", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "bvec", "required": false, "allowEnhancedMr": true, "minContrasts": 1 },
+          { "role": "sidecar", "required": false, "allowEnhancedMr": true, "minContrasts": 1 }
+        ],
+        "outputs": [
+          {
+            "role": "image",
+            "encoding": "dwi-4d",
+            "seriesDescription": "DWIDenoise Patch2Self",
+            "imageType": "DERIVED\\PRIMARY\\DIFFUSION\\PATCH2SELF",
+            "derivationDescription": "Derived from Patch2Self 4D diffusion MRI denoising",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true
+          }
+        ]
+      }
     }
   }
 }

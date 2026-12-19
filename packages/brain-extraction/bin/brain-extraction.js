@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 // ONNX Runtime's Linux build otherwise writes a telemetry device ID under ~/.cache/Microsoft.
@@ -56,6 +58,7 @@ try {
       'no-csf': { type: 'boolean' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      report: { type: 'string' },
     },
   });
   const [command] = positionals;
@@ -92,6 +95,19 @@ try {
       offline: values.offline,
       onProgress: reportProgress(),
     });
+    if (values.report) {
+      const [brainFile, maskFile] = result.files;
+      await writeFile(resolve(values.report), `${JSON.stringify({
+        schemaVersion: 1,
+        app: 'brain-extraction',
+        operation: 'extract',
+        artifacts: [
+          { role: 'brain', path: join(result.output, brainFile) },
+          { role: 'mask', path: join(result.output, maskFile) },
+        ],
+        metrics: { maskVoxels: result.maskVoxels, provenance: result.provenance },
+      }, null, 2)}\n`);
+    }
     console.log(JSON.stringify(result));
   }
 } catch (error) {

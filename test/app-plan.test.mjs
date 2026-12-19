@@ -2683,7 +2683,7 @@ test('the shell and its tests read only their own app entry of the standalone ca
     'scripts/lib/standalone.mjs': 'validates the whole catalog, then copies it',
     'scripts/lib/vite-app-config.mjs': 'links it in the dev shell',
     'scripts/dev-server.mjs': 'serves it to static apps',
-    'site/app-shell.js': 'renders catalog.apps[metadata.id]',
+    'site/app-shell.js': 'renders catalog.apps[metadata.id] and shared catalog.scanners (routed as shared by standaloneImpact)',
     'test-utils/standalone-dialog.mjs': 'checks catalog.apps[id]',
     // A comment saying the shell renders the dialog.
     'apps/disconnectome/src/main.js': 'names it in a comment',
@@ -2694,7 +2694,7 @@ test('the shell and its tests read only their own app entry of the standalone ca
     if (!file.startsWith('apps/') && !reached.has(file) && file !== 'site/app-shell.js') continue;
     assert.ok(Object.hasOwn(readers, file), `${file} reads the standalone catalog; check it reads only its own entry, then list it`);
   }
-  for (const [file, pattern] of [['site/app-shell.js', /catalog\.(?!apps\[metadata\.id\])/], ['test-utils/standalone-dialog.mjs', /catalog\.(?!apps\[id\])/]]) {
+  for (const [file, pattern] of [['site/app-shell.js', /catalog\.(?!apps\[metadata\.id\]|scanners\b)/], ['test-utils/standalone-dialog.mjs', /catalog\.(?!apps\[id\])/]]) {
     assert.doesNotMatch(await readFile(join(repoRoot, file), 'utf8'), pattern, `${file} reads more than its own entry`);
   }
 });
