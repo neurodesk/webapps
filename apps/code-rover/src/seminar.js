@@ -13,7 +13,7 @@ import { contests, prompts } from '../live/seminar.js';
 import {lecturePaper,publicSlide} from './deck.js';
 import { fieldwork } from './fieldwork.js';
 import { traceCard } from './study-bank.js';
-import { $, action, node, group, box, status, codeBlock, note } from './study-tools.js';
+import { $, action, node, group, box, status, codeBlock, note, field } from './study-tools.js';
 
 export const slides = [
   ['intro', 'Objective'], ['example', 'Trace together'], ['check', 'First check'],
@@ -147,7 +147,7 @@ export function projectorPage(token) {
   document.body.replaceChildren(screen);
   document.title = 'ENGG1001 · Classroom display';
   let city,cityInfo,expiry, previous, step, game, headerText, publicNotes, voyage, replay, wide=false;
-  let joinImage, joinRoom;
+  let joinImage, joinRoom, magnification=100;
   function blank() {
     voyage=null;
     previous = replay = null;
@@ -242,6 +242,10 @@ export function projectorPage(token) {
       wide=true;applyWide();
       document.documentElement.requestFullscreen?.().catch(()=>{});
     }));
+    // Scale only the public content. The join code and reset control stay within reach.
+    const resize=percent=>{magnification=Number(percent);body.style.zoom=magnification/100};
+    header.append(field('displaySize','Display size',[100,125,150,175].map(n=>[n,n+'%']),magnification,resize));
+    resize(magnification);
     grid.append(body, join);
     applyWide();
     if(s.hold)body.append(pausedActivity(s.hold));
@@ -275,7 +279,7 @@ export function projectorPage(token) {
     publicNotes=node('div','','rover-stack');
     publicNotes.append(...questions);
     body.append(publicNotes);
-    const focusId=document.activeElement?.id==='fullScreen'?'fullScreen':'bigStage';
+    const focusId=['fullScreen','cinema','displaySize'].includes(document.activeElement?.id)?document.activeElement.id:'bigStage';
     const restore=root.contains(document.activeElement)&&document.activeElement.id===focusId;
     if(s.campaign?.kind==='demo'){
       const code=body.querySelector('[data-demo]');

@@ -1,4 +1,4 @@
-import {motion,predictRun} from './trace-motion.js';
+import {motion,predictRun,stepExplanation} from './trace-motion.js';
 import { memoryDiagram } from './clinic.js';
 const $ = id => document.getElementById(id);
 function item(tag, text, cls) {
@@ -26,6 +26,7 @@ function values(title, rows, before) {
 
 export function visualiser(run) {
   const panel = $('trace'), slider = $('traceSlider'), lines = $('traceLines');
+  let guide,explanation;
   let steps = [], index = 0, timer, active, scene, tutor;
   function pause() {
     clearInterval(timer);
@@ -52,6 +53,7 @@ export function visualiser(run) {
     $('traceEdit').hidden = !choices.length;
     $('changeName').replaceChildren(...choices);
     if (!step) return;
+    if(explanation)explanation.textContent=stepExplanation(steps,index);
     const stack = step.stack.map(s => s === '<module>' ? 'Cell' : s);
     const what = {
       line: 'Next · line ' + step.line,
@@ -94,6 +96,7 @@ export function visualiser(run) {
   function clear() {
     pause();
     scene?.stop();scene=null;tutor?.remove();tutor=null;
+    guide?.remove();guide=explanation=null;
     steps = [];
     active = null;
     panel.hidden = true;
@@ -123,10 +126,30 @@ export function visualiser(run) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   return {
     clear, pause,
-    show(code, result) {
+    show(code, result,focus) {
       clear();
       steps = result.events;
       const source = code.split('\n');
+      if(focus) {
+        guide=item('section','','rover-cell rover-block');
+        guide.id='runGuide';
+        explanation=item('p','Check the highlighted location and surrounding punctuation before running again.');
+        guide.append(item('strong',focus),explanation);
+        if(steps.length){
+          const error=steps.findIndex(s=>s.event==='exception');
+          const output=steps.findIndex(s=>s.output);
+          const links=item('div','','rover-choices');
+          for(const [label,to] of [['First exception',error],['First output',output],['Last recorded step',steps.length-1]]){
+            if(to<0)continue;
+            const b=item('button',label,'nd-btn nd-btn-secondary');
+            b.type='button';
+            b.onclick=()=>{pause();seek(to)};
+            links.append(b);
+          }
+          guide.append(links);
+        }else if(result.line && source[result.line-1]) guide.append(item('pre','Line '+result.line+' · '+source[result.line-1],'rover-code'));
+        $('traceEvent').after(guide);
+      }
       tutor=predictRun(steps,source,n=>{pause();seek(n)});
       if(tutor)$('traceVars').before(tutor);
       const max = Math.min(source.length, 1000);

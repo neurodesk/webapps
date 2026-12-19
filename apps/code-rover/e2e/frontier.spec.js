@@ -1,3 +1,4 @@
+import { semesterKey } from '../src/save-keys.js';
 import './constellation.js';
 import './living.js';
 import './live3.js';
@@ -195,7 +196,7 @@ test('Simulated students stay local, recover after a dropout and leave the lates
   const sockets = [];
   p.on('websocket', (s) => sockets.push(s.url()));
   await p.goto('./?today=home');
-  const id = 'engg1001:semester:21';
+  const id = semesterKey;
   await p.evaluate(
     (key) =>
       localStorage.setItem(

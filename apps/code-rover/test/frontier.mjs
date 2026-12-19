@@ -1,3 +1,4 @@
+import { semesterKey } from '../src/save-keys.js';
 import {testAcademy} from './academy.mjs';
 import { brief } from '../src/field-briefs.js';
 import { traceCard } from '../src/study-bank.js';
@@ -186,7 +187,7 @@ try {
   await see(a, 'campaignStage', '50% best');
   await expect(display.locator('body')).toContainText('50% best', { timeout: 15000 });
   const sample = await host.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:21')).records)[0],
+    (key) => Object.values(JSON.parse(localStorage.getItem(key)).records)[0], semesterKey,
   );
   assert.equal(sample.league[14][0], 300);
   assert.equal(sample.shields[0], 50);

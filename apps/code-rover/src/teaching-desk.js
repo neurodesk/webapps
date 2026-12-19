@@ -23,6 +23,8 @@ export function findings(r) {
   function add(week, label, n, hits, advice, task={}) {
     if (n >= 3) list.push({ week, label, n, hits, advice, ...task });
   }
+  for (const [week,kind,n,hits] of r.closedChecks||[])
+    add(week,['First prediction','Second prediction','All three exit predictions'][kind],n,hits,corrections[week-1]);
   for (const [week, n, ...scores] of r.surveys || [])
     add(week, 'Weakest initial item', n, Math.min(...scores), corrections[week - 1]);
   for (const { week, level, votes, correct } of r.insights || [])

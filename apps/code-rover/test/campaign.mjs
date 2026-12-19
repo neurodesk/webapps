@@ -1,3 +1,4 @@
+import { semesterKey } from '../src/save-keys.js';
 // Temporary classroom with a separate display. A real Python cell powers each leg.
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
@@ -212,7 +213,7 @@ try {
   await a.locator('#lounge:visible').waitFor();
   assert.equal(await a.locator('#campaignCopies pre').count(), 0);
   const record = await teacher.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:21')).records)[0],
+    (key) => Object.values(JSON.parse(localStorage.getItem(key)).records)[0], semesterKey,
   );
   assert.equal(record.relays, 8192);
   assert.equal(record.surveys[0][1], 3);

@@ -1,4 +1,6 @@
-import { topic, writing, today } from './study-bank.js';
+import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { personalPaper, workbook, predictionKey, paperCue } from './adaptive-paper.js';
+import { topic, today } from './study-bank.js';
 import {
   action,
   note,
@@ -12,7 +14,7 @@ import {
   status,
 } from './study-tools.js';
 import { createSchedule, networkQuestion } from './revision-plan.js';
-import {paperSupport,mergePapers} from './control-review.js';
+import {mergePapers} from './control-review.js';
 import { revisionLevel } from './field-revision.js';
 import { worlds } from './world.js';
 
@@ -90,41 +92,49 @@ export function revisionPlanner(player, w, open) {
     });
   }
   draw();
+  let length=4;
   function paper() {
+    feedback.textContent='';
     const data = player.data,
       v = seed();
-    const chosen = [...new Set(createSchedule(data, w, 28, v).slice(4))].slice(0, 4);
-    const student = box(node('strong', 'Network engineering · ' + chosen.length * 4 + ' marks')),
+    const chosen = personalPaper(data,w,length,v);
+    const student = box(node('strong', 'Personal practice · Set '+v+' · ' + chosen.length * 4 + ' marks')),
       guide = box(node('strong', 'Private marking guide')),
       score = status('paperTotal');
     const marks = [], sections=[];
     const stamp=Date.now();
-    const origin = (q, context) =>
-      context
-        ? 'Extension of ' + worlds[context[0]][1] + ', hour ' + (context[1] + 1) + ' with changed readings.'
-        : 'New engineering case · ' + q.title;
+    function output(key,print){
+      const sheet=workbook(chosen,v,key);
+      if (!print){
+        downloadFile(new File([sheet.text],'ENGG1001-set-'+v+(key?'-guide':'-questions')+'.txt',{type:'text/plain'}));
+        return;
+      }
+      const page=node('article');
+      page.append(node('h1',sheet.title),node('p',sheet.intro));
+      for(const [title,...lines] of sheet.rows){
+        const part=node('section');
+        part.append(node('strong',title),...lines.map(line=>node('pre',line)));
+        page.append(part);
+      }
+      if(!printSheet(page)) feedback.textContent='Allow pop-ups to print or download the text copy.';
+    }
     let total = 0;
     const refresh = () => {
       score.textContent =
         'Self-marked · ' + marks.filter((c) => c.checked).length + ' / ' + total + ' · practice only';
     };
-    for (const [i, week] of chosen.entries()) {
-      const row = data['lens-' + week],
-        q = networkQuestion(week, v + i * 53, row?.network);
-      const b = writing(week, 1 + ((v + i * 3) % 20));
-      const support=paperSupport(data,week);
-      const heading = 'W' + week + ' · ' + q.title;
+    for (const {week,reason,heading,prediction:q,written:b,support} of chosen) {
       const own=[];
       sections.push({week,support,own});
       student.append(
         node('strong', heading),
-        note(origin(q, row?.network)),
-        node('p', 'A · ' + q.question),
+        note('Selected for you · '+reason),
+        node('p', 'A · ' + q.question), ...(q.code?[codeBlock(q.code)]:[]),
         node('p', 'B · ' + b.prompt),
-        ...(support?[note(support===2?'Guided · '+q.why+' Sketch the inputs and trace each update.':'Planning cue · write the units and test a boundary.')]:[note('Independent paper practice')]),
+        note(paperCue(support)),
         codeBlock('\n\n\n'),
       );
-      const part = box(node('strong', heading), note('A · ' + q.working + ' → ' + q.answer + '. ' + q.why));
+      const part = box(node('strong', heading), codeBlock(predictionKey(q)));
       const lines = b.code.split('\n');
       const walk = codeBlock(''),
         button = action('revealLine' + week, 'Show next solution line', () => {
@@ -160,7 +170,7 @@ export function revisionPlanner(player, w, open) {
         record.disabled=true;guide.querySelectorAll('input').forEach(c=>c.disabled=true);
         feedback.textContent='Self-marks saved for '+selected.length+' topics. Full marks remove one cue next time. Below three restores guidance.';
       });
-      mock.append(guide, score,record);
+      mock.append(guide, score,record,group(action('printPersonalGuide','Print marking guide',()=>output(true,true)),action('savePersonalGuide','Download marking guide',()=>output(true,false))));
       reveal.disabled = true;
     });
     mock.replaceChildren(
@@ -169,9 +179,8 @@ export function revisionPlanner(player, w, open) {
       ),
       student,
       group(
-        action('printNetwork', 'Print questions', () => {
-          if (!printSheet(student)) feedback.textContent = 'Allow pop-ups to print.';
-        }),
+        action('printNetwork', 'Print questions', () => output(false,true)),
+        action('savePersonalWorkbook','Download workbook',()=>output(false,false)),
         reveal,
       ),
     );
@@ -193,7 +202,9 @@ export function revisionPlanner(player, w, open) {
     ),
     note('Plans stay fixed until replaced. Ticks are self-reported and do not count as independent passes.'),
     area,
-    action('networkMock', 'Generate a new handwritten mock', paper),
+    group(field('paperLength','Topics per paper', [...new Set([2,4,8,14].map(n=>Math.min(n,w)))].map(n=>[n,n+' · '+5*n+' min']), Math.min(w,length),v=>length=+v),
+    action('networkMock', 'Generate a new handwritten mock', paper)),
+    note('The workbook leaves out your history and hints. Finish writing to open the separate guide.'),
     mock,
     feedback,
     disclose(

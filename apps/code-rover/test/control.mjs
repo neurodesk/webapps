@@ -1,3 +1,4 @@
+import { semesterKey } from '../src/save-keys.js';
 import { expect } from '@playwright/test';
 import { eventTask, branchCard } from '../src/mission-control.js';
 import { duel } from '../src/class-challenges.js';
@@ -49,7 +50,7 @@ export async function verifyControl({
   await see(host, 'campaignStage', 'Shift 3/3');
   await close();
   const saved = await host.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:21')).records).at(-1).atlas,
+    (key) => Object.values(JSON.parse(localStorage.getItem(key)).records).at(-1).atlas, semesterKey,
   );
   assert.equal(saved[23], '6');
   for (const p of [a, b, host]) assert(!JSON.stringify(frames.get(p)).includes('PRIVATE_ROVER_IDEAS'));

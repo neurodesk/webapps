@@ -39,8 +39,8 @@ export function renderer(canvas) {
     const finish = film != null;
     const lift = finish ? 28 * Math.pow(Math.max(0, film - 0.45), 2) : 0;
     const yaw = angle + (finish ? film * tau : 0);
-    const pitch = city ? city.close ? 0.42 : 0.54 : finish ? 0.27 + 0.33 * film : 0.235,
-      distance = city ? city.close ? 16 : 30 : finish ? 12 + 12 * film : 11;
+    const pitch = city?.circuit ? 0.68 : city ? city.close ? 0.42 : 0.54 : finish ? 0.27 + 0.33 * film : 0.235,
+      distance = city?.circuit ? city.close ? 23 : 31 : city ? city.close ? 16 : city.wide ? 35 : 30 : finish ? 12 + 12 * film : 11;
     const [cx, cz] = city && !city.close ? [0,0] : finish ? [0, 0] : position;
     const cy = finish ? 1 + lift : 1.32;
     const focal = 660;

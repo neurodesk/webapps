@@ -1,3 +1,4 @@
+import { semesterKey } from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { assignment } from '../src/orbit-data.js';
@@ -22,8 +23,7 @@ test('a second lecturer tab keeps other plans and recorded sessions when editing
   await expect(page.locator('#plannerNote')).toContainText('four-digit year');
   await other.locator('#lectureWeek').selectOption('3');
   // Simulate a room closing just before an old tab receives the storage event.
-  const saved = await other.evaluate(() => {
-    const k = 'engg1001:semester:21';
+  const saved = await other.evaluate((k) => {
     const term = JSON.parse(localStorage.getItem(k));
     term.records['1800000000000'] = { units: [2, ...Array(13).fill(0)], lessons: [] };
     localStorage.setItem(k, JSON.stringify(term));
@@ -31,14 +31,14 @@ test('a second lecturer tab keeps other plans and recorded sessions when editing
     select.value = 'golf';
     select.dispatchEvent(new Event('change'));
     return JSON.parse(localStorage.getItem(k));
-  });
+  },semesterKey);
   expect(saved.goal).toBe(7);
   expect(saved.plans['1'].steps[0]).toBe('race');
   expect(saved.plans['1'].when).toBe('');
   expect(saved.plans['3'].steps[0]).toBe('golf');
   expect(saved.records['1800000000000'].units[0]).toBe(2);
   await expect(page.locator('#planner')).toContainText('2 contributions');
-  await other.evaluate(() => localStorage.setItem('engg1001:semester:21', 'broken'));
+  await other.evaluate((key) => localStorage.setItem(key, 'broken'),semesterKey);
   await other.reload();
   await go(other, 'tutor');
   await expect(other.locator('#plannerNote')).toContainText('could not be opened');

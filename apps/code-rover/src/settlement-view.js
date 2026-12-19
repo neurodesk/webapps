@@ -1,8 +1,12 @@
+import { bridges } from './city-season.js';
 import { renderer } from './red-planet.js';
 import { tile, tiles, height } from './outpost.js';
 import { terrain, validAtlas, crews,condition } from './mission-control.js';
 import { node, note, action, group, disclose } from './study-tools.js';
 
+const raceLanes = live => live?.crewLabels
+  ? (live.distances ?? [0,0,0,0]).map((x,i)=>[(x/64*6-3)*3.1,(1.5-i)*3.1])
+  : live?.sites?.map(point);
 const point = (i) => [((i % 7) - 3) * 3.1, (2 - Math.floor(i / 7)) * 3.1];
 const describe = (n, i) =>
   '(' + (i % 7) + ', ' + Math.floor(i / 7) + ') ' + tiles[tile(n)] + (n ? ' · level ' + height(n) : '');
@@ -21,14 +25,40 @@ export function settlementView(world, compact = false, live) {
     label = note(''),
     list = note('');
   let pos = world[0],
-    angle = -0.23,
+    angle = live?.crewLabels ? -0.08 : -0.23,
     close = false;
-  let centres=live?.sites?.map(point),frame,clock=0;
+  let centres=raceLanes(live),frame,clock=0;
   function paint(prism, shadow) {
     // The two service corridors and the fourteen battery stacks sit outside the building plots.
     if(live?.works){
       const [power,water,traffic,radio]=live.carry||[6,0,0,0];
       const signal=[power?gold:metal,water?'#ff625e':glass,traffic?'#ff625e':ivory,radio?'#ff625e':glass];
+      // Each link is a span above the service track. All four cities complete a raised viaduct.
+      const built=bridges(live.grid);
+      if(live.grid?.some(Boolean))for(let i=0;i<14;i++){
+        const x=(i%7-3)*3.1,z=i<7?7.48:-7.48;
+        for(let j=0;j<4;j++)if(live.grid[j]&(1<<i)){
+         const u=x+(j-1.5)*.76;
+         prism(u,.01,z,.13,.27,.56,metal);
+         prism(u,.58,z,.74,.36,.13,built[i]?glass:ivory);
+        }
+        if(built[i])prism(x,.76,z,3.06,.22,.08,gold);
+      }
+      if(live.crewLabels){
+        for(let j=0;j<4;j++){
+         const z=(1.5-j)*3.1;
+         prism(0,.01,z,19.7,1.32,.04,metal);
+         for(let i=0;i<=16;i++)prism((i/16*6-3)*3.1,.06,z-.56,.08,.19,.06,ivory);
+         prism(9.35,.06,z,.15,1.21,.02,gold);
+        }
+      }else if(live.carry){
+        // Tank depth, signal lamps and train position follow the settled readings.
+        for(let j=0;j<power;j++)prism(-10.25,.12+j*.23,2,.54,.56,.18,gold,8);
+        for(let j=0;j<2;j++)prism(10.3,0,3+j*1.55,1.05,1.05,.14+.35*(4-water),glass,10);
+        const tx=-8+3*(live.hour??0);
+        for(let j=0;j<3;j++)prism(tx-j*.88,.1,7.2,.8,.58,.49,traffic>1?signal[2]:ivory);
+        for(let j=0;j<4;j++)prism(-10.65,1+j*.53,-1,.38,.38,.23,j<radio?signal[3]:glass,8);
+      }
       for(const side of [-1,1]){
         prism(0,.015,side*7.84,11.4,.12,.09,signal[side===1?0:2]);
         prism(side*11,.015,0,.12,7.9,.09,signal[side===1?1:3]);
@@ -46,11 +76,16 @@ export function settlementView(world, compact = false, live) {
       }
     }
     for(const [i,[u,v]] of (centres||[]).entries()){
-     const x=u+(i%2?1:-1)*.88,z=v+(i>1?.92:-.92);
-     const colour=[gold,glass,ivory,metal][i];
+     const x=live?.crewLabels?u:u+(i%2?1:-1)*.88,z=live?.crewLabels?v:v+(i>1?.92:-.92);
+     const colour=live?.crewLabels?['#458dff','#ffc444','#36e0a3','#ff735e'][i]:[gold,glass,ivory,metal][i];
+     if(live?.crewLabels)prism((x-9.3)/2,.06,z,Math.max(.05,9.3+x),.36,.05,colour);
      shadow(x,z,.71,.36);
      for(const dir of [-1,1])for(const side of [-1,1])prism(x+dir*.42,.03,z+side*.35,.22,.23,.3,metal,6);
-     prism(x,.27,z,.51,.66,.35,colour);
+     prism(x,.27,z,.93,.66,.35,colour);
+     if(live?.crewLabels){
+       prism(x+.37,.5,z,.52,.61,.21,glass);
+       prism(x-.54,.39,z,.32,.8,.08,colour);
+     }
      prism(x,.62,z,.42,.41,.22,metal,6);
      prism(x,.84,z,.06,.06,1.3,ivory);
      prism(x,2.14,z,.28,.28,.28,colour,6,.65);
@@ -75,6 +110,8 @@ export function settlementView(world, compact = false, live) {
     prism(1, 2.9, 10, 0.86, 0.86, 0.55, '#eb6238', 8);
     prism(1, 4.07, 10, 0.85, 0.85, 1.83, '#ff8340', 8, 0.04);
     for (const d of [-1, 1]) prism(1 + d * 0.86, 0.52, 10, 0.55, 0.75, 2, '#ff8338', 6, 0.4);
+    // Race on the adjacent apron. Mixing the city plots into the track hides the vehicles.
+    if(live?.crewLabels)return;
     for (let i = 0; i < 35; i++) {
       const [x, z] = point(i),
         v = world[4 + i],
@@ -116,7 +153,7 @@ export function settlementView(world, compact = false, live) {
   }
   function redraw() {
     const [x, z] = point(pos);
-    const title =
+    const title = live?.crewLabels ? 'Mars · spaceport circuit' :
       'Mars · ' + describe(world[4 + pos], pos) + ' · ' + world.slice(4).filter(Boolean).length + ' buildings';
     const nearby = live?.sites
       ? ' · ' + (live.crewLabels ? 'Rover convoy' : condition(live)[0]) + ' · ' +
@@ -124,20 +161,20 @@ export function settlementView(world, compact = false, live) {
       : '';
     if(label.textContent!==title+nearby)label.textContent = title+nearby;
     canvas.setAttribute('aria-label', title+nearby);
-    draw(clock, [], [0, 1, 1, 0, 1], [x, z - (world[4 + pos] ? 1.95 : 0)], angle, null, { paint, close,weather:live?.weather,hideRover:!!centres });
+    draw(clock, [], [0, 1, 1, 0, 1], live?.crewLabels?[0,0]:[x, z - (world[4 + pos] ? 1.95 : 0)], angle, null, { paint, close, circuit:!!live?.crewLabels, wide:!!live?.works,weather:live?.weather,hideRover:!!centres });
   }
   const update = (a,next) => {
     if (a !== world&&!live) pos = a[0];
-    if(next?.carry&&live)live.carry=next.carry;
+    if(next?.carry&&live){Object.assign(live,next);clock=next.hour||0;}
     if(next?.sites){
+      const from=live?.heat===next.heat?centres:null,to=raceLanes(next);
       live=next;
-      const from=centres,to=next.sites.map(point);
       cancelAnimationFrame(frame);
       centres=to;
-      if(from&&canvas.isConnected&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      if(from&&canvas.isConnected&&!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
        const start=performance.now();
        const animate=now=>{
-         if(!canvas.isConnected)return;
+         if(!canvas.isConnected||document.hidden){centres=to;redraw();return}
          const f=Math.min(1,Math.max(0,(now-start)/850));
          const t=f*f*(3-2*f);
          centres=to.map((p,i)=>p.map((b,j)=>from[i][j]+(b-from[i][j])*t));
@@ -171,6 +208,7 @@ export function settlementView(world, compact = false, live) {
       ['East', 1, 0, 'ArrowRight'],
     ];
     canvas.onkeydown = (e) => {
+      if(live?.crewLabels)return;
       const m = moves.find((a) => a[3] === e.key);
       if (m) {
         e.preventDefault();
@@ -197,10 +235,10 @@ export function settlementView(world, compact = false, live) {
     panel.append(
       label,
       note(
-        'Drag to orbit. Inspect a plot with the arrow keys or the controls. Exploring leaves your Python rover in place.',
+        live?.crewLabels?'Drag to orbit the circuit or use the camera buttons.':'Drag to orbit. Inspect a plot with the arrow keys or the controls. Exploring leaves your Python rover in place.',
       ),
       group(
-        ...moves.map(([name, dx, dy]) => action('', name, () => move(dx, dy))),
+        ...(live?.crewLabels?[]:moves).map(([name, dx, dy]) => action('', name, () => move(dx, dy))),
         action('', 'Orbit left', () => turn(-0.45)),
         action('', 'Orbit right', () => turn(0.45)),
         action('', 'Change zoom', () => {
@@ -208,7 +246,7 @@ export function settlementView(world, compact = false, live) {
           redraw();
         }),
       ),
-      disclose('Building coordinates', list),
+      ...(live?.crewLabels?[]:[disclose('Building coordinates', list)]),
     );
   }
   update(world);

@@ -357,7 +357,7 @@ function displayResult(result,source) {
     const line = result.traceback.match(/line (\d+)/)?.[1];
     $('output').textContent += (result.text ? '\n' : '') + (line ? 'Line ' + line + ' · ' : '') + result.error;
     $('feedback').textContent = explainError(result.error);
-    clinic(result.error,result.traceback,()=>run(true),source);
+    clinic(result.error,result.traceback,()=>run(true,explainError(result.error)),source);
     progress.end('Check your Python', { success: false });
     return;
   }
@@ -386,6 +386,12 @@ function displayResult(result,source) {
     advice = Math.abs(miss) + (miss > 0 ? ' m short.' : ' m past the beacon.') + ' How many groups of 4 m do you need?';
   }
   $('feedback').textContent = passed ? message + ' · ' + current.why : advice;
+  if(!passed){
+    const explain=button('Explain this run step by step');
+    explain.id='explainRun';
+    explain.onclick=()=>run(true,advice);
+    $('errorClinic').append(explain);
+  }
   if (unlock) {
     const paint = button('New paint · ' + unlock.name + ' →');
     paint.onclick = () => view('map');
@@ -395,7 +401,7 @@ function displayResult(result,source) {
   progress.end(message, { success: passed });
 }
 
-async function run(trace = false) {
+async function run(trace = false, focus) {
   if (attempt || games.active()) return;
   routes.cancel();
   view('mission');
@@ -416,7 +422,7 @@ async function run(trace = false) {
     if (job.signal.aborted) return;
     if (trace) {
       if (result.events.length) earn('explored');
-      replay.show(code, result);
+      replay.show(code, result,focus);
       $('feedback').textContent = 'Use Run for mission checks.';
       progress.end(result.error || 'Python replay ready', { success: !result.error });
       return;

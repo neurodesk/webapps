@@ -2,7 +2,9 @@ import {pilotPresentation} from '../src/deck.js';
 import {cardFor} from '../src/revision-room.js';
 import {scenario as incidentQuestion} from '../live/incident.js';
 import {collectCode,previewPlan} from '../src/incident.js';
-import {stageExercise} from '../src/crew-practice.js';
+import {recovery} from '../src/adaptive-desk.js';
+import {personalPaper} from '../src/adaptive-paper.js';
+import {usableDemo} from '../src/campaign.js';
 import {allGames as crewGames} from '../src/constellation.js';
 import {cupRepair, cupInputs} from '../live/cup-repairs.js';
 import {otherSolutions} from '../src/paper-partner.js';
@@ -243,11 +245,22 @@ for(let week=1;week<=14;week++) for(let stage=0;stage<3;stage++) for(let seed=0;
   }
 }
 console.log('252 World Cup cases · 42 repairs across all 14 weeks. Every starter misses and exactly one option passes.');
-for(const [kind] of [...crewGames,...worlds])for(let w=1;w<=14;w++)for(let stage=0;stage<3;stage++){
- const q=stageExercise(kind,stage,w);
- assert.equal(run(q.code)[0],q.answer,kind+' '+w+' '+stage);
+let recoveries = 0;
+for (let w=1; w<=14; w++) {
+  for (const [game] of crewGames) for (const stage of stages[game].keys()) {
+    const q = recovery({game,stage},w);
+    assert(usableDemo(q.code) && q.why && q.follow);
+    assert.equal(run(q.code)[0],q.answer,game+' '+w+' '+stage);
+    recoveries++;
+  }
+  for (let index=0; index<10; index++) {
+    const [item] = personalPaper({['log-'+w]:{['issue'+index]:1}},w,1,310+index);
+    assert.equal(item.week,w);
+    const q = item.prediction;
+    assert.equal(run(q.code)[0],q.answer,'Personal workbook W'+w+' mistake '+index);
+  }
 }
-console.log((crewGames.length+worlds.length) * 42, 'private catch-up and follow-up options verified in Python.');
+console.log(recoveries, 'recovery examples and 140 mistake-based workbook predictions verified in Python.');
 import { paperStage,coaching } from '../src/campus-learning.js';
 import { campusPlan } from '../src/campus-lecture.js';
 import {studios} from '../src/studio-projects.js';

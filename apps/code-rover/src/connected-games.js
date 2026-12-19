@@ -16,6 +16,9 @@ export const connectedView = (e) => {
     atlas,
     works,
     carry: carry?.slice(),
+    grid:e.grid?.slice(),
+    ...(e.kind==='roverConvoy'&&e.history.length?{courses:e.courses?.map(r=>r.slice())}:{}),
+    ...(e.closed&&e.board&&e.podium?{podium:e.podium.map(({club,qualifying,finish,points})=>({club,qualifying,finish,points}))}:{}),
     history: history.map((shift) => shift.map((row) => row.slice())),
   };
 };

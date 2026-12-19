@@ -1,10 +1,17 @@
+import {joinGrid} from '../src/systems-lab.js';
+import {mergeHeats,rankings,shock,bridges} from '../src/city-season.js';
 import { combineAtlas, emptyAtlas } from '../src/mission-control.js';
 import { united } from '../src/world.js';
 import { validPolicy, baseline, drive, cascade, connectedRounds } from '../src/connected-games.js';
 export function openConnected(room, e, m) {
   e.atlas = combineAtlas(m.atlas, room.atlas);
   e.works = united(m.works, room.works);
+  e.grid=joinGrid(m.grid,room.grid);
   e.history = [];
+  if(e.kind==='roverConvoy'){
+    e.courses=[];
+    e.seasonBook=mergeHeats(m.seasonBook,room.heats);
+  }
   if (e.kind === 'relayRescue') e.carry = [4, 0, 0, 0];
 }
 export function connectedPrompt(e, roll) {
@@ -14,15 +21,17 @@ export function connectedPrompt(e, roll) {
     return {
       title,
       demand,
-      code: '16 sectors · one second each. Program 12 sensor decisions. Each crew earns its mean percentage of ideal distance.',
+      code: (e.week===14?'Championship final · double points':'Week '+e.week+' qualifier')+' · '+['Rocky ridge','Loaded dunes','Dust storm'][e.stage]+'\n16 sectors · one second each. Program 12 sensor decisions. Each crew earns its mean percentage of ideal distance.',
     };
   }
+  const disaster=shock(e);
+  e.carry=disaster.carry;
   const loads = [1, 3, 5, 6, 7, 8];
   const demand = loads.map((_, i) => loads[(i + (roll >>> 3)) % 6]);
   return {
     title,
     demand,
-    code: 'Loads · ' + demand.join('  ') + '\nPower → water → transit → radio → power',
+    code: (e.week===14?'Semester rescue · ':'')+disaster.label+'\nLoads · ' + demand.join('  ') + '\nPower → water → transit → radio → power',
   };
 }
 // Score one bounded run per committed seat. Only sums survive until settlement.
@@ -59,13 +68,20 @@ export function closeConnected(room, e, broad) {
     if (!e.friendly) {
       for (const [j, l] of e.lanes.entries()) e.points[j] += Math.round(l.total / l.n);
       e.board = e.points.map((points, club) => ({ club, points })).sort((a, b) => b.points - a.points);
+      (e.courses??=[]).push(e.prompt.demand.slice());
       e.history.push(e.lanes.map((l) => l.path.map((x) => Math.round((10 * x) / l.n) / 10)));
       e.reveal =
         'Crew means · cumulative points out of ' + 100 * (e.stage + 1) + '. Equal points share a place.';
     } else {
       delete e.board;
+      e.courses=[];
       e.history = [];
       e.reveal = 'Practice race. Results need at least three entries from every crew in every heat.';
+    }
+    if(e.stage===2&&!e.friendly){
+      room.heats=mergeHeats(room.heats,[[e.week,...e.points]]);
+      const season=mergeHeats(e.seasonBook,room.heats);
+      e.podium=rankings(season.filter(([w])=>w<=e.week));
     }
     if (e.stage === 2)
       e.ending = e.friendly
@@ -79,6 +95,7 @@ export function closeConnected(room, e, broad) {
   e.history.push(result.rows);
   const earned = result.ok && broad && 2 * e.hits >= e.entries;
   if (earned) build(room, e);
+  if(earned)e.restored=(e.restored||0)+1;
   e.reveal =
     (result.ok ? 'Network restored. ' : 'Faults remain. ') +
     (earned
@@ -93,4 +110,8 @@ export function closeConnected(room, e, broad) {
       ' units. Outstanding faults · ' +
       e.carry.slice(1).reduce((a, b) => a + b, 0) +
       '.';
+  if(e.stage===2&&e.week===14){
+    const batteries=[...e.works].filter(Number).length,links=bridges(e.grid).filter(Boolean).length;
+    e.ending+=' Semester finale · '+(result.ok?(earned?'City online':'Reserve crews online'):'Repair crews dispatched')+' · '+(e.restored||0)+' / 3 shifts secured · '+batteries+' battery sites and '+links+' viaducts. '+(14-batteries)+' temporary generators and '+(14-links)+' shuttle links cover missing weeks.';
+  }
 }

@@ -1,3 +1,4 @@
+import { semesterKey } from '../src/save-keys.js';
 // Run in the classroom suite's existing room to keep the deployment probe small.
 import { expect } from '@playwright/test';
 import { contract, incident, blueprint } from '../src/academy-data.js';
@@ -86,7 +87,7 @@ export async function testAcademy({ a, b, host, display, frames, start, close, c
   await expect(display.locator('body')).toContainText('Expected ·', { timeout: 18000 });
   await a.uncheck('#followRoom');
   const modules = await host.evaluate(
-    () => Object.values(JSON.parse(localStorage.getItem('engg1001:semester:21')).records).at(-1).modules,
+    (key) => Object.values(JSON.parse(localStorage.getItem(key)).records).at(-1).modules, semesterKey,
   );
   assert(modules[0] > 0);
   console.log(

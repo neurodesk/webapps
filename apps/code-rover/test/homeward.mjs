@@ -1,3 +1,4 @@
+import { semesterKey } from '../src/save-keys.js';
 // Synthetic temporary classroom. Capture every public frame, including patches.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -57,7 +58,7 @@ try {
   await launch('council', 'Crew decision');
   assert.equal(
     await host.evaluate(
-      () => Object.keys(JSON.parse(localStorage.getItem('engg1001:semester:21'))?.records || {}).length,
+      (key) => Object.keys(JSON.parse(localStorage.getItem(key))?.records || {}).length, semesterKey,
     ),
     0,
     'Solo rehearsal does not count as a lecture',
@@ -200,7 +201,7 @@ try {
   await click(host, 'leaveRoom');
   await click(host, 'endClass');
   await a.locator('#lounge:visible').waitFor();
-  const term = await host.evaluate(() => JSON.parse(localStorage.getItem('engg1001:semester:21')));
+  const term = await host.evaluate((key) => JSON.parse(localStorage.getItem(key)),semesterKey);
   const [sample] = Object.values(term.records);
   assert.deepEqual(
     sample.insights.map((q) => q.correct),

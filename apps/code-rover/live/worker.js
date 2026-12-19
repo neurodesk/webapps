@@ -6,7 +6,7 @@ import {remoteFrame,remotePress} from './remote.js';
 import {tutorFeed,tutorAction,consult} from './tutors.js';
 import {campaignAction, campaignReport, campaignTerm, ownCampaign} from './campaign.js';
 import { capacity, change, expireTurn, newRoom, newSeat, paceOf, paceTotals, personal, setPace, summary } from './engine.js';
-import { teaching, visibleStep, publicLesson, privateLesson, ownLesson } from './seminar.js';
+import { finishCheck, teaching, visibleStep, publicLesson, privateLesson, ownLesson } from './seminar.js';
 import { pairInfo, pairAction } from './pairing.js';
 import { monitor, healthStorage } from './monitor.js';
 import { suspend, expeditionAction, voyageReport, myVoyage, termExtras, readiness } from './expedition.js';
@@ -173,6 +173,7 @@ export class Classroom {
       return new Response(null,{status:101,webSocket:client,headers:{'Sec-WebSocket-Protocol':'rover-v1'}});
     }
     let id = role === 'host' ? 0 : this.keys.get(key);
+    const away=this.seats.get(id)?.offline;
     if (id === undefined) {
       if (this.room.locked) return this.reject('Joining is locked. Ask your lecturer to unlock the room.');
       if (!admit(this.joins, networkGroup(req.headers.get('CF-Connecting-IP')), now)) {
@@ -196,7 +197,7 @@ export class Classroom {
     }
     const [client, socket] = Object.values(new globalThis.WebSocketPair());
     this.ctx.acceptWebSocket(socket, [label]);
-    socket.serializeAttachment({ id, since: now, joinedAt:now, messages: 0, fresh: true });
+    socket.serializeAttachment({ id, since: now, joinedAt:now, ...(away?{rejoined:Math.max(1,Math.ceil((now-away)/1000))}:{}), messages: 0, fresh: true });
     this.queue();
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'rover-v1' } });
   }
@@ -430,7 +431,15 @@ export class Classroom {
        return;
     }
     if(auth.id && msg.type==='ready' && ['ready','waiting','paper','failed'].includes(msg.value)) {
-      if(auth.ready!==msg.value) {auth.ready=msg.value;ws.serializeAttachment(auth);this.queue();}
+      if(auth.ready!==msg.value) {
+        if(msg.value==='waiting'&&!auth.preparing)auth.preparing=now;
+        if(msg.value==='ready'&&auth.preparing&&!auth.startup)
+          auth.startup=Math.max(1,Math.ceil((now-auth.preparing)/1000));
+        if(msg.value!=='waiting')delete auth.preparing;
+        auth.ready=msg.value;
+        ws.serializeAttachment(auth);
+        this.queue();
+      }
       return;
     }
     if (!auth.id && (msg.type==='hold' || msg.type==='quiet')) {
@@ -459,6 +468,7 @@ export class Classroom {
     const seat = auth.id === 0 || auth.tutor ? null : this.seats.get(auth.id);
     if (seat === undefined) return;
     if(auth.tutor&&!['moderate','assist'].includes(msg.type))return;
+    const previous = auth.id===0 ? this.room.segment : null;
     if(['react','campaign','contribute','sealCampaign','moderateTool','publishDemo','curate','radio'].includes(msg.type)) {
       const close=msg.type==='sealCampaign' && !seat;
       const contribution=seat && msg.type==='contribute';
@@ -471,6 +481,7 @@ export class Classroom {
         return send(ws,{error:'Activity changed, invalid submission or already recorded. Check the latest instructions.',
           ...(msg.type==='contribute'?{rejectedStep:msg.step,rejectedStage:msg.stage}:{})});
       }
+      if(previous)finishCheck(this.room,previous,this.seats.values());
       if(declined)this.changedPeers.add(declined);
       this.save('room',this.room);
       if(seat){
@@ -499,6 +510,7 @@ export class Classroom {
       const result=expeditionAction(this.room,seat,msg,msg.type==='seal'?[...this.seats.values()]:[],
         ()=>crypto.getRandomValues(new Uint32Array(1))[0]);
       if(!result)return send(ws,{error:'Check your answer and the current activity. A contribution only counts once.'});
+      if(previous)finishCheck(this.room,previous,this.seats.values());
       if(result!=='seat') this.save('room',this.room);
       if(seat) {
         this.save(seat.key,seat);
@@ -524,6 +536,7 @@ export class Classroom {
       }
       if (msg.type==='launch' && !seat) {
         if (!launch(this.room,msg,crypto.getRandomValues(new Uint32Array(1))[0]%100000000+1)) return reject();
+        finishCheck(this.room,previous,this.seats.values());
         this.save('room',this.room);
         return this.broadcast();
       }
@@ -574,6 +587,7 @@ export class Classroom {
     if (['slide', 'respond', 'ask', 'moderate', 'upvote', 'field'].includes(msg.type)) {
       const changed = teaching(this.room, seat, msg);
       if (!changed) return send(ws, { error: 'Activity changed or limit reached. Check your response and try again.' });
+      if(previous)finishCheck(this.room,previous,this.seats.values());
       if (changed !== 'room') {
         this.save(seat.key, seat);
         send(ws, { patch: true, round: msg.round, phase: msg.phase, now, me: ownLesson(this.room, seat) });
@@ -607,6 +621,7 @@ export class Classroom {
       if (msg.type === 'start' && this.room.segment) {
         this.room.segment = { ...this.room.segment, part: 'off', id: this.room.segment.id + 1 };
       }
+      if(previous)finishCheck(this.room,previous,this.seats.values());
       this.save('room', this.room);
       this.schedule();
       this.broadcast();

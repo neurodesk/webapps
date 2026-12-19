@@ -1,3 +1,4 @@
+import { semesterKey } from '../src/save-keys.js';
 import {verifyOdyssey} from './odyssey.mjs';
 import {verifyControl} from './control.mjs';
 import { chromium, expect } from '@playwright/test';
@@ -176,8 +177,8 @@ try {
   await see(host, 'campaignStage', '3 submitted');
   await close();
   await see(host, 'campaignDesk', 'Clarity 1.0/5');
-  const term = await host.evaluate(() =>
-    Object.values(JSON.parse(localStorage.getItem('engg1001:semester:21')).records).at(-1),
+  const term = await host.evaluate((key) =>
+    Object.values(JSON.parse(localStorage.getItem(key)).records).at(-1), semesterKey,
   );
   assert.deepEqual(term.pulses[0].slice(1), [3, 3, 6, 9]);
   await verifyControl({a,b,c,host,display,tablet,start,close,click,select,see,run,frames});

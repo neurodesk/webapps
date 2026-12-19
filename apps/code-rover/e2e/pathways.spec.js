@@ -1,3 +1,4 @@
+import { semesterKey } from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { traceCard, writing } from '../src/study-bank.js';
 import { series } from '../src/measurements.js';
@@ -115,7 +116,7 @@ test('Five real datasets run in the notebook, and all new solo pages fit a phone
 });
 test('semester plans merge rollback changes only once and keep later edits', async ({ page }) => {
   const v5 = 'engg1001:semester:17',
-    v6 = 'engg1001:semester:21';
+    v6 = semesterKey;
   const old = { schema: 17, goal: 7, records: {}, plans: { 1: { steps: ['vote'], discipline: 0, when: '' } } };
   const edit = async (value) => {
     await page.goto('./?today=home');

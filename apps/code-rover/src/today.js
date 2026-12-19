@@ -171,6 +171,43 @@ const start = {
   tycoon: fieldwork,
   recording: watchRecording,
 };
+function activityFinder(open,w) {
+  const search=node('input');
+  search.type='search';
+  search.id='activitySearch';
+  search.placeholder='Try NumPy, race or paper';
+  search.maxLength=64;
+  const label=node('label','Find an activity');
+  label.htmlFor=search.id;
+  const results=group();
+  results.id='activityMatches';
+  search.setAttribute('aria-controls',results.id);
+  const feedback=note('');
+  feedback.setAttribute('role','status');
+  const input=node('div','','nd-field');
+  input.append(label,search);
+  const paper=()=>{
+    open('mistakes',w);
+    const target=$('networkMock');
+    if(target){
+      target.closest('details').open=true;
+      target.focus();
+      target.scrollIntoView({block:'center'});
+    }
+  };
+  const items=[['workbook','Personalised paper and workbook'],...modes.filter(([id])=>id!=='home')];
+  search.oninput=()=>{
+    const term=search.value.toLowerCase().trim();
+    const found=term?items.filter(([,title])=>term.split(/\s+/).every(word=>title.toLowerCase().includes(word))):[];
+    results.replaceChildren(...found.slice(0,7).map(([id,title])=>action('',title,id==='workbook'?paper:()=>open(id))));
+    feedback.textContent=!term?'':!found.length?'No matching activity. Try another word.':found.length>7?'Showing 7 of '+found.length+' results. Refine your search.':found.length+' matching '+(found.length===1?'activity':'activities')+'.';
+  };
+  search.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing){e.preventDefault();results.querySelector('button')?.click()}
+    if(e.key==='ArrowDown'){e.preventDefault();results.querySelector('button')?.focus()}
+  };
+  return box(group(input,action('personalToday','My paper and workbook',paper)),feedback,results);
+}
 function overview(panel, ctx) {
   const { week: w, player, view, open, mission, room } = ctx;
   const data = player.data,
@@ -257,7 +294,7 @@ function overview(panel, ctx) {
   next.append(personalCoach(ctx),flashcards(ctx),action('myRecord','My independent record',()=>open('proof',w)));
   now.append(featured,lecture);
   layout.append(now,box(dailyCard(ctx),next,practical));
-  panel.append(controls,group(toggle),layout,directory('Learn · all activities', 'fieldwork studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','mistakes after clinic papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
+  panel.append(controls,group(toggle),activityFinder(open,w),layout,directory('Learn · all activities', 'fieldwork studio mentor hands book compare beginner visual examples notes review slides memory traceLab matrix graph time drill teach career datasets sandbox projects assignment ai detective capstone',open),directory('Prepare · exams and revision','mistakes after clinic papers proof mix confidence written daily evidence arena cup weekly paper transfer crossing follow journey readiness revision marker mock recap debrief',open),directory('My files and device','showcase recording playback ready',open));
   return ()=>{campus.stop();panorama.stop();};
 }
 function directory(title,ids,open){

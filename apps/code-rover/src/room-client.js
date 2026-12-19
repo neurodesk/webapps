@@ -34,6 +34,11 @@ export function waitingForAck(action, s) {
   if (s.voyage.kind === 'return') return !(p.voyager.mask & (1 << action.part));
   return !p.voyager.sent;
 }
+// Stagger a campus-wide return. Reconnect staff promptly and back off on repeated failures.
+export function retryDelay(failures,staff,busy,random=Math.random){
+ const base=Math.min(15000,800*2**Math.min(failures,5));
+ return base + Math.floor(random()*(staff?650:busy?6000:Math.min(9000,4400*failures)));
+}
 export function roomClient({ update, firstCommit, status, exit, pairEvent, tutorFile, press, consult,consultAck }) {
   let session, ws, retry, heartbeat, tick;
   const pending = new Map();
@@ -149,7 +154,7 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
           ? 'Busy classroom. Retrying automatically…'
           : 'Connection lost. Reconnecting automatically…',
       );
-      retry = setTimeout(connect, Math.min(15000, 800 * 2 ** Math.min(failures, 5)) + Math.random() * 5000);
+      retry = setTimeout(connect, retryDelay(failures,session.host||session.tutor,event.code===4013));
     };
   }
   function join(code, key = crypto.randomUUID(), host = false,tutor=false) {
@@ -182,7 +187,11 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
     if (session && event.persisted) connect();
   });
   window.addEventListener('online', () => {
-    if (session && !ws) connect();
+    if (session && !ws) {
+      clearTimeout(retry);
+      if(session.host||session.tutor||pending.size)connect();
+      else retry=setTimeout(connect, Math.floor(Math.random()*5000));
+    }
   });
   return {
     resume,

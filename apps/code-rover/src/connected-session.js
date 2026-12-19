@@ -1,3 +1,4 @@
+import { adaptiveDesk } from './adaptive-desk.js';
 import { node, note, group, box, disclose, action } from './study-tools.js';
 import { minutes } from './autopilot.js';
 import { stages } from './festival.js';
@@ -78,7 +79,8 @@ export function cueClock() {
   };
 }
 
-export function sessionGuide(label, findings) {
+export function sessionGuide(label, findings, prior, recover) {
+  const assist=adaptiveDesk(findings,prior,recover);
   const header = node('strong'),
     bar = node('progress'),
     timing = note(''),
@@ -94,7 +96,7 @@ export function sessionGuide(label, findings) {
     tick();
   });
   const clockPanel = box(header, bar, group(timing, more));
-  const desk = box(node('strong', 'Current lesson · private'), metrics, recommend);
+  const desk = box(node('strong', 'Current lesson · private'), metrics, assist.pace, recommend, assist.panel);
   desk.id = 'lessonPulse';
   let clock = cueClock(),
     started,
@@ -130,12 +132,13 @@ export function sessionGuide(label, findings) {
       String(seconds % 60).padStart(2, '0');
     timing.textContent = seconds ? 'Advance when ready.' : 'Time reached. Check responses before continuing.';
   }
-  function update(s, plan, cursor) {
+  function update(s, plan, cursor,busy) {
     if (!s?.host) return;
     const e = s.campaign;
     const w = e?.week || s.voyage?.week || s.colony?.week || s.segment?.week || s.week || plan?.week || 1;
+    assist.update(s,w,busy);
     const ready = s.readiness || {};
-    const n = e?.kind === 'compare' ? null : (e?.entries ?? s.segment?.responses ?? s.voted);
+    const n = e?.kind === 'compare' ? null : (e?.entries ?? s.responses?.n ?? s.voted);
     metrics.textContent =
       (s.practiceRoom ? 'Rehearsal · excluded from semester records · ' : '') +
       'Week ' +
@@ -215,6 +218,7 @@ export function sessionGuide(label, findings) {
     },
     clear() {
       stop();
+      assist.clear();
       desk.remove();
       started = undefined;
     },

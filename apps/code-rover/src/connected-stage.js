@@ -1,3 +1,5 @@
+import {playback,duelPanel,privateDuel} from './race-review.js';
+import {cityBrief} from './city-season.js';
 import { action, box, codeBlock, disclose, group, node, note, status } from './study-tools.js';
 import { terrain, combineAtlas } from './mission-control.js';
 import { garages } from './festival.js';
@@ -31,6 +33,8 @@ export function cityModel(e) {
   const start = [0, 7, 14, 21],
     model = settlementView(map, false, {
       works: e.works,
+      grid:e.grid,
+      weather:rover?[0,3,1][e.stage]:e.kind==='relayRescue'?[2,0,3][e.stage]:undefined,
       carry: e.carry,
       ...(rover ? { sites: start, crewLabels: garages } : {}),
     });
@@ -48,6 +52,7 @@ export function cityModel(e) {
     ),
   );
   if (steps.length) {
+    const duel=rover?duelPanel(e):null;
     const scrub = node('input');
     scrub.type = 'range';
     scrub.min = '1';
@@ -64,31 +69,25 @@ export function cityModel(e) {
       const frame = steps[+scrub.value - 1],
         row = frame[2];
       legend.textContent = label(frame);
+      duel?.show(frame[0],frame[1]);
       // Each lane runs along one row. Position is scaled to the 64 m physical maximum.
       model.update(
         map,
         rover
           ? {
               works: e.works,
-              crewLabels: garages,
+              crewLabels: garages,grid:e.grid, heat:frame[0], distances:row, weather:[0,3,1][frame[0]],
               sites: row.map((x, j) => j * 7 + Math.round((6 * x) / 64)),
             }
-          : { carry: row },
+          : { carry: row, weather:[2,0,3][frame[0]], hour:frame[1] },
       );
     }
-    scrub.oninput = show;
-    panel.append(
+    panel.prepend(
       scrub,
-      group(
-        action('', 'Previous', () => {
-          scrub.stepDown();
-          show();
-        }),
-        action('', 'Next', () => {
-          scrub.stepUp();
-          show();
-        }),
-      ),
+      playback(scrub,show,rover?950:1450),
+    );
+    panel.append(
+      ...(duel?[duel.panel]:[]),
       disclose('Read the replay as text', ...steps.map((s) => note(label(s)))),
     );
     show();
@@ -106,6 +105,12 @@ export function connectedBoard(e) {
   if (e.reveal) card.append(node('strong', e.reveal));
   if (e.board) card.append(node('strong', e.board.map((r) => garages[r.club] + ' ' + r.points).join(' · ')));
   if (!e.closed) card.append(codeBlock(e.prompt.code));
+  if(e.podium){
+   const best=e.podium[0].points;
+   card.append(node('strong',(e.week===14?'Championship · ':'Qualifying leaders · ')+e.podium.filter(r=>r.points===best).map(r=>garages[r.club]).join(' and '),'rover-title'),
+    note('Best three weekly qualifiers divided by three. Week 14 adds twice the best final. Ties share a place.'),
+    ...e.podium.map(r=>note(garages[r.club]+' · '+r.qualifying+' + 2 × '+r.finish+' = '+r.points+' / 900')));
+  }
   if (e.closed) card.append(node('strong', e.ending));
   if (!rover)
     card.append(
@@ -122,7 +127,7 @@ export function connectedBoard(e) {
         ),
       ),
     );
-  card.append(cityModel(e));
+  card.append(note('Tutorial construction · '+cityBrief(e.grid)),cityModel(e));
   return card;
 }
 export function connectedEntry({ e, me, entry, area, output, run, stop, submit, contribute, player }) {
@@ -135,7 +140,7 @@ export function connectedEntry({ e, me, entry, area, output, run, stop, submit, 
   const data = rover
     ? Array.from({ length: 12 }, (_, i) => sensors(i).join(',')).join('  ')
     : e.prompt.demand.join('  ');
-  let version = 0,
+  let version = 0,previousRace,
     values;
   const test = action('runCampaign', rover ? 'Test rover' : 'Test controller', async () => {
     const id = ++version;
@@ -156,6 +161,8 @@ export function connectedEntry({ e, me, entry, area, output, run, stop, submit, 
     values = res.samples;
     if (rover) {
       const race = drive(e, values);
+      const duel=privateDuel(race,previousRace);
+      previousRace=race;
       summary.textContent =
         'Trial · ' +
         race.rows.at(-1)[3] +
@@ -177,6 +184,7 @@ export function connectedEntry({ e, me, entry, area, output, run, stop, submit, 
           ]),
         ),
       );
+      review.append(duel);
     } else {
       const expected = baseline(e, j);
       const trial = cascade(

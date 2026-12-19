@@ -104,6 +104,23 @@ export function publicLesson(room, seats) {
   return { segment:segment&&['brief','opinion','showTotals'].includes(segment.part)?publicSlide(segment):segment, wall, field };
 }
 
+// Snapshot once after a successful transition, never on an incoming ballot.
+export function finishCheck(room,previous,seats) {
+  if (!previous || room.segment?.id===previous.id) return;
+  const kind=['check','retry','exit'].indexOf(previous.part);
+  if(kind<0)return;
+  const n=kind===2?3:1;
+  let replies=0, correct=0;
+  for(const seat of seats){
+    const r=seat.reply;
+    if(r?.step!==previous.id||r.correct?.length!==n)continue;
+    replies++;
+    if(r.correct.every(Boolean))correct++;
+  }
+  if(replies<3)return;
+  (room.closedChecks??=[]).push([previous.week,kind,replies,correct]);
+  if(room.closedChecks.length>42)room.closedChecks.shift();
+}
 export function responseStats(room, seats) {
   const step = room.segment;
   if (!step || !open(room)) return;

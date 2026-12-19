@@ -176,12 +176,20 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
   let unlock,
     selected = 'colony',
     discipline = 0;
-  const guide=sessionGuide(label,findings);
+  const guide=sessionGuide(label,findings,id=>book.completed(id),(mode,w,code)=>{
+    if(!state?.host||state.hold||waiting||campaign.sealing()||!$('desk').open)return false;
+    if(!play(mode,w,discipline,code))return false;
+    waiting={next:cursor,step:state.segment?.id||0,round:state.round};
+    clearTimeout(unlock);
+    unlock=setTimeout(()=>{waiting=null;if(state?.host)refreshPlan()},7500);
+    refreshPlan();
+    return true;
+  });
   const pilot=navigation(label, suggestion=>advance(suggestion));
   const book = semester(begin, current, active);
   const campaign = liveCampaign(send, book, notebook, refreshPlan,player,openPractice,awards,warmed);
   const tape=recorder();
-  const voyage = liveVoyage({send,book,notebook,warmed});
+  const voyage = liveVoyage({send,book,notebook,warmed,findings});
   const twin=director(),resources=node('div','','rover-stack');
   let launchWeek,touch;
   $('liveWeek').addEventListener('change', () => touch?.refresh());
@@ -323,7 +331,7 @@ export function classroomTools({ warmed, project,openPractice,player,awards, sen
   function refreshPlan() {
     const busy = !!waiting || campaign.sealing();
     pilot.update(state, plan, cursor, busy, guided);
-    guide.update(state,plan,cursor);
+    guide.update(state,plan,cursor,busy);
     const playable = ['results', 'lobby'].includes(state.phase);
     $('gameSettings').hidden = !playable;
     $('followPlan').disabled = busy;

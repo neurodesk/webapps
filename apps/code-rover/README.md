@@ -2,6 +2,35 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 14.0 · The adaptive classroom
+
+### Run a class
+
+Open **Live → Lecturer desk → Current lesson → Misconception map**. Each week shows the weakest completed task in the latest class with eligible evidence. A repeated task replaces its earlier result for this comparison. A dash means insufficient evidence. First checks, second checks and exit tickets enter the record on transition, with at least three replies. An exit hit requires all three predictions. Groups can change, and unanimous results can identify responses in a small class.
+
+Select a week to see its rule, Python example and private explanation. **Teach this example** shares the code. **Run a diagnostic instead** opens a new question. The lecturer chooses when to launch and the scheduled next step stays in place. Pacing suggestions consider service problems and responses relative to current attendance. Nothing advances on a timer. Use the separate projector window and adjust **Display size** for the back row.
+
+### Restore Mars and race
+
+- Run **Mars · cascading emergency** to link power, water, transit and radio over three shifts. Prior weeks can reduce the impact of an eclipse, surge and radio failure from three units to one. Protection requires a level-three battery, a completed viaduct and a battery of at least level two respectively. Each weekly viaduct needs that week's link from all four cities. Merge the tutorial files in Tutor between classes. The Week 14 finale counts built services and temporary replacements separately.
+- In **Autonomous rover league**, students test a Python controller against 12 sensor combinations and compare private trials. For each of three heats, the server scores 16 seconds of travel. The chart compares two crew means, with distance rounded to tenths of a metre and speed estimated from successive readings. Select a replay second or use Play. Fewer than three submissions from any crew in any heat turns that race into practice with no standings.
+- Each crew keeps its best total out of 300 for each week. Qualification is the sum of its best three totals in Weeks 1–13 divided by three and rounded, with missing scores worth zero. Add twice its best Week 14 total for a maximum of 900. Ties share a place. Crews follow seat assignments in each room. Semester totals describe crews across sessions. Individual membership varies.
+- Tutor keeps the class city, battery levels and weekly scores in the lecturer's browser. Tutorial exchange format 3 combines published construction, city links and weekly scores by union or maximum. Earlier format 1 and 2 files still import. No source code or individual lap is included. Access to a file allows editing, so use the competition only for practice. Rooms still expire after three hours.
+
+### Practise privately
+
+Search by activity name on **Today** or open **My paper and workbook**. Select up to 14 topics through the chosen teaching week. Papers favour uncorrected mistakes, missed controller rules, earlier self-marks below 3/4 and overdue review. A new question uses the saved error category or practice variant. The printable copy omits personal history and hints. The separate guide has a worked solution and marking criteria. Mark only attempted topics. Each full result removes one cue level, and a score below three restores guidance. Practice is self-reported.
+
+For an incorrect mission, select **Explain this run step by step**. For a Python exception use **Explain my mistake → Replay my code**. This reruns the current cell locally on request. Step between recorded changes or jump to the first output or exception. Line events precede execution. Exceptions may be handled, and a failed check cannot identify the cause by itself. The replay retains at most 200 events.
+
+### Pilot and recovery
+
+**Venue rehearsal pending.** Use a separate Week 8 rehearsal room with 20–30 volunteers. The 50-minute script covers 12 essential observations. Leave the other 15 for follow-up sessions. Check the physical projector, screen reader, back row, touch input, campus Wi-Fi, cold phone NumPy, reconnects and paper fallback. Save both the pilot record and the private improvement report before closing. A simulated room cannot establish venue readiness.
+
+The private desk displays median and 90th percentile timings when at least three current student connections have a sample. Startup measures a waiting-to-ready transition. Time away measures a detected disconnect through rejoining. Both include network delay, omit unobserved transitions and can change as devices leave. Pending submissions and staff reconnect promptly on network return. Other devices spread their retries. Keep the class open long enough to check receipts.
+
+Export both backups before upgrading or rolling back. End active rooms and reopen the course online after a release. Classroom edition 14 uses semester key 22 and preserves 21 on normal upgrade. The earlier app cannot read the new export. Returning from a rollback merges compatible edits. Student progress stays on version 23 because the new study tools use the existing fields. No Blackboard connection is required.
+
 ## Code Rover 13.0 · Connected classroom
 
 ### Teach a week
@@ -42,7 +71,7 @@ For the Week 8 pilot, download the 50-minute script and select **Rehearse Week 8
 - [Engineering field labs](https://engg1001.sciget.org/?today=fieldwork&week=8) include **Test my code** for all 14 weeks. Write assertions that pass the reference and expose three faulty implementations. When lab outputs diverge, inspect the first difference and step through a recorded Python run. The trace looks for a corresponding list write within 200 events. It cannot identify every cause. Passing a lab maps the peak magnitude in each three-record block to eight relative levels for a solo comparison or optional live trial. These are synthetic teaching models.
 - [My misconception notebook](https://engg1001.sciget.org/?today=mistakes&week=8) offers fixed 7, 14 and 28-day plans using recent errors, overdue reviews and missing practice. A fresh handwritten mock draws on up to four priority topics and changes the inputs from a released simulation hour when available. Walk through the solution line by line and award partial marks. Mock ticks are temporary. Calendar ticks are self-reported. Guidance fades as the existing independent record improves.
 - The lecturer’s private heatmap updates after completed checks with at least three replies. Review the suggested intervention, download the generated student pack and keep the separate key private. The semester report separates matched volunteers from group checks, including delayed checks at least seven days after the initial check. Group composition, participation and help can change. The figures cannot establish a teaching effect.
-- Export both backups before upgrading or rolling back. End rooms and reopen the course on all devices. Progress v23 and semester 21 preserve the previous v22 and 20 copies on normal upgrade. Earlier releases cannot read the new files. New drafts, calendar ticks, schedules and practice readings remain local unless exported. Classroom activities send bounded numeric submissions. The site needs no account or Blackboard connection.
+- Export both backups before upgrading or rolling back. End rooms and reopen the course on all devices. The 13.0 upgrade to progress v23 and semester 21 preserves the previous v22 and 20 copies on normal upgrade. Earlier releases cannot read the new files. New drafts, calendar ticks, schedules and practice readings remain local unless exported. Classroom activities send bounded numeric submissions. The site needs no account or Blackboard connection.
 
 ## Code Rover 11.0 · Engineering control room
 

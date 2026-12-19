@@ -1,3 +1,4 @@
+import { semesterKey } from '../src/save-keys.js';
 // Exercise public paths in temporary rooms, using only synthetic answers.
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -137,7 +138,7 @@ try {
   await see(host, 'classPlanet', 'Landing pad online');
   await see(host, 'semesterBoard', 'Pennants');
   await see(host, 'classPlanet', '3 / 1');
-  const stored = await host.evaluate(() => JSON.parse(localStorage.getItem('engg1001:semester:21')));
+  const stored = await host.evaluate((key) => JSON.parse(localStorage.getItem(key)),semesterKey);
   assert.equal(Object.values(stored.records).length, 1);
   assert.equal(Object.values(stored.records)[0].lessons[0].votes, 3);
   assert.ok(!JSON.stringify(stored).includes('rover'));

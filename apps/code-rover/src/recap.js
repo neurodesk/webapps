@@ -1,3 +1,4 @@
+import {debrief, weekSignals} from './adaptive-desk.js';
 import {comparison} from './room-insights.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { action, group, disclose, note, field, box, node, codeBlock, status } from './study-tools.js';
@@ -177,7 +178,7 @@ export function teachingLinks() {
     copied,
   );
 }
-export function pilot(read) {
+export function pilot(read, findings=()=>[]) {
   const history=note('');
   let start,peak=0,worst=0,firstReady,previous=0;
   const ratios=note(''),evaluation=note('');
@@ -225,14 +226,22 @@ export function pilot(read) {
     const el=node('input');el.type='number';el.min='0';el.max=label.includes('seconds')?'3600':'1200';el.setAttribute('aria-label',label);
     const wrap=node('label',label);wrap.append(el);tasks.append(wrap);return {label,el};
   });
-  const list = conditions.map((text) => {
+  const core=new Set([0,1,10,14,15,17,19,21,23,24,25,26]);
+  const essential=box(node('strong','50-minute Week 8 rehearsal'));
+  const extra=disclose('Extended checks · separate sessions');
+  tasks.append(essential,extra);
+  const list = conditions.map((text,i) => {
     const input = node('input');
     input.type = 'checkbox';
     const label = node('label', text);
     label.prepend(input);
-    tasks.append(label);
+    (core.has(i)?essential:extra).append(label);
     return input;
   });
+  const essentialList = list.filter((_,i)=>core.has(i));
+  const tech=note(''), plan=box(), extraProgress=note('');
+  extra.querySelector('summary').after(extraProgress);
+  let startup, recovery, highestFailures=0,lastReview;
   const journalKey = 'engg1001:observations:' + read().expires;
   const numbers = [target,...measures.map(m=>m.el)];
   const storageNote = note('Observations resume in this tab until you leave the room. Download before ending.');
@@ -246,6 +255,10 @@ export function pilot(read) {
       });
       list.forEach((el,i)=>{el.checked=saved.checked?.[i]===true});
       const valid=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
+      const sample=s=>s&&valid(s.n,1200)&&s.n>=3&&valid(s.median,10800)&&valid(s.p90,10800)&&s.median<=s.p90?s:undefined;
+      startup=sample(saved.startup);
+      recovery=sample(saved.recovery);
+      highestFailures=valid(saved.highestFailures,1200)?saved.highestFailures:0;
       peak=valid(saved.peak,1200)?saved.peak:0;
       worst=valid(saved.worst,1200)?saved.worst:0;
       if(valid(saved.start,Date.now())&&saved.start>Date.now()-10800000)start=saved.start;
@@ -256,22 +269,24 @@ export function pilot(read) {
     }
   } catch { /* Keep the paper report available even with blocked storage. */ }
   function persist(){
-    const text=JSON.stringify({schema:1,values:numbers.map(el=>el.valueAsNumber),checked:list.map(el=>el.checked),peak,worst,start,firstReady,times:[...crossings].slice(-10)});
+    const text=JSON.stringify({schema:1,values:numbers.map(el=>el.valueAsNumber),checked:list.map(el=>el.checked),startup,recovery,highestFailures,peak,worst,start,firstReady,times:[...crossings].slice(-10)});
     if(text===priorText)return;
     try{sessionStorage.setItem(journalKey,text);priorText=text}
     catch{storageNote.textContent='Tab recovery unavailable. Download observations before leaving.'}
   }
-  const progress=status('pilotProgress'),step=note(''),next=action('pilotNext','Go to next unchecked item',()=>list.find(el=>!el.checked)?.focus());
+  const progress=status('pilotProgress'),step=note(''),next=action('pilotNext','Go to next essential check',()=>essentialList.find(el=>!el.checked)?.focus());
   function guide(){
     const head=measures.at(-1).el.valueAsNumber;
-    const count=list.filter(el=>el.checked).length;
+    const count=essentialList.filter(el=>el.checked).length;
+    extraProgress.textContent=(list.filter(el=>el.checked).length-count)+' of '+(list.length-core.size)+' extended observations.';
     const outstanding=[];
     if(!Number.isInteger(head)||head<20||head>30)outstanding.push('Record a 20–30 person headcount');
     if(!(measures[0].el.valueAsNumber>0&&measures[0].el.checkValidity()))outstanding.push('Measure first NumPy run time');
-    const i=list.findIndex(el=>!el.checked);
+    const i=list.findIndex((el,j)=>core.has(j)&&!el.checked);
     if(i>=0)outstanding.push('Next check · '+conditions[i]);
     if(measures.slice(1,6).some(({el})=>el.valueAsNumber>head))outstanding.push('Review counts above the actual headcount');
-    progress.textContent=(outstanding.length?'Venue rehearsal pending':'Observations complete · review the results before scaling up')+' · '+count+' of '+list.length+' observed';
+    if([2,4].some(i=>measures[i].el.value&&!(measures[i].el.valueAsNumber<=measures[i-1].el.valueAsNumber)))outstanding.push('Check attempts and correct totals');
+    progress.textContent=(outstanding.length?'Venue rehearsal pending':'Core observations complete · review barriers before scaling up')+' · '+count+' of '+core.size+' essential checks observed';
     step.textContent=outstanding.join(' · ')||'Discuss issues with the teaching team. Completion is a self-report.';
     next.disabled=i<0;
   }
@@ -298,6 +313,19 @@ export function pilot(read) {
     const s = read(),
       r = s.readiness || {};
     if(s.online)start??=Date.now();
+    if(r.startup)startup=r.startup;
+    if(r.rejoined)recovery=r.rejoined;
+    highestFailures=Math.max(highestFailures,r.failed||0);
+    const metricLine=(label,sample)=>label+' · '+(sample?'median '+sample.median+' s, p90 '+sample.p90+' s, '+sample.n+' connections':'waiting for three timings');
+    tech.textContent=metricLine('First successful Python preparation',startup)+' · '+metricLine('Time away before rejoining',recovery)+'. Latest eligible connected sample, including network delay.';
+    const reviewTag=JSON.stringify([s.term,highestFailures>=3,worst>=3,s.slowLinks>=3]);
+    if(reviewTag!==lastReview){
+      lastReview=reviewTag;
+      plan.replaceChildren(node('strong','After class · suggested improvements'),
+        ...(highestFailures>=3?[note('Rehearse a cold Python start and prepare the offline copy before the next class.')]:[]),
+        ...(Math.max(worst,s.slowLinks||0)>=3?[note('Recheck Wi-Fi and retry a mass reconnect before another timed round.')]:[]),
+        ...debrief(weekSignals([s.term||{}],findings)).map(note));
+    }
     peak=Math.max(peak,s.online||0);
     worst=Math.max(worst,s.slowLinks||0);
     if(start&&r.ready&&!firstReady)firstReady=1+Math.floor((Date.now()-start)/1000);
@@ -338,8 +366,15 @@ export function pilot(read) {
       storageNote,
       target,
       metric,
-      history,ratios,progress,step,next,
+      history,ratios,tech,progress,step,next,
       note('Before class, give a cold prediction. After class, give the paper problem on the same concept. Use comparable difficulty. Count attempts and correct answers separately.'),tasks,evaluation,
+      plan,
+      action('saveImprovement','Download improvement report',()=>{
+        refresh();
+        download(['# ENGG1001 · '+(read().practiceRoom?'Rehearsal':'Teaching review'),new Date().toISOString(),history.textContent,tech.textContent,
+        'One priority per week from released checks with at least three responses. Participation changes across activities. These figures cannot establish gains.',
+        ...Array.from(plan.children,c=>c.textContent)].join('\n\n'),'ENGG1001-improvements.md');
+      }),
       group(
         action('healthCheck', 'Check service', check),
         action('pilotExport', 'Save pilot report', () => {
@@ -354,10 +389,10 @@ export function pilot(read) {
               'Private readiness report · actual observations only. Unchecked items need follow-up.',
               new Date().toISOString(),
               metric.textContent,
-              history.textContent,ratios.textContent,evaluation.textContent,
+              history.textContent,ratios.textContent,tech.textContent,evaluation.textContent,extraProgress.textContent,
               message.textContent || 'Service sample not checked',
               ...measures.map(({label,el},i)=>label+' · '+(i>=1&&i<=4&&!(measures[i<3?1:3].el.valueAsNumber>=3)?'Below threshold':el.value||'Not measured')),
-              ...conditions.map((text, i) => '- [' + (list[i].checked ? 'x' : ' ') + '] ' + text),
+              ...conditions.map((text, i) => '- [' + (list[i].checked ? 'x' : ' ') + '] ' + (core.has(i)?'Essential · ':'Extended · ')+text),
             ].join('\n\n'),
             'ENGG1001-pilot.md',
           );

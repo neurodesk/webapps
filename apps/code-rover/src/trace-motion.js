@@ -19,6 +19,26 @@ function changes(step, before) {
     );
   });
 }
+// Line events are snapshots BEFORE Python executes the highlighted statement.
+// Describe observed effects only. A failed test alone does not locate the faulty line.
+export function stepExplanation(steps, i) {
+  const step=steps[i], before=steps[i-1];
+  if(!step)return '';
+  const here='Line '+step.line;
+  if(step.event==='exception')return here+' raised '+step.detail+'. Check the inputs just before this step. A handler may still catch the exception.';
+  if(step.event==='call')return 'Enter '+step.stack.at(-1)+'. Read its local names before the function changes them.';
+  const parts=[];
+  if(before?.event==='line' && contextOf(step)===contextOf(before))parts.push('After line '+before.line+' ·');
+  const updates=changes(step,before);
+  if(updates.length)parts.push(updates.slice(0,3).map(d=>d.name+' '+(d.old===undefined?'starts at '+d.value:d.old+' → '+d.value)).join(' · ')+ (updates.length>3?' · more changes below':''));
+  if(step.output && step.output!==before?.output)parts.push('Compare the new output with your prediction.');
+  if(before?.event==='return')parts.push('Back from '+before.stack.at(-1)+' with '+before.detail+'.');
+  if(step.event==='return')parts.push(step.stack.length>1?'Return '+step.detail+' to the caller.':'Execution has finished. Check the last values and printed result.');
+  else if(before?.event==='line'&&step.line<=before.line)parts.push('Back at line '+step.line+'. Which value controls the next pass?');
+  else parts.push(here+' runs next. Predict which value or path changes.');
+  return parts.join(' ');
+}
+
 export function checkpoints(steps) {
   const items = [];
   for (let i = 1; i < steps.length; i++) {

@@ -382,7 +382,7 @@ function buildStudent(e, initial, run, send, read) {
 }
 
 import { trafficAdvice } from './venue.js';
-export function liveVoyage({ send, book, notebook, warmed }) {
+export function liveVoyage({ send, book, notebook, warmed, findings }) {
   let state, paper, view, student, form, desk, privateKey, job, notice, pilotTest, bank;
   const read = () => state;
   function launch(kind, week, number, saved) {
@@ -418,7 +418,7 @@ export function liveVoyage({ send, book, notebook, warmed }) {
     );
     controls.append(ready, status('techWarning'), group(pause, fallback, quiet, action('flashEvent','Surprise drill',()=>change('drill'))), chooser);
     desk = node('div', '', 'rover-stack');
-    pilotTest = pilot(read);
+    pilotTest = pilot(read,findings);
     bank=library(item=>!state.hold&&['lobby','results'].includes(state.phase)&&launch('puzzle',+$('liveWeek').value,undefined,item));
     $('privateVoyage').replaceChildren(desk,bank.panel,pilotTest.panel);
   }
