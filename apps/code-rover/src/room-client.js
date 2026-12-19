@@ -96,6 +96,14 @@ export function roomClient({ update, status, exit, pairEvent, tutorFile, press, 
         return;
       }
       const state = JSON.parse(event.data);
+      if(state.firstEntry){
+        const e=snapshot?.campaign, first=state.firstEntry;
+        if(session.host && e && e.id===first.id && e.stage===first.stage && !snapshot.hold && !e.closed && e.entries===0){
+          snapshot={...snapshot,now:state.now,campaign:{...e,entries:1,participants:first.participants}};
+          update(snapshot,session.code);
+        }
+        return;
+      }
       if(state.consult){if(session.tutor)consult?.(state.consult);return}
       if(state.consultAck){consultAck?.(state.consultAck);return}
       if(state.remotePress){if(session.host&&state.tag===snapshot?.remoteTag)press?.(state.remotePress);return;}

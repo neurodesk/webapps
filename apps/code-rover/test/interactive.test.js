@@ -265,6 +265,19 @@ function workerRoom(t, kind, quiet = false) {
   assert.equal(latest(1).campaign.kind, kind);
   return { c, send, frames: sockets.map((s) => s.frames), latest };
 }
+test('The first crew receipt reaches only the host before the batch, including in quiet mode',t=>{
+  const {c,send,frames,latest}=workerRoom(t,'tribunal',true);
+  const counts=frames.map(f=>f.length);
+  send(1,{values:[1]});
+  assert.deepEqual(latest(0).firstEntry,{id:c.room.campaign.id,stage:0,participants:1});
+  assert.equal(latest(1).me.cadet.sent,true);
+  assert.deepEqual(frames.map((f,i)=>f.length-counts[i]),[1,1,0,0,0]);
+  send(2,{values:[2]});
+  assert.equal(frames[0].length,counts[0]+1);
+  c.broadcast();
+  assert.equal(latest(0).campaign.entries,2);
+  assert(!frames.slice(1).some(f=>f.some(s=>s.firstEntry)));
+});
 test('Every lecture variant reports initial and follow-up evidence and never manufactures a delayed result', (t) => {
   for (let v = 0; v < 3; v++) {
     const { c, send, latest } = workerRoom(t, 'lecture');

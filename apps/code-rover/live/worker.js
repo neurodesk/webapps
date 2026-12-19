@@ -1,4 +1,5 @@
 import {festival} from '../src/festival.js';
+import {isCrewGame} from '../src/constellation.js';
 import {manageAid} from './studio.js';
 import { campusPeers } from './campus.js';
 import {remoteFrame,remotePress} from './remote.js';
@@ -477,6 +478,16 @@ export class Classroom {
         }
         this.save(seat.key,seat);
         send(ws,{patch:true,round:msg.round,phase:msg.phase,now,me:ownCampaign(this.room,seat)});
+        // The first committed entry should reach the host in the same turn as
+        // the receipt. Batch the roster and all later totals as usual.
+        const e=this.room.campaign;
+        if(contribution && e?.entries===1 && isCrewGame(e.kind)){
+          for(const owner of this.ctx.getWebSockets('seat-0')){
+            const a=owner.deserializeAttachment();
+            if(owner.readyState===1 && a?.id===0 && !a.fresh)
+              send(owner,{firstEntry:{id:e.id,stage:e.stage,participants:e.participants},now});
+          }
+        }
         this.queue();
         return;
       }
