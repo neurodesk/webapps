@@ -1,0 +1,72 @@
+[
+  {
+    "id": "fresh-motor-tapping",
+    "label": "Human Motor Tapping (68 ch, 4 short, CC0)",
+    "description": "OpenNeuro ds005963@1.0.0 FRESH Motor sub-01 ses-right3s (unmodified CC0 mirror; 760/850 nm, 8.93 Hz, 30 right-hand motor trials, 4 short + 64 long pairs). Original upstream metaDataTags remain in the downloaded HDF5 file and are ignored by the app.",
+    "license": "CC0-1.0",
+    "expectedResult": "60/68 pairs pass SCI >= 0.70 (median 0.986); motor (30 trials) bilateral sensorimotor HRF peaks at S13_D18 (+0.246 uM HbO, -0.101 uM HbR) and S6_D2 (+0.227 uM HbO, -0.088 uM HbR), grand mean +0.085 uM HbO.",
+    "files": [
+      {
+        "role": "recording",
+        "name": "fresh_motor_sub01_right3s.snirf",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_motor_sub01_right3s.snirf",
+        "sha256": "ed42587675b765f83cc0966c7c2c4e44efb1dfd16992e55a050ca65fd98a9abb",
+        "bytes": 6255664
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "selectedCondition": "motor",
+        "applyTddr": true,
+        "applyShortChannel": true,
+        "sciThreshold": 0.7,
+        "highpassHz": 0.01,
+        "lowpassHz": 0.2,
+        "ppf": 6,
+        "shortChannelMaxMm": 15,
+        "lengthUnit": "auto",
+        "epochStartSec": -2,
+        "epochEndSec": 15,
+        "taskWindowStartSec": 3,
+        "taskWindowEndSec": 10,
+        "filterOrder": 4
+      }
+    }
+  },
+  {
+    "id": "fresh-audio-speech",
+    "label": "Human Auditory Speech vs Noise (33 ch, 8 short, CC0)",
+    "description": "OpenNeuro ds005964@1.0.0 FRESH Audio sub-04 ses-01 (unmodified CC0 mirror; 760/850 nm, 5.21 Hz, 60 trials across Speech, Noise, and Control, 8 short + 25 long pairs).",
+    "license": "CC0-1.0",
+    "expectedResult": "30/33 pairs pass SCI >= 0.70 (median 0.978); Speech (20 trials) activates S5_D2 (+0.114 uM HbO, -0.025 uM HbR; grand mean +0.057 uM HbO vs Noise -0.002 uM and Control +0.031 uM).",
+    "files": [
+      {
+        "role": "recording",
+        "name": "fresh_audio_sub04_speech.snirf",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_audio_sub04_speech.snirf",
+        "sha256": "71c60ca6618ea5a5e1249a1b2d76633e542fa7c486a8413fe474fd094aca6aa2",
+        "bytes": 3633800
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "selectedCondition": "Speech",
+        "applyTddr": true,
+        "applyShortChannel": true,
+        "sciThreshold": 0.7,
+        "highpassHz": 0.01,
+        "lowpassHz": 0.2,
+        "ppf": 6,
+        "shortChannelMaxMm": 15,
+        "lengthUnit": "auto",
+        "epochStartSec": -2,
+        "epochEndSec": 15,
+        "taskWindowStartSec": 3,
+        "taskWindowEndSec": 10,
+        "filterOrder": 4
+      }
+    }
+  }
+]

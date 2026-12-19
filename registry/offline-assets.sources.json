@@ -14901,6 +14901,26 @@
         "bytes": 230290,
         "kind": "example"
       }
+    ],
+    "fnirs-explorer": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_motor_sub01_right3s.snirf",
+        "sha256": "ed42587675b765f83cc0966c7c2c4e44efb1dfd16992e55a050ca65fd98a9abb",
+        "bytes": 6255664,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_audio_sub04_speech.snirf",
+        "sha256": "71c60ca6618ea5a5e1249a1b2d76633e542fa7c486a8413fe474fd094aca6aa2",
+        "bytes": 3633800,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/README.md",
+        "sha256": "593918281b7a6c351a6f5aaed7518b76d60a1f5f86ae5c924b1b6fed74206dbe",
+        "bytes": 1971,
+        "kind": "attribution"
+      }
     ]
   },
   "exclusions": [],

@@ -6233,6 +6233,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "fnirs-explorer": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

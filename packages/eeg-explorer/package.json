@@ -5,7 +5,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./filter": "./src/filter.js"
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*"

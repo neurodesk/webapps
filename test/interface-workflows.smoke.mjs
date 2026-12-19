@@ -1899,6 +1899,24 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#timesMs')).toHaveValue('0, 10, 20, 40, 80');
   });
+  await check('fnirs-explorer', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#ppf')).toBeHidden();
+    await advanced.tap();
+    await page.locator('#ppf').fill('5.5');
+    await advanced.tap();
+    await expect(page.locator('#ppf')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#ppf')).toHaveValue('5.5');
+    await page.locator('#highpassHz').fill('0.02');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#highpassHz')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#highpassHz')).toHaveValue('0.02');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

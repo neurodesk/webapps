@@ -6698,3 +6698,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: fnirs-explorer
+    path: fnirs-explorer
+    catalog: neuro
+    title: fNIRS Explorer
+    description: Analyze SNIRF fNIRS SCI QC, TDDR, MBLL, and HRF maps.
+    categories: [functional-imaging, visualization]
+    keywords: [fNIRS, NIRS, SNIRF, optical density, HbO, HbR, Beer-Lambert, TDDR, scalp coupling index, short channel, HRF, neuroscience]
+    anatomy: [brain]
+    modalities: [fnirs]
+    inputs: [snirf]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

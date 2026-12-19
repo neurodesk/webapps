@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 2,
+  "app": "fnirs-explorer",
+  "title": "fNIRS Explorer",
+  "description": "Analyze SNIRF fNIRS SCI QC, TDDR, MBLL, and HRF maps.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Analyze fNIRS",
+      "description": "Parse a SNIRF (.snirf / .snirf.gz) continuous-wave fNIRS recording, compute optical density, evaluate cardiac-band Scalp Coupling Index (SCI) channel QC, run TDDR motion artifact repair and wavelength-matched short-channel regression, convert optical density to HbO/HbR/HbT (µM) via the Modified Beer-Lambert Law (Prahl/OMLC), bandpass filter, and compute event-locked HRF block averages and 2D optode montage maps.",
+      "mode": "batch",
+      "inputs": {
+        "recording": {
+          "source": "files",
+          "type": "file:snirf",
+          "formats": [
+            "snirf"
+          ],
+          "description": "fNIRS recording (.snirf or .snirf.gz)",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "selectedCondition": {
+          "type": "string",
+          "default": "auto",
+          "description": "Stimulus condition to highlight in HRF and montage maps (auto picks the primary task condition)"
+        },
+        "applyTddr": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply Temporal Derivative Distribution Repair (TDDR) motion artifact correction on optical density"
+        },
+        "applyShortChannel": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply wavelength-matched nearest short-channel regression on optical density before MBLL"
+        },
+        "sciThreshold": {
+          "type": "number",
+          "default": 0.7,
+          "minimum": 0,
+          "maximum": 0.99,
+          "description": "Minimum cardiac-band (0.7–1.5 Hz) Scalp Coupling Index required to mark a channel pair good"
+        },
+        "highpassHz": {
+          "type": "number",
+          "default": 0.01,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Zero-phase Butterworth high-pass cutoff in Hz (0 disables high-pass)"
+        },
+        "lowpassHz": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "maximum": 5,
+          "description": "Zero-phase Butterworth low-pass cutoff in Hz (0 disables low-pass)"
+        },
+        "ppf": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0.1,
+          "maximum": 15,
+          "description": "Partial pathlength factor (PPF) used in the Modified Beer-Lambert Law"
+        },
+        "shortChannelMaxMm": {
+          "type": "number",
+          "default": 15,
+          "minimum": 0,
+          "maximum": 25,
+          "description": "Maximum source-detector distance in mm classified as a short-separation channel"
+        },
+        "lengthUnit": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "m",
+            "cm",
+            "mm"
+          ],
+          "default": "auto",
+          "description": "Optode coordinate unit (auto reads SNIRF LengthUnit and withholds MBLL if separation scale is implausible)"
+        },
+        "epochStartSec": {
+          "type": "number",
+          "default": -2,
+          "minimum": -10,
+          "maximum": 0,
+          "description": "Event-locked HRF epoch start offset in seconds (also used as baseline start)"
+        },
+        "epochEndSec": {
+          "type": "number",
+          "default": 15,
+          "minimum": 2,
+          "maximum": 60,
+          "description": "Event-locked HRF epoch end offset in seconds"
+        },
+        "taskWindowStartSec": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0,
+          "maximum": 30,
+          "description": "Task summary window start in seconds after stimulus onset"
+        },
+        "taskWindowEndSec": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 60,
+          "description": "Task summary window end in seconds after stimulus onset"
+        },
+        "filterOrder": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 6,
+          "description": "Butterworth analog prototype order (applied forward and backward via sosfiltfilt)"
+        }
+      },
+      "artifacts": {
+        "metrics": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "hrf_curves": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "montage_plot": {
+          "type": "neuro:report",
+          "mediaType": "image/svg+xml",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "hrf_plot": {
+          "type": "neuro:report",
+          "mediaType": "image/svg+xml",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "events": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "provenance": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

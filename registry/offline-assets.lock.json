@@ -9018,6 +9018,27 @@
       "contentType": "application/zip",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_motor_sub01_right3s.snirf": {
+      "sha256": "ed42587675b765f83cc0966c7c2c4e44efb1dfd16992e55a050ca65fd98a9abb",
+      "bytes": 6255664,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_audio_sub04_speech.snirf": {
+      "sha256": "71c60ca6618ea5a5e1249a1b2d76633e542fa7c486a8413fe474fd094aca6aa2",
+      "bytes": 3633800,
+      "contentType": "application/octet-stream",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/README.md": {
+      "sha256": "593918281b7a6c351a6f5aaed7518b76d60a1f5f86ae5c924b1b6fed74206dbe",
+      "bytes": 1971,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "attribution",
+      "dependencies": []
     }
   },
   "apps": {
@@ -11837,6 +11858,11 @@
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-browser-eh.worker.js",
       "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/e8f339694f3a628986e111f0134db1415efc91cf/omop/clinical-examples-v2/mimic_iv_demo_clinical_notes.zip"
+    ],
+    "fnirs-explorer": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_motor_sub01_right3s.snirf",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/fresh_audio_sub04_speech.snirf",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/337e4ef7709fb6ba120c685a7869265cc56395a9/fnirs-explorer/examples/README.md"
     ]
   }
 }

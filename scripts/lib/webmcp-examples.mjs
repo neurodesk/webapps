@@ -8,7 +8,7 @@ const EXTENSION_FORMATS = new Set([
   'csv', 'tsv', 'json', 'xlsx', 'parquet', 'txt', 'bed', 'gff', 'gff3', 'gtf', 'vcf',
   'fastq', 'fq', 'fa', 'fasta', 'fna', 'gb', 'gbk', 'gbff', 'ab1', 'paf', 'bam', 'bai',
   'nwk', 'tre', 'tree', 'mtx', 'swc', 'stl', 'ply', 'obj', 'png', 'jpg', 'jpeg', 'gif',
-  'tif', 'tiff', 'svg', 'zip', 'gz', 'mat', 'edf', 'bdf', 'dcm', 'gii', 'bval', 'bvec',
+  'tif', 'tiff', 'svg', 'zip', 'gz', 'mat', 'edf', 'bdf', 'snirf', 'dcm', 'gii', 'bval', 'bvec',
   'tck', 'trk', 'trx',
 ]);
 const EXTENSION_ALIASES = { tif: 'tiff', jpg: 'jpeg' };
