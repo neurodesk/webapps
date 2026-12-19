@@ -626,8 +626,10 @@ export function runDisclosureAudit(bundle, params = {}) {
       const isDirectName = DIRECT_PHI_COLUMN_NAME.test(colName) && !(isMetaTable && isBareName);
 
       // Value-driven PHI scan across EVERY column (never skip by *_id column name!)
+      // Skip only uuid_identifier on OHDSI reference vocabulary/metadata tables (e.g. vocabulary.vocabulary_reference).
       let patternMatched = false;
       for (const pat of PHI_PATTERNS) {
+        if (isMetaTable && pat.id === 'uuid_identifier') continue;
         if (pat.columnHint && !pat.columnHint.test(colName)) continue;
         let hits = 0;
         for (const r of acc.rows) {
@@ -718,8 +720,13 @@ export function runDisclosureAudit(bundle, params = {}) {
     personShiftMap.set(origPid, { newId, shift });
 
     let yob = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : '';
-    if (typeof yob === 'number' && Number.isFinite(yob) && refYear - yob > 89) {
-      yob = refYear - 90;
+    if (typeof yob === 'number' && Number.isFinite(yob)) {
+      if (refYear - yob > 89) {
+        yob = refYear - 90;
+      } else if (generalizeBirthYear) {
+        // Match the k-anonymity birth-decade equivalence class without pushing <=89 into >89
+        yob = Math.max(refYear - 89, Math.floor(yob / 10) * 10);
+      }
     }
     deidPersonRows.push([
       newId,

@@ -30,5 +30,21 @@
         "bytes": 2717412
       }
     ]
+  },
+  {
+    "id": "mimic-iv-demo-dqd-json",
+    "label": "MIMIC-IV Demo OMOP v0.9 · Official OHDSI DQD JSON (3,467 checks)",
+    "description": "Official OHDSI DataQualityDashboard JSON output published with PhysioNet MIMIC-IV Clinical Database Demo on OMOP v0.9 (DOI 10.13026/p1f5-7x35, ODbL-1.0) exercising precomputed DQD JSON import mode.",
+    "expectedResult": "Imports 3,467 official OHDSI DQD checks (3,416 passed, 51 failed, 98.5% pass rate) across Kahn conformance, completeness and plausibility categories.",
+    "license": "ODbL-1.0",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "mimic_iv_demo_dqd_results.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/02806917f13d90b140d2d5a7e8e0c60399a47a39/omop/clinical-examples-v4/mimic_iv_demo_dqd_results.zip",
+        "sha256": "f663cf7139709fc9185b74a62e0131bf897e42935b0f820d296d38681c6022f6",
+        "bytes": 215254
+      }
+    ]
   }
 ]

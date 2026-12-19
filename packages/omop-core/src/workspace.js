@@ -5,7 +5,7 @@ import { operationParametersSchema } from '@neurodesk/webapp-components/automati
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from '@neurodesk/genomics-core/report';
 import { bindCanvasHoverInspector, getCanvasHitRegions, watchThemeChange } from '@neurodesk/genomics-core/plots';
 import { drawOmopChart, exportChartPng } from './charts.js';
-import { formatNumber } from './privacy.js';
+import { formatNumber, formatOmopTableCell } from './privacy.js';
 
 const RESEARCH_DISCLAIMER = 'For research use only; not validated for clinical diagnosis.';
 const byId = id => document.getElementById(id);
@@ -181,7 +181,7 @@ function displayTable({ headers, rows, count = rows.length }) {
   const preview = rows.length < count
     ? `<p class="nd-report-notes">Showing first ${rows.length} of ${count.toLocaleString('en-US')} rows. Download CSV for full output.</p>`
     : '';
-  const cells = rows.map(row => row.map(v => (typeof v === 'number' ? formatNumber(v) : (v === null || v === undefined || v === '' ? '—' : String(v)))));
+  const cells = rows.map(row => row.map((v, idx) => formatOmopTableCell(v, headers[idx])));
   return preview + renderDataTable(headers, cells, { numericColumns });
 }
 

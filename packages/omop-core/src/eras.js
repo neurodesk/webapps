@@ -124,12 +124,16 @@ export function buildOmopEras(bundle, params = {}) {
   const eIdx = acc.index(isDrug ? 'drug_exposure_end_date' : 'condition_end_date');
   const dsIdx = isDrug ? acc.index('days_supply') : -1;
 
-  const { rollup } = isDrug && rollupToIngredient ? buildIngredientMap(tables) : { rollup: new Map() };
+  const { ingredientIds, rollup } = isDrug && rollupToIngredient
+    ? buildIngredientMap(tables)
+    : { ingredientIds: new Set(), rollup: new Map() };
+  const enforceIngredientOnly = isDrug && rollupToIngredient && ingredientIds.size > 0 && rollup.size > 0;
 
   // Group exposures by (person_id, target_concept_id)
   const groups = new Map();
   let inputEvents = 0;
   let rolledUpEvents = 0;
+  let skippedNonIngredient = 0;
 
   for (const r of acc.rows) {
     if (r[pIdx] === null) continue;
@@ -147,12 +151,24 @@ export function buildOmopEras(bundle, params = {}) {
     }
     const endDay = endMs !== null ? Math.max(startDay, toDayNum(endMs)) : startDay;
 
-    const targets = isDrug && rollupToIngredient && rollup.has(cid) ? rollup.get(cid) : [cid];
-    if (isDrug && rollupToIngredient && rollup.has(cid)) rolledUpEvents += 1;
+    let targets;
+    if (isDrug && rollupToIngredient && rollup.has(cid)) {
+      targets = rollup.get(cid);
+    } else if (enforceIngredientOnly) {
+      if (ingredientIds.has(cid)) {
+        targets = [cid];
+      } else {
+        if (!conceptFilter.size || conceptFilter.has(cid)) skippedNonIngredient += 1;
+        continue;
+      }
+    } else {
+      targets = [cid];
+    }
 
+    let matchedAny = false;
     for (const targetCid of targets) {
       if (conceptFilter.size && !conceptFilter.has(targetCid) && !conceptFilter.has(cid)) continue;
-      inputEvents += 1;
+      matchedAny = true;
       const key = `${pid}\t${targetCid}`;
       let list = groups.get(key);
       if (!list) {
@@ -161,9 +177,16 @@ export function buildOmopEras(bundle, params = {}) {
       }
       list.push([startDay, endDay]);
     }
+    if (matchedAny) {
+      inputEvents += 1;
+      if (isDrug && rollupToIngredient && rollup.has(cid)) rolledUpEvents += 1;
+    }
   }
 
   if (!groups.size) {
+    if (enforceIngredientOnly && conceptFilter.size && skippedNonIngredient > 0) {
+      throw new Error('Matching drug_exposure records have no standard RxNorm Ingredient ancestor; uncheck "Roll up drugs to Ingredient" to build eras at the raw concept level.');
+    }
     throw new Error(`No qualifying ${sourceTableName} records matched the selected filter.`);
   }
 
@@ -336,6 +359,7 @@ export function buildOmopEras(bundle, params = {}) {
       eraCount: suppressSmallCell(eras.length, minCellCount),
       uniquePersons: suppressSmallCell(uniquePersons, minCellCount),
       medianDurationDays: totalSup ? '—' : medianDur,
+      skippedNonIngredient: suppressSmallCell(skippedNonIngredient, minCellCount),
       minCellCount,
       table: adherenceRows.length
         ? { headers: adherenceHeaders, rows: adherenceRows, count: adherenceRows.length }
@@ -349,6 +373,6 @@ export function buildOmopEras(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Built ${suppressSmallCell(eras.length, minCellCount)} ${eraType} rows across ${suppressSmallCell(uniquePersons, minCellCount)} persons using a ${persistenceDays}-day persistence window${isDrug && stockpile ? ` with stockpiling (cap ${maxStockpileDays}d)` : ''}. Download the OMOP ${eraType} CSV or adherence summary CSV.`,
+    note: `Built ${suppressSmallCell(eras.length, minCellCount)} ${eraType} rows from ${suppressSmallCell(inputEvents, minCellCount)} qualifying exposures across ${suppressSmallCell(uniquePersons, minCellCount)} persons using a ${persistenceDays}-day persistence window${isDrug && stockpile ? ` with stockpiling (cap ${maxStockpileDays}d)` : ''}${skippedNonIngredient > 0 ? ` (${suppressSmallCell(skippedNonIngredient, minCellCount)} non-ingredient exposures omitted per OHDSI drug_era SQL)` : ''}. Download the OMOP ${eraType} CSV or adherence summary CSV.`,
   };
 }

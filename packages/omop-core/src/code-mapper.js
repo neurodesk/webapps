@@ -20,6 +20,14 @@ const SOURCE_VALUE_TABLES = [
 
 const STOP_WORDS = new Set(['of', 'the', 'and', 'or', 'in', 'with', 'without', 'for', 'to', 'by', 'on', 'a', 'an', 'nos', 'unspecified']);
 
+// Specimen and assay qualifier words that alone are never sufficient to link two unrelated clinical concepts
+const SPECIMEN_QUALIFIERS = new Set([
+  'blood', 'serum', 'plasma', 'urine', 'fluid', 'csf', 'body', 'stool', 'tissue', 'specimen',
+  'arterial', 'venous', 'capillary', 'whole', 'total', 'mass', 'volume', 'presence', 'substance',
+  'moles', 'quantitative', 'qualitative', 'panel', 'test', 'level', 'count', 'ratio', 'rate',
+  'point', 'time', 'random', 'timed', 'other', 'misc', 'chemistry', 'hematology',
+]);
+
 function tokenize(text) {
   if (!text) return [];
   return String(text)
@@ -255,96 +263,108 @@ export function mapSourceCodes(bundle, params = {}) {
     let bestScore = 0;
     let matchMethod = 'none';
 
-    const domainMatches = target => (
-      (!item.sourceDomain || target.domain_id.toLowerCase() === item.sourceDomain.toLowerCase())
-      && (domainFilter === 'all' || target.domain_id.toLowerCase() === domainFilter.toLowerCase())
-    );
+    // When a source string is rare and redacted for privacy, do not run target matching on it:
+    // publishing a suggested target for "[redacted rare value]" both leaks what the rare string meant
+    // and creates a discrepancy between the Suggested count and draft source_to_concept_map.csv.
+    if (!isRareSource) {
+      const domainMatches = target => (
+        (!item.sourceDomain || target.domain_id.toLowerCase() === item.sourceDomain.toLowerCase())
+        && (domainFilter === 'all' || target.domain_id.toLowerCase() === domainFilter.toLowerCase())
+      );
 
-    // 1. Exact concept_code lookup (preserving punctuation, enforcing vocabulary/domain/description agreement!)
-    const normCode = normalizeCode(item.sourceCode);
-    const codeHits = byExactCode.get(normCode) ?? [];
-    const declaredVocab = (
-      item.sourceVocabulary
-      || (knownVocabularies.has(sourceVocabularyId.toLowerCase()) ? sourceVocabularyId : '')
-    ).toLowerCase();
-    const hasIndependentDesc = Boolean(
-      item.sourceDescription
-      && normalizeCode(item.sourceDescription) !== normCode
-      && /[a-z]{2,}/i.test(item.sourceDescription),
-    );
-    const descTokens = hasIndependentDesc ? new Set(tokenize(item.sourceDescription)) : null;
+      // 1. Exact concept_code lookup (preserving punctuation, enforcing vocabulary/domain/description agreement!)
+      const normCode = normalizeCode(item.sourceCode);
+      const codeHits = byExactCode.get(normCode) ?? [];
+      const declaredVocab = (
+        item.sourceVocabulary
+        || (knownVocabularies.has(sourceVocabularyId.toLowerCase()) ? sourceVocabularyId : '')
+      ).toLowerCase();
+      const hasIndependentDesc = Boolean(
+        item.sourceDescription
+        && normalizeCode(item.sourceDescription) !== normCode
+        && /[a-z]{2,}/i.test(item.sourceDescription),
+      );
+      const descTokens = hasIndependentDesc ? new Set(tokenize(item.sourceDescription)) : null;
 
-    for (const hit of codeHits) {
-      // If a source vocabulary is declared (or sourceVocabularyId is a real OMOP vocabulary), never cross vocabularies
-      if (declaredVocab && hit.vocabulary_id.toLowerCase() !== declaredVocab) continue;
+      for (const hit of codeHits) {
+        // If a source vocabulary is declared (or sourceVocabularyId is a real OMOP vocabulary), never cross vocabularies
+        if (declaredVocab && hit.vocabulary_id.toLowerCase() !== declaredVocab) continue;
 
-      let target = hit;
-      let via = 'exact_code';
-      if (hit.standard_concept !== 'S') {
-        const mappedId = mapsTo.get(hit.concept_id);
-        if (mappedId && byId.has(mappedId)) {
-          target = byId.get(mappedId);
-          via = 'code_maps_to';
+        let target = hit;
+        let via = 'exact_code';
+        if (hit.standard_concept !== 'S') {
+          const mappedId = mapsTo.get(hit.concept_id);
+          if (mappedId && byId.has(mappedId)) {
+            target = byId.get(mappedId);
+            via = 'code_maps_to';
+          }
+        }
+        if (target.standard_concept !== 'S' || target.invalid_reason || !domainMatches(target)) continue;
+
+        // When no vocabulary was declared and an independent textual description exists, require lexical agreement
+        // so a local code like "23457" ("serum glucose") cannot cross vocabularies onto an unrelated SNOMED condition.
+        if (!declaredVocab && descTokens && descTokens.size > 0) {
+          const candToks = new Set([...tokenize(hit.concept_name), ...tokenize(target.concept_name)]);
+          let shared = 0;
+          for (const tok of descTokens) {
+            if (candToks.has(tok)) shared += 1;
+          }
+          if (shared === 0) continue;
+        }
+
+        // Without vocabulary, domain, OR description evidence, an exact code match is ambiguous -> NEEDS_REVIEW only
+        const hasContext = Boolean(declaredVocab || item.sourceDomain || domainFilter !== 'all' || hasIndependentDesc);
+        const score = hasContext ? 1.0 : 0.5;
+        if (score > bestScore) {
+          best = target;
+          bestScore = score;
+          matchMethod = via;
         }
       }
-      if (target.standard_concept !== 'S' || target.invalid_reason || !domainMatches(target)) continue;
 
-      // When no vocabulary was declared and an independent textual description exists, require lexical agreement
-      // so a local code like "23457" ("serum glucose") cannot cross vocabularies onto an unrelated SNOMED condition.
-      if (!declaredVocab && descTokens && descTokens.size > 0) {
-        const candToks = new Set([...tokenize(hit.concept_name), ...tokenize(target.concept_name)]);
-        let shared = 0;
-        for (const tok of descTokens) {
-          if (candToks.has(tok)) shared += 1;
+      // 2. Lexical TF-IDF cosine + Jaccard similarity over source description/name (domain-enforced)
+      const queryText = item.sourceDescription !== item.sourceCode
+        ? item.sourceDescription
+        : (byId.get(item.existingConceptId)?.concept_name ?? item.sourceCode);
+      const qToks = tokenize(queryText);
+      const hasSubstantiveQueryTok = qToks.some(t => !SPECIMEN_QUALIFIERS.has(t));
+      if (bestScore < 0.95 && qToks.length && hasSubstantiveQueryTok) {
+        const qTf = new Map();
+        for (const t of qToks) qTf.set(t, (qTf.get(t) ?? 0) + 1);
+        let qNormSq = 0;
+        const candDots = new Map();
+        for (const [tok, cnt] of qTf.entries()) {
+          const idf = Math.log((N + 1) / ((docFreq.get(tok) ?? 0) + 1)) + 1;
+          const qw = cnt * idf;
+          qTf.set(tok, qw);
+          qNormSq += qw * qw;
+          for (const cIdx of inverted.get(tok) ?? []) {
+            const cw = conceptVecs[cIdx].tf.get(tok) ?? 0;
+            candDots.set(cIdx, (candDots.get(cIdx) ?? 0) + qw * cw);
+          }
         }
-        if (shared === 0) continue;
-      }
-
-      // Without vocabulary, domain, OR description evidence, an exact code match is ambiguous -> NEEDS_REVIEW only
-      const hasContext = Boolean(declaredVocab || item.sourceDomain || domainFilter !== 'all' || hasIndependentDesc);
-      const score = hasContext ? 1.0 : 0.5;
-      if (score > bestScore) {
-        best = target;
-        bestScore = score;
-        matchMethod = via;
-      }
-    }
-
-    // 2. Lexical TF-IDF cosine + Jaccard similarity over source description/name (domain-enforced)
-    const queryText = item.sourceDescription !== item.sourceCode
-      ? item.sourceDescription
-      : (byId.get(item.existingConceptId)?.concept_name ?? item.sourceCode);
-    const qToks = tokenize(queryText);
-    if (bestScore < 0.95 && qToks.length) {
-      const qTf = new Map();
-      for (const t of qToks) qTf.set(t, (qTf.get(t) ?? 0) + 1);
-      let qNormSq = 0;
-      const candDots = new Map();
-      for (const [tok, cnt] of qTf.entries()) {
-        const idf = Math.log((N + 1) / ((docFreq.get(tok) ?? 0) + 1)) + 1;
-        const qw = cnt * idf;
-        qTf.set(tok, qw);
-        qNormSq += qw * qw;
-        for (const cIdx of inverted.get(tok) ?? []) {
-          const cw = conceptVecs[cIdx].tf.get(tok) ?? 0;
-          candDots.set(cIdx, (candDots.get(cIdx) ?? 0) + qw * cw);
-        }
-      }
-      const qNorm = Math.sqrt(qNormSq) || 1;
-      for (const [cIdx, dot] of candDots.entries()) {
-        const entry = conceptVecs[cIdx];
-        if (!domainMatches(entry.concept)) continue;
-        const cosine = dot / (qNorm * entry.norm);
-        let inter = 0;
-        for (const tok of qTf.keys()) {
-          if (entry.tf.has(tok)) inter += 1;
-        }
-        const jaccard = inter / (qTf.size + entry.tf.size - inter);
-        const combined = Math.min(0.99, 0.7 * cosine + 0.3 * jaccard);
-        if (combined > bestScore) {
-          best = entry.concept;
-          bestScore = combined;
-          matchMethod = 'tfidf_lexical';
+        const qNorm = Math.sqrt(qNormSq) || 1;
+        for (const [cIdx, dot] of candDots.entries()) {
+          const entry = conceptVecs[cIdx];
+          if (!domainMatches(entry.concept)) continue;
+          let inter = 0;
+          let substantiveInter = 0;
+          for (const tok of qTf.keys()) {
+            if (entry.tf.has(tok)) {
+              inter += 1;
+              if (!SPECIMEN_QUALIFIERS.has(tok)) substantiveInter += 1;
+            }
+          }
+          // Never match purely on shared specimen/assay qualifiers (e.g. "H (Blood)" -> "Bilirubin.total in Blood")
+          if (substantiveInter === 0) continue;
+          const cosine = dot / (qNorm * entry.norm);
+          const jaccard = inter / (qTf.size + entry.tf.size - inter);
+          const combined = Math.min(0.99, 0.7 * cosine + 0.3 * jaccard);
+          if (combined > bestScore) {
+            best = entry.concept;
+            bestScore = combined;
+            matchMethod = 'tfidf_lexical';
+          }
         }
       }
     }
@@ -355,15 +375,19 @@ export function mapSourceCodes(bundle, params = {}) {
 
     const roundedScore = Number(bestScore.toFixed(3));
     let status = 'UNMAPPED';
-    if (best && roundedScore >= minScore) {
+    if (!isRareSource && best && roundedScore >= minScore) {
       status = 'SUGGESTED';
       suggestedCount += 1;
-    } else if (best && roundedScore >= Math.max(0.25, minScore * 0.5)) {
+    } else if (!isRareSource && best && roundedScore >= Math.max(0.25, minScore * 0.5)) {
       status = 'NEEDS_REVIEW';
       reviewCount += 1;
     } else {
       unmappedOutCount += 1;
     }
+
+    const emittedTarget = status === 'UNMAPPED' ? null : best;
+    const emittedScore = status === 'UNMAPPED' ? 0 : roundedScore;
+    const emittedMethod = isRareSource ? 'redacted_rare' : (status === 'UNMAPPED' ? 'none' : matchMethod);
 
     scored.push({
       ...item,
@@ -371,9 +395,9 @@ export function mapSourceCodes(bundle, params = {}) {
       safeSourceDescription: isRareSource ? '[redacted rare value]' : item.sourceDescription,
       isRareSource,
       status,
-      score: roundedScore,
-      matchMethod,
-      target: best,
+      score: emittedScore,
+      matchMethod: emittedMethod,
+      target: emittedTarget,
     });
   }
 

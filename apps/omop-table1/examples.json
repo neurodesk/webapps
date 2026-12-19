@@ -3,7 +3,7 @@
     "id": "eunomia-celecoxib-vs-diclofenac",
     "label": "OHDSI Eunomia GiBleed · Celecoxib vs Diclofenac → GI hemorrhage",
     "description": "Comparative-effectiveness feature extraction comparing celecoxib (1118084) against diclofenac (1124300) for gastrointestinal hemorrhage (192671) in OHDSI EunomiaDatasets GiBleed (Apache-2.0).",
-    "expectedResult": "Produces Table 1 with Austin SMDs (1,844 vs 850 subjects, 479 GI hemorrhage outcomes) and a 2,694-row patient CSV ready for Survival Analysis or Logistic Regression.",
+    "expectedResult": "Produces Table 1 with Austin SMDs (1,800 vs 830 in-observation subjects, 479 GI hemorrhage outcomes) and a 2,630-row patient CSV ready for Survival Analysis or Logistic Regression.",
     "license": "Apache-2.0",
     "automation": {
       "parameters": {

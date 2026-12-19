@@ -146,8 +146,8 @@ const PHI_TEXT_RULES = [
     label: 'Street address',
     severity: 'HIGH',
     token: '[REDACTED_ADDRESS]',
-    // Supports optional cardinal direction prefix ("123 N. Main St.") and trailing abbreviation period ("45 Oak St.", "12 Elm Ave.")
-    regex: /\b\d{1,5}\s+(?:(?:(?:N|S|E|W)\.?|NE|NW|SE|SW|North|South|East|West)\s+)?[A-Z][A-Za-z'-]{1,24}(?:\s+[A-Z][A-Za-z'-]{1,24}){0,2}\s+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Lane|Ln\.?|Drive|Dr\.?|Court|Ct\.?|Way|Parkway|Pkwy\.?)(?=\s|$|[,;)\]])/g,
+    // Supports optional cardinal direction prefix ("123 N. Main St.") and trailing sentence/abbreviation periods ("412 Maple Avenue.", "45 Oak St.")
+    regex: /\b\d{1,5}\s+(?:(?:(?:N|S|E|W)\.?|NE|NW|SE|SW|North|South|East|West)\s+)?[A-Z][A-Za-z'-]{1,24}(?:\s+[A-Z][A-Za-z'-]{1,24}){0,2}\s+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Lane|Ln\.?|Drive|Dr\.?|Court|Ct\.?|Way|Parkway|Pkwy\.?)(?=\s|$|[.,;)\]])/g,
   },
   {
     id: 'honorific_name',

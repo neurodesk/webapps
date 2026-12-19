@@ -193,19 +193,66 @@ export function fitSccsConditionalPoisson(cases, { maxIter = 50, tol = 1e-8 } = 
     return { beta: new Array(K).fill(NaN), se: new Array(K).fill(NaN), converged: false, informativeCases: 0, logLik: 0 };
   }
 
-  // Check for complete separation (0 events in baseline or any non-reference active state)
+  // Check for complete separation (0 events in baseline or per-arm zero events)
   const totalsByState = new Array(K + 1).fill(0);
   for (const c of informative) {
     for (let k = 0; k <= K; k += 1) totalsByState[k] += c.events[k];
   }
-  if (totalsByState[0] === 0 || totalsByState.slice(1).some(v => v === 0)) {
+  if (totalsByState[0] === 0) {
     return {
       beta: new Array(K).fill(NaN),
       se: new Array(K).fill(NaN),
       converged: false,
       separated: true,
+      partiallySeparated: false,
+      separatedArms: Array.from({ length: K }, (_, i) => i + 1),
       informativeCases: informative.length,
       logLik: NaN,
+    };
+  }
+
+  const activeStates = [];
+  const separatedArms = [];
+  for (let k = 1; k <= K; k += 1) {
+    if (totalsByState[k] > 0) activeStates.push(k);
+    else separatedArms.push(k);
+  }
+  if (!activeStates.length) {
+    return {
+      beta: new Array(K).fill(NaN),
+      se: new Array(K).fill(NaN),
+      converged: false,
+      separated: true,
+      partiallySeparated: false,
+      separatedArms,
+      informativeCases: informative.length,
+      logLik: NaN,
+    };
+  }
+  // When a non-baseline arm (e.g. pre-exposure) has 0 events, its MLE beta -> -Inf and its
+  // person-time term t_ik * exp(beta_k) -> 0 identically. Project onto [0, ...activeStates]
+  // to obtain the exact profile conditional Poisson MLE for every estimable arm.
+  if (separatedArms.length > 0) {
+    const projected = informative.map(c => ({
+      times: [c.times[0], ...activeStates.map(k => c.times[k])],
+      events: [c.events[0], ...activeStates.map(k => c.events[k])],
+    }));
+    const subFit = fitSccsConditionalPoisson(projected, { maxIter, tol });
+    const fullBeta = new Array(K).fill(NaN);
+    const fullSe = new Array(K).fill(NaN);
+    activeStates.forEach((origState, idx) => {
+      fullBeta[origState - 1] = subFit.beta[idx];
+      fullSe[origState - 1] = subFit.se[idx];
+    });
+    return {
+      beta: fullBeta,
+      se: fullSe,
+      converged: subFit.converged,
+      separated: subFit.separated,
+      partiallySeparated: !subFit.separated,
+      separatedArms,
+      informativeCases: subFit.informativeCases,
+      logLik: subFit.logLik,
     };
   }
 
@@ -572,7 +619,10 @@ export function runSccsAnalysis(bundle, params = {}) {
       const se = fit.se[k - 1];
       const estimable = fit.converged && Number.isFinite(b) && Number.isFinite(se) && se > 0;
       if (anyEventSup || !estimable) {
-        rows.push([stateNames[k], evDisplay, pyDisplay, anyEventSup ? '—' : 'Non-estimable', '—', '—', '—']);
+        const irrLabel = anyEventSup
+          ? '—'
+          : (totalEventsByState[k] === 0 ? 'Non-estimable (0 events)' : 'Non-estimable');
+        rows.push([stateNames[k], evDisplay, pyDisplay, irrLabel, '—', '—', '—']);
       } else {
         const irr = Math.exp(b);
         const lo = Math.exp(b - Z_95 * se);
@@ -600,6 +650,15 @@ export function runSccsAnalysis(bundle, params = {}) {
     ? ['person_id', 'baseline_days', 'baseline_events', 'pre_exposure_days', 'pre_exposure_events', 'exposed_days', 'exposed_events']
     : ['person_id', 'baseline_days', 'baseline_events', 'exposed_days', 'exposed_events'];
 
+  const exposedSeparated = Array.isArray(fit.separatedArms) && fit.separatedArms.includes(nStates - 1);
+  const modelStatus = fit.separated
+    ? 'Separated (0 events in arm)'
+    : (exposedSeparated
+      ? 'Separated (exposed arm has 0 events)'
+      : (fit.partiallySeparated
+        ? 'Converged (0-event arm omitted)'
+        : (fit.converged ? 'Converged (Farrington MLE)' : 'Did not converge')));
+
   return {
     headers,
     rows,
@@ -612,7 +671,7 @@ export function runSccsAnalysis(bundle, params = {}) {
       'Informative Cases': suppressSmallCell(fit.informativeCases, minCellCount),
       'Exposed IRR (95% CI)': expIrrText,
       'Exposed p-value': String(expRow[6]),
-      'Model Status': fit.separated ? 'Separated (0 events in arm)' : (fit.converged ? 'Converged (Farrington MLE)' : 'Did not converge'),
+      'Model Status': modelStatus,
       'Event Mode': firstOutcomeOnly ? 'First outcome only' : 'All distinct-day events',
     },
     details: {
