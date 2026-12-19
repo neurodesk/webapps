@@ -79,7 +79,9 @@ export function campaignAction(room, seat, m, seats, online, random, now=Date.no
       return false;
     if(inClass(kind)&&!foundation(room,m))return false;
     room.earlier = m.earlier;
-    room.segment = { id: step + 1, part: 'off', week };
+    // Preserve the reference to the first prediction during same-week demonstrations and games.
+    const baseline=room.segment?.week===week ? room.segment.baseline : undefined;
+    room.segment = { id: step + 1, part: 'off', week, ...(baseline ? { baseline } : {}) };
     const e = (room.campaign = {
       kind,
       week,

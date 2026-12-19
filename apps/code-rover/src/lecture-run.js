@@ -136,7 +136,7 @@ export function lectureReview(s, rows, launch) {
       'Completed checks · anonymous responses',
       charts,
       disclose('Teaching notes', codeBlock(notes)),
-      action('saveTeachingNotes', 'Save private teaching notes', () =>
+      action('saveLecturePatterns', 'Save private teaching notes', () =>
         downloadFile(new File([notes], 'ENGG1001-teaching-notes.txt', { type: 'text/plain;charset=utf-8' })),
       ),
     ),

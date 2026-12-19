@@ -396,8 +396,13 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     if (!online) {
       lecture.suspend();
       tools.suspend();
-      if(event?.kind==='grandprix' && $('campaignFeedback')?.textContent==='Waiting for confirmation…')
-        $('campaignFeedback').textContent='Connection lost. Check your receipt after reconnecting. If there is none, review and resubmit.';
+      const course = event?.kind==='roverConvoy' && !event.stage ? $('offerCourse') : null;
+      if ((event?.kind==='grandprix'||course?.checked) && $('campaignFeedback')?.textContent==='Waiting for confirmation…') {
+        if (course) course.checked=false;
+        $('campaignFeedback').textContent=course
+          ? 'Connection lost. Check your receipt when you rejoin. If missing, tick the course offer again before resubmitting to include it.'
+          : 'Connection lost. Check your receipt after reconnecting. If there is none, review and resubmit.';
+      }
     }
     else if (text) lecture.questionError();
     if (!online || text) runNumber = state?.me?.runs || 0;

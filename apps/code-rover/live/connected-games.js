@@ -86,7 +86,6 @@ export function closeConnected(room, e, broad) {
     } else {
       delete e.board;
       e.courses=[];
-    e.offers=[];
       e.history = [];
       e.reveal = 'Practice race. Results need at least three entries from every crew in every heat.';
     }

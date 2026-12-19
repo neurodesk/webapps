@@ -9,9 +9,10 @@ const date = (n) =>
     year: 'numeric',
     timeZone: 'UTC',
   });
-export function retentionPanel(player, through, open) {
+export function retentionPanel(player, open) {
   const list = [];
-  for (let w = 1; w <= through; w++)
+  // The week picker limits new practice. Previously scheduled checks remain due across the semester.
+  for (let w = 1; w <= 14; w++)
     for (const r of player.data['lens-' + w]?.follow || []) list.push({ r, w, due: pendingWindow(r) });
   const total = list.filter((x) => x.due).length;
   const panel = disclose(

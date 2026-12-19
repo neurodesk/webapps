@@ -1,6 +1,10 @@
 // Local simulation only. Exercise the actual seat client, including its
 // admission backoff, full rejoin, duplicate prevention and patch merging.
 import {contract} from '../src/academy-data.js';
+import {validGates} from '../src/terrain-course.js';
+const gateOffers=Array.from({length:24},(_,i)=>[0,1,2+Math.floor(i/6),6+i%6]);
+assert(gateOffers.every(validGates));
+assert.equal(new Set(gateOffers.map(g=>g.join(','))).size,24);
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
@@ -38,7 +42,7 @@ try {
     await p.goto(base + '404.html');
     await p.addScriptTag({ content: source.outputFiles[0].text });
     await p.addScriptTag({ content: scenarios.outputFiles[0].text });
-    await p.evaluate(({ room, group, total,flightCases }) => {
+    await p.evaluate(({ room, group, total,flightCases,gateOffers }) => {
       const Socket = window.WebSocket;
       window.sockets = new Set();
       window.traffic = { bytes: 0, retry: 0, errors: [], examples:0 };
@@ -165,7 +169,7 @@ try {
                 const extra={relayRescue:[3,4,5,6,7,8],roverConvoy:[4,3,3,2,3,2,2,1,2,1,1,1],floodWatch:settings,smartCity:settings,marsWorks:settings,designStorm:e.stage===0?[s.me.id%10]:e.stage===1?[s.me.id%2]:settings,duelLive:[e.stage*6-8],cpuRelay:[7],orbitalBuild:[1,2,3,4,5,6],fieldMeet:[8],blackBox:[1,2,3],toolMarket:[5,4],inquiry:[1],refute:[1],gridOps:[1],relayLab:[1],examCrew:[1],autoRover:[2,1,1,0,0,0],districts:[1],allSystems:[1],operations:[1],proveLab:[1,1],tribunal:[1]};
                 const payload=extra[e.kind]?{values:extra[e.kind],...(e.kind==='designStorm'&&e.stage===0?{consent:true}:{})}:window.games.inLecture(e.kind)?{values:interactiveEntry(e,s.me.id)}:window.games.inCampus(e.kind)?{values:campusEntry(e,s.me.cadet)}:e.kind==='exchange'?{values:[2,0,-1,2,0,-1]}:e.kind==='cascade'?{values:e.prompt.demand}:e.kind==='bots'?{values:[2,3,4,1,3,4]}:e.kind==='sabotage'?{x:3,expected:9,pick:1}:e.prompt.choices?{pick:0}:{x:3};
                 if(e.kind==='roverConvoy'&&!e.stage&&s.me.id<=24){
-                  payload.gates=[0,1,2+Math.floor((s.me.id-1)/8),4+s.me.id%8];
+                  payload.gates=gateOffers[s.me.id-1];
                   payload.consent=true;
                 }
                 client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,...payload});
@@ -340,7 +344,7 @@ try {
         client.join(room);
         return seat;
       });
-    }, { room, group, total,flightCases });
+    }, { room, group, total,flightCases,gateOffers });
     return p;
   }));
   const all = prop => Promise.all(cohorts.map(page => page.waitForFunction(

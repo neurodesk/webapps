@@ -405,15 +405,23 @@ function displayResult(result,source) {
 
 async function compareDraft(prepare){
   if(attempt||games.active())return;
-  const runtime=new Notebook(),job=new AbortController();
+  // Reset the existing interpreter as for a regular run. Keep one WASM heap on a phone.
+  const job=new AbortController();
   attempt=job;
+  const controls=['visualise','runButton','quickRun','routeInput'].map($);
+  const disabled=controls.map(b=>b.disabled);
+  controls.forEach(b=>b.disabled=true);
   try {
-    return await runtime.run({checks:[],telemetry:true,imports:current.imports},prepare(editor.read()),job.signal,()=>{},$('stdin').value);
+    const result=await notebook.run({checks:[],telemetry:true,imports:current.imports},prepare(editor.read()),job.signal,()=>{},$('stdin').value);
+    if (!job.signal.aborted) live.warmed();
+    return result;
   }catch(error){
     return {error:job.signal.aborted?'Stopped.':error.message};
   }finally{
-    runtime.dispose();
-    if(attempt===job)attempt=null;
+    if(attempt===job){
+      attempt=null;
+      controls.forEach((b,i)=>b.disabled=disabled[i]);
+    }
   }
 }
 async function run(trace = false, focus, probe) {

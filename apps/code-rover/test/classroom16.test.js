@@ -238,3 +238,42 @@ test('A network return gives staff priority, then queued student answers, with i
     4500,
   );
 });
+
+test('A same-week demo and game preserve the check cohort for a retry without exposing individual results', () => {
+  const room = { phase: 'lobby', weeks: [] };
+  const seats = [1, 2, 3, 4].map((id) => ({ id }));
+  const online = new Set(seats.map((s) => s.id));
+  const meta = () => ({ round: 0, phase: 'lobby', step: room.segment?.id ?? 0 });
+  const slide = (part) => assert(teaching(room, null, { type: 'slide', part, week: 8, ...meta() }));
+  const launch = (kind, week = 8) =>
+    assert(
+      campaignAction(
+        room,
+        null,
+        { type: 'campaign', kind, week, earlier: 0, ...meta() },
+        seats,
+        online,
+        () => 99,
+      ),
+    );
+  const answer = (seat, n) =>
+    assert(teaching(room, seat, { type: 'respond', values: [String(n)], ...meta() }));
+  slide('check');
+  for (const seat of seats.slice(0, 3)) answer(seat, seat.id === 1 ? traceCard(8, 5).answer : -1);
+  launch('demo');
+  slide('explain');
+  launch('floodWatch');
+  slide('retry');
+  for (const seat of seats.slice(1)) answer(seat, traceCard(8, 8).answer);
+  assert(!privateLesson(room, seats).responses.comparison);
+  answer(seats[0], traceCard(8, 8).answer);
+  assert.deepEqual(privateLesson(room, seats).responses.comparison, { n: 3, before: 1, after: 3 });
+  assert(!publicLesson(room, seats).comparison);
+  launch('demo', 7);
+  assert.equal(room.segment.baseline, undefined);
+});
+test('No fabricated numeric checkpoint for blank or non-integral battery input', () => {
+  for (const s of ['', '  ', '14.2', '5e2'])
+    assert(!checkpoints(2, s).some(([expr]) => expr === 'remaining'));
+  assert.deepEqual(checkpoints(2, ' 42 ')[1], ['remaining', 34]);
+});

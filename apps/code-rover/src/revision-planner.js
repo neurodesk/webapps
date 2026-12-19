@@ -191,7 +191,7 @@ export function revisionPlanner(player, w, open) {
   const context = player.data['lens-' + w]?.network;
   const q = networkQuestion(w, seed(), context);
   const support = revisionLevel(player.data, w);
-  const due=retentionPanel(player,w,open);
+  const due=retentionPanel(player,open);
   const panel=disclose(
     'Revision calendar and handwritten mock',
     due,

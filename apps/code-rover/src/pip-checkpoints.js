@@ -1,7 +1,8 @@
 // Ordered observable behaviours. Comparing output prefixes also supports
 // correct solutions whose names and control flow differ from the worked code.
 export function checkpoints(w, stdin = '42') {
-  const battery = Number(stdin.split('\n')[0]);
+  const line = stdin.split('\n')[0].trim();
+  const battery = /^[+-]?\d+$/.test(line) ? Number(line) : NaN;
   const series = (name, a) => a.map((v, i) => [name + '[' + i + ']', v]);
   const rows = [
     [['distance', 12]],

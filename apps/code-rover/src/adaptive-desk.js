@@ -207,7 +207,7 @@ export function adaptiveDesk(extract, prior, launch) {
       explain.setAttribute('aria-expanded','false');
       rule.hidden=true;
       quick.replaceChildren(node('strong',active?description(active):'Week '+w+' · no completed check with three replies yet'),
-        group(explain,...fast),rule,disclose('Private preview · only the code is shared',codeBlock(demo.code),note('Output · '+demo.answer),codeBlock(alternate.code),note('Output · '+alternate.answer)));
+        group(explain,example,another,paired),rule,disclose('Private preview · only the code is shared',codeBlock(demo.code),note('Output · '+demo.answer),codeBlock(alternate.code),note('Output · '+alternate.answer)));
       rows = now.map((r, i) => r || priorRows.rows[i]);
       for (const [i, { button, meter }] of cells.entries()) {
         const r = rows[i];

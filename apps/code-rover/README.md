@@ -36,7 +36,7 @@ Each desk needs three submissions in every shift to record a harvest. The lectur
 
 ### Compare two rovers
 
-Select **Autonomous rover league**. Choose a tutorial in the manual launch controls to enter the optional inter-tutorial competition. The default and planned launches keep crew results only. Check the tutorial before confirming the last heat. Reopen the race with the correct group if the number is wrong. Students will need to resubmit. Each tutorial gets the rounded mean of four crew totals. Keep its best result per week and apply the same qualifying and final rules as for the crews. Merge tutorial files between rooms. Format 4 includes the weekly service hours and tutorial scores and accepts formats 1–3.
+Select **Autonomous rover league** in Classroom campaign. Choose a tutorial in the manual launch controls to enter the optional inter-tutorial competition. The default and planned launches keep crew results only. Check the tutorial before confirming the last heat. Reopen the race with the correct group if the number is wrong. Students will need to resubmit. Each tutorial gets the rounded mean of four crew totals. Keep its best result per week and apply the same qualifying and final rules as for the crews. Merge tutorial files between rooms. Format 4 includes the weekly service hours and tutorial scores and accepts formats 1–3.
 
 Choose two crews in the settled race replay. Jump to the next overtake or the largest change in their gap. The separate projector follows the lecturer's final race controls. The commentary compares rounded mean distances. Private tests compare the student's last two runs or their current run and the ideal path.
 
