@@ -231,6 +231,24 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
   const lowData=$('lowData');
   lowData.checked=metered(navigator.connection);
   lowData.onchange=()=>{if(connected&&state)preheat(state)};
+  const early=$('prepareEarly'), libraries=$('prepareLibraries');
+  libraries.onchange=()=>announce('earlyStatus','');
+  early.onclick=async()=>{
+    const needs=libraries.value==='plots'?['numpy','matplotlib']:libraries.value==='arrays'?['numpy']:[];
+    early.disabled=libraries.disabled=true;
+    const start=Date.now();
+    const describe=()=>announce('earlyStatus','Preparing '+(notebook.startPhase||'Python')+' · '+Math.floor((Date.now()-start)/1000)+' s');
+    describe();
+    const timer=setInterval(describe,3000);
+    try {
+      await notebook.prepare(needs);
+    } finally {
+      clearInterval(timer);
+      early.disabled=libraries.disabled=false;
+      announce('earlyStatus',notebook.readyFor(needs)?'Ready in this tab · '+libraries.selectedOptions[0].text: 'Preparation stopped. Check Wi-Fi and try again or join on paper.');
+      if(connected&&state?.me&&!state.hold)warmed();
+    }
+  };
   const hosted = import.meta.env.BASE_URL === '/' && location.protocol.startsWith('http');
   const invite = new URL(location.href).searchParams.get('room')?.trim().toUpperCase();
   const rally = landscape($('loungeArt'));
@@ -347,7 +365,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     send({type:'ready',value:'waiting'});
     announce('pythonReady', 'Preparing Python on this device…');
     // Stagger the course downloads while the class gathers and votes.
-    const delay = requested || s.phase === 'code' ? 0 : Math.random() * (s.phase === 'lobby' ? 8000 : 3500);
+    const delay = requested || notebook.warming || s.phase === 'code' ? 0 : Math.random() * (s.phase === 'lobby' ? 8000 : 3500);
     const timer = warmup = setTimeout(async () => {
       const started=Date.now();
       progressTimer=setInterval(()=>{
@@ -387,6 +405,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     show('connection', Boolean(text));
     announce('connection', text);
     show('disconnectRoom', !online && Boolean(text));
+    show('retryRoom', !online&&!!error?.retry);
     $('arena').inert = !online;
     // Keep the last confirmed lesson available without re-enabling any room actions.
     const fallback = $('offlineTeaching');
@@ -438,7 +457,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     runNumber = 0;
     connected = false;
     busy(false);
-    for (const id of ['desk', 'arena', 'endPrompt', 'liveStrip', 'finishQuestion', 'inviteText', 'disconnectRoom']) show(id, false);
+    for (const id of ['desk', 'arena', 'endPrompt', 'liveStrip', 'finishQuestion', 'inviteText', 'disconnectRoom','retryRoom']) show(id, false);
     $('desk').open = $('showHelp').checked = false;
     $('findRover').value = '';
     page = 0;
@@ -449,6 +468,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     $('classIdentity').textContent = 'ENGG1001 · Live classroom';
     $('roomClock').textContent = '';
     show('lounge', true);
+    announce('earlyStatus','');
     $('connection').textContent = message;
     show('connection', Boolean(message));
     const url = new URL(location.href);
@@ -724,6 +744,7 @@ export function classroom({ player,awards,canFollow,openPractice,view, select, c
     catch { exit('Choose the private lecturer key file saved when you opened your room.'); }
   };
   $('joinLock').onclick = () => send({ type: 'lock', value: !state.locked });
+  $('retryRoom').onclick = () => client.retryNow();
   $('disconnectRoom').onclick = () => {
     pending?.abort();
     client.leave('Disconnected. You can continue in solo mode.');

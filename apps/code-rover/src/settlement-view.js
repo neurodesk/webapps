@@ -5,7 +5,7 @@ import { terrain, validAtlas, crews,condition } from './mission-control.js';
 import { node, note, action, group, disclose } from './study-tools.js';
 
 const raceLanes = live => live?.crewLabels
-  ? (live.distances ?? [0,0,0,0]).map((x,i)=>[(x/64*6-3)*3.1,(1.5-i)*3.1])
+  ? (live.distances ?? [0,0,0,0]).map((x,i)=>[(x/(live.maxDistance||64)*6-3)*3.1,(1.5-i)*3.1])
   : live?.sites?.map(point);
 const point = (i) => [((i % 7) - 3) * 3.1, (2 - Math.floor(i / 7)) * 3.1];
 const describe = (n, i) =>
@@ -28,6 +28,16 @@ export function settlementView(world, compact = false, live) {
     angle = live?.crewLabels ? -0.08 : -0.23,
     close = false;
   let centres=raceLanes(live),frame,clock=0;
+  let cameraMode=0,changed;
+  const cameraButtons=[];
+  function camera(mode) {
+    if(mode!==undefined){
+      cameraMode=mode;
+      cameraButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String(mode===i)));
+      redraw();
+    }
+    return cameraMode;
+  }
   function paint(prism, shadow, groundStrip) {
     // The two service corridors and the fourteen battery stacks sit outside the building plots.
     if(live?.works){
@@ -50,6 +60,16 @@ export function settlementView(world, compact = false, live) {
          groundStrip(0,z,20.6,2.1,metal);
          for(let i=0;i<=16;i++)groundStrip((i/16*6-3)*3.1,z-.76,.11,.32,ivory);
          groundStrip(9.3,z,.15,2.1,gold);
+         for(const marker of live.markers||[]){
+           const gateX=18.6*marker.metres/live.maxDistance-9.3;
+           const light=marker.active?glass:marker.id%2?gold:ivory;
+           const rise=.26+.22*Math.floor(marker.id/4);
+           for(const edge of [-1,1]){
+             prism(gateX,.02,z+edge*.98,.12,.12,rise,light,6);
+             if(marker.id&2)prism(gateX,rise,z+edge*.98,.15,.15,.11,gold);
+           }
+           groundStrip(gateX,z,.09,1.88,light);
+         }
         }
       }else if(live.carry){
         // Tank depth, signal lamps and train position follow the settled readings.
@@ -176,7 +196,10 @@ export function settlementView(world, compact = false, live) {
       : '';
     if(label.textContent!==title+nearby)label.textContent = title+nearby;
     canvas.setAttribute('aria-label', title+nearby);
-    draw(clock, [], [0, 1, 1, 0, 1], live?.crewLabels?[0,0]:[x, z - (world[4 + pos] ? 1.95 : 0)], angle, null, { paint, close, circuit:!!live?.crewLabels, wide:!!live?.works,weather:live?.weather,hideRover:!!centres });
+    const view=cameraMode===3&&live?.crewLabels?([2,1,0][Math.floor((live.sector||0)/5)%3]):cameraMode;
+    const leader=live?.crewLabels?centres.reduce((a,b)=>a[0]>=b[0]?a:b):null;
+    const focus=leader?(view===1?leader:[0,0]):[x,z-(world[4+pos]?1.95:0)];
+    draw(clock, [], [0, 1, 1, 0, 1],focus,angle+(view===1?1.13:0),null,{paint,close,camera:view,circuit:!!live?.crewLabels, wide:!!live?.works,weather:live?.weather,hideRover:!!centres });
   }
   const update = (a,next) => {
     if (a !== world&&!live) pos = a[0];
@@ -262,6 +285,14 @@ export function settlementView(world, compact = false, live) {
       }
     };
     label.setAttribute('role', 'status');
+    if(live?.crewLabels){
+      ['Trackside','Chase leader','Overhead','Director cuts'].forEach((name,i)=>{
+        const button=action('raceLens'+i,name,()=>{camera(i);changed?.()});
+        button.setAttribute('aria-pressed',String(i===0));
+        cameraButtons.push(button);
+      });
+      panel.append(group(...cameraButtons),note('Cyan posts mark the current four-second section. Taller posts indicate a steeper slope. Gold posts indicate dust, with a cap for extra load.'));
+    }
     panel.append(
       label,
       note(
@@ -280,7 +311,7 @@ export function settlementView(world, compact = false, live) {
     );
   }
   update(world);
-  return { panel, canvas, update };
+  return { panel, canvas, update,camera,onCamera:fn=>{changed=fn} };
 }
 
 export function snapshotLink(atlas) {

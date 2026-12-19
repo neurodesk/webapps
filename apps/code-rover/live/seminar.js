@@ -1,3 +1,4 @@
+import {predictionModel} from '../src/prediction-model.js';
 import {publicSlide,readyPage} from '../src/deck.js';
 import { traceCard } from '../src/study-bank.js';
 import { simulate } from '../src/fieldwork.js';
@@ -60,6 +61,12 @@ export function teaching(room, seat, msg) {
     const correct = cards.map((q, i) => Number(msg.values[i]) === Number(q.answer));
     seat.reply = { step, correct };
     if (room.segment.part === 'check') seat.before = { step, right: correct[0] };
+    if(cards.length===1 && !correct[0] && Number(msg.values[0])===predictionModel(cards[0].w,cards[0].version).value){
+      // The extra signal is a room count only. Never attach a guess to the seat.
+      if(room.traceMatches?.step!==step)room.traceMatches={step,count:0};
+      room.traceMatches.count++;
+      return 'both';
+    }
     return 'seat';
   }
   const wall = room.wall || [];
@@ -117,6 +124,14 @@ export function finishCheck(room,previous,seats) {
     replies++;
     if(r.correct.every(Boolean))correct++;
   }
+  if(room.traceMatches?.step===previous.id){
+    const {count}=room.traceMatches;
+    delete room.traceMatches;
+    if(kind<2&&count>=3&&count<=replies-correct){
+      (room.patterns??=[]).push([previous.week,kind===0?5:8,count,replies]);
+      if(room.patterns.length>28)room.patterns.shift();
+    }
+  }
   if(replies<3)return;
   (room.closedChecks??=[]).push([previous.week,kind,replies,correct]);
   if(room.closedChecks.length>42)room.closedChecks.shift();
@@ -141,5 +156,5 @@ export function ownLesson(room, seat) {
   return { answered: seat.reply?.step === room.segment?.id && Boolean(room.segment), stars: seat.stars || [], asked: seat.asked || 0 };
 }
 export function privateLesson(room, seats) {
-  return { responses: responseStats(room, seats), pending: room.wall?.filter(q => !q.approved) || [] };
+  return { ...(room.patterns?.length?{patterns:room.patterns}:{}), responses: responseStats(room, seats), pending: room.wall?.filter(q => !q.approved) || [] };
 }

@@ -1,3 +1,4 @@
+import {validGates} from '../src/terrain-course.js';
 import {connectedGame} from '../src/connected-games.js';
 import {connectedPrompt,enterConnected,openConnected,closeConnected} from './connected-games.js';
 import {isWorld} from '../src/world.js';
@@ -336,8 +337,13 @@ export function crewAction(room, seat, m, random) {
     if (m.type !== 'sealCampaign' || m.extract !== undefined) return false;
     if(['decathlon','fieldMeet','orbitalBuild','districts'].includes(e.kind)&&e.stage===2&&e.group!==m.confirmGroup)return false;
     if(e.kind==='roverConvoy' && e.group!==undefined && e.stage===2 && e.group!==m.confirmGroup)return false;
+    if(m.course!==undefined&&(e.kind!=='roverConvoy'||e.stage!==0||!Number.isSafeInteger(m.course)||m.course<0||!e.offers?.[m.course]))return false;
     if(!inject(e,m))return false;
     if(isWorld(e.kind)&&!permitWorld(e,m))return false;
+    if(e.kind==='roverConvoy'&&e.stage===0){
+      if(m.course!==undefined)e.gates=e.offers[m.course].slice();
+      delete e.offers;
+    }
     settle(room, e, random);
     return 'room';
   }
@@ -348,8 +354,10 @@ export function crewAction(room, seat, m, random) {
   const lane = e.lanes[e.kind === 'human' ? registersFor(e, seat.id).column : slot];
   let ok;
   if(connectedGame(e.kind)){
+    if(m.gates!==undefined && (e.kind!=='roverConvoy'||e.stage!==0||m.consent!==true||!validGates(m.gates)))return false;
     ok=enterConnected(e,lane,slot,m.values);
     if(ok===null)return false;
+    if(m.gates&&e.offers?.length<12&&!e.offers.some(g=>g.every((v,i)=>v===m.gates[i])))e.offers.push(m.gates.slice());
   }else if(isWorld(e.kind)){
     ok=orderWorld(e,m,lane,slot);
     if(ok===null)return false;

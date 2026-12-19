@@ -1,3 +1,4 @@
+import {recallNeed} from './retention.js';
 import { revisionLevel, unsolved } from './field-revision.js';
 import { reviewList } from './after-class.js';
 import { today } from './study-bank.js';
@@ -24,6 +25,8 @@ export function createSchedule(data, week, days, seed, day = today()) {
     const due = reviewList(data, day).some((x) => x.w === w && !x.outcome && x.due <= 0);
     const priority =
       1 +
+      recallNeed(data,w,day)+
+      (last?.papers?.[0]?4-last.papers[0][1]:0)+
       revisionLevel(data, w) +
       Number(unsolved(data, w)) * 3 +
       Number(due) * 3 +

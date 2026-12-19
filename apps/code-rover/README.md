@@ -2,6 +2,28 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 16.0 · The changing city
+
+**Supervised, ungraded pilot. Venue rehearsal pending.** Use the separate Week 8 rehearsal room with 20–30 people on campus before using this edition in a large lecture. Verify a cold phone start, the back row, reconnection, keyboard and touch controls and paper fallback.
+
+### Give a 50-minute lecture
+
+In Tutor, open **Lecture authoring**, choose the week and select **Present Week · 50 min**. The lecturer controls every transition. The private clock suggests 4 minutes for the brief, 4 for a prediction, 7 for an editable Python demo, 4 for explanation, 15 for a three-stage challenge and replay, 5 for a retry, 6 for paper and 5 for the exit ticket. This leaves your saved plan intact. Run another example locally and publish it explicitly when ready. Student edits stay on their own devices.
+
+Project the separate display and keep the lecturer tab private. **Completed checks** shows results and creates downloadable teaching notes from closed tasks with at least three responses. The first check and retry each have one possible wrong answer pattern. A match is a prompt to discuss a rule, never a diagnosis. Only the lecturer sees a pattern, after closure and at least three matching responses. The room retains up to 28 such counts without individual guesses. Small and unanimous groups may still be identifiable. Close the exit slide and save notes before ending the room.
+
+### Change the outcome
+
+- **Cascading emergency** carries power and service faults between shifts. The forecast shows the solar adjustment for each hour. The Week 14 finale compares food stocks with the population and describes any temporary infrastructure. At the end, expand **Rewind a shift**, choose an hour and a desk, change the Python and run. The earlier hours stay fixed. Other desks use reference controllers, so the new result can differ for more than one reason. This local experiment leaves the original scores and settlement untouched.
+- **Autonomous rover league** accepts one controller per seat per heat. Students may also offer four different obstacles with their first heat submission. The lecturer can inspect the first twelve distinct proposals in the private desk and select one before closing that heat. The standard course is the default. The chosen obstacles appear every fourth second, rotating on later laps. No names, free text or Python travel with a design. Each lap includes all twelve sensor combinations. The first two heats last 16 sectors each. The final spans three laps and 48 sectors. Exceeding the limit stops motion and costs the following second in the final. Each heat still contributes up to 100 points. Compare two crews, inspect overtakes and change the replay camera. The existing three-per-crew minimum and tutorial championship rules apply.
+
+### Practise and recover
+
+- After a failed mission, **Find the first difference** reruns the draft locally against ordered sample values. Pip can trace the first mismatching test and offer a smaller problem on that concept. Cues fade with success. A checkpoint identifies an observable difference and cannot establish which line caused it.
+- **Full semester exam** covers all 14 topics with 5 minutes of reading, 150 minutes of writing and 56 self-marked points. Review the partial-credit guidance and open the revision calendar. A fully marked handwritten topic schedules new predictions for days 7–27 and day 28 onwards. You can also schedule a topic with Pip. Only the first attempt in each window counts. A maximum of six dated sets per topic is kept locally. Self-marks and guided work stay separate from independent practice.
+- Before joining, expand **Prepare Python before class** to load Python and, optionally, NumPy or plotting tools on Wi-Fi. Join from the same tab while loading. Low bandwidth keeps automatic downloads off. If the connection drops, leave the tab open. Pending answers get a shorter staggered delay than idle seats when connectivity returns. After repeated failures, use **Retry connection now**. Confirm any optional course offer again if it has no receipt.
+- Export progress and semester backups before switching versions. Reopen the site online. Progress v24 preserves v23 on a normal upgrade and can read older exports. Keep the old export for rollback. An older build cannot show the new delayed results. The semester format stays at 23. Lesson notes and proposals are separate from semester storage.
+
 ## Code Rover 15.0 · Living on Mars
 
 **Supervised, ungraded pilot. Venue rehearsal pending.** The lecturer carries class results between rooms on the same device or in a semester backup. Run a separate rehearsal with 20–30 people in the Week 8 venue before use at lecture scale.
@@ -36,7 +58,7 @@ Select a week to see its rule, Python example and private explanation. **Teach t
 ### Restore Mars and race
 
 - Run **Mars · cascading emergency** to link power, water, transit and radio over three shifts. Prior weeks can reduce the impact of an eclipse, surge and radio failure from three units to one. Protection requires a level-three battery, a completed viaduct and a battery of at least level two respectively. Each weekly viaduct needs that week's link from all four cities. Merge the tutorial files in Tutor between classes. The Week 14 finale counts built services and temporary replacements separately.
-- In **Autonomous rover league**, students test a Python controller against 12 sensor combinations and compare private trials. For each of three heats, the server scores 16 seconds of travel. The chart compares two crew means, with distance rounded to tenths of a metre and speed estimated from successive readings. Select a replay second or use Play. Fewer than three submissions from any crew in any heat turns that race into practice with no standings.
+- In **Autonomous rover league**, students test a Python controller against 12 sensor combinations and compare private trials. The server scores two 16-second heats and a 48-second final. The chart compares two crew means, with distance rounded to tenths of a metre and speed estimated from successive readings. Select a replay second or use Play. Fewer than three submissions from any crew in any heat turns that race into practice with no standings.
 - Each crew keeps its best total out of 300 for each week. Qualification is the sum of its best three totals in Weeks 1–13 divided by three and rounded, with missing scores worth zero. Add twice its best Week 14 total for a maximum of 900. Ties share a place. Crews follow seat assignments in each room. Semester totals describe crews across sessions. Individual membership varies.
 - Tutor keeps the class city, battery levels and weekly scores in the lecturer's browser. Tutorial exchange format 3 combines published construction, city links and weekly scores by union or maximum. Earlier format 1 and 2 files still import. No source code or individual lap is included. Access to a file allows editing, so use the competition only for practice. Rooms still expire after three hours.
 

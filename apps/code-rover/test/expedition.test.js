@@ -335,3 +335,28 @@ test('12.0 → 13.0 → 12.0 → 13.0 preserves both notebooks and later work',t
   stored.set(k,'{}');
   assert.deepEqual(journal({},{}).data,{});
 });
+
+test('15 → 16 → 15 → 16 preserves returning edits and never revives cleared or opted-out work',t=>{
+  const old='engg1001:rover:v23';
+  const key='engg1001:rover:v24';
+  const orig=JSON.stringify({'week-3':{code:'print(9)'}});
+  const {stored}=storageFixture(t,{[old]:orig});
+  const current=journal({},{});
+  assert.equal(current.data['week-3'].code,'print(9)');
+  current.data['lens-3']={follow:[[21000,1,-21007,21028]]};
+  current.save();
+  assert.equal(stored.get(old),orig);
+  const changed=JSON.stringify({'week-3':{code:'print(1)'}});
+  stored.set(old,changed);
+  const back=journal({},{});
+  assert.equal(back.data['week-3'].code,'print(1)');
+  assert.deepEqual(back.data['lens-3'],current.data['lens-3']);
+  assert.equal(stored.get(old),changed);
+  assert.ok(stored.has(key));
+  stored.set(old,'{}');
+  assert.deepEqual(journal({},{}).data,{});
+  stored.set(old,'off');
+  const remember={};
+  assert.deepEqual(journal(remember,{}).data,{});
+  assert.equal(remember.checked,false);
+});

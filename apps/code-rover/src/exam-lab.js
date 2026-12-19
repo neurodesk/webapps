@@ -434,7 +434,16 @@ export function personalMock(panel, ctx) {
           marking.textContent=score+' / 4 · '+(complete?'Both parts marked.': 'Mark both attempted parts to add this topic to your paper history.');
         };
         card.addEventListener('change',update);
-        card.append(marking);
+        const advice=note('');
+        const explainMarks=()=>{
+          if(!attempted.checked){advice.textContent='Mark attempted work only.';return;}
+          const lost=task.marks.filter((_,i)=>!criteria[i].checked);
+          advice.textContent=(item.paper==='incorrect'?'Prediction · compare your trace with the value before printing. ':'')+
+            (lost.length?'One further mark for each of these checks · '+lost.join(' · '):'All three coding criteria met. Try an edge case.');
+        };
+        card.addEventListener('change',explainMarks);
+        explainMarks();
+        card.append(marking,advice);
         update();
       }
       if (code.trim())
@@ -464,7 +473,15 @@ export function personalMock(panel, ctx) {
       ...results,
       action('saveMarks', 'Record my self-marks', () => {
         const { correct, syntax, logic, weighted, traces, programs } = recordMarks(player.data, items);
-        if(session.hand)saveHandwriting(player.data,session);
+        if(session.hand){
+          saveHandwriting(player.data,session);
+          const marked=items.filter(r=>r.written&&['correct','incorrect'].includes(r.paper));
+          const practise=marked.filter(r=>r.paper==='incorrect'||r.mark!==7);
+          if(marked.length)form.append(box(node('strong','Your next revision'),
+            note('First-answer checks scheduled in 7 and 28 days for '+marked.length+' marked topics.'),
+            ...practise.map(r=>action('rebuildW'+r.w,'Practise W'+r.w+' · '+topic(r.w),()=>ctx.open('mentor',r.w))),
+            action('calendarAfterExam','Open revision calendar',()=>ctx.open('mistakes',Math.max(...marked.map(r=>r.w))))));
+        }
         player.save();
         clearMock();
         form.querySelectorAll('input, select, #saveMarks').forEach((input) => (input.disabled = true));

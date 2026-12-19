@@ -1,3 +1,6 @@
+import {courseEditor,surface} from './obstacle-editor.js';
+import {weatherLine} from './shift-replay.js';
+import {weatherAt} from './terrain-course.js';
 import {lifePanel,disruption} from './colony-life.js';
 import {census} from './outpost-season.js';
 import {playback,duelPanel,privateDuel} from './race-review.js';
@@ -7,6 +10,7 @@ import { terrain, combineAtlas } from './mission-control.js';
 import { garages } from './festival.js';
 import { settlementView } from './settlement-view.js';
 import {
+  limit,
   baseline,
   drive,
   cascade,
@@ -42,7 +46,7 @@ export function cityModel(e) {
       ...(rover ? { sites: start, crewLabels: garages } : {}),
     });
   const steps = (e.history || []).flatMap((v, i) =>
-    Array.from({ length: rover ? 16 : 6 }, (_, t) => [i, t, rover ? v.map((r) => r[t]) : v[t]]),
+    Array.from({ length: rover ? v[0].length : 6 }, (_, t) => [i, t, rover ? v.map((r) => r[t]) : v[t]]),
   );
   const legend = node('strong', e.carry ? stateLine(e.carry) : '');
   const panel = box(
@@ -68,12 +72,14 @@ export function cityModel(e) {
     }
     if(duel&&e.closed){
       panel.dataset.raceReplay='';
-      panel.raceFrame=()=>[+scrub.value-1,...duel.pair()];
+      panel.raceFrame=()=>[+scrub.value-1,...duel.pair(),model.camera()];
+      model.onCamera(share);
       panel.setRaceFrame=v=>{
-        if(!Array.isArray(v)||v.length!==3||!v.every((n,i)=>Number.isInteger(n)&&n>=0&&n<(i?4:steps.length)))return;
+        if(!Array.isArray(v)||v.length!==4||!v.every((n,i)=>Number.isInteger(n)&&n>=0&&n<(i?4:steps.length)))return;
         receiving=true;
         try{
           duel.select(v[1],v[2]);
+          model.camera(v[3]);
           scrub.value=String(1+v[0]);
           scrub.oninput();
         } finally{receiving=false}
@@ -86,26 +92,33 @@ export function cityModel(e) {
     const label = ([i, t, row]) =>
       connectedRounds[e.kind][i] +
       ' · ' +
-      (rover ? 'second ' : 'hour ') +
+      (rover ? (i===2?'lap '+(1+Math.floor(t/16))+' · ':'')+'second ' : 'hour ') +
       (t + 1) +
       ' · ' +
-      (rover ? row.map((x, j) => garages[j] + ' ' + x + ' m').join(' · ') : stateLine(row)+' · '+disruption(row));
+      (rover ? row.map((x, j) => garages[j] + ' ' + x + ' m').join(' · ') : stateLine(row)+' · '+disruption(row)+(e.climate?' · '+weatherLine(e.week,i,t):''));
     function show() {
       const frame = steps[+scrub.value - 1],
         row = frame[2];
       legend.textContent = label(frame);
       duel?.show(frame[0],frame[1]);
       share();
-      // Each lane runs along one row. Position is scaled to the 64 m physical maximum.
+      // Scale the entire run to the ideal distance on its own course.
+      let reach=0;
+      const markers=[];
+      if(rover)for(const [i,id] of (e.courses?.[frame[0]]||[]).entries()){
+        reach+=limit(id,frame[0]);
+        if(i%4===3)markers.push({metres:reach,id,active:frame[1]>=i-3&&frame[1]<=i});
+      }
+      const distance=reach||64;
       model.update(
         map,
         rover
           ? {
               works: e.works,
-              crewLabels: garages,grid:e.grid, heat:frame[0], distances:row, weather:[0,3,1][frame[0]],
-              sites: row.map((x, j) => j * 7 + Math.round((6 * x) / 64)),
+              crewLabels: garages,grid:e.grid, heat:frame[0], distances:row, maxDistance:distance, markers,sector:frame[1], weather:[0,3,1][frame[0]],
+              sites: row.map((x, j) => j * 7 + Math.round((6 * x) / distance)),
             }
-          : { carry: row, weather:[2,0,3][frame[0]], hour:frame[1],
+          : { carry: row, weather:e.climate?weatherAt(e.week,frame[0],frame[1]):[2,0,3][frame[0]], hour:frame[1],
               transit:e.history[frame[0]].slice(0,frame[1]+1).filter(([power,,delay])=>power>0&&!delay).length },
       );
     }
@@ -113,6 +126,10 @@ export function cityModel(e) {
       scrub,
       playback(scrub,show,rover?950:1450),
     );
+    if(rover&&e.closed)panel.prepend(group(...e.courses.map((_,heat)=>action('replayHeat'+heat,'Heat '+(heat+1),()=>{
+      scrub.value=String(heat*16+1);
+      scrub.oninput();
+    }))));
     panel.append(
       ...(duel?[duel.panel]:[]),
       disclose('Read the replay as text', ...steps.map((s) => note(label(s)))),
@@ -147,13 +164,14 @@ export function connectedBoard(e) {
       disclose(
         'Network rules · synthetic units',
         note(
-          'Average each desk setting to the nearest integer. A desk below three replies gets reference settings. Each unit of error costs one reserve or adds one fault. Each hour the supply recovers two units, plus one reserve unit on a cold restart. Each service clears two faults. Fault counts stay between zero and four.',
+          'Average each desk setting to the nearest integer. A desk below three replies gets reference settings. Each unit of error costs one reserve or adds one fault. Each hour restores two units plus the solar adjustment and one extra unit on a cold restart. Each service clears two faults. Fault counts stay between zero and four.',
         ),
         note(
           'Any radio fault costs one unit. More than two transit delays cost another. An empty reserve adds three pump faults. More than one water fault adds three transit delays. More than one delay adds three radio faults. Each upgraded week adds one unit to capacity, from six up to ten.',
         ),
       ),
     );
+  if(rover&&!e.closed)card.append(disclose('Inspect obstacles · every fourth sector',...e.prompt.demand.flatMap((gate,i)=>i%4===3?[note('Sector '+(i+1)+' · '+surface(gate))]:[])));
   if(!rover)card.append(lifePanel(e));
   card.append(note('Tutorial construction · '+cityBrief(e.grid)),cityModel(e));
   return card;
@@ -202,13 +220,13 @@ export function connectedEntry({ e, me, entry, area, output, run, stop, submit, 
         personalReplay(
           player,
           e.week,
-          race.rows.map(([i, v, s, x, b]) => [
+          race.rows.map(([i, v, s, x, b, recovery]) => [
             1,
             e.stage,
             i,
             v,
             s,
-            'Sensors ' + sensors(i).join(', ') + ' · distance ' + x + ' / ' + b + ' m',
+            'Sensors ' + sensors(i).join(', ') + (recovery?' · recovery stop':'') + ' · distance ' + x + ' / ' + b + ' m',
           ]),
         ),
       );
@@ -247,9 +265,10 @@ export function connectedEntry({ e, me, entry, area, output, run, stop, submit, 
     review.replaceChildren();
   };
   submit.disabled = true;
+  const editor=rover&&!e.stage?courseEditor():null;
   submit.textContent = rover ? 'Enter this heat' : 'Send six controls';
   submit.onclick = () => {
-    if (values) contribute({ values });
+    if (values) contribute({ values, ...editor?.payload() });
   };
   entry.append(
     node('strong', rover ? garages[j] + ' · autonomous rover' : stations[j] + ' desk'),
@@ -259,6 +278,7 @@ export function connectedEntry({ e, me, entry, area, output, run, stop, submit, 
         ? 'Sensor order · slope, load, dust. One decision per combination. Only numbers travel. Standings need three entries from each crew every heat.'
         : 'Only six settings travel. Group outcomes can reveal unanimous choices.',
     ),
+    ...(editor?[editor.panel]:[]),
     codeBlock(data),
     cell,
     group(test, action('cancelConnected', 'Stop test', stop)),

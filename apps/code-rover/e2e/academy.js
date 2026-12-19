@@ -1,3 +1,4 @@
+import {progressKey} from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { contract } from '../src/academy-data.js';
@@ -104,12 +105,12 @@ test('Academy shows earned districts alongside new systems and syncs a fresh pap
   context,
 }) => {
   await a.goto('./?today=home&week=1');
-  await a.evaluate(() => {
+  await a.evaluate(k => {
     localStorage.setItem(
-      'engg1001:rover:v23',
+      k,
       JSON.stringify({ 'district-1': { solved: true }, 'week-3': { solved: true }, 'bug-2': { solved: true } }),
     );
-  });
+  },progressKey);
   await a.reload();
   for(const mode of ['home','play']){
     if(mode==='play')await a.click('#dayPlay');

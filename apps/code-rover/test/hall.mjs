@@ -158,12 +158,16 @@ try {
             }
             if(['cascade','exchange','sabotage','inspector','bots','decathlon','commandDeck','heist','defenceGrid','expo','breakLab','distortion','matrixLive','stockBots','pitchLeague','factoryLine','detectiveLab','earthLift','duelLive','cpuRelay','orbitalBuild','fieldMeet','blackBox','toolMarket','inquiry','refute','gridOps','relayLab','examCrew','autoRover','districts','allSystems','operations','proveLab','tribunal','relayRescue','roverConvoy','floodWatch','smartCity','marsWorks','designStorm'].includes(s.campaign?.kind)){
               const e=s.campaign;
-              if(e.seed||e.group!=null||e.results||e.solution!=null||e.policies||e.targets||e.lanes||e.hits)window.traffic.errors.push('engineering disclosure');
+              if(e.seed||e.group!=null||e.results||e.solution!=null||e.policies||e.targets||e.lanes||e.hits||e.gates||e.offers||e.circuits||s.patterns||s.traceMatches||(!e.closed&&e.starts))window.traffic.errors.push('engineering disclosure');
               if(!e.closed&&seat.inFlight!==e.id+'-'+e.stage){
                 seat.inFlight=e.id+'-'+e.stage;
                 const settings=[1,2,3,4,4,3,2,1,s.me.id%2?1:-1,2];
                 const extra={relayRescue:[3,4,5,6,7,8],roverConvoy:[4,3,3,2,3,2,2,1,2,1,1,1],floodWatch:settings,smartCity:settings,marsWorks:settings,designStorm:e.stage===0?[s.me.id%10]:e.stage===1?[s.me.id%2]:settings,duelLive:[e.stage*6-8],cpuRelay:[7],orbitalBuild:[1,2,3,4,5,6],fieldMeet:[8],blackBox:[1,2,3],toolMarket:[5,4],inquiry:[1],refute:[1],gridOps:[1],relayLab:[1],examCrew:[1],autoRover:[2,1,1,0,0,0],districts:[1],allSystems:[1],operations:[1],proveLab:[1,1],tribunal:[1]};
                 const payload=extra[e.kind]?{values:extra[e.kind],...(e.kind==='designStorm'&&e.stage===0?{consent:true}:{})}:window.games.inLecture(e.kind)?{values:interactiveEntry(e,s.me.id)}:window.games.inCampus(e.kind)?{values:campusEntry(e,s.me.cadet)}:e.kind==='exchange'?{values:[2,0,-1,2,0,-1]}:e.kind==='cascade'?{values:e.prompt.demand}:e.kind==='bots'?{values:[2,3,4,1,3,4]}:e.kind==='sabotage'?{x:3,expected:9,pick:1}:e.prompt.choices?{pick:0}:{x:3};
+                if(e.kind==='roverConvoy'&&!e.stage&&s.me.id<=24){
+                  payload.gates=[0,1,2+Math.floor((s.me.id-1)/8),4+s.me.id%8];
+                  payload.consent=true;
+                }
                 client.send({type:'contribute',step:e.id,stage:e.stage,round:s.round,phase:s.phase,...payload});
               }
               if(s.me.cadet?.sent)seat[e.kind+e.stage]=true;
@@ -171,6 +175,8 @@ try {
                 if(['inquiry','refute','gridOps','relayLab','examCrew','autoRover','districts','allSystems'].includes(e.kind)&&e.board?.length!==4)window.traffic.errors.push('missing crew standings '+e.kind);
                 if(['floodWatch','smartCity','marsWorks','designStorm'].includes(e.kind)&&e.world?.history?.length!==(e.kind==='designStorm'?1:3))window.traffic.errors.push('missing world replay');
                 if(['relayRescue','roverConvoy'].includes(e.kind)&&e.history?.length!==3)window.traffic.errors.push('missing settlement replay');
+                if(e.kind==='roverConvoy'&&e.history?.[2]?.[0]?.length!==48)window.traffic.errors.push('missing endurance lap');
+                if(e.kind==='relayRescue'&&e.starts?.length!==3)window.traffic.errors.push('missing shift conditions');
                 if(e.kind==='operations'&&e.dispatch?.history?.length!==3)window.traffic.errors.push('missing control room history');
                 if(window.games.inLecture(e.kind)){
                   if(e.board?.length!==4||e.totals?.length!==4||e.playback?.stage!==2)window.traffic.errors.push('missing season results '+e.kind);
@@ -408,6 +414,11 @@ try {
     for(let j=0;j<3;j++){
       await all(kind+j);
       await host.locator('#campaignStage').filter({hasText:total+' submitted'}).waitFor({timeout:45000});
+      if(kind==='roverConvoy'&&!j){
+        await host.click('#deskLabel');
+        await host.selectOption('#reviewCircuit','0');
+        await host.click('#deskLabel');
+      }
       if(kind==='designStorm'&&!j)host.once('dialog',d=>d.accept());
       if(['decathlon','orbitalBuild','fieldMeet','districts'].includes(kind)&&j===2)host.once('dialog',d=>d.accept());
       await host.click('#sealCampaign');

@@ -333,6 +333,7 @@
             </div>
             <div id="connection" role="status" class="rover-meta" hidden></div>
             <div id="offlineTeaching" class="rover-stack" hidden></div>
+            <button class="nd-btn nd-btn-secondary" id="retryRoom" type="button" hidden>Retry connection now</button>
             <button class="nd-btn nd-btn-secondary" id="disconnectRoom" hidden>Disconnect and return to solo practice</button>
             <div class="rover-stack" id="lounge">
               <label><input type="checkbox" id="lowData"> Low bandwidth · load Python only on Run</label>
@@ -345,6 +346,20 @@
                     <input id="roomCode" type="text" required maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="8 characters" />
                   </div>
                   <button class="nd-btn nd-btn-secondary" id="joinRoom">Join rally</button>
+                  <details class="rover-stack">
+                    <summary>Prepare Python before class</summary>
+                    <p class="rover-meta">Optional download on this device. Use Wi-Fi and leave this tab open. You can join while it loads.</p>
+                    <div class="nd-field">
+                      <label for="prepareLibraries">What will you need?</label>
+                      <select id="prepareLibraries">
+                        <option value="plain">Python only</option>
+                        <option value="arrays">Python and NumPy · Week 8</option>
+                        <option value="plots">Python, NumPy and plots · Week 9</option>
+                      </select>
+                    </div>
+                    <button class="nd-btn nd-btn-secondary" type="button" id="prepareEarly">Load on this device</button>
+                    <span role="status" class="rover-meta" id="earlyStatus"></span>
+                  </details>
                 </form>
                 <section class="rover-cell rover-block">
                   <strong class="rover-goal">Host a rally</strong>

@@ -1,3 +1,4 @@
+import {pipComparison} from './pip-compare.js';
 import {personalCoach} from './flight-coach.js';
 import {schedule} from './field-test.js';
 import {soundDeck,cue} from './crew-audio.js';
@@ -391,6 +392,7 @@ function displayResult(result,source) {
     explain.id='explainRun';
     explain.onclick=()=>run(true,advice);
     $('errorClinic').append(explain);
+    if(current.week&&!current.hunt)$('errorClinic').append(pipComparison(current.week,player,compareDraft,expr=>run(true,'Compare '+expr,expr),()=>attempt?.abort()));
   }
   if (unlock) {
     const paint = button('New paint · ' + unlock.name + ' →');
@@ -401,7 +403,20 @@ function displayResult(result,source) {
   progress.end(message, { success: passed });
 }
 
-async function run(trace = false, focus) {
+async function compareDraft(prepare){
+  if(attempt||games.active())return;
+  const runtime=new Notebook(),job=new AbortController();
+  attempt=job;
+  try {
+    return await runtime.run({checks:[],telemetry:true,imports:current.imports},prepare(editor.read()),job.signal,()=>{},$('stdin').value);
+  }catch(error){
+    return {error:job.signal.aborted?'Stopped.':error.message};
+  }finally{
+    runtime.dispose();
+    if(attempt===job)attempt=null;
+  }
+}
+async function run(trace = false, focus, probe) {
   if (attempt || games.active()) return;
   routes.cancel();
   view('mission');
@@ -416,7 +431,7 @@ async function run(trace = false, focus) {
   if (compact.matches) $('viewer').scrollIntoView({ block: 'start' });
   progress.begin(notebook.worker ? 'Preparing cell…' : 'Starting JupyterLite · the first run takes a moment…');
   try {
-    const code = editor.read();
+    const code = editor.read()+(probe?'\n# Pip · local checkpoint\nprint('+probe+')':'');
     const result = await notebook.run(current, code, job.signal,
       () => progress.setIndeterminate(trace ? 'Recording Python steps…' : 'Running Python…'), $('stdin').value, trace ? {...(trace===true?{}:trace),motion:true}:false);
     if (job.signal.aborted) return;

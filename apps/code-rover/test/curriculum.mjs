@@ -70,6 +70,24 @@ def evaluate(code, expr='None'):
     return json.dumps([output.getvalue().strip(), result])
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
+import {missions} from '../src/missions.js';
+import {checkpoints, comparison, comparisonProgram, repairExample} from '../src/pip-checkpoints.js';
+import {retentionCard} from '../src/retention.js';
+for(const m of missions){
+  const w=m.week, rows=checkpoints(w,'42');
+  const program=comparisonProgram((w===2?'input=lambda prompt: "42"\n':'')+m.solution,rows);
+  const results=comparison(rows,run(program,'samples')[1]);
+  assert.deepEqual(results.filter(r=>!r.correct),[],'Checkpoint mismatch W'+w+': '+JSON.stringify(results.filter(r=>!r.correct)));
+  for(let v=1;v<=20;v++){
+    const q=repairExample(w,v);
+    assert.equal(run(q.code)[0],String(q.answer),'Pip rebuild W'+w);
+    for(const delay of [7,28]){
+      const task=retentionCard(w,[300,v,0,0],delay);
+      assert.equal(run(task.code)[0],String(task.answer),'Day '+delay+' W'+w);
+    }
+  }
+}
+console.log('14 mission comparisons, 280 guided repairs and 560 delayed checks passed in Pyodide.');
 import {rehearsalCard} from '../src/pip-path.js';
 for(let w=1;w<=14;w++)for(let issue=0;issue<10;issue++)for(let seed=1;seed<=20;seed++){
  const card=rehearsalCard(w,issue,seed);

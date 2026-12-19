@@ -1,3 +1,4 @@
+import {progressKey} from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { writing } from '../src/study-bank.js';
 import { route } from '../src/autopilot.js';
@@ -73,7 +74,7 @@ test('Mars expedition supports keyboard exploration, saved custom parts and redu
   await click(p, 'visit4');
   await p.locator('#launchPanel summary').first().click();
   await p.locator('#build0').selectOption('2');
-  const key = 'engg1001:rover:v23';
+  const key=progressKey;
   await p.evaluate((k) => {
     const data = JSON.parse(localStorage.getItem(k));
     for (let w = 1; w <= 14; w++) data['week-' + w] = { solved: true };

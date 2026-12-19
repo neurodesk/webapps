@@ -346,7 +346,7 @@ export function seminar(send, joinField) {
   function projectRace(v){
     const e=state?.campaign;
     if(!state?.host||!e?.closed||e.kind!=='roverConvoy'||state.hold||suspended||!channel)return;
-    if(!Array.isArray(v)||v.length!==3||!v.every((n,i)=>Number.isInteger(n)&&n>=0&&n<(i?4:e.history.length*16)))return;
+    if(!Array.isArray(v)||v.length!==4||!v.every((n,i)=>Number.isInteger(n)&&n>=0&&n<(i?4:e.history.reduce((n,r)=>n+r[0].length,0))))return;
     channel.postMessage({view:[e.id,e.stage,true,e.version].join('/'),raceFrame:[...v]});
   }
   // Only the five public network replay dials cross to the same-browser display.

@@ -1,3 +1,6 @@
+import {stationLab} from './shift-replay.js';
+import {selectCircuit} from './obstacle-editor.js';
+import {demoVariants} from './lecture-run.js';
 import {connectedGame} from './connected-games.js';
 import {isWorld} from './world.js';
 import {worldControls} from './world-panel.js';
@@ -440,7 +443,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
       disable = () => {},
       dispose = () => {};
     if (host && !e.closed) {
-      const controls = isWorld(e.kind) ? worldControls(e,workspace) : null;
+      const controls = isWorld(e.kind) ? worldControls(e,workspace) : e.kind==='roverConvoy'&&!e.stage?selectCircuit(workspace):null;
       stormPanel = controls?.review;
       const advance = action(
         'sealCampaign',
@@ -586,6 +589,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
           preview,
         );
       }
+      workspace.append(demoVariants(e.week,editor,host));
       if (host) workspace.append(action('runDemo', 'Run locally', () => run(editor.value, output)));
       workspace.append(output);
     }
@@ -786,6 +790,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
           output.textContent = '';
       };
     }
+    if(e.closed&&e.kind==='relayRescue'&&e.starts?.length===3)workspace.append(stationLab(e,area,run,stop));
     // Restore local edits for this room and stage only. Never execute or publish a recovered draft.
     const edit=workspace.querySelector('#codeAlong,#tradeCell,#campaignPython,#slideCode');
     if(edit&&e.kind!=='spaceport'){
@@ -904,6 +909,7 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
     privateSig = next;
     const active = desk.contains(document.activeElement) ? document.activeElement.id : null;
     desk.replaceChildren();
+    if(priv.circuits&&stormPanel)desk.append(stormPanel(priv.circuits));
     if (priv.shortlist && stormPanel) desk.append(stormPanel(priv.shortlist));
     if(e&&inStudio(e.kind))privateStudio(e,priv,desk,send);
     if(priv.tutorial!=null)desk.append(node('strong',(e?.kind==='roverConvoy'?'Rover league · ':e?.kind==='districts'?'City connection · ':e?.kind==='orbitalBuild'?'Station module · ':'Cup entry · ')+tutorials[priv.tutorial][1]));

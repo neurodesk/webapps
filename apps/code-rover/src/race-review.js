@@ -39,7 +39,7 @@ function chart(names, values, t) {
   plot.height = 232;
   const c = plot.getContext('2d');
   const top = Math.max(5, ...values.flat());
-  const x = (i) => 56 + i * 44,
+  const x = (i) => 56 + i * (704/values[0].length),
     y = (n) => 182 - (132 * n) / top;
   c.fillStyle = '#10213d';
   c.fillRect(0, 0, 800, 232);
@@ -52,7 +52,7 @@ function chart(names, values, t) {
     c.fillRect(52, y(n), 714, 1);
     c.fillStyle = '#eef6ff';
   }
-  for (const i of [0, 4, 8, 12, 16]) c.fillText(i + 's', x(i) - 10, 214);
+  for (const i of [0, 1, 2, 3, 4].map(q=>q*values[0].length/4)) c.fillText(i + 's', x(i) - 10, 214);
   c.fillStyle = '#8097b3';
   c.fillRect(x(t + 1), 41, 2, 147);
   for (const [i, line] of values.entries()) {
@@ -154,11 +154,11 @@ export function privateDuel(current, prior) {
   const title = prior ? 'Compare my last two tests' : 'Compare with the ideal run';
   return disclose(
     title,
-    chart(names, [a, b], 15),
+    chart(names, [a, b], a.length-1),
     node('strong',duel.margin),
     ...duel.rows.map((r,i)=>[r,i]).filter(([r,i])=>r.pass||i===duel.pivot&&r.gain).map(([r,i])=>{
       const [,requested,safe]=current.rows[i];
-      return note(r.line+' You requested '+requested+' m/s. '+(requested>safe?'Over the limit, so you lost the whole second.':'You moved '+requested+' m.')+(prior?' Earlier request '+prior.rows[i][1]+' m/s.':''));
+      return note(r.line+' You requested '+requested+' m/s. '+(current.rows[i][5]?'Recovery stop after overspeed.':requested>safe?'Over the limit, so you lost the whole second.':'You moved '+requested+' m.')+(prior?' Earlier request '+prior.rows[i][1]+' m/s.':''));
     }),
     ...a.map((v, i) =>
       note(
@@ -169,7 +169,7 @@ export function privateDuel(current, prior) {
           ' m vs ' +
           b[i] +
           ' m · ' +
-          (current.rows[i][1] > current.rows[i][2]
+          (current.rows[i][5]?'recovery stop':current.rows[i][1] > current.rows[i][2]
             ? 'over limit, stopped'
             : 'moved ' + (v - (a[i - 1] || 0)) + ' m'),
       ),

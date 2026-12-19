@@ -1,3 +1,4 @@
+import {progressKey} from '../src/save-keys.js';
 import { semesterKey } from '../src/save-keys.js';
 import './constellation.js';
 import './living.js';
@@ -72,12 +73,11 @@ test('Visual models respond to input, seven-day recall uses local dates and repl
     await p.click('#followNext');
   }
   await expect(p.locator('#launchPanel')).toContainText('follow-up opens');
-  await p.evaluate((d) => {
-    const k = 'engg1001:rover:v23',
-      data = JSON.parse(localStorage.getItem(k));
+  await p.evaluate(([d,k]) => {
+    const data = JSON.parse(localStorage.getItem(k));
     data['trail-1'].recall[0] = d;
     localStorage.setItem(k, JSON.stringify(data));
-  }, today() - 7);
+  }, [today() - 7,progressKey]);
   await p.goto('./?today=home');
   await p.click('#dueFollow');
   await expect(p.locator('#launchPanel')).toContainText('Seven-day recall');

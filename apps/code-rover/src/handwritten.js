@@ -1,3 +1,4 @@
+import {followTopic} from './retention.js';
 import { personalPaper } from './adaptive-paper.js';
 import { mergePapers } from './control-review.js';
 import { notebookQueue } from './learning-data.js';
@@ -46,6 +47,7 @@ export function saveHandwriting(data, session) {
     const row = (data['lens-' + item.w] ??= {});
     const score =
       Number(item.paper === 'correct') + ((item.mark >> 2) & 1) + ((item.mark >> 1) & 1) + (item.mark & 1);
+    followTopic(data,item.w,item.v);
     row.papers = mergePapers(row.papers, [[session.end - session.minutes * 60000 - 300000, score, 0]]);
   }
 }
@@ -69,6 +71,9 @@ export function prepareHandwriting(start, through) {
       ),
       action('startHandwriting', 'Start reading time', () => start(minutes, through())),
     ),
+    node('strong','Full semester exam · 56 marks'),
+    note('All 14 topics, including later weeks. Read for 5 minutes, allow 10 minutes per topic and keep 10 minutes to review. Mark each part afterwards to schedule fresh checks.'),
+    action('startSemesterExam','Start full exam · 150 minutes writing',()=>start(150,14)),
   );
 }
 export function deliverHandwriting(session, question, form, clock, message, review, discard) {
@@ -82,6 +87,9 @@ export function deliverHandwriting(session, question, form, clock, message, revi
     ),
   );
   for (const [i, item] of session.items.entries()) {
+    if(session.items.length===14 && [0,5,10].includes(i)){
+      page.append(node('h3','Section '+(1+i/5)+' · '+(i===10?'16 marks · 40 minutes':'20 marks · 50 minutes')));
+    }
     const { trace, task } = question(item);
     const part = node('section');
     part.append(

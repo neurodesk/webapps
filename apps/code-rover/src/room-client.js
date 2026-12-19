@@ -39,10 +39,14 @@ export function retryDelay(failures,staff,busy,random=Math.random){
  const base=Math.min(15000,800*2**Math.min(failures,5));
  return base + Math.floor(random()*(staff?650:busy?6000:Math.min(9000,4400*failures)));
 }
+// A restored campus link should not cause another simultaneous handshake burst.
+export function returnDelay(staff, hasAnswer, random = Math.random) {
+  return staff ? 0 : Math.floor(random() * (hasAnswer ? 800 : 5000));
+}
 export function roomClient({ update, firstCommit, status, exit, pairEvent, tutorFile, press, consult,consultAck }) {
   let session, ws, retry, heartbeat, tick;
   const pending = new Map();
-  let failures = 0;
+  let failures = 0, canRetry = false;
   function remember() {
     try {
       if (session) sessionStorage.setItem(slot, JSON.stringify(session));
@@ -52,6 +56,7 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
     }
   }
   function disconnect() {
+    canRetry = false;
     clearInterval(heartbeat);
     clearTimeout(retry);
     tick = null;
@@ -79,6 +84,7 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
       snapshot;
     let alerted=false;
     socket.onopen = () => {
+      if (ws !== socket || !session) return;
       since = 0;
       if(!session.host&&!session.tutor){
         if(failures){alerted=true;socket.send(JSON.stringify({type:'link',slow:true}));}
@@ -150,10 +156,12 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
       ws = null;
       failures++;
       const wait=retryDelay(failures,session.host||session.tutor,event.code===4013);
+      canRetry=failures>=2&&event.code!==4013;
       status(
         event.code === 4013
           ? 'Busy classroom. Retrying automatically…'
           : 'Connection lost. Reconnecting automatically… Next attempt in '+Math.ceil(wait/1000)+' s. Keep this tab open.',
+        false, {retry:canRetry},
       );
       retry = setTimeout(connect, wait);
     };
@@ -190,12 +198,14 @@ export function roomClient({ update, firstCommit, status, exit, pairEvent, tutor
   window.addEventListener('online', () => {
     if (session && !ws) {
       clearTimeout(retry);
-      if(session.host||session.tutor||pending.size)connect();
-      else retry=setTimeout(connect, Math.floor(Math.random()*5000));
+      const wait=returnDelay(session.host||session.tutor,pending.size);
+      if(wait)retry=setTimeout(connect, wait);
+      else connect();
     }
   });
   return {
     resume,
+    retryNow(){if(canRetry && session && !ws)connect();},
     join,
     leave,
     backup() {

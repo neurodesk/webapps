@@ -1,3 +1,4 @@
+import {lectureReview} from './lecture-run.js';
 import {classMaterials} from './lesson-pack.js';
 import { topic, traceCard } from './study-bank.js';
 import { stageExercise } from './crew-practice.js';
@@ -153,7 +154,7 @@ export function adaptiveDesk(extract, prior, launch) {
   function refresh() {
     for (const b of [...options,...fast]) b.disabled = !enabled;
     msg.textContent = enabled
-      ? 'Launching an example shares only its code. Continue the plan when finished.'
+      ? 'Examples share only code. An alternative opens a new activity and keeps your place in the plan.'
       : 'Finish or reveal the current activity and resume before starting a recovery lesson.';
   }
   function update(s, w, busy) {
@@ -165,7 +166,7 @@ export function adaptiveDesk(extract, prior, launch) {
       choice = w - 1;
       sig = null;
     }
-    const key = JSON.stringify([s.expires, s.term]);
+    const key = JSON.stringify([s.expires, s.term,s.patterns]);
     if (key !== sig) {
       if (!priorRows || priorRows.id !== s.expires)
         priorRows = {
@@ -173,7 +174,12 @@ export function adaptiveDesk(extract, prior, launch) {
           rows: s.practiceRoom ? Array(14).fill(null) : weekSignals(prior(s.expires), extract),
         };
       const now = weekSignals([s.term || {}], extract);
-      pack.replaceChildren(classMaterials(now,recovery));
+      const review=lectureReview(s,extract(s.term||{}),(week,code)=>{
+        if(!mayLaunch(current)||!enabled||!launch('demo',week,code))return;
+        enabled=false;
+        refresh();
+      });
+      pack.replaceChildren(review,classMaterials(now,recovery));
       const active=now[w-1];
       const demo=recovery(active,w);
       const alternate=traceCard(w,12);
@@ -184,7 +190,13 @@ export function adaptiveDesk(extract, prior, launch) {
         enabled=false;
         refresh();
       }
-      fast=[example,another];
+      const paired=action('switchActivity',active&&active.hits*2>=active.n?'Try a debugging round':'Trace the values as a group',()=>{
+        const kind=active&&active.hits*2>=active.n?'worldCup':'human';
+        if(!mayLaunch(current)||!enabled||!launch(kind,w))return;
+        enabled=false;
+        refresh();
+      });
+      fast=[example,another,paired,...review.querySelectorAll('#patternDemo')];
       const rule=note(demo.why);
       const explain=action('quickExplain','Explain the rule',()=>{
         rule.hidden=!rule.hidden;

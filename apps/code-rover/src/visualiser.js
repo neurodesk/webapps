@@ -139,7 +139,8 @@ export function visualiser(run) {
           const error=steps.findIndex(s=>s.event==='exception');
           const output=steps.findIndex(s=>s.output);
           const links=item('div','','rover-choices');
-          for(const [label,to] of [['First exception',error],['First output',output],['Last recorded step',steps.length-1]]){
+          const probe=source.at(-2)==='# Pip · local checkpoint'?steps.findIndex(s=>s.event==='line'&&s.line===source.length):-1;
+          for(const [label,to] of [['Checkpoint',probe],['First exception',error],['First output',output],['Last recorded step',steps.length-1]]){
             if(to<0)continue;
             const b=item('button',label,'nd-btn nd-btn-secondary');
             b.type='button';

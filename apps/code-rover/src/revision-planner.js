@@ -1,3 +1,5 @@
+import {retentionPanel} from './retention-view.js';
+import {followTopic} from './retention.js';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { personalPaper, workbook, predictionKey, paperCue } from './adaptive-paper.js';
 import { topic, today } from './study-bank.js';
@@ -164,11 +166,12 @@ export function revisionPlanner(player, w, open) {
         if(!selected.length){feedback.textContent='Tick the topics you attempted. Blank topics keep their earlier record.';return}
         for(const {week,own,support} of selected){
           const row=data['lens-'+week]??={};
+          followTopic(data,week,1+v%20);
           row.papers=mergePapers(row.papers,[[stamp,own.filter(c=>c.checked).length,support]]);
         }
         player.save();
         record.disabled=true;guide.querySelectorAll('input').forEach(c=>c.disabled=true);
-        feedback.textContent='Self-marks saved for '+selected.length+' topics. Full marks remove one cue next time. Below three restores guidance.';
+        feedback.textContent='Self-marks saved for '+selected.length+' topics. Full marks remove one cue next time. Below three restores guidance. Reopen the calendar for 7- and 28-day checks.';
       });
       mock.append(guide, score,record,group(action('printPersonalGuide','Print marking guide',()=>output(true,true)),action('savePersonalGuide','Download marking guide',()=>output(true,false))));
       reveal.disabled = true;
@@ -188,8 +191,10 @@ export function revisionPlanner(player, w, open) {
   const context = player.data['lens-' + w]?.network;
   const q = networkQuestion(w, seed(), context);
   const support = revisionLevel(player.data, w);
-  return disclose(
+  const due=retentionPanel(player,w,open);
+  const panel=disclose(
     'Revision calendar and handwritten mock',
+    due,
     group(
       field(
         'studyLength',
@@ -219,4 +224,6 @@ export function revisionPlanner(player, w, open) {
       disclose('Check my work', codeBlock(q.working + ' → ' + q.answer), note(q.why)),
     ),
   );
+  if(due.open)panel.open=true;
+  return panel;
 }

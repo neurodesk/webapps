@@ -1,3 +1,4 @@
+import {forecastText,raceCourse} from '../src/terrain-course.js';
 import {census, emptySeason, mergeSeason, serviceHours, mergeLeague} from '../src/outpost-season.js';
 import {joinGrid} from '../src/systems-lab.js';
 import {mergeHeats,rankings,shock,bridges} from '../src/city-season.js';
@@ -12,31 +13,36 @@ export function openConnected(room, e, m) {
   if(e.kind==='roverConvoy'){
     if (m.raceGroup !== undefined) e.group = m.raceGroup;
     e.courses=[];
+    e.offers=[];
     e.seasonBook=mergeHeats(m.seasonBook,room.heats);
   }
   if (e.kind === 'relayRescue') {
     e.habitat = mergeSeason(m.habitat,room.habitat);
+    e.starts=[];
     e.carry = [census(e.habitat,e.week-1).reserve, 0, 0, 0];
   }
 }
 export function connectedPrompt(e, roll) {
   const title = connectedRounds[e.kind][e.stage];
   if (e.kind === 'roverConvoy') {
-    const demand = Array.from({ length: 16 }, (_, i) => ((roll % 12) + 5 * i + e.stage * 7) % 12);
+    const demand = raceCourse(roll,e.stage,e.gates);
     return {
       title,
       demand,
-      code: (e.week===14?'Championship final · double points':'Week '+e.week+' qualifier')+' · '+['Rocky ridge','Loaded dunes','Dust storm'][e.stage]+'\n16 sectors · one second each. Program 12 sensor decisions. Each crew earns its mean percentage of ideal distance.',
+      code: (e.week===14?'Championship final · double points':'Week '+e.week+' qualifier')+' · '+['Rocky ridge','Loaded dunes','Endurance final'][e.stage]+'\n'+
+        (e.stage===2?'Three laps of 16 seconds. Overspeed also costs the next second.':'16 sectors · one second each.')+
+        (e.gates?' Approved obstacles at each fourth sector.':'')+' Program 12 sensor decisions. Each crew earns its mean percentage of ideal distance.',
     };
   }
   const disaster=shock(e);
   e.carry=disaster.carry;
+  e.climate=true;
   const loads = [1, 3, 5, 6, 7, 8];
   const demand = loads.map((_, i) => loads[(i + (roll >>> 3)) % 6]);
   return {
     title,
     demand,
-    code: (e.week===14?'Semester rescue · ':'')+disaster.label+'\nLoads · ' + demand.join('  ') + '\nPower → water → transit → radio → power',
+    code: (e.week===14?'Semester rescue · ':'')+disaster.label+'\nLoads · ' + demand.join('  ') + '\nPower → water → transit → radio → power\nSolar adjustment · '+forecastText(e.week,e.stage),
   };
 }
 // Score one bounded run per committed seat. Only sums survive until settlement.
@@ -80,6 +86,7 @@ export function closeConnected(room, e, broad) {
     } else {
       delete e.board;
       e.courses=[];
+    e.offers=[];
       e.history = [];
       e.reveal = 'Practice race. Results need at least three entries from every crew in every heat.';
     }
@@ -100,6 +107,8 @@ export function closeConnected(room, e, broad) {
   }
   if(!broad) e.reserveCrew=true;
   const plans = e.lanes.map((l, j) => (l.n < 3 ? baseline(e, j) : l.path.map((x) => Math.round(x / l.n))));
+  // Record only public initial conditions and loads. No desk policies in replays.
+  (e.starts??=[]).push([...e.carry,Math.min(4,[...e.works].filter(Number).length),...e.prompt.demand]);
   const result = cascade(e, plans);
   e.carry = result.rows.at(-1);
   e.history.push(result.rows);
@@ -131,6 +140,8 @@ export function closeConnected(room, e, broad) {
     } else e.ending+=' Reserve crew used. No population change.';
   }
   if(e.stage===2&&e.week===14){
+    const colony=census(e.habitat);
+    e.ending+=' Semester settlement · '+colony.weeks.length+' weeks recorded · '+colony.residents+' residents · '+colony.food+' rations. '+(colony.food>=colony.residents?'One complete week in reserve.':'Plan a resupply flight.');
     const batteries=[...e.works].filter(Number).length,links=bridges(e.grid).filter(Boolean).length;
     e.ending+=' Semester finale · '+(result.ok?(earned?'City online':'Reserve crews online'):'Repair crews dispatched')+' · '+(e.restored||0)+' / 3 shifts secured · '+batteries+' battery sites and '+links+' viaducts. '+(14-batteries)+' temporary generators and '+(14-links)+' shuttle links cover missing weeks.';
   }

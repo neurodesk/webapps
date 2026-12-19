@@ -1,3 +1,4 @@
+import { isPresentation, lectureStrip, slotMinutes } from './lecture-run.js';
 import { adaptiveDesk } from './adaptive-desk.js';
 import { node, note, group, box, disclose, action } from './study-tools.js';
 import { minutes } from './autopilot.js';
@@ -96,7 +97,9 @@ export function sessionGuide(label, findings, prior, recover) {
     tick();
   });
   const clockPanel = box(header, bar, group(timing, more));
-  const desk = box(node('strong', 'Presenter controls · private'), metrics, assist.pace, recommend, assist.quick, assist.pack, assist.panel);
+  const strip=node('div');
+  let showing;
+  const desk = box(node('strong', 'Presenter controls · private'), strip,metrics, assist.pace, recommend, assist.quick, assist.pack, assist.panel);
   desk.id = 'lessonPulse';
   let clock = cueClock(),
     started,
@@ -136,6 +139,12 @@ export function sessionGuide(label, findings, prior, recover) {
     if (!s?.host) return;
     const e = s.campaign;
     const w = e?.week || s.voyage?.week || s.colony?.week || s.segment?.week || s.week || plan?.week || 1;
+    const timed=isPresentation(plan);
+    const page=timed?plan.week+'/'+cursor:null;
+    if(page!==showing){
+      showing=page;
+      strip.replaceChildren(...(timed?[lectureStrip(plan,cursor,label)]:[]));
+    }
     assist.update(s,w,busy);
     const ready = s.readiness || {};
     const n = e?.kind === 'compare' ? null : (e?.entries ?? s.responses?.n ?? s.voted);
@@ -179,7 +188,8 @@ export function sessionGuide(label, findings, prior, recover) {
     const token = [s.expires, s.round, s.segment?.id, cursor, e?.stage, e?.closed, mode].join('/');
     if (key !== token) {
       key = token;
-      duration = e?.closed ? 60 : Math.ceil((minutes(mode) * 60) / (phase ? stages[mode].length : 1));
+      const minutesHere=timed&&mode===plan.steps[cursor-1]?slotMinutes[cursor-1]:0;
+      duration = minutesHere ? (e?.closed ? (mode==='demo'?0:60) : phase?Math.floor((minutesHere-1)*60/stages[mode].length):minutesHere*60) : e?.closed ? 60 : Math.ceil((minutes(mode) * 60) / (phase ? stages[mode].length : 1));
       try {
         const [saved, total, left, paused, at] = JSON.parse(
           sessionStorage.getItem('engg1001:cue:' + s.expires) || '[]',
@@ -222,7 +232,7 @@ export function sessionGuide(label, findings, prior, recover) {
       stop();
       assist.clear();
       desk.remove();
-      started = undefined;
+      showing = started = undefined;
     },
   };
 }

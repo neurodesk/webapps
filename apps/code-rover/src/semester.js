@@ -1,4 +1,5 @@
 import {validHeats,mergeHeats,rankings,cityBrief} from './city-season.js';
+import {lecturePlan} from './lecture-run.js';
 import {connectedPlan,pilotBrief} from './connected-session.js';
 import {presentation} from './flight-director.js';
 import {validSites} from './mission-control.js';
@@ -637,6 +638,11 @@ export function semester(start, current, active) {
     editor.replaceChildren(
       field('lectureWeek', 'Plan a week', topics, week, (n) => configure(Number(n))),
       node('strong',lectures[week-1][0]),
+      group(action('presentFifty','Present Week '+week+' · 50 min',()=>{
+        if(active()){feedback.textContent='Finish the current class first.';return;}
+        start(lecturePlan(week,dataForWeek.discipline),true);
+      })),
+      note('Includes a live Python example, three challenge stages and time for a written solution. Keeps your saved plan.'),
       group(action('connectedLaunch','Teach Week '+week+' with timed cues',()=>{
         if(active()){feedback.textContent='Finish the current class first.';return}
         start({week,steps:connectedPlan(week),discipline:dataForWeek.discipline,when:''},true);

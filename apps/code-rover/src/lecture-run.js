@@ -1,0 +1,179 @@
+import { predictionModel } from './prediction-model.js';
+import { topic, traceCard } from './study-bank.js';
+import { action, box, group, note, node, disclose, codeBlock } from './study-tools.js';
+import { downloadFile } from '@neurodesk/webapp-components/file-io';
+
+export const slotMinutes = [4, 4, 7, 4, 15, 5, 6, 5];
+const cues = [
+  'State the question. Give everyone a moment to join.',
+  'Collect a prediction before showing any output.',
+  'Run the example locally. Change the input and invite a second prediction.',
+  'Trace the first check. Ask which line determines the answer.',
+  'Run three stages. Leave the last minute for the replay.',
+  'Try the same idea with new data and no help.',
+  'Ask for a handwritten solution and an edge case.',
+  'Close the slide to include the exit ticket in the notes.',
+];
+export function lecturePlan(week, discipline = 0) {
+  const task =
+    week <= 3 ? 'human' : week === 8 ? 'floodWatch' : week === 14 || week % 2 ? 'relayRescue' : 'roverConvoy';
+  const steps = ['brief', 'check', 'demo', 'explain', task, 'retry', 'paper', 'exit'];
+  const pages = steps.map((id) =>
+    id === 'brief'
+      ? 'Week ' +
+        week +
+        ' · ' +
+        topic(week) +
+        '\nPredict what changes when we alter one input. Explain the rule, test it in Python and apply it to the class challenge.'
+      : id === 'demo'
+        ? traceCard(week, 4).code
+        : null,
+  );
+  return { week, discipline, steps, pages, when: '' };
+}
+export function isPresentation(plan) {
+  if (!plan?.pages || plan.steps.length !== slotMinutes.length) return false;
+  const sample = lecturePlan(plan.week);
+  return sample.steps.every((id, i) => plan.steps[i] === id && plan.pages[i] === sample.pages[i]);
+}
+export function lectureStrip(plan, cursor, label) {
+  const index = Math.max(0, cursor - 1);
+  const line = group();
+  let minute = 0;
+  for (const [i, id] of plan.steps.entries()) {
+    const marker = node(i === index ? 'strong' : 'span', minute + '′ ' + label(id));
+    if (i === index) marker.setAttribute('aria-current', 'step');
+    line.append(marker);
+    minute += slotMinutes[i];
+  }
+  return box(
+    node('strong', '50-minute lecture · ' + (index + 1) + ' / 8 · ' + label(plan.steps[index])),
+    note(cues[index]),
+    disclose('Running order', line),
+  );
+}
+
+export function teachingNotes(s, rows) {
+  const parts = [
+    'ENGG1001 · ' + (s.practiceRoom ? 'Rehearsal · ' : '') + 'Private teaching notes',
+    'Completed tasks with at least three responses. The people answering may change.',
+  ];
+  for (const r of rows.filter((r) => r.n >= 3)) {
+    parts.push(
+      '',
+      'Week ' + r.week + ' · ' + r.label + ' · ' + r.hits + ' / ' + r.n,
+      r.hits * 2 < r.n
+        ? 'Model one step together. ' + r.advice
+        : r.hits * 10 < 7 * r.n
+          ? 'Compare two predictions in pairs. ' + r.advice
+          : 'Change an input and ask for the new result.',
+    );
+  }
+  for (const [w, version, count, total] of s.patterns || []) {
+    if (count < 3) continue;
+    const model = predictionModel(w, version);
+    parts.push(
+      '',
+      'Week ' +
+        w +
+        ' · ' +
+        (version === 5 ? 'First check' : 'Retry') +
+        ' · ' +
+        count +
+        ' of ' +
+        total +
+        ' answers fit a possible pattern. ' +
+        model.label +
+        '.',
+      model.prompt,
+    );
+  }
+  return parts.join('\n');
+}
+
+export function lectureReview(s, rows, launch) {
+  const area = node('div');
+  const charts = node('div');
+  const data = rows.filter((r) => r.n >= 3);
+  if (!data.length) return area;
+  const notes = teachingNotes(s, data);
+  for (const r of data.slice(-5)) {
+    const bar = node('progress');
+    bar.max = r.n;
+    bar.value = r.hits;
+    const title = 'W' + r.week + ' · ' + r.label + ' · ' + r.hits + ' / ' + r.n + ' correct';
+    bar.setAttribute('aria-label', title);
+    charts.append(note(title), bar);
+  }
+  const patterns = (s.patterns || []).filter((r) => r[2] >= 3);
+  const recent = patterns.at(-1);
+  if (recent) {
+    const [w, v, count, total] = recent;
+    const model = predictionModel(w, v);
+    const variant = traceCard(w, 17);
+    charts.append(
+      node(
+        'strong',
+        'Week ' +
+          w +
+          ' · ' +
+          (v === 5 ? 'First check' : 'Retry') +
+          ' · ' +
+          count +
+          ' of ' +
+          total +
+          ' answers fit “' +
+          model.label +
+          '”',
+      ),
+      note('Possible explanation only. ' + model.prompt),
+      disclose('Preview a fresh example', codeBlock(variant.code), note('Prints ' + variant.answer)),
+      action('patternDemo', 'Teach this variation', () => launch(w, variant.code)),
+    );
+  }
+  area.append(
+    disclose(
+      'Completed checks · anonymous responses',
+      charts,
+      disclose('Teaching notes', codeBlock(notes)),
+      action('saveTeachingNotes', 'Save private teaching notes', () =>
+        downloadFile(new File([notes], 'ENGG1001-teaching-notes.txt', { type: 'text/plain;charset=utf-8' })),
+      ),
+    ),
+  );
+  return area;
+}
+
+// The participant chooses when to load and run a local copy. Only the existing
+// lecturer Publish button can replace the code on the public display.
+export function demoVariants(w, editor, host) {
+  const info = note('Predict the new output. Loading another example replaces the local draft.');
+  const versions = [4, 10, 17];
+  const choices = versions.map((v, i) =>
+    action('trySlide' + v, 'Example ' + (i + 1), () => {
+      const q = traceCard(w, v);
+      if (
+        !editor.hidden &&
+        editor.value &&
+        editor.value !== q.code &&
+        !versions.some((k) => editor.value === traceCard(w, k).code) &&
+        !confirm('Replace the edits in this local draft?')
+      )
+        return;
+      const sync = document.getElementById('syncDemo');
+      if (host && sync) {
+        sync.checked = false;
+        sync.dispatchEvent(new Event('change'));
+      }
+      editor.value = q.code;
+      editor.hidden = false;
+      if (!host) document.getElementById('runFork').hidden = false;
+      editor.dispatchEvent(new Event('input'));
+      info.textContent = host
+        ? 'Example ' + (i + 1) + ' · Predict first. Run locally or select Publish now.'
+        : 'Example ' + (i + 1) + ' · Try changing one input, then run your copy.';
+      editor.focus();
+    }),
+  );
+  return disclose('Try another input · ' + topic(w), group(...choices), info);
+}

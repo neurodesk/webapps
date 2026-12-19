@@ -52,7 +52,7 @@ export function portability(player, refresh) {
       );
       labelRecall.hidden = !Object.entries(player.data).some(
         ([id, r]) => (id.startsWith('trail-') && (r.recall || r.previewed))
-          || (id.startsWith('lens-') && (r.reviews?.length || r.returns?.length || r.papers?.length || r.grid || r.study || r.network))
+          || (id.startsWith('lens-') && (r.reviews?.length || r.returns?.length || r.papers?.length || r.follow?.length || r.grid || r.study || r.network))
           || (id.startsWith('flight-') && r.application?.[2]),
       );
       confirmation.append(

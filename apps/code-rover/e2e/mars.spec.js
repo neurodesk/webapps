@@ -1,3 +1,4 @@
+import {progressKey} from '../src/save-keys.js';
 import { semesterKey } from '../src/save-keys.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -139,7 +140,7 @@ test('pen, self marking, keyboard fallback, AI reasoning gate and local tutor', 
   const diagrams = page.locator('#traceVars');
   await expect(diagrams.getByRole('img', { name: /IndexError.*first values 1/ })).toBeVisible();
   await expect(diagrams.getByRole('img', { name: /a → #1.*b → #1/ })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('engg1001:rover:v23'))).not.toContain('draft on paper');
+  expect(await page.evaluate(k=>localStorage.getItem(k),progressKey)).not.toContain('draft on paper');
 });
 test('Mars activities, tablet writing and knowledge map fit 320px with reduced motion', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });

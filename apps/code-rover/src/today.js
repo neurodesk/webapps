@@ -45,6 +45,7 @@ import { fieldwork, sorting, matrix } from './engineering-ui.js';
 import { Notebook } from './kernel.js';
 import { watchRecording } from './studio.js';
 
+import {pendingWindow} from './retention.js';
 import {dueReturn} from './control-review.js';
 import {reviewList} from './after-class.js';
 import {reviewLabel,reviewLab} from './review-lab.js';
@@ -229,10 +230,12 @@ function overview(panel, ctx) {
     $('simpleHome')?.focus();
   });
   const review=reviewList(data)[0];
+  const followWeek=names.findIndex((_,i)=>data['lens-'+(i+1)]?.follow?.some(r=>pendingWindow(r)))+1;
+  const followLabel='Delayed prediction · Week '+followWeek;
   const dueWeek=names.findIndex((_,i)=>data['lens-'+(i+1)]?.returns?.some(r=>dueReturn(r)))+1;
   const revisit='Revisit a missed rule · Week '+dueWeek;
   if(simplified){
-    const route=dueWeek?{w:dueWeek,mode:'after',time:3,why:revisit}:review&&review.rank<2?{w:review.w,mode:'after',time:3,why:reviewLabel(review)}:dailyRoute(data,w);
+    const route=followWeek?{w:followWeek,mode:'mistakes',time:3,why:followLabel}:dueWeek?{w:dueWeek,mode:'after',time:3,why:revisit}:review&&review.rank<2?{w:review.w,mode:'after',time:3,why:reviewLabel(review)}:dailyRoute(data,w);
     const go=action('startDay',draft?'Resume practice paper':live?'Return to class':'Start · '+route.time+' min',()=>draft?open('mock'):live?view('live'):open(route.mode,route.w));
     go.className='nd-btn nd-btn-primary';
     const card=box(node('strong',draft?'Finish your paper':live?'Class in progress':names[route.w-1][1],'rover-title'),note(draft?'Your original timer is still running.':live?live.label:route.why),go);
@@ -273,6 +276,7 @@ function overview(panel, ctx) {
       action('startSmall','Beginner mode',()=>open('beginner')))),
   );
   next.append(group(action('fieldToday','Engineering field labs',()=>open('fieldwork',w)),action('mistakeBook','My misconception notebook',()=>open('mistakes',w)),action('inspectNow','Execution microscope',()=>open('memory',w))));
+  if(followWeek)next.prepend(action('returnTrace',followLabel,()=>open('mistakes',followWeek)));
   if(dueWeek)next.prepend(action('reviewRule',revisit,()=>open('after',dueWeek)));
   if(review)next.prepend(action('classReview',reviewLabel(review),()=>open('after',review.w)));
   next.append(group(action('afterPractice','After class · new exam case',()=>open('after',w)),action('portfolioHome','My engineering portfolio',()=>open('showcase',w))));

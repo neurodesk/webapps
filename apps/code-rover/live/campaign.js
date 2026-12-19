@@ -207,6 +207,7 @@ export function campaignReport(room, seats, online) {
   if (!e) return { public: null };
   const view = { ...e },
     desk = {};
+  if(e.kind==='roverConvoy'&&!e.stage&&!e.closed&&e.offers)desk.circuits=e.offers.map(row=>row.slice());
   if(e.kind==='designStorm'&&!e.stage&&!e.closed)desk.shortlist=e.proposals.flatMap((n,i)=>n?[i]:[]);
   if(isCrewGame(e.kind)&&e.results.length){
     desk.released=e.results;

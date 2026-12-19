@@ -1,3 +1,4 @@
+import {followTopic,recallNeed} from './retention.js';
 import { notebookQueue, drill } from './learning-data.js';
 import { readinessRows } from './recall.js';
 import { topic, today, traceCard } from './study-bank.js';
@@ -17,7 +18,8 @@ export function practiceRoute(data, through, day = today()) {
       const count = same.reduce((sum, r) => sum + r.count, 0);
       const paper = data['lens-' + w]?.papers?.[0];
       const reasons = [];
-      let points = 0;
+      let points = recallNeed(data,w,day);
+      if(points)reasons.push(points===5?'Delayed prediction due':'Revisit a delayed prediction');
       if (issue) {
         points += 5 + Math.min(5, count);
         reasons.push(
@@ -161,6 +163,11 @@ export function pipRoute(player, week, open, execute, stop) {
         view,
         group(
           action('newPattern', 'Change the example', () => ask(item)),
+          action('schedulePip','Review in 7 and 28 days',()=>{
+            followTopic(player.data,item.w,1+(variant-1)%20);
+            player.save();
+            feedback.textContent='Scheduled on your revision calendar.';
+          }),
           action('checkAlone', 'Try an independent check', () => open('daily', item.w)),
         ),
       ),
