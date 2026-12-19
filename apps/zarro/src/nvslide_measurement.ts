@@ -287,19 +287,27 @@ function slicePlaneToleranceMM(
   ) {
     return 0.5
   }
-  const invSpacing = Math.hypot(
-    planeNormal[0] / voxelSpacingMM[0],
-    planeNormal[1] / voxelSpacingMM[1],
-    planeNormal[2] / voxelSpacingMM[2],
-  )
-  if (!Number.isFinite(invSpacing) || invSpacing <= 0) return 0.5
-  return (0.5 / invSpacing) * (1 + 1e-6) + Number.EPSILON
+  // Match NiiVue's slice-plane tolerance (`0.5 / |grad_k · n|` along the voxel
+  // axis best aligned with the plane normal), assuming axis-aligned voxel axes.
+  let bestAlignment = -1
+  let bestInvSpacing = 0
+  for (let axis = 0; axis < 3; axis++) {
+    const alignment = Math.abs(planeNormal[axis])
+    if (alignment > bestAlignment) {
+      bestAlignment = alignment
+      bestInvSpacing = alignment / voxelSpacingMM[axis]
+    }
+  }
+  if (!Number.isFinite(bestInvSpacing) || bestInvSpacing <= 0) return 0.5
+  return (0.5 / bestInvSpacing) * (1 + 1e-6) + Number.EPSILON
 }
 
 /**
  * Pick the nearest visible measureLine annotation on the given 2D slice tiles.
  * Used as a fallback when an annotation was committed after the last rendered
  * frame and NiiVue's cached `annotationScreenShapes` has not caught up yet.
+ * Measures to the segment centre line within the clicked tile rect (slightly
+ * stricter than NiiVue's stroked-polygon hit test).
  */
 export function pickMeasurementAnnotationOnTiles(
   point: NvSlidePoint,
@@ -350,9 +358,13 @@ export function pickMeasurementAnnotationOnTiles(
       ) {
         continue
       }
+      const { start: shapeStart, end: shapeEnd } = annotation.shape
+      if (shapeStart.x === shapeEnd.x && shapeStart.y === shapeEnd.y) {
+        continue
+      }
       const anchorMM =
         annotation.anchorMM ??
-        slice2DToWorldMM(annotation.shape.start, annotation.slicePosition, axes)
+        slice2DToWorldMM(shapeStart, annotation.slicePosition, axes)
       const planeDistance = Math.abs(
         (anchorMM[0] - planePoint[0]) * planeNormal[0] +
           (anchorMM[1] - planePoint[1]) * planeNormal[1] +
@@ -360,12 +372,12 @@ export function pickMeasurementAnnotationOnTiles(
       )
       if (planeDistance > planeTolerance) continue
       const start = projectWorldMMToTileCanvas(
-        slice2DToPlaneMM(annotation.shape.start, axes, planeNormal, planePoint),
+        slice2DToPlaneMM(shapeStart, axes, planeNormal, planePoint),
         mvp,
         ltwh,
       )
       const end = projectWorldMMToTileCanvas(
-        slice2DToPlaneMM(annotation.shape.end, axes, planeNormal, planePoint),
+        slice2DToPlaneMM(shapeEnd, axes, planeNormal, planePoint),
         mvp,
         ltwh,
       )

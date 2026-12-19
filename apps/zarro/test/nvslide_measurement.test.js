@@ -244,3 +244,82 @@ test('picks the nearest unrendered measureLine on coronal and sagittal tiles', (
   assert.equal(hit.index, 1)
   assert.ok(Math.abs(hit.distance - 3) < 1e-9)
 })
+
+test('matches NiiVue oblique plane tolerance and ignores zero-length lines', () => {
+  // Oblique axial tile with normal (0.6, 0, 0.8) and 1 mm voxels:
+  // dominant axis is Z (|n_z| = 0.8), so tolerance is 0.5 / 0.8 = 0.625 mm.
+  // An MVP that mixes Z into screen Y verifies slice2DToPlaneMM solves Z on the plane.
+  const obliqueMvp = [
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0.5, 0, 0,
+    0, 0, 0, 1,
+  ]
+  const obliqueTile = {
+    axCorSag: 0,
+    leftTopWidthHeight: [0, 0, 200, 200],
+    mvpMatrix: obliqueMvp,
+    planeNormal: [0.6, 0, 0.8],
+    planePoint: [0, 0, 0],
+  }
+  const zeroLength = {
+    id: 'zero',
+    sliceType: 0,
+    slicePosition: 0,
+    anchorMM: [0, 0, 0],
+    shape: {
+      type: 'measureLine',
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 0 },
+    },
+  }
+  const atLimit = {
+    id: 'at-limit',
+    sliceType: 0,
+    slicePosition: 0,
+    // Perpendicular distance along (0.6, 0, 0.8) is 0.625 mm (exact tolerance limit).
+    anchorMM: [0.375, 0, 0.5],
+    shape: {
+      type: 'measureLine',
+      start: { x: 0, y: 0 },
+      end: { x: 0.8, y: 0 },
+    },
+  }
+  const beyondLimit = {
+    id: 'beyond-limit',
+    sliceType: 0,
+    slicePosition: 0,
+    // Perpendicular distance is 0.65 mm (> 0.625 mm).
+    anchorMM: [0.39, 0, 0.52],
+    shape: {
+      type: 'measureLine',
+      start: { x: 0, y: 0 },
+      end: { x: 0.8, y: 0 },
+    },
+  }
+
+  // For end (x=0.8, y=0) on plane 0.6*x + 0.8*z = 0, z = -0.6.
+  // Under obliqueMvp, ndcX = 0.8 -> canvasX = 180;
+  // ndcY = y + 0.5*z = -0.3 -> canvasY = (1 - (-0.3)) * 100 = 130.
+  // Start (0, 0) -> (100, 100), so midpoint is (140, 115).
+  assert.equal(
+    pickMeasurementAnnotationOnTiles(
+      { x: 100, y: 100 },
+      [zeroLength],
+      [obliqueTile],
+      12,
+      [1, 1, 1],
+    ),
+    null,
+  )
+  const hitAtLimit = pickMeasurementAnnotationOnTiles(
+    { x: 140, y: 115 },
+    [beyondLimit, atLimit],
+    [obliqueTile],
+    6,
+    [1, 1, 1],
+  )
+  assert.ok(hitAtLimit)
+  assert.equal(hitAtLimit.index, 1)
+  assert.ok(hitAtLimit.distance < 1e-9)
+})

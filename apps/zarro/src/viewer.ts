@@ -5027,8 +5027,9 @@ function handleMeasurementContextMenu(event: MouseEvent): void {
   // nv.annotations while its screen shape still waits for the next
   // requestAnimationFrame render (or shows the superseded drag preview ID).
   const renderedIds = new Set(nv.annotationScreenShapes.map((shape) => shape.id))
+  const isHidden = nv.annotationIsHidden
   const unrendered = measurements.filter(
-    (annotation) => !renderedIds.has(annotation.id),
+    (annotation) => !renderedIds.has(annotation.id) && !isHidden?.(annotation),
   )
   if (unrendered.length > 0) {
     const pixDims = nv.volumes[0]?.pixDimsRAS
