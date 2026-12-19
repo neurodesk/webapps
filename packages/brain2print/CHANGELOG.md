@@ -1,5 +1,11 @@
 # @neurodesk/brain2print
 
+## 0.7.20261219
+
+### Minor Changes
+
+- 5f9182d: Add `scanner.json` bindings and `--report <file>` support to six more MRI portable CLIs (Wave 3: `brain2print`, `browserqc`, `dwi2trx`, `easy-mp2rage`, `hmc`, `noddi`) for zero-rebuild deployment on Philips PRIDE and GE SIGNAWorks scanner consoles.
+
 ## 0.6.20261124
 
 ### Minor Changes

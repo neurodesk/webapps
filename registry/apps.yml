@@ -6852,3 +6852,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: b1-b0-mapping
+    path: b1-b0-mapping
+    catalog: neuro
+    also_in: [preclinical, msk]
+    title: B1+ & B0 Field Mapping
+    description: Map MRI transmit B1+ (AFI, DAM, Bloch-Siegert) and B0.
+    categories: [quantitative-mri]
+    keywords: [B1+, B1, B0, AFI, actual flip-angle imaging, DAM, double-angle method, Bloch-Siegert, field map, phase unwrapping, Laplacian, sunwrap, qMRLab, MRI]
+    anatomy: [brain, any]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

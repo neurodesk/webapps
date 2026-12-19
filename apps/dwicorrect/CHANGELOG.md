@@ -8,6 +8,11 @@
 
 ### Patch Changes
 
+- Add a BSD-3-Clause dipy OLS fibre-direction option (`directionFit: "ols"`) to `@neurodesk/noddi` (matching dipy `TensorModel(fit_method="OLS")`, while keeping `"wls"` as the default for AMICO 1.5.4 compatibility).
+
+  Fix `dwi-shoreline` post-estimation shell alignment (PEAS) to evaluate mutual information on the interior brain mask (`domain.mask`) instead of the 3-voxel dilated domain (eliminating a boundary `NaN → 0` cliff), and add an opt-in `--peas_pe` flag (`Options::peas_pe_only`) that restricts PEAS to PE-axis translation when interspersed `b0` volumes already anchor 6-DOF head motion across a uniform-polarity shell.
+
+  - @neurodesk/sdc@0.7.20261219
 - - Add app-level `LICENSE` and `NOTICE` files for `zarro`, `disconnectome` (including HCP1065 CC BY-SA 4.0 and WU-Minn HCP acknowledgment terms), `me-ica`, `dwicorrect`, and `fastprep`, and commit the accompanying GPL-3.0 text beside `apps/spinalcordtoolbox/vendor/sct/LICENSE`.
   - Automatically stage app, non-MIT workspace dependency, runtime npm dependency, and copyleft corresponding-source license/notice files into composite sites, desktop suites, and standalone release ZIPs, backed by automated license consistency contract tests.
 - Updated dependencies

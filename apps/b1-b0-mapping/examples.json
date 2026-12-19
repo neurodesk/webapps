@@ -1,0 +1,112 @@
+[
+  {
+    "id": "human-brain-afi",
+    "label": "3T human brain AFI B1+ (qMRLab, 20/100 ms)",
+    "description": "In-vivo 3T human brain 3D slab-selective Actual Flip-Angle Imaging (88x128x32, 2x2x5 mm, TR1=20 ms, TR2=100 ms, FA=60 deg) from qMRLab (OSF csjgx v9, CC BY 4.0, re-headered to mm units with descrip scrubbed).",
+    "expectedResult": "Produces 135,408 valid AFI voxels (140,281 masked, 4,873 out-of-domain) with median smoothed relative B1+ = 0.892 (raw = 0.905).",
+    "source": "qMRLab b1_afi demo dataset (OSF csjgx v9, parent project tmdfu)",
+    "license": "CC BY 4.0",
+    "citation": "Karakuzu A, Boudreau M, Duval T, et al. qMRLab: Quantitative MRI analysis, under one umbrella. JOSS. 2020;5(53):2343. doi:10.21105/joss.02343",
+    "attributionUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/README.md",
+    "files": [
+      {
+        "role": "primary",
+        "name": "afi_human_brain_tr1.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/afi_human_brain_tr1.nii.gz",
+        "sha256": "90b3e7bcb5b70f7fcbdf022628b5c079175ff359ee3d3a54131d454ef780c72a",
+        "bytes": 472031
+      },
+      {
+        "role": "secondary",
+        "name": "afi_human_brain_tr2.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/afi_human_brain_tr2.nii.gz",
+        "sha256": "70e9e7df1869b749886f4b2e96f65d36ca8091ce87a62852106224469108aac8",
+        "bytes": 463535
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "mode": "b1_afi",
+        "nominalFlipDeg": 60,
+        "tr1Ms": 20,
+        "tr2Ms": 100,
+        "maskThresholdFraction": 0.1,
+        "smoothingFwhmMm": 6
+      }
+    }
+  },
+  {
+    "id": "human-brain-dam",
+    "label": "3T human brain DAM B1+ (qMRLab, 60/120 deg)",
+    "description": "In-vivo multi-slice 3D human brain Double-Angle Method EPI (128x128x50, 2.0x2.0x2.4 mm, FA=60/120 deg) from qMRLab (OSF kytxw v1, CC BY 4.0).",
+    "expectedResult": "Produces 253,214 valid DAM voxels (253,697 masked, 483 out-of-domain) with median smoothed relative B1+ = 0.860 (raw = 0.867).",
+    "source": "qMRLab b1_dam multi-slice dataset (OSF kytxw v1, parent project tmdfu)",
+    "license": "CC BY 4.0",
+    "citation": "Karakuzu A, Boudreau M, Duval T, et al. qMRLab: Quantitative MRI analysis, under one umbrella. JOSS. 2020;5(53):2343. doi:10.21105/joss.02343",
+    "attributionUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/README.md",
+    "files": [
+      {
+        "role": "primary",
+        "name": "dam_human_brain_60deg.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/dam_human_brain_60deg.nii.gz",
+        "sha256": "9c555f398c776c3f6c46b0b24b93cc3505e985c171aca0a11e3cadc90073fbdb",
+        "bytes": 859470
+      },
+      {
+        "role": "secondary",
+        "name": "dam_human_brain_120deg.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/dam_human_brain_120deg.nii.gz",
+        "sha256": "1ce740051acc17fe9e7bfb6755450fc400b36429bd849567a41525cb93ab6680",
+        "bytes": 896998
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "mode": "b1_dam",
+        "nominalFlipDeg": 60,
+        "maskThresholdFraction": 0.1,
+        "smoothingFwhmMm": 6
+      }
+    }
+  },
+  {
+    "id": "human-brain-b0-narps",
+    "label": "3T human brain dual-echo B0 (NARPS, dTE 2.46 ms)",
+    "description": "In-vivo 3T Siemens Prisma human brain dual-echo GRE fieldmap (106x106x33, 2.0x2.0x4.8 mm, TE1=4.92 ms, TE2=7.38 ms, dTE=2.46 ms) from OpenNeuro ds001734@1.0.5 (NARPS, CC0).",
+    "expectedResult": "Produces 153,098 valid dual-echo B0 voxels with congruent 3D Laplacian unwrapping, median B0 = +0.89 Hz (+0.007 ppm) and IQR [-13.50, +9.03] Hz.",
+    "source": "OpenNeuro ds001734@1.0.5 (NARPS sub-001 fmap)",
+    "license": "CC0 1.0",
+    "citation": "Botvinik-Nezer R, Iwanir R, Holzmeister F, et al. fMRI data of mixed gambles from the Neuroimaging Analysis Replication and Prediction Study. Scientific Data. 2019;6:106. doi:10.1038/s41597-019-0113-7",
+    "attributionUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/README.md",
+    "files": [
+      {
+        "role": "primary",
+        "name": "b0_narps_sub001_phasediff.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_phasediff.nii.gz",
+        "sha256": "bf54aa76a48d59515afc444ad7bf31c8a12381aa16ea3e4a70890efe5b0db01f",
+        "bytes": 592807
+      },
+      {
+        "role": "magnitude",
+        "name": "b0_narps_sub001_magnitude1.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_magnitude1.nii.gz",
+        "sha256": "fe998b074c9f4c9f9bd79417e9baad7b556080b78092304a1c8c53ca81b23561",
+        "bytes": 470227
+      }
+    ],
+    "automation": {
+      "operation": "analyze",
+      "parameters": {
+        "mode": "b0_dual_echo",
+        "deltaTeMs": 2.46,
+        "fieldStrengthT": 3,
+        "phaseUnits": "auto",
+        "unwrapMethod": "laplacian_congruent",
+        "maskThresholdFraction": 0.1,
+        "smoothingFwhmMm": 0
+      }
+    }
+  }
+]

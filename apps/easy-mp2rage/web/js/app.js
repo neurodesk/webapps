@@ -33,7 +33,7 @@ function ensureWasm() {
 
 const $ = (s) => document.querySelector(s);
 const log = (message) => technicalLog.log(message);
-const APP_VERSION = "0.8.20261124";
+const APP_VERSION = "0.9.20261219";
 function currentAppVersion() {
   return (
     document.querySelector("script[data-app-version]")?.dataset.appVersion

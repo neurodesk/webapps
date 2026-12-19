@@ -1,7 +1,5 @@
 ---
-"@neurodesk/noddi": minor
 "@neurodesk/shoreline": minor
-"dwicorrect": patch
 ---
 
 Add a BSD-3-Clause dipy OLS fibre-direction option (`directionFit: "ols"`) to `@neurodesk/noddi` (matching dipy `TensorModel(fit_method="OLS")`, while keeping `"wls"` as the default for AMICO 1.5.4 compatibility).
