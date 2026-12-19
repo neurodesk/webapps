@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/lst-ai",
-  "version": "0.2.0",
+  "version": "0.2.20261219",
   "description": "LST-AI multiple sclerosis lesion segmentation and McDonald criteria annotation for browsers and the command line",
   "type": "module",
   "license": "Apache-2.0",
