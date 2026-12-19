@@ -55,6 +55,7 @@ import { design, hearing } from '../src/contests.js';
 import {task as repair,cityGoal,golf,golfResult,mystery} from '../src/fleet.js';
 import {series} from '../src/measurements.js';
 import { markingExample } from '../src/recall.js';
+import { lessons, exampleCode } from '../src/illustrated-lessons.js';
 
 const indexURL = fileURLToPath(new URL('../public/kernel/', import.meta.url));
 const py = await loadPyodide({ indexURL, stdout() {}, stderr() {} });
@@ -71,6 +72,21 @@ def evaluate(code, expr='None'):
 `);
 const run = (code, expr) => JSON.parse(py.runPython(`evaluate(${JSON.stringify(code)}, ${JSON.stringify(expr || 'None')})`));
 import {missions} from '../src/missions.js';
+for (const pair of lessons) {
+  for (const item of pair) {
+    for (const changed of [false, true]) {
+      const code = exampleCode(item, changed);
+      const plot = code.includes('plt.show()');
+      const [printed, axes] = run(code, plot ? '[plt.gca().get_xlabel(), plt.gca().get_ylabel(), plt.gca().lines[0].get_xdata().tolist()]' : 'None');
+      assert.equal(printed, changed ? item.other : item.output, item.title);
+      if (plot) {
+        assert.deepEqual(axes, ['Time (s)', 'Position (m)', [0, changed ? 2 : 1, 4]]);
+        py.runPython("import matplotlib.pyplot as plt\nplt.close('all')");
+      }
+    }
+  }
+}
+console.log('Illustrated lectures · all 28 worked examples and 28 changed programs verified in Python.');
 import {simulations,scenario,examplePlan,sampleCode,controller,simulate as runSimulation} from '../src/simulator.js';
 import {problem} from '../src/prediction.js';
 import {intermediate,targeted} from '../src/pip-working.js';

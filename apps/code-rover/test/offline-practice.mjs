@@ -40,6 +40,12 @@ try {
   await expect(cold.locator('#labResult')).toContainText('Alarms', { timeout: 100000 });
   await expect(cold.locator('#studyPanel img')).toBeVisible();
   console.log('Cold offline page executed NumPy and plotted a Matplotlib chart.');
+  await cold.goto(url + '?today=slides&week=8');
+  await cold.locator('summary').filter({ hasText: 'Illustrated examples' }).click();
+  await expect(cold.locator('[data-lesson="8/0/0"] svg')).toBeVisible();
+  await cold.click('#studyFigureRun');
+  await expect(cold.locator('#studyFigureRun + div')).toHaveText('[8, 5, 9]', { timeout: 95000 });
+  console.log('Offline Week 8 illustration and Python slice verified.');
   await cold.goto(url+'?today=simulator&week=8');
   await cold.click('#simReference');
   await cold.click('#trySimulation');

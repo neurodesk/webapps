@@ -76,9 +76,18 @@ export function readyPage(id, p) {
       : !!p.trim())
   );
 }
+// The room carries only a selection into the built-in lessons. The first
+// frame of Explain is the existing walkthrough of the class prediction.
+export const firstFrame = (part) => part === 'explain' ? -1 : 0;
+export const lastFrame = 4;
+export function hasBoard({ part, board, frame }) {
+  return (part === 'brief' || part === 'explain') && (board === 0 || board === 1) &&
+    Number.isInteger(frame) && frame >= firstFrame(part) && frame <= lastFrame;
+}
 export function publicSlide(s) {
   const { id, part, week } = s;
-  if (part === 'brief') return { id, part, week, page: s.page };
+  const visual = hasBoard(s) ? { board: s.board, frame: s.frame } : {};
+  if (part === 'brief') return { id, part, week, page: s.page, ...visual };
   if (part === 'opinion' || part === 'showTotals')
     return {
       id,
@@ -87,5 +96,5 @@ export function publicSlide(s) {
       page: [...s.page],
       ...(part === 'showTotals' && s.tally ? { tally: [...s.tally] } : {}),
     };
-  return { id, part, week };
+  return { id, part, week, ...visual };
 }

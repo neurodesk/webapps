@@ -1,8 +1,10 @@
 import { duration } from '../live/engine.js';
 import { lectures } from './autopilot.js';
-import { starterPage } from './deck.js';
+import { starterPage, firstFrame } from './deck.js';
 import { stages } from './festival.js';
-import { cues, isPresentation, lectureDurations, lecturePlan, teachingNotes } from './lecture-run.js';
+import { boardAt, cues, isPresentation, lectureDurations, lecturePlan, teachingNotes } from './lecture-run.js';
+import { exploreBoard } from './lesson-board.js';
+import { notesPanel, promptsForWeek, materials } from './lesson-guide.js';
 import { classMaterials } from './lesson-pack.js';
 import { slide, slides } from './seminar.js';
 import { topic, traceCard } from './study-bank.js';
@@ -23,6 +25,9 @@ function previewStep(plan, i, label) {
   const { week, steps, pages, forks } = plan;
   const part = steps[i];
   const page = pages?.[i] ?? starterPage(part);
+  const board = boardAt(plan, i);
+  if (board !== undefined)
+    return exploreBoard({ week, part, page, board, frame: firstFrame(part) }, 'previewFigure');
   if (['brief', 'opinion'].includes(part) || slides.some(([id]) => id === part))
     return slide({ week, part, page });
   const content = box(node('strong', label(part), 'rover-title'));
@@ -71,7 +76,7 @@ function runningOrder(plan, label, practice, works) {
     next.disabled = i === buttons.length - 1;
     at.textContent = 'Preview · ' + (i + 1) + ' of ' + buttons.length;
     content.replaceChildren(previewStep(plan, i, label));
-    if (timed) content.append(node('span', cues[i]));
+    if (timed) content.append(node('span', cues[i]), notesPanel(plan.week, i));
   }
   at.setAttribute('aria-live', 'polite');
   list.append(node('strong', 'Running order · ' + elapsed + ' min'), ...buttons);
@@ -176,6 +181,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
   const root = node('div', '', 'rover-stack');
   const selector = field('lectureWeek', 'Teaching week', topics, 1, (value) => configure(Number(value)));
   const overview = node('div', '', 'rover-stack');
+  const resources = node('div');
   const results = node('div', '', 'rover-stack');
   results.id = 'teachResults';
   const past = node('div', '', 'rover-stack');
@@ -186,7 +192,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
   const nav = group(...buttons);
   nav.setAttribute('role', 'group');
   nav.setAttribute('aria-label', 'Teaching tasks');
-  root.append(nav, selector, feedback, overview, editor, venue, past);
+  root.append(nav, selector, feedback, overview, resources, editor, venue, past);
   let mode = 'present';
   let draft;
   let standard = false;
@@ -203,6 +209,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
     for (const [i, button] of buttons.entries()) button.setAttribute('aria-pressed', String(modes[i][0] === mode));
     editor.hidden = mode !== 'prepare';
     past.hidden = mode !== 'review';
+    resources.hidden = mode === 'review';
     venue.hidden = mode !== 'rehearse';
     overview.hidden = !['present', 'rehearse'].includes(mode);
     if (draft && !overview.hidden) preview();
@@ -218,7 +225,7 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
       practice ? 'Open rehearsal room' : 'Present Week ' + week + ' · ' + lectureDurations(plan).reduce((a, b) => a + b) + ' min',
       () => start(plan, practice),
     );
-    header.append(node('strong', lectures[week - 1][0], 'rover-goal'), live);
+    header.append(node('strong', isPresentation(plan) ? promptsForWeek[week - 1][0] : lectures[week - 1][0], 'rover-goal'), live);
     overview.replaceChildren();
     if (!isPresentation(draft)) {
       const choice = field('lectureSource', 'Sequence', [['plan', 'My weekly plan'], ['standard', '50-minute lecture']],
@@ -243,6 +250,8 @@ export function teachWorkspace({ topics, label, configure, start, readWorks, rea
   function configurePlan(value) {
     draft = value;
     standard = false;
+    const lesson = lecturePlan(value.week);
+    resources.replaceChildren(materials(value.week, lesson, label, lectureDurations(lesson)));
     selector.querySelector('select').value = String(draft.week);
     select(mode);
   }

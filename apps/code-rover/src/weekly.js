@@ -15,6 +15,7 @@ import {
 } from './study-tools.js';
 import { animation } from './voyage-art.js';
 import { notebookCell, pick } from './practice-studio.js';
+import { studyBoards } from './lesson-board.js';
 
 // Handbook topics only. Applied classes, practicals and quizzes follow the
 // proposed S1 timetable independently of the current lecture number.
@@ -341,6 +342,6 @@ export function interactiveSlides(panel, ctx) {
       stage = passed ? 2 : 1;
     }
   }
-  panel.append(path, message);
+  panel.append(studyBoards(w, execute), path, message);
   show();
 }

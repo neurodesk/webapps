@@ -1,5 +1,5 @@
 import {predictionModel} from '../src/prediction-model.js';
-import {publicSlide,readyPage} from '../src/deck.js';
+import {publicSlide,readyPage,hasBoard,firstFrame} from '../src/deck.js';
 import { traceCard } from '../src/study-bank.js';
 import { simulate } from '../src/fieldwork.js';
 
@@ -20,8 +20,20 @@ export function prompts(segment) {
 export function teaching(room, seat, msg) {
   if (msg.round !== room.weeks.length || msg.phase !== room.phase) return false;
   const step = room.segment?.id || 0;
+  if (msg.type === 'illustrate') {
+    const last = room.segment;
+    if (seat || !open(room) || room.hold || !last || msg.step !== step ||
+        msg.pauseId !== (room.pauseId || 0) || !hasBoard(last) ||
+        msg.from !== last.frame || !Number.isInteger(msg.to) || Math.abs(msg.to - msg.from) !== 1 ||
+        !hasBoard({ ...last, frame: msg.to })) return false;
+    // Keep the step identity, timer, matched-check baseline and plan cursor.
+    room.segment = { ...last, frame: msg.to };
+    return 'room';
+  }
   if (msg.type === 'slide' && !seat) {
     if (!open(room) || msg.step !== step || !validWeek(msg.week) || !parts.includes(msg.part)) return false;
+    const visual = msg.board === undefined ? {} : { board: msg.board, frame: firstFrame(msg.part) };
+    if (msg.board !== undefined && !hasBoard({ part: msg.part, ...visual })) return false;
     if (msg.part === 'field' && !contests.includes(msg.week)) return false;
     const last = room.segment;
     if(msg.part==='showTotals'){
@@ -32,11 +44,11 @@ export function teaching(room, seat, msg) {
     }
     if(['brief','opinion'].includes(msg.part)){
       if(!readyPage(msg.part,msg.page))return false;
-      room.segment={id:step+1,week:msg.week,part:msg.part,page:msg.page,...(msg.part==='opinion'?{counts:[0,0,0]}:{})};
+      room.segment={id:step+1,week:msg.week,part:msg.part,page:msg.page,...visual,...(msg.part==='opinion'?{counts:[0,0,0]}:{})};
       return 'room';
     }
     const baseline = msg.part === 'check' ? step + 1 : last?.week === msg.week ? last.baseline : undefined;
-    room.segment = { part: msg.part, week: msg.week, id: step + 1, baseline };
+    room.segment = { part: msg.part, week: msg.week, id: step + 1, baseline, ...visual };
     return 'room';
   }
   if (msg.type === 'field' && seat && open(room) && step && msg.step === step && room.segment.part === 'field') {
@@ -108,7 +120,7 @@ export function publicLesson(room, seats) {
   const field = segment?.part === 'field' ? seats.filter(s => s.field?.step === segment.id)
     .sort((a, b) => b.field.score - a.field.score || a.id - b.id)
     .slice(0, 10).map(s => ({ name: s.name, score: s.field.score })) : undefined;
-  return { segment:segment&&['brief','opinion','showTotals'].includes(segment.part)?publicSlide(segment):segment, wall, field };
+  return { segment:segment&&(['brief','opinion','showTotals'].includes(segment.part)||hasBoard(segment))?publicSlide(segment):segment, wall, field };
 }
 
 // Snapshot once after a successful transition, never on an incoming ballot.

@@ -1,4 +1,5 @@
 import {sessionGuide} from './connected-session.js';
+import { boardAt } from './lecture-run.js';
 import {findings,controlPad} from './teaching-desk.js';
 import {starterPage,readyPage} from './deck.js';
 import {decisionPanel} from './lesson-flow.js';
@@ -209,7 +210,7 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     startRoom(practice);
   }
   $('startScheduled').onclick = () => book.startScheduled(() => view('tutor'));
-  function play(mode, week, project = discipline,page) {
+  function play(mode, week, project = discipline,page,board) {
     if (!state?.host) return false;
     const step = state.segment?.id || 0;
     if (mode === 'vote') {
@@ -227,11 +228,11 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     if(mode==='opinion'||mode==='brief'){
       page??=starterPage(mode);
       if(!readyPage(mode,page)){alert('Complete this presentation step in Teach before presenting.');return false;}
-      return send({type:'slide',week,step,part:mode,page});
+      return send({type:'slide',week,step,part:mode,page,board});
     }
     if (titleOf(mode)) return campaign.launch(mode,week);
     if (operations.some(([kind])=>kind===mode)) return voyage.launch(mode,week);
-    if (!games.includes(mode)) return send({ type: 'slide', week, step, part: mode });
+    if (!games.includes(mode)) return send({ type: 'slide', week, step, part: mode, board });
     return send({
       type: 'launch',
       week,
@@ -267,7 +268,8 @@ export function classroomTools({ hosted, warmed, project,openPractice,player,awa
     }
     if (!mode) return;
     $('liveWeek').value = plan.week;
-    if (play(mode, plan.week, plan.discipline,extra?code:chosen?undefined:plan.pages?.[index])) {
+    if (play(mode, plan.week, plan.discipline,extra?code:chosen?undefined:plan.pages?.[index],
+      extra || chosen ? undefined : boardAt(plan, index))) {
       waiting = { evidence,next:extra?cursor:index+1, step: state.segment?.id || 0, round: state.round };
       refreshPlan();
       clearTimeout(unlock);

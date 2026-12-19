@@ -200,7 +200,8 @@ export function controlPad(read, startDemo) {
     button.closest('details').open=true;
     button.focus();
   });
-  const commands=group(forward,hold,predict,action('presentScreen','Open projector',()=>$('openDisplay').click()),action('presentPaper','Paper fallback',()=>paper.click()));
+  const diagram = action('presentFigure', 'Trace the example', () => $('classFigureNext')?.click());
+  const commands=group(diagram,forward,hold,predict,action('presentScreen','Open projector',()=>$('openDisplay').click()),action('presentPaper','Paper fallback',()=>paper.click()));
   function destination(s) {
     if(s.prediction)return s.prediction.closed?(!s.prediction.ran&&$('runCorrection'))||$('resumePrediction'):$('closePrediction');
     if (s.hold) return null;
@@ -243,6 +244,10 @@ export function controlPad(read, startDemo) {
     const s = read();
     if (!s?.host) return;
     const current=destination(s);
+    const nextFrame = $('classFigureNext');
+    diagram.hidden = !nextFrame;
+    diagram.disabled = !!s.hold || !nextFrame || nextFrame.disabled || !!current?.disabled;
+    if (nextFrame) diagram.textContent = nextFrame.textContent;
     forward.disabled=!current||current.disabled||current.hidden;
     forward.textContent=current?.textContent||'Choose an activity';
     hold.textContent=s.hold?'Resume':'Pause';

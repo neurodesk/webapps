@@ -1,0 +1,151 @@
+import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { boardPage, exampleCode, lessons } from '../src/illustrated-lessons.js';
+
+async function download(page, selector) {
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
+  return readFile(await file.path(), 'utf8');
+}
+
+test('Illustrated 20 · preview and private guide stay separate from the student materials', async ({ page }) => {
+  const [first, second] = lessons[7];
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto('./?teach=present&week=8');
+  const preview = page.locator('#teachPreview');
+  await expect(preview.locator('[data-lesson="8/0/0"]')).toContainText(first.ask);
+  await expect(preview.getByRole('img')).toHaveAccessibleName(/.+/);
+  await page.locator('#previewFigureNext').press('Enter');
+  await expect(page.locator('#previewFigureNext')).toBeFocused();
+  await expect(preview).toContainText(first.rule);
+  await page.locator('#previewFigureBack').press('Enter');
+  await expect(preview).toContainText(first.ask);
+  await page.click('#teachStep3');
+  await expect(preview).toContainText('First check');
+  await page.click('#previewFigureNext');
+  await expect(preview).toContainText(second.ask);
+  expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.locator('summary').filter({ hasText: 'Teaching materials · standard lecture' }).click();
+  const notes = await download(page, '#speakerScript');
+  const book = JSON.parse(await download(page, '#exampleBook'));
+  for (const item of [first, second]) {
+    expect(notes).toContain(item.cue);
+    expect(notes).toContain(item.because);
+    expect(JSON.stringify(book)).not.toContain(item.cue);
+  }
+  expect(book.cells.filter((c) => c.cell_type === 'code')).toHaveLength(4);
+  await page.evaluate(() => { window.open = () => null; });
+  await page.click('#exampleSheet');
+  await expect(page.locator('#materialsNotice')).toContainText('Allow pop-ups');
+});
+
+test('Illustrated 20 · students can predict, change inputs and run an example at their own pace', async ({ page }) => {
+  test.setTimeout(130000);
+  await page.goto('./?today=slides&week=1');
+  const panel = page.locator('details').filter({ has: page.locator('#studyCase') }).last();
+  await page.locator('summary').filter({ hasText: 'Illustrated examples' }).click();
+  await expect(panel).toContainText(lessons[0][0].ask);
+  for (let i = 0; i < 3; i++) await page.click('#studyFigureNext');
+  await expect(panel.locator('mark')).toHaveText('start = 8');
+  await page.click('#studyFigureRun');
+  await expect(panel.locator('#studyFigureRun')).toBeEnabled({ timeout: 110000 });
+  await expect(panel.locator('#studyFigureRun + div')).toHaveText('14');
+  await page.selectOption('#studyCase', '1');
+  await expect(panel).toContainText(lessons[0][1].ask);
+  await expect(panel.locator('mark')).toHaveCount(0);
+});
+
+test('Illustrated 20 · all diagrams, programs and results fit a presentation screen', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('./?display=1#test-lesson');
+  await expect(page.getByText('Waiting for the lecturer display…')).toBeVisible();
+  const slides = lessons.flatMap((cases, i) => cases.flatMap((_, board) =>
+    Array.from({ length: board ? 6 : 5 }, (__, n) => ({
+      week: i + 1, part: board ? 'explain' : 'brief', board, frame: n - board,
+      page: board ? null : boardPage(i + 1, board),
+    }))));
+  for (const [width, height] of [[1280, 720], [1024, 768]]) {
+    await page.setViewportSize({ width, height });
+    const problems = await page.evaluate(async (segments) => {
+      const main = document.querySelector('main');
+      const link = new BroadcastChannel('rover-display-test-lesson');
+      const errors = [];
+      try {
+        for (const [id, seg] of segments.entries()) {
+          await new Promise((resolve) => {
+            const signal = new MutationObserver(() => { signal.disconnect(); resolve(); });
+            signal.observe(main, { childList: true, subtree: true });
+            link.postMessage({ room: 'TESTTEST', practiceRoom: true, online: 1200, voted: 0, solved: 0,
+              questions: [], phase: 'lobby', segment: { ...seg, id: id + 1 } });
+          });
+          const mode = document.getElementById('bigStage');
+          if (mode.getAttribute('aria-pressed') !== 'true') mode.click();
+          const card = main.querySelector('[data-lesson]');
+          const tag = card.dataset.lesson;
+          const { bottom, right } = card.getBoundingClientRect();
+          if (bottom > innerHeight + 1 || right > innerWidth + 1) errors.push([tag, bottom, right]);
+          for (const el of card.querySelectorAll('svg text')) {
+            const b = el.getBBox();
+            if (b.x < -1 || b.y < -1 || b.x + b.width > 501 || b.y + b.height > 213)
+              errors.push([tag, el.textContent, b.x, b.y]);
+          }
+        }
+      } finally {
+        link.close();
+      }
+      return errors;
+    }, slides);
+    expect(problems, width + ' × ' + height).toEqual([]);
+  }
+});
+
+test('Illustrated 20 · frame changes survive a pause and sync to the projector and a late student', async ({ page, browser }) => {
+  test.skip(process.env.CODE_ROVER_STAGED !== '1', 'Requires the course Worker');
+  test.setTimeout(80000);
+  await page.goto('./?teach=rehearse&week=8');
+  const [screen] = await Promise.all([page.context().waitForEvent('page'), page.click('#rehearseLecture')]);
+  const student = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 320, height: 760 } });
+  const [first, second] = lessons[7];
+  const viewers = [screen, student];
+  try {
+    await expect(screen.locator('[data-lesson="8/0/0"]')).toContainText(first.ask);
+    await page.click('#classFigureNext');
+    const room = (await page.innerText('#classCode')).split(' ')[1];
+    await student.goto(new URL('?room=' + room, page.url()).href);
+    await student.check('#lowData');
+    await student.click('#joinRoom');
+    await expect(student.locator('#currentSlide')).toBeVisible();
+    expect(await student.locator('#currentSlide').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    for (const viewer of viewers) {
+      await expect(viewer.locator('[data-lesson="8/0/1"]')).toContainText(first.rule);
+      await expect(viewer.locator('body')).not.toContainText(first.cue);
+      await expect(viewer.locator('body')).not.toContainText(first.because);
+      await expect(viewer.locator('#classFigureNext, #presentFigure')).toHaveCount(0);
+    }
+    await page.click('#pauseLive');
+    await expect(screen.locator('[data-lesson]')).toHaveCount(0);
+    await page.click('#pauseLive');
+    await expect(student.locator('[data-lesson="8/0/1"]')).toBeVisible();
+    await page.click('#classFigureNext');
+    for (const viewer of viewers) await expect(viewer.locator('[data-lesson="8/0/2"]')).toContainText(first.why);
+    await page.click('#advancePlan');
+    await expect(student.locator('#responseCard0')).toBeVisible();
+    await expect(screen.locator('[data-lesson]')).toHaveCount(0);
+    await page.click('#advancePlan');
+    await expect(page.locator('#broadcastDemo')).toBeVisible();
+    const published = await screen.locator('[data-demo]').innerText();
+    await page.locator('#campaignStage summary').filter({ hasText: 'Try another input' }).click();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.click('#tryFigure0B');
+    await expect(page.locator('#syncDemo')).not.toBeChecked();
+    await expect(page.locator('#codeAlong')).toHaveValue(exampleCode(first, true));
+    await expect(screen.locator('[data-demo]')).toHaveText(published);
+    await page.click('#sealCampaign');
+    await page.click('#advancePlan');
+    await expect(student.locator('[data-lesson="8/1/-1"]')).toContainText('First check');
+    await page.click('#classFigureNext');
+    for (const viewer of viewers) await expect(viewer.locator('[data-lesson="8/1/0"]')).toContainText(second.ask);
+  } finally {
+    await page.evaluate(() => document.getElementById('endClass')?.click()).catch(() => {});
+    for (const viewer of viewers) await viewer.close();
+  }
+});

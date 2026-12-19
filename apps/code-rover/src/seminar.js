@@ -12,7 +12,8 @@ import {screenEvent,pausedActivity,publicRound} from './live-voyage.js';
 import { broadcastGame, planet, seasonLabel } from './live-coach.js';
 import { missions } from './missions.js';
 import { contests, prompts } from '../live/seminar.js';
-import {lecturePaper,publicSlide} from './deck.js';
+import {lecturePaper,publicSlide,hasBoard} from './deck.js';
+import { boardContent, boardControls } from './lesson-board.js';
 import { fieldwork } from './fieldwork.js';
 import { traceCard } from './study-bank.js';
 import { $, action, node, group, box, status, codeBlock, note, field } from './study-tools.js';
@@ -27,6 +28,7 @@ function slideTitle(seg) {
   return 'Week ' + seg.week + ' · ' + slides.find(([id]) => id === seg.part)[1];
 }
 export function slide(seg, submit, answered) {
+  if (hasBoard(seg)) return boardContent(seg);
   const m = missions[seg.week - 1];
   const head = node('strong', slideTitle(seg), 'rover-title');
   const body = box(head);
@@ -149,7 +151,7 @@ export function projectorPage(token) {
   screen.append(root);
   document.body.replaceChildren(screen);
   document.title = 'ENGG1001 · Classroom display';
-  let city,cityInfo,expiry, previous, step, game, headerText, publicNotes, voyage, replay, wide=false;
+  let city,cityInfo,expiry, previous, step, frame, game, headerText, publicNotes, voyage, replay, wide=false;
   let joinImage, joinRoom, magnification=100;
   function blank() {
     voyage=null;
@@ -186,7 +188,8 @@ export function projectorPage(token) {
     }
     previous = signature;
     const now = s.campaign?.id ?? s.voyage?.id ?? s.colony?.step ?? s.segment?.id;
-    if (step !== now) screen.scrollTop = 0;
+    if (step !== now || frame !== s.segment?.frame) screen.scrollTop = 0;
+    frame = s.segment?.frame;
     const prior = now === step && s.campaign?.kind === 'rescue' && root.querySelector('details');
     const focused = prior && prior.contains(document.activeElement);
     step = now;
@@ -233,7 +236,8 @@ export function projectorPage(token) {
       joinImage.src = qr.createDataURL(5, 20);
     }
     const header = node('div', '', 'rover-header');
-    headerText=node('span',tally,'rover-goal');
+    const illustrated = s.segment && hasBoard(s.segment);
+    headerText=node('span',tally,illustrated?'rover-meter':'rover-goal');
     header.append(node('strong', 'ENGG1001 · ' + (s.practiceRoom ? 'Rehearsal · ' : '') + 'Room ' + s.room, 'rover-title'),
       headerText,
       action('fullScreen', 'Full screen', () => {if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>{});}));
@@ -242,7 +246,7 @@ export function projectorPage(token) {
     const join = box(joinImage, node('strong', location.host + ' → Join class'), node('strong', s.room, 'rover-title'));
     const applyWide=()=>{
       join.hidden=wide;
-      root.className=wide?'nd-report-presentation rover-block':'rover-lab rover-block';
+      root.className=wide?(illustrated?'rover-block':'nd-report-presentation rover-block'):'rover-lab rover-block';
       body.classList.toggle('nd-report-presentation',wide);
       grid.className=wide?'rover-stack':'rover-grid';
       mode.textContent=wide?'Show join code':'Presentation mode';
@@ -473,10 +477,25 @@ export function seminar(send, joinField) {
       publish();
       if (resuming) syncReplay();
     }
-    const key = (active ? s.segment.id : 'off') + '-' + Boolean(s.me?.answered) + JSON.stringify(s.field);
+    const key = [active ? s.segment.id : 'off', s.segment?.frame, Boolean(s.me?.answered), JSON.stringify(s.field)].join('-');
     if (key !== slideKey) {
       slideKey = key;
-      $('currentSlide').replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me?.answered)] : []));
+      const area = $('currentSlide');
+      const diagram = active && hasBoard(s.segment);
+      const focus = area.contains(document.activeElement) && document.activeElement.id;
+      area.setAttribute('aria-live', diagram && !s.host ? 'polite' : 'off');
+      area.replaceChildren(...(active ? [slide(s.segment, s.host ? null : send, s.me?.answered)] : []));
+      if (diagram && s.host) {
+        const { id: step, frame: from } = s.segment;
+        area.append(boardControls(s.segment, 'classFigure', (to) => {
+          if (state?.host && !state.hold && state.segment?.id === step && state.segment.frame === from)
+            send({ type: 'illustrate', step, from, to, pauseId: state.pauseId || 0 });
+        }));
+        if (focus === 'classFigureNext' || focus === 'classFigureBack') {
+          const button = $(focus);
+          (button.disabled ? area.querySelector('button:enabled') : button)?.focus({ preventScroll: true });
+        }
+      }
       if(s.host&&s.segment?.part==='opinion')$('currentSlide').append(action('revealPoll','Close poll and reveal',()=>send({type:'slide',part:'showTotals',step:s.segment.id,week:s.segment.week})));
       if (s.segment?.part === 'field') {
         const target = $('currentSlide');

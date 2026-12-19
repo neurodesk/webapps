@@ -1,4 +1,6 @@
 import { predictionModel } from './prediction-model.js';
+import { boardPage, lessons, exampleCode } from './illustrated-lessons.js';
+import { notesPanel } from './lesson-guide.js';
 import { minutes } from './autopilot.js';
 import { topic, traceCard } from './study-bank.js';
 import { action, box, group, note, node, disclose, codeBlock } from './study-tools.js';
@@ -6,10 +8,10 @@ import { downloadFile } from '@neurodesk/webapp-components/file-io';
 
 export const slotMinutes = [4, 4, 7, 4, 15, 5, 6, 5];
 export const cues = [
-  'State the question. Give everyone a moment to join.',
+  'Invite a prediction. Step through the diagram before the first check.',
   'Collect a prediction before showing any output.',
   'Run the example locally. Change the input and invite a second prediction.',
-  'Trace the first check. Ask which line determines the answer.',
+  'Trace the first check, then open the second example to try a new case.',
   'Run three stages. Leave the last minute for the replay.',
   'Try the same idea with new data and no help.',
   'Ask for a handwritten solution and an edge case.',
@@ -21,11 +23,7 @@ export function lecturePlan(week, discipline = 0) {
   const steps = ['brief', 'check', 'demo', 'explain', task, 'retry', 'paper', 'exit'];
   const pages = steps.map((id) =>
     id === 'brief'
-      ? 'Week ' +
-        week +
-        ' · ' +
-        topic(week) +
-        '\nPredict what changes when we alter one input. Explain the rule, test it in Python and apply it to the class challenge.'
+      ? boardPage(week, 0)
       : id === 'demo'
         ? traceCard(week, 4).code
         : null,
@@ -35,7 +33,19 @@ export function lecturePlan(week, discipline = 0) {
 export function isPresentation(plan) {
   if (!plan?.pages || plan.steps.length !== slotMinutes.length) return false;
   const sample = lecturePlan(plan.week);
-  return sample.steps.every((id, i) => plan.steps[i] === id && plan.pages[i] === sample.pages[i]);
+  // Keep the original timings for unedited 19.0 plans without rewriting backups.
+  const legacy = 'Week ' + plan.week + ' · ' + topic(plan.week) +
+    '\nPredict what changes when we alter one input. Explain the rule, test it in Python and apply it to the class challenge.';
+  return sample.steps.every((id, i) => plan.steps[i] === id &&
+    (plan.pages[i] === sample.pages[i] || (i === 0 && plan.pages[i] === legacy)));
+}
+export function boardAt(plan, i) {
+  const part = plan.steps[i];
+  if (part === 'explain' && isPresentation(plan)) return 1;
+  if (part !== 'brief') return;
+  if (i === 0 && plan.opening !== undefined) return plan.opening;
+  if (plan.pages?.[i] === boardPage(plan.week, 1)) return 1;
+  if (plan.pages?.[i] === boardPage(plan.week, 0) || isPresentation(plan)) return 0;
 }
 export function lectureDurations(plan) {
   return isPresentation(plan) ? slotMinutes : plan.steps.map(minutes);
@@ -53,6 +63,7 @@ export function lectureStrip(plan, cursor, label) {
   return box(
     node('strong', '50-minute lecture · ' + (index + 1) + ' / 8 · ' + label(plan.steps[index])),
     note(cues[index]),
+    notesPanel(plan.week, index),
     disclose('Running order', line),
   );
 }
@@ -153,14 +164,19 @@ export function lectureReview(s, rows, launch) {
 export function demoVariants(w, editor, host) {
   const info = note('Predict the new output. Loading another example replaces the local draft.');
   const versions = [4, 10, 17];
-  const choices = versions.map((v, i) =>
-    action('trySlide' + v, 'Example ' + (i + 1), () => {
-      const q = traceCard(w, v);
+  const samples = versions.map((v, i) => ['trySlide' + v, 'Example ' + (i + 1), traceCard(w, v).code]);
+  for (const [i, item] of lessons[w - 1].entries()) {
+    for (const changed of [false, true]) {
+      samples.push(['tryFigure' + i + (changed ? 'B' : 'A'), item.title + (changed ? ' · changed' : ''), exampleCode(item, changed)]);
+    }
+  }
+  const choices = samples.map(([id, name, code]) =>
+    action(id, name, () => {
       if (
         !editor.hidden &&
         editor.value &&
-        editor.value !== q.code &&
-        !versions.some((k) => editor.value === traceCard(w, k).code) &&
+        editor.value !== code &&
+        !samples.some(([, , text]) => editor.value === text) &&
         !confirm('Replace the edits in this local draft?')
       )
         return;
@@ -169,13 +185,13 @@ export function demoVariants(w, editor, host) {
         sync.checked = false;
         sync.dispatchEvent(new Event('change'));
       }
-      editor.value = q.code;
+      editor.value = code;
       editor.hidden = false;
       if (!host) document.getElementById('runFork').hidden = false;
       editor.dispatchEvent(new Event('input'));
       info.textContent = host
-        ? 'Example ' + (i + 1) + ' · Predict first. Run locally or select Publish now.'
-        : 'Example ' + (i + 1) + ' · Try changing one input, then run your copy.';
+        ? name + ' · Predict first. Run locally or select Publish now.'
+        : name + ' · Try changing one input, then run your copy.';
       editor.focus();
     }),
   );

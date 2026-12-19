@@ -43,7 +43,7 @@ export function sessionLauncher(w, start, active, feedback) {
           feedback.textContent = 'Finish the current class first.';
           return;
         }
-        start(plan, true);
+        start({ ...plan, opening: Number(slot) === 1 ? 1 : 0 }, true);
       }),
     );
   }

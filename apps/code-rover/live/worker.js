@@ -278,6 +278,8 @@ export class Classroom {
     const totals = JSON.stringify(report.totals);
     const scores = JSON.stringify([leaders, teams]);
     const patch = { patch: true, round, phase, now, ...report.totals };
+    const frameChanged = lesson.segment?.frame !== this.lastFrame;
+    if (frameChanged) patch.segment = lesson.segment;
     if (wall !== this.lastWall) Object.assign(patch, { wall: lesson.wall, field: lesson.field, colony: lesson.colony, season: lesson.season,voyage:lesson.voyage,campaign:lesson.campaign });
     // Approved excerpts are immutable during voting. New seats and transitions
     // get the full snapshot. Existing seats only need the two changing totals.
@@ -325,7 +327,7 @@ export class Classroom {
         data.me.pace = paceOf(auth, round);
         Object.assign(data.me,myEvent(this.room,seat,online),myVoyage(this.room,seat),ownCampaign(this.room,seat),{confused:auth.lost===epoch(this.room)});
         send(ws, data);
-      } else if (totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall || this.changedPeers.has(id)) {
+      } else if (frameChanged || totals !== this.lastTotals || scores !== this.lastScores || wall !== this.lastWall || this.changedPeers.has(id)) {
         const seat=this.seats.get(id);
         send(ws, { ...patch, me: { ...report.standing(id),...ownForecast(this.room,seat), ...myEvent(this.room,seat,online), ...(lesson.voyage?myVoyage(this.room,seat):{}),...(lesson.campaign?ownCampaign(this.room,seat):{}) } });
       }
@@ -333,6 +335,7 @@ export class Classroom {
     this.changedPeers.clear();
     this.lastWall = wall;
     this.lastTurn = turn;
+    this.lastFrame = lesson.segment?.frame;
     this.lastTotals = totals;
     this.lastScores = scores;
   }
@@ -612,7 +615,7 @@ export class Classroom {
       if (delta.target) direct(delta.target, { pairEvent: delta.event });
       return;
     }
-    if (['slide', 'respond', 'ask', 'moderate', 'upvote', 'field'].includes(msg.type)) {
+    if (['slide', 'illustrate', 'respond', 'ask', 'moderate', 'upvote', 'field'].includes(msg.type)) {
       const changed = teaching(this.room, seat, msg);
       if (!changed) return send(ws, { error: 'Activity changed or limit reached. Check your response and try again.' });
       if(previous)finishCheck(this.room,previous,this.seats.values());
@@ -621,6 +624,7 @@ export class Classroom {
         send(ws, { patch: true, round: msg.round, phase: msg.phase, now, me: ownLesson(this.room, seat) });
       }
       if (changed !== 'seat') this.save('room', this.room);
+      if (msg.type === 'illustrate') return this.broadcast();
       this.queue();
       return;
     }

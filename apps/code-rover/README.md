@@ -2,6 +2,21 @@
 
 An ENGG1001 classroom practice lab built on the JupyterLite Pyodide kernel. Students predict an output, run Python in a cell or a connected notebook, see the result and explain their reasoning. Every week is open. Solo practice needs no account. The course site also hosts temporary multiplayer rooms. The exercises have no assessment weight.
 
+## Code Rover 20.0 · Illustrated lectures
+
+All 14 weeks include two worked examples in the standard 50-minute lecture. To try one without a live room, open [Teach → Present a lecture · Week 8](https://engg1001.sciget.org/?teach=present&week=8). If you have a custom weekly plan, choose **50-minute lecture** to preview the standard sequence. Your saved plan stays intact.
+
+1. Ask the class to predict the output. **Trace the example** highlights the relevant part of the diagram. **Reveal result** shows the output and reasoning. **Change one thing** highlights the edited line so students can make a fresh prediction. **Reveal comparison** explains the difference. **Previous frame** goes back.
+2. In a room, share only the separate projector window. Choose **Presentation mode** to make room for the diagram and code. The private lecturer screen controls the frame on student devices and the projector. Moving between frames keeps the activity and its timer in place. **Next activity** takes the class to the first check.
+3. In **Code along**, expand **Try another input** to load either version of a worked example. Try it locally, then choose **Publish now** when you want students to see it. Loading a version turns off publishing while typing.
+4. **Worked example** starts by tracing the first check. Choose **Open second example** for a new application. Follow with the engineering activity, a second check, handwritten practice and an exit ticket. The **Lecturer notes · private** sections in the preview and private desk include questions, teaching suggestions and answers.
+
+Expand **Teaching materials · standard lecture** to print the student worksheet or save a student notebook with four unexecuted Python cells. Keep the separate **Private teaching guide** with the lecturer. These resources always cover the standard sequence. To include either example in a custom plan, open a briefing in **Prepare a lecture** and choose **Use an illustrated example**. Editing that text turns it back into a plain slide.
+
+Students can revisit both examples in [Interactive slides · Week 8](https://engg1001.sciget.org/?today=slides&week=8) under **Illustrated examples · predict, trace and run**. They choose when to run the code. For offline practice, save the practice site on the device while online. Joining and controlling a room needs a connection.
+
+**Supervised, ungraded pilot. Venue rehearsal pending.** In [Rehearse](https://engg1001.sciget.org/?teach=rehearse&week=8), select the standard lecture and **Open rehearsal room**. Check the selected sensor column, changed line and second example from the back row and on a phone that joins midway. Also complete the Week 8 venue exercise below with 20–30 volunteers before full lectures. End active rooms and export backups before switching releases. Reopen online for classroom edition `course-20`. Existing progress and semester formats are unchanged.
+
 ## Code Rover 19.0 · Teach
 
 Choose **Teach** beside **Join class**. The teaching week applies to all four views. You can open the lesson, preview its steps and try a local simulation without creating a room. The following links open Week 8.

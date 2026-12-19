@@ -1,5 +1,6 @@
 import {validHeats,mergeHeats,rankings,cityBrief} from './city-season.js';
 import {lecturePlan, lectureDurations} from './lecture-run.js';
+import { promptsForWeek } from './lesson-guide.js';
 import {teachWorkspace} from './teach.js';
 import {teachingExample} from './tutorial.js';
 import {connectedPlan,pilotBrief} from './connected-session.js';
@@ -34,7 +35,7 @@ import { previousEdits } from './upgrade.js';
 import {sessionLauncher} from './session-tools.js';
 import { weeklyLaunch, reflection } from './campus-lecture.js';
 import {pulseLabels} from './fleet.js';
-import {lectures,route,minutes,worldRoute} from './autopilot.js';
+import {route,minutes,worldRoute} from './autopilot.js';
 import {campaigns,relayStations} from './campaign.js';
 import {classStudio} from './studio.js';
 import {explain} from './recall.js';
@@ -755,7 +756,7 @@ export function semester(start, current, active) {
     );
     reset.id = 'teachReset';
     editor.replaceChildren(
-      node('strong', lectures[week - 1][0]),
+      node('strong', promptsForWeek[week - 1][0]),
       timing,
       note('Edits save on this device. Drag steps or use the arrows to move them.'),
       builder, schedule, templates, reset,

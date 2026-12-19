@@ -590,6 +590,10 @@ export function liveCampaign(send, book, notebook, refreshPlan, player, openPrac
           preview,
         );
       }
+      editor.addEventListener('input', () => {
+        stop();
+        output.replaceChildren();
+      });
       workspace.append(demoVariants(e.week,editor,host));
       if (host) workspace.append(action('runDemo', 'Run locally', () => run(editor.value, output)));
       workspace.append(output);

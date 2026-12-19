@@ -541,6 +541,12 @@ test('a report shown in place of the canvas keeps its controls styled and in vie
   assert.ok(fieldRules.some((line) => line.includes('input[type="range"]')), 'report sliders take the shared accent');
 });
 
+test('illustrated report examples stack at phone width and scale to projector height', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nd-illustrated-example \.nd-example-pair\s*\{[^}]*repeat\(auto-fit, minmax\(min\(100%, 18rem\), 1fr\)\)/);
+  assert.match(css, /\.nd-report-presentation \.nd-illustrated-example pre\s*\{[^}]*min\([\d.]+vw, [\d.]+vh\)/);
+});
+
 test('dicompare compliance reports are styled from tokens alone', async () => {
   const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
   const rules = css.split('\n').filter((line) => /^[^/]*\.dicompare-/.test(line));

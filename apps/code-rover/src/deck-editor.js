@@ -2,6 +2,7 @@ import { action, node, note, box, group, disclose, codeBlock } from './study-too
 import { starterPage, validPage, readyPage } from './deck.js';
 import { traceCard } from './study-bank.js';
 import { lectureDurations } from './lecture-run.js';
+import { boardPage, lessons } from './illustrated-lessons.js';
 
 export function pageEditor(id, i, pages, save, week) {
   const initial = pages[i] ?? starterPage(id);
@@ -47,6 +48,20 @@ export function pageEditor(id, i, pages, save, week) {
     message
   );
   d.open = !!pages[i] || !demo;
+  if (id === 'brief') {
+    const illustrate = (n) => {
+      const input = fields[0];
+      const next = boardPage(week, n);
+      if (input.value === next) return;
+      if (input.value.trim() && input.value !== starterPage(id) &&
+          !window.confirm('Replace the text on this slide with the illustrated example?')) return;
+      input.value = next;
+      update();
+    };
+    d.append(disclose('Use an illustrated example',
+      note('Editing the supplied text turns it back into a plain slide.'),
+      group(...lessons[week - 1].map((item, n) => action('illustrate' + i + '-' + n, item.title, () => illustrate(n))))));
+  }
   return d;
 }
 export function incomplete(plan) {

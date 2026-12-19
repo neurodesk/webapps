@@ -1152,6 +1152,18 @@ nd-result-list {
 }
 .nd-report-presentation :is(h2, h3, strong) { font-size: clamp(1.4rem, 3vw, 2.9rem); }
 .nd-report-presentation .nd-plot-canvas { max-height: 46vh; object-fit: contain; }
+/* Keep a diagram and its program together on a slide, stacking on narrow screens. */
+.nd-illustrated-example .nd-example-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--nd-space-md);
+  align-items: center;
+}
+.nd-illustrated-example .nd-example-pair > * { min-width: 0; }
+.nd-report-presentation .nd-illustrated-example { font-size: clamp(1.1rem, min(2.15vw, 3.75vh), 2.25rem); line-height: 1.28; }
+.nd-report-presentation .nd-illustrated-example strong { font-size: clamp(1.35rem, min(2.6vw, 4.7vh), 2.7rem); }
+.nd-report-presentation .nd-illustrated-example pre { font-size: clamp(1rem, min(1.78vw, 3.16vh), 2rem); line-height: 1.32; }
+.nd-report-presentation .nd-illustrated-example svg { max-height: 40vh; }
 .nd-viewer-report[hidden] { display: none; }
 /* Editable report forms use the same field spacing as the workflow sidebar. */
 .nd-report-form .nd-section-content { display: grid; gap: var(--nd-space-sm); }

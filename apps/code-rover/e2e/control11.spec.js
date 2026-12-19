@@ -1,3 +1,4 @@
+import './illustrated20.js';
 import './teach19.js';
 import './student18.js';
 import './simulator17.js';

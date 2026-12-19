@@ -1,0 +1,113 @@
+import { action, box, codeBlock, disclose, field, group, node, note } from './study-tools.js';
+import { firstFrame, lastFrame } from './deck.js';
+import { lessons, exampleCode, boardPage } from './illustrated-lessons.js';
+import { illustration } from './lesson-art.js';
+import { traceCard } from './study-bank.js';
+
+const stages = ['Predict', 'Trace', 'Result', 'Change one thing', 'Compare'];
+const forward = ['Trace the example', 'Reveal result', 'Change one thing', 'Reveal comparison', 'Example complete'];
+
+function program(item, changed) {
+  const code = exampleCode(item, changed);
+  const result = codeBlock(code);
+  if (changed) {
+    const source = item.code.split('\n');
+    const lines = code.split('\n');
+    result.replaceChildren(...lines.map((line, i) =>
+      node(source[i] === line ? 'span' : 'mark', line + (i + 1 === lines.length ? '' : '\n'))));
+  }
+  return result;
+}
+
+// Build just the selected frame. No hidden future steps, keys or private
+// prompts in the document shown to the audience.
+export function boardContent(seg) {
+  const { week, board, frame, page } = seg;
+  const item = lessons[week - 1][board];
+  const panel = box();
+  panel.classList.add('nd-illustrated-example');
+  panel.dataset.lesson = week + '/' + board + '/' + frame;
+  if (frame === -1) {
+    const check = traceCard(week, 5);
+    const trace = node('div', '', 'rover-stack');
+    for (const [i, [, why]] of check.steps.entries()) trace.append(node('span', (i + 1) + ' · ' + why));
+    const columns = node('div', '', 'nd-example-pair');
+    columns.append(codeBlock(check.code), trace);
+    panel.append(node('strong', 'Week ' + week + ' · Explain again', 'rover-title'), columns,
+      node('strong', 'First check · Python prints ' + check.answer + '.'));
+    return panel;
+  }
+  const changed = frame >= 3;
+  const title = node('strong', item.title, 'rover-title');
+  const badge = node('span', 'Week ' + week + '  ·  ' + (frame + 1) + ' / 5  ·  ' + stages[frame], 'rover-reward');
+  const layout = node('div', '', 'nd-example-pair');
+  layout.append(illustration(week, board, frame), program(item, changed));
+  if (!frame && page && page !== boardPage(week, board)) panel.append(note(page));
+  const caption = [
+    item.ask, item.rule, item.why, item.change, item.because,
+  ][frame];
+  panel.append(badge, title, node('div', '\n' + caption), layout);
+  if (frame === 1) panel.append(node('div', item.work));
+  if (frame === 2 || frame === 4)
+    panel.append(node('strong', 'Python prints ' + (changed ? item.other : item.output), 'rover-title'));
+  return panel;
+}
+
+export function boardControls(segment, prefix, move) {
+  const { frame, part } = segment;
+  const back = action(prefix + 'Back', 'Previous frame', () => move(frame - 1));
+  const next = action(prefix + 'Next', frame < 0 ? 'Open second example' : forward[frame], () => move(frame + 1));
+  back.disabled = frame === firstFrame(part);
+  next.disabled = frame === lastFrame;
+  return group(back, next);
+}
+
+// A self-paced copy for planning, self-study and offline use. The live
+// lecturer view instead waits for a server-confirmed change before rendering.
+export function exploreBoard(segment, prefix, execute) {
+  const root = node('div', '', 'rover-stack');
+  const frame = node('div');
+  frame.setAttribute('aria-live', 'polite');
+  frame.setAttribute('aria-atomic', 'true');
+  const nav = node('div');
+  const output = node('div', '', 'rover-stack');
+  root.append(frame, nav, output);
+  function show(index) {
+    const seg = { ...segment, frame: index };
+    const back = index < segment.frame;
+    segment = seg;
+    frame.replaceChildren(boardContent(seg));
+    const buttons = boardControls(seg, prefix, show);
+    const focused = nav.contains(document.activeElement);
+    nav.replaceChildren(buttons);
+    if (focused) {
+      const [a, b] = buttons.children;
+      (b.disabled || (back && !a.disabled) ? a : b).focus({ preventScroll: true });
+    }
+    output.replaceChildren();
+    if (execute) {
+      const target = box();
+      const run = action(prefix + 'Run', 'Run this example', async () => {
+        run.disabled = true;
+        await execute(exampleCode(lessons[seg.week - 1][seg.board], index >= 3), target);
+        run.disabled = false;
+      });
+      output.append(run, target);
+    }
+  }
+  show(segment.frame);
+  return root;
+}
+
+export function studyBoards(week, execute) {
+  const area = node('div');
+  function select(index) {
+    area.replaceChildren(exploreBoard({ week, part: 'brief', board: Number(index), frame: 0 }, 'studyFigure', execute));
+  }
+  const choice = field('studyCase', 'Worked example', lessons[week - 1].map((item, i) => [i, item.title]), 0, select);
+  const panel = disclose('Illustrated examples · predict, trace and run', choice, area);
+  panel.ontoggle = () => {
+    if (panel.open && !area.firstChild) select(0);
+  };
+  return panel;
+}
