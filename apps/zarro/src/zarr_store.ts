@@ -122,7 +122,7 @@ function adjacentRanges(getRange: NonNullable<AsyncReadable['getRange']>) {
         return getRange(path, { offset, length }, { signal })
       }
       if (parts.length === 1) {
-        first.resolve(schedule(first.signal, () => read(first.signal), first.task.retain))
+        first.resolve(schedule(first.signal, () => read(first.signal), first.task.track))
         continue
       }
       const controller = new AbortController()
@@ -133,16 +133,19 @@ function adjacentRanges(getRange: NonNullable<AsyncReadable['getRange']>) {
         const data = await read(controller.signal)
         if (data && data.byteLength !== length) throw new Error('Unexpected Zarr shard range length')
         return data
-      }, until => {
-        for (const part of parts) part.task.retain?.(until)
+      }, handoff => {
+        for (const part of parts) part.task.track?.(handoff)
       })
       const shared = { controller, promise, waiters: 0, settled: false }
       for (const part of parts) {
         const result = attachAbortableWaiter(shared, part.signal, () => {})
         const relative = part.offset - offset
-        part.resolve(result.then(data => data === null
-          ? enqueue(path, part, part.signal, part.task)
-          : data?.slice(relative, relative + part.length)))
+        part.resolve(result.then(data => {
+          part.signal.throwIfAborted()
+          return data === null
+            ? enqueue(path, part, part.signal, part.task)
+            : data?.slice(relative, relative + part.length)
+        }))
       }
     }
   }
@@ -219,7 +222,7 @@ export const withInflightReadDeduplication = defineStoreExtension(
             controller.signal.throwIfAborted()
             return read(controller.signal)
           }
-          resolve(task ? task.schedule(controller.signal, start, task.retain) : start())
+          resolve(task ? task.schedule(controller.signal, start, task.track) : start())
         })
         const created: SharedInflight<Uint8Array | undefined> = {
           controller,

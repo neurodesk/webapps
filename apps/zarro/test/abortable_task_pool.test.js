@@ -42,6 +42,82 @@ test('slow backlogged reads ramp up to a bound and return to the initial limit a
   await Promise.all(fresh)
 })
 
+test('a throttle burst cuts concurrency once and a successful retry cannot raise it', async t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const pool = new AbortableTaskPool(4, 8)
+  const signal = new AbortController().signal
+  const active = []
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const tasks = Array.from({ length: 14 }, () => pool.run(signal, () => {
+    const gate = Promise.withResolvers()
+    active.push(gate)
+    return gate.promise
+  }))
+  await tick()
+  assert.equal(active.length, 4)
+  pool.backOff(1000)
+  pool.backOff(2000)
+  now = 1500
+  for (const gate of active.splice(0)) gate.resolve()
+  await tick()
+  assert.equal(active.length, 2)
+  // Results started during Retry-After are still ineligible for ramp-up.
+  now = 2250
+  for (const gate of active.splice(0)) gate.resolve()
+  await tick()
+  assert.equal(active.length, 2)
+  now += 150
+  active.shift().resolve()
+  await tick()
+  assert.equal(active.length, 3)
+  while (active.length) {
+    for (const gate of active.splice(0)) gate.resolve()
+    await tick()
+  }
+  await Promise.all(tasks)
+})
+
+test('sustained throttling can step down again before the last retry delay expires', async t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const pool = new AbortableTaskPool(8, 16)
+  const signal = new AbortController().signal
+  const gate = Promise.withResolvers()
+  const started = []
+  // Responses keep coming every 800 ms. Two reductions are due by 1600 ms.
+  for (now of [0, 800, 1600]) pool.backOff()
+  const tasks = Array.from({ length: 6 }, (_, i) => pool.run(signal, async () => {
+    started.push(i)
+    await gate.promise
+  }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(started, [0, 1])
+  gate.resolve()
+  await Promise.all(tasks)
+})
+
+test('single-origin reads stay in the priority queue after repeated slow responses', async t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const pool = new AbortableTaskPool(2, 8)
+  pool.limitToInitial()
+  const signal = new AbortController().signal
+  const started = []
+  const gates = Array.from({ length: 5 }, () => Promise.withResolvers())
+  const tasks = gates.map((gate, i) => pool.run(signal, () => {
+    started.push(i)
+    return gate.promise
+  }, () => i === 4 ? 'active' : 'visible'))
+  await new Promise(resolve => setImmediate(resolve))
+  now += 500
+  gates[0].resolve()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(started, [0, 1, 4])
+  for (const gate of gates) gate.resolve()
+  await Promise.all(tasks)
+})
+
 test('runs at the configured concurrency and cancels obsolete queued work', async () => {
   const pool = new AbortableTaskPool(2)
   const activeController = new AbortController()

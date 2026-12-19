@@ -20,7 +20,7 @@ test('only unsigned chunk overflow from selected public roots may use the same r
   const canonical = new URL(root).host
   const pending = Array.from({ length: 6 }, (_, i) => fetchChunk(new Request(root + 's0/0.1.' + i)))
   assert.ok(sent.every(req => new URL(req.url).host === canonical))
-  for (const path of ['s0/1.2.3', '0/c/4/5/6']) {
+  for (const path of ['s0/1.2.4', '0/c/4/5/6']) {
     await fetchChunk(new Request(root + path))
     const request = sent.at(-1)
     assert.equal(new URL(request.url).pathname, new URL(root + path).pathname)
@@ -43,10 +43,45 @@ test('only unsigned chunk overflow from selected public roots may use the same r
     await fetchChunk(request)
     assert.equal(sent.at(-1).url, request.url)
   }
+  await fetchChunk(new Request(url, { method: 'POST', body: 'payload' }))
+  assert.equal(await sent.at(-1).text(), 'payload')
   gate.resolve()
   await Promise.all(pending)
   await fetchChunk(new Request(url))
   assert.equal(sent.at(-1).url, url)
+})
+
+test('late regional headers are discarded and the same host can recover after a cooldown', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const gate = Promise.withResolvers()
+  const late = Promise.withResolvers()
+  let discarded = false
+  const attempts = []
+  const fetchChunk = dandiChunkFetch([root], async request => {
+    if (request.url.startsWith(root)) {
+      if (!request.url.endsWith('/0/6')) await gate.promise
+      return new Response('canonical')
+    }
+    attempts.push(request.url)
+    if (attempts.length === 1) return late.promise
+    return new Response('regional')
+  })
+  const pending = Array.from({ length: 6 }, (_, i) => fetchChunk(new Request(root + '0/' + i)))
+  const read = () => fetchChunk(new Request(root + '0/6'))
+  const first = read()
+  t.mock.timers.tick(4000)
+  late.resolve(new Response(new ReadableStream({ cancel() { discarded = true } })))
+  assert.equal(await (await first).text(), 'canonical')
+  assert.equal(discarded, true)
+  assert.equal(await (await read()).text(), 'regional')
+  assert.notEqual(attempts[1], attempts[0])
+  now = 61_000
+  assert.equal(await (await read()).text(), 'regional')
+  assert.equal(attempts[2], attempts[0])
+  gate.resolve()
+  await Promise.all(pending)
 })
 
 test('a blocked regional host falls back once, while aborted and missing chunks are never retried', async () => {
@@ -74,6 +109,27 @@ test('a blocked regional host falls back once, while aborted and missing chunks 
   assert.ok(sent.slice(8).every(url => url.includes('dualstack')))
   gate.resolve()
   await Promise.all(pending)
+})
+
+test('regional rate limits reach the retry policy without retrying on another host', async () => {
+  const gate = Promise.withResolvers()
+  const requests = []
+  const fetchChunk = dandiChunkFetch([root], async request => {
+    requests.push(request.url)
+    if (requests.length <= 6) await gate.promise
+    if (request.url.startsWith(root)) return new Response('ok')
+    const status = request.url.endsWith('/6') ? 429 : 503
+    return new Response(null, { status, headers: { 'Retry-After': '3' } })
+  })
+  const pending = Array.from({ length: 6 }, (_, i) => fetchChunk(new Request(root + '0/' + i)))
+  try {
+    const responses = await Promise.all([6, 7].map(i => fetchChunk(new Request(root + '0/' + i))))
+    assert.deepEqual(responses.map(r => [r.status, r.headers.get('Retry-After')]), [[429, '3'], [503, '3']])
+    assert.equal(requests.length, 8)
+  } finally {
+    gate.resolve()
+    await Promise.all(pending)
+  }
 })
 
 test('a silent endpoint times out, and a successful response body stays bound to its caller', async (t) => {

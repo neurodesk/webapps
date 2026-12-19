@@ -386,6 +386,39 @@ test('uncached custom slices share running reads within a slab and drop them acr
     await expect(axial).toHaveAttribute('data-pending', '0')
     expect(chunks.slice(8)).toHaveLength((9 - 1) * (7 - 1))
     expect(chunks.slice(8).every(key => key.startsWith('0/4.'))).toBe(true)
+    // Allow promises from each input to run before the next one, while
+    // holding the animation frame. Only the last slab should reach HTTP.
+    chunks.length = 0
+    await page.evaluate(async () => {
+      const slider = document.querySelector('#axialSlice')
+      const raf = window.requestAnimationFrame
+      const frames = new Map()
+      const cancel = window.cancelAnimationFrame
+      let counter = 0
+      window.requestAnimationFrame = fn => {
+        frames.set(--counter, fn)
+        return counter
+      }
+      window.cancelAnimationFrame = id => {
+        if (!frames.delete(id)) cancel.call(window, id)
+      }
+      try {
+        for (const value of [8, 20, 4, 8, 20]) {
+          slider.value = String(value)
+          slider.dispatchEvent(new Event('input', { bubbles: true }))
+          await new Promise(resolve => setTimeout(resolve, 0))
+        }
+      } finally {
+        window.requestAnimationFrame = raf
+        window.cancelAnimationFrame = cancel
+        for (const fn of frames.values()) requestAnimationFrame(fn)
+      }
+    })
+    await expect(axial).toHaveAttribute('data-slice', '20')
+    await expect.poll(() => centerPixel(axial.locator('canvas'))).toBeGreaterThan(220)
+    await expect(axial).toHaveAttribute('data-pending', '0')
+    expect(chunks).toHaveLength((9 - 1) * (7 - 1))
+    expect(chunks.every(key => key.startsWith('0/5.'))).toBe(true)
     expect(external).toEqual([])
   } finally {
     same.resolve()

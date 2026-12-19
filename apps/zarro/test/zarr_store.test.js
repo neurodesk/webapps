@@ -125,8 +125,11 @@ test('a replacement slice can claim a running chunk or a decode that finishes be
     cache: new DecodedChunkCache(1024),
     namespace: 'custom',
   })
-  const scheduleChunk = (signal, read, retain) =>
-    downloads.run(signal, () => handoff.run(retain, read))
+  const scheduleChunk = (signal, read, track) =>
+    downloads.run(signal, () => {
+      track?.(handoff)
+      return read()
+    })
   const read = (index, { signal }) => readRegion(downloads, { scheduleChunk }, signal, async () => {
     const value = await array.getChunk([index], { signal })
     return value.data[0]
@@ -153,6 +156,53 @@ test('a replacement slice can claim a running chunk or a decode that finishes be
   gates[2].resolve()
   assert.equal(await joined, 21)
   assert.deepEqual(requests.map(r => r.index), [0, 1, 2])
+})
+
+test('a reslice during decode reuses both the finished download and the pending decode', async () => {
+  const cache = new DecodedChunkCache(1024)
+  const handoff = new SliceReadHandoff()
+  const downloads = new AbortableTaskPool(2)
+  const decoding = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const requests = []
+  const store = withInflightReadDeduplication({
+    async get(path) {
+      requests.push(path)
+      return Uint8Array.of(path === '/index' ? 12 : 54)
+    },
+  })
+  const schedule = (signal, read, track) => downloads.run(signal, () => {
+    track(handoff)
+    return read()
+  })
+  const get = signal => cache.getOrLoad('chunk', signal, (shared, track) =>
+    withChunkScheduler(shared, schedule, async () => {
+      const [index, bytes] = await Promise.all(['/index', '/payload'].map(path =>
+        store.get(path, { signal: shared })))
+      decoding.resolve(shared)
+      await finish.promise
+      shared.throwIfAborted()
+      return { data: Uint8Array.of(index[0] + bytes[0]) }
+    }, track))
+  const old = new AbortController()
+  const before = get(old.signal)
+  const shared = await decoding.promise
+  handoff.replace()
+  old.abort()
+  await assert.rejects(before, { name: 'AbortError' })
+  assert.equal(shared.aborted, false)
+  const intermediate = new AbortController()
+  const joined = get(intermediate.signal)
+  handoff.replace()
+  intermediate.abort()
+  await assert.rejects(joined, { name: 'AbortError' })
+  assert.equal(shared.aborted, false)
+  const after = get(new AbortController().signal)
+  handoff.cancel()
+  finish.resolve()
+  assert.deepEqual([...(await after).data], [66])
+  assert.deepEqual(requests, ['/index', '/payload'])
+  assert.equal(cache.misses, 1)
 })
 
 const direct = (_, read) => read()

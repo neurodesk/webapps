@@ -26,13 +26,19 @@ async function optional<T>(
         controller.abort()
         resolve(null)
       }
-      const progress = () => {
+      const arm = (ms: number) => {
         if (controller.signal.aborted) return
         clearTimeout(timer)
-        timer = setTimeout(timeout, idleMs)
+        const deadline = performance.now() + ms
+        timer = setTimeout(() => {
+          // A long WebGL frame can delay both this timer and the response
+          // behind it. Give queued work one short turn, never a renewed budget.
+          if (performance.now() - deadline > 32) timer = setTimeout(timeout, 100)
+          else timeout()
+        }, ms)
       }
-      timer = setTimeout(timeout, initialMs)
-      start(progress, controller.signal).then(resolve, reject)
+      arm(initialMs)
+      start(() => arm(idleMs), controller.signal).then(resolve, reject)
     })
   } catch {
     return null

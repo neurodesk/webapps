@@ -2992,6 +2992,7 @@ function recordRequest(label: string): void {
 const agentLayerRoots = new Map<string, string>()
 
 function createTrackedZarrFetch(
+  tileReads: AbortableTaskPool,
   confineTo?: string,
   fetchChunk?: typeof fetch,
 ): (request: Request) => Promise<Response> {
@@ -3001,10 +3002,14 @@ function createTrackedZarrFetch(
       fetch: confineTo === undefined && request.url.endsWith('/.zmetadata')
         ? startupMetadata.fetch
         : fetchChunk,
-      onRetry: ({ status }) => recordRequest(`${status} retry ${shortZarrPath(new URL(request.url).pathname)}`),
+      onRetry: ({ status, delay }) => {
+        tileReads.backOff(delay)
+        recordRequest(`${status} retry ${shortZarrPath(new URL(request.url).pathname)}`)
+      },
     })
     const sent = confineTo === undefined ? request : confinedRequest(confineTo, request)
     const { response, wireBytes } = await fetchAsset(sent)
+    if (response.status === 429 || response.status === 503) tileReads.backOff()
     if (confineTo !== undefined) refuseRedirect(response, request.url)
     const method = request.method || 'GET'
     const url = new URL(response.url || request.url)
@@ -3153,7 +3158,7 @@ async function openOmezarrSource(
   const baseStore: zarr.AsyncReadable = localEntry
     ? localEntry.store
     : new zarr.FetchStore(fetchUrl, {
-        fetch: createTrackedZarrFetch(confineTo === storeUrl ? fetchUrl : undefined, fetchChunk),
+        fetch: createTrackedZarrFetch(readSession.tileReads, confineTo === storeUrl ? fetchUrl : undefined, fetchChunk),
       })
   const cachedStore = zarr.withByteCaching(
     withInflightReadDeduplication(baseStore),
@@ -3359,6 +3364,16 @@ async function loadOmezarrSource(
     ),
   )
   readSession.signal.throwIfAborted()
+  // Use observed metadata transport only. Cross-origin stores that do not
+  // expose timing information still get the bounded adaptive pool.
+  if (!fetchChunk && urls.every(url => /^https?:\/\//.test(url))) {
+    const prefix = new URL(urls[0]).origin + '/'
+    if (urls.every(url => url.startsWith(prefix)) &&
+        performance.getEntriesByType('resource').some(entry =>
+          entry.name.startsWith(prefix) && (entry as PerformanceResourceTiming).nextHopProtocol === 'http/1.1')) {
+      readSession.tileReads.limitToInitial()
+    }
+  }
   const first = sources[0]!
   requestedBaseLevel = first.baseLevel
   if (fixedZarrLevel !== null) fixedZarrLevel = first.baseLevel
@@ -5517,6 +5532,7 @@ function syncNvSlideView(): void {
   if (
     !source ||
     !activeChunkSource ||
+    !activeReadSession ||
     source.kind === 'synthetic' ||
     renderCropGeometry
   ) {
@@ -5535,6 +5551,7 @@ function syncNvSlideView(): void {
   const state: NvSlideViewState = {
     kind: 'ready',
     source: activeChunkSource,
+    tileReads: activeReadSession.tileReads,
     sourceId: source.id,
     sourceName: source.name,
     colorModel: source.colorModel,
