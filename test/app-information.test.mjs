@@ -720,6 +720,13 @@ const REQUIRED_METHODS = {
     '10.5281/zenodo.18712355',
     '10.1016/j.jneumeth.2016.03.001',
   ],
+  'cardiac-cine': [
+    '10.1186/s12968-020-00610-6',
+    '10.1161/hc0402.102975',
+    '10.1002/mrm.21677',
+    '10.1016/j.jocmr.2026.102706',
+    '10.1016/j.jneumeth.2016.03.001',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {

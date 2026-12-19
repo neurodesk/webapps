@@ -9093,6 +9093,34 @@
       "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/mouse_9t_cine.nii.gz": {
+      "sha256": "1f3bc261a41429522e70d74d5df32dde759965909ceaf09bae242c76c0f73ac6",
+      "bytes": 4733504,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/mouse_9t_mask.nii.gz": {
+      "sha256": "b160eef88f32e18cde3828c8a7219dbf80bce0240332cd719897b973eeb894e1",
+      "bytes": 5968,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/human_sunnybrook_cine.nii.gz": {
+      "sha256": "62aa359570168018b07022b76096fc07922117338cc5554e6f483039ee34ea22",
+      "bytes": 3194768,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/human_sunnybrook_mask.nii.gz": {
+      "sha256": "33fb61f4037ce3e4cc40ddcc34360499efdf8d25bff828edcbfa5dfc2be859c2",
+      "bytes": 4648,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -11960,6 +11988,12 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_velocity.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_modulus.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5e761108b54e15077da78ae7d1b11adf137e0c37/pc-flow/examples/neck_pc_carotid_roi4d.nii.gz"
+    ],
+    "cardiac-cine": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/mouse_9t_cine.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/mouse_9t_mask.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/human_sunnybrook_cine.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f94ea8c11cfe7ec77e677ade00e9ebac823b3cf8/cardiac-cine/human_sunnybrook_mask.nii.gz"
     ]
   }
 }

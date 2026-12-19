@@ -6480,6 +6480,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "cardiac-cine": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

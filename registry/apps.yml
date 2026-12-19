@@ -6933,3 +6933,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: cardiac-cine
+    path: cardiac-cine
+    catalog: preclinical
+    also_in: [msk]
+    title: Cardiac Cine
+    description: Short-axis cardiac cine MRI function and wall mechanics
+    categories: [quantitative-mri]
+    keywords: [cardiac cine, short axis, SAX, ejection fraction, EDV, ESV, stroke volume, myocardial mass, Simpson, wall thickness, wall thickening, AHA 17-segment, preclinical, CMR, MRI]
+    anatomy: [whole-body, any]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    handoff: nifti
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

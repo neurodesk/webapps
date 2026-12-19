@@ -7608,3 +7608,38 @@ apps:
         reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
         doi: 10.1016/j.jneumeth.2016.03.001
         code: https://github.com/rordenlab/dcm2niix
+
+  cardiac-cine:
+    about:
+      - "Cardiac Cine quantifies ventricular function, myocardial mass, and wall mechanics from 4D short-axis cardiac cine MRI and segmentation masks in the browser. It computes whole-stack disk-summation (Simpson's rule) LV EDV, ESV, SV, EF, myocardial mass at ED and ES (ρ = 1.05 g/mL), optional cardiac output when a measured heart rate is supplied, optional BSA-indexed metrics, independent RV function (with RV ED and ES frames selected from RV volume independently of LV phase) when RV labels are present, and full-cycle peak ejection and filling rates (PER/PFR) when contiguous timing is available."
+      - "Wall mechanics are computed in physical 2D slice-plane coordinates using 360 midpoint radial chords after topology cleanup of detached papillary and stray myocardial islands, while preserving raw voxels for Simpson volumes and mass. Equivalent-radius shortening and systolic wall thickening are geometric mask descriptors (not feature-tracking or tagged-MRI material strain). Regional analysis defaults to geometric sectors; anatomical AHA 17-segment naming requires explicit opt-in with confirmed slice order and an RV mask or septal reference angle. Outputs are for research use only and not for clinical diagnosis."
+    packages:
+      - { name: "@neurodesk/cardiac-cine", url: "https://github.com/neurodesk/webapps/tree/main/packages/cardiac-cine", role: "4D short-axis disk-summation volumetry, radial chord wall-thickness, PER/PFR, and regional sector / AHA 17-segment engine" }
+      - { name: "Neurodesk Analysis Workspace", url: "https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace", role: "shared slice viewer, NIfTI/DICOM I/O, and analysis workspace shell" }
+      - { name: "dcm2niix (WebAssembly)", url: "https://github.com/rordenlab/dcm2niix", role: "in-browser DICOM to NIfTI conversion" }
+    citations:
+      - group: Cardiac MRI post-processing consensus
+        title: SCMR Standardized Image Interpretation and Post-Processing in CMR (2020 Update)
+        reference: "Schulz-Menger J, Bluemke DA, Bremerich J, et al. Standardized image interpretation and post-processing in cardiovascular magnetic resonance - 2020 update. Journal of Cardiovascular Magnetic Resonance. 2020;22(1):19."
+        doi: 10.1186/s12968-020-00610-6
+      - group: Regional myocardial segmentation
+        title: AHA Standardized Myocardial Segmentation and Nomenclature (17-Segment Model)
+        reference: "Cerqueira MD, Weissman NJ, Dilsizian V, et al. Standardized myocardial segmentation and nomenclature for tomographic imaging of the heart. Circulation. 2002;105(4):539–542."
+        doi: 10.1161/hc0402.102975
+      - group: Preclinical ejection and filling dynamics
+        title: Rodent Left Ventricular Ejection and Filling Patterns by Cine MRI
+        reference: "Stuckey DJ, Carr CA, Tyler DJ, Aasum E, Clarke K. Novel MRI method to detect altered left ventricular ejection and filling patterns in rodent models of disease. Magnetic Resonance in Medicine. 2008;60(3):582–587."
+        doi: 10.1002/mrm.21677
+      - group: Example datasets
+        title: Open-Source Pre-Clinical Mouse Cardiac MRI Dataset (GPL-3.0)
+        reference: "Shah W, Stuckey DJ, Yao T, et al. Open-source pre-clinical image segmentation: mouse cardiac magnetic resonance imaging datasets with a deep learning segmentation framework. Journal of Cardiovascular Magnetic Resonance. 2026;102706."
+        doi: 10.1016/j.jocmr.2026.102706
+      - group: Example datasets
+        title: Sunnybrook Cardiac Data (CC0-1.0)
+        reference: "Radau P, Lu Y, Connelly K, Paul G, Dick AJ, Wright GA. Evaluation Framework for Algorithms Segmenting Short Axis Cardiac MRI. The MIDAS Journal - Cardiac MR Left Ventricle Segmentation Challenge. 2009. http://hdl.handle.net/10380/3070"
+        url: https://www.cardiacatlas.org/sunnybrook-cardiac-data/
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix

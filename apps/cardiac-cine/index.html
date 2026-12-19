@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cardiac Cine — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <div class="nd-field">
+            <label for="cineInput">Short-axis cine MRI (4D NIfTI)</label>
+            <div id="cineSlot"></div>
+            <p class="nd-file-info" id="cineFiles" hidden></p>
+            <button id="cineClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear cine</button>
+          </div>
+          <div class="nd-field">
+            <label for="maskInput">Segmentation mask (4D NIfTI)</label>
+            <div id="maskSlot"></div>
+            <p class="nd-file-info" id="maskFiles" hidden></p>
+            <button id="maskClear" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Processing</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="labelConvention">
+              Label convention
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About label convention"
+                data-tooltip="Integer label mapping for LV blood pool, myocardium, and optional RV. Standard LV matches Mouse1 and Sunnybrook exports (1=Myo, 2=LV, 3=RV); ACDC uses 1=RV, 2=Myo, 3=LV; M&amp;Ms uses 1=LV, 2=Myo, 3=RV."
+              >i</span>
+            </label>
+            <select id="labelConvention">
+              <option value="standard_lv" selected>Standard LV (1=Myo, 2=LV, 3=RV)</option>
+              <option value="acdc">ACDC / nnU-Net (1=RV, 2=Myo, 3=LV)</option>
+              <option value="mnms">M&amp;Ms (1=LV, 2=Myo, 3=RV)</option>
+              <option value="custom">Custom label IDs</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="unitScale">
+              Display units
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About display units"
+                data-tooltip="Choose clinical units (mL, g, L/min) for human hearts or preclinical units (µL, mg, mL/min) for rodent hearts. Calculations always use exact physical NIfTI geometry."
+              >i</span>
+            </label>
+            <select id="unitScale">
+              <option value="clinical" selected>Clinical (mL, g, L/min)</option>
+              <option value="preclinical">Preclinical (µL, mg, mL/min)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="heartRateBpm">
+              Heart rate (bpm, optional)
+              <span
+                class="nd-info-icon"
+                tabindex="0"
+                role="button"
+                aria-label="About heart rate"
+                data-tooltip="Measured heart rate in beats per minute for cardiac output (CO = SV × HR) and cycle-coverage verification. Leave blank if unmeasured."
+              >i</span>
+            </label>
+            <input id="heartRateBpm" type="text" inputmode="decimal" placeholder="Optional, e.g. 67" value="" />
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="lvLabel">Custom LV blood-pool label</label>
+                <input id="lvLabel" type="number" min="1" max="65535" step="1" value="2" />
+              </div>
+              <div class="nd-field">
+                <label for="myoLabel">Custom myocardium label (0=none)</label>
+                <input id="myoLabel" type="number" min="0" max="65535" step="1" value="1" />
+              </div>
+              <div class="nd-field">
+                <label for="rvLabel">Custom RV label (0=none)</label>
+                <input id="rvLabel" type="number" min="0" max="65535" step="1" value="3" />
+              </div>
+              <div class="nd-field">
+                <label for="edFrame">End-diastolic frame (auto or index)</label>
+                <input id="edFrame" type="text" placeholder="auto" value="auto" />
+              </div>
+              <div class="nd-field">
+                <label for="esFrame">End-systolic frame (auto or index)</label>
+                <input id="esFrame" type="text" placeholder="auto" value="auto" />
+              </div>
+              <div class="nd-field">
+                <label for="frameDurationMs">Frame duration (ms, optional)</label>
+                <input id="frameDurationMs" type="text" inputmode="decimal" placeholder="Optional for PER/PFR" value="" />
+              </div>
+              <div class="nd-field">
+                <label for="bsaM2">Body surface area (m², optional)</label>
+                <input id="bsaM2" type="text" inputmode="decimal" placeholder="Optional for indexing" value="" />
+              </div>
+              <div class="nd-field">
+                <label for="myocardialDensity">Myocardial density (g/mL)</label>
+                <input id="myocardialDensity" type="number" min="0.9" max="1.2" step="0.01" value="1.05" />
+              </div>
+              <div class="nd-field">
+                <label for="sliceOrder">
+                  Slice order along Z
+                  <span
+                    class="nd-info-icon"
+                    tabindex="0"
+                    role="button"
+                    aria-label="About slice order"
+                    data-tooltip="Short-axis stack direction. Auto infers Base from the larger ED LV cavity end; confirm explicitly before enabling anatomical AHA names."
+                  >i</span>
+                </label>
+                <select id="sliceOrder">
+                  <option value="auto" selected>Auto (infer from ED area)</option>
+                  <option value="apex_to_base">Apex to Base (higher Z = Base)</option>
+                  <option value="base_to_apex">Base to Apex (lower Z = Base)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="anatomicalAha">
+                  Anatomical AHA segments
+                  <span
+                    class="nd-info-icon"
+                    tabindex="0"
+                    role="button"
+                    aria-label="About anatomical AHA segments"
+                    data-tooltip="Off reports geometric sectors only. On maps Cerqueira AHA 17-segment names when Slice order is confirmed and either an RV mask or Septal reference angle is supplied."
+                  >i</span>
+                </label>
+                <select id="anatomicalAha">
+                  <option value="off" selected>Off (geometric sectors)</option>
+                  <option value="on">On (AHA 17-segment)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="septalAngleDeg">
+                  Septal reference angle (deg, optional)
+                  <span
+                    class="nd-info-icon"
+                    tabindex="0"
+                    role="button"
+                    aria-label="About septal reference angle"
+                    data-tooltip="Angle in degrees from voxel +i toward +j in the physical slice plane pointing from LV center toward the interventricular septum. Anterior/inferior chirality is derived automatically from Slice order and the NIfTI affine."
+                  >i</span>
+                </label>
+                <input id="septalAngleDeg" type="text" inputmode="decimal" placeholder="Optional if no RV mask" value="" />
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Quantify function</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Short-axis cardiac cine and wall thickness viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Choose a 4D short-axis cine MRI and mask, or an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Cardiac cine function results" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="plane" type="range" min="0" step="1" aria-label="Plane" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progressBar" hidden></progress>
+      <button id="cancelButton" class="nd-status-cancel" type="button" aria-label="Cancel" hidden>&times;</button>
+    </footer>
+
+    <template id="privacyTemplate">
+      <p>
+        All short-axis cine MRI loading, disk-summation volumetry, radial wall-thickness estimation, and export run
+        locally in your browser. Neither scans nor segmentation masks leave your device; example datasets are fetched
+        only when you choose one.
+      </p>
+    </template>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

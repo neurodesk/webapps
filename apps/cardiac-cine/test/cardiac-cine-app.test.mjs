@@ -1,0 +1,191 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { analyze } from "../src/analyze.js";
+
+function makeNifti1({
+  dims,
+  affine,
+  data,
+  datatype = 2,
+  xyztUnits = 10,
+  pixdim4 = 0.05,
+  voxOffset = 352,
+  sclSlope = 1,
+  sclInter = 0,
+  extraDim5 = false,
+}) {
+  const bytesPerElem = datatype === 2 ? 1 : datatype === 4 ? 2 : 4;
+  const totalBytes = voxOffset + data.length * bytesPerElem;
+  const buf = new ArrayBuffer(totalBytes);
+  const dv = new DataView(buf);
+  dv.setInt32(0, 348, true);
+  dv.setInt16(40, extraDim5 ? 5 : 4, true);
+  dv.setInt16(42, dims[0], true);
+  dv.setInt16(44, dims[1], true);
+  dv.setInt16(46, dims[2], true);
+  dv.setInt16(48, dims[3], true);
+  if (extraDim5) dv.setInt16(50, 1, true);
+  dv.setInt16(70, datatype, true);
+  dv.setInt16(72, bytesPerElem * 8, true);
+  dv.setFloat32(76, 1, true);
+  dv.setFloat32(80, Math.hypot(affine[0][0], affine[1][0], affine[2][0]), true);
+  dv.setFloat32(84, Math.hypot(affine[0][1], affine[1][1], affine[2][1]), true);
+  dv.setFloat32(88, Math.hypot(affine[0][2], affine[1][2], affine[2][2]), true);
+  dv.setFloat32(92, pixdim4, true);
+  dv.setFloat32(108, voxOffset, true);
+  dv.setFloat32(112, sclSlope, true);
+  dv.setFloat32(116, sclInter, true);
+  new Uint8Array(buf)[123] = xyztUnits;
+  dv.setInt16(254, 1, true); // sform_code = 1
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      dv.setFloat32(280 + (r * 4 + c) * 4, affine[r][c], true);
+    }
+  }
+  const magic = "n+1\0";
+  for (let i = 0; i < 4; i++) new Uint8Array(buf)[344 + i] = magic.charCodeAt(i);
+  for (let i = 0; i < data.length; i++) {
+    if (datatype === 2) dv.setUint8(voxOffset + i, data[i]);
+    else if (datatype === 4) dv.setInt16(voxOffset + i * 2, data[i], true);
+    else dv.setFloat32(voxOffset + i * 4, data[i], true);
+  }
+  return new File([buf], "scan.nii");
+}
+
+function buildCineAndMask({ nx = 32, ny = 32, nz = 3, nt = 2, esMyo = true } = {}) {
+  const n = nx * ny * nz * nt;
+  const cine = new Int16Array(n);
+  const mask = new Uint8Array(n);
+  const cx = (nx - 1) / 2;
+  const cy = (ny - 1) / 2;
+  for (let t = 0; t < nt; t++) {
+    const ri = t === 0 ? 7 : 5;
+    const w = t === 0 ? 3 : 4.5;
+    for (let z = 0; z < nz; z++) {
+      const off = (t * nz + z) * nx * ny;
+      for (let y = 0; y < ny; y++) {
+        for (let x = 0; x < nx; x++) {
+          const r = Math.hypot(x - cx, y - cy);
+          cine[off + x + y * nx] = r <= ri ? 500 : r <= ri + w ? 200 : 20;
+          if (r <= ri) mask[off + x + y * nx] = 2;
+          else if ((t === 0 || esMyo) && r <= ri + w) mask[off + x + y * nx] = 1;
+        }
+      }
+    }
+  }
+  return { cine, mask, dims: [nx, ny, nz, nt] };
+}
+
+test("analyze() computes tables, NIfTI outputs, handles unit conversions and 5D singletons, and omits unavailable ES map", async () => {
+  const { cine, mask, dims } = buildCineAndMask({ esMyo: true });
+  const affMm = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
+  const affUm = [[1000, 0, 0, 0], [0, 1000, 0, 0], [0, 0, 5000, 0], [0, 0, 0, 1]];
+
+  const resMm = await analyze(
+    {
+      cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, xyztUnits: 10, extraDim5: true })],
+      mask: [makeNifti1({ dims, affine: affMm, data: mask, datatype: 2, xyztUnits: 0 })],
+    },
+    { unitScale: "clinical", heartRateBpm: "70" }
+  );
+  const resUm = await analyze(
+    {
+      cine: [makeNifti1({ dims, affine: affUm, data: cine, datatype: 4, xyztUnits: 11 })],
+      mask: [makeNifti1({ dims, affine: affUm, data: mask, datatype: 2, xyztUnits: 11 })],
+    },
+    { unitScale: "clinical", heartRateBpm: "70" }
+  );
+
+  assert.ok(Math.abs(resMm.details.global.edvMl - resUm.details.global.edvMl) < 1e-6);
+  assert.equal(resMm.details.unitlessMaskMatched, true);
+  assert.ok(resMm.images.ed_segmentation && resMm.images.wall_thickness_ed && resMm.images.wall_thickness_es);
+  assert.ok(resMm.tables.metrics && resMm.tables.slices && resMm.tables.sectors && resMm.tables.time_volume);
+
+  // Absent ES myocardium omits wall_thickness_es NIfTI product
+  const noEs = buildCineAndMask({ esMyo: false });
+  const resNoEs = await analyze(
+    {
+      cine: [makeNifti1({ dims, affine: affMm, data: noEs.cine, datatype: 4, xyztUnits: 10 })],
+      mask: [makeNifti1({ dims, affine: affMm, data: noEs.mask, datatype: 2, xyztUnits: 10 })],
+    },
+    { unitScale: "clinical" }
+  );
+  assert.equal(resNoEs.images.wall_thickness_es, undefined);
+  assert.ok(resNoEs.images.wall_thickness_ed);
+
+  // High custom label IDs (> 255) are preserved losslessly in ed_segmentation (Uint16Array, never clamped to 255)
+  const highMask = new Uint16Array(mask.length);
+  for (let i = 0; i < mask.length; i += 1) {
+    highMask[i] = mask[i] === 2 ? 300 : mask[i] === 1 ? 301 : 0;
+  }
+  const bufHi = new ArrayBuffer(352 + highMask.length * 2);
+  const dvHi = new DataView(bufHi);
+  dvHi.setInt32(0, 348, true);
+  dvHi.setInt16(40, 4, true);
+  dvHi.setInt16(42, dims[0], true);
+  dvHi.setInt16(44, dims[1], true);
+  dvHi.setInt16(46, dims[2], true);
+  dvHi.setInt16(48, dims[3], true);
+  dvHi.setInt16(70, 512, true); // UINT16
+  dvHi.setInt16(72, 16, true);
+  dvHi.setFloat32(76, 1, true);
+  dvHi.setFloat32(80, 1, true);
+  dvHi.setFloat32(84, 1, true);
+  dvHi.setFloat32(88, 5, true);
+  dvHi.setFloat32(108, 352, true);
+  new Uint8Array(bufHi)[123] = 10;
+  dvHi.setInt16(254, 1, true);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) dvHi.setFloat32(280 + (r * 4 + c) * 4, affMm[r][c], true);
+  for (let i = 0; i < 4; i++) new Uint8Array(bufHi)[344 + i] = "n+1\0".charCodeAt(i);
+  for (let i = 0; i < highMask.length; i++) dvHi.setUint16(352 + i * 2, highMask[i], true);
+
+  const resHi = await analyze(
+    {
+      cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, xyztUnits: 10 })],
+      mask: [new File([bufHi], "high_labels.nii")],
+    },
+    { labelConvention: "custom", lvLabel: 300, myoLabel: 301, rvLabel: 0 }
+  );
+  assert.ok(resHi.images.ed_segmentation.preview.data instanceof Uint16Array);
+  assert.ok(resHi.images.ed_segmentation.preview.data.includes(300));
+  assert.ok(resHi.images.ed_segmentation.preview.data.includes(301));
+  assert.equal(resHi.images.ed_segmentation.preview.data.includes(255), false);
+});
+
+test("analyze() rejects malformed vox_offset, reserved unit codes, unitless primary cine, and grid mismatches", async () => {
+  const { cine, mask, dims } = buildCineAndMask();
+  const affMm = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
+  const affShifted = [[1, 0, 0, 2], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
+
+  await assert.rejects(
+    analyze({
+      cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, xyztUnits: 0 })],
+      mask: [makeNifti1({ dims, affine: affMm, data: mask, datatype: 2, xyztUnits: 10 })],
+    }),
+    /spatial units/i
+  );
+
+  await assert.rejects(
+    analyze({
+      cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, xyztUnits: 4 })],
+      mask: [makeNifti1({ dims, affine: affMm, data: mask, datatype: 2, xyztUnits: 10 })],
+    }),
+    /spatial units/i
+  );
+
+  await assert.rejects(
+    analyze({
+      cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, voxOffset: 348 })],
+      mask: [makeNifti1({ dims, affine: affMm, data: mask, datatype: 2 })],
+    }),
+    /vox_offset/i
+  );
+
+  await assert.rejects(
+    analyze({
+      cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4 })],
+      mask: [makeNifti1({ dims, affine: affShifted, data: mask, datatype: 2 })],
+    }),
+    /grids differ/i
+  );
+});
