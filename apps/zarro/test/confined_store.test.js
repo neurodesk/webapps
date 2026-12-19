@@ -29,8 +29,12 @@ test('a confined read stays under the approved root and never follows a redirect
   assert.equal((await read(root)).status, 200, 'the root itself')
   await assert.rejects(read(`${root}/.zattrs`), /redirects to another address/)
   assert.deepEqual(elsewhere.requests, [], 'the redirect target is never asked')
-  for (const outside of [`${store.origin}/review/fixture.ome.zarr-other/zarr.json`, `${store.origin}/review/zarr.json`, `${elsewhere.origin}/review/fixture.ome.zarr/zarr.json`]) {
+  for (const outside of [`${store.origin}/review/fixture.ome.zarr-other/zarr.json`, `${store.origin}/review/zarr.json`, `${elsewhere.origin}/review/fixture.ome.zarr/zarr.json`, `${root}/%2e%2e/secret.json`]) {
     assert.throws(() => confinedRequest(root, new Request(outside)), /lies outside/, outside)
   }
+  for (const encoded of [`${root}/a%2fb`, `${root}/a%5cb`, `${root}/a%2eb`]) {
+    assert.throws(() => confinedRequest(root, new Request(encoded)), /encoded path/, encoded)
+  }
+  assert.equal(confinedRequest(root, new Request(`${root}/zarr.json`)).credentials, 'omit')
   assert.deepEqual(store.requests, ['/review/fixture.ome.zarr/zarr.json', '/review/fixture.ome.zarr', '/review/fixture.ome.zarr/.zattrs'])
 })

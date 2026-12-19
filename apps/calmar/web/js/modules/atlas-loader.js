@@ -92,7 +92,11 @@ async function fetchAtlasBuffer(manifestEntry, signal) {
   }
   let cache = null;
   if (typeof caches !== 'undefined') cache = await caches.open(ATLAS_CACHE);
-  return fetchCacheFirst(manifestEntry.sourceUrl, manifestEntry.cacheKey, cache, { signal });
+  return fetchCacheFirst(manifestEntry.sourceUrl, manifestEntry.cacheKey, cache, {
+    signal,
+    checksum: manifestEntry.checksum,
+    sizeBytes: manifestEntry.sizeBytes,
+  });
 }
 
 async function loadConnectomeIndex(manifestEntry, cache) {
@@ -135,7 +139,7 @@ export async function loadConnectomeFromManifest(connectomeAssetId, { manifest, 
     manifestEntry.sourceUrl,
     manifestEntry.cacheKey,
     cache,
-    { onProgress, label: connectomeAssetId }
+    { onProgress, label: connectomeAssetId, checksum: manifestEntry.checksum, sizeBytes: manifestEntry.sizeBytes }
   );
 
   // The companion index.json is small (~hundreds of bytes); fetch and cache it
@@ -202,14 +206,36 @@ export async function loadConnectomeChannelsFromManifest(connectomeAssetId, chan
 // matter, but the FC pack (~30 MB) is worth surfacing — silently
 // stalling for 10-30 s on a slow link without progress is a user-
 // experience cliff. Cache hits skip the callback (instant).
+async function verifyAssetIntegrity(buffer, { checksum, sizeBytes, url } = {}) {
+  if (Number.isInteger(sizeBytes) && sizeBytes > 0 && buffer.byteLength !== sizeBytes) {
+    throw new Error(`Integrity check failed for ${url}: expected ${sizeBytes} bytes, got ${buffer.byteLength}`);
+  }
+  const expected = typeof checksum === 'string' ? checksum.replace(/^sha256:/i, '').toLowerCase() : '';
+  if (/^[0-9a-f]{64}$/.test(expected) && typeof crypto !== 'undefined' && crypto.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', buffer);
+    const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    if (actual !== expected) {
+      throw new Error(`Integrity check failed for ${url}: expected sha256:${expected}, got sha256:${actual}`);
+    }
+  }
+}
+
 export async function fetchCacheFirst(url, cacheKey, cache, options = {}) {
-  const { onProgress, label, signal } = options;
+  const { onProgress, label, signal, checksum, sizeBytes } = options;
   signal?.throwIfAborted();
   const cacheUrl = cacheKey ? `${url}#${encodeURIComponent(cacheKey)}` : url;
   if (cache) {
     const hit = await cache.match(cacheUrl);
     signal?.throwIfAborted();
-    if (hit) return hit.arrayBuffer();
+    if (hit) {
+      const cachedBuf = await hit.arrayBuffer();
+      try {
+        await verifyAssetIntegrity(cachedBuf, { checksum, sizeBytes, url });
+        return cachedBuf;
+      } catch {
+        try { await cache.delete?.(cacheUrl); } catch { /* non-fatal */ }
+      }
+    }
   }
   const response = await (signal ? fetch(url, { signal }) : fetch(url));
   if (!response.ok) throw new Error(`fetch ${url} -> HTTP ${response.status}`);
@@ -219,10 +245,9 @@ export async function fetchCacheFirst(url, cacheKey, cache, options = {}) {
   // and modern Node fetch). Fall back to the simple arrayBuffer path
   // when no callback or no streaming.
   let buf;
-  if (onProgress && response.body && typeof response.body.tee === 'function') {
-    const [progressStream, cacheStream] = response.body.tee();
+  if (onProgress && response.body && typeof response.body.getReader === 'function') {
     const total = parseInt(response.headers.get('content-length'), 10) || 0;
-    const reader = progressStream.getReader();
+    const reader = response.body.getReader();
     const chunks = [];
     let received = 0;
     while (true) {
@@ -230,15 +255,20 @@ export async function fetchCacheFirst(url, cacheKey, cache, options = {}) {
       if (done) break;
       chunks.push(value);
       received += value.length;
+      if (Number.isInteger(sizeBytes) && sizeBytes > 0 && received > sizeBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Integrity check failed for ${url}: response exceeded ${sizeBytes} bytes`);
+      }
       try { onProgress({ received, total, label: label || cacheKey || url }); }
       catch (e) { /* progress is best-effort */ }
     }
     buf = new Uint8Array(received);
     let off = 0;
     for (const c of chunks) { buf.set(c, off); off += c.length; }
+    await verifyAssetIntegrity(buf.buffer, { checksum, sizeBytes, url });
     if (cache) {
       try {
-        const cachedResponse = new Response(cacheStream, {
+        const cachedResponse = new Response(buf, {
           headers: response.headers,
           status: response.status,
           statusText: response.statusText
@@ -249,12 +279,19 @@ export async function fetchCacheFirst(url, cacheKey, cache, options = {}) {
     return buf.buffer;
   }
 
+  const arrayBuffer = await response.arrayBuffer();
+  await verifyAssetIntegrity(arrayBuffer, { checksum, sizeBytes, url });
   if (cache) {
     try {
-      await cache.put(cacheUrl, response.clone());
+      const cachedResponse = new Response(arrayBuffer.slice(0), {
+        headers: response.headers,
+        status: response.status,
+        statusText: response.statusText
+      });
+      await cache.put(cacheUrl, cachedResponse);
     } catch (e) { /* non-fatal: continue without cache */ }
   }
-  return response.arrayBuffer();
+  return arrayBuffer;
 }
 
 export async function loadAtlasFromManifest(atlasAssetId, { manifest, subcorticalAssetId, signal } = {}) {

@@ -2629,6 +2629,8 @@ export class LesionNetworkMappingApp {
             return fetchCacheFirst(disco.entry.sourceUrl, disco.entry.cacheKey, cache, {
               signal,
               label: 'ENIGMA tract atlas',
+              checksum: disco.entry.checksum,
+              sizeBytes: disco.entry.sizeBytes,
               onProgress: ({ received, total }) => !signal.aborted && this.handleWorkerProgress(total ? received / total : 0, 'Downloading tract atlas')
             });
           }
@@ -2934,6 +2936,8 @@ export class LesionNetworkMappingApp {
         modelName: name || 'synthstrip.onnx',
         modelBaseUrl: base,
         cacheKey: entry.cacheKey,
+        checksum: entry.checksum,
+        sizeBytes: entry.sizeBytes,
         brainRangeBuffer,
         // SynthStrip 'fast' mode caps the resample target at 2mm (instead of
         // 1mm). For 1-2mm inputs this is a no-op resample and brings the
@@ -3312,6 +3316,8 @@ export class LesionNetworkMappingApp {
         modelName: name || `${modelId}.onnx`,
         modelBaseUrl: base,
         cacheKey: entry.cacheKey,
+        checksum: entry.checksum,
+        sizeBytes: entry.sizeBytes,
         supportStatus: entry.supportStatus,
         patchSize: entry.patchSize || [128, 128, 128],
         threshold: entry.probabilityThreshold ?? 0.4,
@@ -3409,6 +3415,8 @@ export class LesionNetworkMappingApp {
           modelName: name || 'lnm-deepisles-seals-fold0-128-fp16.onnx',
           modelBaseUrl: base,
           cacheKey: entry.cacheKey,
+          checksum: entry.checksum,
+          sizeBytes: entry.sizeBytes,
           supportStatus: entry.supportStatus,
           channelOrder: entry.preprocessing?.channelOrder || ['TRACE', 'ADC'],
           testTimeAugmentation: entry.testTimeAugmentation ?? true,
@@ -3419,7 +3427,9 @@ export class LesionNetworkMappingApp {
           synthStrip: synthStripUrl && {
             modelBaseUrl: synthStripUrl.base,
             modelName: synthStripUrl.name || 'synthstrip.onnx',
-            cacheKey: synthStripEntry.cacheKey
+            cacheKey: synthStripEntry.cacheKey,
+            checksum: synthStripEntry.checksum,
+            sizeBytes: synthStripEntry.sizeBytes
           }
         };
         yield this.sendToWorker(owner, () => this.executor.runDeepIslesInference(settings, owner));
@@ -4957,6 +4967,8 @@ export class LesionNetworkMappingApp {
         modelName: m.name || modelFileName,
         modelBaseUrl: m.base,
         modelCacheKey: model.cacheKey,
+        modelChecksum: model.checksum,
+        modelSizeBytes: model.sizeBytes,
         modelLocalUrl,
         modelInputDims: model.browserRuntime?.inputDims || model.inputShape?.slice(1, 4),
         svfDims: model.browserRuntime?.svfDims || model.svfShape?.slice(1, 4),
@@ -4964,6 +4976,8 @@ export class LesionNetworkMappingApp {
         referenceAssetId: ref.id,
         referenceUrl: ref.sourceUrl,
         referenceCacheKey: ref.cacheKey,
+        referenceChecksum: ref.checksum,
+        referenceSizeBytes: ref.sizeBytes,
         brainMaskBuffer,
         brainMaskDims,
         nbSteps: 7

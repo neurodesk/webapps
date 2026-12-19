@@ -126,7 +126,10 @@ export function buildReportDocument({ title = 'CALMaR report', subtitle = '', pa
         continue;
       }
       body.push(`<section class="report-part" data-part="image"><h2>${escapeHtml(part.label)}</h2><div class="report-images">`
-        + images.map((image) => `<figure><img src="${image.dataUrl}" alt="${escapeHtml(image.label)}"><figcaption>${escapeHtml(image.label)}</figcaption></figure>`).join('')
+        + images
+          .filter((image) => typeof image.dataUrl === 'string' && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(image.dataUrl))
+          .map((image) => `<figure><img src="${image.dataUrl}" alt="${escapeHtml(image.label)}"><figcaption>${escapeHtml(image.label)}</figcaption></figure>`)
+          .join('')
         + '</div></section>');
       continue;
     }
@@ -139,6 +142,7 @@ export function buildReportDocument({ title = 'CALMaR report', subtitle = '', pa
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';">
 <title>${escapeHtml(title)}</title>
 <style>${STYLE}</style>
 </head>
