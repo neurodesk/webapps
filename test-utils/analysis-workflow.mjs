@@ -8,15 +8,17 @@ const picker = 'select[data-neurodesk-example]';
 async function loadTableExample(page, id) {
   const selector = page.locator('nd-example-selector');
   const menu = page.locator(picker);
-  // A dropped connection can leave one file of a bundle missing. Give the
-  // real picker one retry, but surface HTTP, checksum and import errors directly.
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // A transient host blip or dropped connection can fail all immediate retries within a second.
+  // Retry network-level failures with backoff, while surfacing HTTP, checksum and import errors directly.
+  const maxAttempts = 4;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     await menu.selectOption(id);
     await expect(selector).toHaveAttribute('data-example-state', /^(ready|error)$/, { timeout: 60000 });
     const state = await selector.getAttribute('data-example-state');
     if (state === 'ready') return;
     const message = await page.locator('#statusText').innerText();
-    if (attempt || !message.startsWith('Failed to fetch')) throw new Error(`${id}: ${message}`);
+    if (attempt === maxAttempts - 1 || !message.startsWith('Failed to fetch')) throw new Error(`${id}: ${message}`);
+    await page.waitForTimeout(1000 * 2 ** attempt);
   }
 }
 
