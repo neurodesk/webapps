@@ -1,5 +1,15 @@
 # zarro
 
+## 0.6.20261219
+
+### Minor Changes
+
+- Open DANDI 000108 sample 127 (LEC, run 1) with lossless, precomputed centre slices at the two overview resolutions. Reuse complete public DANDI and NextBrain grayscale slices on later visits after checking the source revision. Keep native streaming for detail, other views and unavailable caches.
+
+### Patch Changes
+
+- 32e3b21: Allow right-clicking a newly committed measurement to remove it immediately before the next animation frame refreshes NiiVue's cached annotation screen shapes.
+
 ## 0.5.20261218
 
 ### Minor Changes

@@ -100,7 +100,9 @@ import {
 import type { RgbaPlaneChunkSource } from './volume_plane_source'
 import { encodeCompactShareState } from './compact_share_state.ts'
 import type { InitialShare } from './initial_share.ts'
-import { startupMetadata, takeInitialShare } from './startup.ts'
+import { startupMetadata, takeDandiRevision, takeInitialShare } from './startup.ts'
+import { PlaneCache } from './plane_cache.ts'
+import { canValidate } from './opening_revision.ts'
 import {
   DEFAULT_LAYOUT_ID,
   LAYOUT_PRESET,
@@ -324,6 +326,7 @@ interface StreamedVolumeLoadOptions {
 }
 
 interface LoadedSourceBase {
+  planeCache?: PlaneCache
   kind: SourceKind | 'omezarr-mosaic'
   id: string
   name: string
@@ -1409,12 +1412,12 @@ function prepareAutoWindow(source: LoadedSource): void {
 
 function observeChunkForAutoWindow(
   source: OmezarrSource | OmezarrMosaicSource,
-  bytes: Uint8Array,
+  bytes?: Uint8Array,
 ): void {
   if (isDirectColorModel(source.colorModel)) return
   const contrast = autoContrastStates.get(source)
   if (!contrast) return
-  const estimated = contrast.estimator.observe(bytes)
+  const estimated = bytes ? contrast.estimator.observe(bytes) : contrast.window
   if (estimated) {
     contrast.window = estimated
     if (activeSource === source) els.autoContrast.disabled = false
@@ -1427,7 +1430,10 @@ function observeChunkForAutoWindow(
   ) {
     return
   }
-  session.observedChunks++
+  // The first few tiles give immediate feedback. Their completion order
+  // differs across network and cache hits. Once all panes settle, use the
+  // histogram of the entire opening view exactly once.
+  if (bytes && ++session.observedChunks > AUTO_WINDOW_CHUNK_LIMIT) return
   if (
     estimated &&
     estimated.max !== session.lastMaximum &&
@@ -1455,7 +1461,7 @@ function observeChunkForAutoWindow(
       void nv
         .setVolume(volumeIndex, { calMin: estimated.min, calMax: estimated.max })
         .then(() => {
-          if (manualWindowRevision !== revision) return
+          if (manualWindowRevision !== revision || source.defaultWindow !== estimated) return
           commitAppliedWindow(source, estimated)
         })
         .catch((error: unknown) => {
@@ -1463,7 +1469,8 @@ function observeChunkForAutoWindow(
         })
     }, 0)
   }
-  if (session.observedChunks >= AUTO_WINDOW_CHUNK_LIMIT) {
+  if (!bytes || (session.observedChunks >= AUTO_WINDOW_CHUNK_LIMIT &&
+      (!source.planeCache || !nvSlideLayoutActive()))) {
     autoWindowSession = null
   }
 }
@@ -3318,6 +3325,16 @@ async function loadOmezarrSource(
   const layerId =
     confineLayerId !== undefined ? confineLayerId : activeStainLayer()?.id ?? null
   const confineTo = layerId ? agentLayerRoots.get(layerId) : undefined
+  const layerSource = stainLayers.find(layer => layer.id === layerId)?.source
+  const lifetime = readSession.lifetimeSignal
+  // Only publicly addressable archive stores with a verifiable revision.
+  // Local, custom, signed and agent-confined URLs never reach persistent storage.
+  const planeCache = confineTo !== undefined ? undefined
+    : layerSource === 'dandi' && canValidate(urls)
+      ? new PlaneCache(takeDandiRevision(urls, lifetime), lifetime)
+      : layerSource === 'nextbrain' && urls.every(url => nextbrainSubjectForStoreUrl(url))
+        ? new PlaneCache(Promise.resolve({ key: JSON.stringify(urls), prepared: false }), lifetime)
+        : undefined
   // Every store supplies its entire pyramid. Open them together, preserving
   // the input order for overlap blending and the first store's display window.
   const sources = await Promise.all(
@@ -3338,7 +3355,10 @@ async function loadOmezarrSource(
   if (fixedZarrLevel !== null) fixedZarrLevel = first.baseLevel
   updateUrlFromControls()
   shouldInitializeCustomSource = false
-  if (profiles.length === 1) return first
+  if (profiles.length === 1) {
+    if (first.colorModel === 'gray') first.planeCache = planeCache
+    return first
+  }
   for (const source of sources) {
     if (source.dtype !== first.dtype) {
       throw new Error(
@@ -3416,6 +3436,7 @@ async function loadOmezarrSource(
   )
   return {
     kind: 'omezarr-mosaic',
+    planeCache,
     id: translatedMosaicId(sources.map((source) => source.id)),
     name: `${sources.length}-store translated OME-Zarr mosaic`,
     shape: finest.shape,
@@ -6582,6 +6603,13 @@ async function loadStreamedPyramidVolume(
     source.kind === 'omezarr'
       ? createOmezarrPyramidSource(source, readSession)
       : createMosaicPyramidSource(source, readSession)
+  if (source.planeCache) {
+    activeChunkSource = {
+      ...activeChunkSource,
+      planeCache: source.planeCache,
+      onPlaneHit: bytes => observeChunkForAutoWindow(source, bytes),
+    }
+  }
 
   // In NVSlide layout (#nv-canvas is visibility: hidden), mount only a 1-voxel
   // geometry proxy instead of an NVChunkedVolume 3D octree, so zero hidden 3D
@@ -7018,6 +7046,12 @@ async function main(): Promise<void> {
       onCrosshairChange: applyNvSlideCrosshair,
       onMeasurementCreate: addNvSlideMeasurement,
       onMeasurementRemove: removeMeasurement,
+      onPlanesReady: source => {
+        if (source === activeChunkSource && activeSource && activeSource.kind !== 'synthetic' &&
+            autoWindowSession?.source === activeSource) {
+          observeChunkForAutoWindow(activeSource)
+        }
+      },
       onActivePaneChange: () => {
         syncDownloadControl()
         if (nvSlideLayoutActive()) syncActiveLodIndicator(null)

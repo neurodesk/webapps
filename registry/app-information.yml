@@ -833,6 +833,7 @@ apps:
         url: https://github.com/niivue/niivue
 
   zarro:
+    privacy: ZARRo reads remote images from the archive or server you select. It checks public DANDI store revisions with the DANDI API. To speed up repeat visits, the browser may keep up to 32 MiB of image slices from public DANDI and NextBrain datasets on this device. Clear this site's data to remove them. Local files and custom URLs are excluded from this slice cache.
     about:
       - ZARRo streams multiscale OME-Zarr, N5, and Neuroglancer Precomputed volumes as well as OpenSlide/TIFF, DICOM-WSI, DICOMweb, IIIF, Deep Zoom, FITS, and electron microscopy (MRC/CCP4, Gatan DM3/DM4) datasets directly in the browser, rendering them at the resolution the view needs with optional path-traced cinematic 3D rendering.
     packages:
@@ -853,6 +854,10 @@ apps:
         title: DANDI Archive
         reference: "DANDI Archive. Distributed Archives for Neurophysiology Data Integration [Data repository]."
         url: https://dandiarchive.org
+      - group: Data
+        title: Light sheet imaging of the human brain
+        reference: "Kamentsky L, Marx S, Park J, Su-Arcaro C, Moukheiber M, Zhao V (2023). DANDI 000108, draft. ZARRo assembled the opening slices for sample 127, LEC run 1 from the translated image strips. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)."
+        url: https://dandiarchive.org/dandiset/000108/draft
       - group: Data
         title: NextBrain histological atlas
         reference: "Casamitjana A, Mancini M, Robinson E, Peter L, Annunziata R, Althonayan J, Crampsie S, Blackburn E, Billot B, Atzeni A, Puonti O, Balbastre Y, Schmidt P, Hughes J, Augustinack JC, Zöllei L, Thomas DL, Strand C, Holton JL, Jaunmuktane Z, Iglesias JE. A probabilistic histological atlas of the human brain for MRI segmentation. Nature. 2025."
