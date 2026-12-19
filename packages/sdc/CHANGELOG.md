@@ -8,6 +8,8 @@
 
 ### Patch Changes
 
+- Updated dependencies
+  - @neurodesk/hmc@0.7.20261219
 - Updated dependencies [5f9182d]
   - @neurodesk/hmc@0.6.20261219
 - Updated dependencies

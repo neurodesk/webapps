@@ -12,6 +12,7 @@
 ### Patch Changes
 
 - @neurodesk/sdc@0.7.20261219
+- @neurodesk/sdc@0.7.20261219
 - Updated dependencies
   - @neurodesk/sdc@0.7.20261219
 

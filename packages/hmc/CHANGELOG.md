@@ -1,5 +1,16 @@
 # @neurodesk/hmc
 
+## 0.7.20261219
+
+### Minor Changes
+
+- Add Wave-4 MRI scanner console bindings (`scanner.json` + CLI `--report`) for `calmar`, `niimath`, `topofit`, and `vesselcharter`, and fix single-series `input.4d-dwi` scanner descriptors for `dwi2trx`, `hmc`, and `noddi` so all 32 scanner apps install cleanly in Philips PRIDE v0.3.1 and GE SIGNAWorks v0.2.1.
+
+### Patch Changes
+
+- Updated dependencies
+  - @neurodesk/dwi2trx@0.11.20261219
+
 ## 0.6.20261219
 
 ### Minor Changes

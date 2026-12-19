@@ -1,6 +1,4 @@
 ---
-"vesselcharter": patch
-"@neurodesk/vesselcharter": patch
 "@neurodesk/webapp-components": patch
 ---
 

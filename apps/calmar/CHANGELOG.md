@@ -1,5 +1,23 @@
 # calmar
 
+## 0.13.20261219
+
+### Minor Changes
+
+- f8d8b3d: Add the Liu et al. (2023) 1 mm MNI152 arterial territories atlas (30 sided supra- and infratentorial territories, lateral ventricles zeroed) to CALMaR as a selectable direct-overlap atlas, with strict finite-affine upload validation, MNI160 registration field-of-view clipping disclosure in the report and QC view, consistent overlap voxel-cutoff handling across table and CSV export, and stale patient-space atlas QC projection cancellation on atlas switches.
+- 781ac80: Head CT in the web app. The structural input now takes a non-contrast head CT as well as a T1: a CT is recognised by its Hounsfield units, shown and analysed through a 0 to 100 HU window, brain-extracted with skull and air trimmed by density, and segmented by a CT lesion model (the SynthStroke baseline fine-tuned on AISD; test Dice median 0.65 on AISD's 52 test scans). The CT model is for non-commercial research use only, and the app says so where a CT is chosen, in About, in the log and in the method summary. Two CT examples from the UCLH Stroke EIT Dataset (CC BY 4.0, face removed) join the input menu with the context that dataset publishes.
+- Add Wave-4 MRI scanner console bindings (`scanner.json` + CLI `--report`) for `calmar`, `niimath`, `topofit`, and `vesselcharter`, and fix single-series `input.4d-dwi` scanner descriptors for `dwi2trx`, `hmc`, and `noddi` so all 32 scanner apps install cleanly in Philips PRIDE v0.3.1 and GE SIGNAWorks v0.2.1.
+
+### Patch Changes
+
+- 88508a2: Knowledge base moved to the snapshot the CALMaR notebook uses: KB repository snapshot 3de528c, exported from dde0e8d on 2026-11-05 (approved digest f417e0fcedb777bd; approved + drafts digest 8f31b590da5e004e). Approved findings are unchanged (247 from 53 papers); the drafts export gains two findings (605 from 156 papers). `sync_kb.py --committed` pins the exports as committed in the knowledge-base repository.
+- 88508a2: Show which knowledge-base snapshot the app carries without generating a report: a line under the knowledge-base evidence choice gives its source commit, content digest and export date for the evidence selected, and About lists the approved export and links to its source commit.
+- Updated dependencies [f8d8b3d]
+- Updated dependencies [781ac80]
+- Updated dependencies [88508a2]
+- Updated dependencies
+  - @neurodesk/calmar@0.13.20261219
+
 ## 0.12.20261124
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @neurodesk/calmar
 
+## 0.13.20261219
+
+### Minor Changes
+
+- f8d8b3d: Add the Liu et al. (2023) 1 mm MNI152 arterial territories atlas (30 sided supra- and infratentorial territories, lateral ventricles zeroed) to CALMaR as a selectable direct-overlap atlas, with strict finite-affine upload validation, MNI160 registration field-of-view clipping disclosure in the report and QC view, consistent overlap voxel-cutoff handling across table and CSV export, and stale patient-space atlas QC projection cancellation on atlas switches.
+- Add Wave-4 MRI scanner console bindings (`scanner.json` + CLI `--report`) for `calmar`, `niimath`, `topofit`, and `vesselcharter`, and fix single-series `input.4d-dwi` scanner descriptors for `dwi2trx`, `hmc`, and `noddi` so all 32 scanner apps install cleanly in Philips PRIDE v0.3.1 and GE SIGNAWorks v0.2.1.
+
+### Patch Changes
+
+- 781ac80: Start of a CT route. Hounsfield-unit helpers detect whether a volume is in Hounsfield units, cut it to the soft-tissue window the models need, and take skull and air out of a brain mask. `calmar prepare CT OUTPUT --modality ct --model FILE.onnx` runs them, then a CT lesion model that the caller supplies together with its description; no CT model comes with the command line, and the T1 model is never run on CT. `readHeadCt` recognises a head CT given to an input that takes any structural image (strictly: Hounsfield units with air and bone), and `trimBrainMaskByRange` trims a brain mask from the kept answer to "can this density be brain?". A scan with a few stray values outside any tissue scale is still read as CT.
+- 88508a2: Knowledge base moved to the snapshot the CALMaR notebook uses: KB repository snapshot 3de528c, exported from dde0e8d on 2026-11-05 (approved digest f417e0fcedb777bd; approved + drafts digest 8f31b590da5e004e). Approved findings are unchanged (247 from 53 papers); the drafts export gains two findings (605 from 156 papers). `sync_kb.py --committed` pins the exports as committed in the knowledge-base repository.
+
 ## 0.12.20261124
 
 ### Patch Changes
