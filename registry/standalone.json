@@ -3376,35 +3376,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.4.20261119/dwidenoise-0.4.20261119-linux-x64.tar.gz",
-          "sha256": "c2c03e373b959a8eb906771b64b9b37af7f840a6dbabcf129f4c33a492189a9a",
-          "bytes": 47592035,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.4.20261119/dwidenoise-0.4.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.5.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.5.20261219/dwidenoise-0.5.20261219-linux-x64.tar.gz",
+          "sha256": "4b97942165346a337a4fda5d95a7a4c4c17a1658c14f44653b1f4f256bd91abc",
+          "bytes": 47797786,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.5.20261219/dwidenoise-0.5.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf dwidenoise-0.4.20261119-linux-x64.tar.gz\n./dwidenoise-0.4.20261119-linux-x64/dwidenoise sub-01_dwi.nii.gz results"
+          "command": "tar -xzf dwidenoise-0.5.20261219-linux-x64.tar.gz\n./dwidenoise-0.5.20261219-linux-x64/dwidenoise sub-01_dwi.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.4.20261119/dwidenoise-0.4.20261119-macos-arm64.pkg",
-          "sha256": "140d84d31af78a28799fefd3e50c9b9d375c92697cf74bb5f144a819555b3fc4",
-          "bytes": 41294096,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.4.20261119/dwidenoise-0.4.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.5.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.5.20261219/dwidenoise-0.5.20261219-macos-arm64.pkg",
+          "sha256": "58f29b98ad7bd0d8b7a66c10414573bc3c032648ed2dfb568e9e9113c52d1f30",
+          "bytes": 41500868,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.5.20261219/dwidenoise-0.5.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg dwidenoise-0.4.20261119-macos-arm64.pkg -target /\ndwidenoise self-check\ndwidenoise sub-01_dwi.nii.gz results"
+          "command": "sudo installer -pkg dwidenoise-0.5.20261219-macos-arm64.pkg -target /\ndwidenoise self-check\ndwidenoise sub-01_dwi.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.4.20261119/dwidenoise-0.4.20261119-windows-x64.zip",
-          "sha256": "062842d5486d73587e45b1001d24b07abebbadadcfb4896b9dbecd5e2be8ef4a",
-          "bytes": 38355017,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.4.20261119/dwidenoise-0.4.20261119-windows-x64.zip.validation.txt",
+          "version": "0.5.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.5.20261219/dwidenoise-0.5.20261219-windows-x64.zip",
+          "sha256": "efbad8d62c904cf9461dd9c6427ab15672cdba4ea4114cfbef5b6a99617cff36",
+          "bytes": 38588871,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwidenoise-v0.5.20261219/dwidenoise-0.5.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\dwidenoise-0.4.20261119-windows-x64.zip -DestinationPath .\n.\\dwidenoise-0.4.20261119-windows-x64\\dwidenoise.exe sub-01_dwi.nii.gz results"
+          "command": "Expand-Archive -Path .\\dwidenoise-0.5.20261219-windows-x64.zip -DestinationPath .\n.\\dwidenoise-0.5.20261219-windows-x64\\dwidenoise.exe sub-01_dwi.nii.gz results"
         }
       ],
       "containers": [],
