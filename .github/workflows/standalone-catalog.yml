@@ -151,11 +151,25 @@ jobs:
         if: steps.commit.outputs.pushed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=scanner-catalog
-      # Only redeploy when this run actually committed a catalog change; deploy-pages.yml's
-      # concurrency queue coalesces concurrent runs without dropping the latest main.
+        run: |
+          queued=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/scanner-catalog.yml/runs?status=queued&per_page=1" --jq '.total_count' 2>/dev/null || echo 0)
+          if [[ "$queued" =~ ^[1-9] ]]; then
+            echo "scanner-catalog already has a queued run; coalescing dispatch."
+          else
+            gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=scanner-catalog
+          fi
+      # Only redeploy when this run actually committed a catalog change. Skip
+      # dispatching another build when a deploy-pages run is already queued on
+      # main (it will check out our commit when it starts); deploy-pages.yml's
+      # refresh concurrency group cancels any superseded in-flight refresh.
       - name: Redeploy the site
         if: steps.commit.outputs.pushed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run deploy-pages.yml --ref main
+        run: |
+          queued=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-pages.yml/runs?branch=main&status=queued&per_page=1" --jq '.total_count' 2>/dev/null || echo 0)
+          if [[ "$queued" =~ ^[1-9] ]]; then
+            echo "deploy-pages already has a queued run on main; coalescing dispatch."
+          else
+            gh workflow run deploy-pages.yml --ref main
+          fi

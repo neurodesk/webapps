@@ -25,12 +25,18 @@ env:
   ONNXRUNTIME_NODE_INSTALL: skip
 
 jobs:
-  # A scheduled refresh can spend minutes rebuilding and testing a commit
-  # that a main push supersedes. Only the final publication takes the lock.
+  # Cancel superseded standalone/scheduled refresh builds when a newer main
+  # refresh arrives so bursts of catalog commits collapse into one build.
+  # Main push builds run in their own concurrency group so a refresh cannot
+  # cancel a CI-backed main publish; final publication stays serialized in
+  # publish-sites.yml.
   build:
     # A main push must use this run's verified CI artifact. Standalone
     # refreshes have no caller and build from their own main checkout.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    concurrency:
+      group: deploy-pages-build-${{ github.event_name == 'push' && 'ci' || 'refresh' }}
+      cancel-in-progress: ${{ github.event_name != 'push' }}
     permissions:
       contents: read
       pages: read
