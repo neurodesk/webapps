@@ -2838,35 +2838,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.5.20261119/brain-extraction-0.5.20261119-linux-x64.tar.gz",
-          "sha256": "0155803e74eb0705f275468edf9d56ed7e877422e6a732f850d57d07413948aa",
-          "bytes": 88254078,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.5.20261119/brain-extraction-0.5.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-linux-x64.tar.gz",
+          "sha256": "bf327d7d7a7e07fdc2a2ac4cd3df07a6e060bf9cc52f6944c2233ad9955508e9",
+          "bytes": 91304569,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brain-extraction-0.5.20261119-linux-x64.tar.gz\n./brain-extraction-0.5.20261119-linux-x64/brain-extraction head.nii.gz results"
+          "command": "tar -xzf brain-extraction-0.7.20261219-linux-x64.tar.gz\n./brain-extraction-0.7.20261219-linux-x64/brain-extraction head.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.5.20261119/brain-extraction-0.5.20261119-macos-arm64.pkg",
-          "sha256": "b432cf98ba07a53736dfac22ca75ba77e093f41b233258619ccbf11af6444a6a",
-          "bytes": 89622090,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.5.20261119/brain-extraction-0.5.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-macos-arm64.pkg",
+          "sha256": "6834c44a895e5f3a985af4a22e80bb7761427e1ca986808632ee675b9e5667a5",
+          "bytes": 92730416,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brain-extraction-0.5.20261119-macos-arm64.pkg -target /\nbrain-extraction self-check\nbrain-extraction head.nii.gz results"
+          "command": "sudo installer -pkg brain-extraction-0.7.20261219-macos-arm64.pkg -target /\nbrain-extraction self-check\nbrain-extraction head.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.5.20261119/brain-extraction-0.5.20261119-windows-x64.zip",
-          "sha256": "d972dcb95cec071803aaec74ae863d7779e2fe0acd8d5c7ba8fd402c715115be",
-          "bytes": 89513760,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.5.20261119/brain-extraction-0.5.20261119-windows-x64.zip.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-windows-x64.zip",
+          "sha256": "82157e93af0b9f5b156a2882f5a93bf8934347a33326ef1045fedfc59e0d429e",
+          "bytes": 92623944,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brain-extraction-0.5.20261119-windows-x64.zip -DestinationPath .\n.\\brain-extraction-0.5.20261119-windows-x64\\brain-extraction.exe head.nii.gz results"
+          "command": "Expand-Archive -Path .\\brain-extraction-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\brain-extraction-0.7.20261219-windows-x64\\brain-extraction.exe head.nii.gz results"
         }
       ],
       "containers": [],
