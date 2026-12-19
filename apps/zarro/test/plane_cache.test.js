@@ -63,7 +63,7 @@ function volume(store, { key = 'test', index = 1, tileSize = 3, plane = 'axial',
     levels: [{ level: 0, shape: [7, 5, 4], spacing: [1, 1, 1] }],
     datatypeCode: dtype,
     planeCache: new PlaneCache(Promise.resolve({ key, prepared: false }), lifetime, {
-      async read(id) { return store.get(id) ?? null },
+      async read(id, _size, progress, signal) { return store.get(id, progress, signal) ?? null },
       async write(id, bytes) {
         writes.push(bytes)
         store.set(id, bytes)
@@ -170,4 +170,39 @@ test('a stalled bundle or storage lookup releases an aborted tile and still serv
   assert.equal(samples.samples[0], 771)
   assert.equal(opened.hits.length, 1)
   assert.equal(opened.reads.length, 0)
+})
+
+test('a responsive storage lookup survives slow startup, but a stalled stage still falls back', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const startRead = async () => {
+    const started = Promise.withResolvers()
+    const stored = Promise.withResolvers()
+    const opened = volume({
+      get(_key, progress, signal) {
+        started.resolve({ progress, signal })
+        return stored.promise
+      },
+    })
+    const tile = opened.load(0)
+    const { progress, signal } = await started.promise
+    t.mock.timers.tick(1100)
+    progress() // database opened
+    t.mock.timers.tick(500)
+    progress() // bytes read, checksum pending
+    return { opened, stored, tile, signal }
+  }
+  const hit = await startRead()
+  t.mock.timers.tick(400)
+  hit.stored.resolve(new Uint8Array(70).fill(3))
+  assert.equal((await hit.tile).samples[0], 771)
+  assert.equal(hit.opened.reads.length, 0)
+
+  const stalled = await startRead()
+  t.mock.timers.tick(751)
+  assert.equal((await stalled.tile).samples[0], 10000)
+  assert.equal(stalled.signal.aborted, true)
+  stalled.stored.resolve(new Uint8Array(70).fill(3))
+  await new Promise(setImmediate)
+  assert.equal(stalled.opened.hits.length, 0)
+  assert.equal(stalled.opened.reads.length, 1)
 })

@@ -6,7 +6,7 @@ const STORE = 'planes'
 const USAGE = 'usage'
 
 export interface PlaneStore {
-  read(key: string, size: number): Promise<Uint8Array | null>
+  read(key: string, size: number, progress?: () => void, signal?: AbortSignal): Promise<Uint8Array | null>
   write(key: string, bytes: Uint8Array): Promise<void>
 }
 
@@ -87,12 +87,17 @@ async function run<T>(
 }
 
 export const publicPlaneStore: PlaneStore = {
-  async read(key, size) {
+  async read(key, size, progress, signal) {
     // Let all panes read in parallel. A readwrite transaction here would
     // serialize the next two panes behind the first pane's GPU uploads.
-    const item = await run(store => store.get(key), 'readonly')
-    if (!(item?.bytes instanceof Uint8Array) || item.bytes.byteLength !== size) return null
-    if (await sha256(item.bytes) !== item.digest) return null
+    const item = await run(store => {
+      signal?.throwIfAborted()
+      progress?.()
+      return store.get(key)
+    }, 'readonly')
+    if (signal?.aborted || !(item?.bytes instanceof Uint8Array) || item.bytes.byteLength !== size) return null
+    progress?.()
+    if (await sha256(item.bytes) !== item.digest || signal?.aborted) return null
     // Touch only verified entries and don't resurrect a concurrently evicted
     // slice. Updating the LRU never delays delivery of the pixels.
     void run(store => {

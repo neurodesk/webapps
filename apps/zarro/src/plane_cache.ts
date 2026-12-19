@@ -11,15 +11,29 @@ const MAX_PLANE_BYTES = 8 * 1024 * 1024
 // prepared views if sampling, overlap blending or channel selection changes.
 const SAMPLING = 't0-c0-trilinear-v1'
 
-// Browser storage can be blocked indefinitely. A slow or missing optimisation
-// must always give the viewer back its ordinary native Zarr read path.
-async function optional<T>(work: Promise<T>, ms: number): Promise<T | null> {
+// Fall back on inactivity. Opening IndexedDB, getting a plane and verifying
+// it can span long WebGL startup tasks even when each step is responsive.
+async function optional<T>(
+  start: (progress: () => void, signal: AbortSignal) => Promise<T>,
+  idleMs: number,
+  initialMs = idleMs,
+): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  const controller = new AbortController()
   try {
-    return await Promise.race([
-      work,
-      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), ms) }),
-    ])
+    return await new Promise<T | null>((resolve, reject) => {
+      const timeout = () => {
+        controller.abort()
+        resolve(null)
+      }
+      const progress = () => {
+        if (controller.signal.aborted) return
+        clearTimeout(timer)
+        timer = setTimeout(timeout, idleMs)
+      }
+      timer = setTimeout(timeout, initialMs)
+      start(progress, controller.signal).then(resolve, reject)
+    })
   } catch {
     return null
   } finally {
@@ -86,7 +100,7 @@ export class PlaneCache {
     if (this.unavailable || this.lifetime.aborted) return null
     // One shared waiting budget. A slow verification may still validate the
     // native tiles for storage, without blocking each subsequent slice.
-    const lookup = this.lookup ??= optional(this.revision, 900)
+    const lookup = this.lookup ??= optional(() => this.revision, 900)
     const key = (revision: PlaneRevision) =>
       JSON.stringify([SAMPLING, revision.key, level.index, shape, plane, index, bytesPerVoxel])
     const save = async (pixels: Uint8Array) => {
@@ -96,7 +110,12 @@ export class PlaneCache {
     const load = async () => {
       const revision = await lookup
       if (!revision || this.lifetime.aborted) return null
-      const stored = await optional(this.store.read(key(revision), size), 750)
+      // Cold database startup also competes with the first WebGL frame.
+      const stored = await optional(
+        (progress, signal) => this.store.read(key(revision), size, progress, signal),
+        750,
+        1500,
+      )
       if (stored || !revision.prepared || this.lifetime.aborted) return stored
       const pixels = await this.prepared(slice, size)
       if (pixels) void save(pixels).catch(() => {})
