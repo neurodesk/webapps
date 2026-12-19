@@ -84,7 +84,11 @@ test('a catalogue suite holds exactly the apps, landing page, handoffs and asset
   assert.deepEqual(manifest.apps.map(entry => entry.id).sort(), ids);
   assert.deepEqual(Object.keys(manifest.assets).sort(), ids.map(assetUrl).sort());
   const site = (await readdir(join(destination, 'site'))).sort();
-  assert.deepEqual(site, [...new Set([...apps.map(app => app.path), ...SHARED_ROOT_FILES, '_runtime', 'analytics.json', 'index.html', 'standalone.json'])].sort());
+  assert.deepEqual(site, [...new Set([...apps.map(app => app.path), ...SHARED_ROOT_FILES, '_runtime', 'analytics.json', 'catalog.json', 'index.html', 'standalone.json'])].sort());
+  const catalogJson = JSON.parse(await readFile(join(destination, 'site/catalog.json'), 'utf8'));
+  assert.equal(catalogJson.schemaVersion, 1);
+  assert.equal(catalogJson.catalog.id, 'microscopy');
+  assert.deepEqual(catalogJson.apps.map(app => app.id).sort(), ids);
   assert.ok((await stat(join(destination, 'site/LICENSE'))).isFile(), 'desktop suite carries root LICENSE as a file');
   assert.ok((await stat(join(destination, 'site/LICENSES.md'))).isFile(), 'desktop suite carries root LICENSES.md as a file');
   assert.equal(await readFile(join(destination, 'site/LICENSE'), 'utf8'), 'MIT License\n');

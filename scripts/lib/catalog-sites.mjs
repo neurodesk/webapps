@@ -2,6 +2,7 @@ import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promi
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { appUrl, catalogApps, findCatalog, resultTarget } from './apps-registry.mjs';
 import { appInformationPayload } from './app-information.mjs';
+import { renderCatalogJson } from './catalog-json.mjs';
 import { injectCompositeTheme } from './composite-theme.mjs';
 import { renderHubPage } from './hub-page.mjs';
 import { renderLandingPage } from './landing-page.mjs';
@@ -259,6 +260,7 @@ export async function projectCatalogSite({ repoRoot, siteDist, destination, regi
 
   const ownStandalone = { ...standalone, apps: Object.fromEntries(siteAppIds.map((id) => [id, standalone.apps[id]])) };
   await writeFile(join(destination, 'index.html'), renderLandingPage(listed, standalone, catalog, { allApps: registry.apps }));
+  await writeFile(join(destination, 'catalog.json'), renderCatalogJson(listed, standalone, catalog));
   const report = JSON.parse(await readFile(join(siteDist, 'analytics.json'), 'utf8'));
   await writeFile(join(destination, 'analytics.json'), `${JSON.stringify(catalogAnalytics(report, apps, catalog), null, 2)}\n`);
   await writeFile(join(destination, 'standalone.json'), `${JSON.stringify(ownStandalone, null, 2)}\n`);
