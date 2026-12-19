@@ -192,6 +192,46 @@ export function buildCohortMiniOmopZip() {
   };
 }
 
+export function buildMiniFhirNdjson() {
+  const lines = [
+    ...Array.from({ length: 6 }, (_, i) => JSON.stringify({
+      resourceType: 'Patient',
+      id: `pat-${i + 1}`,
+      gender: i % 2 === 0 ? 'female' : 'male',
+      birthDate: `197${i}-04-10`,
+    })),
+    ...Array.from({ length: 6 }, (_, i) => JSON.stringify({
+      resourceType: 'Encounter',
+      id: `enc-${i + 1}`,
+      class: { code: 'IMP', display: 'inpatient' },
+      subject: { reference: `Patient/pat-${i + 1}` },
+      period: { start: '2021-01-10T08:00:00Z', end: '2021-01-12T12:00:00Z' },
+    })),
+    ...Array.from({ length: 6 }, (_, i) => JSON.stringify({
+      resourceType: 'Condition',
+      id: `cond-${i + 1}`,
+      subject: { reference: `Patient/pat-${i + 1}` },
+      encounter: { reference: `Encounter/enc-${i + 1}` },
+      onsetDateTime: '2021-01-10T09:00:00Z',
+      code: { coding: [{ system: 'http://snomed.info/sct', code: '396275006', display: 'Osteoarthritis' }] },
+    })),
+    ...Array.from({ length: 6 }, (_, i) => JSON.stringify({
+      resourceType: 'Observation',
+      id: `obs-${i + 1}`,
+      subject: { reference: `Patient/pat-${i + 1}` },
+      encounter: { reference: `Encounter/enc-${i + 1}` },
+      effectiveDateTime: '2021-01-10T10:00:00Z',
+      code: { coding: [{ system: 'http://loinc.org', code: '8867-4', display: 'Heart rate' }] },
+      valueQuantity: { value: 72 + i, code: '/min' },
+    })),
+  ];
+  return {
+    name: 'mini_fhir_r4.ndjson',
+    mimeType: 'application/x-ndjson',
+    buffer: Buffer.from(`${lines.join('\n')}\n`, 'utf8'),
+  };
+}
+
 export function offlineOmopWorkflow(expectedPattern, parameters = {}, { fixture } = {}) {
   return async function verifyOffline(page, { download }) {
     const zip = fixture ? fixture() : buildMiniOmopZip();

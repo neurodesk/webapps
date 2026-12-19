@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-sql-studio",
+  "title": "OMOP SQL Workbench",
+  "description": "Run read-only OHDSI SQL queries locally on OMOP CDM tables.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run read-only OHDSI SQL query on loaded OMOP CDM tables",
+      "description": "Executes read-only OHDSI SqlRender templates or custom SELECT SQL queries locally on OMOP CDM tables with small-cell count suppression.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "OMOP CDM ZIP archive or CSV/TSV/Parquet tables.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "templateId": {
+          "type": "string",
+          "default": "top_conditions",
+          "enum": [
+            "top_conditions",
+            "top_drugs",
+            "person_demographics",
+            "visit_mix",
+            "measurement_summary",
+            "obs_period_coverage",
+            "custom"
+          ],
+          "description": "Built-in OHDSI SQL template or custom SQL mode."
+        },
+        "customSql": {
+          "type": "string",
+          "default": "",
+          "description": "Custom read-only SELECT SQL query."
+        },
+        "cdmSchema": {
+          "type": "string",
+          "default": "cdm",
+          "description": "SqlRender @cdm_database_schema parameter value."
+        },
+        "maxRows": {
+          "type": "integer",
+          "default": 500,
+          "minimum": 1,
+          "maximum": 5000,
+          "description": "Maximum rows returned in query results."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for aggregate count columns."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sqlScript": {
+          "type": "file:text",
+          "mediaType": "text/plain",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

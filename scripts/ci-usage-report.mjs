@@ -96,7 +96,8 @@ async function measures() {
 
   const jobs = new Map();
   async function readJobs(list) {
-    const started = list.filter((run) => run.conclusion !== 'skipped' && !jobs.has(run.id));
+    // Runs skipped or awaiting fork approval (`action_required`) never take a runner.
+    const started = list.filter((run) => run.conclusion !== 'skipped' && run.conclusion !== 'action_required' && !jobs.has(run.id));
     // Every listing settles before the first failure is thrown, so no request outlives the report.
     const listed = await mapLimited(started, 6, (run) => reads.listJobs(run.id).then((each) => checkRecords('job', each)).catch((error) => ({ error })));
     const failed = listed.find((each) => each.error);
@@ -115,11 +116,6 @@ async function measures() {
   const lateRuns = [];
   await collect('pullRequests', async () => {
     pullRequests = checkRecords('pull request', await reads.mergedPullRequests({ since, until }));
-    // A pull request opened before the window ran there too.
-    for (const pullRequest of pullRequests.filter((each) => Date.parse(each.createdAt) < since.getTime())) {
-      const listed = checkRecords('run', await reads.listBranchRuns({ branch: pullRequest.branch, since: pullRequest.createdAt, until: since }));
-      earlierRuns.push(...listed.filter((run) => ofPullRequest(run, pullRequest)));
-    }
   });
 
   // Read later pushes independently. Publication may supersede a push from
@@ -133,14 +129,28 @@ async function measures() {
     }
   });
 
-  if (!unavailable.runs) await collect('jobs', () => readJobs(runs));
+  // Read `ci`, `lateRuns`, post-window deploys and `cancelled` runs before the
+  // rest of the window and historical PR runs so core CI and deploy measures
+  // stay available even when a busy day exhausts the request cap.
+  if (!unavailable.runs) await collect('ciJobs', () => readJobs(runs.filter((run) => run.name === 'ci')));
   if (!unavailable.lateRuns) await collect('lateRuns', () => readJobs(lateRuns));
   // A standalone refresh can succeed after skipping a superseded deployment.
-  // Read its deployment status even when it started after the reporting day,
-  // before historical pull request runs that can exhaust the remaining cap.
+  // Read its deployment status for all successful standalone deploys on main
+  // (both in-window and post-window) before other workflows and PR history.
   if (!unavailable.deploys) await collect('deploys', () => readJobs(deploys.filter((run) =>
-    run.event !== 'push' && run.head_branch === 'main' && run.conclusion === 'success' && Date.parse(run.created_at) >= until.getTime())));
-  if (!unavailable.pullRequests) await collect('pullRequests', () => readJobs(earlierRuns));
+    run.event !== 'push' && run.head_branch === 'main' && run.conclusion === 'success')));
+  if (!unavailable.runs) await collect('cancelledJobs', () => readJobs(runs.filter((run) => run.conclusion === 'cancelled')));
+  if (!unavailable.runs) await collect('otherJobs', () => readJobs(runs));
+  if (!unavailable.pullRequests) {
+    await collect('pullRequests', async () => {
+      // A pull request opened before the window ran there too.
+      for (const pullRequest of pullRequests.filter((each) => Date.parse(each.createdAt) < since.getTime())) {
+        const listed = checkRecords('run', await reads.listBranchRuns({ branch: pullRequest.branch, since: pullRequest.createdAt, until: since }));
+        earlierRuns.push(...listed.filter((run) => ofPullRequest(run, pullRequest)));
+      }
+      await readJobs(earlierRuns);
+    });
+  }
 
   const measured = `\n${measuresMarkdown(summarizeMeasures({ runs, earlierRuns, lateRuns, jobs, pullRequests, deploys, now: nowIso, unavailable }))}\nAbout ${budgetRequests} API requests for the budgets and ${reads.requests()} for the measures (cap ${cap}).\n`;
   const delivered = shown(measured);

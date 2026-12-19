@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Phenotype Validation &amp; Eval — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables" />
+            <span>Choose OMOP ZIP or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP archive with person and clinical event tables.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Phenotype evaluation</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="candidateDomain">
+            <span>Candidate domain</span>
+            <select id="candidateDomain">
+              <option value="drug_era" selected>Drug Era</option>
+              <option value="condition_occurrence">Condition Occurrence</option>
+              <option value="drug_exposure">Drug Exposure</option>
+              <option value="procedure_occurrence">Procedure Occurrence</option>
+              <option value="measurement">Measurement</option>
+            </select>
+          </label>
+          <label class="nd-field" for="candidateConceptIds">
+            <span>Candidate concept IDs</span>
+            <input id="candidateConceptIds" type="text" value="1322184" />
+          </label>
+          <label class="nd-field" for="referenceConceptIds">
+            <span>Reference concept IDs (blank = xSpec)</span>
+            <input id="referenceConceptIds" type="text" value="381316" placeholder="Leave blank for xSpec" />
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Thresholds &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="referenceDomain">
+                <span>Reference domain</span>
+                <select id="referenceDomain">
+                  <option value="condition_occurrence" selected>Condition Occurrence</option>
+                  <option value="drug_exposure">Drug Exposure</option>
+                  <option value="drug_era">Drug Era</option>
+                  <option value="procedure_occurrence">Procedure Occurrence</option>
+                  <option value="measurement">Measurement</option>
+                </select>
+              </label>
+              <label class="nd-field" for="minOccurrences">
+                <span>Candidate min distinct days</span>
+                <input id="minOccurrences" type="number" min="1" max="20" step="1" value="1" />
+              </label>
+              <label class="nd-field" for="xSpecMinOccurrences">
+                <span>Silver xSpec min distinct days</span>
+                <input id="xSpecMinOccurrences" type="number" min="2" max="20" step="1" value="5" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Evaluate phenotype</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to evaluate phenotype sensitivity, specificity, PPV and F1.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Phenotype Validation workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Phenotype validation and 2×2 diagnostic accuracy calculations run strictly inside your browser. Whenever any non-zero cell in the 2×2 table falls below the minimum cell threshold, all 2×2 cells and derived metrics are suppressed to prevent algebraic recovery.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

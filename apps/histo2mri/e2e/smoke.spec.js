@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { readTiffStack, writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { parseNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti";
@@ -1610,32 +1611,43 @@ test.describe("run in browser", () => {
     await loadInputs(page);
     await mount(page, { rotation: "0" });
     // Hold the WebAssembly module so the run is still starting when it is cancelled.
+    // Route on the context: the page's COI service worker forwards worker fetches past page.route.
+    const context = page.context();
+    const wasmRoute = /histo2mri-[\w-]+\.wasm$/;
     let release;
     const held = new Promise((resolve) => (release = resolve));
-    await page.route(/histo2mri-[\w-]+\.wasm$/, async (route) => {
+    let markIntercepted;
+    const intercepted = new Promise((resolve) => (markIntercepted = resolve));
+    const holdWasm = async (route) => {
+      markIntercepted();
       await held;
-      await route.continue();
-    });
+      await route.continue().catch(() => {});
+    };
     // Only the engine's own workers are counted: the slide preview's workers may still be
     // finishing when the run starts.
     const engineWorkers = () => page.workers().filter((worker) => /(registration|shortlist)-worker/.test(worker.url())).length;
     const shortlistWorkers = () => page.workers().filter((worker) => /shortlist-worker/.test(worker.url())).length;
-    const before = engineWorkers();
-    expect(before).toBe(0);
-    await page.locator("#browserRunButton").click();
-    await expect(page.locator("#cancelButton")).toBeVisible();
-    await expect(page.locator("#browserRunButton")).toBeDisabled();
-    await expect(page.locator("#orientation")).toBeDisabled();
-    await expect.poll(engineWorkers).toBeGreaterThan(before);
-    await page.locator("#cancelButton").click();
-    await expect(page.locator("#statusText")).toHaveText("Registration cancelled");
-    await expect(page.locator("#cancelButton")).toBeHidden();
-    await expect(page.locator("#browserRunButton")).toBeEnabled();
-    await expect(page.locator("#orientation")).toBeEnabled();
-    expect(await registrations()).toEqual([true]);
-    await expect.poll(shortlistWorkers).toBe(0);
-    release();
-    await page.unroute(/histo2mri-[\w-]+\.wasm$/);
+    await context.route(wasmRoute, holdWasm);
+    try {
+      const before = engineWorkers();
+      expect(before).toBe(0);
+      await page.locator("#browserRunButton").click();
+      await expect(page.locator("#cancelButton")).toBeVisible();
+      await expect(page.locator("#browserRunButton")).toBeDisabled();
+      await expect(page.locator("#orientation")).toBeDisabled();
+      await expect.poll(engineWorkers).toBeGreaterThan(before);
+      await intercepted;
+      await page.locator("#cancelButton").click();
+      await expect(page.locator("#statusText")).toHaveText("Registration cancelled");
+      await expect(page.locator("#cancelButton")).toBeHidden();
+      await expect(page.locator("#browserRunButton")).toBeEnabled();
+      await expect(page.locator("#orientation")).toBeEnabled();
+      expect(await registrations()).toEqual([true]);
+      await expect.poll(shortlistWorkers).toBe(0);
+    } finally {
+      release();
+      await context.unroute(wasmRoute, holdWasm);
+    }
     // A re-run: the engine and its shortlist workers start, Step 1A runs, Step 1B stops on the
     // synthetic section with the engine's own message, and the form is usable again.
     await page.locator("#browserRunButton").click();
@@ -1787,4 +1799,19 @@ test("MRI preprocessing hides the brain mask, exports --preprocess-mri, and wait
   const plain = await downloadText(page, "command");
   expect(plain.text).toContain(`  --mri-mask ${brainMask.name} \\`);
   expect(plain.text).not.toContain("--preprocess-mri");
+});
+
+test("the desktop offline verifier exports the command on the standalone fixture", async ({ page }) => {
+  const { verifyOffline } = await import("../test/offline.mjs");
+  const fixture = fileURLToPath(new URL("../../../exes/synthseg/test/fixtures/small.nii.gz", import.meta.url));
+  await open(page);
+  const download = async (selector) => {
+    const pending = page.waitForEvent("download");
+    await page.locator(selector).click();
+    const file = await pending;
+    return { filename: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
+  };
+  const result = await verifyOffline(page, { fixture, download });
+  expect(result.filename).toBe("histo2mri_register.sh");
+  expect(result.bytes).toBeGreaterThan(0);
 });

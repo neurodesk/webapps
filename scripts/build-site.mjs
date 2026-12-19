@@ -4,6 +4,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { loadAppInformation } from './lib/app-information.mjs';
+import { renderCatalogJson } from './lib/catalog-json.mjs';
 import {
   HUB_SITE,
   SITES_DIR,
@@ -79,6 +80,7 @@ if (!process.argv.includes('--project-only')) {
   await assembleRuntimeAssetStore({ repoRoot, siteDist, registry });
 
   await writeFile(join(siteDist, 'index.html'), renderLandingPage(registry, standalone));
+  await writeFile(join(siteDist, 'catalog.json'), renderCatalogJson(registry, standalone));
   await cp(join(repoRoot, 'site', 'landing.css'), join(siteDist, 'landing.css'));
   await cp(join(repoRoot, 'site', 'landing.js'), join(siteDist, 'landing.js'));
   for (const [name, sharedSource] of sharedSiteAssets) {

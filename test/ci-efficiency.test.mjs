@@ -52,6 +52,15 @@ test('transitive lock deletions and model hashes affect readers, unknown pin own
   assert.ok(affected.owners.has('bison'));
   assert.ok(affected.owners.has('syncro'));
   assert.ok(offlineImpact(OFFLINE_LOCK, diff(old, { ...old, assets: { ...old.assets, unknown: {} } }), graph, registry).shared);
+  // Deleting a stale non-Python orphan referenced by no app or app input stays narrow,
+  // while adding or modifying an unowned entry still widens to the whole catalogue.
+  const stale = { ...old, assets: { ...old.assets, orphan: { sha256: 'e'.repeat(64), bytes: 10, kind: 'example', dependencies: [] } } };
+  assert.deepEqual(offlineImpact(OFFLINE_LOCK, diff(stale, old), graph, registry).owners, new Set());
+  assert.ok(offlineImpact(OFFLINE_LOCK, diff(old, stale), graph, registry).shared);
+  const modifiedOrphan = { ...stale, assets: { ...stale.assets, orphan: { ...stale.assets.orphan, bytes: 11 } } };
+  assert.ok(offlineImpact(OFFLINE_LOCK, diff(stale, modifiedOrphan), graph, registry).shared);
+  const digestOrphan = { ...old, assets: { ...old.assets, orphan: { sha256: digest, bytes: 10, kind: 'model', dependencies: [] } } };
+  assert.deepEqual(offlineImpact(OFFLINE_LOCK, diff(digestOrphan, old), graph, registry).owners, new Set(['syncro']));
 });
 
 test('the NODDI slab reaches HMC but leaves BISON and LST-AI jobs and caches alone', () => {

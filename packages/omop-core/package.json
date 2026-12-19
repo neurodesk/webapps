@@ -31,6 +31,10 @@
     "./survival": "./src/survival.js",
     "./utilization": "./src/utilization.js",
     "./note-deid": "./src/note-deid.js",
+    "./sql-studio": "./src/sql-studio.js",
+    "./fhir-bridge": "./src/fhir-bridge.js",
+    "./phenotype-eval": "./src/phenotype-eval.js",
+    "./oncology": "./src/oncology.js",
     "./charts": "./src/charts.js",
     "./worker": "./src/worker.js",
     "./workspace": "./src/workspace.js"

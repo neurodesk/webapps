@@ -1928,35 +1928,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.6.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.6.20261119/vesselboost-0.6.20261119-linux-x64.tar.gz",
-          "sha256": "5f3ff17a4bb6320160c674a4c6dbf39540b2583fab10f382f613fb89277b3abb",
-          "bytes": 172379888,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.6.20261119/vesselboost-0.6.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-linux-x64.tar.gz",
+          "sha256": "71ed6699c0aa8d9d690f4e86915e26079beb158a602b77dea8371e71dd233020",
+          "bytes": 172586648,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf vesselboost-0.6.20261119-linux-x64.tar.gz\n./vesselboost-0.6.20261119-linux-x64/vesselboost input.nii.gz results"
+          "command": "tar -xzf vesselboost-0.7.20261219-linux-x64.tar.gz\n./vesselboost-0.7.20261219-linux-x64/vesselboost input.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.6.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.6.20261119/vesselboost-0.6.20261119-macos-arm64.pkg",
-          "sha256": "5fdd0ac2153547eed5fdaed5f360addc4d998066682776abbfb9a0dde2e4fce6",
-          "bytes": 174005409,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.6.20261119/vesselboost-0.6.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-macos-arm64.pkg",
+          "sha256": "db06a3e028918d3bc8e1a79851ca98556cf349bb3f1e6f30d585738147b373a9",
+          "bytes": 174203105,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg vesselboost-0.6.20261119-macos-arm64.pkg -target /\nvesselboost self-check\nvesselboost input.nii.gz results"
+          "command": "sudo installer -pkg vesselboost-0.7.20261219-macos-arm64.pkg -target /\nvesselboost self-check\nvesselboost input.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.6.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.6.20261119/vesselboost-0.6.20261119-windows-x64.zip",
-          "sha256": "0bfbdcb69dc53f612dc2b58a3e2f0d7593206cfd0007724d61435fedc3aca7d4",
-          "bytes": 174873516,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.6.20261119/vesselboost-0.6.20261119-windows-x64.zip.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-windows-x64.zip",
+          "sha256": "775acdfd3be7a2a5c62079e437a6f41720f36db9affff23f032b695a7ba0f305",
+          "bytes": 175108477,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261219/vesselboost-0.7.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\vesselboost-0.6.20261119-windows-x64.zip -DestinationPath .\n.\\vesselboost-0.6.20261119-windows-x64\\vesselboost.exe input.nii.gz results"
+          "command": "Expand-Archive -Path .\\vesselboost-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\vesselboost-0.7.20261219-windows-x64\\vesselboost.exe input.nii.gz results"
         }
       ],
       "containers": [
@@ -1984,35 +1984,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.9.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.9.20261119/sct-webapp-0.9.20261119-linux-x64.tar.gz",
-          "sha256": "217bdb5b4eb1dfe4f22b0ab74ede24ccf802cba258e45be5e1e6948af39fa063",
-          "bytes": 179618603,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.9.20261119/sct-webapp-0.9.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.10.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-linux-x64.tar.gz",
+          "sha256": "8b2cbbfd564e914e92ebc7214d95817a27634d8958f6cde638894466a2633f9a",
+          "bytes": 179820906,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf sct-webapp-0.9.20261119-linux-x64.tar.gz\n./sct-webapp-0.9.20261119-linux-x64/sct-webapp segment --task spinalcord input.nii.gz results"
+          "command": "tar -xzf sct-webapp-0.10.20261219-linux-x64.tar.gz\n./sct-webapp-0.10.20261219-linux-x64/sct-webapp segment --task spinalcord input.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.9.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.9.20261119/sct-webapp-0.9.20261119-macos-arm64.pkg",
-          "sha256": "f90ce9c847c8fd242cbdd3ee4b87807a3d34fd235ad5a4cd4faedf52f569d9f7",
-          "bytes": 181227218,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.9.20261119/sct-webapp-0.9.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.10.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-macos-arm64.pkg",
+          "sha256": "370699ba539c858a50a8209b47b533ec48c395e5e4064acf36b7fb32f7820535",
+          "bytes": 181435496,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg sct-webapp-0.9.20261119-macos-arm64.pkg -target /\nsct-webapp self-check\nsct-webapp segment --task spinalcord input.nii.gz results"
+          "command": "sudo installer -pkg sct-webapp-0.10.20261219-macos-arm64.pkg -target /\nsct-webapp self-check\nsct-webapp segment --task spinalcord input.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.9.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.9.20261119/sct-webapp-0.9.20261119-windows-x64.zip",
-          "sha256": "38aa86abbdde9daff82bbd66749a2f690d36477ef70a9d218163441f580271e4",
-          "bytes": 181924652,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.9.20261119/sct-webapp-0.9.20261119-windows-x64.zip.validation.txt",
+          "version": "0.10.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-windows-x64.zip",
+          "sha256": "196ee792866e7d6b7901508039681526031e3bda2543c4a95cc49bdcb2064603",
+          "bytes": 182164114,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/spinalcordtoolbox-v0.10.20261219/sct-webapp-0.10.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\sct-webapp-0.9.20261119-windows-x64.zip -DestinationPath .\n.\\sct-webapp-0.9.20261119-windows-x64\\sct-webapp.exe segment --task spinalcord input.nii.gz results"
+          "command": "Expand-Archive -Path .\\sct-webapp-0.10.20261219-windows-x64.zip -DestinationPath .\n.\\sct-webapp-0.10.20261219-windows-x64\\sct-webapp.exe segment --task spinalcord input.nii.gz results"
         }
       ],
       "containers": [
@@ -2166,35 +2166,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-linux-x64.tar.gz",
-          "sha256": "622aa8bd46ba5a6504d76a06bad4908d6084d59ddf02ff98e351c539fac02183",
-          "bytes": 1348047171,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.8.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-linux-x64.tar.gz",
+          "sha256": "b98cb371a00b2cea741f27ded4ac2ae87590127709d48d3baa530fb827197815",
+          "bytes": 1348250388,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf seedseg-0.7.20261119-linux-x64.tar.gz\n./seedseg-0.7.20261119-linux-x64/seedseg image.nii.gz results"
+          "command": "tar -xzf seedseg-0.8.20261219-linux-x64.tar.gz\n./seedseg-0.8.20261219-linux-x64/seedseg image.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-macos-arm64.pkg",
-          "sha256": "2374c1e1096c63a9cd106c939cb0e00cc58dcaf84adc4c11f550dbefaf1374d4",
-          "bytes": 1349643111,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.8.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-macos-arm64.pkg",
+          "sha256": "94cbe69f1d432aed3cf20a3c4a870f54d5419970c8acbd3e480b12812999370e",
+          "bytes": 1349870283,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg seedseg-0.7.20261119-macos-arm64.pkg -target /\nseedseg self-check\nseedseg image.nii.gz results"
+          "command": "sudo installer -pkg seedseg-0.8.20261219-macos-arm64.pkg -target /\nseedseg self-check\nseedseg image.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-windows-x64.zip",
-          "sha256": "90d09853a7199c467c4b74555ec63d896df6ba2cb0eec47a495c4e3c8004f909",
-          "bytes": 1350232289,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.7.20261119/seedseg-0.7.20261119-windows-x64.zip.validation.txt",
+          "version": "0.8.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-windows-x64.zip",
+          "sha256": "028c12a8e9930d3252a2efedf06b073a1c2399ecdaa600d520e45c22499f3e73",
+          "bytes": 1350465577,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/seedseg-v0.8.20261219/seedseg-0.8.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\seedseg-0.7.20261119-windows-x64.zip -DestinationPath .\n.\\seedseg-0.7.20261119-windows-x64\\seedseg.exe image.nii.gz results"
+          "command": "Expand-Archive -Path .\\seedseg-0.8.20261219-windows-x64.zip -DestinationPath .\n.\\seedseg-0.8.20261219-windows-x64\\seedseg.exe image.nii.gz results"
         }
       ],
       "containers": []
@@ -2257,35 +2257,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "1.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-linux-x64.tar.gz",
-          "sha256": "24572d44271aada75ab638d085024792a0dc26e96ef1e22d6a9152435f07b123",
-          "bytes": 83774011,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "1.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-linux-x64.tar.gz",
+          "sha256": "d424fce33506200332dfe2981553d56e175830ddcd8f1a2838470050a1a0b1fe",
+          "bytes": 90416750,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf deface-1.4.20261119-linux-x64.tar.gz\n./deface-1.4.20261119-linux-x64/deface head.nii.gz results"
+          "command": "tar -xzf deface-1.6.20261219-linux-x64.tar.gz\n./deface-1.6.20261219-linux-x64/deface head.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "1.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-macos-arm64.pkg",
-          "sha256": "e83a952e456d1429554863b26c2743faf7b98cab278e87dfcbb658e59aab8d58",
-          "bytes": 77449907,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-macos-arm64.pkg.validation.txt",
+          "version": "1.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-macos-arm64.pkg",
+          "sha256": "53e6d280ffb715d23303aeb87724f92b1addcc713cafc20fc10d078459b9c743",
+          "bytes": 84241204,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg deface-1.4.20261119-macos-arm64.pkg -target /\ndeface self-check\ndeface head.nii.gz results"
+          "command": "sudo installer -pkg deface-1.6.20261219-macos-arm64.pkg -target /\ndeface self-check\ndeface head.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "1.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-windows-x64.zip",
-          "sha256": "c4509c4dd7f5ee268e193630b7ddeb1c1145e868f0cb80935ec73548d20fe84e",
-          "bytes": 75400042,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.4.20261119/deface-1.4.20261119-windows-x64.zip.validation.txt",
+          "version": "1.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-windows-x64.zip",
+          "sha256": "c0df001daf48d913cf5e22a481d7972a0a370c90746c71db7229238ee0a2db1e",
+          "bytes": 82517494,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.6.20261219/deface-1.6.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\deface-1.4.20261119-windows-x64.zip -DestinationPath .\n.\\deface-1.4.20261119-windows-x64\\deface.exe head.nii.gz results"
+          "command": "Expand-Archive -Path .\\deface-1.6.20261219-windows-x64.zip -DestinationPath .\n.\\deface-1.6.20261219-windows-x64\\deface.exe head.nii.gz results"
         }
       ],
       "containers": []
@@ -2749,35 +2749,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.5.20261119/edgereg-0.5.20261119-linux-x64.tar.gz",
-          "sha256": "3a4a3f1f0dca76c13242a3a20329341cd641ca64e523311014b8fa921674f0ef",
-          "bytes": 47982888,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.5.20261119/edgereg-0.5.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.6.20261219/edgereg-0.6.20261219-linux-x64.tar.gz",
+          "sha256": "653e9c6a1cc15d2f3dce2935d6fff5304174ada9ef19cf5f2faf0f7ef64237f5",
+          "bytes": 48190793,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.6.20261219/edgereg-0.6.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf edgereg-0.5.20261119-linux-x64.tar.gz\n./edgereg-0.5.20261119-linux-x64/edgereg moving.nii.gz fixed.nii.gz results"
+          "command": "tar -xzf edgereg-0.6.20261219-linux-x64.tar.gz\n./edgereg-0.6.20261219-linux-x64/edgereg moving.nii.gz fixed.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.5.20261119/edgereg-0.5.20261119-macos-arm64.pkg",
-          "sha256": "197193146d2535804e079f2170a2f45172a1a71d2825b509b6e8f3d992e74cc8",
-          "bytes": 41685688,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.5.20261119/edgereg-0.5.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.6.20261219/edgereg-0.6.20261219-macos-arm64.pkg",
+          "sha256": "16a5cd2e10e60e908ddd7b0870248b4f0190ed10d4328d594a48d40c4c4d2ad6",
+          "bytes": 41894180,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.6.20261219/edgereg-0.6.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg edgereg-0.5.20261119-macos-arm64.pkg -target /\nedgereg self-check\nedgereg moving.nii.gz fixed.nii.gz results"
+          "command": "sudo installer -pkg edgereg-0.6.20261219-macos-arm64.pkg -target /\nedgereg self-check\nedgereg moving.nii.gz fixed.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.5.20261119/edgereg-0.5.20261119-windows-x64.zip",
-          "sha256": "39f663e944e8457798298da3510510d8cf8e223491ae373b95be3613940930f4",
-          "bytes": 38746357,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.5.20261119/edgereg-0.5.20261119-windows-x64.zip.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.6.20261219/edgereg-0.6.20261219-windows-x64.zip",
+          "sha256": "55101d37961f416025f7c70ebd3b66cc09d327fdc1e213ef197eda6bf5d5f007",
+          "bytes": 38985087,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/edgereg-v0.6.20261219/edgereg-0.6.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\edgereg-0.5.20261119-windows-x64.zip -DestinationPath .\n.\\edgereg-0.5.20261119-windows-x64\\edgereg.exe moving.nii.gz fixed.nii.gz results"
+          "command": "Expand-Archive -Path .\\edgereg-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\edgereg-0.6.20261219-windows-x64\\edgereg.exe moving.nii.gz fixed.nii.gz results"
         }
       ],
       "containers": []
@@ -2837,35 +2837,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.5.20261119/ants-0.5.20261119-linux-x64.tar.gz",
-          "sha256": "d7c6ed76ed94ccaa91726e3a07cc5c2255dadbc9e5eca377bf099ca6be80ff08",
-          "bytes": 46585685,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.5.20261119/ants-0.5.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-linux-x64.tar.gz",
+          "sha256": "9daf4240717928819f746280edc7be938a29c3fd460d73824fe1acf5b331495f",
+          "bytes": 46596484,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf ants-0.5.20261119-linux-x64.tar.gz\n./ants-0.5.20261119-linux-x64/ants moving.nii.gz fixed.nii.gz results"
+          "command": "tar -xzf ants-0.7.20261219-linux-x64.tar.gz\n./ants-0.7.20261219-linux-x64/ants moving.nii.gz fixed.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.5.20261119/ants-0.5.20261119-macos-arm64.pkg",
-          "sha256": "e970eb484a2bb70409ccf2ccaa4cc974e27b92a01741acea8e272b75d90f3f07",
-          "bytes": 40035010,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.5.20261119/ants-0.5.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-macos-arm64.pkg",
+          "sha256": "588d8d20ab53c537e2bdc245faac00bd4b5ee1a21fccc1279fe98a62c2524abb",
+          "bytes": 40049241,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg ants-0.5.20261119-macos-arm64.pkg -target /\nants self-check\nants moving.nii.gz fixed.nii.gz results"
+          "command": "sudo installer -pkg ants-0.7.20261219-macos-arm64.pkg -target /\nants self-check\nants moving.nii.gz fixed.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.5.20261119/ants-0.5.20261119-windows-x64.zip",
-          "sha256": "9011b3531f89cb3bbb5ef08c4eb987076df24d845da11044f5e14b2164ff3551",
-          "bytes": 36256272,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.5.20261119/ants-0.5.20261119-windows-x64.zip.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-windows-x64.zip",
+          "sha256": "cf83ed30d500e4066ed159deddc750b76caa1cb2ebe8e5b40ec3c84cb4396052",
+          "bytes": 36271273,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\ants-0.5.20261119-windows-x64.zip -DestinationPath .\n.\\ants-0.5.20261119-windows-x64\\ants.exe moving.nii.gz fixed.nii.gz results"
+          "command": "Expand-Archive -Path .\\ants-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\ants-0.7.20261219-windows-x64\\ants.exe moving.nii.gz fixed.nii.gz results"
         }
       ],
       "containers": [
@@ -2988,35 +2988,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-linux-x64.tar.gz",
-          "sha256": "9cca4f3685d3dc6b340960148a933c26e9950e9029f0514bdc35ec8eb0e4ab99",
-          "bytes": 43715757,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-linux-x64.tar.gz",
+          "sha256": "eb33a9e6eae65da8092a872845744a99045dbe932efcc9683f776d5f0eb123ec",
+          "bytes": 43716163,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf fireants-0.4.20261119-linux-x64.tar.gz\n./fireants-0.4.20261119-linux-x64/fireants moving.nii.gz fixed.nii.gz results"
+          "command": "tar -xzf fireants-0.6.20261219-linux-x64.tar.gz\n./fireants-0.6.20261219-linux-x64/fireants moving.nii.gz fixed.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-macos-arm64.pkg",
-          "sha256": "2f4a7dc2db824c3bb44d4d9d4245dd34d543b345dbcf0fb704a9f69515d39a0f",
-          "bytes": 37157401,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-macos-arm64.pkg",
+          "sha256": "69a664468fb8ce472061ee1c23f4cf10b10ecb002d33bd37ff4091d607bfc613",
+          "bytes": 37158817,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg fireants-0.4.20261119-macos-arm64.pkg -target /\nfireants self-check\nfireants moving.nii.gz fixed.nii.gz results"
+          "command": "sudo installer -pkg fireants-0.6.20261219-macos-arm64.pkg -target /\nfireants self-check\nfireants moving.nii.gz fixed.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.4.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-windows-x64.zip",
-          "sha256": "7b9c8a7e62cebb77b071b6d0b45fece21a21c43695f6df174a1150a50a20a876",
-          "bytes": 33384226,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.4.20261119/fireants-0.4.20261119-windows-x64.zip.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-windows-x64.zip",
+          "sha256": "064a244340eab188e0d69b3249f14a43672057541634e41cace13e846054e62a",
+          "bytes": 33385480,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\fireants-0.4.20261119-windows-x64.zip -DestinationPath .\n.\\fireants-0.4.20261119-windows-x64\\fireants.exe moving.nii.gz fixed.nii.gz results"
+          "command": "Expand-Archive -Path .\\fireants-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\fireants-0.6.20261219-windows-x64\\fireants.exe moving.nii.gz fixed.nii.gz results"
         }
       ],
       "containers": []
@@ -3264,12 +3264,12 @@
         "name": "neurodesk-compute",
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
         "download": {
-          "filename": "neurodesk-compute-0.1.20260930-linux-x64.tar.gz",
-          "version": "0.1.20260930",
-          "url": "https://github.com/neurodesk/webapps/releases/download/nesvor-v0.3.20260930/neurodesk-compute-0.1.20260930-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/nesvor-v0.3.20260930/neurodesk-compute-0.1.20260930-linux-x64.tar.gz.sha256",
-          "bytes": 10490150,
-          "sha256": "6c2bf4eb4294666cf1dee063a1204665d4bb28ab0dadca9317362cd92da6b244"
+          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "version": "0.4.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
+          "bytes": 14696272,
+          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
         }
       }
     },
@@ -3322,35 +3322,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.5.20261119/elastix-register-0.5.20261119-linux-x64.tar.gz",
-          "sha256": "1f8e7269fecc37cef90df728b1a6ed08c1b671cbd9ea0daa21a233a5900e45de",
-          "bytes": 106198687,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.5.20261119/elastix-register-0.5.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.6.20261219/elastix-register-0.6.20261219-linux-x64.tar.gz",
+          "sha256": "d88e71ba857304b81bd14bb10685ad2b86a828d6e92e6ca8cc004be0ef75497c",
+          "bytes": 106200820,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.6.20261219/elastix-register-0.6.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf elastix-register-0.5.20261119-linux-x64.tar.gz\n./elastix-register-0.5.20261119-linux-x64/elastix-register moving.nii.gz fixed.nii.gz results --method affine"
+          "command": "tar -xzf elastix-register-0.6.20261219-linux-x64.tar.gz\n./elastix-register-0.6.20261219-linux-x64/elastix-register moving.nii.gz fixed.nii.gz results --method affine"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.5.20261119/elastix-register-0.5.20261119-macos-arm64.pkg",
-          "sha256": "3449486530b1000c14f85519d08729b4d6230c17212f208c1edf71c11b6001d3",
-          "bytes": 100308801,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.5.20261119/elastix-register-0.5.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.6.20261219/elastix-register-0.6.20261219-macos-arm64.pkg",
+          "sha256": "5d13ed98da130c32602849704f394cba040191d579f30e68db30b0c9cfeab738",
+          "bytes": 100310076,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.6.20261219/elastix-register-0.6.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg elastix-register-0.5.20261119-macos-arm64.pkg -target /\nelastix-register self-check\nelastix-register moving.nii.gz fixed.nii.gz results --method affine"
+          "command": "sudo installer -pkg elastix-register-0.6.20261219-macos-arm64.pkg -target /\nelastix-register self-check\nelastix-register moving.nii.gz fixed.nii.gz results --method affine"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.5.20261119/elastix-register-0.5.20261119-windows-x64.zip",
-          "sha256": "1a972c2a0daca5dfe2dedf1eeb3b5c53806ee94f0b7927f65b98b16197602ebe",
-          "bytes": 99727910,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.5.20261119/elastix-register-0.5.20261119-windows-x64.zip.validation.txt",
+          "version": "0.6.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.6.20261219/elastix-register-0.6.20261219-windows-x64.zip",
+          "sha256": "d5856fc0d98429e96a87cb4ff84b0e4b0d3addbfc4382a0510b83aec6e7279fc",
+          "bytes": 99728230,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/elastix-v0.6.20261219/elastix-register-0.6.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\elastix-register-0.5.20261119-windows-x64.zip -DestinationPath .\n.\\elastix-register-0.5.20261119-windows-x64\\elastix-register.exe moving.nii.gz fixed.nii.gz results --method affine"
+          "command": "Expand-Archive -Path .\\elastix-register-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\elastix-register-0.6.20261219-windows-x64\\elastix-register.exe moving.nii.gz fixed.nii.gz results --method affine"
         }
       ],
       "containers": []
@@ -4319,12 +4319,12 @@
         "runner": "slurm",
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server#hpc-single-owner-mode-and-slurm",
         "download": {
-          "filename": "neurodesk-compute-0.3.20261111-linux-x64.tar.gz",
-          "version": "0.3.20261111",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.3.20261111/neurodesk-compute-0.3.20261111-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.3.20261111/neurodesk-compute-0.3.20261111-linux-x64.tar.gz.sha256",
-          "bytes": 12925749,
-          "sha256": "2fab6b011b7c72642c5da7cd897ea1ae674f9ea67f71d3d3b455a384e5c62c68"
+          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "version": "0.4.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
+          "bytes": 14696272,
+          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
         }
       }
     },
@@ -4689,35 +4689,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.1.20261124/brainchomp-0.1.20261124-linux-x64.tar.gz",
-          "sha256": "af00860cbf6101578c5984af8b8fe821088fbb12a41041768288327210a125cc",
-          "bytes": 48025944,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.1.20261124/brainchomp-0.1.20261124-linux-x64.tar.gz.validation.txt",
+          "version": "0.3.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-linux-x64.tar.gz",
+          "sha256": "00cc3cd572ac0ebb78157cbc1ab4f3fb8d60505b98e9e4fee688082cd29919f9",
+          "bytes": 48195200,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brainchomp-0.1.20261124-linux-x64.tar.gz\n./brainchomp-0.1.20261124-linux-x64/brainchomp rodent.nii.gz results"
+          "command": "tar -xzf brainchomp-0.3.20261219-linux-x64.tar.gz\n./brainchomp-0.3.20261219-linux-x64/brainchomp rodent.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.1.20261124/brainchomp-0.1.20261124-macos-arm64.pkg",
-          "sha256": "a38c7f7ec745668ac7b0e7bda544bbdbd706a37e5fb29c89e3b7cff83069cabe",
-          "bytes": 41728893,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.1.20261124/brainchomp-0.1.20261124-macos-arm64.pkg.validation.txt",
+          "version": "0.3.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-macos-arm64.pkg",
+          "sha256": "48153ff0fe4a3eef9be258387487765b59e7a9d1d29b7c4e294f4cc91b2499cd",
+          "bytes": 41886181,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brainchomp-0.1.20261124-macos-arm64.pkg -target /\nbrainchomp self-check\nbrainchomp rodent.nii.gz results"
+          "command": "sudo installer -pkg brainchomp-0.3.20261219-macos-arm64.pkg -target /\nbrainchomp self-check\nbrainchomp rodent.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.1.20261124/brainchomp-0.1.20261124-windows-x64.zip",
-          "sha256": "eea3babd00330c4bb26815c5092db2ca0c4816e5bcab3370124af6aafdfae63e",
-          "bytes": 38802279,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.1.20261124/brainchomp-0.1.20261124-windows-x64.zip.validation.txt",
+          "version": "0.3.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-windows-x64.zip",
+          "sha256": "dbee75ba82ac6beb889e022b8814533ec516f388a36c15a8404e3ae36c9e1e68",
+          "bytes": 38982499,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brainchomp-0.1.20261124-windows-x64.zip -DestinationPath .\n.\\brainchomp-0.1.20261124-windows-x64\\brainchomp.exe rodent.nii.gz results"
+          "command": "Expand-Archive -Path .\\brainchomp-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\brainchomp-0.3.20261219-windows-x64\\brainchomp.exe rodent.nii.gz results"
         }
       ],
       "containers": []
@@ -5571,35 +5571,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-linux-x64.tar.gz",
-          "sha256": "876ecb30d14b88a862c5280b27f5a7eb88c90e38567a3beb5203147658afb487",
-          "bytes": 198657794,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-linux-x64.tar.gz.validation.txt",
+          "version": "0.3.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261219/lst-ai-0.3.20261219-linux-x64.tar.gz",
+          "sha256": "3d9e926bafb8471d128edf4a0a55ebb4fa3cfaef80ff8d010eb9dc1533c1c89b",
+          "bytes": 202147030,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261219/lst-ai-0.3.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf lst-ai-0.1.20261212-linux-x64.tar.gz\n./lst-ai-0.1.20261212-linux-x64/lst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
+          "command": "tar -xzf lst-ai-0.3.20261219-linux-x64.tar.gz\n./lst-ai-0.3.20261219-linux-x64/lst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-macos-arm64.pkg",
-          "sha256": "4e1357316fa1ddc49811a166e8d33999ac1c6a7d56a0bdcb0a76b611087797e9",
-          "bytes": 200726480,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-macos-arm64.pkg.validation.txt",
+          "version": "0.3.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261219/lst-ai-0.3.20261219-macos-arm64.pkg",
+          "sha256": "5b080e0bece23d7c11a31b3f9f104ef34f6de2eea9016b82bb3b96d30e9cf750",
+          "bytes": 204305896,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261219/lst-ai-0.3.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg lst-ai-0.1.20261212-macos-arm64.pkg -target /\nlst-ai self-check\nlst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
+          "command": "sudo installer -pkg lst-ai-0.3.20261219-macos-arm64.pkg -target /\nlst-ai self-check\nlst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-windows-x64.zip",
-          "sha256": "dd6146644d4366a1578f7bd7cb3680ab6cb0ccc07550c584e747cc1dca6dbf05",
-          "bytes": 204915397,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.1.20261212/lst-ai-0.1.20261212-windows-x64.zip.validation.txt",
+          "version": "0.3.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261219/lst-ai-0.3.20261219-windows-x64.zip",
+          "sha256": "75c8df49d2cad600b940ffdc08fc6b32a6137047e95af4ce4800723aa4397559",
+          "bytes": 208815225,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261219/lst-ai-0.3.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\lst-ai-0.1.20261212-windows-x64.zip -DestinationPath .\n.\\lst-ai-0.1.20261212-windows-x64\\lst-ai.exe --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
+          "command": "Expand-Archive -Path .\\lst-ai-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\lst-ai-0.3.20261219-windows-x64\\lst-ai.exe --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
         }
       ],
       "containers": []
@@ -6426,6 +6426,34 @@
       "containers": []
     },
     "fnirs-explorer": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "omop-sql-studio": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "omop-fhir-bridge": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "omop-phenotype-eval": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
+    },
+    "omop-oncology": {
       "desktop": true,
       "profile": "interactive",
       "assets": [],

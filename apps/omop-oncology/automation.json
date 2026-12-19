@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 2,
+  "app": "omop-oncology",
+  "title": "Oncology Episodes & Regimens",
+  "description": "Build OHDSI oncology regimens, lines and v5.4 episodes.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Audit or derive OHDSI Oncology Extension regimens and v5.4 episodes",
+      "description": "Audits OMOP CDM v5.4 episode tables or derives systemic therapy regimens, lines of therapy (1L/2L/3L+), cycles, TTNT and downloadable v5.4 episode CSVs.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:dataset",
+          "formats": [
+            "zip",
+            "csv",
+            "tsv",
+            "parquet"
+          ],
+          "description": "OMOP CDM ZIP archive with episode, drug_era or drug_exposure tables.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "parameters": {
+        "indexConditionIds": {
+          "type": "string",
+          "default": "4112853",
+          "description": "Optional index cancer diagnosis concept_id(s) for cohort filtering."
+        },
+        "regimenDrugIds": {
+          "type": "string",
+          "default": "1436678,1378382,1338512,1344354,1310317,1592911,792649,45892075,1387104,1348265,1315946,1304044,1398399,1344905,1359548",
+          "description": "Optional antineoplastic RxNorm ingredient concept_id(s) to restrict systemic regimen derivation."
+        },
+        "regimenWindowDays": {
+          "type": "integer",
+          "default": 28,
+          "minimum": 1,
+          "maximum": 90,
+          "description": "Co-initiation window in days to group concurrent drugs into a combination regimen."
+        },
+        "gapWindowDays": {
+          "type": "integer",
+          "default": 90,
+          "minimum": 7,
+          "maximum": 365,
+          "description": "Discontinuation gap in days separating consecutive lines of therapy."
+        },
+        "minCellCount": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Small-cell suppression threshold for regimen and line counts."
+        }
+      },
+      "artifacts": {
+        "table": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "episodeZip": {
+          "type": "file:dataset",
+          "mediaType": "application/zip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

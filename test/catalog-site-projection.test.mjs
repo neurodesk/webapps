@@ -97,6 +97,14 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   const manifest = JSON.parse(await readFile(join(neuroDir, 'dicomview', manifestName), 'utf8'));
   assert.deepEqual(manifest.assets.map(({ url }) => url), ['../_runtime/ort-web/1.21.0/ort.wasm']);
   assert.deepEqual(Object.keys(JSON.parse(await readFile(join(neuroDir, 'standalone.json'), 'utf8')).apps), ['dicomview']);
+  const neuroCatalog = JSON.parse(await readFile(join(neuroDir, 'catalog.json'), 'utf8'));
+  assert.equal(neuroCatalog.schemaVersion, 1);
+  assert.equal(neuroCatalog.catalog.id, 'neuro');
+  assert.equal(neuroCatalog.catalog.host, 'webapps.neurodesk.org');
+  assert.deepEqual(neuroCatalog.apps.map(({ id }) => id), ['dicomview']);
+  assert.equal(neuroCatalog.apps[0].url, 'https://webapps.neurodesk.org/dicomview/');
+  assert.equal(neuroCatalog.apps[0].support_status, undefined);
+  assert.equal(neuroCatalog.apps[0].experimental, undefined);
   assert.match(await readFile(join(neuroDir, '404.html'), 'utf8'), /"musclemap":"https:\/\/mskapps\.sciget\.org\/musclemap"/);
   await access(join(neuroDir, '.nojekyll'));
 
@@ -130,6 +138,13 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   assert.match(mskHeaders, /Permissions-Policy: camera=\(\)/);
   assert.match(mskHeaders, /Strict-Transport-Security: max-age=31536000; includeSubDomains/);
   assert.equal('Strict-Transport-Security' in isolationHeaders, false, 'dev/preview localhost headers omit HSTS');
+  assert.ok(mskHeaders.includes('/catalog.json\n  Access-Control-Allow-Origin: *'));
+  const mskCatalog = JSON.parse(await readFile(join(mskDir, 'catalog.json'), 'utf8'));
+  assert.equal(mskCatalog.schemaVersion, 1);
+  assert.equal(mskCatalog.catalog.id, 'msk');
+  assert.deepEqual(mskCatalog.apps.map(({ id }) => id).sort(), ['dicomview', 'musclemap']);
+  assert.equal(mskCatalog.apps.find(({ id }) => id === 'dicomview').url, 'https://mskapps.sciget.org/dicomview/');
+  assert.equal(mskCatalog.apps.find(({ id }) => id === 'dicomview').canonical, 'https://webapps.neurodesk.org/dicomview/');
 });
 
 for (const [script, message] of [

@@ -12,4 +12,4 @@ ndarray = "0.16"
 nalgebra = { version = "=0.34.1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-ndarray-npy = "0.9"
+ndarray-npy = { version = "0.9", default-features = false }

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { assetClosure } from '../scripts/lib/offline-inputs.mjs';
 import { canonicalUrl } from '../packages/desktop/src/bundle.js';
 
 // scripts/desktop/assets.mjs refuses a lock whose per-app list differs from the
@@ -56,4 +57,13 @@ test('each remote source integrity constraint matches the shared lock record', (
     }
   }
   assert.deepEqual(drift, []);
+});
+
+test('every locked asset is referenced by at least one app or its dependency closure', () => {
+  const referenced = new Set();
+  for (const urls of Object.values(lock.apps)) {
+    for (const url of assetClosure(urls, lock.assets)) referenced.add(url);
+  }
+  const orphaned = Object.keys(lock.assets).filter(url => !referenced.has(url)).sort();
+  assert.deepEqual(orphaned, [], 'Remove unreferenced entries from registry/offline-assets.lock.json assets (unmapped lock entries trigger whole-catalogue CI)');
 });

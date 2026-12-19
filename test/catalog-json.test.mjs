@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { appUrl, catalogApps, findCatalog, loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
+import { CATALOG_JSON_SCHEMA_VERSION, buildCatalogJson, renderCatalogJson } from '../scripts/lib/catalog-json.mjs';
+import { loadStandalone } from '../scripts/lib/standalone.mjs';
+
+test('catalog.json emits every app of a projected catalogue with public metadata only', async () => {
+  const registry = await loadAppsRegistry();
+  const standalone = await loadStandalone(registry);
+
+  for (const catalog of registry.site.catalogs) {
+    const expectedApps = catalogApps(registry, catalog);
+    const payload = buildCatalogJson(registry, standalone, catalog);
+
+    assert.equal(payload.schemaVersion, CATALOG_JSON_SCHEMA_VERSION);
+    assert.equal(payload.catalog.id, catalog.id);
+    assert.equal(payload.catalog.host, catalog.host);
+    assert.deepEqual(
+      payload.apps.map(({ id }) => id).sort(),
+      expectedApps.map(({ id }) => id).sort(),
+    );
+
+    const expectedCategoryIds = new Set(expectedApps.flatMap((app) => app.categories));
+    assert.deepEqual(
+      payload.categories.map(({ id }) => id).sort(),
+      [...expectedCategoryIds].sort(),
+    );
+
+    for (const entry of payload.apps) {
+      const source = expectedApps.find(({ id }) => id === entry.id);
+      assert.equal(entry.url, appUrl(registry, source, catalog));
+      assert.equal(entry.canonical, appUrl(registry, source));
+      assert.equal(entry.catalog, source.catalog);
+      assert.equal('support_status' in entry, false);
+      assert.equal('experimental' in entry, false);
+      assert.equal(typeof entry.hasCli, 'boolean');
+      assert.equal(typeof entry.remoteCompute, 'boolean');
+    }
+  }
+});
+
+test('catalog.json reports CLI, remote compute, handoff, and localMounts flags accurately', async () => {
+  const registry = await loadAppsRegistry();
+  const standalone = await loadStandalone(registry);
+  const neuro = findCatalog(registry, 'neuro');
+  const parsed = JSON.parse(renderCatalogJson(registry, standalone, neuro));
+
+  const byId = new Map(parsed.apps.map((entry) => [entry.id, entry]));
+  assert.equal(byId.get('synthseg')?.hasCli, true);
+  assert.equal(byId.get('zarro')?.hasCli, false);
+  assert.equal(byId.get('nesvor')?.remoteCompute, true);
+  assert.equal(byId.get('niimath')?.remoteCompute, false);
+  assert.equal(byId.get('pipeline-builder')?.handoff, 'none');
+  assert.equal(byId.get('study-deidentify')?.localMounts, 'disabled');
+  assert.equal(byId.get('zarro')?.url, 'https://webapps.neurodesk.org/zarro/');
+  assert.equal(byId.get('zarro')?.canonical, 'https://microscopyapps.sciget.org/zarro/');
+
+  const allPayload = buildCatalogJson(registry, standalone);
+  assert.equal(allPayload.catalog.id, 'all');
+  assert.equal(allPayload.apps.length, registry.apps.length);
+});

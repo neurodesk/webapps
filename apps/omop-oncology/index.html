@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Oncology Episodes &amp; Regimens — SciGet</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">OMOP CDM dataset</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file">
+            <input type="file" id="datasetInput" data-neurodesk-input="dataset" multiple accept=".zip,.csv,.tsv,.parquet,.gz" aria-label="Choose OMOP bundle or tables" />
+            <span>Choose OMOP ZIP or tables</span>
+          </label>
+          <p class="nd-file-info" id="fileInfo" hidden></p>
+          <p class="nd-hint">OMOP archive with episode or drug exposure/era tables.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Regimen &amp; episode builder</summary>
+        <div class="nd-section-content">
+          <label class="nd-field" for="indexConditionIds">
+            <span>Index condition IDs (optional)</span>
+            <input id="indexConditionIds" type="text" value="4112853" placeholder="Blank = all patients" />
+          </label>
+          <label class="nd-field" for="regimenDrugIds">
+            <span>Regimen drug IDs (optional)</span>
+            <input id="regimenDrugIds" type="text" value="1436678,1378382,1338512,1344354,1310317,1592911,792649,45892075,1387104,1348265,1315946,1304044,1398399,1344905,1359548" placeholder="Blank = all drugs" />
+          </label>
+          <details class="nd-sidebar-section">
+            <summary class="nd-section-title">Windows &amp; suppression</summary>
+            <div class="nd-section-content">
+              <label class="nd-field" for="regimenWindowDays">
+                <span>Combination window (days)</span>
+                <input id="regimenWindowDays" type="number" min="1" max="90" step="1" value="28" />
+              </label>
+              <label class="nd-field" for="gapWindowDays">
+                <span>Cycle collapse gap (days)</span>
+                <input id="gapWindowDays" type="number" min="7" max="365" step="1" value="90" />
+              </label>
+              <label class="nd-field" for="minCellCount">
+                <span>Small-cell suppression threshold</span>
+                <input id="minCellCount" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+            </div>
+          </details>
+          <button class="nd-btn nd-btn-primary" id="runButton" type="button" disabled>Build regimen episodes</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p class="nd-viewer-empty" id="emptyState">Drop an OMOP CDM archive here, or choose an example to derive OHDSI Oncology regimens, lines of therapy and v5.4 episodes.</p>
+        <section class="nd-viewer-report" id="report" aria-label="Oncology Episodes workspace" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span class="nd-viewer-info-primary" id="viewerInfo"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+    <template id="privacyContent">
+      <p>Oncology regimen derivation and OMOP CDM v5.4 episode building run strictly inside your browser. Small-cell suppression applies to the aggregate regimen summary; the optional episode ZIP export is row-level and can be handed off locally to other OMOP webapps on the same host.</p>
+    </template>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

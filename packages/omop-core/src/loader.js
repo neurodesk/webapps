@@ -143,6 +143,7 @@ function fileExtension(name) {
   const lower = String(name ?? '').toLowerCase();
   if (lower.endsWith('.csv.gz')) return 'csv.gz';
   if (lower.endsWith('.tsv.gz')) return 'tsv.gz';
+  if (lower.endsWith('.ndjson.gz')) return 'ndjson.gz';
   const dot = lower.lastIndexOf('.');
   return dot >= 0 ? lower.slice(dot + 1) : '';
 }
@@ -231,7 +232,7 @@ function unpackZip(bytes, sourceName, allowedTables, maxDecompressedBytes = MAX_
       if (isIgnoredArchivePath(file.name)) return false;
       const baseName = file.name.split('/').pop();
       const ext = fileExtension(baseName);
-      if (ext !== 'json') {
+      if (ext !== 'json' && ext !== 'ndjson' && ext !== 'ndjson.gz') {
         const tbl = normalizeTableName(baseName);
         if (!tbl || !shouldKeepTable(tbl, allowedTables)) return false;
       }
@@ -324,6 +325,28 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
       } catch {
         throw new Error(`Could not parse JSON file ${item.name}.`);
       }
+      continue;
+    }
+    if (ext === 'ndjson' || ext === 'ndjson.gz') {
+      formats.add('ndjson');
+      const remaining = Math.max(0, maxDecompressedBytes - cumulativeGzipBytes);
+      const rawBytes = ext === 'ndjson.gz' ? safeGunzip(item.bytes, item.name, remaining) : item.bytes;
+      if (ext === 'ndjson.gz') cumulativeGzipBytes += rawBytes.byteLength;
+      const lines = decoder.decode(rawBytes).split(/\r?\n/);
+      const records = [];
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        if (records.length >= MAX_ROWS_PER_TABLE) {
+          throw new Error(`${item.name} exceeds the ${MAX_ROWS_PER_TABLE.toLocaleString('en-US')}-record browser limit.`);
+        }
+        try {
+          records.push(JSON.parse(trimmed));
+        } catch {
+          throw new Error(`Could not parse NDJSON record in ${item.name}.`);
+        }
+      }
+      jsonArtifacts.push({ name: item.name, format: 'ndjson', data: records });
       continue;
     }
     const tableName = normalizeTableName(item.name);

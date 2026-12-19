@@ -273,6 +273,10 @@ Paths in this table are relative to the repository root. Existing implementation
 | `omop-utilization` | No default batch equivalent | Interactive OMOP visit-rate (Byar 95% CI), length-of-stay and 30-day readmission profiler; shared primitives live in `@neurodesk/omop-core`. |
 | `omop-note-deid` | No default batch equivalent | Interactive browser-memory HIPAA Safe Harbor clinical note PHI auditor, redactor and `note_nlp` coverage workspace (`local_mounts: disabled`); shared primitives live in `@neurodesk/omop-core`. |
 | `fnirs-explorer` | No default batch equivalent | Interactive browser SNIRF fNIRS inspection, SCI QC, TDDR, short-channel regression, MBLL, and event-locked HRF workspace (`packages/fnirs-explorer`); MNE-Python and MNE-NIRS provide the batch command-line reference. |
+| `omop-sql-studio` | No default batch equivalent | Interactive read-only OHDSI SqlRender-parameterized SQL workbench over local OMOP CDM tables; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-fhir-bridge` | No default batch equivalent | Interactive HL7 FHIR R4 Bundle/NDJSON to OMOP CDM v5.4 converter and mapping auditor; shared primitives live in `@neurodesk/omop-core`. |
+| `omop-phenotype-eval` | No default batch equivalent | Interactive OMOP phenotype diagnostic evaluator (Wilson CIs, kappa, MCC, Rogan–Gladen adjusted prevalence); shared primitives live in `@neurodesk/omop-core`. |
+| `omop-oncology` | No default batch equivalent | Interactive OHDSI Oncology Extension regimen/line-of-therapy and v5.4 `episode`/`episode_event` builder; shared primitives live in `@neurodesk/omop-core`. |
 
 ## Greedy release gates
 

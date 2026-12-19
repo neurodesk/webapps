@@ -7,7 +7,7 @@ import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
 import { analysisApps } from '../test-utils/analysis-workflows.mjs';
-import { buildCohortMiniOmopZip, buildMiniOmopZip } from '../test-utils/omop-workflow.mjs';
+import { buildCohortMiniOmopZip, buildMiniFhirNdjson, buildMiniOmopZip } from '../test-utils/omop-workflow.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { openMobileZarro } from '../test-utils/mobile-imaging.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
@@ -208,9 +208,12 @@ try {
   }
   const miniOmopZip = buildMiniOmopZip();
   const cohortMiniOmopZip = buildCohortMiniOmopZip();
+  const miniFhirNdjson = buildMiniFhirNdjson();
   for (const { id } of apps.filter(app => app.catalog === 'omop')) {
     await check(id, async page => {
-      const fixtureZip = id === 'omop-plp' || id === 'omop-meta-calibration' || id === 'omop-survival' ? cohortMiniOmopZip : miniOmopZip;
+      const fixtureZip = id === 'omop-fhir-bridge'
+        ? miniFhirNdjson
+        : (id === 'omop-plp' || id === 'omop-meta-calibration' || id === 'omop-survival' ? cohortMiniOmopZip : miniOmopZip);
       await page.locator('#datasetInput').setInputFiles(fixtureZip);
       const run = page.locator('#runButton');
       await expect(page.locator('#fileInfo')).toHaveText(fixtureZip.name, { timeout: 30_000 });
@@ -227,6 +230,15 @@ try {
       await expect(run).toBeEnabled();
       if (id === 'omop-cohort-builder') {
         await page.locator('#entryConceptIds').fill('1118084');
+      }
+      if (id === 'omop-phenotype-eval') {
+        await page.locator('#candidateDomain').selectOption('condition_occurrence');
+        await page.locator('#candidateConceptIds').fill('80180');
+        await page.locator('#referenceConceptIds').fill('192671');
+      }
+      if (id === 'omop-oncology') {
+        await page.locator('#indexConditionIds').fill('');
+        await page.locator('#regimenDrugIds').fill('');
       }
       await run.tap();
       await expect(page.locator('#outputSection')).toHaveAttribute('open', '', { timeout: 30_000 });

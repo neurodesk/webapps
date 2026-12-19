@@ -152,6 +152,14 @@ export function offlineImpact(path, manifest, graph, registry) {
       }
       if ([...digests].some((digest) => tokens.has(digest))) owners.add(id);
     }
+    if (!sources) {
+      // Removing a stale non-Python lock entry referenced by neither side's
+      // apps cannot affect unmentioned apps (any app matching its digest is
+      // already in `owners`); adding or editing an unowned entry still widens.
+      for (const url of [...unowned]) {
+        if (Object.hasOwn(old.assets, url) && !Object.hasOwn(now.assets, url)) unowned.delete(url);
+      }
+    }
     if (unowned.size || [...owners].some((id) => !inputs.has(id))) return { shared: 'unmapped offline asset' };
     if ([...urls].some((url) => url.includes('lightsheet-atlas/atlas/allen_mouse_50um_annotation.nii.gz'))) owners.add('lightsheet-atlas');
     return { owners };

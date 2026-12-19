@@ -1,23 +1,30 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
+import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { DIALOG_FORBIDDEN } from '../scripts/lib/standalone.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { siteUnderTest } from '../test-utils/site-catalog.mjs';
 
-const { apps, siteDir } = await siteUnderTest();
-const catalog = JSON.parse(await readFile(join(repoRoot, 'registry/standalone.json')));
-const suiteReleases = (await loadAppsRegistry()).site.catalogs.map(entry => entry.desktop.release);
-const server = process.env.BASE_URL ? null : await serveSite(siteDir);
-const base = `${(process.env.BASE_URL || server.origin).replace(/\/$/, '')}/`;
 // The shell module draws the bar, on the document the isolation service worker reloads, and
 // imports the Standalone dialog on the first click: on a cold load of the deployed host either
 // can outlast the 5 s default. Deployed hosts also see an occasional COI reload or CDN stall,
 // so verifyApp retries once on live BASE_URL runs and logs a warning when a retry was needed.
 const STARTUP_TIMEOUT = 60000;
 const MAX_ATTEMPTS = process.env.BASE_URL ? 2 : 1;
+
+export function expectedComputeServerHeading(computeServer) {
+  if (computeServer.runner === 'slurm') return 'Compute server · Slurm cluster';
+  if (computeServer.tool && computeServer.tool !== 'nesvor') {
+    return computeServer.gpu === 'optional'
+      ? 'Compute server · Linux with Docker (optional NVIDIA GPU)'
+      : 'Compute server · Linux with Docker';
+  }
+  return 'Compute server · Linux with NVIDIA GPU';
+}
 
 async function waitForStableIsolation(page) {
   if (!process.env.BASE_URL) return;
@@ -35,7 +42,7 @@ async function waitForStableIsolation(page) {
   }
 }
 
-async function verifyApp(browser, app) {
+async function verifyApp(browser, app, { base, catalog, suiteReleases }) {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -80,7 +87,7 @@ async function verifyApp(browser, app) {
     assert.equal(sections.includes('Command line'), downloads.length > 0, `${app.id}: lists a command line exactly when it has released one`);
     const computeServer = catalog.apps[app.id].computeServer;
     if (computeServer) {
-      assert.equal(sections[0], computeServer.runner === 'slurm' ? 'Compute server · Slurm cluster' : 'Compute server · Linux with NVIDIA GPU');
+      assert.equal(sections[0], expectedComputeServerHeading(computeServer));
       await expect(dialog.locator('#standalone-compute')).toBeVisible();
     } else if (catalog.apps[app.id].containers.length) {
       assert.equal(sections[0], 'Neurodesk containers');
@@ -114,24 +121,44 @@ async function verifyApp(browser, app) {
   }
 }
 
-const browser = await chromium.launch({ headless: true });
-try {
-  for (const app of apps) {
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      try {
-        await verifyApp(browser, app);
-        if (attempt > 1) {
-          console.log(`::warning title=Standalone download smoke retry::${app.id} passed on attempt ${attempt}`);
+async function main() {
+  const { apps, siteDir } = await siteUnderTest();
+  const catalog = JSON.parse(await readFile(join(repoRoot, 'registry/standalone.json')));
+  const suiteReleases = (await loadAppsRegistry()).site.catalogs.map(entry => entry.desktop.release);
+  const server = process.env.BASE_URL ? null : await serveSite(siteDir);
+  const base = `${(process.env.BASE_URL || server.origin).replace(/\/$/, '')}/`;
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const app of apps) {
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        try {
+          await verifyApp(browser, app, { base, catalog, suiteReleases });
+          if (attempt > 1) {
+            console.log(`::warning title=Standalone download smoke retry::${app.id} passed on attempt ${attempt}`);
+          }
+          console.log(`PASS ${app.id}: its own released downloads are visible`);
+          break;
+        } catch (error) {
+          if (attempt === MAX_ATTEMPTS) throw error;
+          console.warn(`RETRY ${app.id} (attempt ${attempt}/${MAX_ATTEMPTS} failed): ${error.message}`);
         }
-        console.log(`PASS ${app.id}: its own released downloads are visible`);
-        break;
-      } catch (error) {
-        if (attempt === MAX_ATTEMPTS) throw error;
-        console.warn(`RETRY ${app.id} (attempt ${attempt}/${MAX_ATTEMPTS} failed): ${error.message}`);
       }
     }
+  } finally {
+    await browser.close();
+    await server?.close();
   }
-} finally {
-  await browser.close();
-  await server?.close();
+}
+
+function isEntrypoint(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntrypoint(import.meta.url)) {
+  await main();
 }
