@@ -2887,35 +2887,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.5.20261119/brain2print-0.5.20261119-linux-x64.tar.gz",
-          "sha256": "7d8bd0fbde8647d352d8a9b4a666ab5e47cba0922d09ea5c3bfdbf4c138ab217",
-          "bytes": 56086202,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.5.20261119/brain2print-0.5.20261119-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-linux-x64.tar.gz",
+          "sha256": "d6cfe7b60cd6cb8a8dc19683561151657b0fdff035489046e540bbdb856d343a",
+          "bytes": 59332112,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brain2print-0.5.20261119-linux-x64.tar.gz\n./brain2print-0.5.20261119-linux-x64/brain2print t1.nii.gz results"
+          "command": "tar -xzf brain2print-0.7.20261219-linux-x64.tar.gz\n./brain2print-0.7.20261219-linux-x64/brain2print t1.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.5.20261119/brain2print-0.5.20261119-macos-arm64.pkg",
-          "sha256": "1e399c93b08bb6d9b8e2c29524610cb9109e15e76b3b4b9cccf031f5097eb222",
-          "bytes": 49780125,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.5.20261119/brain2print-0.5.20261119-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-macos-arm64.pkg",
+          "sha256": "aa2e01005f956395746ead8a748726870294b18ac0e777764cdc12fa8db877bb",
+          "bytes": 53089203,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brain2print-0.5.20261119-macos-arm64.pkg -target /\nbrain2print self-check\nbrain2print t1.nii.gz results"
+          "command": "sudo installer -pkg brain2print-0.7.20261219-macos-arm64.pkg -target /\nbrain2print self-check\nbrain2print t1.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.5.20261119",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.5.20261119/brain2print-0.5.20261119-windows-x64.zip",
-          "sha256": "572ac6489629f43004b13e98303807174dcf5afa2b5240a41658ea8710cffec8",
-          "bytes": 46867807,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.5.20261119/brain2print-0.5.20261119-windows-x64.zip.validation.txt",
+          "version": "0.7.20261219",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-windows-x64.zip",
+          "sha256": "c544e522dd9e144e9e8814d848429306d1b09297050e4617561d003d37909b71",
+          "bytes": 50210873,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brain2print-0.5.20261119-windows-x64.zip -DestinationPath .\n.\\brain2print-0.5.20261119-windows-x64\\brain2print.exe t1.nii.gz results"
+          "command": "Expand-Archive -Path .\\brain2print-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\brain2print-0.7.20261219-windows-x64\\brain2print.exe t1.nii.gz results"
         }
       ],
       "containers": []
