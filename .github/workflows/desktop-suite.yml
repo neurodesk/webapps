@@ -36,12 +36,23 @@ on:
         description: Whether to publish the verified suite release when all jobs pass
         type: boolean
         required: true
+    secrets:
+      CSC_LINK:
+        required: false
+      CSC_KEY_PASSWORD:
+        required: false
+      APPLEID:
+        required: false
+      APPLEIDPASS:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
 
 permissions:
   contents: read
 
 env:
-  WINDOWS_SIGNING_ENABLED: ${{ github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}
+  WINDOWS_SIGNING_ENABLED: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}
   AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
   AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
   AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
@@ -132,10 +143,12 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/windows-signing
         if: runner.os == 'Windows' && matrix.shard.suffix == ''
         with:
-          enabled: ${{ github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}
+          enabled: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED || 'false' }}
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
@@ -188,11 +201,11 @@ jobs:
         env:
           NEURODESK_TEST_REPORT: packaged-desktop-reports
           NEURODESK_SMOKE_DIAGNOSTICS: ${{ runner.os == 'Windows' && '1' || '' }}
-          CSC_LINK: ${{ runner.os == 'macOS' && github.event_name != 'pull_request' && secrets.CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && github.event_name != 'pull_request' && secrets.CSC_KEY_PASSWORD || '' }}
-          APPLE_ID: ${{ runner.os == 'macOS' && github.event_name != 'pull_request' && secrets.APPLEID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && github.event_name != 'pull_request' && secrets.APPLEIDPASS || '' }}
-          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && github.event_name != 'pull_request' && secrets.APPLE_TEAM_ID || '' }}
+          CSC_LINK: ${{ runner.os == 'macOS' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.APPLEID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.APPLEIDPASS || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.APPLE_TEAM_ID || '' }}
       - name: Package and test the Linux suite
         if: runner.os == 'Linux' && matrix.shard.suffix == ''
         run: xvfb-run -a node scripts/desktop/pack.mjs

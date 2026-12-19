@@ -97,7 +97,6 @@ export function renderNativeWorkflow(workflows, { name = DISPATCHER, cron = shar
     `    uses: ./.github/workflows/${calledName}.yml`,
     '    permissions:',
     ...Object.entries(callerPermissions(flow)).map(([scope, level]) => `      ${scope}: ${level}`),
-    '    secrets: inherit',
   ]);
   return [
     `name: ${name}`,

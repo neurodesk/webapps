@@ -138,7 +138,12 @@ jobs:
       matrix:
         suite: ${{ fromJSON(needs.bundle.outputs.suites) }}
     uses: ./.github/workflows/desktop-suite.yml
-    secrets: inherit
+    secrets:
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      APPLEID: ${{ secrets.APPLEID }}
+      APPLEIDPASS: ${{ secrets.APPLEIDPASS }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     permissions:
       contents: write
       id-token: write
@@ -149,7 +154,7 @@ jobs:
       primary_catalog: ${{ needs.bundle.outputs.primary_catalog }}
       release_date: ${{ needs.bundle.outputs.release_date }}
       desktop_version: ${{ needs.bundle.outputs.desktop_version }}
-      publish: ${{ github.event_name == 'schedule' || inputs.publish }}
+      publish: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) }}
 
   turbo-cache-retention:
     needs: bundle
@@ -174,7 +179,7 @@ jobs:
   # Runs even when one suite leg fails so every suite that did publish is still listed.
   announce:
     needs: [bundle, suite]
-    if: "!cancelled() && needs.bundle.result == 'success' && (needs.suite.result == 'success' || needs.suite.result == 'failure') && !inputs.source_approval_only && (github.event_name == 'schedule' || inputs.publish)"
+    if: "!cancelled() && github.ref == 'refs/heads/main' && needs.bundle.result == 'success' && (needs.suite.result == 'success' || needs.suite.result == 'failure') && !inputs.source_approval_only && (github.event_name == 'schedule' || inputs.publish)"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

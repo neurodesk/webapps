@@ -10,7 +10,7 @@ import { PACKAGE_VERSION_SITE, latestRelease, mergeUpstream } from '../scripts/l
 const pkg = (version, dependencies) => `${JSON.stringify({ name: 'demo', version, dependencies }, null, 2)}\n`;
 const lines = (...items) => `${items.join('\n')}\n`;
 
-test('conflicted sync refreshes confirm draft status before pushing', () => {
+test('sync refreshes always confirm draft status before pushing and open new PRs as drafts', () => {
   const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/upstream-sync.yml', import.meta.url), 'utf8'));
   const script = workflow.jobs.sync.steps.find(step => step.name === 'Open or refresh the pull request').run;
   const mocks = `
@@ -23,21 +23,24 @@ test('conflicted sync refreshes confirm draft status before pushing', () => {
     }
     gh() {
       case "$2" in
-        list) echo 123 ;;
+        list) echo "$EXISTING_PR" ;;
         view) echo "$DRAFT" ;;
         ready) echo DRAFT; [ "$DENY" = 0 ] || return 1; DRAFT=true ;;
+        create) echo "CREATE:$*" ;;
         edit|comment) : ;;
         *) return 1 ;;
       esac
     }
   `;
-  const run = (conflicts, draft, deny = '0') => execFileSync('bash', ['-e', '-c', mocks + script], {
+  const run = (conflicts, draft, deny = '0', existingPr = '123') => execFileSync('bash', ['-e', '-c', mocks + script], {
     encoding: 'utf8',
-    env: { ...process.env, CONFLICTS: conflicts, DRAFT: draft, DENY: deny, BRANCH: 'upstream/demo', APP: 'demo', TARGET: 'abc' },
+    env: { ...process.env, CONFLICTS: conflicts, DRAFT: draft, DENY: deny, EXISTING_PR: existingPr, GITHUB_SERVER_URL: 'https://github.com', GH_TOKEN: 'tok', BRANCH: 'upstream/demo', APP: 'demo', BASE: 'main', TARGET: 'abc', RUNNER_TEMP: '/tmp' },
   });
   assert.equal(run('1', 'false'), 'DRAFT\nPUSH\n');
   assert.equal(run('1', 'true'), 'PUSH\n');
-  assert.equal(run('0', 'false'), 'PUSH\n');
+  assert.equal(run('0', 'false'), 'DRAFT\nPUSH\n');
+  assert.equal(run('0', 'true'), 'PUSH\n');
+  assert.match(run('0', 'true', '0', ''), /^PUSH\nCREATE:pr create --draft /);
   assert.throws(() => run('1', 'false', '1'), error => {
     assert.equal(error.stdout, 'DRAFT\n');
     return true;

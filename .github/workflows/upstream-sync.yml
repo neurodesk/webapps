@@ -28,6 +28,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+          persist-credentials: false
       - id: plan
         env:
           APP: ${{ inputs.app }}
@@ -51,7 +52,19 @@ jobs:
       BASE: main
       BRANCH: upstream/${{ matrix.app }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       # An App token, unlike GITHUB_TOKEN, starts CI on the pull requests it opens.
+      # Mint it after pnpm install and pass it only via step env / git extraheader so it is never persisted to .git/config.
       # Setup: docs/architecture/upstream-sync.md.
       - id: app
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
@@ -60,17 +73,6 @@ jobs:
           private-key: ${{ secrets.UPSTREAM_SYNC_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - uses: actions/checkout@v7
-        with:
-          ref: main
-          fetch-depth: 0
-          token: ${{ steps.app.outputs.token }}
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
       - name: Commit as the App
         id: bot
         env:
@@ -102,7 +104,7 @@ jobs:
           echo "target=$(jq -r '.release // .target[0:7]' <<<"$summary")" >> "$GITHUB_OUTPUT"
           if jq -e '.conflicts | index("package.json") | not' <<<"$summary" >/dev/null \
             && ! git diff --quiet -- "apps/$APP/package.json"; then
-            pnpm install --lockfile-only --no-frozen-lockfile
+            pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
           fi
       - name: Open or refresh the pull request
         if: steps.merge.outputs.commits > 0
@@ -120,18 +122,20 @@ jobs:
           fi
           expected=$(git rev-parse -q --verify "origin/$BRANCH" || true)
           pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
-          if [ -n "$pr" ] && [ "$CONFLICTS" -gt 0 ]; then
+          if [ -n "$pr" ]; then
             if [ "$(gh pr view "$pr" --json isDraft --jq .isDraft)" != true ]; then
               gh pr ready "$pr" --undo
             fi
             test "$(gh pr view "$pr" --json isDraft --jq .isDraft)" = true
           fi
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL%/}/.extraheader" \
+          GIT_CONFIG_VALUE_0="${AUTH_HEADER}" \
           git push --force-with-lease="refs/heads/$BRANCH:$expected" origin "$BRANCH"
           title="chore($APP): merge upstream at $TARGET"
           if [ -z "$pr" ]; then
-            draft=()
-            if [ "$CONFLICTS" -gt 0 ]; then draft=(--draft); fi
-            gh pr create --base "$BASE" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md" "${draft[@]}"
+            gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           else
             gh pr edit "$pr" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           fi

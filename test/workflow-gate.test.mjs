@@ -323,7 +323,7 @@ test('native.yml calls every workflow with shared paths, granting what its jobs 
       assert.equal(call.needs, 'gate');
       // Running is the default; the gate must prove a skip (test/native-decision.test.mjs).
       assert.equal(call.if, callCondition(name, { sweep: swept(flow) }));
-      assert.equal(call.secrets, 'inherit');
+      assert.equal(call.secrets, undefined, `${name}: pull_request/schedule dispatcher does not inherit repo secrets`);
       assert.deepEqual(call.permissions, callerPermissions(flow));
       // A called workflow reads the dispatcher's name in github.workflow, so its concurrency group names itself.
       assert.ok(String(flow.concurrency?.group).startsWith(`${name}-`), `${name}: its concurrency group is its own`);

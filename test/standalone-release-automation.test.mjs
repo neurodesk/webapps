@@ -558,7 +558,7 @@ test('the catalog workflow computes without write access and publishes without r
   assert.deepEqual(flow.on.repository_dispatch, { types: ['standalone-catalog'] });
   assert.deepEqual(flow.on.release, { types: ['released'] });
   assert.ok(flow.on.schedule?.length, 'a schedule catches up updates that failed');
-  assert.match(flow.jobs.compute.steps.find((step) => step.id === 'update').run, /repository_dispatch\) node scripts\/catalog-update\.mjs --out update\.json --partial-ok \$DISPATCHED/);
+  assert.match(flow.jobs.compute.steps.find((step) => step.id === 'update').run, /repository_dispatch\)[\s\S]*node scripts\/catalog-update\.mjs --out update\.json --partial-ok -- "\$\{rels\[@\]\}"/);
   assert.match(flow.jobs.compute.steps.find((step) => step.id === 'update').run, /schedule\) node scripts\/catalog-update\.mjs --out update\.json --missing/);
   assert.equal(flow.concurrency, undefined, 'a concurrency group would drop queued catalog updates');
   assert.deepEqual(flow.permissions, { contents: 'read' });

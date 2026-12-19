@@ -41,12 +41,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22.22.0
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      # scripts/scanner-catalog.mjs uses only Node built-ins; no npm install runs alongside the signing key.
       - name: Generate and verify scanner-catalog.json from released archives
         id: generate
         env:
@@ -62,7 +60,7 @@ jobs:
           echo "app_count=${count}" >> "$GITHUB_OUTPUT"
           echo "Verified ${count} scanner-compatible apps from released archives"
       - name: Sign and verify scanner-catalog.json with Ed25519
-        if: steps.generate.outputs.app_count != '0'
+        if: github.ref == 'refs/heads/main' && steps.generate.outputs.app_count != '0'
         env:
           SCANNER_CATALOG_SIGNING_KEY: ${{ secrets.SCANNER_CATALOG_SIGNING_KEY }}
         run: |
@@ -83,7 +81,7 @@ jobs:
           path: dist/scanner-catalog/
           retention-days: 14
       - name: Publish signed catalog to rolling scanner-catalog release
-        if: steps.generate.outputs.app_count != '0' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+        if: github.ref == 'refs/heads/main' && steps.generate.outputs.app_count != '0' && (github.event_name != 'workflow_dispatch' || inputs.publish)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

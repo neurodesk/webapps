@@ -51,7 +51,7 @@ function parseArgs(argv) {
 function writeGithubOutput(values) {
   const outPath = process.env.GITHUB_OUTPUT;
   if (!outPath) return;
-  const lines = Object.entries(values).map(([key, value]) => `${key}=${String(value ?? '')}`);
+  const lines = Object.entries(values).map(([key, value]) => `${key}=${String(value ?? '').replace(/[\r\n]+/g, ' ')}`);
   appendFileSync(outPath, `${lines.join('\n')}\n`, 'utf8');
 }
 
